@@ -59,8 +59,9 @@
   let tweaks = null;
   let tweaker = null;
   const tweakState = { win: window, touched: new Map(), found: [] };
+  /* a person watching sees a preview (SPEC §2): a page that draws many samples of its own draws few here */
   const drawn = async (f, t) => {
-    await f.frame(t);
+    await f.frame(t, { sample: 0, samples: 1, preview: true });
     if (!tweaks) return;
     tweaker ??= import(new URL('__film/overrides.mjs', location.href).href).then((m) => m.override);
     (await tweaker)(tweakState, tweaks);

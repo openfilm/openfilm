@@ -86,9 +86,9 @@ window.film = {
   get duration() { return inner ? inner.film.duration : 0.001; },
   width: size.w, height: size.h,
   ready,
-  async frame(t) {
-    inner.filmHost?.time?.(t);
-    await inner.film.frame(t);
+  async frame(t, how) {
+    inner.filmHost?.time?.(t, how?.sample);
+    await inner.film.frame(t, how);
     inner.filmHost?.settle?.(t);
     subs.innerHTML = filmSubtitleFrameHtml(cues, style, size, t * 1000);
     await document.fonts?.ready;

@@ -211,7 +211,7 @@ window.film = {
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `frame(t)` | function | Draw the complete picture for time `t ≥ 0` (below `duration` when there is one). If it returns a Promise, the picture is complete when it resolves. |
+| `frame(t, how)` | function | Draw the complete picture for time `t ≥ 0` (below `duration` when there is one). If it returns a Promise, the picture is complete when it resolves. `how` says which picture of the frame it is (below); a page may ignore it. |
 | `frameReadsOverrides` | boolean | Optional. When true, the host also applies the clip's overrides before `frame`, so drawing code can read values such as CSS custom properties. |
 | `duration` | number | Optional. The page's own length in seconds. Without it a page has no end, like a still: its clip's media fragment (`title.html#t=0,4`) says how long it plays, and a range is given to check or render it alone. |
 | `ready` | Promise \| () => Promise | Optional. Resolves when fonts, images, models and data are loaded. The host calls `frame` only after it settles. For web fonts, load each face used (`document.fonts.load('700 64px Fraunces')`), not only `document.fonts.ready`. |
@@ -219,14 +219,21 @@ window.film = {
 
 The frame rate is not the page's: a film is timed in seconds, and the rate is chosen when it is rendered.
 
+`how` is `{ sample, samples, preview }`. A host that averages several pictures into one frame (motion blur:
+`openfilm render --blur`) asks for each of them, `sample` 0 to `samples − 1`, each at its own moment of the frame's
+shutter; otherwise it asks for sample 0 of 1. `preview` is true when the picture is for a quick look (an editor's
+preview, a thumbnail, a check) rather than the film's own: a page may then draw it more cheaply (fewer samples, a
+coarser step), the same picture only rougher. A page called with `t` alone (by a host that does not say, or by its own
+loop) draws sample 0 of 1, not a preview.
+
 A page SHOULD set `window.film` before its `load` event. Hosts wait for it to appear (for at least 10 seconds
 after `load`) before reporting the page as not a film.
 
 ## 3. The one rule: a frame is a function of t
 
-For the same `t`, `frame` MUST produce the same picture, whatever was drawn before it and in whatever order frames
-are requested. Hosts rely on this to scrub, to render frames in parallel, to render fractions of a frame for motion
-blur, and to re-render one shot without the rest.
+For the same `t` (and the same `how`), `frame` MUST produce the same picture, whatever was drawn before it and in
+whatever order frames are requested. Hosts rely on this to scrub, to render frames in parallel, to render fractions of
+a frame for motion blur, and to re-render one shot without the rest.
 
 In practice:
 
@@ -235,6 +242,21 @@ In practice:
   do not.
 - Repaint everything each call. Do not accumulate (`x += v`) across calls; if something has history (a trail, a
   physics run), compute it from `t`, or precompute it during `ready` and look it up.
+- A picture that is the average of many random samples (a path tracer, soft shadows, depth of field) takes them
+  within one call, each seeded by its own number, not by what was drawn before: a few in a preview, otherwise all it
+  needs. Where the host averages `samples` pictures into the frame, each call takes its share, numbered on from the
+  others', so a film pays for such a shot's samples in that shot alone:
+
+  ```js
+  async frame(t, { sample = 0, samples = 1, preview = false } = {}) {
+    const n = preview ? 1 : Math.ceil(64 / samples);  // 64 samples a frame, shared among the host's pictures
+    for (let i = 0; i < n; i++) {
+      addSample(t, sample * n + i);                   // its noise seeded by its number; the picture is the average
+      await gpuDone();                                // see below
+      window.filmHost?.progress?.();
+    }
+  }
+  ```
 - Tweens that record their start values the first time they run (GSAP `to`, `from`) remember whatever was on screen
   then, which depends on the order frames were drawn. Give every tween explicit start and end values (`fromTo`).
 - Any library that runs its own clock is driven by `t` instead: `timeline.seek(t)`, `animation.currentTime = t * 1000`,
@@ -251,6 +273,15 @@ Notes for authors:
 - `window.film` may be assigned from a module script (`<script type="module">`): modules run before `load`.
 - A WebGL canvas is captured after `frame` returns. Draw inside `frame` and create the context with
   `preserveDrawingBuffer: true`, or the host may capture a cleared buffer.
+- Finish the picture before `frame` resolves: the host captures it right after, and waits for it only briefly (the
+  reference host: 30 s). Work given to the graphics chip may still be queued then, so wait for it: in WebGL, read back
+  one pixel (`gl.readPixels(0, 0, 1, 1, …)`), or fence the work (`gl.fenceSync`) and poll `gl.clientWaitSync(fence, 0,
+  0)` between awaits until it is signaled; in WebGPU, `await device.queue.onSubmittedWorkDone()`. In Chromium
+  `gl.finish()` does not wait.
+- A frame that takes long does its work in parts, awaiting between them, and calls `filmHost.progress()` after each
+  (`window.filmHost?.progress?.()`, so the page still plays without a host). A host gives up on a frame, or on
+  `ready`, only after a while without progress (the reference host: 60 s). A page whose code never yields is not heard
+  meanwhile, and fails then.
 - Lay the page out for its viewport (`innerWidth` × `innerHeight`, in CSS pixels): the same page can then be cut
   into films of other shapes. Hosts raise resolution with device pixel ratio, so a canvas should allocate
   `innerWidth × devicePixelRatio` pixels.
@@ -268,8 +299,9 @@ Notes for authors:
 
 ## 4. Hosts
 
-Before any page script runs, a host sets `window.filmHost = { version: '0.1', name }`. When it is present the page
-MUST NOT advance on its own (no self-running loop, no autoplay of media or sound). When it is absent the page is
+Before any page script runs, a host sets `window.filmHost = { version: '0.1', name }`, with `progress()`: a page calls
+it as a long `ready` or frame gets further (§3), and a page clip's call counts for the film that holds it. When
+`filmHost` is present the page MUST NOT advance on its own (no self-running loop, no autoplay of media or sound). When it is absent the page is
 being opened as an ordinary web page and SHOULD play itself, so every film is also a page you can just open:
 
 ```js
@@ -286,16 +318,19 @@ A host:
   page's own folder) as the root, so a page can load the project's assets;
 - sizes the viewport to the page's `width × height`, or the stage's (times a device pixel ratio for higher
   resolutions);
-- awaits `ready`, then calls `frame(t)` and awaits its result before capturing the viewport;
-- MAY call `frame` concurrently in separate page instances, and at fractional frame times;
+- awaits `ready`, then calls `frame(t, how)` and awaits its result before capturing the viewport;
+- MAY call `frame` concurrently in separate page instances, at fractional frame times, and for several samples of a
+  frame (§2);
+- waits for a long `ready` or frame as long as the page says it gets further (`filmHost.progress()`);
 - reports uncaught errors and failed requests from the page.
 
 From the first frame it draws, a host holds the page's clocks at the frame's `t`: `performance.now()` and
 `requestAnimationFrame` timestamps read `t` in milliseconds, `Date` reads `t` after the epoch 2026-01-01T00:00:00Z,
 CSS and Web Animations the page left running stand at `t` (a CSS transition, whose progress is history, is
-finished), and `Math.random` restarts from a seed of `t` (while loading it runs from a fixed seed). Before the first
-frame (`ready`, loading) the page runs on real time. The reference host's prelude is `FILM_CLOCK` in
-`src/host.mjs`: `filmHost.time(t)` before `frame(t)`, `filmHost.settle(t)` after it.
+finished), and `Math.random` restarts from a seed of `t` and the sample (of `t` alone for sample 0; while loading it
+runs from a fixed seed). Before the first frame (`ready`, loading) the page runs on real time. The reference host's
+prelude is `FILM_CLOCK` in `src/host.mjs`: `filmHost.time(t, sample)` before `frame(t, how)`, `filmHost.settle(t)`
+after it.
 
 The reference host also sets canvas text at font sizes no two of which share a font (§3): a px size of 1 px or more
 given to a 2D context's `font` is rounded to 1/32 px, and `ctx.font` reads back the rounded size (`FONT_GRID` in

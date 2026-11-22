@@ -35,7 +35,8 @@ const NO_END_SPAN = 4;
 /** The width a poster is drawn at: a page asked about is opened at it too, so the two share one open page. */
 const POSTER_W = 480;
 const IDLE_MS = 60_000;
-/* a thumbnail's frame that takes longer is given up (the queue of frames must not wait on one page for ever) */
+/* a thumbnail's frame that goes this long without getting further is given up (the queue of frames must not wait on
+   one page for ever; JOB_MS ends one that keeps getting further) */
 const FRAME_MS = 15_000;
 /* a whole job (the page opened, its frames drawn) that takes longer closes the browser: whatever it waits on, the
    queue goes on (the editor's requests wait on these pictures, and a browser has few connections to Studio) */
@@ -357,7 +358,8 @@ function draw(/** @type {string} */ url, /** @type {number} */ ms, /** @type {nu
       }, { list: overrides, before });
       const before = overrides ? await apply(true) : false;
       try {
-        await page.seek(Math.max(0, t), { timeoutMs: FRAME_MS });
+        /* a thumbnail is a preview (SPEC §2): a page that takes many samples of its own takes few for it */
+        await page.seek(Math.max(0, t), { timeoutMs: FRAME_MS, preview: true });
         if (overrides && !before) await apply(false);
         const taken = clear ? await clearShot(page, shot) : await shot(page, { format: 'jpeg', quality: 70 });
         if (!jpeg || taken.length > jpeg.length) jpeg = taken;

@@ -59,6 +59,16 @@ const url = (src) => new URL(srcHref(src), location.href);
 const SKIP_MISSING = new URL(location.href).searchParams.get('film-missing') === 'skip';
 const renderRanges = window.filmHost?.renderRanges;
 const ready = (a) => Promise.resolve(typeof a.ready === 'function' ? a.ready() : a.ready);
+/**
+ * Which picture of a frame a page draws (SPEC §2 `frame(t, { sample, samples, preview })`): a person watching sees a
+ * preview; an exact frame is the host's, as its `frame(t, how)` says, the film's own picture when it says nothing.
+ * Every page clip is told the same, in an object of its own.
+ */
+const PREVIEW = Object.freeze({ sample: 0, samples: 1, preview: true });
+const samplingOf = (how) => {
+  const samples = Math.max(1, Math.floor(Number(how?.samples)) || 1);
+  return { sample: Math.min(samples - 1, Math.max(0, Math.floor(Number(how?.sample)) || 0)), samples, preview: how?.preview === true };
+};
 
 /**
  * Each caption track as drawn: its layer over the picture (in its track's place in the stack), the CSS of its file's
@@ -1378,9 +1388,9 @@ async function prime(c, t) {
   c.primed = child;
   const local = sourceAt(c.span, Math.min(Math.max(0, t - c.at), c.span.length), c.row, c.native);
   try {
-    win.filmHost?.time?.(local);
+    win.filmHost?.time?.(local, PREVIEW.sample);
     if (child.frameReadsOverrides) override(c, c.preview ?? c.overrides);
-    await child.frame(local);
+    await child.frame(local, { ...PREVIEW });
     if (c.child !== child || c.shown) return;
     override(c, c.preview ?? c.overrides, filmKeyframes);
     held(c, local);
@@ -1950,8 +1960,9 @@ let draws = 0;
  * not wait for its video to be on screen; otherwise the frame is exact (an export's, `look`'s). `play`: the film is
  * playing, `rate` film seconds a second, and is at film second `now` this moment (t is the frame on its way to the
  * screen, a moment later): videos play by themselves, kept on that clock; without it, every video stops.
+ * `sampling`: which picture of the frame its pages draw (see PREVIEW): a preview while a person watches.
  */
-async function draw(t, live, play = null, how = null) {
+async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   shownT = t;
   draws++;
   const playing = live && play != null;
@@ -1985,7 +1996,7 @@ async function draw(t, live, play = null, how = null) {
     const parts = [];
     for (const c of clips) {
       if (c.kind === 'sound' || !(c.seen || c.shown || (c.kind === 'video' && c.awake) || activeAt(c, t))) continue;
-      parts.push(drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub));
+      parts.push(drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling));
     }
     const drawn = await Promise.all(parts);
     complete = live && turn === watched && drawn.every((ready) => ready !== false);
@@ -2023,7 +2034,7 @@ async function draw(t, live, play = null, how = null) {
 const LEFT_OUT = 'left out';
 
 /** One clip's part of a frame (see draw): a page coming on while watched is put in `coming`, a picture going off in `going`. */
-async function drawClip(c, t, live, play, turn, coming, going, scrub = false) {
+async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW) {
   if (c.kind === 'sound') return;
   const on = activeAt(c, t);
   const serial = draws;
@@ -2104,20 +2115,26 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false) {
   const { child, win } = c;
   const stale = () => live && (turn !== watched || !c.shown || c.child !== child);
   const local = sourceAt(c.span, t - c.at, c.row, c.native);
-  win.filmHost?.time?.(local);
+  win.filmHost?.time?.(local, sampling.sample);
   if (child.frameReadsOverrides) override(c, c.preview ?? c.overrides);
-  /* a page's error says which clip and which of its own seconds, not only the film's t */
-  try { await child.frame(local); }
-  catch (e) { if (stale()) return false; throw new Error(`clip "${c.id}" (${c.src}) at its ${Number(local.toFixed(3))}s: ${e?.message ?? e}`); }
+  /* a page's error says which clip and which of its own seconds (and samples), not only the film's t */
+  try { await child.frame(local, { ...sampling }); }
+  catch (e) {
+    if (stale()) return false;
+    const of = sampling.samples > 1 ? ` (sample ${sampling.sample} of ${sampling.samples})` : '';
+    throw new Error(`clip "${c.id}" (${c.src}) at its ${Number(local.toFixed(3))}s${of}: ${e?.message ?? e}`);
+  }
   if (stale()) return false;
   win.filmHost?.settle?.(local);
   if (!live) { c.follows = await mediaShown(win.document, steady); c.exactAt = serial; }
   c.drawn = true;
   override(c, c.preview ?? c.overrides, filmKeyframes);
   held(c, local);
-  /* drawn again once they are in: the page laid its frame out without them */
+  /* drawn again once they are in: the page laid its frame out without them, from its clock and its seed as they were
+     (its random numbers as any drawing of t draws them) */
   if (!live && await overrideFonts(c)) {
-    await c.child.frame(local);
+    c.win.filmHost?.time?.(local, sampling.sample);
+    await c.child.frame(local, { ...sampling });
     c.win.filmHost?.settle?.(local);
     held(c, local);
   }
@@ -2322,7 +2339,7 @@ window.film = {
   },
   width: stage.w, height: stage.h,
   ready: loading,
-  frame(t) { return draw(t, false); },
+  frame(t, how) { return draw(t, false, null, null, samplingOf(how)); },
 };
 
 /* for every tool that plays the film's sound (render, look, Studio's preview and exports): what is heard, where, how
@@ -2496,9 +2513,9 @@ async function cue(c, row, track, t, fresh) {
     await wake(c);
     if (!c.child) return;
     const local = sourceAt(span, t - at, row, c.native);
-    c.win.filmHost?.time?.(local);
+    c.win.filmHost?.time?.(local, PREVIEW.sample);
     if (c.child.frameReadsOverrides) override(c, c.overrides);
-    await c.child.frame(local);
+    await c.child.frame(local, { ...PREVIEW });
     c.win.filmHost?.settle?.(local);
     c.drawn = true;
     override(c, c.overrides, filmKeyframes);

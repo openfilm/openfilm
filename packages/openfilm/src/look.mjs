@@ -81,8 +81,9 @@ export async function look(args, opts = {}) {
     const dur = end;
     const clamp = (t) => Math.min(Math.max(0, t), dur - 1e-3);
     // PNG with alpha: a page meant as a layer (white type, nothing behind it) is judged by what it draws, not by a
-    // default white it never asked for.
-    const shoot = async (t) => { await film.seek(clamp(t)); return film.capture({ format: 'png' }); };
+    // default white it never asked for. Every picture of a look is a preview (SPEC §2): a page that takes many
+    // samples of its own takes few here, and its check is of those.
+    const shoot = async (t) => { await film.seek(clamp(t), { preview: true }); return film.capture({ format: 'png' }); };
 
     /* the stretch the sheet and its sound cover */
     let span = at != null ? [at, at] : range ?? [0, end];
@@ -97,7 +98,7 @@ export async function look(args, opts = {}) {
       files.push(file);
       /* another frame between: half the film away, or a second on for a page with no end */
       await shoot(Number.isFinite(dur) ? (t < dur / 2 ? t + dur / 2 : t - dur / 2) : t + 1);
-      await film.seek(t);
+      await film.seek(t, { preview: true });
       const again = await film.capture({ format: 'png' });
       if (await compare([[t, png, again]], 'png')) passed.push('drawn again after another frame: same picture');
     } else {
@@ -205,7 +206,7 @@ export async function look(args, opts = {}) {
     for (const c of cuts.slice(0, 60)) {
       const t = c.at + (Math.min(c.end, end) - c.at) / 2;
       if (t < from || t >= Math.min(to, c.end, end)) continue;
-      await film.seek(t);
+      await film.seek(t, { preview: true });
       if (await spread(browser, await film.capture({ format: 'png' })) < 6) flat.push(`${fmt(t)} (${c.id})`);
     }
     if (flat.length) warnings.push(`the picture is one flat color halfway through ${flat.length === 1 ? 'a clip' : 'clips'}: ${flat.join(', ')}; if that is not meant, its page or media drew nothing there`);
