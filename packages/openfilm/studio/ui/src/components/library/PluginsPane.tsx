@@ -489,8 +489,8 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
 
   /* one's own profile (the account menu's way to it): their page as anyone's, or, with none yet, made here */
   if (line === 'me' && !me.profile) {
-    return me.read ? <ProfileStart signedIn={me.signedIn} avatar={me.avatar} shownName={me.shownName} suggested={me.suggested}
-      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} /> : null;
+    return me.read ? <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.suggested}
+      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} /> : null;
   }
   /* an author's page: what they made, plugins and skills as Discover lists them, then the library's things */
   const authorWho = line.startsWith('author:') ? line.slice('author:'.length) : line === 'me' ? me.profile?.name ?? null : null;
@@ -1454,15 +1454,18 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 function useOwnProfile(wanted: boolean) {
   const t = useT();
   const { own } = useOpenFilmAccount();
-  const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '' });
+  const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: false });
   const [again, setAgain] = React.useState(0);
+  /* signed in here (the account menu's own say): the Community not answering is not being signed out */
+  const accountIn = Boolean(own?.source);
   React.useEffect(() => {
     if (!wanted) return undefined;
     let live = true;
-    void shareApi.profile().then((r) => { if (live) setState({ read: true, signedIn: r.signedIn, profile: r.profile, suggested: r.suggested ?? '' }); },
-      () => { if (live) setState({ read: true, signedIn: false, profile: null, suggested: '' }); });
+    void shareApi.profile().then((r) => {
+      if (live) setState({ read: true, signedIn: r.signedIn || accountIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn });
+    }, () => { if (live) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: accountIn }); });
     return () => { live = false; };
-  }, [wanted, again, own?.source]);
+  }, [wanted, again, accountIn]);
   const make = async (words: { name: string; displayName: string }) => {
     try { await shareApi.saveProfile(words); } catch (e) {
       const code = e instanceof SourceError ? e.code : null;
@@ -1470,7 +1473,7 @@ function useOwnProfile(wanted: boolean) {
     }
     setAgain((n) => n + 1);
   };
-  return { ...state, make, avatar: own?.profile?.avatar ?? null, shownName: own?.profile?.name || own?.account || '' };
+  return { ...state, make, retry: () => setAgain((n) => n + 1), avatar: own?.profile?.avatar ?? null, shownName: own?.profile?.name || own?.account || '' };
 }
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */

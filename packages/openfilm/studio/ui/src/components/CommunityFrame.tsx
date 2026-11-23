@@ -18,8 +18,8 @@ import styles from './CommunityFrame.module.css';
 export type CommunityMenuItem = { id: string; label: string; badge?: string; onPick: () => void } | { heading: string } | { rule: true };
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
 
-export function CommunityFrame({ home, onHome, crumbs, back, forward, search, onPublish, publishLabel, chips, trailing, children }: {
-  /** the Community's own name, the first word of the way: pressed, its first page */
+export function CommunityFrame({ home, onHome, crumbs, back, forward, search, onPublish, publishLabel, chips, trailing, bare = false, children }: {
+  /** the Community's own name, the first word of the way: pressed, its first page (`bare`: the page's title) */
   home: string;
   onHome: () => void;
   /** where one is after it: a place, then one thing's page */
@@ -33,6 +33,8 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
   chips: readonly CommunityChip[];
   /** what the place shown adds at its head's right (Saved: adding from a folder or a link) */
   trailing?: React.ReactNode;
+  /** a page of the person's own shown here (their profile): the bar has its title alone, with the steps back and on */
+  bare?: boolean;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -57,19 +59,23 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
         <button type="button" className={styles.step} aria-label={t('desktopNavigation.communityBack')} title={t('desktopNavigation.communityBack')} disabled={!back} onClick={back}><ArrowLeft size={15} aria-hidden /></button>
         <button type="button" className={styles.step} aria-label={t('desktopNavigation.communityForward')} title={t('desktopNavigation.communityForward')} disabled={!forward} onClick={forward}><ArrowRight size={15} aria-hidden /></button>
         <nav className={styles.way} aria-label={home}>
-          <button type="button" aria-current={crumbs.length ? undefined : 'page'} onClick={onHome}>{home}</button>
-          {crumbs.map((crumb, index) => <React.Fragment key={`${index}:${crumb}`}>
-            <ChevronRight size={12} aria-hidden /><span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{crumb}</span>
-          </React.Fragment>)}
+          {bare ? <span aria-current="page">{home}</span> : <>
+            <button type="button" aria-current={crumbs.length ? undefined : 'page'} onClick={onHome}>{home}</button>
+            {crumbs.map((crumb, index) => <React.Fragment key={`${index}:${crumb}`}>
+              <ChevronRight size={12} aria-hidden /><span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{crumb}</span>
+            </React.Fragment>)}
+          </>}
         </nav>
-        <label className={styles.search}>
-          <Search size={14} strokeWidth={1.8} aria-hidden />
-          <input ref={search.inputRef} type="search" value={search.value} placeholder={search.placeholder} aria-label={search.placeholder}
-            onChange={event => search.onChange(event.target.value)} />
-        </label>
-        <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
-          <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
-        </button>
+        {bare ? null : <>
+          <label className={styles.search}>
+            <Search size={14} strokeWidth={1.8} aria-hidden />
+            <input ref={search.inputRef} type="search" value={search.value} placeholder={search.placeholder} aria-label={search.placeholder}
+              onChange={event => search.onChange(event.target.value)} />
+          </label>
+          <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
+            <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
+          </button>
+        </>}
       </header>
       <InSidePage.Provider value={true}>
         <SidePageLead.Provider value={lead}>

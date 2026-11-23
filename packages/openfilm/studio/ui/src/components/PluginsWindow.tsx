@@ -105,7 +105,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins} focusFirst={search}
         onEscape={() => { if (!page) return false; showPluginsPage(null); return true; }}>
-        <CommunityFrame home={t('assetDrawer.pluginsWindow')} onHome={() => showPluginsLine('featured')}
+        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => showPluginsLine('featured')} bare={line === 'me'}
           crumbs={[...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
           back={trail.index > 0 ? () => step(trail.index - 1) : undefined}
           forward={trail.index < trail.entries.length - 1 ? () => step(trail.index + 1) : undefined}

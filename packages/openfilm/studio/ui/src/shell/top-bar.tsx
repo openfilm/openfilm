@@ -240,9 +240,11 @@ function DesktopHeader({ frame, navigation, menu, children }: {
   const chatOpen = Boolean(frame.chat?.open);
 
   /* The sidebar's pages, right of it in place of the chat and the editor: the projects or the Community, one at a time. */
-  const community = usePluginsWindow().open;
+  const pluginsWindow = usePluginsWindow();
+  const community = pluginsWindow.open;
   const [library, setLibrary] = React.useState(false);
-  const page: SidePage | null = community ? 'community' : frame.projectsOpen !== false ? 'projects' : library ? 'library' : null;
+  /* the person's own profile is shown in the Community's place, but is not the Community: no place is lit for it */
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : null;
   const { setProjectsOpen, setLoaded } = frame;
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); } }, [community, setProjectsOpen]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); } }, [frame.projectsOpen]);

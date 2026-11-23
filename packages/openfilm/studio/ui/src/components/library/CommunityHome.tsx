@@ -660,12 +660,14 @@ function PeopleDialog({ name, shownName, counts, first, onClose }: {
 
 /**
  * One's own profile before there is one: signed out, the way to sign in; signed in, the page made here, with the name
- * people find them by (the one suggested, theirs to change) and the name shown.
+ * people find them by (the one suggested, theirs to change) and the name shown; signed in while the Community does not
+ * answer (`failed`: this OpenFilm's service has no Community yet, or no connection), who they are and the way to ask again.
  */
-export function ProfileStart({ signedIn, avatar, shownName, suggested, onSignIn, onMake }: {
-  signedIn: boolean; avatar?: string | null; shownName: string; suggested: string;
+export function ProfileStart({ signedIn, failed = false, avatar, shownName, suggested, onSignIn, onMake, onRetry }: {
+  signedIn: boolean; failed?: boolean; avatar?: string | null; shownName: string; suggested: string;
   onSignIn: () => void;
   onMake: (words: { name: string; displayName: string }) => Promise<void>;
+  onRetry?: () => void;
 }) {
   const t = useT();
   const [name, setName] = React.useState(suggested);
@@ -687,9 +689,11 @@ export function ProfileStart({ signedIn, avatar, shownName, suggested, onSignIn,
               {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" /> : <span className={styles.profileBlank}><UserRound size={44} aria-hidden /></span>}
             </span>
           </div>
-          <h1 className={styles.makerName}>{signedIn ? t('communityHome.makeProfileTitle') : t('communityHome.profile')}</h1>
-          <p className={styles.makerBio}>{signedIn ? t('communityHome.makeProfileNote') : t('communityHome.profileSignedOut')}</p>
-          {signedIn ? (
+          <h1 className={styles.makerName}>{failed ? shownName || t('communityHome.profile') : signedIn ? t('communityHome.makeProfileTitle') : t('communityHome.profile')}</h1>
+          <p className={styles.makerBio}>{failed ? t('communityHome.profileUnavailable') : signedIn ? t('communityHome.makeProfileNote') : t('communityHome.profileSignedOut')}</p>
+          {failed ? (
+            <div className={styles.makerActions}><button type="button" className={styles.makerEdit} onClick={onRetry}>{t('communityHome.profileRetry')}</button></div>
+          ) : signedIn ? (
             <div className={styles.makerEditor} data-profile-start>
               <label className={styles.makerField}><span>{t('assetDrawer.shareDisplayName')}</span><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={60} /></label>
               <label className={styles.makerField}><span>{t('communityHome.handle')}</span><span className={styles.makerAt}>@<input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} maxLength={30} spellCheck={false} /></span></label>
