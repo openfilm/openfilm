@@ -112,12 +112,13 @@ function probed(file) {
  * The film's pictures as its page has them, each one composed here or said why not (`why`); null when the film is
  * drawn in the browser whole (a camera in 3D, a picture behind the stage, a page that is not a film's).
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready
- * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string,
+ * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string, timeline?: string,
  *   graded?: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null }} how
+ *   `timeline`: the film.html the page was served (a host's edit, as render's `timeline`), else the one on disk
  * @returns {Promise<Film | null>}
  */
-export async function composeLayers(film, { root, entry, browser, renderer = '', graded }) {
-  const doc = readFilmFile(readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
+export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded }) {
+  const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
   const facts = doc && await film.page.evaluate(pageLayers).catch(() => null);
   if (!doc || !facts || facts.depth !== 'none' || facts.picture !== 'none') return null;
   const rgb = /^rgba?\((\d+), (\d+), (\d+)(?:, 1)?\)$/.exec(facts.ground);
@@ -594,11 +595,11 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
  * frames as runs (composeRuns). Null when nothing is composed. `picture(f, state)` draws the pages' picture of a
  * state at frame f, once (a PNG with alpha in the render's folder); `close()` lets go of the pages it opened and
  * removes the pictures.
- * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string,
+ * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, scale, size, rate, f0, f1, end, second, workers, graded }) {
+export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded }) {
   const { FilmPage } = await import('./host.mjs');
   /** @type {import('./host.mjs').FilmPage | null} */
   let drawn = await FilmPage.open(browser, site.url, entry, { scale });
@@ -613,7 +614,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, s
     if (folder) rmSync(folder, { recursive: true, force: true });
   };
   try {
-    const film = await composeLayers(drawn, { root, entry, browser, renderer, graded });
+    const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded });
     if (!film || !film.layers.some((l) => l.look)) { await close(); return null; }
     const alone = pages = await FilmPage.open(browser, site.url, entry, { scale, transparent: true });
     await pagesAlone(alone);

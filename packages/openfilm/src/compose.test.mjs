@@ -124,3 +124,26 @@ test('a film of footage in boxes, a still and a title composed by ffmpeg is the 
     if (!process.env.KEEP_DIR) rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('composed from the film a host serves (its edit), not the film.html on disk', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-compose-timeline-'));
+  try {
+    mkdirSync(join(dir, 'assets'));
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '2', '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', join(dir, 'assets', 'a.mp4')]);
+    const film = (/** @type {number[]} */ time, /** @type {string} */ style) => filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'a', src: 'assets/a.mp4', time, volume: 0, style }] }] });
+    /* on disk the clip plays its first second in the left half; the edit being exported plays from half a second on,
+       in the right half, darker */
+    writeFileSync(join(dir, 'film.html'), film([0, 1], 'left: 0px; top: 0px; width: 320px; height: 360px; object-fit: cover'));
+    const timeline = film([0.5, 1.5], 'left: 320px; top: 0px; width: 320px; height: 360px; object-fit: cover; filter: brightness(0.6)');
+    const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
+    const quiet = { silent: true, onProgress() {}, workers: 1, fps: 30, format: LOSSLESS, timeline };
+    const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4') });
+    const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), compose: false });
+    assert.equal(made.composed, 30, made.lines.join('\n'));
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
+    const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+    assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
