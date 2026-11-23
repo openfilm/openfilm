@@ -511,10 +511,9 @@ export function MyProfileRow({ stamp = 0, onOpen }: { stamp?: number; onOpen: (n
   }, [stamp]);
   if (!profile) return null;
   const named = profile.displayName && profile.displayName !== profile.name ? `${profile.displayName} (@${profile.name})` : `@${profile.name}`;
-  const shown = profile.id ? `${named} · ${t('assetDrawer.uid').replace('{id}', String(profile.id))}` : named;
   return (
-    <div className="mb-8 flex items-center gap-4" data-my-profile={profile.name} data-my-uid={profile.id}>
-      <p className="min-w-0 flex-1 truncate text-[14px] text-[var(--text-muted)]">{t('assetDrawer.shareAs').replace('{name}', () => shown)}</p>
+    <div className="mb-8 flex items-center gap-4" data-my-profile={profile.name}>
+      <p className="min-w-0 flex-1 truncate text-[14px] text-[var(--text-muted)]">{t('assetDrawer.shareAs').replace('{name}', () => named)}</p>
       <SettingsButton onClick={() => onOpen(profile.name)}>{t('assetDrawer.myPage')}</SettingsButton>
     </div>
   );
@@ -600,7 +599,7 @@ export function AuthorHead({ name }: { name: string }) {
           {profile.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" className="h-14 w-14 shrink-0 rounded-full bg-[var(--bg-field)] object-cover" />
             : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--bg-field)] text-[20px] font-semibold uppercase text-[var(--text-muted)]">{(profile.displayName || profile.name).slice(0, 1)}</span>}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[17px] font-semibold text-[var(--text)]">{profile.displayName} <span className="font-normal text-[var(--text-faint)]">@{profile.name}{profile.id ? ` · ${t('assetDrawer.uid').replace('{id}', String(profile.id))}` : ''}</span></p>
+            <p className="truncate text-[17px] font-semibold text-[var(--text)]">{profile.displayName} <span className="font-normal text-[var(--text-faint)]">@{profile.name}</span></p>
             {profile.bio ? <p className="mt-0.5 text-[14px] leading-relaxed text-[var(--text-muted)]">{profile.bio}</p> : null}
             {Number.isFinite(year) ? <p className="mt-0.5 text-[13px] text-[var(--text-faint)]">{t('assetDrawer.authorSince').replace('{year}', String(year))}</p> : null}
           </div>

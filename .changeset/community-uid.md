@@ -2,4 +2,4 @@
 "openfilm": patch
 ---
 
-Every OpenFilm account has a UID, a number that never changes, and a maker's page in the Community shows it beside their name, as does your own when you share. A page can be found by its UID as well as its name. A name in the Community now needs at least one letter, since digits alone are a UID; a mail address of digits alone suggests a name that starts with "u".
+Who someone is in the Community is their @name: a maker's page and the line saying who you share as show it, and a page is found by it. A name in the Community needs at least one letter; a mail address of digits alone suggests a name that starts with "u".

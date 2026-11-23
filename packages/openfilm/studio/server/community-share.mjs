@@ -62,7 +62,11 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const api = () => serviceUrl('API', 'https://openfilm.dev');
 
 /** @typedef {{ fetch?: typeof fetch }} Options */
-/** @typedef {{ id?: number, name: string, displayName: string, bio: string, avatar: string | null, since: string }} Profile `id`: the account's UID */
+/**
+ * @typedef {{ id?: number, name: string, displayName: string, bio: string, avatar: string | null, since: string, pronouns?: string,
+ *   headline?: string, location?: string, links?: string[], followers?: number, following?: number }} Profile
+ * Who they are in the Community is `@name`; `id`, the account's number inside OpenFilm, is never shown.
+ */
 /** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
  * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
@@ -102,8 +106,8 @@ async function ask(method, path, { key, body, fetch: get = fetch, timeoutMs = 30
 
 /**
  * The person's name and page in the Community. Not signed in: `{ signedIn: false, profile: null }`. Signed in: `id`,
- * their account's UID (it has one before any name); with no name yet, `profile` null and `suggested`, a free name they
- * could take.
+ * their account's number inside OpenFilm (never shown); with no name yet, `profile` null and `suggested`, a free name
+ * they could take.
  * @param {Options} [o] @returns {Promise<{ signedIn: boolean, profile: Profile | null, id?: number, suggested?: string }>}
  */
 export async function communityProfile({ fetch: get } = {}) {
@@ -117,24 +121,23 @@ export async function communityProfile({ fetch: get } = {}) {
 export async function saveCommunityProfile(body, { fetch: get } = {}) {
   const key = await accountKey();
   if (!key) throw signInFirst();
-  const { name, displayName, bio, avatar } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
-  const { profile } = await ask('PUT', '/v1/community/profile', { key, fetch: get, body: { name, displayName, bio, avatar } });
+  const { name, displayName, bio, avatar, pronouns, headline, location, links } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
+  const { profile } = await ask('PUT', '/v1/community/profile', { key, fetch: get, body: { name, displayName, bio, avatar, pronouns, headline, location, links } });
   publicProfiles.delete(profile?.name);
   return { signedIn: true, profile: /** @type {Profile} */ (profile) };
 }
 
 /** @type {Map<string, { at: number, profile: Profile | null }>} */
 const publicProfiles = new Map();
-const PROFILE_MAX_AGE_MS = 5 * 60_000;
+const PROFILE_MAX_AGE_MS = 60_000;
 
 /**
- * Anyone's page in the Community, or null when no account has that name (a GitHub author's name has none). Kept five
- * minutes; a service that cannot be reached answers null and is asked again.
+ * Anyone's page in the Community, or null when no account has that name (a GitHub author's name has none). Kept a
+ * minute; a service that cannot be reached answers null and is asked again.
  * @param {string} name @param {Options & { now?: number }} [o] @returns {Promise<Profile | null>}
  */
 export async function publicProfile(name, { fetch: get, now = Date.now() } = {}) {
-  /* a name in the Community, or a UID (a number from 1) */
-  if (!/^[1-9][0-9]{0,14}$|^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) return null;
+  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) return null;
   const kept = publicProfiles.get(name);
   if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return kept.profile;
   try {
@@ -145,6 +148,23 @@ export async function publicProfile(name, { fetch: get, now = Date.now() } = {})
     if (e instanceof HttpError && e.status === 404) { publicProfiles.set(name, { at: now, profile: null }); return null; }
     return null;
   }
+}
+
+/**
+ * Whether the person follows someone in the Community, and how many do (GET); following them or not (`on`, PUT/DELETE).
+ * Not signed in: `{ signedIn: false }`, and following asks them to sign in first.
+ * @param {string} name @param {boolean | null} on null: only ask @param {Options} [o]
+ * @returns {Promise<{ signedIn: boolean, following?: boolean, followers?: number }>}
+ */
+export async function follow(name, on = null, { fetch: get } = {}) {
+  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
+  const key = await accountKey();
+  if (!key) { if (on === null) return { signedIn: false }; throw signInFirst(); }
+  const { following, followers } = await ask(on === null ? 'GET' : on ? 'PUT' : 'DELETE', `/v1/community/follows/${name}`, { key, fetch: get, timeoutMs: 10_000 });
+  /* their page's count is what was just said */
+  const kept = publicProfiles.get(name);
+  if (kept?.profile) kept.profile = { ...kept.profile, followers };
+  return { signedIn: true, following: Boolean(following), followers: Number(followers) || 0 };
 }
 
 /** A name for an item from its file's: what of it is Latin letters and digits, as a slug; '' when none of it is. */

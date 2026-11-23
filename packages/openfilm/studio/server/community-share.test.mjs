@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { communityProfile, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareable, slugOf, startShare } from './community-share.mjs';
+import { communityProfile, follow, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareable, slugOf, startShare } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -105,7 +105,7 @@ test('the person\'s page in the Community: none when signed out; a name is taken
   await assert.rejects(communityProfile({ fetch: async () => { throw new Error('offline'); } }), (e) => e.status === 502 && e.extra.code === 'network');
 });
 
-test('anyone\'s page is read with no key, by name or UID, and kept a while; a name with no account has none', async (t) => {
+test('anyone\'s page is read with no key, by name, and kept a while; a name with no account has none', async (t) => {
   fixture(t);
   const noor = { id: 2, name: 'noor', displayName: 'Noor', bio: 'Trains.', avatar: null, since: '2026-11-01T00:00:00.000Z' };
   const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor }, 'GET /v1/community/profiles/2': { profile: noor } });
@@ -113,10 +113,28 @@ test('anyone\'s page is read with no key, by name or UID, and kept a while; a na
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 2000 }))?.displayName, 'Noor');
   assert.equal(await publicProfile('riverisbuilding', { fetch: cloud.get, now: 1000 }), null);
   assert.equal(await publicProfile('Not A Name', { fetch: cloud.get }), null);
-  /* by UID, as small as it is */
-  assert.equal((await publicProfile('2', { fetch: cloud.get, now: 1000 }))?.name, 'noor');
-  assert.equal(await publicProfile('02', { fetch: cloud.get }), null);
-  assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null], ['GET /v1/community/profiles/2', null]]);
+  /* who someone is, is their @name: the account's number finds no one */
+  assert.equal(await publicProfile('2', { fetch: cloud.get, now: 1000 }), null);
+  assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null]]);
+});
+
+test('following someone: asked, done and undone with the person\'s key; their page\'s count follows; signed out, asked to sign in', async (t) => {
+  fixture(t);
+  const cloud = service({
+    'GET /v1/community/profiles/noor': { profile: { id: 3, name: 'noor', displayName: 'Noor', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z', followers: 0 } },
+    'GET /v1/community/follows/noor': { following: false, followers: 0 },
+    'PUT /v1/community/follows/noor': { following: true, followers: 1 },
+    'DELETE /v1/community/follows/noor': { following: false, followers: 0 },
+  });
+  assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1e9 }))?.followers, 0);
+  assert.deepEqual(await follow('noor', null, { fetch: cloud.get }), { signedIn: true, following: false, followers: 0 });
+  assert.deepEqual(await follow('noor', true, { fetch: cloud.get }), { signedIn: true, following: true, followers: 1 });
+  assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1e9 + 1000 }))?.followers, 1, 'the kept page says what was just said');
+  assert.deepEqual(await follow('noor', false, { fetch: cloud.get }), { signedIn: true, following: false, followers: 0 });
+  assert.deepEqual(cloud.calls.filter((c) => c.what.includes('follows')).map((c) => [c.what, c.authorization]), [
+    ['GET /v1/community/follows/noor', 'Bearer ofk_test_key'], ['PUT /v1/community/follows/noor', 'Bearer ofk_test_key'], ['DELETE /v1/community/follows/noor', 'Bearer ofk_test_key'],
+  ]);
+  await assert.rejects(follow('Not A Name', true, { fetch: cloud.get }), (e) => e.status === 404);
 });
 
 test('sharing: each file is checked and hashed here, a video gets a poster, only what the service lacks is uploaded, then it is handed over', async (t) => {

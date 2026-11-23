@@ -4,11 +4,11 @@
  * feedback; a star.
  *
  * As the account's menu (the sidebar's foot, the account button), it opens on who the person is: their picture and
- * name, their name in the Community and UID (copied with a click), and the way to their page there, or to make one;
+ * name, their @name in the Community (who they are there), and the way to their page there, or to make one;
  * then what they shared (how many are in review) and what they saved; then the rest, and signing in or out.
  */
 import React from 'react';
-import { Bookmark, ChevronRight, ChevronsUpDown, Copy, LogIn, LogOut, MessageSquare, Settings2, Star, Upload, UserRound, Users } from 'lucide-react';
+import { Bookmark, ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Settings2, Star, Upload, UserRound, Users } from 'lucide-react';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
@@ -184,7 +184,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     </button>}>
     <div ref={panel} id={id} data-app-menu role="menu" tabIndex={-1} aria-label={menuLabel}
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
-      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} onCopied={(text) => toast.show(text)} row={row} /> : null}
+      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} row={row} /> : null}
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
@@ -223,22 +223,22 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
 type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => React.ReactNode;
 
 /**
- * Who the person is, at the account menu's top: signed in, their picture and name, their name in the Community and
- * UID, the way to their page there (or to make one, on Publish), what they shared and what they saved; signed out, the
+ * Who the person is, at the account menu's top: signed in, their picture and name, their @name in the Community, the
+ * way to their page there (or to make one, on Publish), what they shared and what they saved; signed out, the
  * way to sign in. Read as the menu opens.
  */
-function AccountHead({ onPick, onCopied, row }: { onPick: () => void; onCopied: (text: string) => void; row: Row }) {
+function AccountHead({ onPick, row }: { onPick: () => void; row: Row }) {
   const t = useT();
   const { own } = useOpenFilmAccount();
   const providers = useProviders();
   /* signed in, or a key from the environment (accountState) */
   const signedIn = Boolean(own?.source);
-  const [community, setCommunity] = React.useState<{ profile: CommunityProfile | null; id?: number } | null>(null);
+  const [community, setCommunity] = React.useState<{ profile: CommunityProfile | null } | null>(null);
   const [waiting, setWaiting] = React.useState(0);
   React.useEffect(() => {
     if (!signedIn) return;
     let live = true;
-    void shareApi.profile().then((r) => { if (live) setCommunity({ profile: r.profile, ...(r.id ? { id: r.id } : {}) }); }, () => {});
+    void shareApi.profile().then((r) => { if (live) setCommunity({ profile: r.profile }); }, () => {});
     void shareApi.submissions().then((r) => { if (live) setWaiting(r.submissions.filter((s) => s.state === 'reviewing').length); }, () => {});
     return () => { live = false; };
   }, [signedIn]);
@@ -253,12 +253,7 @@ function AccountHead({ onPick, onCopied, row }: { onPick: () => void; onCopied: 
     );
   }
   const profile = community?.profile ?? null;
-  const uid = profile?.id ?? community?.id;
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
-  const copyUid = async () => {
-    if (!uid) return;
-    try { await navigator.clipboard.writeText(String(uid)); onCopied(t('appMenu.uidCopied').replace('{id}', String(uid))); } catch { /* not copied */ }
-  };
   return (
     <>
       <div className={styles.accountHead} data-account-head={profile?.name ?? 'no-page'}>
@@ -266,12 +261,7 @@ function AccountHead({ onPick, onCopied, row }: { onPick: () => void; onCopied: 
           <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={36} />
           <div className={styles.accountNames}>
             <b>{name}</b>
-            {profile || uid ? (
-              <button type="button" role="menuitem" tabIndex={-1} className={styles.accountUid} title={t('appMenu.copyUid')} onClick={() => void copyUid()} data-account-uid={uid}>
-                <span>{profile ? `@${profile.name}` : ''}{profile && uid ? ' · ' : ''}{uid ? t('assetDrawer.uid').replace('{id}', String(uid)) : ''}</span>
-                {uid ? <Copy size={11} aria-hidden /> : null}
-              </button>
-            ) : null}
+            {profile ? <span className={styles.accountHandle} data-account-handle>@{profile.name}</span> : null}
           </div>
         </div>
         <button type="button" role="menuitem" tabIndex={-1} className={styles.accountButton} data-account-page

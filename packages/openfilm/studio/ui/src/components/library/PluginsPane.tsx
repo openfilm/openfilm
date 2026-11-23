@@ -46,7 +46,7 @@ import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { CommunityHome, CreatorPage, CreatorsPage, Shelf as HomeShelf, TutorialsPage, type CreatorWorks } from './CommunityHome';
+import { CommunityHome, CreatorPage, CreatorsPage, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -61,7 +61,7 @@ import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
 import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
-import { askShareFilm, shareApi, useAskedShare, type CommunityProfile } from '@/lib/community-share';
+import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
@@ -491,16 +491,20 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
     if (inPage) {
       const mine = found.filter((k) => ownerOf(k) === who);
       const theirPacks = (library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone && matches(nameOf(p.name, lang), p.by));
-      const works = {
-        films: theirFilms.map((e) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />),
-        skills: mine.filter((k) => !isPlugin(k)).map(catalogCard),
-        plugins: mine.filter((k) => isPlugin(k)).map(catalogCard),
-        things: [...theirPacks.map(packTile), ...theirThings.map(assetTile)],
-      };
+      const resources: CreatorResource[] = [
+        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: e.title, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
+        ...mine.map((k): CreatorResource => ({
+          key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, users: stats[k.uid]?.installs ?? null, onOpen: () => open(k.uid),
+          cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
+            : <SkillCover skill={k} title={words(k).title} playing={hover} />),
+        })),
+        ...theirPacks.map((p): CreatorResource => ({ key: `pack:${p.id}`, kind: 'things', title: nameOf(p.name, lang), cover: () => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) })),
+        ...theirThings.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'things', title: nameOf(it.name, lang), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
+      ];
       return (
         <>
           {consent.dialog}
-          <CreatorView key={line} name={who} works={works} installs={mine.reduce((n, k) => n + (stats[k.uid]?.installs ?? 0), 0)} />
+          <CreatorView key={line} name={who} resources={resources} />
           {lightbox}
         </>
       );
@@ -1419,17 +1423,20 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
-function CreatorView({ name, works, installs }: { name: string; works: CreatorWorks; installs: number }) {
+function CreatorView({ name, resources }: { name: string; resources: CreatorResource[] }) {
   const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
   const [own, setOwn] = React.useState(false);
+  const [signedIn, setSignedIn] = React.useState(false);
+  const [following, setFollowing] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     let live = true;
     void shareApi.author(name).then((p) => { if (live) setProfile(p); });
-    void shareApi.profile().then((r) => { if (live) setOwn(r.profile?.name === name); }, () => {});
+    void shareApi.profile().then((r) => { if (live) { setOwn(r.profile?.name === name); setSignedIn(r.signedIn); } }, () => {});
+    void shareApi.follow(name).then((r) => { if (live) setFollowing(r.following ?? null); }, () => {});
     return () => { live = false; };
   }, [name]);
   const t = useT();
-  const onEdit = async (words: { name?: string; displayName: string; bio: string }) => {
+  const onEdit = async (words: CommunityProfileWords) => {
     let saved;
     try { saved = await shareApi.saveProfile(words); } catch (e) {
       /* in the editor's words when it knows why */
@@ -1440,7 +1447,12 @@ function CreatorView({ name, works, installs }: { name: string; works: CreatorWo
     /* a new name: its page is under it now */
     if (words.name && saved.profile.name !== name) showPluginsLine(`author:${saved.profile.name}`);
   };
-  return <CreatorPage name={name} works={works} installs={installs} profile={profile} own={own} onEdit={onEdit} onSubmissions={() => showPluginsLine('publish')} />;
+  const onFollow = async (on: boolean) => {
+    const r = await shareApi.follow(name, on);
+    setFollowing(r.following ?? on);
+    if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
+  };
+  return <CreatorPage name={name} resources={resources} profile={profile} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow} onSubmissions={() => showPluginsLine('publish')} />;
 }
 
 /**

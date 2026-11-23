@@ -83,7 +83,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { communityProfile, filmShareable, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
+import { communityProfile, filmShareable, follow, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
@@ -1035,6 +1035,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        far it is), and what they shared with how each review went (GET `submissions`) */
     if (parts[0] === 'community' && parts[1] === 'profile' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
       return json(res, 200, req.method === 'PUT' ? await saveCommunityProfile(await readJson(req)) : await communityProfile());
+    }
+    /* following someone in the Community (GET: whether; PUT: follow; DELETE: stop), community-share.mjs follow */
+    if (parts[0] === 'community' && parts[1] === 'follows' && parts.length === 3 && (req.method === 'GET' || req.method === 'PUT' || req.method === 'DELETE')) {
+      return json(res, 200, await follow(decodeURIComponent(parts[2]), req.method === 'GET' ? null : req.method === 'PUT'));
     }
     if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 3 && req.method === 'GET') {
       return json(res, 200, { profile: await publicProfile(parts[2]) });
