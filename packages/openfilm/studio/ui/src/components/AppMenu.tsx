@@ -4,11 +4,12 @@
  * feedback; a star.
  *
  * As the account's menu (the sidebar's foot, the account button), it opens on who the person is: their picture and
- * name, their @name in the Community (who they are there), and the way to their page there, or to make one;
- * then what they shared (how many are in review) and what they saved; then the rest, and signing in or out.
+ * name, their @name in the Community (who they are there), and the way to their profile there (where what they shared
+ * is, and how its review goes; made there when they have none); then the rest, and signing in or out. What they saved
+ * is the Community's (its Saved).
  */
 import React from 'react';
-import { Bookmark, ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Settings2, Star, Upload, UserRound, Users } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown, CircleUserRound, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
@@ -223,9 +224,8 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
 type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => React.ReactNode;
 
 /**
- * Who the person is, at the account menu's top: signed in, their picture and name, their @name in the Community, the
- * way to their page there (or to make one, on Publish), what they shared and what they saved; signed out, the
- * way to sign in. Read as the menu opens.
+ * Who the person is, at the account menu's top: signed in, their picture and name, their @name in the Community, and
+ * the way to their profile there; signed out, the way to sign in. Read as the menu opens.
  */
 function AccountHead({ onPick, row }: { onPick: () => void; row: Row }) {
   const t = useT();
@@ -234,12 +234,10 @@ function AccountHead({ onPick, row }: { onPick: () => void; row: Row }) {
   /* signed in, or a key from the environment (accountState) */
   const signedIn = Boolean(own?.source);
   const [community, setCommunity] = React.useState<{ profile: CommunityProfile | null } | null>(null);
-  const [waiting, setWaiting] = React.useState(0);
   React.useEffect(() => {
     if (!signedIn) return;
     let live = true;
     void shareApi.profile().then((r) => { if (live) setCommunity({ profile: r.profile }); }, () => {});
-    void shareApi.submissions().then((r) => { if (live) setWaiting(r.submissions.filter((s) => s.state === 'reviewing').length); }, () => {});
     return () => { live = false; };
   }, [signedIn]);
   if (!signedIn) {
@@ -264,14 +262,8 @@ function AccountHead({ onPick, row }: { onPick: () => void; row: Row }) {
             {profile ? <span className={styles.accountHandle} data-account-handle>@{profile.name}</span> : null}
           </div>
         </div>
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.accountButton} data-account-page
-          onClick={() => { onPick(); openPlugins({ line: profile ? `author:${profile.name}` : 'publish' }); }}>
-          {profile ? t('appMenu.myPage') : t('appMenu.makePage')}
-        </button>
       </div>
-      {row('submissions', <Upload />, t('appMenu.mySubmissions'), () => openPlugins({ line: 'publish' }),
-        waiting ? <span className="of-menu-badge">{t('appMenu.inReview').replace('{n}', String(waiting))}</span> : undefined)}
-      {row('saved', <Bookmark />, t('appMenu.saved'), () => openPlugins({ line: 'mine' }))}
+      {row('profile', <CircleUserRound />, t('appMenu.viewProfile'), () => openPlugins({ line: 'me' }))}
       <div className="of-menu-sep" role="separator" />
     </>
   );

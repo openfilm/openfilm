@@ -68,7 +68,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       mine: t('communityHome.saved'), tutorials: t('communityHome.tutorials'), examples: t('communityHome.examples'),
       skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'), benchmark: t('communityHome.benchmark'),
       'kind:template': t('communityHome.templates'), assets: t('communityHome.assets'), 'kind:music': t('communityHome.music'),
-      creators: t('communityHome.creators'), publish: t('communityHome.publish'), sources: t('assetDrawer.sourcesManage'),
+      creators: t('communityHome.creators'), publish: t('communityHome.publish'), sources: t('assetDrawer.sourcesManage'), me: t('communityHome.profile'),
     };
     const where = line.startsWith('author:') ? line.slice('author:'.length) : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));

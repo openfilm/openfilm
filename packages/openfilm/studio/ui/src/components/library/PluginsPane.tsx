@@ -46,7 +46,7 @@ import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { CommunityHome, CreatorPage, CreatorsPage, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
+import { CommunityHome, CreatorPage, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -62,6 +62,7 @@ import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useCo
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
 import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
 import { CommentsSection, SocialActions } from './CommunitySocial';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
@@ -167,7 +168,7 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
   const [featured, setFeatured] = React.useState<Featured | null>(() => seenFeatured());
   const [examples, setExamples] = React.useState<Example[]>(() => seenExamples() ?? []);
   React.useEffect(() => {
-    if (line !== 'featured' && line !== 'creators' && !line.startsWith('author:')) return undefined;
+    if (line !== 'featured' && line !== 'creators' && line !== 'me' && !line.startsWith('author:')) return undefined;
     let live = true;
     void sourcesApi.examples().then((list) => { if (live) setExamples(list); });
     if (line === 'featured') void sourcesApi.featured().then((read) => { if (live) setFeatured(read); });
@@ -175,6 +176,9 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
   }, [line]);
 
   const agents = useAgentExtras(line === 'plugins' || line === 'skills');
+  /* one's own profile, for the account menu's way to it (`me`) */
+  const providers = useProviders();
+  const me = useOwnProfile(line === 'me');
   /* how many use each community item (anonymous counts; none when unknown) */
   const [stats, setStats] = React.useState<Record<string, { installs: number }>>({});
   React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) setStats(r); }); return () => { live = false; }; }, []);
@@ -483,9 +487,15 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
     );
   }
 
+  /* one's own profile (the account menu's way to it): their page as anyone's, or, with none yet, made here */
+  if (line === 'me' && !me.profile) {
+    return me.read ? <ProfileStart signedIn={me.signedIn} avatar={me.avatar} shownName={me.shownName} suggested={me.suggested}
+      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} /> : null;
+  }
   /* an author's page: what they made, plugins and skills as Discover lists them, then the library's things */
-  if (line.startsWith('author:')) {
-    const who = line.slice('author:'.length);
+  const authorWho = line.startsWith('author:') ? line.slice('author:'.length) : line === 'me' ? me.profile?.name ?? null : null;
+  if (authorWho) {
+    const who = authorWho;
     const theirs = found.filter((k) => communityOf(k) && ownerOf(k) === who);
     const theirThings = (library?.items ?? []).filter((it) => it.by?.toLowerCase() === who && matches(nameOf(it.name, lang), ...(it.tags ?? [])));
     /* the films they shared as examples */
@@ -1437,6 +1447,32 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 
 
 
+/**
+ * The person's own profile in the Community, read when it is asked for: signed in or not, their page (null: none yet)
+ * and a free name for one; `make`, the page made with the name they chose (then read again).
+ */
+function useOwnProfile(wanted: boolean) {
+  const t = useT();
+  const { own } = useOpenFilmAccount();
+  const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '' });
+  const [again, setAgain] = React.useState(0);
+  React.useEffect(() => {
+    if (!wanted) return undefined;
+    let live = true;
+    void shareApi.profile().then((r) => { if (live) setState({ read: true, signedIn: r.signedIn, profile: r.profile, suggested: r.suggested ?? '' }); },
+      () => { if (live) setState({ read: true, signedIn: false, profile: null, suggested: '' }); });
+    return () => { live = false; };
+  }, [wanted, again, own?.source]);
+  const make = async (words: { name: string; displayName: string }) => {
+    try { await shareApi.saveProfile(words); } catch (e) {
+      const code = e instanceof SourceError ? e.code : null;
+      throw code === 'name_taken' ? new Error(t('assetDrawer.shareError_name_taken')) : e;
+    }
+    setAgain((n) => n + 1);
+  };
+  return { ...state, make, avatar: own?.profile?.avatar ?? null, shownName: own?.profile?.name || own?.account || '' };
+}
+
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
 function CreatorView({ name, resources }: { name: string; resources: CreatorResource[] }) {
   const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
@@ -1467,7 +1503,8 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
     setFollowing(r.following ?? on);
     if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
   };
-  return <CreatorPage name={name} resources={resources} profile={profile} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow} onSubmissions={() => showPluginsLine('publish')} />;
+  return <CreatorPage name={name} resources={resources} profile={profile} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
+    onPublish={() => showPluginsLine('publish')} submissions={own ? <MySubmissions /> : undefined} />;
 }
 
 /**

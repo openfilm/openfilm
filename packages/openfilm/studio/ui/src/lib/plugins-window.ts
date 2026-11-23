@@ -15,6 +15,8 @@ import type { FeatureKind } from '@/components/feature-kinds';
  * Community's sources; an author.
  */
 export type PluginsLine = 'mine' | 'featured' | 'plugins' | 'skills' | 'assets' | 'examples' | `kind:${FeatureKind}` | 'publish' | 'sources' | `author:${string}`
+  /* the person's own profile (made there when they have none) */
+  | 'me'
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers (library/CommunityHome) */
   | 'tutorials' | 'benchmark' | 'creators';
 export interface PluginsWindowState { open: boolean; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }

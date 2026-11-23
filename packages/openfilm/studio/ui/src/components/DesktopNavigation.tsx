@@ -3,12 +3,12 @@
  * it in place of the chat and the editor (shell/top-bar); then the person's projects, each with its conversations under
  * it; the account at its foot.
  *
- * A project's row shows its folder (open while its conversations show); a click on it folds or unfolds them (one with
- * none goes to the project, on a new conversation), and pointed at, the folder gives way to the triangle, and More
- * (rename, show its folder, take it off the list) and New chat come at its right. A conversation's row is its name, lit
- * while it is the one shown (its project is not); pointed at, More (pin, rename, archive, delete) comes at its right. A
- * new conversation is listed once a message is sent in it; until then it has a row only while it is shown. Going to a
- * conversation leaves the page shown.
+ * A project's row shows its folder (open while its conversations show); a click on it folds or unfolds them, and
+ * pointed at, the folder gives way to the triangle, and More (rename, show its folder, take it off the list) and New
+ * chat come at its right. A conversation's row is its name, lit while it is the one shown (its project is not); pointed
+ * at, More (pin, rename, archive, delete) comes at its right. A new conversation is listed once a message is sent in it;
+ * until then it is a New chat row while it is shown, and a project with none listed has a New chat row of its own, the
+ * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
 import { Folder, FolderOpen, Folders, LibraryBig, MessageCirclePlus, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
@@ -33,6 +33,8 @@ export type SidePage = 'projects' | 'community' | 'library';
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** the search's key, as the system writes it */
 export const SEARCH_KEY = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+/** the New chat row of a project with no conversation listed: a new one there */
+const NEW_CHAT = 'new-chat';
 /** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
     moves the list under the pointer */
 const SCROLL_KEY = 'openfilm.sidebar.scroll';
@@ -83,12 +85,10 @@ const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): 
   return { x: box.right, y: box.bottom + 6, items, owner };
 };
 
-function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuOwner, onError, shownAgain, onCount }: {
+function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuOwner, onError, shownAgain }: {
   projectId: string; currentProject: boolean; onOpen: OpenChat; onMenu: (menu: Menu) => void; menuOwner?: string; onError: (message: string) => void;
   /** read again each time the page is shown again: another page may have changed this project's conversations */
   shownAgain: number;
-  /** how many conversations it lists (a new one not sent in is not one) */
-  onCount: (projectId: string, count: number) => void;
 }) {
   const t = useT();
   const bridge = studioHost?.conversations;
@@ -117,7 +117,6 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
     }, () => { if (mounted && !fresh) setFailed(true); });
     return () => { mounted = false; stop(); };
   }, [bridge, projectId, asked, shownAgain]);
-  React.useEffect(() => { if (chats) onCount(projectId, chats.sessions.length); }, [chats, projectId, onCount]);
   if (failed) return <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>;
   const change = async (id: string, edit: HostConversationEdit) => {
     try {
@@ -131,9 +130,11 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
   };
   const canEdit = Boolean(bridge?.edit);
   const listed = chats?.sessions ?? [];
-  /* the new conversation shown here, nothing sent in it yet: a row of its own while it is shown, lit (where the person
-     is), gone when they leave it without a word sent; it is on the list once its first message is */
-  const draft = currentProject && chats?.current && !listed.some(session => session.id === chats.current) ? chats.current : null;
+  /* a conversation nothing was sent in yet is a New chat row: the one shown here, lit (where the person is), gone when
+     they leave it without a word sent; and, in a project with none listed, one of its own, the way into it (a new
+     conversation there). Either is on the list once its first message is */
+  const draft = currentProject && chats?.current && !listed.some(session => session.id === chats.current) ? chats.current
+    : chats && !listed.length ? NEW_CHAT : null;
   const sessions = draft ? [{ id: draft, title: '', pinned: false, updatedAt: '' }, ...listed] : listed;
   /* asked first: its messages and logs go to the system's trash, from where they can be restored */
   const confirmDelete = <ConfirmDialog open={deleting !== null} danger
@@ -172,7 +173,7 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
         ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
             onDone={name => { setRenaming(null); void change(session.id, { title: name }); }} />
         : <button type="button" className={styles.session} data-navigation-session={session.id}
-            aria-current={currentProject && session.id === chats?.current ? 'page' : undefined} onClick={() => onOpen(projectId, session.id)}>
+            aria-current={currentProject && session.id === chats?.current ? 'page' : undefined} onClick={() => onOpen(projectId, session.id === NEW_CHAT ? null : session.id)}>
             <span>{title}</span>{session.pinned && <Pin size={12} aria-hidden className={styles.pinned} />}
           </button>}
       {canEdit && renaming !== session.id && session.id !== draft && <span className={styles.rowActions}>
@@ -256,9 +257,6 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
   }, [error]);
   const leave = () => onPage(null);
   const toggle = (id: string) => setOpen(id, !expanded.has(id));
-  /* how many conversations each project lists, as last read (ProjectConversations) */
-  const counts = React.useRef(new Map<string, number>());
-  const counted = React.useCallback((id: string, count: number) => { counts.current.set(id, count); }, []);
   const openChat: OpenChat = async (project, session) => {
     try {
       const opened = await studioHost?.conversations?.open(project, session);
@@ -268,16 +266,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
       setError(t('desktopNavigation.openChatFailed'));
     }
   };
-  /* a project's line: folds and unfolds its conversations; one with none to show goes to the project instead, on a new
-     conversation (there is nothing to fold, and no other way into it) */
-  const pickProject = async (id: string) => {
-    let count = counts.current.get(id);
-    if (count === undefined) {
-      try { count = (await studioHost?.conversations?.list(id))?.sessions.length; } catch { /* folded or unfolded, below */ }
-    }
-    if (count === 0) { setOpen(id, true); void openChat(id, null); return; }
-    toggle(id);
-  };
+
   const newProject = async () => {
     setCreating(true);
     try {
@@ -387,7 +376,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
                   onDone={next => { setRenaming(null); void rename(id, next); }} />
               /* a project's line folds and unfolds its conversations; a conversation, or New chat at its right, opens it */
               : <button type="button" className={styles.projectName} data-navigation-project={id} aria-expanded={isExpanded}
-                  aria-controls={isExpanded ? childrenId : undefined} title={path || name} onClick={() => void pickProject(id)}>
+                  aria-controls={isExpanded ? childrenId : undefined} title={path || name} onClick={() => toggle(id)}>
                   <span className={styles.projectLabel}><span>{name}</span>{location && <small>{location}</small>}</span>
                 </button>}
             {renaming !== id && <span className={styles.rowActions}>
@@ -399,7 +388,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
             </span>}
           </div>
           {isExpanded && <div id={childrenId}>
-            <ProjectConversations projectId={id} currentProject={current && !page} shownAgain={shownAgain} onCount={counted}
+            <ProjectConversations projectId={id} currentProject={current && !page} shownAgain={shownAgain}
               onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onError={setError} />
           </div>}
         </div>;

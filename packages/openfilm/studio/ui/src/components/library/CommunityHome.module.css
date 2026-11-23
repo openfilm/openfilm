@@ -176,22 +176,32 @@
 .publishText b { color: var(--text); font-size: 14px; font-weight: 600; }
 .publishText small { color: var(--text-muted); font-size: 12.5px; }
 
-/* a maker's page, as Figma Community's: who they are on the left, what they shared on the right */
-.makerPage { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100%; }
-.makerSide { position: sticky; top: 0; display: flex; flex-direction: column; align-self: start; height: 100%; min-height: calc(100vh - 56px); padding: 28px 28px 24px; border-right: 1px solid var(--frame-line); }
-.makerPicture { display: grid; place-items: center; width: 80px; height: 80px; overflow: hidden; border-radius: 50%; background: var(--bg-field); }
-.makerPicture img { width: 100%; height: 100%; object-fit: cover; }
-.makerName { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: var(--text); font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; overflow-wrap: anywhere; }
+/* a maker's page, as a social profile: a band, their picture over its edge and what one does there at the right, who they
+   are, their counts, then tabs over their works; one column down the middle of the page */
+.profile { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 40px 72px; }
+.profileCover { height: 168px; border-radius: 14px; background: var(--bg-field); }
+.profileHead { padding: 0 8px; }
+.profileTop { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: -52px; }
+.profilePicture { display: grid; flex: none; place-items: center; width: 112px; height: 112px; overflow: hidden; border: 4px solid var(--bg-app); border-radius: 50%; background: var(--bg-field); }
+.profilePicture img { width: 100%; height: 100%; object-fit: cover; }
+.profileBlank { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-faint); }
+.makerName { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: var(--text); font-size: 24px; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; overflow-wrap: anywhere; }
 .makerTick { flex: none; color: var(--accent); }
-.makerHandle { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin: 4px 0 0; color: var(--text-muted); font-size: 13px; }
+.makerHandle { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin: 3px 0 0; color: var(--text-muted); font-size: 14px; }
 .makerHandle a { color: inherit; }
 .makerHandle a:hover { color: var(--text); }
-.makerFacts { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
-.makerFacts li { display: flex; align-items: flex-start; gap: 9px; color: var(--text-muted); font-size: 13px; line-height: 18px; }
-.makerFacts svg { flex: none; margin-top: 1.5px; color: var(--text-faint); }
-.makerFacts span { min-width: 0; overflow-wrap: anywhere; }
-.makerBio { margin: 16px 0 0; color: var(--text); font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
-.makerActions { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.profileHeadline { margin: 12px 0 0; color: var(--text); font-size: 14.5px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.makerBio { max-width: 680px; margin: 8px 0 0; color: var(--text); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
+.profileFacts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0 0; padding: 0; list-style: none; }
+.profileFacts li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); font-size: 13px; line-height: 18px; }
+.profileFacts svg { flex: none; color: var(--text-faint); }
+.profileFacts a { color: var(--accent); overflow-wrap: anywhere; }
+.profileFacts a:hover { text-decoration: underline; }
+.profileStats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 16px 0 0; }
+.profileStats > div { display: flex; align-items: baseline; gap: 5px; }
+.profileStats dd { order: -1; margin: 0; color: var(--text); font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.profileStats dt { color: var(--text-muted); font-size: 13.5px; }
+.makerActions { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
 .makerFollow, .makerFollowing, .makerEdit { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .makerFollow { background: #0d99ff; color: #fff; }
 .makerFollow:hover { background: #0b8ae6; }
@@ -202,18 +212,16 @@
 .makerMore:hover { background: var(--bg-hover); color: var(--text); }
 .makerFollow:focus-visible, .makerFollowing:focus-visible, .makerEdit:focus-visible, .makerMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .makerSaid { margin: 10px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
-.makerFoot { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 28px; }
-.makerCounts { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border: 1px solid var(--frame-line); border-radius: 10px; }
-.makerCounts > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; }
-.makerCounts > div + div { border-left: 1px solid var(--frame-line); }
-.makerCounts dd { order: -1; margin: 0; color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.makerCounts dt { color: var(--text-muted); font-size: 12px; }
-.makerLinks { display: flex; gap: 6px; }
-.makerLinks a { display: grid; flex: 1; place-items: center; height: 34px; border-radius: 8px; background: var(--bg-field); color: var(--text-muted); }
-.makerLinks a:hover { color: var(--text); background: var(--bg-hover); }
-.makerMain { min-width: 0; padding: 26px 40px 72px; }
-.makerMainHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 18px; }
-.makerMainHead h2 { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+/* the tabs under who they are: their works, and one's own submissions */
+.profileTabs { display: flex; gap: 26px; margin: 26px 0 0; padding: 0 8px; border-bottom: 1px solid var(--frame-line); }
+.profileTabs button { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 42px; color: var(--text-muted); font-size: 14px; font-weight: 500; }
+.profileTabs button span { color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.profileTabs button:hover { color: var(--text); }
+.profileTabs button[aria-selected='true'] { color: var(--text); }
+.profileTabs button[aria-selected='true']::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--text); content: ''; }
+.profileTabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.profileBody { padding: 20px 8px 0; }
+.profileBody .makerKinds { margin-bottom: 18px; }
 .makerKinds { display: flex; flex-wrap: wrap; gap: 4px; }
 .makerKinds button { height: 28px; padding: 0 11px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; }
 .makerKinds button:hover { color: var(--text); background: var(--bg-hover); }
@@ -231,7 +239,7 @@
 .resourceStat[data-liked] { color: #ff5c76; }
 .profileEmpty { margin: 36px 0; color: var(--text-muted); font-size: 14px; }
 /* one's own page, written */
-.makerEditor { display: flex; flex-direction: column; gap: 12px; }
+.makerEditor { display: flex; flex-direction: column; gap: 12px; max-width: 520px; margin-top: 16px; }
 .makerEditor h2 { margin: 0 0 4px; color: var(--text); font-size: 15px; font-weight: 600; }
 .makerField { display: flex; flex-direction: column; gap: 5px; color: var(--text-muted); font-size: 12px; }
 .makerField input, .makerField textarea { width: 100%; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: none; }
@@ -242,7 +250,6 @@
 .makerNote { margin: -4px 0 0; color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
 .makerEditorActions { display: flex; gap: 8px; margin-top: 4px; }
 @media (max-width: 860px) {
-  .makerPage { grid-template-columns: 1fr; }
-  .makerSide { position: static; height: auto; min-height: 0; border-right: 0; border-bottom: 1px solid var(--frame-line); }
-  .makerMain { padding: 22px 20px 56px; }
+  .profile { padding: 16px 20px 56px; }
+  .profileCover { height: 128px; }
 }

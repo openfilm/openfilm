@@ -817,7 +817,9 @@ async function start() {
     show: false,
     title: PRODUCT_NAME,
     backgroundColor: BACKGROUND[theme],
-    ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 11, y: 11 } } : {}),
+    /* 11 px from the 36 px bar's top, bottom and left (Studio's DESKTOP_TITLEBAR_HEIGHT): macOS draws the 14 px buttons a
+       px up and left of the position asked */
+    ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 12 } } : {}),
     /* Windows: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
     ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
   });
