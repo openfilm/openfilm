@@ -51,7 +51,7 @@ const HARDWARE = /** @type {Record<string, Partial<Record<ChipCodec, string[]>>>
   linux: { h264: ['h264_nvenc'], hevc: ['hevc_nvenc'] },
 });
 
-/** @typedef {'standard' | 'high'} ChipQuality */
+/** @typedef {'standard' | 'high' | 'master'} ChipQuality */
 
 /** Whose encoder one is, by its name's ending: `videotoolbox`, `nvenc`, `qsv`, `amf`, `mf`. @param {string} encoder */
 const makerOf = (encoder) => encoder.slice(encoder.indexOf('_') + 1);
@@ -62,9 +62,13 @@ const makerOf = (encoder) => encoder.slice(encoder.indexOf('_') + 1);
  * those by VMAF, on motion graphics, screen recordings and footage: within half a point of them. The others count as
  * x264 does, lower being better, and stand at x264's own numbers (HEVC three under x265's) until they are measured
  * on those chips. Windows' own encoder (Media Foundation) holds none.
+ *
+ * Master (x264 slow at CRF 14) only where it was measured, the Mac's: H.264 at 82 and HEVC in 10 bits (Main 10) at 72
+ * come to x264's PSNR on 4K footage under titles (51.1 and 51.6 dB against 51.2; VMAF 100 against 99.99), in a file
+ * 5% smaller and 12% larger, at five times its speed. The others keep x264 and x265 for master.
  */
-const CHIP_QUALITY = /** @type {Record<string, Record<'h264' | 'hevc', Record<ChipQuality, number>>>} */ ({
-  videotoolbox: { h264: { standard: 64, high: 72 }, hevc: { standard: 62, high: 70 } },
+const CHIP_QUALITY = /** @type {Record<string, Record<'h264' | 'hevc', Partial<Record<ChipQuality, number>>>>} */ ({
+  videotoolbox: { h264: { standard: 64, high: 72, master: 82 }, hevc: { standard: 62, high: 70, master: 72 } },
   nvenc: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
   qsv: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
   amf: { h264: { standard: 23, high: 18 }, hevc: { standard: 25, high: 20 } },
@@ -90,7 +94,8 @@ export function hardwareOptions(encoder, bits, { gop, quality } = {}) {
   if (level != null) {
     const q = String(level);
     switch (maker) {
-      case 'videotoolbox': return ['-c:v', encoder, ...(hevc ? [] : ['-profile:v', 'high']), '-q:v', q, ...tag];
+      /* master's HEVC in 10 bits (its frames given as p010, chipMaster) */
+      case 'videotoolbox': return ['-c:v', encoder, ...(hevc ? (quality === 'master' ? ['-profile:v', 'main10'] : []) : ['-profile:v', 'high']), '-q:v', q, ...tag];
       /* a quality with a ceiling: the average bitrate is not looked at */
       case 'nvenc': return ['-c:v', encoder, '-preset', 'p5', '-rc', 'vbr', '-cq', q, '-b:v', '0', '-maxrate', k(bits * 1.5), '-bufsize', k(bits * 2), ...tag];
       case 'qsv': return ['-c:v', encoder, '-preset', 'medium', '-global_quality', q, ...tag];
@@ -119,7 +124,8 @@ export function hardwareOptions(encoder, bits, { gop, quality } = {}) {
  * @returns {{ video: string[], ceiling?: { bits: number, video: string[] } }}
  */
 export function chipDelivery(encoder, bits, { gop, quality } = {}, more = []) {
-  if (!quality) return { video: [...hardwareOptions(encoder, bits, { gop }), ...more] };
+  /* master is held to its quality whatever the picture: never encoded again at a bitrate */
+  if (!quality || quality === 'master') return { video: [...hardwareOptions(encoder, bits, { gop, quality }), ...more] };
   return { video: [...hardwareOptions(encoder, bits, { gop, quality }), ...more], ceiling: { bits: bits * 2.5, video: [...hardwareOptions(encoder, bits * 1.5, { gop }), ...more] } };
 }
 
@@ -353,3 +359,6 @@ export function colorTagsOf(file) {
       });
   });
 }
+
+/** Whether a chip's encoder has a master quality measured (CHIP_QUALITY): the Mac's H.264 and HEVC. @param {string} encoder */
+export const chipMaster = (encoder) => CHIP_QUALITY[makerOf(encoder)]?.[encoder.startsWith('hevc_') ? 'hevc' : 'h264']?.master != null;

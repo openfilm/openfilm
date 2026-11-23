@@ -78,3 +78,53 @@ window.film={duration:0.4,width:${w},height:${h},frame(t){g.putImageData(new Ima
     rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+/** An export of `root`'s film, waited for. */
+async function exported(exports, project, ask) {
+  const job = exports.start(project, ask);
+  let done;
+  for (let i = 0; i < 2400; i++) {
+    done = exports.list(project.id).find((j) => j.id === job.id);
+    if (['done', 'failed', 'cancelled'].includes(done.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return done;
+}
+
+test('on a Mac a master goes to the chip\'s encoder, but a changing grain it would hold still goes to x265', { timeout: 300_000 }, async (t) => {
+  const have = await encoders();
+  if (process.platform !== 'darwin' || !have.has('hevc_videotoolbox') || !have.has('libx265')) return t.skip('no Mac chip encoder and x265 here');
+  const scratch = mkdtempSync(join(tmpdir(), 'of-master-chip-'));
+  const saved = { exports: process.env.OPENFILM_EXPORTS, home: process.env.OPENFILM_HOME };
+  process.env.OPENFILM_EXPORTS = join(scratch, 'exports');
+  process.env.OPENFILM_HOME = join(scratch, 'home');
+  const w = 640, h = 360, fps = 30;
+  try {
+    const exports = createExports();
+    /* footage: a moving test picture, what a phone's clips are to the chip */
+    const plain = join(scratch, 'plain');
+    mkdirSync(join(plain, 'assets'), { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${w}x${h}:rate=${fps}`, '-t', '1', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', join(plain, 'assets', 'a.mp4')]);
+    writeFileSync(join(plain, 'film.html'), filmHtml({ stage: { w, h }, tracks: [{ clips: [{ id: 'a', src: 'assets/a.mp4', volume: 0 }] }] }));
+    const onChip = await exported(exports, { id: 'plain', name: 'Plain', path: plain }, { kind: 'video', codec: 'hevc', quality: 'master', fps, audio: false });
+    assert.equal(onChip.status, 'done', onChip.error);
+    assert.equal(onChip.encoder, 'hevc_videotoolbox');
+    assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', onChip.out], { encoding: 'utf8' }).trim(), 'hevc,yuv420p10le');
+    /* the dark gradient's grain, changing on every frame: the chip would hold it still */
+    const grainy = join(scratch, 'grainy');
+    mkdirSync(grainy);
+    writeFileSync(join(grainy, 'grain.html'), `<!doctype html><body style="margin:0"><canvas width="${w}" height="${h}"></canvas><script>
+const pixels=${pixels}; const g=document.querySelector('canvas').getContext('2d');
+window.film={duration:1,width:${w},height:${h},frame(t){g.putImageData(new ImageData(pixels(Math.floor(t*${fps}+0.0001),${w},${h}),${w},${h}),0,0)}};</script>`);
+    writeFileSync(join(grainy, 'film.html'), filmHtml({ stage: { w, h }, tracks: [{ clips: [{ id: 'grain', src: 'grain.html' }] }] }));
+    const kept = await exported(exports, { id: 'grainy', name: 'Grainy', path: grainy }, { kind: 'video', codec: 'hevc', quality: 'master', fps, audio: false });
+    assert.equal(kept.status, 'done', kept.error);
+    assert.equal(kept.encoder, 'libx265', 'the grain is x265\'s to keep');
+    assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', kept.out], { encoding: 'utf8' }).trim(), 'hevc,yuv420p10le');
+  } finally {
+    for (const [key, value] of [['OPENFILM_EXPORTS', saved.exports], ['OPENFILM_HOME', saved.home]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});

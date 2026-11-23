@@ -18,6 +18,7 @@ import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, T
 import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
 import { alike, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
 import { compose, composeFilm, composePlan } from './compose.mjs';
+import { keepsChange, momentsOf } from './keeps-change.mjs';
 
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 const TAG_709 = ['-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
@@ -461,6 +462,19 @@ export async function render(args, opts = {}) {
     const pages = await unlessCancelled(Promise.all(opening));
     /* a film paints its stage behind its clips (black, or its own background): with alpha, only what the clips draw is kept */
     if (alpha && isFilm) await Promise.all(pages.map((p) => p.page.addStyleTag({ content: 'html, body { background: transparent !important; }' })));
+    /* master on the graphics chip (a host's `keepsChange`: the processor's master format beside it): the chip's
+       encoder holds still a change of a level or two where the picture is flat (a grain, a dither), and a film that
+       has one would not be the picture its preview shows. A few moments of it, encoded and compared, tell: such a
+       film is encoded by the processor's encoder instead (keeps-change.mjs) */
+    if (opts.keepsChange && !clearFormat) {
+      const check = await unlessCancelled(keepsChange(pages[0], { moments: momentsOf(f0, f1, fps, end), format }).catch(() => ({ kept: false, alike: null })));
+      if (!check.kept) {
+        format = { ...container, ...opts.keepsChange };
+        encoder = encoderOf(format.video);
+        onChip = false;
+        opts.onEncoder?.(encoder);
+      }
+    }
     /**
      * The chunks not there yet, encoded with `f`, each tab taking the next in turn: one that fails stops the others
      * before its error is told. Those drawn with `f` before (a render that stopped) are counted done.

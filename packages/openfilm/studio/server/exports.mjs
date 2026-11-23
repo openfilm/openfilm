@@ -78,7 +78,7 @@ import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FilmPage, launch } from '../../src/host.mjs';
-import { alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from '../../src/encoders.mjs';
+import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from '../../src/encoders.mjs';
 import { COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../../src/shared.mjs';
 import { defaultWorkers, machine, renderWorkerLimit } from '../../src/render.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../../src/loudness.mjs';
@@ -747,12 +747,14 @@ const H264_709 = ['-bsf:v', 'h264_metadata=colour_primaries=1:transfer_character
 const HEVC_709 = ['-bsf:v', 'hevc_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
 
 /**
- * The graphics chip's encoder to try for a codec, or null: H.264 and HEVC below master, as editors do (several times
- * faster, and the processor stays free for drawing the frames and for the person; master stays x264 and x265 at
- * their slowest and best), and ProRes at any quality (the Mac's ProRes engine is Apple's own encoder).
+ * The graphics chip's encoder to try for a codec, or null: H.264 and HEVC, as editors do (several times faster, and
+ * the processor stays free for drawing the frames and for the person), and ProRes at any quality (the Mac's ProRes
+ * engine is Apple's own encoder). Master goes to the chip only where its master quality was measured (chipMaster:
+ * the Mac's, five times x264 slow's speed at its PSNR), and only for a film whose picture the chip keeps (render's
+ * `keepsChange`); elsewhere it stays x264 and x265 at their slowest and best.
  * @param {VideoCodec} codec @param {Quality} quality
  */
-const chipCodec = (codec, quality) => ((codec === 'h264' || codec === 'hevc') && quality !== 'master' ? codec
+const chipCodec = (codec, quality) => (codec === 'h264' || codec === 'hevc' ? codec
   : codec === 'prores422hq' || codec === 'prores4444' ? 'prores' : null);
 
 /**
@@ -768,14 +770,17 @@ function encoding(codec, quality, size, fps, have, hw = null, held = false) {
   const bitrate = (/** @type {number} */ k) => `${Math.round(bits(k) / 1000)}k`;
   /* a key frame every two seconds */
   const gop = Math.round(fps * 2);
-  const chip = { gop, ...(held && quality !== 'master' ? { quality } : {}) };
+  /* master on a chip whose master quality was not measured (or that holds no quality): the processor's encoder */
+  if (quality === 'master' && hw && (codec === 'h264' || codec === 'hevc') && !(held && chipMaster(hw))) hw = null;
+  const chip = { gop, ...(held ? { quality } : {}) };
   switch (codec) {
     case 'h264':
       /* with room for screen text: half again the dialog's scale */
       if (hw) return { encoder: hw, format: chipDelivery(hw, bits(1.5), chip, BT709) };
       return { encoder: 'libx264', format: { video: ['-c:v', 'libx264', '-preset', quality === 'master' ? 'slow' : 'medium', '-crf', String(H264_CRF[quality]), ...BT709] } };
     case 'hevc':
-      if (hw) return { encoder: hw, format: { ...chipDelivery(hw, bits(0.8), chip, BT709), tag: ['-tag:v', 'hvc1', ...HEVC_709] } };
+      /* master in 10 bits (Main 10), as x265's is */
+      if (hw) return { encoder: hw, format: { ...chipDelivery(hw, bits(0.8), chip, BT709), tag: ['-tag:v', 'hvc1', ...HEVC_709], ...(quality === 'master' ? { pix: YUV_709('p010le') } : {}) } };
       if (have.has('libx265')) {
         /* master in 10 bits (Main 10), with finer grain-aware encoding: small changing dither must not become one
            frozen texture. It costs more time and bytes; the smaller delivery qualities keep their settings. */
@@ -1115,14 +1120,23 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const have = await encoders();
       /* a bitrate asked is held on the processor (targetEncoding) */
       const chipFor = ask.bitrate ? null : chipCodec(codec, quality);
-      const hw = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have) : null;
-      let held = hw ? await holdsQuality(hw) : false;
+      const found = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have) : null;
+      let held = found ? await holdsQuality(found) : false;
+      /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
+         the processor never falls back to a chip) */
+      const hw = found && (quality !== 'master' || (held && chipMaster(found))) ? found : null;
       /** @param {string | null} chip */
       const how = (chip) => {
         const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have) : encoding(codec, quality, size, fps ?? 30, have, chip, held);
-        const container = /** @type {{ pix?: string }} */ (format).pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le');
+        const pixOf = (/** @type {{ pix?: string }} */ f) => `${place.vf},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
+        /* master on the chip: x264's or x265's master beside it, for a film whose picture the chip would not keep (a
+           grain or a dither changing by a level from frame to frame, which the chip's encoder holds still: render's
+           `keepsChange` tells, and encodes with this one instead) */
+        const cpu = !ask.bitrate && quality === 'master' && chip && encoder === chip ? encoding(codec, quality, size, fps ?? 30, have, null, false) : null;
         /* master: frames taken as PNG and footage read from copies near the file (`fine`), so nothing on the way bands */
-        return { encoder, opts: { fps, samples: ask.samples, shutter: ask.shutter, scale: place.scale, alpha, silent: ask.audio === false || codec === 'png', ...(ask.loudness != null ? { loudness: ask.loudness } : {}), format: { ...format, pix: `${place.vf},${container}` }, ...(quality === 'master' ? { fine: true } : {}), ...(ask.bitrate ? { partSeconds: PART_SECONDS } : {}), ...(clip || burn ? { root } : {}), ...(clip ? {} : { timeline }) } };
+        return { encoder, opts: { fps, samples: ask.samples, shutter: ask.shutter, scale: place.scale, alpha, silent: ask.audio === false || codec === 'png', ...(ask.loudness != null ? { loudness: ask.loudness } : {}), format: { ...format, pix: pixOf(format) },
+          ...(cpu ? { keepsChange: { ...cpu.format, pix: pixOf(cpu.format) } } : {}),
+          ...(quality === 'master' ? { fine: true } : {}), ...(ask.bitrate ? { partSeconds: PART_SECONDS } : {}), ...(clip || burn ? { root } : {}), ...(clip ? {} : { timeline }) } };
       };
       let { encoder, opts } = how(hw);
       update(job, { encoder });
