@@ -28,6 +28,7 @@
   "exports": {
     "./film-doc": "./src/film-doc.mjs",
     "./host": "./src/host.mjs",
+    "./engine": "./src/engine.mjs",
     "./shared": "./src/shared.mjs",
     "./look": "./src/look.mjs",
     "./render": "./src/render.mjs",
@@ -80,7 +81,7 @@
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.2",
     "onnxruntime-web": "1.31.1",
-    "playwright-core": "1.61.1"
+    "playwright-core": "1.64.1"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -111,6 +112,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
     "@xyflow/react": "^12.12.0",
+    "gsap": "3.15.0",
     "lucide-react": "^0.469.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
