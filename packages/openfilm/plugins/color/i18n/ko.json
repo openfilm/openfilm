@@ -6,15 +6,15 @@
     "histogram": "히스토그램"
   },
   "clips": "클립 {n}개",
-  "footage": "소스",
+  "footage": "촬영 형식",
   "layers": "레이어",
-  "own": "이 샷",
-  "ownMany": "각 클립의 보정",
-  "shared": "클립 {n}개가 공유",
+  "own": "이 샷만",
+  "ownMany": "각각 따로",
+  "shared": "{n}개 샷이 함께 사용",
   "filter": "필터",
   "lut": "LUT",
-  "addShared": "공유",
-  "addSharedTip": "고른 클립이 한 레이어를 공유: 한 번 바꾸면 모두 바뀝니다",
+  "addShared": "그룹",
+  "addSharedTip": "선택한 샷이 함께 쓰는 레이어: 한 번 바꾸면 모두 바뀝니다",
   "importLut": "LUT 가져오기",
   "exportLut": "LUT 내보내기",
   "detach": "이 클립 전용으로",
@@ -76,7 +76,8 @@
   "removeOp": "이 작업 빼기",
   "op": {
     "balance": "자동 균형",
-    "match": "매칭"
+    "match": "매칭",
+    "hsl": "HSL"
   },
   "pickMatch": "샷을 클릭: 이 샷을 그 색에 맞춥니다",
   "pickCopy": "샷을 클릭해 이 그레이드를 복사",
@@ -96,8 +97,8 @@
   "stack": "이 샷의 그레이드",
   "stackMany": "{n}개 샷의 그레이드",
   "stackHint": "위에서 아래로 적용",
-  "empty": "비어 있음",
-  "output": "출력 · Rec.709",
+  "empty": "조정 안 함",
+  "output": "화면으로 · Rec.709",
   "key": {
     "temperature": "색온도",
     "tint": "틴트",
@@ -105,7 +106,12 @@
     "contrast": "대비",
     "highlights": "하이라이트",
     "shadows": "섀도",
-    "saturation": "채도"
+    "saturation": "채도",
+    "whites": "흰색",
+    "blacks": "검정",
+    "brilliance": "브릴리언스",
+    "vibrance": "자연 채도",
+    "fade": "페이드"
   },
   "hue": "색상",
   "styles": "스타일",
@@ -161,5 +167,57 @@
   "drawnOut": "출력 · 보이는 그대로",
   "hueDrawn": "페이지와 이미지에는 색상 커브를 그릴 수 없습니다",
   "exportLutDrawn": "페이지와 이미지의 색보정은 브라우저가 직접 그리므로 LUT로 내보내지 않습니다",
-  "scrubTip": "좌우로 끌기: 샷 안에서 이동"
+  "scrubTip": "좌우로 끌기: 샷 안에서 이동",
+  "footageTip": "이 소스의 촬영 형식. 휴대폰·일반 카메라 영상은 「일반 동영상」. Log(흐린 화면)라면 카메라를 골라야 색이 돌아옵니다.",
+  "showLayer": "이 레이어 다시 보기",
+  "hideLayer": "이 레이어 잠시 끄기(저장 안 함)",
+  "adviceCount": "확인 {n}",
+  "advice": "추천",
+  "looking": "화면을 보는 중…",
+  "adviceMany": "여러 샷 선택됨: 추천은 샷마다 보입니다. 하나를 고르세요.",
+  "adviceOk": "확인 완료: 노출, 화이트 밸런스, 채도가 보통 범위입니다.",
+  "ignore": "무시(의도한 것)",
+  "fix": {
+    "log": "촬영 형식 고르기",
+    "clipped": "하이라이트 낮추기",
+    "crushed": "그림자 올리기",
+    "jump": "{name}에 맞추기"
+  },
+  "find": {
+    "log": "흐리고 회색빛: 카메라 Log 소스 같음",
+    "logBody": "왼쪽 「촬영 형식」에서 카메라를 고르면 색이 돌아옵니다. 모르면 에이전트에게 물어보세요.",
+    "clipped": "{n}%가 하얗게 날아감",
+    "clippedBody": "하이라이트를 낮추면 디테일이 조금 돌아옵니다. 흰 배경·밝은 창이면 무시하세요.",
+    "crushed": "{n}%가 검게 뭉개짐",
+    "crushedBody": "그림자를 올리면 어두운 곳이 보입니다. 야경·실루엣이면 무시하세요.",
+    "dark": "어두움(중간 {ire} IRE)",
+    "darkBody": "보통 33–52 IRE. 자동 균형으로 조금 밝아집니다. 야경이면 무시.",
+    "bright": "밝음(중간 {ire} IRE)",
+    "brightBody": "보통 33–52 IRE. 자동 균형으로 조금 낮춥니다. 흰 배경·눈이면 무시.",
+    "cast": "{cast} 색조({k} K)",
+    "castBody": "회색이어야 할 것에 색이 있습니다. 자동 균형이나 스포이트로 고칩니다. 원한 분위기라면 무시.",
+    "skin": "피부가 {way} 쪽",
+    "skinBody": "사람이 있다면 「색상」에서 조정하거나 에이전트에게. 사람이 없으면(나무, 모래) 무시.",
+    "jump": "앞 샷과 이어지지 않음: {name}",
+    "jumpBody": "컷에서 밝기 {ire} IRE, 색온도 {k} K 차이. 같은 장면이면 맞추세요. 장면이 바뀌면 다른 게 당연합니다."
+  },
+  "cast": {
+    "warm": "따뜻한",
+    "cool": "차가운",
+    "green": "녹색",
+    "magenta": "자홍"
+  },
+  "skinYellow": "노랑",
+  "skinRed": "빨강",
+  "askAgent": "에이전트에게 부탁",
+  "askNote": "채팅 입력란에 들어갑니다. 고친 뒤 보내세요.",
+  "ask": {
+    "restore": "이 샷이 흐려, 원래 색으로 돌려 줘",
+    "match": "모든 샷의 색을 맞춰 줘",
+    "film": "영상 전체를 따뜻한 영화 느낌으로",
+    "skin": "이 샷의 피부를 자연스럽게"
+  },
+  "moreActions": "더 보기",
+  "hideScopes": "스코프 숨기기",
+  "showScopes": "스코프 보기"
 }

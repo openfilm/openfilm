@@ -11,7 +11,10 @@
  *   GET  transforms/:name                 one of OpenFilm's color transforms (src/color/transforms), as text
  *   GET  projects/:project/input ?src=<file>&kind=<kind>   the input file for footage of that kind (the variant for
  *                                         a full-range file when it has one): { path, text }
- *   POST projects/:project/clips/:clip/balance          { path, text, chain, before, after }: its balance worked out
+ *   POST projects/:project/clips/:clip/balance  { gentle? }  { path, text, chain, before, after }: its balance worked
+ *                                         out (`gentle`: the white turned only a little, for the edit's Auto adjust)
+ *   GET  projects/:project/advice        { clips: [{ id, middle, kelvin, findings }] }: what is off in each video's and
+ *                                         still's finished picture, and the cuts that jump (grade.mjs adviceOf), as `look` finds it
  *   POST projects/:project/clips/:clip/match  { to }    the same, matched to another clip or a picture
  */
 import { spawn } from 'node:child_process';
@@ -19,7 +22,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILM_FILE, srcHref } from '../../src/film-doc.mjs';
 import { fileOf } from '../../src/shared.mjs';
-import { facts, filmOf, gradedClips, INPUTS, planBalance, planMatch, referenceOf, TRANSFORMS } from './grade.mjs';
+import { adviceOf, facts, filmOf, gradedClips, INPUTS, planBalance, planMatch, referenceOf, TRANSFORMS } from './grade.mjs';
 
 /** The longest side of a picture the workbench asks for. */
 const MAX_BOX = 1920;
@@ -88,10 +91,16 @@ export default (studio) => {
       return { path: `looks/${name}`, text: readFileSync(join(TRANSFORMS, name), 'utf8') };
     },
 
-    'POST /projects/:project/clips/:clip/balance': async ({ params }) => {
+    'GET /projects/:project/advice': async ({ params }) => {
       const root = await rootOf(params.project);
+      try { return await adviceOf(root); } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
+    },
+
+    'POST /projects/:project/clips/:clip/balance': async ({ req, params }) => {
+      const root = await rootOf(params.project);
+      const body = /** @type {{ gentle?: boolean } | null} */ (await readJson(req).catch(() => null));
       const { clip } = await clipAt(root, params.clip);
-      try { return said(await planBalance(root, clip)); } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
+      try { return said(await planBalance(root, clip, { gentle: Boolean(body?.gentle) })); } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
     },
 
     'POST /projects/:project/clips/:clip/match': async ({ req, params }) => {

@@ -4017,7 +4017,14 @@ export function ProjectView({ projectId, onProject }: {
       for (const w of write.styles) void preview.current?.stage?.('grade', { id: w.id, draft: { written: true } });
       return null;
     },
-  }), [projectId, edit, filmRecord, t]);
+    /* every video clip of the film: what the inspector's "Apply to all" copies a grade to */
+    clips() {
+      return (filmRef.current?.tracks ?? []).flatMap((track) => (track.captions || track.locked ? [] : track.clips.flatMap((c) => (
+        !c.sound && filmSrcKind(c.src) === 'video' ? [{ id: c.id, style: c.style }] : []))));
+    },
+    /* the color workbench, when it is on: the clips in hand stay picked there */
+    openDesk: workModes.includes('color') ? () => setWorkMode('color') : null,
+  }), [projectId, edit, filmRecord, t, workModes, setWorkMode]);
   /* the edit graded (plugins/color): its panel in the inspector's place, on the clips picked or the one at the playhead */
   const colorMode = workMode === 'color';
   React.useEffect(() => { if (!colorMode) setSplit(null); }, [colorMode]);
@@ -4055,6 +4062,10 @@ export function ProjectView({ projectId, onProject }: {
     setPointWanted((was) => { was?.done(null); return { done }; });
   }, []);
   React.useEffect(() => { if (!colorMode) setPointWanted((was) => { was?.done(null); return null; }); }, [colorMode]);
+  /* a request for the agent about shots, written into the chat's message for the person to send */
+  const askAboutShots = React.useCallback((text: string, ids: readonly string[]) => {
+    studioHost?.ask?.({ text, refs: blocksRef.current.flatMap((b) => (b.clipId && ids.includes(b.clipId) ? [refOfBlock(b)] : [])) });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const referShots = React.useCallback((ids: readonly string[]) => {
     for (const b of blocksRef.current) if (b.clipId && ids.includes(b.clipId)) chat.refer?.(refOfBlock(b));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -5865,7 +5876,7 @@ export function ProjectView({ projectId, onProject }: {
 
               {/* the color workbench draws its own blocks (scopes, shots, tools) round the edit's viewer */}
               {colorMode ? <ColorDesk projectId={projectId} host={colorHost} clips={gradedClips} current={colorCurrent} timeMs={timeMs} onShot={takeShot} onSeek={(t) => seek(Math.round(t * 1000))}
-                onPickPoint={pickPoint} onRefer={chat.refer ? referShots : undefined} onLeave={() => setWorkMode('edit')} /> : null}
+                onPickPoint={pickPoint} onRefer={chat.refer ? referShots : undefined} onAsk={studioHost?.ask ? askAboutShots : undefined} onLeave={() => setWorkMode('edit')} /> : null}
               {inspectorShown ? (
                 <InBlock id="inspector">
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>

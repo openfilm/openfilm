@@ -20,7 +20,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { declarations, FILM_FILE, kindOf, srcHref } from '../../src/film-doc.mjs';
@@ -65,6 +65,13 @@ const STOP = 1 / 17.52;
 /** The middles (median luma, as shown) a scene is usually exposed between; one outside is brought to MIDDLE. */
 const MIDDLES = /** @type {[number, number]} */ ([0.33, 0.52]);
 const MIDDLE = 0.42;
+/** The most a balance moves the exposure, stops: up, and down. */
+const LIFT = 1.5, LOWER = 0.5;
+/** Light (linear) under which a picture's middle is black. */
+const DARK = 1e-4;
+/** A gentle balance (the edit's Auto adjust, on any picture without a look first) turns the white no further than this,
+    stops a channel: a picture with one color all over it (a sunset, a pink page) is not greyed. */
+const GENTLE_WHITE = 0.3;
 /** Never brighter than keeps the brightest 2 % below this. */
 const HEADROOM = 0.94;
 /** Pixels on the long side of a picture measured: plenty for numbers about the whole of it. */
@@ -252,6 +259,33 @@ function spreadOf(values) {
   return { mean, sd: sd.map(Math.sqrt) };
 }
 
+/**
+ * A picture without the black bars at its edges (an upright phone video put in a wide frame, a letterbox): rows and
+ * columns from each edge as long as they are black, the same for every moment of a clip, so what is measured is the
+ * picture and not its bars. @param {{ rgb: Float32Array, w: number, h: number }[]} pics
+ */
+function withoutBars(pics) {
+  if (!pics.length || pics.some((p) => p.w !== pics[0].w || p.h !== pics[0].h)) return pics;
+  const { w, h } = pics[0];
+  const black = (/** @type {(p: { rgb: Float32Array }, k: number) => number} */ at, /** @type {number} */ n) => {
+    for (const p of pics) { let sum = 0; for (let k = 0; k < n; k++) sum += at(p, k); if (sum / n > 0.03) return false; }
+    return true;
+  };
+  const px = (/** @type {{ rgb: Float32Array }} */ p, /** @type {number} */ x, /** @type {number} */ y) => { const i = (y * w + x) * 3; return Math.max(p.rgb[i], p.rgb[i + 1], p.rgb[i + 2]); };
+  let top = 0, bottom = h, left = 0, right = w;
+  while (top < bottom - 1 && black((p, x) => px(p, x, top), w)) top++;
+  while (bottom - 1 > top && black((p, x) => px(p, x, bottom - 1), w)) bottom--;
+  while (left < right - 1 && black((p, y) => px(p, left, y), h)) left++;
+  while (right - 1 > left && black((p, y) => px(p, right - 1, y), h)) right--;
+  /* nothing to take off, or the picture is black all over (a fade): measured whole */
+  if ((top === 0 && left === 0 && bottom === h && right === w) || (right - left) * (bottom - top) < w * h * 0.1) return pics;
+  return pics.map((p) => {
+    const cw = right - left, ch = bottom - top, rgb = new Float32Array(cw * ch * 3);
+    for (let y = 0; y < ch; y++) rgb.set(p.rgb.subarray(((top + y) * w + left) * 3, ((top + y) * w + right) * 3), y * cw * 3);
+    return { ...p, rgb, w: cw, h: ch };
+  });
+}
+
 /** A clip's three moments, joined. @param {{ rgb: Float32Array }[]} pics */
 const joined = (pics) => {
   const all = new Float32Array(pics.reduce((n, p) => n + p.rgb.length, 0));
@@ -263,7 +297,7 @@ const joined = (pics) => {
 /** A clip's finished pictures (its three moments), measured as one. @param {string} root @param {FilmClip} clip @param {string} [layerText] */
 async function finished(root, clip, layerText, frames = null) {
   const pics = frames ?? await picturesOf(root, clip);
-  const rgb = joined(pics);
+  const rgb = joined(withoutBars(pics));
   return { m: measure(chainOf(clip.style).length ? graded(rgb, gradeOf(root, clip, layerText)) : rgb), pics };
 }
 
@@ -298,6 +332,41 @@ const ire = (/** @type {number} */ v) => Math.round(v * 1000) / 10;
 /** How the person's commands are typed here (`openfilm`, or as the app runs it). */
 const RUN = process.env.OPENFILM_RUN || 'openfilm';
 
+/**
+ * What is off in a finished picture, as the workbench shows it and `look` says it: each a kind and its numbers.
+ *   log      flat and pale, as camera log footage looks, and given no input
+ *   clipped, crushed   the share of it blown white, crushed black
+ *   dark, bright       its middle outside the usual exposure
+ *   cast     its greys read warm, cool, green or magenta
+ *   skin     skin-tone hues off the skin line
+ *   jump     a cut from the clip before it that jumps (middle in IRE, white in kelvin)
+ * @typedef {{ kind: 'log' } | { kind: 'clipped' | 'crushed', share: number } | { kind: 'dark' | 'bright', ire: number }
+ *   | { kind: 'cast', cast: 'warm' | 'cool' | 'green' | 'magenta', kelvin: number, tint: number }
+ *   | { kind: 'skin', degrees: number } | { kind: 'jump', from: string, ire: number, kelvin: number }} Finding
+ * @param {ReturnType<typeof measure>} m @param {boolean} hasInput @returns {Finding[]}
+ */
+export function findingsOf(m, hasInput) {
+  /** @type {Finding[]} */
+  const out = [];
+  const flat = m.luma.low > 0.06 && m.luma.high < 0.8 && m.contrast < 0.5 && m.saturation.mean < 0.35;
+  if (flat && !hasInput) out.push({ kind: 'log' });
+  if (m.clipped > 0.02) out.push({ kind: 'clipped', share: m.clipped });
+  if (m.crushed > 0.05) out.push({ kind: 'crushed', share: m.crushed });
+  if (m.luma.median < MIDDLES[0] || m.luma.median > MIDDLES[1]) out.push({ kind: m.luma.median < MIDDLES[0] ? 'dark' : 'bright', ire: ire(m.luma.median) });
+  if (m.white.from === 'neutrals' && (Math.abs(m.white.kelvin - 6500) > 900 || Math.abs(m.white.tint) > 10)) {
+    const cast = Math.abs(m.white.kelvin - 6500) > 900 ? (m.white.kelvin < 6500 ? 'warm' : 'cool') : m.white.tint > 0 ? 'green' : 'magenta';
+    out.push({ kind: 'cast', cast, kelvin: m.white.kelvin, tint: m.white.tint });
+  }
+  if (m.skin.share > 0.01 && m.skin.offset !== null && Math.abs(m.skin.offset) > 6) out.push({ kind: 'skin', degrees: m.skin.offset });
+  return out;
+}
+
+/** A cut from `before` (the clip `from`) to `m` that jumps, or null. @param {ReturnType<typeof measure>} m @param {ReturnType<typeof measure>} before @param {string} from @returns {Finding | null} */
+export function jumpOf(m, before, from) {
+  const dl = ire(m.luma.median) - ire(before.luma.median), dk = m.white.kelvin - before.white.kelvin;
+  return Math.abs(dl) > 8 || Math.abs(dk) > 700 ? { kind: 'jump', from, ire: Math.round(dl * 10) / 10, kelvin: dk } : null;
+}
+
 /** What a measure says, a line each, with ✗ / ! / ✓ and the command that answers it. @param {ReturnType<typeof measure>} m @param {boolean} hasInput */
 export function said(m, hasInput) {
   const lines = [
@@ -307,20 +376,72 @@ export function said(m, hasInput) {
     `saturation  mean ${(m.saturation.mean * 100).toFixed(0)} %, 95th ${(m.saturation.high * 100).toFixed(0)} %`,
   ];
   if (m.skin.share > 0.01 && m.skin.offset !== null) lines.push(`skin-tone hues  ${(m.skin.share * 100).toFixed(0)} % of the picture, ${m.skin.offset > 0 ? '+' : ''}${m.skin.offset}° from the skin line`);
-  const flat = m.luma.low > 0.06 && m.luma.high < 0.8 && m.contrast < 0.5 && m.saturation.mean < 0.35;
-  if (flat && !hasInput) lines.push(`! flat and pale, as log footage looks: if it is, give it its camera's input (\`${RUN} color input\`)`);
-  if (m.clipped > 0.02) lines.push(`✗ ${(m.clipped * 100).toFixed(1)} % is clipped white`);
-  if (m.crushed > 0.05) lines.push(`✗ ${(m.crushed * 100).toFixed(1)} % is crushed black`);
-  if (m.luma.median < MIDDLES[0] || m.luma.median > MIDDLES[1]) {
-    lines.push(`! ${m.luma.median < MIDDLES[0] ? 'dark' : 'bright'}: its middle is outside the usual ${ire(MIDDLES[0])}–${ire(MIDDLES[1])} IRE, unless it is meant (night, snow; \`${RUN} color balance\` brings it to ${ire(MIDDLE)})`);
+  for (const f of findingsOf(m, hasInput)) {
+    if (f.kind === 'log') lines.push(`! flat and pale, as log footage looks: if it is, give it its camera's input (\`${RUN} color input\`)`);
+    if (f.kind === 'clipped') lines.push(`✗ ${(f.share * 100).toFixed(1)} % is clipped white`);
+    if (f.kind === 'crushed') lines.push(`✗ ${(f.share * 100).toFixed(1)} % is crushed black`);
+    if (f.kind === 'dark' || f.kind === 'bright') {
+      lines.push(`! ${f.kind}: its middle is outside the usual ${ire(MIDDLES[0])}–${ire(MIDDLES[1])} IRE, unless it is meant (night, snow; \`${RUN} color balance\` brings it toward ${ire(MIDDLE)}, ${LIFT} stops up or ${LOWER} down at most)`);
+    }
+    if (f.kind === 'cast') lines.push(`! its greys read ${f.cast}: a cast, unless it is meant (\`${RUN} color balance\` takes it away)`);
+    if (f.kind === 'skin') lines.push(`! skin-tone hues sit ${Math.abs(f.degrees)}° ${f.degrees > 0 ? 'toward yellow' : 'toward red'} of the skin line (wood, rust and sand share these hues and need nothing)`);
   }
-  if (m.white.from === 'neutrals' && (Math.abs(m.white.kelvin - 6500) > 900 || Math.abs(m.white.tint) > 10)) {
-    const cast = Math.abs(m.white.kelvin - 6500) > 900 ? (m.white.kelvin < 6500 ? 'warm' : 'cool') : m.white.tint > 0 ? 'green' : 'magenta';
-    lines.push(`! its greys read ${cast}: a cast, unless it is meant (\`${RUN} color balance\` takes it away)`);
-  }
-  if (m.skin.share > 0.01 && m.skin.offset !== null && Math.abs(m.skin.offset) > 6) lines.push(`! skin-tone hues sit ${Math.abs(m.skin.offset)}° ${m.skin.offset > 0 ? 'toward yellow' : 'toward red'} of the skin line (wood, rust and sand share these hues and need nothing)`);
   if (!lines.some((l) => l.startsWith('✗') || l.startsWith('!'))) lines.push('✓ exposure, white and saturation are within the usual ranges');
   return lines;
+}
+
+/** Each clip's finished picture measured, kept while nothing it is made of changed. */
+const measured = new Map();
+/** What a clip's finished picture is made of, as a key: the clip, and each of its chain's files as written. @param {string} root @param {FilmClip} clip */
+function madeOf(root, clip) {
+  const stamp = (/** @type {string} */ f) => { try { return String(statSync(f).mtimeMs); } catch { return '-'; } };
+  let file = '';
+  try { file = fileOf(root, FILM_FILE, srcHref(clip.src)); } catch { /* measured as it fails */ }
+  return JSON.stringify([root, clip.id, clip.src, clip.time ?? null, clip.speed ?? 1, clip.style ?? '', stamp(file), ...chainOf(clip.style).map((u) => stamp(join(root, u)))]);
+}
+
+/**
+ * What the workbench advises: each video's and still's finished picture measured (a page's would be drawn for it, and
+ * is often meant as it is: left out), what is off in it, and the cuts that jump. @param {string} root
+ * @returns {Promise<{ clips: { id: string, middle: number, kelvin: number, findings: Finding[] }[] }>}
+ */
+export async function adviceOf(root) {
+  const { value } = await filmOf(root);
+  const out = [];
+  /** @type {{ id: string, m: ReturnType<typeof measure> } | null} */
+  let before = null;
+  /** A clip's finished picture measured, or as kept. @param {FilmClip} clip */
+  const measureOf = async (clip) => {
+    const key = madeOf(root, clip);
+    let m = measured.get(key);
+    if (!m) {
+      m = (await finished(root, clip)).m;
+      measured.set(key, m);
+      if (measured.size > 400) measured.delete(measured.keys().next().value);
+    }
+    return m;
+  };
+  for (const clip of gradedClips(value)) {
+    if (kindOf(clip) === 'page') { before = null; continue; }
+    const p = partsOf(chainOf(clip.style));
+    let m, under;
+    try {
+      m = await measureOf(clip);
+      /* a look made for the screen (a filter, a .cube) colors the picture on purpose: its white and its skin are
+         judged under it, as the grade leaves them */
+      under = p.after.length ? await measureOf({ ...clip, style: withChain(clip.style, [p.input, ...p.layers, p.output].filter((f) => f != null)) ?? undefined }) : m;
+    } catch { before = null; continue; }
+    const hasInput = Boolean(p.input && p.input !== SDR_INPUT) || drawn(clip);
+    const findings = [
+      ...findingsOf(m, hasInput).filter((f) => f.kind !== 'cast' && f.kind !== 'skin'),
+      ...findingsOf(under, hasInput).filter((f) => f.kind === 'cast' || f.kind === 'skin'),
+    ];
+    const jump = before ? jumpOf(m, before.m, before.id) : null;
+    if (jump) findings.push(jump);
+    out.push({ id: String(clip.id), middle: ire(m.luma.median), kelvin: m.white.kelvin, findings });
+    before = { id: String(clip.id), m };
+  }
+  return { clips: out };
 }
 
 /** A picture: each clip's middle as its file is | as graded, over its waveform | vectorscope (PNG). @param {string} root @param {FilmClip} clip */
@@ -359,10 +480,8 @@ async function look(asked, named = asked.what ? [asked.what] : []) {
     const chain = chainOf(clip.style), p = partsOf(chain);
     lines.push(`film.html#${clip.id}  ${clip.src}  ${chain.join(' → ') || 'not graded'}`);
     for (const l of said(m, Boolean(p.input && p.input !== SDR_INPUT))) lines.push(`  ${l}`);
-    if (before) {
-      const dl = ire(m.luma.median) - ire(before.luma.median), dk = m.white.kelvin - before.white.kelvin;
-      if (Math.abs(dl) > 8 || Math.abs(dk) > 700) lines.push(`  ! from the clip before: middle ${dl > 0 ? '+' : ''}${dl.toFixed(1)} IRE, white ${dk > 0 ? '+' : ''}${dk} K: a jump at the cut, unless it is meant (\`${RUN} color match\`)`);
-    }
+    const jump = before ? jumpOf(m, before, '') : null;
+    if (jump?.kind === 'jump') lines.push(`  ! from the clip before: middle ${jump.ire > 0 ? '+' : ''}${jump.ire.toFixed(1)} IRE, white ${jump.kelvin > 0 ? '+' : ''}${jump.kelvin} K: a jump at the cut, unless it is meant (\`${RUN} color match\`)`);
     const when = timingOf(clip);
     const at = t !== null && t >= when.at && (when.end === null || t < when.end) ? when.fileAt(t) : momentsOf(clip)[1];
     files.push(await pictureOf(asked.dir(), root, clip, at));
@@ -432,13 +551,16 @@ const lin = (/** @type {number} */ v) => Math.max(1e-4, v) ** 2.4;
  * closer: the output's tone curve bends what a step does): `step(m, cdl)` returns the next CDL or null when it is there.
  * @param {string} root @param {FilmClip} clip @param {string} name
  * @param {(m: ReturnType<typeof measure>, cdl: { offset: number[], saturation: number }) => { offset: number[], saturation: number } | null} step
+ * @param {{ under?: boolean }} [how] `under`: measured under a look made for the screen
  */
-async function solveInto(root, clip, name, step) {
+async function solveInto(root, clip, name, step, { under = false } = {}) {
   const own = ownText(root, clip);
   const chain = withLayer(chainOf(clip.style), own.url);
-  ensureTransform(root, (partsOf(chain).input ?? '').split('/').pop() ?? 'in-rec709.ctf');
-  ensureTransform(root, (partsOf(chain).output ?? OUTPUT).split('/').pop() ?? 'out-rec709.ctf');
-  const at = { ...clip, style: withChain(clip.style, chain) ?? '' };
+  const p = partsOf(chain);
+  ensureTransform(root, (p.input ?? '').split('/').pop() ?? 'in-rec709.ctf');
+  ensureTransform(root, (p.output ?? OUTPUT).split('/').pop() ?? 'out-rec709.ctf');
+  /* `under`: measured as the grade leaves it, under a look made for the screen (a filter, a .cube), whose color is meant */
+  const at = { ...clip, style: withChain(clip.style, under ? chain.slice(0, chain.length - p.after.length) : chain) ?? '' };
   let cdl = { offset: [0, 0, 0], saturation: 1 };
   let text = setOp(own.text, name, null);
   const { m: first, pics } = await finished(root, at, text);
@@ -473,21 +595,38 @@ async function balance(root, words) {
 
 /**
  * A clip's balance worked out, nothing of it written: its own layer (`own.url`) as it would be (`text`), its chain with
- * that layer in it, and the picture measured before and after. @param {string} root @param {FilmClip} clip
+ * that layer in it, and the picture measured before and after. `gentle`: the white turned only a little.
+ * @param {string} root @param {FilmClip} clip @param {{ gentle?: boolean }} [how]
  */
-export async function planBalance(root, clip) {
+export async function planBalance(root, clip, { gentle = false } = {}) {
   /** @type {number | null} where the middle goes: decided on the picture as it was, then held */
   let want = null;
+  /* how far the white has been turned so far (ACEScct, a channel): `gentle` holds it within GENTLE_WHITE stops */
+  const turned = [0, 0, 0];
+  const white = (/** @type {number[]} */ t) => (!gentle ? t : t.map((v, k) => {
+    const to = Math.max(-GENTLE_WHITE * STOP, Math.min(GENTLE_WHITE * STOP, turned[k] + v));
+    const by = to - turned[k];
+    turned[k] = to;
+    return by;
+  }));
   return solveInto(root, clip, 'balance', (m, cdl) => {
     /* the greys' light made equal (what is nearly grey, else the brightest), the middle where it belongs */
     const middle = m.luma.median;
-    want ??= middle < MIDDLES[0] || middle > MIDDLES[1] ? MIDDLE : middle;
-    let stops = Math.log2(lin(want) / lin(middle));
-    if (lin(m.luma.high) * 2 ** stops > lin(HEADROOM)) stops = Math.min(stops, Math.log2(lin(HEADROOM) / lin(m.luma.high)));
-    const move = tilt(m.white.rgb).map((t) => t + stops * STOP);
+    if (want == null) {
+      /* as light (linear), and no further than a balance goes: a dark picture up by LIFT stops at most, a bright one
+         down by LOWER (snow, a white wall, a page of a chart are bright on purpose, and what is blown out is not
+         brought back by darkening it) */
+      const to = middle < MIDDLES[0] || middle > MIDDLES[1] ? MIDDLE : middle;
+      /* a middle that is black (bars beside an upright picture, a title on black) says nothing of the exposure: left */
+      want = lin(middle) > DARK ? lin(middle) * 2 ** Math.min(LIFT, Math.max(-LOWER, Math.log2(lin(to) / lin(middle)))) : lin(middle);
+    }
+    let stops = lin(middle) > DARK ? Math.log2(want / lin(middle)) : 0;
+    /* a lift stops where the brightest would be blown out; it never turns into darkening */
+    if (stops > 0) stops = Math.max(0, Math.min(stops, Math.log2(lin(HEADROOM) / Math.max(DARK, lin(m.luma.high)))));
+    const move = white(tilt(m.white.rgb)).map((t) => t + stops * STOP);
     if (move.every((v) => Math.abs(v) < 0.0015)) return null;
     return { offset: cdl.offset.map((o, k) => o + move[k]), saturation: 1 };
-  });
+  }, { under: true });
 }
 
 /**

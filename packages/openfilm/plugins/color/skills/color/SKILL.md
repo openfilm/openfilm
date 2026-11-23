@@ -65,8 +65,12 @@ the film means before you balance it.
 - `openfilm color filter`: the library's filters, ready-made looks. `openfilm color filter <clip…|all> <id> [strength]`
   puts one on at a strength (0–100), `none` takes it off.
 
-The person's sliders in Studio are a clip's own layer's `adjust` (a `GradingPrimary`) and `adjust-tone` (a
-`GradingTone`): read them, and change them only when asked to.
+The person's controls in Studio (the edit's Adjust and the color workbench) are operations of a clip's own layer,
+by name: `adjust` (a `GradingPrimary`: white balance, exposure, contrast, saturation), `adjust-tone` (a `GradingTone`:
+highlights, shadows, whites, blacks, midtones, and the wheels), `curves`, `hue-curves`, `hsl` (a `GradingHueCurve`
+with a point a color: red, orange, yellow, green, cyan, blue, purple, magenta), `adjust-vibrance` (a `GradingHueCurve`,
+saturation against saturation) and `adjust-fade` (an `ASC_CDL`). Read them, and change them only when asked to: your
+own go in operations of other names, or in a layer of your own.
 
 ## Grading a film
 

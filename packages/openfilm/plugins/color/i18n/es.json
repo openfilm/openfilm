@@ -6,15 +6,15 @@
     "histogram": "Histograma"
   },
   "clips": "{n} clips",
-  "footage": "Material",
+  "footage": "Grabado como",
   "layers": "Capas",
-  "own": "Este plano",
-  "ownMany": "La de cada clip",
-  "shared": "Compartida por {n} clips",
+  "own": "Solo este plano",
+  "ownMany": "Cada plano por su cuenta",
+  "shared": "Lo usan {n} planos",
   "filter": "Filtro",
   "lut": "LUT",
-  "addShared": "Compartida",
-  "addSharedTip": "Una capa que comparten los clips elegidos: cámbiala una vez y cambian todos",
+  "addShared": "Grupo",
+  "addSharedTip": "Una capa que comparten los planos elegidos: cámbiala una vez y cambian todos",
   "importLut": "Importar LUT",
   "exportLut": "Exportar LUT",
   "detach": "Hacerla de este clip",
@@ -76,7 +76,8 @@
   "removeOp": "Quitar esta operación",
   "op": {
     "balance": "Equilibrio",
-    "match": "Igualación"
+    "match": "Igualación",
+    "hsl": "HSL"
   },
   "pickMatch": "Haz clic en un plano: este se iguala a su color",
   "pickCopy": "Haz clic en planos para copiarles esta corrección",
@@ -96,8 +97,8 @@
   "stack": "Corrección de este plano",
   "stackMany": "Corrección de {n} planos",
   "stackHint": "Se aplica de arriba abajo",
-  "empty": "Vacía",
-  "output": "Salida · Rec.709",
+  "empty": "Sin ajustar",
+  "output": "A la pantalla · Rec.709",
   "key": {
     "temperature": "Temperatura",
     "tint": "Matiz",
@@ -105,7 +106,12 @@
     "contrast": "Contraste",
     "highlights": "Altas luces",
     "shadows": "Sombras",
-    "saturation": "Saturación"
+    "saturation": "Saturación",
+    "whites": "Blancos",
+    "blacks": "Negros",
+    "brilliance": "Brillo",
+    "vibrance": "Intensidad",
+    "fade": "Desvanecer"
   },
   "hue": "Tono",
   "styles": "Estilos",
@@ -161,5 +167,57 @@
   "drawnOut": "Salida · tal cual",
   "hueDrawn": "Las curvas de tono no se pueden dibujar en una página o una foto",
   "exportLutDrawn": "La gradación de una página o una foto la dibuja el navegador, no se exporta como LUT",
-  "scrubTip": "Arrastra: recorre el plano"
+  "scrubTip": "Arrastra: recorre el plano",
+  "footageTip": "Cómo se grabó este material. Móvil o cámara normal: Vídeo normal. Si es log (se ve gris), elige su cámara para recuperar el color.",
+  "showLayer": "Volver a mostrar esta capa",
+  "hideLayer": "Apagar esta capa para comparar (no se guarda)",
+  "adviceCount": "{n} a revisar",
+  "advice": "Sugerencias",
+  "looking": "Mirando la imagen…",
+  "adviceMany": "Varios planos elegidos: las sugerencias son por plano, elige uno.",
+  "adviceOk": "Revisado: exposición, balance de blancos y saturación están en rangos normales.",
+  "ignore": "Ignorar (es a propósito)",
+  "fix": {
+    "log": "Elegir el material",
+    "clipped": "Bajar luces",
+    "crushed": "Subir sombras",
+    "jump": "Igualar a {name}"
+  },
+  "find": {
+    "log": "Plano y gris, como material log",
+    "logBody": "Elige su cámara en «Grabado como», a la izquierda, para recuperar el color. ¿No sabes cuál? Pregunta a tu agente.",
+    "clipped": "El {n}% está quemado en blanco",
+    "clippedBody": "Bajar las luces recupera algo de detalle; ignóralo si es un fondo blanco o una ventana.",
+    "crushed": "El {n}% está empastado en negro",
+    "crushedBody": "Subir las sombras muestra lo oscuro; ignóralo en una noche o una silueta.",
+    "dark": "Oscuro (medios a {ire} IRE)",
+    "darkBody": "Lo habitual es 33–52 IRE. El balance automático lo aclara un poco; ignóralo en una escena nocturna.",
+    "bright": "Claro (medios a {ire} IRE)",
+    "brightBody": "Lo habitual es 33–52 IRE. El balance automático lo baja un poco; ignóralo con fondo blanco o nieve.",
+    "cast": "Dominante {cast} ({k} K)",
+    "castBody": "Lo que debería ser gris tiene color. El balance automático o el cuentagotas lo quitan; ignóralo si buscas ese ambiente.",
+    "skin": "La piel tira a {way}",
+    "skinBody": "Si hay personas, ajústalo en Tono o pídeselo a tu agente; si no (madera, arena), ignóralo.",
+    "jump": "No casa con el plano anterior: {name}",
+    "jumpBody": "En el corte: brillo {ire} IRE, blanco {k} K. Iguálalo si es la misma escena; una escena nueva puede ser distinta."
+  },
+  "cast": {
+    "warm": "cálida",
+    "cool": "fría",
+    "green": "verde",
+    "magenta": "magenta"
+  },
+  "skinYellow": "amarillo",
+  "skinRed": "rojo",
+  "askAgent": "Pídeselo a tu agente",
+  "askNote": "Pone la frase en el chat; edítala antes de enviarla.",
+  "ask": {
+    "restore": "Este plano se ve gris, devuélvele su color normal",
+    "match": "Haz que todos los planos casen",
+    "film": "Dale a toda la película un look cálido de cine",
+    "skin": "Que la piel de este plano se vea más natural"
+  },
+  "moreActions": "Más",
+  "hideScopes": "Ocultar scopes",
+  "showScopes": "Mostrar scopes"
 }
