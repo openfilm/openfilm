@@ -24,6 +24,8 @@ import { ProfileStrip } from './library/PluginProfile';
 import { DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
 import { SettingsSwitch } from './settings/ui';
 import { DetailShell, Facts, PageButton } from './library/Store';
+import { CommentsSection, SocialActions } from './library/CommunitySocial';
+import { skillEntry } from '@/lib/community-social';
 
 /** OpenFilm's own by their order, then the community's as Discover's index lists them (an author's own order is not theirs to set). */
 /** `/owner/repo` of a GitHub address, said after its host; nothing for another site. */
@@ -230,10 +232,12 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       source ? { key: 'source', name: t('assetDrawer.factSource'), value: <a href={source} target="_blank" rel="noreferrer" className="break-all text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline">{hostOf(source)}{githubRepoOf(source)}</a> } : null,
     ]} />
   );
+  /* one the Community lists: liked, saved and talked about there */
+  const entry = skill.source === 'official' && !skill.core ? skillEntry(skill.uid) : null;
   return (
     <DetailShell onBack={onBack} data={{ 'data-skill-page': skill.uid }} title={words.title} summary={words.summary || undefined}
       icon={<AppIcon src={skill.appIcon} kind="skill" size={88} className="shadow-[0_8px_24px_rgba(0,0,0,0.18)]" />}
-      byline={byline} actions={actions} notice={notice} aside={aside}
+      byline={byline} actions={entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions} notice={notice} aside={aside}
       /* one with no preview of its own: it at work in the conversation, from its own words */>
       {/* what it looks like: its preview, or its cover */}
       {skill.preview || skill.cover || skill.source === 'mine' ? (
@@ -323,6 +327,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
           </a>
         </div>
       ) : null}
+      {entry ? <CommentsSection entry={entry} /> : null}
       {consent.dialog}
       <ConfirmDialog open={growing} title={t('gallery.addsTitle').replace('{version}', skill.update?.version ?? '')}
         description={`${addsText} ${t('gallery.addsNote')}`} confirmLabel={t('gallery.addsGo')}

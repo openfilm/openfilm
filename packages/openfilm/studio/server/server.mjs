@@ -83,7 +83,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { communityProfile, filmShareable, follow, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
+import { addComment, communityProfile, entryComments, filmShareable, follow, mySubmissions, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
@@ -1036,6 +1036,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'community' && parts[1] === 'profile' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
       return json(res, 200, req.method === 'PUT' ? await saveCommunityProfile(await readJson(req)) : await communityProfile());
     }
+    /* liking, saving and commenting on what the Community lists (community-share.mjs): the counts (GET `social`), what
+       the person liked and saved (GET `social/mine`), a like or a save (PUT/DELETE `likes|saves?id=`), an entry's
+       comments (GET `comments?id=`), one more (POST `comments` { id, body, parent? }), one's own taken back (DELETE
+       `comments/<id>`) */
+    if (parts[0] === 'community' && parts[1] === 'social' && parts.length === 2 && req.method === 'GET') return json(res, 200, { items: await socialCounts() });
+    if (parts[0] === 'community' && parts[1] === 'social' && parts[2] === 'mine' && parts.length === 3 && req.method === 'GET') return json(res, 200, await socialMine());
+    if (parts[0] === 'community' && (parts[1] === 'likes' || parts[1] === 'saves') && parts.length === 2 && (req.method === 'PUT' || req.method === 'DELETE')) {
+      const id = url.searchParams.get('id');
+      return json(res, 200, parts[1] === 'likes' ? await setLike(id, req.method === 'PUT') : await setSave(id, req.method === 'PUT'));
+    }
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'GET') return json(res, 200, await entryComments(url.searchParams.get('id')));
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') return json(res, 200, await addComment(await readJson(req)));
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 3 && req.method === 'DELETE') return json(res, 200, await removeComment(parts[2]));
     /* following someone in the Community (GET: whether; PUT: follow; DELETE: stop), community-share.mjs follow */
     if (parts[0] === 'community' && parts[1] === 'follows' && parts.length === 3 && (req.method === 'GET' || req.method === 'PUT' || req.method === 'DELETE')) {
       return json(res, 200, await follow(decodeURIComponent(parts[2]), req.method === 'GET' ? null : req.method === 'PUT'));

@@ -62,6 +62,8 @@ import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useCo
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
 import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
+import { CommentsSection, SocialActions } from './CommunitySocial';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
@@ -492,13 +494,13 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
       const mine = found.filter((k) => ownerOf(k) === who);
       const theirPacks = (library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone && matches(nameOf(p.name, lang), p.by));
       const resources: CreatorResource[] = [
-        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: e.title, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
+        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: e.title, entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
         ...mine.map((k): CreatorResource => ({
-          key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, users: stats[k.uid]?.installs ?? null, onOpen: () => open(k.uid),
+          key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
           cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
             : <SkillCover skill={k} title={words(k).title} playing={hover} />),
         })),
-        ...theirPacks.map((p): CreatorResource => ({ key: `pack:${p.id}`, kind: 'things', title: nameOf(p.name, lang), cover: () => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) })),
+        ...theirPacks.map((p): CreatorResource => ({ key: `pack:${p.id}`, kind: 'things', title: nameOf(p.name, lang), entry: packEntry(p), cover: () => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) })),
         ...theirThings.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'things', title: nameOf(it.name, lang), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
       ];
       return (
@@ -615,6 +617,15 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
       <PluginsPage key={line} title={inPage ? t('communityHome.saved') : t('assetDrawer.place_mine')} note={nothing ? undefined : count}>
         {consent.dialog}
         {status}
+        {/* what the person saved in the Community to come back to, the newest first */}
+        <SavedShelf card={shelfCard} find={(entry) => {
+          const skill = listed.find((k) => skillEntry(k.uid) === entry);
+          if (skill) return { kind: 'skill', key: entry, skill };
+          const example = examples.find((e) => e.owner && exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) === entry);
+          if (example) return { kind: 'example', key: entry, example };
+          const pack = (library?.packs ?? []).find((p) => packEntry(p) === entry);
+          return pack ? { kind: 'pack', key: entry, pack } : null;
+        }} />
         {updates.length ? (
           <Shelf title={t('assetDrawer.updates')}>
             <GroupList items={updates.map((k): GroupItem => ({
@@ -1250,6 +1261,8 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
   const by = pack.by && onAuthor
     ? <button type="button" onClick={onAuthor} className="inline-flex items-center gap-1 text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline">{makerName(pack.by)}{byOpenFilm(pack.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</button>
     : <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">{pack.by ?? 'OpenFilm'}{pack.by ? null : <BadgeCheck size={13} strokeWidth={2} aria-hidden />}</span>;
+  /* one the Community lists (not OpenFilm's own library, not a thing listed alone): liked, saved and talked about there */
+  const entry = pack.official ? null : packEntry(pack);
   const actions = !here ? <PageButton kind="main" onClick={onAdd}>{t('assetDrawer.get')}</PageButton> : (
     <>
       {newer ? <PageButton kind="main" onClick={onUpdate}><RefreshCw size={13} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</PageButton> : null}
@@ -1261,7 +1274,7 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
     <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about}
       icon={<div className="relative h-[104px] w-[104px] overflow-hidden rounded-[18px] bg-[var(--bg-field)] shadow-[0_8px_24px_rgba(0,0,0,0.18)]"><PackCover pack={pack} first={items[0]} lang={lang} /></div>}
       byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span></>}
-      actions={actions}
+      actions={entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions}
       aside={(
         <Facts title={t('assetDrawer.factsTitle')} items={[
           { key: 'maker', name: t('assetDrawer.factMaker'), value: pack.by ? makerName(pack.by) : t('assetDrawer.skillsOfficial') },
@@ -1274,6 +1287,7 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
       )}>
       {here ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t(pack.official ? 'assetDrawer.packOfficialNote' : 'assetDrawer.packSyncNote')}</p> : null}
       {view}
+      {entry ? <CommentsSection entry={entry} /> : null}
       {/* the quiet end: reporting one from the community, in a letter to OpenFilm that names it */}
       {pack.official ? null : (
         <a href={reportHref(`the pack ${pack.id}`)} data-pack-report="" className="mt-8 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
@@ -1547,5 +1561,21 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
       <ConfirmDialog open={asking} title={t('assetDrawer.sourcesAddTitle')} description={t('assetDrawer.sourcesAddNote').replace('{host}', hostOf(draft.trim()))}
         confirmLabel={t('assetDrawer.sourcesAdd')} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); save([...(sources ?? []), draft.trim()]); }} />
     </>
+  );
+}
+
+/** What the person saved in the Community, as cards (the newest first); none: nothing shown. */
+function SavedShelf({ find, card }: {
+  find: (entry: string) => ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem> | null;
+  card: (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>) => React.ReactNode;
+}) {
+  const t = useT();
+  const social = useSocial();
+  const things = social.saved.map(find).filter((x): x is ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem> => Boolean(x));
+  if (!things.length) return null;
+  return (
+    <Shelf title={t('social.savedShelf')}>
+      <div className={COVER_GRID} data-saved-shelf="">{things.map(card)}</div>
+    </Shelf>
   );
 }

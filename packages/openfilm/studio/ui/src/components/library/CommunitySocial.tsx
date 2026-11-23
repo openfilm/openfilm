@@ -1,0 +1,171 @@
+/**
+ * Liking, saving and the comments on one thing of the Community, as its page shows them: Like with how many do, Save
+ * (to the person's Saved), and under the page what people said, the newest first, each with its answers. Writing
+ * needs the person signed in to OpenFilm, and a comment their name in the Community; reading needs nothing.
+ */
+import * as React from 'react';
+import { Bookmark, BookmarkCheck, Flag, Heart, MessageCircle, Trash2, Reply } from 'lucide-react';
+import { useLanguage, useT } from '@/i18n';
+import { shareApi } from '@/lib/community-share';
+import { commentsApi, setLiked, setSaved, SocialError, useSocial, type CommunityComment } from '@/lib/community-social';
+import { showPluginsLine } from '@/lib/plugins-window';
+import { MakerMark } from './CommunityHome';
+
+/* what the service said, in the person's words when it is one of its own */
+function useSaid() {
+  const t = useT();
+  return (e: unknown) => {
+    const code = e instanceof SocialError ? e.code : null;
+    return code === 'sign-in' ? t('social.signIn') : code === 'profile_required' ? t('social.nameFirst') : code === 'rate_limited' ? t('social.tooMany')
+      : e instanceof Error ? e.message : String(e);
+  };
+}
+
+/** Like and Save for one thing; its comments' count leads to them. `entry`: as the Community names it. */
+export function SocialActions({ entry, comments = true }: { entry: string; comments?: boolean }) {
+  const t = useT();
+  const social = useSocial();
+  const said = useSaid();
+  const [note, setNote] = React.useState<string | null>(null);
+  const liked = social.liked.has(entry);
+  const saved = social.saved.includes(entry);
+  const counts = social.counts[entry];
+  const act = (run: () => Promise<void>) => { setNote(null); void run().catch((e) => setNote(said(e))); };
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-social={entry}>
+      <button type="button" aria-pressed={liked} onClick={() => act(() => setLiked(entry, !liked))} data-social-like={liked ? 'on' : 'off'}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition ${liked ? 'border-transparent bg-[color-mix(in_srgb,#ff3b5c_16%,transparent)] text-[#ff5c76]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
+        <Heart size={14} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
+        {t(liked ? 'social.liked' : 'social.like')}{counts?.likes ? <span className="tabular-nums opacity-80">{counts.likes.toLocaleString()}</span> : null}
+      </button>
+      <button type="button" aria-pressed={saved} onClick={() => act(() => setSaved(entry, !saved))} data-social-save={saved ? 'on' : 'off'}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition ${saved ? 'border-transparent bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
+        {saved ? <BookmarkCheck size={14} strokeWidth={2} aria-hidden /> : <Bookmark size={14} strokeWidth={2} aria-hidden />}
+        {t(saved ? 'social.saved' : 'social.save')}
+      </button>
+      {comments ? (
+        <a href={`#comments-${entry}`} onClick={(e) => { e.preventDefault(); document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">
+          <MessageCircle size={14} strokeWidth={2} aria-hidden />{(counts?.comments ?? 0).toLocaleString()}
+        </a>
+      ) : null}
+      {note ? <span role="status" className="text-[12.5px] text-[var(--text-muted)]">{note}</span> : null}
+    </div>
+  );
+}
+
+/* "3 minutes ago", in the person's language */
+function ago(iso: string, language: string): string {
+  const s = (Date.parse(iso) - Date.now()) / 1000;
+  const f = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]] as const) {
+    if (Math.abs(s) >= size) return f.format(Math.round(s / size), unit);
+  }
+  return f.format(Math.round(s), 'second');
+}
+
+/** What people said about one thing, the newest first, each with its answers; the way to say something. */
+export function CommentsSection({ entry }: { entry: string }) {
+  const t = useT();
+  const said = useSaid();
+  const [list, setList] = React.useState<CommunityComment[] | null>(null);
+  const [count, setCount] = React.useState(0);
+  const [me, setMe] = React.useState<string | null>(null);
+  const [signedIn, setSignedIn] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const read = React.useCallback(() => commentsApi.list(entry).then((r) => { setList(r.comments); setCount(r.count); }, () => setList([])), [entry]);
+  React.useEffect(() => { void read(); }, [read]);
+  React.useEffect(() => { void shareApi.profile().then((r) => { setSignedIn(r.signedIn); setMe(r.profile?.name ?? null); }, () => {}); }, []);
+  const post = async (body: string, parent?: string) => {
+    setError(null);
+    try { await commentsApi.add(entry, body, parent); await read(); return true; } catch (e) { setError(said(e)); return false; }
+  };
+  const remove = async (id: string) => {
+    setError(null);
+    try { await commentsApi.remove(entry, id); await read(); } catch (e) { setError(said(e)); }
+  };
+  return (
+    <section id={`comments-${entry}`} className="mt-10 scroll-mt-6" data-comments={entry}>
+      <h2 className="mb-3 text-[15px] font-semibold text-[var(--text)]">{t('social.comments')}{count ? <span className="ml-2 font-normal text-[var(--text-faint)]">{count.toLocaleString()}</span> : null}</h2>
+      {signedIn && me ? <Composer onPost={(body) => post(body)} placeholder={t('social.commentPlaceholder')} />
+        : <p className="rounded-[10px] bg-[var(--bg-field)] px-3 py-2.5 text-[13px] text-[var(--text-muted)]">{signedIn ? t('social.nameFirst') : t('social.signInToComment')}</p>}
+      {error ? <p role="status" className="mt-2 text-[13px] text-[var(--warn)]">{error}</p> : null}
+      {list === null ? null : list.length ? (
+        <ol className="mt-5 flex flex-col gap-5">
+          {list.map((c) => (
+            <li key={c.id}>
+              <Comment comment={c} mine={c.author.name === me} entry={entry} onRemove={remove}
+                onReply={signedIn && me && !c.removed ? (body) => post(body, c.id) : null} />
+              {c.replies?.length ? (
+                <ol className="mt-3 flex flex-col gap-3 border-l border-[var(--border)] pl-4 ml-4">
+                  {c.replies.map((r) => <li key={r.id}><Comment comment={r} mine={r.author.name === me} entry={entry} onRemove={remove} onReply={null} /></li>)}
+                </ol>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      ) : <p className="mt-4 text-[13px] text-[var(--text-faint)]">{t('social.noComments')}</p>}
+    </section>
+  );
+}
+
+function Composer({ onPost, placeholder, autoFocus = false, onCancel }: { onPost: (body: string) => Promise<boolean>; placeholder: string; autoFocus?: boolean; onCancel?: () => void }) {
+  const t = useT();
+  const [body, setBody] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const send = async () => {
+    if (!body.trim()) return;
+    setBusy(true);
+    if (await onPost(body.trim())) setBody('');
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col gap-2" data-comment-composer>
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} rows={2} autoFocus={autoFocus} placeholder={placeholder}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
+        className="min-h-[64px] w-full resize-y rounded-[10px] border border-[var(--border)] bg-transparent px-3 py-2 text-[13.5px] leading-[20px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[color-mix(in_srgb,var(--text)_36%,transparent)]" />
+      <div className="flex items-center justify-end gap-2">
+        {onCancel ? <button type="button" onClick={onCancel} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button> : null}
+        <button type="button" disabled={busy || !body.trim()} onClick={() => void send()}
+          className="h-8 rounded-full bg-[#0d99ff] px-4 text-[13px] font-medium text-white transition hover:bg-[#0b8ae6] disabled:opacity-40">{t('social.post')}</button>
+      </div>
+    </div>
+  );
+}
+
+function Comment({ comment, mine, entry, onRemove, onReply }: {
+  comment: CommunityComment; mine: boolean; entry: string; onRemove: (id: string) => Promise<void>; onReply: ((body: string) => Promise<boolean>) | null;
+}) {
+  const t = useT();
+  const language = useLanguage();
+  const [replying, setReplying] = React.useState(false);
+  if (comment.removed) return <p className="text-[13px] italic text-[var(--text-faint)]" data-comment={comment.id}>{t('social.removed')}</p>;
+  const who = comment.author;
+  const toAuthor = () => showPluginsLine(`author:${who.name}`);
+  return (
+    <div className="flex gap-3" data-comment={comment.id}>
+      <button type="button" onClick={toAuthor} className="mt-0.5 h-8 w-8 flex-none overflow-hidden rounded-full" aria-label={who.displayName}>
+        {who.avatar ? <img src={who.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <MakerMark name={who.name} size={32} />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+          <button type="button" onClick={toAuthor} className="font-medium text-[var(--text)] hover:underline">{who.displayName || who.name}</button>
+          <span className="text-[var(--text-faint)]">@{who.name}</span>
+          <span className="text-[var(--text-faint)]">· {ago(comment.createdAt, language)}</span>
+        </p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-[20px] text-[var(--text)]">{comment.body}</p>
+        <div className="mt-1.5 flex items-center gap-3 text-[12px] text-[var(--text-muted)]">
+          {onReply ? <button type="button" onClick={() => setReplying(true)} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Reply size={12} aria-hidden />{t('social.reply')}</button> : null}
+          {mine ? <button type="button" onClick={() => void onRemove(comment.id)} className="inline-flex items-center gap-1 hover:text-[var(--text)]" data-comment-remove><Trash2 size={12} aria-hidden />{t('social.delete')}</button>
+            : <a href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report a comment on ${entry}`)}&body=${encodeURIComponent(`${comment.id}\n\n${comment.body}`)}`} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Flag size={12} aria-hidden />{t('social.report')}</a>}
+        </div>
+        {replying && onReply ? (
+          <div className="mt-2.5">
+            <Composer autoFocus placeholder={t('social.replyPlaceholder').replace('{name}', who.displayName || who.name)} onCancel={() => setReplying(false)}
+              onPost={async (body) => { const ok = await onReply(body); if (ok) setReplying(false); return ok; }} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

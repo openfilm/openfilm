@@ -226,7 +226,9 @@
 .resource:focus-visible .resourceFrame { outline: 2px solid var(--accent); outline-offset: 2px; }
 .resourceLine { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .resourceTitle { color: var(--text); font-size: 12.5px; font-weight: 500; }
+.resourceStats { display: inline-flex; flex: none; align-items: center; gap: 10px; }
 .resourceStat { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.resourceStat[data-liked] { color: #ff5c76; }
 .profileEmpty { margin: 36px 0; color: var(--text-muted); font-size: 14px; }
 /* one's own page, written */
 .makerEditor { display: flex; flex-direction: column; gap: 12px; }

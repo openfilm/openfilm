@@ -9,12 +9,13 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Check, ChevronRight, Clapperboard, EllipsisVertical, Film, Flag, Github, Globe, IdCard, Instagram, Link2, Linkedin, MapPin, Pause, PenLine, Play, Rocket, Share2, SquareTerminal, Twitter, Upload, UserRound, Youtube, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Check, ChevronRight, Clapperboard, EllipsisVertical, Film, Flag, Github, Heart, Globe, IdCard, Instagram, Link2, Linkedin, MapPin, Pause, PenLine, Play, Rocket, Share2, SquareTerminal, Twitter, Upload, UserRound, Youtube, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, type Tutorial } from '@/lib/community-tutorials';
 import { makerName, byOpenFilm } from '@/lib/library';
 import type { Example } from '@/lib/project-sources';
 import type { CommunityProfile, CommunityProfileWords } from '@/lib/community-share';
+import { useSocial } from '@/lib/community-social';
 import { ContextMenu } from '../ContextMenu';
 import { useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
@@ -337,6 +338,8 @@ export interface CreatorResource {
   cover: (hover: boolean) => React.ReactNode;
   /** how many people added it, when the Community counts it */
   users?: number | null;
+  /** it as the Community names it (its likes are counted under it); none: not the Community's */
+  entry?: string | null;
   onOpen: () => void;
 }
 
@@ -361,13 +364,19 @@ const hostOf = (href: string) => { try { return new URL(href).hostname.replace(/
 function ResourceCard({ resource }: { resource: CreatorResource }) {
   const t = useT();
   const language = useLanguage();
+  const social = useSocial();
   const [hover, setHover] = React.useState(false);
+  const likes = resource.entry ? social.counts[resource.entry]?.likes ?? 0 : 0;
+  const liked = resource.entry ? social.liked.has(resource.entry) : false;
   return (
     <button type="button" className={styles.resource} onClick={resource.onOpen} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} data-creator-resource={resource.key}>
       <span className={styles.resourceFrame}>{resource.cover(hover)}</span>
       <span className={styles.resourceLine}>
         <span className={`${styles.resourceTitle} ${styles.ellipsis}`}>{resource.title}</span>
-        {resource.users ? <span className={styles.resourceStat} title={t('communityHome.creatorInstalls')}><UserRound size={13} aria-hidden />{compact(resource.users, language)}</span> : null}
+        <span className={styles.resourceStats}>
+          {likes ? <span className={styles.resourceStat} title={t('social.likes')} data-liked={liked ? '' : undefined}><Heart size={12.5} fill={liked ? 'currentColor' : 'none'} aria-hidden />{compact(likes, language)}</span> : null}
+          {resource.users ? <span className={styles.resourceStat} title={t('communityHome.creatorInstalls')}><UserRound size={13} aria-hidden />{compact(resource.users, language)}</span> : null}
+        </span>
       </span>
     </button>
   );

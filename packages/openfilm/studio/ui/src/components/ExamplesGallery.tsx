@@ -16,6 +16,8 @@ import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
 import { readCanvasDoc, type CanvasDoc } from '@/lib/canvas';
 import { Tooltip } from './Tooltip';
 import { byOpenFilm, makerName } from '@/lib/library';
+import { exampleEntry } from '@/lib/community-social';
+import { CommentsSection, SocialActions } from './library/CommunitySocial';
 
 /* an example's canvas, only looked at: the board's code is loaded when one is shown */
 const CanvasPreview = React.lazy(() => import('./canvas/CanvasView').then((m) => ({ default: m.CanvasPreview })));
@@ -261,6 +263,8 @@ function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, 
   const pick = (next: ExamplePart) => { setPart(next); if (next) seek(next.from); };
   const refer = onReference ? { label: part ? t('gallery.referencePart') : t('gallery.reference'), run: () => onReference(example, part) } : null;
   const copy = { label: t('gallery.start'), run: () => onStart(example) };
+  /* one the Community lists (each has an owner there): liked, saved and talked about there */
+  const entry = example.owner ? exampleEntry({ id: example.id, owner: example.owner, ...(example.shared ? { shared: true as const } : {}) }) : null;
 
   return (
     <div className="px-6 pb-10">
@@ -345,6 +349,7 @@ function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, 
               </button>
             ) : null}
           </div>
+          {entry ? <div className="mt-4"><SocialActions entry={entry} /></div> : null}
           <p className="mt-3 text-[12px] leading-[17px] text-[var(--text-faint)]">{t('gallery.startHow')}</p>
           {refer ? <p className="mt-1.5 text-[12px] leading-[17px] text-[var(--text-faint)]">{t('gallery.referenceHow')}</p> : null}
           {/* a film someone shared from OpenFilm is in no repository to look at: its quiet end is reporting it, a letter to OpenFilm that names it */}
@@ -353,6 +358,7 @@ function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, 
             : <a href={example.url} target="_blank" rel="noreferrer" className="mt-auto flex items-center gap-1.5 pt-6 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]"><ExternalLink size={13} />{t('gallery.viewSource')}</a>}
         </div>
       </div>
+      {entry ? <div className="max-w-[760px]"><CommentsSection entry={entry} /></div> : null}
     </div>
   );
 }

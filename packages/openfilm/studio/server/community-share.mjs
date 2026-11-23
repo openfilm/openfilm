@@ -167,6 +167,95 @@ export async function follow(name, on = null, { fetch: get } = {}) {
   return { signedIn: true, following: Boolean(following), followers: Number(followers) || 0 };
 }
 
+/* an entry of the Community people like, save and comment on: `skill:…`, `example:…`, `pack:…`, `asset:…` */
+const ENTRY = /^(?:skill|example|pack|asset):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/i;
+const entryOf = (/** @type {unknown} */ id) => {
+  if (typeof id !== 'string' || !ENTRY.test(id)) throw new HttpError(400, 'Not an entry of the Community.');
+  return id;
+};
+/** @type {{ at: number, items: Record<string, { likes: number, comments: number }> } | null} */
+let counted = null;
+const COUNTS_MAX_AGE_MS = 30_000;
+
+/**
+ * For each entry of the Community people liked or commented on, how many did; kept half a minute. Unreachable: none.
+ * @param {Options & { now?: number }} [o] @returns {Promise<Record<string, { likes: number, comments: number }>>}
+ */
+export async function socialCounts({ fetch: get, now = Date.now() } = {}) {
+  if (counted && now - counted.at < COUNTS_MAX_AGE_MS) return counted.items;
+  try {
+    const { items } = await ask('GET', '/v1/community/social', { fetch: get, timeoutMs: 8000 });
+    counted = { at: now, items: items && typeof items === 'object' ? items : {} };
+  } catch { if (!counted) return {}; }
+  return counted?.items ?? {};
+}
+
+/**
+ * What the person liked and saved in the Community. Not signed in: `{ signedIn: false, liked: [], saved: [] }`.
+ * @param {Options} [o] @returns {Promise<{ signedIn: boolean, liked: string[], saved: string[] }>}
+ */
+export async function socialMine({ fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) return { signedIn: false, liked: [], saved: [] };
+  const { liked, saved } = await ask('GET', '/v1/community/social/mine', { key, fetch: get, timeoutMs: 10_000 });
+  return { signedIn: true, liked: Array.isArray(liked) ? liked : [], saved: Array.isArray(saved) ? saved : [] };
+}
+
+/**
+ * Likes an entry, or not (`on`), with the person's account: whether they like it now, and how many do.
+ * @param {unknown} id @param {boolean} on @param {Options} [o] @returns {Promise<{ liked: boolean, likes: number }>}
+ */
+export async function setLike(id, on, { fetch: get } = {}) {
+  const entry = entryOf(id);
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const { liked, likes } = await ask(on ? 'PUT' : 'DELETE', `/v1/community/likes?id=${encodeURIComponent(entry)}`, { key, fetch: get, timeoutMs: 10_000 });
+  if (counted) counted.items = { ...counted.items, [entry]: { likes: Number(likes) || 0, comments: counted.items[entry]?.comments ?? 0 } };
+  return { liked: Boolean(liked), likes: Number(likes) || 0 };
+}
+
+/** Saves an entry to come back to, or not. @param {unknown} id @param {boolean} on @param {Options} [o] @returns {Promise<{ saved: boolean }>} */
+export async function setSave(id, on, { fetch: get } = {}) {
+  const entry = entryOf(id);
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const { saved } = await ask(on ? 'PUT' : 'DELETE', `/v1/community/saves?id=${encodeURIComponent(entry)}`, { key, fetch: get, timeoutMs: 10_000 });
+  return { saved: Boolean(saved) };
+}
+
+/**
+ * An entry's comments, the newest first, each with its answers; with no key (anyone reads them).
+ * @param {unknown} id @param {Options} [o] @returns {Promise<{ comments: unknown[], count: number }>}
+ */
+export async function entryComments(id, { fetch: get } = {}) {
+  const entry = entryOf(id);
+  const { comments, count } = await ask('GET', `/v1/community/comments?id=${encodeURIComponent(entry)}`, { fetch: get, timeoutMs: 10_000 });
+  return { comments: Array.isArray(comments) ? comments : [], count: Number(count) || 0 };
+}
+
+/**
+ * Says something about an entry, or answers one of its comments, signed with the person's name in the Community.
+ * @param {unknown} body `{ id, body, parent? }` @param {Options} [o]
+ */
+export async function addComment(body, { fetch: get } = {}) {
+  const { id, body: words, parent } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
+  const entry = entryOf(id);
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const { comment } = await ask('POST', '/v1/community/comments', { key, fetch: get, body: { id: entry, body: typeof words === 'string' ? words : '', ...(typeof parent === 'string' ? { parent } : {}) }, timeoutMs: 10_000 });
+  counted = null;
+  return { comment };
+}
+
+/** Takes the person's own comment back. @param {string} comment @param {Options} [o] */
+export async function removeComment(comment, { fetch: get } = {}) {
+  if (!/^[0-9a-f-]{36}$/i.test(comment)) throw new HttpError(404, 'No such comment.');
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  counted = null;
+  return ask('DELETE', `/v1/community/comments/${comment}`, { key, fetch: get, timeoutMs: 10_000 });
+}
+
 /** A name for an item from its file's: what of it is Latin letters and digits, as a slug; '' when none of it is. */
 export function slugOf(/** @type {string} */ words) {
   return words.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');

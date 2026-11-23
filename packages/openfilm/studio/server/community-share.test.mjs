@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { communityProfile, follow, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareable, slugOf, startShare } from './community-share.mjs';
+import { addComment, communityProfile, entryComments, follow, mySubmissions, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -135,6 +135,33 @@ test('following someone: asked, done and undone with the person\'s key; their pa
     ['GET /v1/community/follows/noor', 'Bearer ofk_test_key'], ['PUT /v1/community/follows/noor', 'Bearer ofk_test_key'], ['DELETE /v1/community/follows/noor', 'Bearer ofk_test_key'],
   ]);
   await assert.rejects(follow('Not A Name', true, { fetch: cloud.get }), (e) => e.status === 404);
+});
+
+test('likes, saves and comments: counts for anyone, the rest with the person\'s key; not an entry is refused here', async (t) => {
+  fixture(t);
+  const id = 'example:openfilm/one-prompt';
+  const comment = { id: '0b3f4c3e-2a4b-4c55-9a0e-0123456789ab', body: 'Lovely.', createdAt: '2026-11-23T12:00:00.000Z', editedAt: null, removed: false, author: { name: 'mika', displayName: 'Mika', avatar: null } };
+  const cloud = service({
+    'GET /v1/community/social': { items: { [id]: { likes: 2, comments: 1 } } },
+    'GET /v1/community/social/mine': { liked: [id], saved: [id] },
+    [`PUT /v1/community/likes?id=${encodeURIComponent(id)}`]: { liked: true, likes: 3 },
+    [`PUT /v1/community/saves?id=${encodeURIComponent(id)}`]: { saved: true },
+    [`GET /v1/community/comments?id=${encodeURIComponent(id)}`]: { comments: [comment], count: 1 },
+    'POST /v1/community/comments': { comment },
+    [`DELETE /v1/community/comments/${comment.id}`]: { removed: true },
+  });
+  assert.deepEqual(await socialCounts({ fetch: cloud.get, now: 1e12 }), { [id]: { likes: 2, comments: 1 } });
+  assert.deepEqual(await socialMine({ fetch: cloud.get }), { signedIn: true, liked: [id], saved: [id] });
+  assert.deepEqual(await setLike(id, true, { fetch: cloud.get }), { liked: true, likes: 3 });
+  assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 1000 }))[id], { likes: 3, comments: 1 }, 'the kept count says what was just said');
+  assert.deepEqual(await setSave(id, true, { fetch: cloud.get }), { saved: true });
+  assert.deepEqual(await entryComments(id, { fetch: cloud.get }), { comments: [comment], count: 1 });
+  assert.deepEqual(await addComment({ id, body: 'Lovely.', extra: 1 }, { fetch: cloud.get }), { comment });
+  assert.deepEqual(cloud.calls.find((c) => c.what === 'POST /v1/community/comments')?.body, { id, body: 'Lovely.' });
+  assert.deepEqual(await removeComment(comment.id, { fetch: cloud.get }), { removed: true });
+  for (const bad of ['../x', 'skill:', 'film:a/b']) await assert.rejects(setLike(bad, true, { fetch: cloud.get }), (e) => e.status === 400);
+  /* the comments are read with no key */
+  assert.equal(cloud.calls.find((c) => c.what.startsWith('GET /v1/community/comments'))?.authorization, null);
 });
 
 test('sharing: each file is checked and hashed here, a video gets a poster, only what the service lacks is uploaded, then it is handed over', async (t) => {
