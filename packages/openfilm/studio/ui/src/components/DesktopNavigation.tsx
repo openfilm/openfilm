@@ -3,12 +3,13 @@
  * it in place of the chat and the editor (shell/top-bar); then the person's projects, each with its conversations under
  * it; the account at its foot.
  *
- * A project's row shows its folder (open, in the accent, while its conversations show); pointed at, the folder gives way
- * to the triangle that folds it, and More (rename, show its folder, take it off the list) and New chat come at its
- * right. A conversation's row is its name; pointed at, More (pin, rename, archive) comes at its right. Going to a project or a conversation leaves the page shown.
+ * A project's row shows its folder (open while its conversations show); a click on it folds or unfolds them, and pointed
+ * at, the folder gives way to the triangle, and More (rename, show its folder, take it off the list) and New chat come
+ * at its right. A conversation's row is its name, lit while it is the one shown (its project is not); pointed at, More
+ * (pin, rename, archive) comes at its right. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
-import { Folder, FolderOpen, Folders, LibraryBig, MessageSquarePlus, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
+import { Folder, FolderOpen, Folders, LibraryBig, MessageCirclePlus, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
@@ -55,9 +56,10 @@ function InlineName({ value, label, onDone, onCancel }: { value: string; label: 
     }} />;
 }
 
+/* under the …, as the Claude app's: 6 px below the button, a hair below its line, its right edge on the button's */
 const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): Menu => {
   const box = button.getBoundingClientRect();
-  return { x: box.right, y: box.bottom + 4, items, owner };
+  return { x: box.right, y: box.bottom + 6, items, owner };
 };
 
 function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuOwner, onError }: {
@@ -280,12 +282,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
             {renaming === id
               ? <InlineName value={name} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
                   onDone={next => { setRenaming(null); void rename(id, next); }} />
-              : <button type="button" className={styles.projectName} data-navigation-project={id} aria-current={current && !page ? 'page' : undefined}
-                  title={path || name} onClick={() => {
-                    leave();
-                    setOpen(id, true);
-                    if (tab) studioHost?.tabs?.show(tab.id); else if (!current) openProject(id);
-                  }}>
+              /* a project's line folds and unfolds its conversations; a conversation, or New chat at its right, opens it */
+              : <button type="button" className={styles.projectName} data-navigation-project={id} aria-expanded={isExpanded}
+                  aria-controls={isExpanded ? childrenId : undefined} title={path || name} onClick={() => toggle(id)}>
                   <span className={styles.projectLabel}><span>{name}</span>{location && <small>{location}</small>}</span>
                 </button>}
             {renaming !== id && <span className={styles.rowActions}>
@@ -293,7 +292,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
                 aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
                 onClick={event => setMenu(menuAt(event.currentTarget, items, `project:${id}`))}><MoreHorizontal size={14} aria-hidden /></button>
               <button type="button" className={styles.rowAction} data-project-new-chat={id} aria-label={t('desktopNavigation.newChat')} title={t('desktopNavigation.newChat')}
-                onClick={() => openChat(id, null)}><MessageSquarePlus size={14} aria-hidden /></button>
+                onClick={() => openChat(id, null)}><MessageCirclePlus size={15} aria-hidden /></button>
             </span>}
           </div>
           {isExpanded && <div id={childrenId}>

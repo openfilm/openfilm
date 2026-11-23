@@ -8,11 +8,11 @@ test('never dragged, the sidebar is 224 px, a fifth of a narrow window', () => {
 });
 
 test('dragged, it keeps the width chosen, within its range and three tenths of the window', () => {
-  assert.equal(dockedSidebarWidth(300, 1480), 300);
+  assert.equal(dockedSidebarWidth(280, 1480), 280);
   assert.equal(dockedSidebarWidth(500, 1480), SIDEBAR_WIDTH.max);
   assert.equal(dockedSidebarWidth(120, 1480), SIDEBAR_WIDTH.min);
-  assert.equal(dockedSidebarWidth(340, 1000), 300);
-  assert.equal(dockedSidebarWidth(340, 500), SIDEBAR_WIDTH.min);
+  assert.equal(dockedSidebarWidth(290, 900), 270);
+  assert.equal(dockedSidebarWidth(290, 500), SIDEBAR_WIDTH.min);
 });
 
 test('what storage holds is read back, anything else as nothing', () => {

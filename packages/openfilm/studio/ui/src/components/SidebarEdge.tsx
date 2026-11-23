@@ -10,10 +10,8 @@ import styles from './ProjectTabs.module.css';
 export function SidebarEdge({ width, top }: { width: number; top: number }) {
   const t = useT();
   const drag = React.useRef<{ x: number; width: number } | null>(null);
-  const [dragging, setDragging] = React.useState(false);
   const end = (keepAt?: number) => {
     drag.current = null;
-    setDragging(false);
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
     if (keepAt !== undefined) setSidebarWidth(keepAt);
@@ -28,7 +26,6 @@ export function SidebarEdge({ width, top }: { width: number; top: number }) {
       aria-valuenow={width}
       tabIndex={0}
       data-sidebar-edge=""
-      data-dragging={dragging || undefined}
       className={styles.sidebarEdge}
       style={{ top }}
       onPointerDown={(event) => {
@@ -36,7 +33,6 @@ export function SidebarEdge({ width, top }: { width: number; top: number }) {
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = { x: event.clientX, width };
-        setDragging(true);
         document.body.style.cursor = 'col-resize';
         document.body.style.userSelect = 'none';
       }}

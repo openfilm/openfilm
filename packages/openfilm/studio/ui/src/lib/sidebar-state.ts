@@ -14,8 +14,8 @@ const WIDTH_KEY = 'openfilm.sidebar.width';
 /** at most this many projects are remembered open, the latest kept */
 const OPEN_LIMIT = 200;
 
-/** The docked sidebar's width, dragged by its edge: from 200 to 360 px (224, PROJECT_SIDEBAR_WIDTH, until dragged). */
-export const SIDEBAR_WIDTH = { min: 200, max: 360 } as const;
+/** The docked sidebar's width, dragged by its edge: from 200 to 300 px (224, PROJECT_SIDEBAR_WIDTH, until dragged). */
+export const SIDEBAR_WIDTH = { min: 200, max: 300 } as const;
 export const clampSidebarWidth = (width: number): number =>
   Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width)));
 
