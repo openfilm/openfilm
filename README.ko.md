@@ -56,7 +56,7 @@ OpenFilm은 어떤 코딩 에이전트든 영상 에이전트로 바꿔 주고, 
 
 ### 설치
 
-**데스크톱 앱.** [macOS 또는 Windows용으로 다운로드하세요](https://github.com/openfilm/openfilm/releases/latest). 필요한 모든 것이 내장 에이전트까지 함께 들어 있고, 이미 Claude Code나 Codex를 쓰고 있다면 그대로 연결해 쓸 수 있습니다.
+**데스크톱 앱.** [macOS 또는 Windows용으로 다운로드하세요](https://openfilm.dev/). 필요한 모든 것이 내장 에이전트까지 함께 들어 있고, 이미 Claude Code나 Codex를 쓰고 있다면 그대로 연결해 쓸 수 있습니다.
 
 **직접 쓰는 코딩 에이전트.** 스킬을 추가한 뒤(Node 22.2+와 ffmpeg 필요), 영상을 만들어 달라고 요청하세요.
 

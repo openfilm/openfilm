@@ -56,7 +56,7 @@ Du und der Agent arbeitet gemeinsam und live am selben Film. Was der Agent ände
 
 ### Installation
 
-**Desktop-App.** [Lade sie für macOS oder Windows herunter](https://github.com/openfilm/openfilm/releases/latest). Alles, was du brauchst, ist dabei, bis hin zu einem eingebauten Agenten, und wenn du Claude Code oder Codex schon nutzt, funktioniert sie auch damit.
+**Desktop-App.** [Lade sie für macOS oder Windows herunter](https://openfilm.dev/). Alles, was du brauchst, ist dabei, bis hin zu einem eingebauten Agenten, und wenn du Claude Code oder Codex schon nutzt, funktioniert sie auch damit.
 
 **Dein eigener Coding-Agent.** Füge den Skill hinzu (benötigt Node 22.2+ und ffmpeg) und bitte dann um einen Film:
 

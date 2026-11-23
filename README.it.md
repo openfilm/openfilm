@@ -56,7 +56,7 @@ Tu e l'agente lavorate allo stesso film, insieme e in tempo reale. Qualunque cos
 
 ### Installazione
 
-**App desktop.** [Scaricala per macOS o Windows](https://github.com/openfilm/openfilm/releases/latest). Include tutto ciò che ti serve, perfino un agente integrato, e funziona con Claude Code o Codex se li usi già.
+**App desktop.** [Scaricala per macOS o Windows](https://openfilm.dev/). Include tutto ciò che ti serve, perfino un agente integrato, e funziona con Claude Code o Codex se li usi già.
 
 **Il tuo agente di programmazione.** Aggiungi la skill (richiede Node 22.2+ e ffmpeg), poi chiedi un film:
 

@@ -56,7 +56,7 @@ Du og agenten jobber med den samme filmen, sammen og i sanntid. Alt agenten endr
 
 ### Installasjon
 
-**Skrivebordsapp.** [Last den ned for macOS eller Windows](https://github.com/openfilm/openfilm/releases/latest). Alt du trenger følger med, helt ned til en innebygd agent, og den fungerer med Claude Code eller Codex hvis du allerede bruker dem.
+**Skrivebordsapp.** [Last den ned for macOS eller Windows](https://openfilm.dev/). Alt du trenger følger med, helt ned til en innebygd agent, og den fungerer med Claude Code eller Codex hvis du allerede bruker dem.
 
 **Din egen kodeagent.** Legg til ferdigheten (krever Node 22.2+ og ffmpeg), og be så om en film:
 

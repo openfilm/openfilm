@@ -131,8 +131,9 @@ Each line in the changelog links its pull request and thanks its author.
 All the packages share one version. When changesets reach `main`, the release workflow opens a "Version packages"
 pull request that bumps it and writes the changelogs; merging it publishes `openfilm` to npm (with provenance, from CI
 only). Then a maintainer pushes the tag `v<version>`: the desktop workflow builds the app, signs and notarizes it, and
-makes a draft GitHub release with the installers. Publishing that release makes it the latest, which the website's
-download links and the apps' update checks follow.
+puts the release whole into OpenFilm's downloads bucket. Nobody gets it until a maintainer publishes it to a channel
+(beta, or stable, possibly to a share of installs first); the website's download links and the apps' update checks
+follow what each channel names.
 
 ## Where to start
 

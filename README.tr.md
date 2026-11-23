@@ -56,7 +56,7 @@ Siz ve ajan aynı film üzerinde, birlikte ve canlı çalışırsınız. Ajan ne
 
 ### Kurulum
 
-**Masaüstü uygulaması.** [macOS veya Windows için indirin](https://github.com/openfilm/openfilm/releases/latest). İhtiyacınız olan her şey, yerleşik bir ajana kadar, içinde gelir; Claude Code veya Codex kullanıyorsanız onlarla da çalışır.
+**Masaüstü uygulaması.** [macOS veya Windows için indirin](https://openfilm.dev/). İhtiyacınız olan her şey, yerleşik bir ajana kadar, içinde gelir; Claude Code veya Codex kullanıyorsanız onlarla da çalışır.
 
 **Kendi kodlama ajanınız.** Beceriyi ekleyin (Node 22.2+ ve ffmpeg gerekir), ardından bir film isteyin:
 

@@ -56,7 +56,7 @@ Ti i agent radite na istom filmu, zajedno i uživo. Šta god agent promijeni, vi
 
 ### Instalacija
 
-**Desktop aplikacija.** [Preuzmi je za macOS ili Windows](https://github.com/openfilm/openfilm/releases/latest). Sve što ti treba dolazi uz nju, sve do ugrađenog agenta, a radi i sa Claude Code ili Codex ako ih već koristiš.
+**Desktop aplikacija.** [Preuzmi je za macOS ili Windows](https://openfilm.dev/). Sve što ti treba dolazi uz nju, sve do ugrađenog agenta, a radi i sa Claude Code ili Codex ako ih već koristiš.
 
 **Tvoj vlastiti agent za kodiranje.** Dodaj vještinu (potrebni su Node 22.2+ i ffmpeg), a onda zatraži film:
 

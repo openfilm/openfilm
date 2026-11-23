@@ -63,7 +63,7 @@ yourself.
 
 ### Installation
 
-**Desktop app.** [Download it for macOS or Windows](https://github.com/openfilm/openfilm/releases/latest). Everything
+**Desktop app.** [Download it for macOS or Windows](https://openfilm.dev/). Everything
 you need comes with it, down to a built-in agent, and it works with Claude Code or Codex if you already use them.
 
 **Your own coding agent.** Add the skill (needs Node 22.2+ and ffmpeg), then ask for a film:

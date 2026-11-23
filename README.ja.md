@@ -56,7 +56,7 @@ OpenFilm は、どんなコーディングエージェントも動画エージ�
 
 ### インストール
 
-**デスクトップ版。** [macOS 版または Windows 版をダウンロード](https://github.com/openfilm/openfilm/releases/latest)。必要なものは内蔵エージェントまですべて同梱。Claude Code や Codex をすでに使っているなら、そのまま組み合わせて使えます。
+**デスクトップ版。** [macOS 版または Windows 版をダウンロード](https://openfilm.dev/)。必要なものは内蔵エージェントまですべて同梱。Claude Code や Codex をすでに使っているなら、そのまま組み合わせて使えます。
 
 **手持ちのコーディングエージェント。** スキルを追加して（Node 22.2+ と ffmpeg が必要）、動画を頼みましょう。
 

@@ -203,8 +203,9 @@ await builder.build({
       onlyLoadAppFromAsar: true,
     },
     /* one feed folder for both channels: the app reads latest(-mac).yml, or beta(-mac).yml when Beta Updates is on
-       (src/update-channel.mjs); publishing puts this build's feed under either name */
-    publish: FEED ? [{ provider: 'generic', url: FEED, channel: 'latest' }] : null,
+       (src/update-channel.mjs); publishing puts this build's feed under either name. An update downloads only the
+       blocks that changed, one range a request (the downloads answer one range at a time) */
+    publish: FEED ? [{ provider: 'generic', url: FEED, channel: 'latest', useMultipleRangeRequest: false }] : null,
     mac: {
       category: 'public.app-category.video',
       icon: join(desktop, 'build/icon.icns'),
