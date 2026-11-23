@@ -20,7 +20,7 @@ let index = -1;
 /* a step back or on is being taken: what the pages say meanwhile is them getting there, not a new step */
 let settlingUntil = 0;
 let pendingSpot: SideSpot | null = null;
-let show: ((page: Page) => void) | null = null;
+let show: ((page: Page | null) => void) | null = null;
 const appliers = new Map<Page, (spot: SideSpot) => void>();
 const listeners = new Set<() => void>();
 let snapshot = { back: false, forward: false };
@@ -65,7 +65,9 @@ export const sideHistory = {
   back: () => go(-1),
   forward: () => go(1),
   /** how a page not shown is shown (the shell's) */
-  setShow(fn: ((page: Page) => void) | null): void { show = fn; },
+  setShow(fn: ((page: Page | null) => void) | null): void { show = fn; },
+  /** back to the film (the chat and the editor), the page put away */
+  leave(): void { show?.(null); },
   /** how a page shown goes to one of its places; returns the way to stop */
   register(page: Page, fn: (spot: SideSpot) => void): () => void {
     appliers.set(page, fn);

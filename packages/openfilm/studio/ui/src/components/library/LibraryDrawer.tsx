@@ -26,6 +26,7 @@ import {
   inLibrary, makerName, savePack, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem,
 } from '@/lib/library';
 import { openPlugins } from '@/lib/plugins-window';
+import { useLibraryShelf } from '@/lib/library-meta';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
 import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
@@ -73,7 +74,7 @@ const kindsOf = (cat: Category): readonly ResourceKind[] | null =>
 const MAKING_GUIDE = 'https://openfilm.dev/docs/community/';
 
 /** A line of the side bar: a new line of words, this project, the person's text looks, one of their folders, a pack. */
-type Line = { key: string; kind: 'new' | 'project' | 'presets' | 'folder' | 'pack'; name: string; group?: string; link?: MediaLink; official?: boolean };
+type Line = { key: string; kind: 'new' | 'project' | 'presets' | 'folder' | 'pack' | 'view'; name: string; group?: string; link?: MediaLink; official?: boolean };
 
 /* rows of a long list drawn at first, and more each time it is scrolled near its end */
 const PAGE = 80;
@@ -188,6 +189,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const cat: Category = categories.includes(shownCat) ? shownCat : categories.includes('media') ? 'media' : categories[0] ?? 'media';
   /* the plugin whose tab is shown */
   const tab = tabs.find((p) => p.id === cat);
+  /* the Library's collections, for the media's side bar (its 资源库) */
+  const shelf = useLibraryShelf(cat === 'media');
   const [group, setGroup] = React.useState<string>(firstLine(SHOWN.cat));
   /* the line picked in this category, by its key (the media's is the media pane's: `mediaScope`) */
   const [lineKey, setLineKey] = React.useState<string | undefined>(SHOWN.line[SHOWN.cat]);
@@ -469,7 +472,14 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const communityPacks = packsShown.filter((p) => !p.official);
   const [folded, setFolded] = React.useState<Record<string, boolean>>(readFolded);
   const fold = (id: string, closed?: boolean) => setFolded((was) => { const next = { ...was, [`${cat}:${id}`]: closed ?? !was[`${cat}:${id}`] }; keepFolded(next); return next; });
-  const lines = [...head, ...movable];
+  /* the Library's own places in the media's side bar, as its page has them (components/LibraryPage): All, Recently
+     added, every collection (the smart ones too); the media pane shows them as it shows a folder (shell/library) */
+  const libraryViews: Line[] = cat === 'media' ? [
+    { key: 'library:all', kind: 'view', name: t('desktopNavigation.libAll') },
+    { key: 'library:recent', kind: 'view', name: t('desktopNavigation.libRecent') },
+    ...(shelf?.collections ?? []).map((c): Line => ({ key: `library:${c.rule ? 'smart' : 'collection'}:${c.id}`, kind: 'view', name: c.name })),
+  ] : [];
+  const lines = [...head, ...libraryViews, ...movable];
   const holdLine = (e: React.PointerEvent<HTMLElement>, key: string) => {
     if (e.button !== 0 || renaming) return;
     const keys = movable.map((l) => l.key);
@@ -526,7 +536,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const current = lines.find((line) => line.key === picking)
     ?? (cat === 'media' ? head[0] : lines.find((line) => line.kind === 'new') ?? movable.find((line) => line.kind === 'pack') ?? head[0])!;
   /* the media's files (this project's, a folder of the person's), unless one of its namespaces is shown (`group`) */
-  const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder') && !(cat === 'media' && group !== '');
+  const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !(cat === 'media' && group !== '');
   /* a namespace shown whole (or the text's looks or templates, OpenFilm's): no line in it lit */
   const wholeShown = group === STARRED || group === GENERATE || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
   const lineOn = (line: Line) => !(q && !ownShown) && (cat === 'media'
@@ -534,7 +544,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     : line.key === current.key && !(sectioned && wholeShown));
   const pickLine = (line: Line) => {
     SHOWN.line[cat] = line.key; setLineKey(line.key);
-    if (line.kind === 'project' || line.kind === 'folder') { onMediaScope(line.key); if (cat === 'media') pickGroup(''); }
+    if (line.kind === 'project' || line.kind === 'folder' || line.kind === 'view') { onMediaScope(line.key); if (cat === 'media') pickGroup(''); }
     else pickGroup(line.kind === 'new' ? NEW_TEXT : line.kind === 'presets' ? PRESETS : line.group ?? '');
   };  /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
   type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[] };
@@ -587,7 +597,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the line shown is the pack's or the folder's it says (as the drawer opens, as the category changes) */
   React.useEffect(() => {
     if (ownLines || wholeShown) return;
-    if ((current.kind === 'project' || current.kind === 'folder') && mediaScope !== current.key) onMediaScope(current.key);
+    if ((current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && mediaScope !== current.key) onMediaScope(current.key);
     const want = current.kind === 'pack' ? current.group ?? '' : current.kind === 'new' ? NEW_TEXT : current.kind === 'presets' ? PRESETS : null;
     if (want != null && want !== group) { SHOWN.group[cat] = want; setGroup(want); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -642,7 +652,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     },
   });
   /* where "Upload files…" puts them: the folder or the project shown, else the project */
-  const uploadInto = ownShown ? current.key : 'project';
+  const uploadInto = ownShown && current.kind !== 'view' ? current.key : 'project';
   const kindName = categoryName(cat);
   /* the media's "+ Add": folders made or linked, more from the Community, how to make media and contributing them (a
      folder's own upload is in its pane) */
@@ -839,15 +849,20 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               <div className="flex flex-col gap-2">
                 {head.map((line) => <RailLine key={line.key} look="box" line={line} on={lineOn(line)} onPick={() => pickLine(line)} />)}
                 {railNode({ ...railPick(STARRED), name: t('assetDrawer.favorites') })}
-                {movable.length === 1 && renaming !== movable[0]!.key ? mineLine(movable[0]!, 0, 'box') : movable.length ? (
+                {/* 资源库: the Library's places (All, Recently added, its collections), then its folders: what is kept for
+                    every film, at hand here as it is put in order on the Library's page */}
+                {libraryViews.length || movable.length ? (
                   <div className="flex flex-col" data-rail-section="mine">
                     <button type="button" aria-expanded={!folded[`${cat}:mine`]} onClick={() => fold('mine')}
-                      className={`${RAIL_BOX} ${movable.some(lineOn) ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
-                      <span className="min-w-0 flex-1 truncate">{t('assetDrawer.railMine')}</span>
+                      className={`${RAIL_BOX} ${[...libraryViews, ...movable].some(lineOn) ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+                      <span className="min-w-0 flex-1 truncate">{t('assetDrawer.railLibrary')}</span>
                       <ChevronDown size={13} aria-hidden className={`shrink-0 transition-transform duration-150 ${folded[`${cat}:mine`] ? '' : 'rotate-180'}`} />
                     </button>
                     {folded[`${cat}:mine`] ? null : (
-                      <div className={RAIL_CHILDREN}>{movable.map((line, i) => mineLine(line, i, 'child'))}</div>
+                      <div className={RAIL_CHILDREN}>
+                        {libraryViews.map((line) => <RailLine key={line.key} look="child" line={line} on={lineOn(line)} onPick={() => pickLine(line)} />)}
+                        {movable.map((line, i) => mineLine(line, i, 'child'))}
+                      </div>
                     )}
                   </div>
                 ) : null}

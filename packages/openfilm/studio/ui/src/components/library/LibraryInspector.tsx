@@ -79,6 +79,15 @@ export function collectionItems(shelf: LibraryShelf | null, paths: string[], new
   ];
 }
 
+/** A file of the Library's right-click, wherever it is listed (its page, the chat's Assets): its stars, a collection. */
+export function libraryFileItems(shelf: LibraryShelf | null, paths: string[], words: { rating: string; none: string; collection: string; newName: string }, onMade: (id: string) => void): ContextMenuEntry[] {
+  return [
+    { id: 'rating', icon: <Star size={14} />, label: words.rating,
+      submenu: [5, 4, 3, 2, 1, 0].map((n) => ({ id: `r${n}`, label: n ? '★'.repeat(n) : words.none, onSelect: () => void libraryMeta.edit(paths, { rating: n }) })) },
+    { id: 'collection', icon: <Plus size={14} />, label: words.collection, submenu: collectionItems(shelf, paths, words.newName, onMade) },
+  ];
+}
+
 export function LibraryInspector({ files, meta, starred, shelf, projectId, tagFocus, onClose, onCollectionMade }: {
   files: WorkspaceResource[];
   meta: Readonly<Record<string, FileMeta>>;

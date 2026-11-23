@@ -106,7 +106,15 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const listingView = spot === 'recent' || spot === 'starred' || spot === 'unused' || spot === 'duplicates' ? spot
     : spot.startsWith('collection:') || spot.startsWith('tag:') ? spot : folder ? '' : 'all';
   const listing = useSavedListing(ready, true, { base: folder ? relOf(folder.path) : '', at: folder ? at : '', view: listingView, query: folder ? query : '' });
-  const rule: LibraryRule = { ...(collection?.rule ?? {}), ...filters, ...(kindPlace ? { kind: kindPlace } : {}) };
+  /* a smart collection's rule is its filters, shown as chips to change and keep again */
+  const smartLoaded = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!spot.startsWith('smart:') || !collection?.rule || smartLoaded.current === spot) return;
+    smartLoaded.current = spot;
+    setFilters(collection.rule);
+  }, [spot, collection]);
+  const ruleChanged = spot.startsWith('smart:') && collection ? JSON.stringify(filters) !== JSON.stringify(collection.rule ?? {}) : false;
+  const rule: LibraryRule = { ...filters, ...(kindPlace ? { kind: kindPlace } : {}) };
   const words = query.trim().toLowerCase();
   const shown = React.useMemo(() => {
     if (!listing.ready) return null;
@@ -116,7 +124,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   }, [listing, JSON.stringify(rule), starred, words, folder]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (next: string) => {
-    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({});
+    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); smartLoaded.current = null;
     try { localStorage.setItem(PLACE_KEY, next); } catch { /* private window */ }
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
@@ -292,7 +300,18 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <div className="library-chips" data-library-chips="">
                 {chips.map((chip) => <span key={chip.key} className="library-chip">{chip.label}<button type="button" aria-label={t('desktopNavigation.libDelete')} onClick={chip.off}><X size={12} strokeWidth={2.4} /></button></span>)}
                 <button type="button" className="library-chip-action" onClick={() => setFilters({})}>{t('desktopNavigation.libClearFilters')}</button>
+                {ruleChanged && collection ? <button type="button" className="library-chip-action library-chip-save" onClick={() => void libraryMeta.collection('rule', { id: collection.id, rule: filters })}>{t('desktopNavigation.libSaveChanges')}</button> : null}
                 <button type="button" className="library-chip-action" onClick={() => setNaming({ what: 'smart' })}><Wand2 size={13} strokeWidth={2} aria-hidden />{t('desktopNavigation.libSaveSmart')}</button>
+              </div>
+            ) : ruleChanged && collection ? (
+              <div className="library-chips"><button type="button" className="library-chip-action library-chip-save" onClick={() => void libraryMeta.collection('rule', { id: collection.id, rule: filters })}>{t('desktopNavigation.libSaveChanges')}</button></div>
+            ) : null}
+            {words && studioHost?.ask ? (
+              /* what the words do not name: the agent in the chat looks at the library's pictures and finds it */
+              <div className="library-ask">
+                <button type="button" onClick={() => { studioHost?.ask?.({ text: t('desktopNavigation.libAskFindText').replace('{q}', query.trim()), refs: [] }); sideHistory.leave(); }}>
+                  <Sparkles size={14} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libAskFind').replace('{q}', query.trim())}
+                </button>
               </div>
             ) : null}
             <div className="flex min-h-0 min-w-0 flex-1">

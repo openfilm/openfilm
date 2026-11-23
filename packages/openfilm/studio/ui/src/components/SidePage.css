@@ -253,3 +253,10 @@
 .library-dupe-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .library-dupe-words b { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .library-dupe-words small { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.library-chip-save { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); font-weight: 500; }
+.library-chip-save:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+/* the words found nothing named so: the agent looks at the pictures */
+.library-ask { flex: none; padding: 0 var(--page-x) 10px; margin-top: -4px; }
+.library-ask button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); border-radius: 14px; color: var(--text-muted); font-size: 12.5px; }
+.library-ask button:hover { border-color: color-mix(in srgb, var(--text) 40%, transparent); color: var(--text); }
