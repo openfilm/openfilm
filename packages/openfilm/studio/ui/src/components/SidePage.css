@@ -77,6 +77,10 @@
 .side-page-search input { flex: 1; min-width: 0; background: transparent; color: var(--text); font-size: 12.5px; outline: none; }
 .side-page-search input::placeholder { color: var(--text-muted); opacity: 1; }
 .side-page-search input::-webkit-search-cancel-button { display: none; }
+.side-page-search-clear { display: grid; flex: none; place-items: center; width: 18px; height: 18px; margin-right: -3px; border-radius: 50%; background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.side-page-search-clear:hover { background: color-mix(in srgb, var(--text) 24%, transparent); }
+.side-page-search-key { flex: none; color: var(--text-faint); font: inherit; font-size: 11px; }
+.side-page-search:focus-within .side-page-search-key { display: none; }
 /* a tool: an icon, quiet */
 .side-page-tool { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; color: var(--text-muted); }
 .side-page-tool:hover:not(:disabled), .side-page-tool[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }

@@ -43,6 +43,18 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       return { entries: [...old.entries.slice(0, old.index + 1), { line, page, sub: sub ?? null }], index: old.index + 1 };
     });
   }, [open, line, page, sub]);
+  /* ⌘F (Ctrl+F) in the desktop's Community page: to its search (it is not put there on its own as the page opens) */
+  React.useEffect(() => {
+    if (!open || !host) return undefined;
+    const press = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented) return;
+      event.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, [open, host]);
   /* what needs the Community's service is not offered where there is none */
   const service = useCommunityService();
   /* Studio in a browser has no Community (lib/plugins-window: its ways in say what the desktop app adds) */
@@ -60,7 +72,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     const r = e.currentTarget.getBoundingClientRect();
     setMenu({ x: r.left, y: r.top, items: addItems() });
   };
-  const pane = <PluginsPane line={line} sub={sub ?? null} query={query} projectId={projectId} opened={page} onOpen={showPluginsPage}
+  const pane = <PluginsPane line={line} sub={sub ?? null} query={query} onQuery={setQuery} projectId={projectId} opened={page} onOpen={showPluginsPage}
     {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
   const onSearch = (value: string) => { setQuery(value); if (page) showPluginsPage(null); };
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way, the search and
@@ -81,8 +93,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       : sub && line === 'plugins' ? subNames[sub] : sub && line === 'skills' && (CATEGORIES as readonly string[]).includes(sub) ? t(`assetDrawer.skillCat_${sub}`) : undefined;
     const mark = { size: 15, strokeWidth: 1.7, 'aria-hidden': true } as const;
     /* each place its own colour, on its chip's mark and on the chip while it is shown */
-    const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && shown === id, onPick: () => showPluginsLine(id), ...(menu ? { menu } : {}) });
-    const go = (to: PluginsLine, label: string, subLevel: string | null = null) => ({ id: `${to}:${subLevel ?? ''}`, label, onPick: () => showPluginsLine(to, subLevel) });
+    /* a place picked: the search, if any, is put away (the place is shown whole) */
+    const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && !query.trim() && shown === id, onPick: () => { setQuery(''); showPluginsLine(id); }, ...(menu ? { menu } : {}) });
+    const go = (to: PluginsLine, label: string, subLevel: string | null = null) => ({ id: `${to}:${subLevel ?? ''}`, label, onPick: () => { setQuery(''); showPluginsLine(to, subLevel); } });
     const kindItem = (kind: string) => go(`kind:${kind}` as PluginsLine, kindLabel(kind));
     /* a place's categories, chosen from its chip (the place itself, all of it, is its page's first chip): groups apart
        by rules, as a community's menus are */
@@ -107,10 +120,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       openPlugins({ line: entry.line, page: entry.page, sub: entry.sub });
     };
     return createPortal(
-      <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins} focusFirst={search}
-        onEscape={() => { if (!page) return false; showPluginsPage(null); return true; }}>
-        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => showPluginsLine('featured')} bare={line === 'me'} canPublish={service !== 'unavailable'}
-          crumbs={[...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
+      <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
+        onEscape={() => { if (page) { showPluginsPage(null); return true; } if (query.trim()) { setQuery(''); return true; } return false; }}>
+        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => { setQuery(''); showPluginsLine('featured'); }} bare={line === 'me'} canPublish={service !== 'unavailable'}
+          crumbs={query.trim() && !page ? [t('communityHome.searchCrumb')]
+            : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
           back={trail.index > 0 ? () => step(trail.index - 1) : undefined}
           forward={trail.index < trail.entries.length - 1 ? () => step(trail.index + 1) : undefined}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search }}

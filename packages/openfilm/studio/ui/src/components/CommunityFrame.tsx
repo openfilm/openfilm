@@ -14,6 +14,9 @@ import { ChevronDown, ChevronRight, Upload } from 'lucide-react';
 import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, SidePageSteps, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
 
+/** The search's key (components/PluginsWindow), as the system writes it. */
+const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
+
 /** A line of a chip's menu: a sub-level to go to, a group's quiet name over the lines after it, or a rule. */
 export type CommunityMenuItem = { id: string; label: string; badge?: string; onPick: () => void } | { heading: string } | { rule: true };
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
@@ -68,7 +71,7 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
         </nav>
         <span className="side-page-fill" />
         {bare ? null : <>
-          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} {...(search.inputRef ? { inputRef: search.inputRef } : {})} />
+          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} shortcut={SEARCH_SHORTCUT} {...(search.inputRef ? { inputRef: search.inputRef } : {})} />
           {canPublish ? (
             <button type="button" className="side-page-primary" data-community-publish onClick={onPublish}>
               <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}

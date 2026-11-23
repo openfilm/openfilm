@@ -47,7 +47,7 @@ import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { CommunityHome, CreatorPage, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
+import { CommunityHome, CreatorCard, CreatorPage, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -112,11 +112,13 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen, onWorkbenchOn }: {
+export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn }: {
   line: PluginsLine;
   /** the place's sub-level asked for (a kind of plugin, a category of skill), from the desktop page's chip menus */
   sub?: string | null;
   query: string;
+  /** the search changed from the page (cleared from its results) */
+  onQuery?: (value: string) => void;
   projectId: string | null;
   /** the page shown (a skill's uid or the name agents know it by; `plugin:<id>` one of OpenFilm's own plugins), none: the list */
   opened: string | null;
@@ -221,6 +223,8 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
   /* the kind of plugin, the category of skill picked on their pages (none: all) */
   const [pluginSort, setPluginSort] = React.useState<'editors' | 'connectors' | null>(null);
   const [skillSort, setSkillSort] = React.useState<Category | null>(null);
+  /* searched: which kind of what matches is shown (all: some of each) */
+  const [searchKind, setSearchKind] = React.useState<SearchKind>('all');
   /* the sub-level asked for, each time it is asked */
   React.useEffect(() => {
     if (line === 'plugins') setPluginSort(sub === 'editors' || sub === 'connectors' ? sub : null);
@@ -230,6 +234,8 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
   const benchOrder = useWorkbenchOrder();
   const lang = useLanguage();
   const q = query.trim().toLowerCase();
+  /* a new search starts on all of what matches */
+  React.useEffect(() => { if (!q) setSearchKind('all'); }, [q]);
   const matches = (...said: (string | undefined)[]) => !q || said.some((w) => w?.toLowerCase().includes(q));
   const found = skills
     .filter((k) => !k.core)
@@ -704,6 +710,52 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
     for (const who of owners) if (who) counts.set(who, (counts.get(who) ?? 0) + 1);
     return [...counts].map(([name, count]) => ({ name, count })).filter((m) => matches(m.name, makerName(m.name))).sort((a, b) => b.count - a.count);
   };
+  /* Searched, in the desktop's Community page: what matches, of every kind, on a page of its own (the place one was on
+     stays under it and is back once the search is cleared): its words as the page's name and how many match; the kinds
+     as chips (all: some of each kind, each with the way to all of it; a kind: all of it); nothing found said, with the
+     way to clear the search. A thing opened shows its page over the results, which Back returns to. */
+  if (inPage && q) {
+    const films = examples.filter((e) => matches(e.title, e.description, exampleKind(e.category), e.owner, e.owner ? makerName(e.owner) : undefined));
+    const skillsFound = byInstalls(catalogSkills);
+    const pluginsFound = [...ownPlugins.filter((p) => !p.soon).map(pluginCard), ...byInstalls(catalogPlugins).map(catalogCard)];
+    const packsFound = packsOf(null).filter((p) => !p.lone);
+    const thingsFound = (library?.items ?? []).filter((it) => matches(nameOf(it.name, lang), it.by, ...(it.tags ?? [])));
+    const people = creatorsOf();
+    const filmTile = (e: Example) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />;
+    const packCard = (p: LibraryPack) => shelfCard({ kind: 'pack', key: `pack:${p.id}`, pack: p });
+    const person = (m: { name: string; count: number }) => <CreatorCard key={m.name} name={m.name} count={m.count} onOpen={() => showPluginsLine(`author:${m.name}`)} />;
+    const groups: { key: Exclude<SearchKind, 'all'>; label: string; n: number; some: React.ReactNode; all: React.ReactNode }[] = [
+      { key: 'films', label: t('communityHome.examples'), n: films.length,
+        some: <div className="@container"><div className={EXAMPLE_ROW}>{films.slice(0, 4).map(filmTile)}</div></div>, all: <div className={EXAMPLE_GRID}>{films.map(filmTile)}</div> },
+      { key: 'skills', label: t('assetDrawer.tab_skills'), n: skillsFound.length,
+        some: <div className={STORE_GRID}>{skillsFound.slice(0, 4).map((k) => skillCard(k, false, true))}</div>, all: <div className={STORE_GRID}>{skillsFound.map((k) => skillCard(k, false, true))}</div> },
+      { key: 'plugins', label: t('assetDrawer.tab_plugins'), n: pluginsFound.length,
+        some: <div className={STORE_GRID}>{pluginsFound.slice(0, 4)}</div>, all: <div className={STORE_GRID}>{pluginsFound}</div> },
+      { key: 'assets', label: t('communityHome.assets'), n: packsFound.length + thingsFound.length,
+        some: packsFound.length ? <div className="@container"><div className={COVER_ROW}>{packsFound.slice(0, 4).map(packCard)}</div></div> : <div className={ASSET_GRID.video}>{thingsFound.slice(0, 8).map(assetTile)}</div>,
+        all: <>{packsFound.length ? <div className={`mb-8 ${COVER_GRID}`}>{packsFound.map(packCard)}</div> : null}{thingsFound.length ? <div className={ASSET_GRID.video}>{thingsFound.map(assetTile)}</div> : null}</> },
+      { key: 'creators', label: t('communityHome.creators'), n: people.length,
+        some: <div className={COVER_GRID}>{people.slice(0, 4).map(person)}</div>, all: <div className={COVER_GRID}>{people.map(person)}</div> },
+    ];
+    const total = groups.reduce((n, g) => n + g.n, 0);
+    const shownKind = searchKind !== 'all' && groups.some((g) => g.key === searchKind && g.n) ? searchKind : 'all';
+    return (
+      <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${PAGE_INSET} pb-14`} data-community-scroll="" data-community-search={q}>
+        {consent.dialog}
+        <CommunityPageHead title={t('communityHome.searchTitle').replace('{q}', query.trim())}
+          note={total ? t(total === 1 ? 'communityHome.searchCountOne' : 'communityHome.searchCount').replace('{n}', String(total)) : undefined} />
+        {total ? <>
+          <StoreChips label={t('communityHome.searchCrumb')} value={shownKind === 'all' ? null : shownKind} onChange={(k) => setSearchKind(k ?? 'all')}
+            items={[{ key: null, label: t('assetDrawer.allItems'), count: total }, ...groups.filter((g) => g.n).map((g) => ({ key: g.key, label: g.label, count: g.n }))]} />
+          {shownKind === 'all'
+            ? groups.filter((g) => g.n).map((g) => <HomeShelf key={g.key} title={`${g.label} · ${g.n}`} all={() => setSearchKind(g.key)}>{g.some}</HomeShelf>)
+            : groups.find((g) => g.key === shownKind)?.all}
+        </> : <Empty text={t('communityHome.searchNone').replace('{q}', query.trim())} action={onQuery ? { label: t('communityHome.searchClear'), run: () => onQuery('') } : undefined} />}
+        {lightbox}
+      </div>
+    );
+  }
+
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers */
   if (line === 'tutorials') return <TutorialsPage />;
   if (line === 'benchmark') return <BenchmarkPage />;
@@ -1030,6 +1082,9 @@ function ExampleCover({ example, playing }: { example: Example; playing: boolean
     </>
   );
 }
+
+/** The kinds of what a search finds in the Community. */
+type SearchKind = 'all' | 'films' | 'skills' | 'plugins' | 'assets' | 'creators';
 
 /** Examples side by side, as wide as the window allows. */
 const EXAMPLE_GRID = 'example-grid grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 gap-y-8';
@@ -1464,12 +1519,20 @@ export const accountPicture = (url: string | null | undefined): string | undefin
  * shown, an @name from it (else the one the Community suggests; numbered when taken), the account's picture. The page
  * is then theirs to change (Edit profile). Only when that cannot be done is the person asked (`making` false).
  */
+/*
+ * What was read last of profiles, kept while Studio is open: a page opened again shows it at once, and is read afresh
+ * under it (as a social app shows what it had, never a blank page to wait on).
+ */
+let ownProfileSeen: { signedIn: boolean; profile: CommunityProfile | null; suggested: string } | null = null;
+const creatorSeen = new Map<string, { profile: CommunityProfile | null; own: boolean; signedIn: boolean; following: boolean | null }>();
+
 function useOwnProfile(wanted: boolean) {
   const t = useT();
   const { own } = useOpenFilmAccount();
   /* the page being made on its own (null: not tried; false: it could not be) */
   const [autoMade, setAutoMade] = React.useState<boolean | null>(null);
-  const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: null as 'unavailable' | 'offline' | null });
+  const [state, setState] = React.useState(() => (ownProfileSeen ? { read: true, ...ownProfileSeen, failed: null as 'unavailable' | 'offline' | null }
+    : { read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: null as 'unavailable' | 'offline' | null }));
   const [again, setAgain] = React.useState(0);
   /* signed in here (the account menu's own say): the Community not answering is not being signed out */
   const accountIn = Boolean(own?.source);
@@ -1480,9 +1543,12 @@ function useOwnProfile(wanted: boolean) {
     if (service === 'unavailable') { setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: 'unavailable' }); return undefined; }
     let live = true;
     void shareApi.profile().then((r) => {
-      if (live) setState({ read: true, signedIn: r.signedIn || accountIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
+      const signedIn = r.signedIn || accountIn;
+      if (r.signedIn) ownProfileSeen = { signedIn, profile: r.profile, suggested: r.suggested ?? '' };
+      if (live) setState({ read: true, signedIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
     }, (e) => {
-      if (live) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });
+      /* not reached: what was read before stays shown */
+      if (live && !ownProfileSeen) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });
     });
     return () => { live = false; };
   }, [wanted, again, accountIn, service]);
@@ -1523,12 +1589,15 @@ function useOwnProfile(wanted: boolean) {
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
 function CreatorView({ name, resources }: { name: string; resources: CreatorResource[] }) {
-  const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
+  /* what was read of them before, shown at once; read afresh under it */
+  const seen = creatorSeen.get(name);
+  const [profile, setProfile] = React.useState<CommunityProfile | null>(seen?.profile ?? null);
   const { own: account } = useOpenFilmAccount();
   const picture = accountPicture(account?.profile?.avatar);
-  const [own, setOwn] = React.useState(false);
-  const [signedIn, setSignedIn] = React.useState(false);
-  const [following, setFollowing] = React.useState<boolean | null>(null);
+  const [own, setOwn] = React.useState(seen?.own ?? false);
+  const [signedIn, setSignedIn] = React.useState(seen?.signedIn ?? false);
+  const [following, setFollowing] = React.useState<boolean | null>(seen?.following ?? null);
+  React.useEffect(() => { if (profile) creatorSeen.set(name, { profile, own, signedIn, following }); }, [name, profile, own, signedIn, following]);
   /* read again when someone was followed or not from their lists */
   const [again, setAgain] = React.useState(0);
   React.useEffect(() => {
@@ -1539,7 +1608,7 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
   }, [name, again]);
   React.useEffect(() => {
     let live = true;
-    void shareApi.author(name).then((p) => { if (live) setProfile(p); });
+    void shareApi.author(name).then((p) => { if (live && p) setProfile(p); });
     void shareApi.profile().then((r) => { if (live) { setOwn(r.profile?.name === name); setSignedIn(r.signedIn); } }, () => {});
     void shareApi.follow(name).then((r) => { if (live) setFollowing(r.following ?? null); }, () => {});
     return () => { live = false; };

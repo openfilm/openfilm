@@ -16,7 +16,7 @@
  * bar says it (`useInSidePage`).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Search, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import './SidePage.css';
 
@@ -79,16 +79,29 @@ export function SidePageSteps({ back, forward }: { back?: (() => void) | undefin
   </>;
 }
 
-/** The search in a page's bar, at its right before the tools. */
-export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDown }: {
+/**
+ * A page's search: what is typed is searched as it is typed; × (or Esc) clears it, Esc again leaves the field; its key
+ * (`shortcut`) is said in it while it is empty and not in use.
+ */
+export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDown, shortcut }: {
   value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>;
-  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; shortcut?: string;
 }) {
+  const t = useT();
   return (
-    <label className="side-page-search">
+    <label className="side-page-search" data-filled={value ? '' : undefined}>
       <Search size={14} strokeWidth={1.8} aria-hidden />
       <input ref={inputRef} type="search" value={value} placeholder={placeholder} aria-label={placeholder}
-        onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown} />
+        onChange={event => onChange(event.target.value)}
+        onKeyDown={event => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented || event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (value) onChange(''); else event.currentTarget.blur();
+        }} />
+      {value ? <button type="button" className="side-page-search-clear" aria-label={t('communityHome.searchClear')} title={t('communityHome.searchClear')} onClick={() => onChange('')}><X size={13} strokeWidth={2} aria-hidden /></button>
+        : shortcut ? <kbd className="side-page-search-key">{shortcut}</kbd> : null}
     </label>
   );
 }
