@@ -59,10 +59,15 @@ try {
   assert.equal(response.status, 200);
   page = await front('/projects/');
   await page.waitForSelector('[data-prompt-editor]');
-  await page.evaluate(() => localStorage.setItem('openfilm.language', 'zh-CN'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  page = await front('/projects/');
-  await page.waitForSelector('[data-prompt-editor]');
+  /* the page reloaded in Chinese, from inside it: the window may put a new page in its place, which is found again */
+  await page.evaluate(() => { localStorage.setItem('openfilm.language', 'zh-CN'); setTimeout(() => location.reload(), 50); });
+  for (let attempt = 0; ; attempt++) {
+    page = await front('/projects/');
+    const ready = await page.evaluate(() => document.documentElement.lang === 'zh-CN' && Boolean(document.querySelector('[data-prompt-editor]'))).catch(() => false);
+    if (ready) break;
+    if (attempt > 300) throw new Error('the project page did not come back in Chinese');
+    await wait(100);
+  }
   const errors = [], filePicks = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/pick-files', async (route) => {
