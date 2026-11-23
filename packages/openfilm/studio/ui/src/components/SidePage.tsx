@@ -1,10 +1,16 @@
 /**
  * The frame the desktop sidebar's pages are drawn in (the projects, the Community, the library; lib/side-page). A page
- * runs to the window's top, in the editor's panel colour, and its first line is a bar on the window's title bar line
- * (`SidePageBar`): the same 36 px as the project's own bar (lib/workspaces DESKTOP_TITLEBAR_HEIGHT), so what is in it
- * is on the middle line of the window's own buttons and of the sidebar's button beside them. Every page's bar is laid
- * out alike, as a file browser's toolbar is: the steps back and on, where one is, then at its right the search, the
- * page's tools and its one main thing to do. The bar drags the window; what is pressed in it does not.
+ * runs to the window's top, in the editor's panel colour.
+ *
+ * Two kinds of top:
+ *   the person's own things (the projects, the library: `SidePageFrame` + `SidePageHead` + `SidePageToolbar`): the
+ *     window's title bar line is left empty (it drags the window; the window's buttons and the sidebar's are there),
+ *     and under it, with room, the page's head: where one is as its title (the page, then the folder opened), a line
+ *     saying what it is, its main buttons at the right; then a toolbar, the search at its left and the tools at its
+ *     right; then what it lists, in the same column;
+ *   the Community, browsed as a store is (components/CommunityFrame): a bar on the window's title bar line
+ *     (`SidePageBar`, 36 px as the project's own bar, lib/workspaces DESKTOP_TITLEBAR_HEIGHT), with the steps back and
+ *     on, where one is, the search and Publish. The bar drags the window; what is pressed in it does not.
  *
  * What a page puts in it may have a title of its own (a window's page): inside a side page it leaves that out, the
  * bar says it (`useInSidePage`).
@@ -28,13 +34,35 @@ export const useSidePageLead = () => React.useContext(SidePageLead);
 export const SidePageActions = React.createContext<React.ReactNode>(null);
 export const useSidePageActions = () => React.useContext(SidePageActions);
 
-/** A sidebar page: its bar first (the page draws it, it knows where one is), then what is in it. */
+/** A page of the person's own things: the title bar line left to drag the window, then what the page draws. */
 export function SidePageFrame({ kind, children, data }: { kind: string; children: React.ReactNode; data?: Record<string, string> }) {
   return (
     <div className="side-page" data-side-page-frame={kind} {...data}>
+      <div aria-hidden className="side-page-drag" />
       <InSidePage.Provider value={true}>{children}</InSidePage.Provider>
     </div>
   );
+}
+
+/**
+ * A page's head: `title` is where one is (the page's name, then the folders opened, each a way back but the last), a
+ * line under it saying what the page is, and its main buttons at the right.
+ */
+export function SidePageHead({ title, note, actions }: { title: React.ReactNode; note?: string | undefined; actions?: React.ReactNode }) {
+  return (
+    <header className="side-page-head" data-side-page-head="">
+      <div className="side-page-head-text">
+        <h1 className="side-page-title">{title}</h1>
+        {note ? <p className="side-page-note">{note}</p> : null}
+      </div>
+      {actions ? <div className="side-page-actions">{actions}</div> : null}
+    </header>
+  );
+}
+
+/** The line under a page's head: the search at its left, the tools at its right. */
+export function SidePageToolbar({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <div className={`side-page-toolbar ${className}`} data-side-page-toolbar="">{children}</div>;
 }
 
 /** The bar at a page's top (see above). `className`: a page's own look of what is in it. */

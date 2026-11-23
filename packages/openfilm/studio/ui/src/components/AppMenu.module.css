@@ -43,7 +43,6 @@
   color: var(--text-muted);
 }
 .sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
-.sidebarChevron { flex: none; color: var(--text-faint); }
 
 /* the account's menu: who the person is at its top, one two-line row that is also the way to their profile (or to sign in) */
 .accountMenu { width: 228px; }

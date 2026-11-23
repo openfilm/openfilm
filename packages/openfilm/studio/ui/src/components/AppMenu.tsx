@@ -8,7 +8,7 @@
  * is the Community's (its Saved).
  */
 import React from 'react';
-import { ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
+import { ChevronRight, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
 import { studioHost } from '@/lib/host';
@@ -42,7 +42,6 @@ function AccountMark({ sidebar }: { sidebar: boolean }) {
   return <>
     <span className={styles.sidebarAvatar}>{avatar}</span>
     <span className={styles.sidebarName}>{name || t('settings.account.local')}</span>
-    <ChevronsUpDown size={13} className={styles.sidebarChevron} aria-hidden />
   </>;
 }
 

@@ -1,16 +1,16 @@
 /**
  * The library as the desktop sidebar's page (lib/side-page): every folder the person keeps things in for all their
- * films, looked after here as a file manager is used. Its one bar is every sidebar page's (components/SidePage), on the
- * window's title bar line, and is the media pane's own (the pane as an explorer, components/MediaPool): back and on,
- * where one is (the library folder, with the others to switch to off its chevron, then the folders inside), then the
- * search, a new folder, which kinds, the order, the size of the tiles, More, and at its end the Community's things to
- * get and Import. Under it the files, the whole page; at the right the one picked, large, with its facts.
+ * films, looked after here as a file manager is used. Laid out as the projects' page (components/SidePage): its head
+ * says where one is as its title (the library, the library folder when there are more than one, with the others to
+ * switch to off its chevron, then the folders opened, each a way back), what it is, and at its right the Community's
+ * things to get and Import; under it the media pane's own bar is the toolbar (the search, a new folder, which kinds,
+ * the order, the size of the tiles, More); then the files, and at the right the one picked, large, with its facts.
  *
  * The chat's assets button is the same library at hand while making a film (dragged onto it, tried in the viewer); this
  * page is where it is kept in order. OpenFilm's own things and the Community's are on the Community's page.
  */
 import * as React from 'react';
-import { AudioLines, FileQuestion, FolderOpen, Shapes, Upload, X } from 'lucide-react';
+import { AudioLines, ChevronDown, ChevronRight, FileQuestion, FolderOpen, Shapes, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
@@ -19,7 +19,8 @@ import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/re
 import { importIntoSaved, savedActions, savedSources, useSavedListing } from '@/lib/saved';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { MediaPool, type ImportProgress, type MediaPoolCommands } from './MediaPool';
-import { SidePageBar, SidePageFrame, SidePageSteps } from './SidePage';
+import { ContextMenu } from './ContextMenu';
+import { SidePageFrame, SidePageHead } from './SidePage';
 
 const PLACE_KEY = 'openfilm.library-page.place';
 
@@ -49,31 +50,53 @@ export function LibraryPage() {
   const [picked, setPicked] = React.useState<WorkspaceResource | null>(null);
   const commands = React.useRef<MediaPoolCommands | null>(null);
   const listing = useSavedListing(Boolean(current), true, { base: current ? relOf(current.path) : '', at, query });
+  /* a folder of the way pressed: the pane goes there (`seq`: each press is one, the same folder again included) */
+  const [goTo, setGoTo] = React.useState<{ path: string; seq: number } | undefined>(undefined);
   const onImport = React.useCallback((files: File[], into: string, onProgress: ImportProgress) => importIntoSaved(files, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (path: string) => {
-    setPlace(path); setAt(''); setQuery(''); setPicked(null);
+    setPlace(path); setAt(''); setQuery(''); setPicked(null); setGoTo(undefined);
     try { localStorage.setItem(PLACE_KEY, path); } catch { /* private window */ }
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
   /* the file picked is shown while it is still there (deleted or moved: the panel closes) */
   const inHand = picked && listing.ready && listing.files.some(file => file.path === picked.path) ? picked : null;
-  /* the library's other folders (this computer's, a NAS's), off the chevron after the first word of the way */
-  const others = folders.length > 1 ? folders.map(folder => ({ id: folder.path, label: folder.name, checked: folder.path === current?.path, onSelect: () => choose(folder.path) })) : undefined;
-  /* at the bar's end: the Community's things to get, and Import (its ways as a menu under it) */
-  const tools = (
-    <span data-library-tools="" className="flex shrink-0 items-center gap-[2px]">
-      <span className="side-page-divider" aria-hidden />
-      <button type="button" className="side-page-quiet" data-library-community onClick={() => openPlugins({ line: 'assets' })}>
-        <Shapes size={14} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libraryGet')}
+  const go = (path: string) => setGoTo(old => ({ path, seq: (old?.seq ?? 0) + 1 }));
+  /* the library's folders (this computer's, a NAS's), when there is more than one: off the chevron after its name */
+  const [placesMenu, setPlacesMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const placesButton = React.useRef<HTMLButtonElement>(null);
+  const crumbs = at ? at.split('/') : [];
+  const title = <>
+    {crumbs.length || folders.length > 1 ? <button type="button" onClick={() => go('')}>{t('desktopNavigation.library')}</button> : <span>{t('desktopNavigation.library')}</span>}
+    {current && folders.length > 1 ? <>
+      <ChevronRight size={20} strokeWidth={2} aria-hidden />
+      <button ref={placesButton} type="button" aria-haspopup="menu" aria-expanded={Boolean(placesMenu)} aria-current={crumbs.length ? undefined : 'page'} data-library-places=""
+        onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setPlacesMenu(placesMenu ? null : { x: box.left, y: box.bottom + 6 }); }}>
+        {current.name}<ChevronDown size={18} strokeWidth={2} aria-hidden className="side-page-title-chevron" />
       </button>
-      <button type="button" className="side-page-primary ml-1.5" data-library-import onClick={event => commands.current?.import(event.currentTarget)}>
-        <Upload size={14} strokeWidth={2} aria-hidden />{t('desktopNavigation.libImport')}
-      </button>
-    </span>
-  );
+    </> : null}
+    {crumbs.map((name, index) => {
+      const path = crumbs.slice(0, index + 1).join('/');
+      return <React.Fragment key={path}>
+        <ChevronRight size={20} strokeWidth={2} aria-hidden />
+        {index === crumbs.length - 1 ? <span aria-current="page">{name}</span> : <button type="button" onClick={() => go(path)}>{name}</button>}
+      </React.Fragment>;
+    })}
+  </>;
+  /* at the head's right: the Community's things to get, and Import (its ways as a menu under it) */
+  const actions = current ? <>
+    <button type="button" className="side-page-quiet" data-library-community onClick={() => openPlugins({ line: 'assets' })}>
+      <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libraryGet')}
+    </button>
+    <button type="button" className="side-page-primary" data-library-import onClick={event => commands.current?.import(event.currentTarget)}>
+      <Upload size={15} strokeWidth={2} aria-hidden />{t('desktopNavigation.libImport')}
+    </button>
+  </> : null;
 
   return (
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
+      <SidePageHead title={title} note={t('desktopNavigation.libraryNote')} actions={actions} />
+      {placesMenu ? <ContextMenu x={placesMenu.x} y={placesMenu.y} trigger={placesButton} onClose={() => setPlacesMenu(null)}
+        items={folders.map(folder => ({ id: folder.path, label: folder.name, checked: folder.path === current?.path, onSelect: () => choose(folder.path) }))} /> : null}
       {current ? (
         <div className="flex min-h-0 min-w-0 flex-1">
           <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
@@ -96,7 +119,8 @@ export function LibraryPage() {
               onPick={pick}
               onBring={(paths, into, mode) => savedActions.bring(paths, into, mode)}
               browser={{
-                explorer: { title: current.name, onUp: () => {}, canUp: at !== '', tools, ...(others ? { rootMenu: others } : {}) },
+                explorer: { title: current.name, onUp: () => {}, canUp: at !== '' },
+                ...(goTo ? { folder: goTo } : {}),
                 display: { value: display, onChange: show },
                 transfer: savedActions.transfer,
                 commands,
@@ -106,10 +130,7 @@ export function LibraryPage() {
           {inHand ? <Details file={inHand} onClose={() => setPicked(null)} /> : null}
         </div>
       ) : (
-        <>
-          <SidePageBar><SidePageSteps /><nav className="side-page-way"><span aria-current="page">{t('desktopNavigation.library')}</span></nav></SidePageBar>
-          <p role="status" className="px-[var(--page-x)] py-10 text-[13px] text-[var(--text-muted)]">{ready ? t('desktopNavigation.libraryEmpty') : ''}</p>
-        </>
+        <p role="status" className="px-[var(--page-x)] py-10 text-[13px] text-[var(--text-muted)]">{ready ? t('desktopNavigation.libraryEmpty') : ''}</p>
       )}
     </SidePageFrame>
   );
@@ -131,12 +152,12 @@ function Details({ file, onClose }: { file: WorkspaceResource; onClose: () => vo
     [t('desktopNavigation.libWhere'), file.dir || '/'],
   ];
   return (
-    <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-[var(--frame-line)] px-4 pb-6">
-      {/* its head on the bar's line (the bar is the files', beside it): its name, and the way to close it */}
-      <SidePageBar className="-mx-4 !pl-4" style={{ paddingRight: 'calc(8px + var(--titlebar-right-x, 0px))' }}>
-        <h2 className="flex-1 text-[13px] font-semibold text-[var(--text)]">{t('desktopNavigation.libDetails')}</h2>
-        <button type="button" className="side-page-tool" aria-label={t('switcher.close')} onClick={onClose}><X size={15} aria-hidden /></button>
-      </SidePageBar>
+    <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="library-details">
+      {/* its head on the toolbar's line: its name, and the way to close it */}
+      <div className="library-details-head">
+        <h2>{t('desktopNavigation.libDetails')}</h2>
+        <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
+      </div>
       <div className="mt-2 grid aspect-[4/3] w-full shrink-0 place-items-center overflow-hidden rounded-[10px] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] shadow-[inset_0_0_0_1px_var(--frame-line)]">
         {file.kind === 'video' ? <video key={src} src={src} poster={poster} controls className="h-full w-full object-contain" />
           : file.kind === 'image' ? <img key={src} src={src} alt="" className="h-full w-full object-contain" />

@@ -648,18 +648,17 @@
 .listTools [data-resource-view] > span { display: none; }
 .listTools [data-resource-view] { height: 32px; padding-inline: 8px; gap: 2px; border-radius: 8px; }
 
-/* In the desktop sidebar's projects page (components/SidePage): the bar on the window's title bar line, the list the
-   whole page under it. Each project is its cover, with its name and when it was last opened under it, as a design
+/* In the desktop sidebar's projects page (components/SidePage): its head and toolbar, then the list in the page's
+   column under them. Each project is its cover, with its name and when it was last opened under it, as a design
    tool's file browser lists files: no box round it, the cover's edge lit when pointed at, the accent when picked. */
-.pageTools { display: flex; flex: none; align-items: center; gap: 2px; }
-.pageTools button { width: 28px; height: 28px; border-radius: 7px; }
-.pageTools [data-resource-view] { width: auto; padding: 0 5px 0 6px; gap: 1px; }
+.pageTools button { width: 34px; height: 34px; border-radius: 9px; }
+.pageTools [data-resource-view] { width: auto; padding: 0 7px 0 8px; gap: 2px; }
 .pageTools [data-resource-view] > span { display: none; }
 :global([data-side-page-frame='projects']) .surface { scrollbar-gutter: auto; }
 :global([data-side-page-frame='projects']) .grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--resource-tile, 180px) * 1.4)), 1fr));
-  gap: 26px 20px;
-  padding: 12px var(--page-x) 36px;
+  gap: 28px 20px;
+  padding: 4px var(--page-x) 40px;
 }
 :global([data-side-page-frame='projects']) .card,
 :global([data-side-page-frame='projects']) .card:hover,

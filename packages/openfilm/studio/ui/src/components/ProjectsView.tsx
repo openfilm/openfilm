@@ -48,7 +48,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { SidePageBar, SidePageSearch, SidePageSteps, useInSidePage } from './SidePage';
+import { SidePageHead, SidePageSearch, SidePageToolbar, useInSidePage } from './SidePage';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -682,35 +682,35 @@ export function ProjectsView({
 
   return (
     <div className={styles.browser} onKeyDown={onKeyDown} data-project-browser="" data-icon-size={display} style={{ '--resource-tile': `${RESOURCE_TILE_SIZE[display === 'list' ? 'medium' : display]}px`, ...(shown ? {} : { display: 'none' }) } as React.CSSProperties}>
-      {inPage ? (
-        /* the page's bar, as every sidebar page's (components/SidePage): back and on, where one is (the projects, a
-           folder's path, the results of a search), then the search, the tools for the projects and New */
-        <SidePageBar className={styles.pageBar}>
-          <SidePageSteps back={location.index > 0 ? () => history(-1) : undefined} forward={location.index < location.entries.length - 1 ? () => history(1) : undefined} />
-          <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
-            <button type="button" aria-current={!folderId && !query ? 'page' : undefined} onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button>
-            {trail.map((folder, index) => (
-              <React.Fragment key={folder.id}>
-                <ChevronRight size={12} aria-hidden />
-                <button type="button" aria-current={!query && index === trail.length - 1 ? 'page' : undefined} onClick={() => navigate(folder.id)} {...dropProps(folder.id)}>{folder.name}</button>
-              </React.Fragment>
-            ))}
-            {query ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{t('projectBrowser.results')}</span></> : null}
-          </nav>
-          <span className="side-page-fill" {...dropProps(folderId)} />
+      {inPage ? <>
+        {/* the page's head, as the library's (components/SidePage): where one is as its title (the projects, then the
+            folders opened, each a way back; the results of a search), what the page is, and New at its right */}
+        <SidePageHead
+          title={<>
+            {folderId || query ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span>{t('projects.sideProjects')}</span>}
+            {trail.map((folder, index) => {
+              const here = !query && index === trail.length - 1;
+              return <React.Fragment key={folder.id}>
+                <ChevronRight size={20} strokeWidth={2} aria-hidden />
+                {here ? <span aria-current="page">{folder.name}</span> : <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}>{folder.name}</button>}
+              </React.Fragment>;
+            })}
+            {query ? <><ChevronRight size={20} strokeWidth={2} aria-hidden /><span aria-current="page">{t('projectBrowser.results')}</span></> : null}
+          </>}
+          note={t('desktopNavigation.projectsNote')}
+          actions={folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd} />
+        {/* the search at the left, the tools for the projects at the right */}
+        <SidePageToolbar className={styles.pageTools}>
           <SidePageSearch inputRef={search} value={query} placeholder={t('projectBrowser.search')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
-          <span className={styles.pageTools}>
-            <Tooltip label={t('projects.newFolder')} side="bottom"><button type="button" className="side-page-tool" data-explorer-command="" aria-label={t('projects.newFolder')} onClick={() => void newFolder()}><FolderPlus size={16} strokeWidth={1.7} /></button></Tooltip>
-            <SortButton sort={sort} onSort={next => { setSort(next); setReversed(false); }} />
-            <FileViewControl value={display} onChange={onDisplay} />
-            <Tooltip label={t('projectMenu.more')} side="bottom"><button type="button" className="side-page-tool" aria-label={t('projectMenu.more')} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setContext({ x: rect.left, y: rect.bottom + 6, keys: [...selected] }); }}><MoreHorizontal size={16} /></button></Tooltip>
-            {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom"><button type="button" className="side-page-tool" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={16} strokeWidth={1.7} /></button></Tooltip> : null}
-          </span>
-          <span className="side-page-divider" aria-hidden />
-          {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={14} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
-        </SidePageBar>
-      ) : null}
+          <span className="side-page-fill" {...dropProps(folderId)} />
+          <Tooltip label={t('projects.newFolder')} side="bottom"><button type="button" className="side-page-icon" data-explorer-command="" aria-label={t('projects.newFolder')} onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button></Tooltip>
+          <SortButton sort={sort} onSort={next => { setSort(next); setReversed(false); }} />
+          <FileViewControl value={display} onChange={onDisplay} />
+          <Tooltip label={t('projectMenu.more')} side="bottom"><button type="button" className="side-page-icon" aria-label={t('projectMenu.more')} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setContext({ x: rect.left, y: rect.bottom + 6, keys: [...selected] }); }}><MoreHorizontal size={17} /></button></Tooltip>
+          {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom"><button type="button" className="side-page-icon" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button></Tooltip> : null}
+        </SidePageToolbar>
+      </> : null}
       <div className={styles.body}>
         <main className={styles.main} aria-label={t('projects.sideProjects')}>
           <div

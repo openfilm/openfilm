@@ -4,7 +4,7 @@
 .bell:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .bellDot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border: 1.5px solid var(--bg-raised); border-radius: 50%; background: #ff3b5c; box-sizing: content-box; }
 
-/* the panel beside the sidebar, its foot on the bell's line */
+/* the panel against the sidebar (no gap: it covers the sidebar's edge), its foot on the bell's line */
 .panel {
   position: fixed;
   z-index: 10060;

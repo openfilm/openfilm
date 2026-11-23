@@ -88,7 +88,8 @@ export function NotificationsButton() {
     if (!box) return;
     const sidebar = button.current?.closest('[data-project-sidebar]')?.getBoundingClientRect();
     const bottom = Math.max(8, window.innerHeight - box.bottom - 2);
-    setPlace({ left: (sidebar?.right ?? box.right) + 8, bottom, height: Math.min(680, window.innerHeight - bottom - 48) });
+    /* against the sidebar, over its edge's line: no gap between them */
+    setPlace({ left: sidebar ? sidebar.right - 1 : box.right + 8, bottom, height: Math.min(680, window.innerHeight - bottom - 48) });
   }, []);
   React.useEffect(() => {
     if (!open) return undefined;
