@@ -2,15 +2,14 @@
  * The frame the desktop sidebar's pages are drawn in (the projects, the Community, the library; lib/side-page). A page
  * runs to the window's top, in the editor's panel colour.
  *
- * Two kinds of top:
- *   the person's own things (the projects, the library: `SidePageFrame` + `SidePageHead` + `SidePageToolbar`): the
- *     window's title bar line is left empty (it drags the window; the window's buttons and the sidebar's are there),
- *     and under it, with room, the page's head: where one is as its title (the page, then the folder opened), a line
- *     saying what it is, its main buttons at the right; then a toolbar, the search at its left and the tools at its
- *     right; then what it lists, in the same column;
- *   the Community, browsed as a store is (components/CommunityFrame): a bar on the window's title bar line
- *     (`SidePageBar`, 36 px as the project's own bar, lib/workspaces DESKTOP_TITLEBAR_HEIGHT), with the steps back and
- *     on, where one is, the search and Publish. The bar drags the window; what is pressed in it does not.
+ * Every page has the same bar on the window's title bar line (`SidePageBar`, 36 px and drawn as the chat's bar on a
+ * project's page, lib/workspaces DESKTOP_TITLEBAR_HEIGHT): the steps back and on (one history for all the pages,
+ * lib/side-history), where one is (each step a way back), and what the page puts at its right (the Community's search
+ * and Publish). The bar drags the window; what is pressed in it does not.
+ *
+ * Under it, the person's own things (the projects, the library: `SidePageFrame` + `SidePageHead` + `SidePageToolbar`)
+ * have a head (the place's name large, a line saying what it is, its main buttons at the right), then a toolbar (the
+ * search at its left, the tools at its right), then what they list, in one column; the Community its own pages.
  *
  * What a page puts in it may have a title of its own (a window's page): inside a side page it leaves that out, the
  * bar says it (`useInSidePage`).
@@ -18,6 +17,7 @@
 import * as React from 'react';
 import { ArrowLeft, ArrowRight, Search, X } from 'lucide-react';
 import { useT } from '@/i18n';
+import { useSideHistory } from '@/lib/side-history';
 import './SidePage.css';
 
 export const InSidePage = React.createContext(false);
@@ -34,11 +34,10 @@ export const useSidePageLead = () => React.useContext(SidePageLead);
 export const SidePageActions = React.createContext<React.ReactNode>(null);
 export const useSidePageActions = () => React.useContext(SidePageActions);
 
-/** A page of the person's own things: the title bar line left to drag the window, then what the page draws. */
+/** A page of the person's own things: its bar (it draws it: it knows where one is), then its head and what it lists. */
 export function SidePageFrame({ kind, children, data }: { kind: string; children: React.ReactNode; data?: Record<string, string> }) {
   return (
     <div className="side-page" data-side-page-frame={kind} {...data}>
-      <div aria-hidden className="side-page-drag" />
       <InSidePage.Provider value={true}>{children}</InSidePage.Provider>
     </div>
   );
@@ -70,9 +69,13 @@ export function SidePageBar({ children, className = '', ...rest }: React.HTMLAtt
   return <div {...rest} className={`side-page-bar ${className}`} data-side-page-bar="">{children}</div>;
 }
 
-/** The steps back and on, first in every page's bar: there even with nowhere to go, so the bars start alike. */
-export function SidePageSteps({ back, forward }: { back?: (() => void) | undefined; forward?: (() => void) | undefined }) {
+/**
+ * The steps back and on, first in every page's bar: one history for all the sidebar's pages (lib/side-history), so
+ * they go across pages; there even with nowhere to go, so the bars start alike.
+ */
+export function SidePageSteps() {
   const t = useT();
+  const { back, forward } = useSideHistory();
   return <>
     <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityBack')} title={t('desktopNavigation.communityBack')} disabled={!back} onClick={back}><ArrowLeft size={15} aria-hidden /></button>
     <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityForward')} title={t('desktopNavigation.communityForward')} disabled={!forward} onClick={forward}><ArrowRight size={15} aria-hidden /></button>

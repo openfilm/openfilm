@@ -14,6 +14,7 @@ import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { useSidePageHost } from '@/lib/side-page';
+import { sideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
@@ -37,16 +38,14 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const [committed, setCommitted] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
   React.useEffect(() => { if (open) { setQuery(asked ?? ''); setCommitted(asked ?? ''); setMenuOpen(false); } }, [open, asked]);
-  /* where one has been in it since it was opened, for the page's Back and Forward (the desktop page's bar) */
-  const [trail, setTrail] = React.useState<{ entries: { line: PluginsLine; page: string | null; sub: string | null }[]; index: number }>({ entries: [], index: -1 });
-  React.useEffect(() => {
-    if (!open) { setTrail({ entries: [], index: -1 }); return; }
-    setTrail(old => {
-      const at = old.entries[old.index];
-      if (at && at.line === line && at.page === page && at.sub === (sub ?? null)) return old;
-      return { entries: [...old.entries.slice(0, old.index + 1), { line, page, sub: sub ?? null }], index: old.index + 1 };
-    });
-  }, [open, line, page, sub]);
+  /* where it is, for the sidebar pages' one history (lib/side-history: their bars' Back and Forward); taken back to
+     a place by it */
+  React.useEffect(() => { if (open && host) sideHistory.here({ page: 'community', line, item: page, sub: sub ?? null }); }, [open, host, line, page, sub]);
+  React.useEffect(() => sideHistory.register('community', (spot) => {
+    if (spot.page !== 'community') return;
+    setQuery(''); setCommitted(''); setMenuOpen(false);
+    openPlugins({ line: spot.line, page: spot.item, sub: spot.sub });
+  }), []);
   /* ⌘F (Ctrl+F) in the desktop's Community page: to its search (it is not put there on its own as the page opens) */
   React.useEffect(() => {
     if (!open || !host) return undefined;
@@ -135,20 +134,12 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       ...['effect', 'transition', 'filter'].map(kindItem), { rule: true },
       ...['music', 'sound'].map(kindItem),
     ];
-    const step = (to: number) => {
-      const entry = trail.entries[to];
-      if (!entry) return;
-      setTrail(old => ({ ...old, index: to }));
-      openPlugins({ line: entry.line, page: entry.page, sub: entry.sub });
-    };
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
         <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} bare={line === 'me'} canPublish={service !== 'unavailable'}
           crumbs={committed && !page ? [t('communityHome.searchCrumb')]
             : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
-          back={trail.index > 0 ? () => step(trail.index - 1) : undefined}
-          forward={trail.index < trail.entries.length - 1 ? () => step(trail.index + 1) : undefined}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
           onPublish={() => showPluginsLine('publish')} publishLabel={t('communityHome.publishShort')}
           chips={[

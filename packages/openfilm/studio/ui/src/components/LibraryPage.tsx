@@ -20,7 +20,8 @@ import { importIntoSaved, savedActions, savedSources, useSavedListing } from '@/
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { MediaPool, type ImportProgress, type MediaPoolCommands } from './MediaPool';
 import { ContextMenu } from './ContextMenu';
-import { SidePageFrame, SidePageHead } from './SidePage';
+import { SidePageBar, SidePageFrame, SidePageHead, SidePageSteps } from './SidePage';
+import { sideHistory } from '@/lib/side-history';
 
 const PLACE_KEY = 'openfilm.library-page.place';
 
@@ -42,7 +43,9 @@ const lengthOf = (ms: number) => {
 export function LibraryPage() {
   const t = useT();
   const { ready, folders } = useLibraryPlaces();
-  const [place, setPlace] = React.useState<string | null>(() => { try { return localStorage.getItem(PLACE_KEY); } catch { return null; } });
+  /* opened by Back or Forward (lib/side-history): the folder it was on then */
+  const [opening] = React.useState(() => sideHistory.pending('library'));
+  const [place, setPlace] = React.useState<string | null>(() => { if (opening?.place) return opening.place; try { return localStorage.getItem(PLACE_KEY); } catch { return null; } });
   const current = folders.find(folder => folder.path === place) ?? folders[0] ?? null;
   const [at, setAt] = React.useState('');
   const [query, setQuery] = React.useState('');
@@ -51,7 +54,7 @@ export function LibraryPage() {
   const commands = React.useRef<MediaPoolCommands | null>(null);
   const listing = useSavedListing(Boolean(current), true, { base: current ? relOf(current.path) : '', at, query });
   /* a folder of the way pressed: the pane goes there (`seq`: each press is one, the same folder again included) */
-  const [goTo, setGoTo] = React.useState<{ path: string; seq: number } | undefined>(undefined);
+  const [goTo, setGoTo] = React.useState<{ path: string; seq: number } | undefined>(() => (opening?.at ? { path: opening.at, seq: 1 } : undefined));
   const onImport = React.useCallback((files: File[], into: string, onProgress: ImportProgress) => importIntoSaved(files, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (path: string) => {
     setPlace(path); setAt(''); setQuery(''); setPicked(null); setGoTo(undefined);
@@ -65,23 +68,36 @@ export function LibraryPage() {
   const [placesMenu, setPlacesMenu] = React.useState<{ x: number; y: number } | null>(null);
   const placesButton = React.useRef<HTMLButtonElement>(null);
   const crumbs = at ? at.split('/') : [];
-  const title = <>
-    {crumbs.length || folders.length > 1 ? <button type="button" onClick={() => go('')}>{t('desktopNavigation.library')}</button> : <span>{t('desktopNavigation.library')}</span>}
+  /* where one is, in the bar: the library, its folder (the others off its chevron, when there are more), the folders
+     opened; each a way back */
+  const way = <>
+    {crumbs.length || folders.length > 1 ? <button type="button" onClick={() => go('')}>{t('desktopNavigation.library')}</button> : <span aria-current="page">{t('desktopNavigation.library')}</span>}
     {current && folders.length > 1 ? <>
-      <ChevronRight size={20} strokeWidth={2} aria-hidden />
-      <button ref={placesButton} type="button" aria-haspopup="menu" aria-expanded={Boolean(placesMenu)} aria-current={crumbs.length ? undefined : 'page'} data-library-places=""
-        onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setPlacesMenu(placesMenu ? null : { x: box.left, y: box.bottom + 6 }); }}>
-        {current.name}<ChevronDown size={18} strokeWidth={2} aria-hidden className="side-page-title-chevron" />
+      <ChevronRight size={12} aria-hidden />
+      <button ref={placesButton} type="button" className="side-page-way-menu" aria-haspopup="menu" aria-expanded={Boolean(placesMenu)} aria-current={crumbs.length ? undefined : 'page'} data-library-places=""
+        onClick={event => { if (crumbs.length) { go(''); return; } const box = event.currentTarget.getBoundingClientRect(); setPlacesMenu(placesMenu ? null : { x: box.left, y: box.bottom + 6 }); }}>
+        {current.name}{crumbs.length ? null : <ChevronDown size={12} strokeWidth={2} aria-hidden />}
       </button>
     </> : null}
     {crumbs.map((name, index) => {
       const path = crumbs.slice(0, index + 1).join('/');
       return <React.Fragment key={path}>
-        <ChevronRight size={20} strokeWidth={2} aria-hidden />
+        <ChevronRight size={12} aria-hidden />
         {index === crumbs.length - 1 ? <span aria-current="page">{name}</span> : <button type="button" onClick={() => go(path)}>{name}</button>}
       </React.Fragment>;
     })}
   </>;
+  /* the head's title: the place one is in */
+  const title = <span>{crumbs.at(-1) ?? (folders.length > 1 && current ? current.name : t('desktopNavigation.library'))}</span>;
+  /* where it is, for the sidebar pages' one history; taken back to a folder by it */
+  React.useEffect(() => { sideHistory.here({ page: 'library', place: current?.path ?? null, at }); }, [current?.path, at]);
+  const chooseRef = React.useRef<(path: string) => void>(() => {});
+  chooseRef.current = (path: string) => { if (path !== current?.path) choose(path); };
+  React.useEffect(() => sideHistory.register('library', (spot) => {
+    if (spot.page !== 'library') return;
+    if (spot.place) chooseRef.current(spot.place);
+    go(spot.at);
+  }), []);
   /* at the head's right: the Community's things to get, and Import (its ways as a menu under it) */
   const actions = current ? <>
     <button type="button" className="side-page-quiet" data-library-community onClick={() => openPlugins({ line: 'assets' })}>
@@ -94,7 +110,8 @@ export function LibraryPage() {
 
   return (
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
-      <SidePageHead title={title} note={t('desktopNavigation.libraryNote')} actions={actions} />
+      <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav></SidePageBar>
+      <SidePageHead title={title} note={crumbs.length ? undefined : t('desktopNavigation.libraryNote')} actions={actions} />
       {placesMenu ? <ContextMenu x={placesMenu.x} y={placesMenu.y} trigger={placesButton} onClose={() => setPlacesMenu(null)}
         items={folders.map(folder => ({ id: folder.path, label: folder.name, checked: folder.path === current?.path, onSelect: () => choose(folder.path) }))} /> : null}
       {current ? (

@@ -38,10 +38,11 @@ import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
 import resourceStyles from './ProjectsView.module.css';
 import { RecycleBinView } from './RecycleBinView';
 import { ProjectsSidebar } from './ProjectsSidebar';
-import { SidePageFrame, SidePageHead } from './SidePage';
+import { SidePageBar, SidePageFrame, SidePageHead, SidePageSteps } from './SidePage';
 import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
 import { openOn } from '@/lib/workbench-start';
+import { sideHistory } from '@/lib/side-history';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 
 /** The desktop projects page's own way of showing them (its covers medium until the person picks another). */
@@ -331,11 +332,24 @@ export function ProjectsPopover({
   const [display, setDisplay] = React.useState<ResourceView>(() => (embedded ? readProjectsPageView() : readResourceView()));
   const [projectNavigation, setProjectNavigation] = React.useState({ folderId: null as string | null, seq: 0 });
   const navigateProjects = (folderId: string | null = null) => { setProjectNavigation(old => ({ folderId, seq: old.seq + 1 })); setView('projects'); };
+  /* the folder looked at (told by the projects), for the sidebar pages' one history */
+  const [folderShown, setFolderShown] = React.useState<string | null>(null);
   React.useLayoutEffect(() => {
     if (!open) return;
     if (examples && !embedded) { setView('examples'); return; }
-    navigateProjects(null);
+    /* opened by Back or Forward: where it was then */
+    const back = embedded ? sideHistory.pending('projects') : null;
+    navigateProjects(back?.folder ?? null);
+    if (back?.bin) setView('recycle');
   }, [open, Boolean(examples), examples?.example]);
+  React.useEffect(() => {
+    if (open && embedded) sideHistory.here({ page: 'projects', folder: view === 'recycle' ? null : folderShown, bin: view === 'recycle' });
+  }, [open, embedded, view, folderShown]);
+  React.useEffect(() => (open && embedded ? sideHistory.register('projects', (spot) => {
+    if (spot.page !== 'projects') return;
+    navigateProjects(spot.folder);
+    if (spot.bin) setView('recycle');
+  }) : undefined), [open, embedded]);
   React.useEffect(() => { try { localStorage.setItem(viewKey, display); } catch { /* private window */ } }, [display, viewKey]);
   const [pendingDelete, setPendingDelete] = React.useState<string[] | null>(null);
   const [pendingFolder, setPendingFolder] = React.useState<ProjectFolder | null>(null);
@@ -603,7 +617,7 @@ export function ProjectsPopover({
               {lib.loaded ? (
             <ProjectCoverContext.Provider value={cover.actions}>
               <ProjectsView
-                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} /> } : {})}
+                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
                 shown={view === 'projects'}
                 onBin={() => setView('recycle')}
                   display={display} onDisplay={setDisplay} navigation={projectNavigation}
@@ -650,7 +664,10 @@ export function ProjectsPopover({
               </ProjectCoverContext.Provider>
               ) : view !== 'projects' ? null : <>{embedded ? (
                 /* the page's head while the projects are read (they draw it once they are) */
-                <SidePageHead title={<span>{t('projects.sideProjects')}</span>} note={t('desktopNavigation.projectsNote')} />
+<>
+                  <SidePageBar><SidePageSteps /><nav className="side-page-way"><span aria-current="page">{t('projects.sideProjects')}</span></nav></SidePageBar>
+                  <SidePageHead title={<span>{t('projects.sideProjects')}</span>} note={t('desktopNavigation.projectsNote')} />
+                </>
               ) : null}{lib.loadFailed ? (
                 <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[var(--text-muted)]">
                   {t('projects.loadFailed')}

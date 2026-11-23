@@ -52,7 +52,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { SidePageHead, SidePageSearch, SidePageToolbar, useInSidePage } from './SidePage';
+import { SidePageBar, SidePageHead, SidePageSearch, SidePageSteps, SidePageToolbar, useInSidePage } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
 
 /**
@@ -89,8 +89,10 @@ export function ProjectsView({
   display,
   onDisplay,
   navigation, onBin,
-  firstStarts, barEnd,
+  firstStarts, barEnd, onFolder,
 }: {
+  /** the folder looked at now (null: the top level), told as it changes (the sidebar pages' history) */
+  onFolder?: (folderId: string | null) => void;
   /** in a sidebar page: the ways to start, shown while there is no project yet (in place of the list) */
   firstStarts?: React.ReactNode;
   /** in a sidebar page: the page's main button at the end of its bar (New project and the other ways to start) */
@@ -215,6 +217,7 @@ export function ProjectsView({
   React.useEffect(() => {
     navigate(navigation.folderId);
   }, [navigation]);
+  React.useEffect(() => { onFolder?.(folderId); }, [folderId]);
   const history = (step: number) => {
     setLocation((was) => ({ ...was, index: Math.max(0, Math.min(was.entries.length - 1, was.index + step)) }));
     setQuery('');
@@ -699,20 +702,28 @@ export function ProjectsView({
       {inPage ? <>
         {/* the page's head, as the library's (components/SidePage): where one is as its title (the projects, then the
             folders opened, each a way back; the results of a search), what the page is, and New at its right */}
-        <SidePageHead
-          title={<>
-            {folderId || query ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span>{t('projects.sideProjects')}</span>}
+        <SidePageBar>
+          <SidePageSteps />
+          <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
+            {folderId || query ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span aria-current="page">{t('projects.sideProjects')}</span>}
             {trail.map((folder, index) => {
               const here = !query && index === trail.length - 1;
               return <React.Fragment key={folder.id}>
-                <ChevronRight size={20} strokeWidth={2} aria-hidden />
+                <ChevronRight size={12} aria-hidden />
                 {here ? <span aria-current="page">{folder.name}</span> : <button type="button" onClick={() => navigate(folder.id)} {...dropProps(folder.id)}>{folder.name}</button>}
               </React.Fragment>;
             })}
-            {query ? <><ChevronRight size={20} strokeWidth={2} aria-hidden /><span aria-current="page">{t('projectBrowser.results')}</span></> : null}
-          </>}
-          note={t('desktopNavigation.projectsNote')}
-          actions={folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd} />
+            {query ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{t('projectBrowser.results')}</span></> : null}
+          </nav>
+        </SidePageBar>
+        {/* the place's head: its name, what the page is (at the top level), the recycle bin and New at its right */}
+        <SidePageHead
+          title={<span>{query ? t('projectBrowser.results') : trail.at(-1)?.name ?? t('projects.sideProjects')}</span>}
+          note={!folderId && !query ? t('desktopNavigation.projectsNote') : undefined}
+          actions={<>
+            {onBin ? <button type="button" className="side-page-quiet" data-open-recycle-bin="" onClick={onBin}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.title')}</button> : null}
+            {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
+          </>} />
         {/* the search at the left, the tools for the projects at the right */}
         <SidePageToolbar className={styles.pageTools}>
           <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
@@ -957,7 +968,6 @@ export function ProjectsView({
               { id: 'github', icon: <Github size={15} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
               { id: 'sep-size', separator: true },
               { id: 'size', icon: <LayoutGrid size={15} />, label: t('resourceCenter.view'), submenu: (['large', 'medium', 'small'] as const).map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) },
-              ...(onBin ? [{ id: 'sep-bin', separator: true } as const, { id: 'bin', icon: <Trash2 size={15} />, label: t('recycleBin.title'), onSelect: onBin }] : []),
             ]} />
       ) : null}
       {context ? (

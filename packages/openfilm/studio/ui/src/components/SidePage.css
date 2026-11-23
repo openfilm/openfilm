@@ -57,6 +57,7 @@
 .side-page-way > button:hover { background: var(--bg-hover); color: var(--text); }
 .side-page-way > [aria-current] { color: var(--text); font-weight: 600; }
 .side-page-way > svg { flex: none; opacity: .5; }
+.side-page-way > .side-page-way-menu { display: inline-flex; flex: none; align-items: center; gap: 3px; }
 .side-page-fill { flex: 1; min-width: 8px; align-self: stretch; }
 .side-page-search {
   display: flex;
@@ -114,7 +115,7 @@
 .side-page-drag { position: absolute; inset: 0 0 auto; z-index: 1; height: 36px; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
 
 /* A page's head: where one is as its title, a line under it, its main buttons at the right on the title's line */
-.side-page-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 60px var(--page-x) 0; }
+.side-page-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 32px var(--page-x) 0; }
 .side-page-head-text { flex: 1 1 320px; min-width: 0; }
 .side-page-title { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: var(--text); font-size: 26px; font-weight: 650; line-height: 34px; letter-spacing: -0.02em; white-space: nowrap; }
 .side-page-title > :is(button, span) { overflow: hidden; min-width: 0; text-overflow: ellipsis; }

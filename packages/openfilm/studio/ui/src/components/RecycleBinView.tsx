@@ -9,14 +9,15 @@
  * toolbar; Esc goes back to the projects too.
  */
 import React from 'react';
-import { ArrowLeft, ChevronRight, File, Film, Folder, Loader2, Mic, Puzzle, Search, Trash2, Undo2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, File, Film, Folder, Loader2, Mic, MoreHorizontal, Puzzle, Search, Trash2, Undo2, UserRound, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { refreshSaved } from '@/lib/saved';
 import { formatFileSize } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import shared from './ProjectsView.module.css';
-import { SidePageHead, SidePageSearch, SidePageToolbar, useInSidePage } from './SidePage';
+import { SidePageBar, SidePageHead, SidePageSearch, SidePageSteps, SidePageToolbar, useInSidePage } from './SidePage';
+import bin from './RecycleBin.module.css';
 
 interface Recycled { id: string; name: string; from: string; at: string; kind: 'file' | 'folder' | 'project' | 'skill' | 'voice' | 'subject'; size: number }
 
@@ -117,27 +118,103 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       onConfirm={() => { const ids = asking?.ids ?? null; setAsking(null); void run(() => (ids ? call('/delete', { ids }) : call('/empty', {}))); }} />
   </>;
   /* the desktop's projects page: the bin as one of its pages, with the way back in its title */
-  if (inPage) return (
-    <div className={shared.browser} data-recycle-bin=""
-      onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && onBack && !(e.target as HTMLElement).closest('input')) { e.preventDefault(); e.stopPropagation(); onBack(); } }}>
-      <SidePageHead
-        title={<>{onBack ? <button type="button" onClick={onBack}>{t('projects.sideProjects')}</button> : <span>{t('projects.sideProjects')}</span>}<ChevronRight size={20} strokeWidth={2} aria-hidden /><span aria-current="page">{t('recycleBin.title')}</span></>}
-        note={t('recycleBin.hint')}
-        actions={<button type="button" className="side-page-quiet" disabled={!items?.length || busy} onClick={() => setAsking({ ids: null })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.empty')}</button>} />
-      <SidePageToolbar>
-        <SidePageSearch value={query} onChange={setQuery} placeholder={t('resourceCenter.searchIn').replace('{name}', t('recycleBin.title'))} />
-        <span className="side-page-fill" />
-        {picked.length ? <>
-          <span className="mr-2 text-[13px] text-[var(--text-muted)]">{t('library.selectedCount').replace('{n}', String(picked.length))}</span>
-          <button type="button" className="side-page-quiet mr-1.5" disabled={busy} onClick={() => restore(picked)}><Undo2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.restore')}</button>
-          <button type="button" className="side-page-quiet" disabled={busy} onClick={() => setAsking({ ids: picked })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.deleteForGood')}</button>
-        </> : null}
-      </SidePageToolbar>
-      {notes}
-      {listing}
-      {dialogs}
-    </div>
-  );
+  /* the desktop's projects page: the bin as one of its pages (the bar's way says where it is, and leads back), what
+     was deleted grouped by when (today, yesterday, this week, before), each a row with its kind, its name and where it
+     was, its size and when, and Restore and More at its end under the pointer */
+  if (inPage) {
+    const day = 86_400_000;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const groups = [
+      { key: 'today', label: t('recycleBin.today'), from: today },
+      { key: 'yesterday', label: t('recycleBin.yesterday'), from: today - day },
+      { key: 'week', label: t('recycleBin.week'), from: today - 6 * day },
+      { key: 'earlier', label: t('recycleBin.earlier'), from: -Infinity },
+    ].map((group) => ({ ...group, items: [] as Recycled[] }));
+    for (const item of shown) {
+      const at = new Date(item.at).getTime();
+      (groups.find((group) => (Number.isFinite(at) ? at : 0) >= group.from) ?? groups[3]!).items.push(item);
+    }
+    const shortWhere = (from: string) => where(from).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+    const ago = (at: string) => {
+      const ms = new Date(at).getTime();
+      const seconds = (Date.now() - ms) / 1000;
+      if (!Number.isFinite(seconds) || seconds < 0 || seconds > 7 * 86400) return Number.isFinite(ms) ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+      try {
+        const say = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+        return seconds < 3600 ? say.format(-Math.max(1, Math.floor(seconds / 60)), 'minute') : seconds < 86400 ? say.format(-Math.floor(seconds / 3600), 'hour') : say.format(-Math.floor(seconds / 86400), 'day');
+      } catch { return when(at); }
+    };
+    return (
+      <div className={shared.browser} data-recycle-bin=""
+        onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && onBack && !(e.target as HTMLElement).closest('input')) { e.preventDefault(); e.stopPropagation(); onBack(); } }}>
+        <SidePageBar>
+          <SidePageSteps />
+          <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
+            {onBack ? <button type="button" onClick={onBack}>{t('projects.sideProjects')}</button> : <span>{t('projects.sideProjects')}</span>}
+            <ChevronRight size={12} aria-hidden /><span aria-current="page">{t('recycleBin.title')}</span>
+          </nav>
+        </SidePageBar>
+        <SidePageHead title={<span>{t('recycleBin.title')}</span>} note={t('recycleBin.hint')}
+          actions={<button type="button" className="side-page-quiet" disabled={!items?.length || busy} onClick={() => setAsking({ ids: null })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.empty')}</button>} />
+        <SidePageToolbar>
+          <SidePageSearch value={query} onChange={setQuery} placeholder={t('resourceCenter.searchIn').replace('{name}', t('recycleBin.title'))} />
+          <span className="side-page-fill" />
+          {picked.length ? <>
+            <span className={bin.picked}>{t('library.selectedCount').replace('{n}', String(picked.length))}</span>
+            <button type="button" className="side-page-quiet" disabled={busy} onClick={() => restore(picked)}><Undo2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.restore')}</button>
+            <button type="button" className={`side-page-quiet ${bin.danger}`} disabled={busy} onClick={() => setAsking({ ids: picked })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.deleteForGood')}</button>
+          </> : null}
+        </SidePageToolbar>
+        {notes}
+        <div className={bin.list} role="grid" aria-label={t('recycleBin.title')} aria-multiselectable="true"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setPicked([]); }}
+          onKeyDown={(e) => {
+            if ((e.key === 'a' || e.key === 'A') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setPicked(shown.map((item) => item.id)); }
+            if ((e.key === 'Delete' || e.key === 'Backspace') && picked.length) { e.preventDefault(); setAsking({ ids: picked }); }
+          }}>
+          {items === null ? <div className={bin.quiet}><Loader2 size={18} className="animate-spin" /></div>
+            : !shown.length ? (
+              <div className={bin.empty}>
+                <span className={bin.emptyMark} aria-hidden><Trash2 size={24} strokeWidth={1.5} /></span>
+                <strong>{t(items.length ? 'media.noResults' : 'recycleBin.emptyTitle')}</strong>
+                {items.length ? null : <p>{t('recycleBin.emptyHint')}</p>}
+              </div>
+            ) : groups.filter((group) => group.items.length).map((group) => (
+              <section key={group.key} className={bin.group} aria-label={group.label}>
+                <h3>{group.label}</h3>
+                {group.items.map((item) => {
+                  const Icon = ICON[item.kind] ?? File;
+                  const on = picked.includes(item.id);
+                  return (
+                    <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} className={bin.row}
+                      onClick={(e) => pick(item.id, e)}
+                      onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(item.id, e); } }}
+                      onContextMenu={(e) => { e.preventDefault(); const ids = picked.includes(item.id) ? picked : [item.id]; if (!picked.includes(item.id)) { setPicked([item.id]); anchor.current = item.id; } setMenu({ x: e.clientX, y: e.clientY, items: menuFor(ids) }); }}>
+                      <span className={bin.mark} data-kind={item.kind}><Icon size={18} strokeWidth={1.6} aria-hidden /></span>
+                      <span className={bin.words}>
+                        <b title={item.name}>{item.name}</b>
+                        <span title={item.from}>{t('recycleBin.fromPlace').replace('{where}', shortWhere(item.from))}</span>
+                      </span>
+                      <span className={bin.meta}>{item.size ? formatFileSize(item.size) : ''}</span>
+                      <span className={bin.meta}>{ago(item.at)}</span>
+                      <span className={bin.actions}>
+                        <button type="button" className={bin.restore} disabled={busy} onClick={(e) => { e.stopPropagation(); restore([item.id]); }}><Undo2 size={14} strokeWidth={1.9} aria-hidden />{t('recycleBin.restore')}</button>
+                        <button type="button" className={bin.more} aria-label={t('projectMenu.more')} aria-haspopup="menu"
+                          onClick={(e) => { e.stopPropagation(); const box = e.currentTarget.getBoundingClientRect(); setMenu({ x: box.right, y: box.bottom + 4, items: menuFor([item.id]) }); }}>
+                          <MoreHorizontal size={16} aria-hidden />
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </section>
+            ))}
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
   return (
     <div className={shared.browser} data-recycle-bin="">
       <div className={shared.navigation}>

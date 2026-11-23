@@ -21,14 +21,12 @@ const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigato
 export type CommunityMenuItem = { id: string; label: string; badge?: string; onPick: () => void } | { heading: string } | { rule: true };
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
 
-export function CommunityFrame({ home, onHome, crumbs, back, forward, search, onPublish, publishLabel, chips, trailing, bare = false, canPublish = true, children }: {
+export function CommunityFrame({ home, onHome, crumbs, search, onPublish, publishLabel, chips, trailing, bare = false, canPublish = true, children }: {
   /** the Community's own name, the first word of the way: pressed, its first page (`bare`: the page's title) */
   home: string;
   onHome: () => void;
   /** where one is after it: a place, then one thing's page */
   crumbs: readonly string[];
-  back?: (() => void) | undefined;
-  forward?: (() => void) | undefined;
   search: { value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; onFocus?: () => void };
   /** Publish, at the bar's right after the search */
   onPublish: () => void;
@@ -60,7 +58,7 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
   return (
     <div className={styles.frame} data-side-page-frame="community" data-community-page="">
       <SidePageBar data-community-bar="">
-        <SidePageSteps back={back} forward={forward} />
+        <SidePageSteps />
         <nav className="side-page-way" aria-label={home}>
           {bare ? <span aria-current="page">{home}</span> : <>
             <button type="button" aria-current={crumbs.length ? undefined : 'page'} onClick={onHome}>{home}</button>
