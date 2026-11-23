@@ -69,6 +69,7 @@ test('a render is drawn again in new browsers only when its browser failed it', 
   assert.ok(browserFailed(new Error('page.evaluate: Target crashed')));
   assert.ok(browserFailed(new Error('the browser drawing the page closed (it crashed, or the system ended it)')));
   assert.ok(browserFailed(new Error('frame(1.2) did not finish within 60 s')));
+  assert.ok(browserFailed(new Error('frame(1.2, sample 3 of 8) did not finish within 60 s of its last filmHost.progress()')), 'a frame that went quiet: its GPU may have stopped');
   assert.ok(browserFailed(new Error('the picture did not come within 30 s')));
   assert.ok(browserFailed(new Error('cdpSession.send: Protocol error (Page.captureScreenshot): Unable to capture screenshot')));
   assert.ok(browserFailed(new Error('page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:59165/film.html')));

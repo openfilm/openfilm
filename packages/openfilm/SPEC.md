@@ -244,8 +244,10 @@ In practice:
   physics run), compute it from `t`, or precompute it during `ready` and look it up.
 - A picture that is the average of many random samples (a path tracer, soft shadows, depth of field) takes them
   within one call, each seeded by its own number, not by what was drawn before: a few in a preview, otherwise all it
-  needs. Where the host averages `samples` pictures into the frame, each call takes its share, numbered on from the
-  others', so a film pays for such a shot's samples in that shot alone:
+  needs, calling `filmHost.progress()` between them and finishing the GPU's work (below). The film it is in is then
+  rendered as it is, without `--blur`: that shot takes its samples itself and every other clip is drawn once a frame,
+  so one path-traced shot does not make the whole film many times slower. Where the host averages `samples` pictures
+  into the frame anyway (motion blur), each call takes its share, numbered on from the others':
 
   ```js
   async frame(t, { sample = 0, samples = 1, preview = false } = {}) {
@@ -318,7 +320,9 @@ A host:
   page's own folder) as the root, so a page can load the project's assets;
 - sizes the viewport to the page's `width × height`, or the stage's (times a device pixel ratio for higher
   resolutions);
-- awaits `ready`, then calls `frame(t, how)` and awaits its result before capturing the viewport;
+- awaits `ready`, then calls `frame(t, how)` and awaits its result before capturing the viewport, asking for a
+  preview where a person waits for the picture (an editor, a thumbnail, a check) and for the film's own picture in a
+  render;
 - MAY call `frame` concurrently in separate page instances, at fractional frame times, and for several samples of a
   frame (§2);
 - waits for a long `ready` or frame as long as the page says it gets further (`filmHost.progress()`);
