@@ -42,7 +42,16 @@ import { SidePageFrame, SidePageHead } from './SidePage';
 import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
 import { openOn } from '@/lib/workbench-start';
-import { readResourceView, RESOURCE_VIEW_KEY } from '@/lib/resource-center';
+import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
+
+/** The desktop projects page's own way of showing them (its covers medium until the person picks another). */
+const PROJECTS_PAGE_VIEW_KEY = 'openfilm.projects-page.view';
+function readProjectsPageView(): ResourceView {
+  try {
+    const kept = localStorage.getItem(PROJECTS_PAGE_VIEW_KEY);
+    return kept === 'small' || kept === 'medium' || kept === 'large' || kept === 'list' ? kept : 'medium';
+  } catch { return 'medium'; }
+}
 
 
 /* each card's picture: its own cover, else the film's middle frame, drawn by Studio (cached until film.html changes);
@@ -300,7 +309,9 @@ export function ProjectsPopover({
     const previous = document.activeElement as HTMLElement | null;
     return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, [open, embedded]);
-  const [display, setDisplay] = React.useState(readResourceView);
+  /* how the projects are shown: the desktop page keeps its own, medium covers until the person picks another */
+  const viewKey = embedded ? PROJECTS_PAGE_VIEW_KEY : RESOURCE_VIEW_KEY;
+  const [display, setDisplay] = React.useState<ResourceView>(() => (embedded ? readProjectsPageView() : readResourceView()));
   const [projectNavigation, setProjectNavigation] = React.useState({ folderId: null as string | null, seq: 0 });
   const navigateProjects = (folderId: string | null = null) => { setProjectNavigation(old => ({ folderId, seq: old.seq + 1 })); setView('projects'); };
   React.useLayoutEffect(() => {
@@ -308,7 +319,7 @@ export function ProjectsPopover({
     if (examples && !embedded) { setView('examples'); return; }
     navigateProjects(null);
   }, [open, Boolean(examples), examples?.example]);
-  React.useEffect(() => { try { localStorage.setItem(RESOURCE_VIEW_KEY, display); } catch { /* private window */ } }, [display]);
+  React.useEffect(() => { try { localStorage.setItem(viewKey, display); } catch { /* private window */ } }, [display, viewKey]);
   const [pendingDelete, setPendingDelete] = React.useState<string[] | null>(null);
   const [pendingFolder, setPendingFolder] = React.useState<ProjectFolder | null>(null);
   const [pendingBatch, setPendingBatch] = React.useState<{ projectIds: string[]; folders: ProjectFolder[] } | null>(null);

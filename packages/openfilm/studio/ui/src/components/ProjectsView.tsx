@@ -3,6 +3,9 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  ArrowUpDown,
+  FolderX,
+  List as ListIcon,
   ArrowRight,
   Check,
   ChevronDown,
@@ -159,6 +162,11 @@ export function ProjectsView({
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [moving, setMoving] = React.useState<string[] | null>(null);
   const [context, setContext] = React.useState<{ x: number; y: number; keys: string[] } | null>(null);
+  /* the page's toolbar menus (the order; More), under the button pressed */
+  const [pageMenu, setPageMenu] = React.useState<{ kind: 'sort' | 'more'; x: number; y: number } | null>(null);
+  /* the icons' size the grid goes back to from the list */
+  const [gridSize, setGridSize] = React.useState<Exclude<ResourceView, 'list'>>(display === 'list' ? 'medium' : display);
+  React.useEffect(() => { if (display !== 'list') setGridSize(display); }, [display]);
   const surface = React.useRef<HTMLDivElement>(null);
   const search = React.useRef<HTMLInputElement>(null);
   const dragging = React.useRef<string[]>([]);
@@ -637,6 +645,8 @@ export function ProjectsView({
                 <div className="absolute inset-0 flex items-center justify-center">
                   <FolderGlyph className="h-[78%] w-[78%]" />
                 </div>
+              ) : inPage && project?.missing ? (
+                <div className={styles.missingCover}><FolderX size={26} strokeWidth={1.5} aria-hidden /></div>
               ) : (
                 <PosterMedia project={project!} />
               )}
@@ -653,7 +663,7 @@ export function ProjectsView({
                       '{n}',
                       String(counts[folder.id] ?? 0),
                     )
-                  : formatDate(date, language))}
+                  : inPage ? formatWhen(date, language) : formatDate(date, language))}
             </div>
           </>
         ) : (
@@ -704,11 +714,25 @@ export function ProjectsView({
           <SidePageSearch inputRef={search} value={query} placeholder={t('projectBrowser.search')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
           <span className="side-page-fill" {...dropProps(folderId)} />
-          <Tooltip label={t('projects.newFolder')} side="bottom"><button type="button" className="side-page-icon" data-explorer-command="" aria-label={t('projects.newFolder')} onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button></Tooltip>
-          <SortButton sort={sort} onSort={next => { setSort(next); setReversed(false); }} />
-          <FileViewControl value={display} onChange={onDisplay} />
-          <Tooltip label={t('projectMenu.more')} side="bottom"><button type="button" className="side-page-icon" aria-label={t('projectMenu.more')} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setContext({ x: rect.left, y: rect.bottom + 6, keys: [...selected] }); }}><MoreHorizontal size={17} /></button></Tooltip>
-          {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom"><button type="button" className="side-page-icon" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button></Tooltip> : null}
+          {/* the order, said in words: what it is now, the others in a menu */}
+          <button type="button" className={styles.pageSort} data-projects-sort={sort} aria-haspopup="menu" aria-expanded={pageMenu?.kind === 'sort'}
+            onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setPageMenu(pageMenu?.kind === 'sort' ? null : { kind: 'sort', x: box.right, y: box.bottom + 6 }); }}>
+            <ArrowUpDown size={15} strokeWidth={1.8} aria-hidden /><span>{t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}</span><ChevronDown size={14} strokeWidth={2} aria-hidden />
+          </button>
+          {/* how they are shown: covers or a list, side by side */}
+          <div className={styles.pageViews} role="radiogroup" aria-label={t('resourceCenter.view')}>
+            <Tooltip label={t(`resourceCenter.view_${gridSize}`)} side="bottom">
+              <button type="button" role="radio" aria-checked={display !== 'list'} aria-label={t(`resourceCenter.view_${gridSize}`)} onClick={() => onDisplay(gridSize)}><LayoutGrid size={16} strokeWidth={1.8} /></button>
+            </Tooltip>
+            <Tooltip label={t('resourceCenter.view_list')} side="bottom">
+              <button type="button" role="radio" aria-checked={display === 'list'} aria-label={t('resourceCenter.view_list')} onClick={() => onDisplay('list')}><ListIcon size={16} strokeWidth={1.8} /></button>
+            </Tooltip>
+          </div>
+          {/* the rest: a folder of the list, a project from elsewhere, the icons' size, the recycle bin */}
+          <Tooltip label={t('projectMenu.more')} side="bottom">
+            <button type="button" className="side-page-icon" aria-label={t('projectMenu.more')} aria-haspopup="menu" aria-expanded={pageMenu?.kind === 'more'} data-projects-more=""
+              onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setPageMenu(pageMenu?.kind === 'more' ? null : { kind: 'more', x: box.right, y: box.bottom + 6 }); }}><MoreHorizontal size={18} /></button>
+          </Tooltip>
         </SidePageToolbar>
       </> : null}
       <div className={styles.body}>
@@ -919,6 +943,19 @@ export function ProjectsView({
           </footer>}
         </main>
       </div>
+      {pageMenu ? (
+        <ContextMenu x={pageMenu.x} y={pageMenu.y} align="end" onClose={() => setPageMenu(null)}
+          items={pageMenu.kind === 'sort'
+            ? SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))
+            : [
+              { id: 'folder', icon: <FolderPlus size={15} />, label: t('projects.newFolder'), onSelect: () => void newFolder() },
+              { id: 'open', icon: <FolderOpen size={15} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
+              { id: 'github', icon: <Github size={15} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
+              { id: 'sep-size', separator: true },
+              { id: 'size', icon: <LayoutGrid size={15} />, label: t('resourceCenter.view'), submenu: (['large', 'medium', 'small'] as const).map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) },
+              ...(onBin ? [{ id: 'sep-bin', separator: true } as const, { id: 'bin', icon: <Trash2 size={15} />, label: t('recycleBin.title'), onSelect: onBin }] : []),
+            ]} />
+      ) : null}
       {context ? (
         <ContextMenu
           x={context.x}
@@ -1418,6 +1455,19 @@ function formatDuration(seconds: number): string {
 }
 
 /** A day in the UI's language: "Oct 7, 2026", "2026年10月7日". */
+/** When, as a person says it: a while ago (minutes, hours, days), the date once it is more than a week. */
+function formatWhen(ms: number, language: Language): string {
+  const seconds = (Date.now() - ms) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 7 * 86400) return formatDate(ms, language);
+  try {
+    const say = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+    return seconds < 60 ? say.format(0, 'second') : seconds < 3600 ? say.format(-Math.floor(seconds / 60), 'minute')
+      : seconds < 86400 ? say.format(-Math.floor(seconds / 3600), 'hour') : say.format(-Math.floor(seconds / 86400), 'day');
+  } catch {
+    return formatDate(ms, language);
+  }
+}
+
 function formatDate(ms: number, language: Language): string {
   try {
     return new Intl.DateTimeFormat(language, { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(ms));
