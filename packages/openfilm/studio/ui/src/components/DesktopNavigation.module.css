@@ -27,7 +27,7 @@
 }
 .search span { flex: 1; min-width: 0; font-size: 13px; }
 /* the key, small and quiet beside the word, as the Claude app's */
-.search kbd { padding: 0 4px; border-radius: 4px; background: var(--bg-field); color: var(--text-faint); font-family: inherit; font-size: 10px; font-weight: 500; line-height: 15px; letter-spacing: .02em; }
+.search kbd { padding: 0 4px; border-radius: 4px; background: var(--bg-field); color: var(--text-faint); font-family: inherit; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .02em; }
 .search:hover { background: var(--bg-hover); }
 :global([data-theme='dark']) .search { border-color: #353535; }
 :global([data-theme='dark']) .search:hover { background: #2c2c2b; border-color: #424240; }
