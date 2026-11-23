@@ -303,8 +303,9 @@ Notes for authors:
 
 Before any page script runs, a host sets `window.filmHost = { version: '0.1', name }`, with `progress()`: a page calls
 it as a long `ready` or frame gets further (§3), and a page clip's call counts for the film that holds it. When
-`filmHost` is present the page MUST NOT advance on its own (no self-running loop, no autoplay of media or sound). When it is absent the page is
-being opened as an ordinary web page and SHOULD play itself, so every film is also a page you can just open:
+`filmHost` is present the page MUST NOT advance on its own (no self-running loop, no autoplay of media or sound).
+When it is absent the page is being opened as an ordinary web page and SHOULD play itself, so every film is also a
+page you can just open:
 
 ```js
 if (!window.filmHost) {
