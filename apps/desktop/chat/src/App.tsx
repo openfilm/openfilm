@@ -230,32 +230,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       return out;
     });
   }, [projectKey]);
-  const bench = React.useRef({ choice: sessions.find((session) => session.id === sessionId)?.workbench, switching: true, requested: false });
-  const syncWorkbench = React.useCallback((state = app.workbench()) => {
-    if (state?.projectId !== project.id) return;
-    const saved = bench.current;
-    // A new tab or a resource has no workbench. The user's next plugin choice must take precedence.
-    if (!state.current) { saved.switching = false; return; }
-    if (saved.switching) {
-      if (saved.choice && state.available.includes(saved.choice) && state.current !== saved.choice) {
-        if (!saved.requested) {
-          saved.requested = true;
-          app.showWorkbench(project.id, saved.choice);
-        }
-        return;
-      }
-      saved.switching = false;
-    }
-    if (state.current !== saved.choice && state.available.includes(state.current)) {
-      saved.choice = state.current;
-      editSession(shownSession.current, { workbench: state.current });
-    }
-  }, [project.id, editSession]);
-  React.useEffect(() => {
-    const stop = app.onWorkbench((state) => syncWorkbench(state));
-    syncWorkbench();
-    return stop;
-  }, [syncWorkbench]);
+  /* the workbenches beside each conversation (its tabs, the one in front) are Studio's to keep, by the conversation
+     shown (published below): Studio lib/workbench-start */
 
   /* ── turns: the ones kept on this Mac, and the one running now ── */
   const readTurns = (id: string): Turn[] => {
@@ -1121,7 +1097,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   };
 
   const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, StudioRef>; files: PromptReference[]; skills: PromptReference[] }>());
-  const switchSession = (id: string, workbench?: string) => {
+  const switchSession = (id: string) => {
     if (id === shownSession.current) return;
     const text = latestDraft.current;
     if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
@@ -1140,14 +1116,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     setUndoAsk(null);
     composerRef.current?.setText(latestDraft.current, draft?.references);
     setSessionId(id);
-    bench.current = { choice: workbench, switching: true, requested: false };
-    syncWorkbench();
   };
+  /* a new conversation is only shown, not kept: it is on the list (here, the sidebar's, on disk) once a message is sent
+     in it (touchSession) */
   const createSession = () => {
-    const workbench = app.workbench()?.current ?? bench.current.choice;
-    const next = { ...newSession(), ...(workbench ? { workbench } : {}) };
-    setSessions((list) => { const out = [next, ...list]; saveSessions(projectKey, out); return out; });
-    switchSession(next.id, workbench ?? undefined);
+    switchSession(newSession().id);
     composerRef.current?.focus();
   };
   const onNewSession = (): boolean => {
@@ -1160,7 +1133,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   };
   newConversation.current = onNewSession;
   const onSelectSession = (id: string) => {
-    switchSession(id, sessions.find((session) => session.id === id)?.workbench);
+    switchSession(id);
     composerRef.current?.focus();
   };
   const onRenameSession = (id: string, title: string) => editSession(id, { title });

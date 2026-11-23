@@ -53,6 +53,18 @@ export function pageScaleFor(k: number, dpr: number, most = dpr): number {
   return Math.min(most, Math.ceil(shown * 4 - 1e-9) / 4);
 }
 
+/**
+ * Whether a load of the film made at page scale `loaded` serves a viewer that needs `needed` (null: the screen's own):
+ * its pages drawn as sharp as they are seen or sharper, but not more than twice as many px a side (each picture drawn
+ * four times over). A viewer made smaller (another workbench's arrangement, a pane dragged, the layout settling as the
+ * project opens) keeps the film it has instead of loading it again; one made larger loads it again, sharper.
+ */
+export function scaleServes(loaded: number | null | undefined, needed: number | null): boolean {
+  if (loaded === needed) return true;
+  if (loaded == null || needed == null) return false;
+  return loaded >= needed && loaded <= needed * 2;
+}
+
 /** How long a load held behind the picture waits, nothing under way, to say it drew the latest film, ms: then shown. */
 export const HELD_DRAWN_MAX_MS = 3000;
 
@@ -60,13 +72,13 @@ export const HELD_DRAWN_MAX_MS = 3000;
  * What becomes of a load held behind the picture (editor/Preview): it waits while something is under way on the stage
  * (`busy`), while it has not drawn the latest film sent to it (`sent` and `drawn`: those updates' seqs; for at most
  * HELD_DRAWN_MAX_MS of `waited`, the time since nothing was under way, should it never say) or a zoom is not drawn for
- * yet (`zoomPending`); then it is shown, or, made at another scale than the one needed now, another load is made
+ * yet (`zoomPending`); then it is shown, or, made at a scale that does not serve the one needed now (`scaleServes`), another load is made
  * instead of showing it first. Let go when another load already took its place (`there` false).
  */
 export function heldNext(h: { there: boolean; busy: boolean; sent: number; drawn: number; waited: number; zoomPending: boolean; scale: number | null | undefined; needed: number | null }): 'wait' | 'show' | 'load' | 'drop' {
   if (!h.there) return 'drop';
   if (h.busy || h.zoomPending || (h.sent > h.drawn && h.waited < HELD_DRAWN_MAX_MS)) return 'wait';
-  return h.scale !== h.needed ? 'load' : 'show';
+  return scaleServes(h.scale, h.needed) ? 'show' : 'load';
 }
 
 /** A page zoomed in draws at most this many device px a side and in all: a larger canvas costs more than it shows. */

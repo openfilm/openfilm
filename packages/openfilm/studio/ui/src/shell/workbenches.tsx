@@ -11,7 +11,7 @@
  * Where these go (the room kept round them, the canvas's own frame where the panels float) is the layout's
  * (shell/layout); what the canvas does to the film is reached through the edit's wiring (plugins/canvas).
  */
-import { lastWorkbench, openOn } from '@/lib/workbench-start';
+import { lastWorkbench, openOn, useShownConversation } from '@/lib/workbench-start';
 import { studioHost } from '@/lib/host';
 import * as React from 'react';
 import { api, projectEvents } from '@/api';
@@ -43,8 +43,10 @@ type NewWorkbenchTab = 'active' | 'inactive' | null;
  * panels are being rearranged (shell/layout writes it).
  */
 export function useWorkbenchShown(projectId: string, canvasProject: string | undefined, showError: (message: string) => void, rearranging: React.RefObject<boolean>) {
-  const [choice, setChoice] = React.useState(() => ({ projectId, name: lastWorkbench(projectId), newTab: null as NewWorkbenchTab }));
-  if (choice.projectId !== projectId) setChoice({ projectId, name: lastWorkbench(projectId), newTab: null });
+  /* each conversation of the app's chat has its own: going to another shows the workbench it was left on */
+  const conversation = useShownConversation(projectId);
+  const [choice, setChoice] = React.useState(() => ({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null as NewWorkbenchTab }));
+  if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null });
   const workModes = useWorkModes(projectId);
   const nowShown = workModes.includes(choice.name) ? choice.name : workModes.includes('edit') ? 'edit' : workModes[0] ?? null;
   const noBench = nowShown === null;
@@ -57,11 +59,11 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     if (rearranging.current) return;
     if (name === 'canvas') wiringStore.get()?.pause?.();
     setChoice(previous => ({
-      projectId, name,
+      projectId, conversation, name,
       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),
     }));
-    openOn(projectId, name);
-  }, [projectId, rearranging]);
+    openOn(projectId, name, conversation);
+  }, [projectId, conversation, rearranging]);
   const openNewWorkbenchTab = () => {
     if (rearranging.current) return;
     wiringStore.get()?.pause?.();
@@ -202,7 +204,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     : workbench === 'canvas' ? Boolean(arranged.canvas.element ?? placedNext.canvas) : amongElements.some((e) => e.name === workbench)), [arranged, placedNext.edit, placedNext.canvas, amongElements]);
 
   return {
-    canvasOpen, setCanvasOpen, motionOpen, workMode, setWorkMode: showWorkbench, workModes, noBench, surface, showWorkbench, nowShown, away,
+    conversation, canvasOpen, setCanvasOpen, motionOpen, workMode, setWorkMode: showWorkbench, workModes, noBench, surface, showWorkbench, nowShown, away,
     benchPlugins, pickBench, canToggleCanvas, pluginsRead, arranged, placed: placedNext,
     newWorkbenchTab, openNewWorkbenchTab, closeNewWorkbenchTab, pickNewWorkbench,
     canvasKept, requestCanvasFiles, specs, among, amongElements, inPage, surfaceArrangement,

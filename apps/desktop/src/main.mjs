@@ -140,8 +140,11 @@ const activeView = () => views.get(pagePresentation?.currentId() ?? tabs?.active
 const broadcast = (channel, value) => { for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send(channel, value); };
 /** the tab whose page this is, or null */
 const tabOf = (contents) => { for (const [id, v] of views) if (v.webContents === contents) return id; return null; };
-/** a tab behind for this long lets its page go (it comes back when shown), unless an agent works in it or it exports */
-const IDLE_PAGE_MS = 5 * 60_000;
+/** a tab behind for this long lets its page go (it comes back when shown, loaded again), unless an agent works in it,
+    it exports, or it is one of the KEEP_PAGES shown most lately behind the one in front: going back to a project is
+    the page as it was left, at once */
+const IDLE_PAGE_MS = 30 * 60_000;
+const KEEP_PAGES = 3;
 /** How long the tabs of projects gone are gathered before they close together (several pages told at once). */
 const GONE_TOGETHER_MS = 150;
 /** @type {Awaited<ReturnType<typeof startWindowStudio>> | null} */
@@ -464,8 +467,55 @@ async function openTabs() {
   }
   if (!tabs.list().length && !state.tabs && projects[0]) tabs.open({ projectId: projects[0].id, title: projects[0].name });
   const front = tabs.activeId();
-  if (front) showTab(front);
+  if (front) void Promise.resolve(showTab(front)).then(() => warmTabs());
   else { showPage(HOME); tellTabs(); }
+}
+
+/**
+ * The pages of the tabs left open last time, made ready behind the one in front once it is up, one after another (the
+ * KEEP_PAGES nearest it first): the first time the person goes to one of them, it is there at once, not loaded then.
+ */
+async function warmTabs() {
+  await new Promise((done) => setTimeout(done, 2000));
+  const list = tabs?.list() ?? [];
+  const at = list.findIndex((t) => t.active);
+  const behind = list.filter((t) => !t.active).sort((a, b) => Math.abs(list.indexOf(a) - at) - Math.abs(list.indexOf(b) - at)).slice(0, KEEP_PAGES);
+  for (const tab of behind) {
+    if (!win || quitting || !tabs?.get(tab.id) || views.has(tab.id)) continue;
+    if (await presentation().warm(tab.id)) await drawnBehind(tab.id);
+  }
+}
+
+/** How long a page made ready behind is let draw its film before it is put out of sight. */
+const FILM_WARM_MS = 8000;
+/**
+ * A page made ready behind the one in front, let draw on there until its film has drawn its first picture (Studio's
+ * `data-film-drawn`): a page out of sight draws nothing, its film neither, and would show "Drawing the first frame"
+ * when it comes to the front. Then out of sight, unless it is the one coming to the front meanwhile.
+ */
+async function drawnBehind(id) {
+  const v = views.get(id);
+  const front = () => pagePresentation?.currentId() === id || pagePresentation?.wantedId() === id;
+  if (!v || !win || v.webContents.isDestroyed() || front()) return;
+  win.contentView.addChildView(v, 0);
+  v.setVisible(true);
+  v.webContents.setBackgroundThrottling(false);
+  let timer;
+  try {
+    await Promise.race([
+      v.webContents.executeJavaScript(`new Promise((done) => {
+        const drawn = () => document.querySelector('[data-film-drawn]') !== null;
+        if (drawn()) return done(true);
+        const seen = new MutationObserver(() => { if (drawn()) { seen.disconnect(); done(true); } });
+        seen.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-film-drawn'] });
+        setTimeout(() => { seen.disconnect(); done(false); }, ${FILM_WARM_MS});
+      })`),
+      new Promise((done) => { timer = setTimeout(done, FILM_WARM_MS + 500); }),
+    ]);
+  } catch { /* put out of sight below */ } finally { clearTimeout(timer); }
+  if (v.webContents.isDestroyed() || views.get(id) !== v || front()) return;
+  v.setVisible(false);
+  v.webContents.setBackgroundThrottling(true);
 }
 
 /** The projects the chat's agents work in, and wait for an answer in, by Studio's ids (from their folders), on each tab. */
@@ -895,8 +945,20 @@ async function start() {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
     const project = await navigationProject(projectId);
     const target = tabs.open({ projectId: project.id, title: project.name });
+    /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
+       a moment: told first to a page that is up (it changes while it is made ready under the page in front), and, for
+       one that is not, kept as the one shown last, which its chat opens on */
+    const page = views.get(target.id)?.webContents;
+    const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
+    if (up) page.send('desktop:conversations:select', { projectId, sessionId });
+    else if (sessionId) {
+      try {
+        const kept = readSessions(project.path);
+        if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });
+      } catch { /* told once it is shown, below */ }
+    }
     if (!await showTab(target.id) || tabs.activeId() !== target.id) return false;
-    views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId });
+    if (!up) views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId });
     return true;
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
@@ -965,7 +1027,7 @@ async function start() {
     return { ok: true };
   });
   /* a tab left behind long enough lets its page go; it comes back when shown */
-  setInterval(() => { for (const id of tabs?.idle(IDLE_PAGE_MS) ?? []) dropView(id); }, 60_000).unref?.();
+  setInterval(() => { for (const id of tabs?.idle(IDLE_PAGE_MS, KEEP_PAGES) ?? []) dropView(id); }, 60_000).unref?.();
 
   /* the agents: Studio's home and library go with them, so the `openfilm` they run finds this window's Studio */
   /* the person's own skills: Skills/ beside this app's projects (~/Movies/OpenFilm/Skills), as its `openfilm` finds them */

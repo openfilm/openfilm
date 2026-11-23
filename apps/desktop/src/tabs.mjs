@@ -174,12 +174,14 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
     },
     /**
      * Tabs behind for `ms` or more whose pages may be let go (they come back when shown): none with an agent working
-     * or an export or generation running.
-     * @param {number} ms
+     * or an export or generation running, nor the `keep` shown most lately behind the one in front (going back to one
+     * of them is never a page loaded again).
+     * @param {number} ms @param {number} [keep]
      */
-    idle(ms) {
+    idle(ms, keep = 0) {
       const t0 = now();
-      return tabs.filter((t) => t.id !== active && t0 - t.shown >= ms && !t.working && !t.generating && t.exporting == null).map((t) => t.id);
+      const kept = new Set(tabs.filter((t) => t.id !== active).sort((a, b) => b.shown - a.shown).slice(0, Math.max(0, keep)).map((t) => t.id));
+      return tabs.filter((t) => t.id !== active && !kept.has(t.id) && t0 - t.shown >= ms && !t.working && !t.generating && t.exporting == null).map((t) => t.id);
     },
     /** As kept for next time. @returns {SavedTabs} */
     saved: () => ({ tabs: tabs.map((t) => ({ projectId: t.projectId, title: t.title })), active: tabs.length ? indexOf(active ?? '') : 0 }),

@@ -143,7 +143,8 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     const picking = frame.newWorkbenchTab === 'active';
     return <>
       <DesktopHeader frame={frame} navigation={navigation} menu={bar?.menu}>
-        {nowShown && <DesktopWorkbenchTabs key={projectId} projectId={projectId} now={nowShown} plugins={benchPlugins}
+        {/* each conversation of the chat its own tabs (lib/workbench-start) */}
+        {nowShown && <DesktopWorkbenchTabs key={`${projectId}:${frame.conversation ?? ''}`} projectId={projectId} conversation={frame.conversation} now={nowShown} plugins={benchPlugins}
           onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
           onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
         <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">

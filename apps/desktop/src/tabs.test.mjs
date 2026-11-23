@@ -60,6 +60,20 @@ test('saved and restored, moved; agents, exports and generations keep a page fro
   assert.equal(tabs.list().find((x) => x.projectId === 'B').exportStage, undefined);
 });
 
+test('the pages shown most lately behind the front are kept, however long ago', () => {
+  let t = 0;
+  const tabs = createTabs({ newId: ids(), now: () => t });
+  for (const projectId of ['A', 'B', 'C', 'D']) { tabs.open({ projectId }); t += 1000; }
+  tabs.activate(tabs.byProject('B').id);
+  t += 1000;
+  tabs.activate(tabs.byProject('D').id);
+  t += 60 * 60_000;
+  const id = (p) => tabs.byProject(p).id;
+  assert.deepEqual(tabs.idle(30 * 60_000), [id('A'), id('B'), id('C')]);
+  assert.deepEqual(tabs.idle(30 * 60_000, 2), [id('A')], 'B (shown last behind D) and C stay');
+  assert.deepEqual(tabs.idle(30 * 60_000, 9), []);
+});
+
 test('projects gone take their tabs together: the front to the nearest that stays, none kept to open again', () => {
   let n = 0;
   const tabs = createTabs({ newId: () => `t${++n}` });

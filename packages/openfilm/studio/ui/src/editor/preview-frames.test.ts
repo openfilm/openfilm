@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, heldNext, left, pageScaleFor, reloaded, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
+import { HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, heldNext, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
 
 test('a load behind the picture: the frame shown stays until the new one has drawn, and only then goes', () => {
   const first = [{ key: 1, ready: true }];
@@ -82,5 +82,18 @@ test('a load held behind the picture waits for what is under way and for the lat
   assert.equal(heldNext({ ...ready, busy: true, sent: 9, waited: HELD_DRAWN_MAX_MS }), 'wait', 'never while something is under way');
   assert.equal(heldNext({ ...ready, zoomPending: true }), 'wait', 'a zoom not drawn for yet');
   assert.equal(heldNext({ ...ready, needed: 2.75 }), 'load', 'made for a zoom since left: not shown, then loaded again at once');
+  assert.equal(heldNext({ ...ready, needed: 1.25 }), 'show', 'made a little sharper than needed now: shown, not made again');
   assert.equal(heldNext({ ...ready, there: false }), 'drop');
+});
+
+test('a load serves a viewer it is as sharp as or sharper than, up to twice; a larger viewer or a far smaller one loads the film again', () => {
+  assert.ok(scaleServes(1.5, 1.5));
+  assert.ok(scaleServes(null, null), 'the screen\'s own, both');
+  assert.ok(scaleServes(1, 0.75), 'Color\'s smaller viewer keeps the edit\'s film');
+  assert.ok(scaleServes(0.75, 0.5), 'the layout settling as a project opens: no second load');
+  assert.ok(scaleServes(2, 1), 'twice as sharp at most');
+  assert.ok(!scaleServes(2, 0.75), 'more than twice: each picture drawn far over');
+  assert.ok(!scaleServes(0.75, 1), 'a larger viewer: loaded again, sharper');
+  assert.ok(!scaleServes(undefined, 1), 'not known');
+  assert.ok(!scaleServes(null, 1) && !scaleServes(1, null), 'the switch turned on or off');
 });

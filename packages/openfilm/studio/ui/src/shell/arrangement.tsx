@@ -10,7 +10,7 @@ import * as React from 'react';
 import { studioHost } from '@/lib/host';
 import { DOCK_GAP, DockPaneDivider, PaneDivider } from '@/components/PaneDivider';
 import { centerOf, type BlockSpec } from '@/lib/workspaces';
-import { attached, blockKey, drawingStore, mountOf, shownBlocks } from '@/studio/blocks';
+import { attached, blockKey, drawingStore, putInSlot, shownBlocks } from '@/studio/blocks';
 import type { useProjectFrame } from './ProjectFrame';
 
 /** How the arrangement among the panels is hidden while something else is shown over it (the canvas, a plugin's surface, the notice that none is on): what its blocks draw on top of themselves (the edit's marks on its picture) is not seen through. */
@@ -49,15 +49,18 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
     ro.observe(col);
     return () => ro.disconnect();
   }, [anyDrawn, setBlockRoom]);
-  /* each block's slot takes its place in, the same way each time */
-  const attach = React.useRef(new Map<string, (el: HTMLDivElement | null) => void>());
+  /* each block's slot takes its place in, the same way each time; moved, not taken out of the page, when the slot goes
+     (another arrangement shown): the edit's film is not loaded again for each workbench it is shown in (studio/blocks) */
+  const attach = React.useRef(new Map<string, (el: HTMLDivElement | null) => () => void>());
   const attachOf = (block: BlockSpec) => {
     const key = keyOf(block);
     let ref = attach.current.get(key);
     if (!ref) {
       ref = (el) => {
-        if (el) el.append(mountOf(block.owner, block.id));
-        attached(key, Boolean(el));
+        if (!el) return () => {};
+        const out = putInSlot(block.owner, block.id, el);
+        attached(key, true);
+        return () => { out(); attached(key, false); };
       };
       attach.current.set(key, ref);
     }

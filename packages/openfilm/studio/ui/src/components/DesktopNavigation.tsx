@@ -31,6 +31,23 @@ export type SidePage = 'projects' | 'community' | 'library';
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** the search's key, as the system writes it */
 export const SEARCH_KEY = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+/** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
+    moves the list under the pointer */
+const SCROLL_KEY = 'openfilm.sidebar.scroll';
+
+/**
+ * How many times this page was shown again (another tab's page was in front meanwhile): what the sidebar read then
+ * (the projects, other projects' conversations) is read again as it comes back, before it is in front.
+ */
+function useShownAgain(): number {
+  const [times, setTimes] = React.useState(0);
+  React.useEffect(() => {
+    const shown = () => { if (document.visibilityState === 'visible') setTimes(n => n + 1); };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, []);
+  return times;
+}
 
 /** The folding triangle, solid, pointing right (folded) or down. */
 function Triangle({ open }: { open: boolean }) {
@@ -64,8 +81,10 @@ const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): 
   return { x: box.right, y: box.bottom + 6, items, owner };
 };
 
-function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuOwner, onError }: {
+function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuOwner, onError, shownAgain }: {
   projectId: string; currentProject: boolean; onOpen: OpenChat; onMenu: (menu: Menu) => void; menuOwner?: string; onError: (message: string) => void;
+  /** read again each time the page is shown again: another page may have changed this project's conversations */
+  shownAgain: number;
 }) {
   const t = useT();
   const bridge = studioHost?.conversations;
@@ -93,7 +112,7 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
       if (mounted && !fresh) setChats(result);
     }, () => { if (mounted && !fresh) setFailed(true); });
     return () => { mounted = false; stop(); };
-  }, [bridge, projectId, asked]);
+  }, [bridge, projectId, asked, shownAgain]);
   if (failed) return <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>;
   const change = async (id: string, edit: HostConversationEdit) => {
     try {
@@ -181,12 +200,46 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
      (lib/sidebar-state) */
   const [expanded, setOpen] = useOpenProjects(projectId);
   const treeId = React.useId();
+  const shownAgain = useShownAgain();
+  /* the projects read again when the tabs change (one opened or closed elsewhere) and when this page is shown again:
+     every page's list is the same, so going from one to another never changes it */
+  const tabProjects = tabs.map(tab => tab.projectId).join('\n');
   const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.missing || project.missingReason === 'film')), []);
   React.useEffect(() => {
     let live = true;
-    void load().then(rows => { if (live) setProjects(rows); }, () => { if (live) setFailed(true); });
+    void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [load]);
+  }, [load, tabProjects, shownAgain]);
+  /* the tree scrolled as the other pages' are (SCROLL_KEY): told by the one in front, taken up by the others */
+  const tree = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const el = tree.current;
+    if (!el) return undefined;
+    const take = () => {
+      try {
+        const at = Number(localStorage.getItem(SCROLL_KEY));
+        if (Number.isFinite(at) && Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
+      } catch { /* this page's own, then */ }
+    };
+    take();
+    let frame = 0;
+    const tell = () => {
+      if (document.visibilityState !== 'visible') return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { try { localStorage.setItem(SCROLL_KEY, String(Math.round(el.scrollTop))); } catch { /* this page's own */ } });
+    };
+    const told = (event: StorageEvent) => { if (event.key === SCROLL_KEY) take(); };
+    const shown = () => { if (document.visibilityState === 'visible') take(); };
+    el.addEventListener('scroll', tell, { passive: true });
+    window.addEventListener('storage', told);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener('scroll', tell);
+      window.removeEventListener('storage', told);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, []);
   React.useEffect(() => {
     if (!error) return;
     const timer = setTimeout(() => setError(null), 4000);
@@ -223,11 +276,15 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
       setError(t('desktopNavigation.renameFailed'));
     }
   };
+  /* off the list, its tab closed; the project shown here too: its page goes once it is off (the next tab, or the
+     projects, in its place) */
   const unlist = async (id: string, tab?: HostTab) => {
+    const here = tab !== undefined && tab.id === self;
     try {
-      if (tab) studioHost?.tabs?.close(tab.id);
+      if (tab && !here) studioHost?.tabs?.close(tab.id);
       await api.unlistProject(id);
       setProjects(list => list.filter(item => item.id !== id));
+      if (here) { onDismiss(); studioHost?.tabs?.close(tab.id); }
     } catch {
       setError(t('projects.removeFromListFailed'));
     }
@@ -271,7 +328,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
       <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
         aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>
     </div>
-    <div className={styles.tree}>
+    <div ref={tree} className={styles.tree}>
       {failed && <p className={styles.notice} role="status">{t('projects.loadFailed')}</p>}
       {rows.map(({ id, name, path, tab }) => {
         const peers = locations.get(name)!;
@@ -292,8 +349,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
           { id: 'reveal', label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
           ...(tab ? [{ id: 'close', label: t('desktopNavigation.closeTab'), shortcut: 'W', onSelect: () => { if (tab.id === self) onDismiss(); studioHost?.tabs?.close(tab.id); } }] : []),
           { id: 'sep', separator: true },
-          { id: 'unlist', label: t('desktopNavigation.removeFromList'), shortcut: 'D', danger: true, disabled: current,
-            hint: current ? t('desktopNavigation.currentStays') : undefined, onSelect: () => void unlist(id, tab) },
+          { id: 'unlist', label: t('desktopNavigation.removeFromList'), shortcut: 'D', danger: true, onSelect: () => void unlist(id, tab) },
         ];
         return <div key={id}>
           <div className={styles.projectRow} data-project-tab={tab?.id} data-with-location={location ? true : undefined}
@@ -321,7 +377,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
             </span>}
           </div>
           {isExpanded && <div id={childrenId}>
-            <ProjectConversations projectId={id} currentProject={current && !page}
+            <ProjectConversations projectId={id} currentProject={current && !page} shownAgain={shownAgain}
               onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onError={setError} />
           </div>}
         </div>;

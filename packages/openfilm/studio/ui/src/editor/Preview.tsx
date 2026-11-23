@@ -16,7 +16,7 @@ import type { Film } from '../api';
 import { useT } from '@/i18n';
 import type { ClipSpan } from '@/lib/film-shape';
 import type { Anchor, Sound } from './player';
-import { heldNext, left, reloaded, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
+import { heldNext, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
 import { usePreviewPrefs } from '@/lib/preview-prefs';
 import { chromiumBased } from '@/lib/browser';
 import { PictureZoom } from '@/lib/viewer-zoom';
@@ -621,14 +621,15 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
 
   /* a load keeps the scale it was made with */
   if (measured) for (const f of frames) if (!scaleOf.current.has(f.key)) scaleOf.current.set(f.key, pageScale);
-  /* the viewer kept another size (fullscreen, a pane resized), or the switch changed: the film loads again behind; at
-     once for a zoom that has settled (it waited already) */
+  /* the viewer kept a size the load shown does not serve (larger: fullscreen, a pane widened; or far smaller), or the
+     switch changed: the film loads again behind (preview-frames scaleServes); at once for a zoom that has settled (it
+     waited already) */
   const shownScale = shown ? scaleOf.current.get(shown.key) : undefined;
   const drawnFor = useRef(zoom.drawn);
   const zoomSettled = drawnFor.current !== zoom.drawn;
   useEffect(() => { drawnFor.current = zoom.drawn; }, [zoom.drawn]);
   useEffect(() => {
-    if (!shown || shownScale === undefined || shownScale === pageScale || frames.some((f) => !f.ready)) return undefined;
+    if (!shown || shownScale === undefined || scaleServes(shownScale, pageScale) || frames.some((f) => !f.ready)) return undefined;
     const timer = setTimeout(reload, zoomSettled ? 0 : RESCALE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -636,7 +637,9 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
 
   const showError = useSettledProblem(failed, waiting || filmUnavailable);
   return (
-    <div className="stage-box" ref={box}>
+    /* `data-film-drawn`: a load of the film has drawn its picture (the app waits for it as it readies a project's page
+       behind the one in front: apps/desktop main.mjs) */
+    <div className="stage-box" ref={box} data-film-drawn={shown ? '' : undefined}>
       <div className="stage" style={{ width: fit.w, height: fit.h }}>
         {/* the frames, clipped to the picture's whole-px box; each reaches BLEED px past it on every side, so the edge
             of a frame (a part of a device px a browser rounds its own way, a backdrop it paints under the film) is

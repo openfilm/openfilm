@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { navigationSessions } from './session-navigation.mjs';
+
+test('the sidebar lists the conversations talked in, pinned first then the latest; a new one only once a message is sent', () => {
+  const sessions = [
+    { id: 'new', title: '', updatedAt: '2026-11-23T10:00:00Z', turns: 0 },
+    { id: 'old', title: 'Cut the intro', updatedAt: '2026-11-20T10:00:00Z', turns: 3 },
+    { id: 'late', title: 'Grade it', updatedAt: '2026-11-22T10:00:00Z', turns: 1 },
+    { id: 'pinned', title: 'Notes', updatedAt: '2026-11-01T10:00:00Z', turns: 2, pinned: true },
+    { id: 'gone', title: 'Archived', updatedAt: '2026-11-23T11:00:00Z', turns: 5, archived: true },
+    { id: 'kept', title: 'An older record', updatedAt: '2026-11-19T10:00:00Z' },
+  ];
+  const listed = navigationSessions(sessions, 'new');
+  assert.equal(listed.current, 'new', 'the one shown is still said, though not listed: nothing on the list is lit');
+  assert.deepEqual(listed.sessions.map(s => s.id), ['pinned', 'late', 'old', 'kept']);
+});

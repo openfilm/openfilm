@@ -5603,7 +5603,7 @@ export function ProjectView({ projectId, onProject }: {
                 </InBlock>
               ) : null}
 
-              <InBlock id="viewer">
+              <InBlock id="viewer" kept>
               <div className={`${PANE} min-w-0 flex-1 bg-[var(--bg-viewer)]`} data-viewer-pane="" inert={coverOpen}>
                 <div className={PANE_BAR}>
                   {/* in a browser, the library opened or closed (the layers are in the layout's menu); in the app, whose
@@ -6160,13 +6160,17 @@ export function ProjectView({ projectId, onProject }: {
 /**
  * A pane of the edit's, drawn into the place of its block (`id`, plugins/edit openfilm.json `blocks`) while it is
  * here: the shell lays out a slot for it and puts the place in it, and the pane is drawn there from then on (so what
- * it measures as it first draws is where it is shown).
+ * it measures as it first draws is where it is shown). One `kept` stays drawn once it was, while another workbench's
+ * arrangement has no place for it (Screening's): its place waits out of sight at the size it had (studio/blocks), so
+ * the viewer's film is not loaded again on the way back.
  */
-function InBlock({ id, children }: { id: string; children: React.ReactNode }) {
+function InBlock({ id, kept = false, children }: { id: string; kept?: boolean; children: React.ReactNode }) {
   React.useLayoutEffect(() => blocks.draw('edit', id), [id]);
   const key = blockKey('edit', id);
   const there = React.useSyncExternalStore(attachedBlocks.subscribe, () => attachedBlocks.get().has(key));
-  return there ? ReactDOM.createPortal(children, blocks.slot('edit', id)) : null;
+  const [drawn, setDrawn] = React.useState(false);
+  if (kept && there && !drawn) setDrawn(true);
+  return there || (kept && drawn) ? ReactDOM.createPortal(children, blocks.slot('edit', id)) : null;
 }
 
 interface GeometryStore {
