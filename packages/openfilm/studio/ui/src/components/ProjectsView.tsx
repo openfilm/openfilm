@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowUpDown,
+  ArrowUpRight,
   FolderX,
   List as ListIcon,
   ArrowRight,
@@ -52,6 +53,7 @@ import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { SidePageHead, SidePageSearch, SidePageToolbar, useInSidePage } from './SidePage';
+import { openExampleFilms } from './ProjectStarts';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -414,6 +416,8 @@ export function ProjectsView({
     { id: 'folder', icon: <FolderPlus size={14} />, label: t('projects.newFolder'), onSelect: () => void newFolder() },
     { id: 'import', icon: <FolderOpen size={14} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
     { id: 'github', icon: <Github size={14} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
+    /* the desktop's page: an example film to start from, in the Community */
+    ...(inPage ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
     { id: 'sep', separator: true },
     { id: 'all', label: t('library.selectAll'), disabled: !keys.length, onSelect: () => setSelected(new Set(keys)) },
   ];
@@ -711,7 +715,7 @@ export function ProjectsView({
           actions={folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd} />
         {/* the search at the left, the tools for the projects at the right */}
         <SidePageToolbar className={styles.pageTools}>
-          <SidePageSearch inputRef={search} value={query} placeholder={t('projectBrowser.search')}
+          <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
           <span className="side-page-fill" {...dropProps(folderId)} />
           {/* the order, said in words: what it is now, the others in a menu */}

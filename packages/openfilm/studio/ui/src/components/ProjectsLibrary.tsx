@@ -20,7 +20,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, X } from 'lucide-react';
-import { api, ApiError, LIBRARY_EVENT } from '@/api';
+import { api, ApiError, LIBRARY_EVENT, type Project } from '@/api';
 import { recycleRefusalOf, recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
 import { useT } from '@/i18n';
 import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder } from '@/lib/project-folders';
@@ -58,11 +58,27 @@ function readProjectsPageView(): ResourceView {
    none for a project whose folder is gone (its card shows its color) */
 const posterOf = (p: LibraryProject) => (p.missing ? undefined : posterUrl(p));
 
+/*
+ * The list as last read, kept on this computer (every tab's page, and the next launch, reads it): the projects show at
+ * once, as a local app's do, and are read afresh under it (a project gone or added since shows a moment later).
+ */
+const LIST_KEY = 'openfilm.projects.list';
+function keptList(): { projects: Project[]; folders: ProjectFolder[] } | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LIST_KEY) ?? 'null') as { projects?: unknown; folders?: unknown } | null;
+    return kept && Array.isArray(kept.projects) && Array.isArray(kept.folders) ? { projects: kept.projects as Project[], folders: kept.folders as ProjectFolder[] } : null;
+  } catch { return null; }
+}
+function keepList(projects: Project[], folders: ProjectFolder[]): void {
+  try { localStorage.setItem(LIST_KEY, JSON.stringify({ projects, folders })); } catch { /* full or private: read each time */ }
+}
+
 function useProjectLibrary(open: boolean) {
   const t = useT();
-  const [projects, setProjects] = React.useState<LibraryProject[]>([]);
-  const [folders, setFolders] = React.useState<ProjectFolder[]>([]);
-  const [loaded, setLoaded] = React.useState(false);
+  const [kept] = React.useState(keptList);
+  const [projects, setProjects] = React.useState<LibraryProject[]>(() => (kept?.projects ?? []).map((p) => ({ ...p, poster: posterOf(p) })));
+  const [folders, setFolders] = React.useState<ProjectFolder[]>(() => kept?.folders ?? []);
+  const [loaded, setLoaded] = React.useState(Boolean(kept));
   /** the list could not be read (Studio refused, or did not answer in time): said, with a way to try again */
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [tries, setTries] = React.useState(0);
@@ -92,6 +108,7 @@ function useProjectLibrary(open: boolean) {
       void Promise.all([within(api.projects(), LIST_WAIT_MS), within(folderApi.list(), LIST_WAIT_MS)]).then(
         ([list, folderList]) => {
           if (!alive) return;
+          keepList(list, folderList);
           if (revision === listRevision.current) setProjects(list.map((p) => ({ ...p, poster: posterOf(p) })));
           setFolders(folderList);
           setLoaded(true);
