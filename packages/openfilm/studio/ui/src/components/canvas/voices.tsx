@@ -7,6 +7,7 @@ import { Check, Pause, Play, Search } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices } from '@/lib/library-voices';
 import type { Choice } from './board';
+import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
 
 /** The service a voice-over model is at: OpenFilm names its models `<service>/<model>`. */
 export const serviceOf = (choice: Pick<Choice, 'via' | 'model'> | null | undefined): string | null =>
@@ -58,23 +59,25 @@ export function VoicePicker({ voices, picked, onPick }: { voices: readonly Libra
   const chip = (on: boolean) => `h-6 shrink-0 rounded-[8px] px-2 text-[12px] transition ${on ? 'bg-[var(--cv-float-hover)] text-[var(--cv-ink)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--cv-ink)_28%,transparent)]' : 'bg-[var(--cv-chip)] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]'}`;
   const name = (l: string) => { try { return new Intl.DisplayNames([language], { type: 'language' }).of(l) ?? l; } catch { return l; } };
   return (
-    <div className={`flex max-h-[440px] w-[340px] flex-col ${CARD}`}>
-      <label className="flex shrink-0 items-center gap-2 border-b !border-[var(--cv-float-line)] px-3 py-2 text-[var(--cv-label)]">
+    /* the popup menu (globals.css .of-menu): the search and the languages across its top, the voices under them */
+    <div className={`${MENU} flex max-h-[440px] w-[340px] flex-col p-0`}>
+      <label className={MENU_SEARCH}>
         <Search size={14} />
         <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('canvas.voice.search')}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-label)]" />
+          className={MENU_SEARCH_INPUT} />
       </label>
       {languages.length > 1 ? (
-        <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2">
+        <div className="flex shrink-0 flex-wrap gap-1 px-[calc(var(--menu-pad)+var(--menu-row-px))] pt-2">
           <button type="button" className={chip(!lang)} onClick={() => setLang(null)}>{t('canvas.voice.all')}</button>
           {languages.map((l) => <button key={l} type="button" className={chip(lang === l)} onClick={() => setLang(l)}>{name(l)}</button>)}
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto p-1">
+      <div className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]">
         {shown.map((v) => {
           const on = v.id === picked;
           return (
-            <div key={v.id} className={`group/voice flex items-center gap-2.5 rounded-[8px] px-2 py-1.5 hover:bg-[var(--cv-float-hover)] ${on ? 'bg-[var(--cv-float-hover)]' : ''}`}>
+            /* a line as the menu's, as tall as the voice's 32 px orb and its two lines */
+            <div key={v.id} className="group/voice of-menu-item py-1">
               {/* its sample, heard on its orb */}
               <button type="button" aria-label={t(heard === v.id ? 'canvas.voice.stop' : 'canvas.voice.hear')} disabled={!v.sample} onClick={() => hear(v)}
                 className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-white" style={voiceLook(v)}>
@@ -84,16 +87,16 @@ export function VoicePicker({ voices, picked, onPick }: { voices: readonly Libra
               </button>
               <button type="button" onClick={() => onPick(v.id)} className="min-w-0 flex-1 text-left">
                 <span className="flex items-center gap-1.5">
-                  <span className="truncate text-[13px] text-[var(--cv-ink)]">{v.name}</span>
-                  {v.gender ? <span className="shrink-0 text-[11px] text-[var(--cv-label)]">{t(`canvas.voice.gender.${v.gender}`)}</span> : null}
+                  <span className="truncate">{v.name}</span>
+                  {v.gender ? <span className="shrink-0 text-[length:var(--menu-font-small)] text-[var(--menu-muted)]">{t(`canvas.voice.gender.${v.gender}`)}</span> : null}
                 </span>
-                {v.description ? <span className="block truncate text-[11.5px] leading-snug text-[var(--cv-label)]">{v.description}</span> : null}
+                {v.description ? <span className="of-menu-sub truncate">{v.description}</span> : null}
               </button>
-              {on ? <Check size={14} className="shrink-0 text-[var(--cv-label)]" /> : null}
+              {on ? <Check aria-hidden /> : null}
             </div>
           );
         })}
-        {!shown.length ? <div className="px-2 py-2 text-[12.5px] text-[var(--cv-label)]">{t('canvas.voice.none')}</div> : null}
+        {!shown.length ? <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('canvas.voice.none')}</div> : null}
       </div>
     </div>
   );

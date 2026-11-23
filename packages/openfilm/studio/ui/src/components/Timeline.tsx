@@ -5519,21 +5519,19 @@ function ModePicker({
           </button>
         }
       >
-        <div
-          className="min-w-[136px] rounded-[8px] border p-1 shadow-lg"
-          style={{ background: 'var(--bg-raised)', borderColor: 'var(--border)' }}
-        >
+        {/* the popup menu (globals.css .of-menu): the mode in use ticked, its room kept on the other so the keys line up */}
+        <div className="of-menu min-w-[136px]">
           {items.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => { onPick(item.id); setOpen(false); }}
-              className="flex w-full items-center gap-2 rounded-[4px] px-2 py-1.5 text-[12px] text-[var(--editor-control)] transition hover:bg-[var(--bg-hover)]"
-              style={{ background: item.id === mode ? 'var(--border)' : undefined }}
+              className="of-menu-item"
             >
-              {item.icon}
-              <span className="flex-1 text-left">{item.label}</span>
-              <span style={{ color: 'var(--text-faint)' }}>{item.key}</span>
+              <span className="of-menu-icon">{item.icon}</span>
+              <span className="flex-1">{item.label}</span>
+              {item.key ? <span className="of-menu-hint">{item.key}</span> : null}
+              <Check aria-hidden className={item.id === mode ? undefined : 'invisible'} />
             </button>
           ))}
         </div>

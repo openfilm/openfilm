@@ -173,22 +173,23 @@ export function FontFamilyPicker({
         data-index={i}
         onPointerEnter={() => { setActive(i); show(row.family); }}
         onClick={() => pick(row.family)}
-        className={`flex w-full items-center gap-2 px-2.5 py-1 text-left ${i === active ? 'bg-[var(--bg-hover)]' : ''}`}
+        /* a line of the popup menu, as tall as its face needs */
+        data-active={i === active ? '' : undefined}
+        className="of-menu-item py-1"
       >
-        <span className="flex w-3 shrink-0 justify-center">
-          {current ? <Check size={12} className="text-[var(--accent)]" aria-hidden /> : null}
-        </span>
         <span
-          className={`min-w-0 flex-1 truncate text-[14px] ${row.elsewhere ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}
+          className={`min-w-0 flex-1 truncate ${row.elsewhere ? 'text-[var(--menu-muted)]' : ''}`}
           style={{ fontFamily: rowFontFamily(row) }}
         >
           {row.family}
         </span>
         {gone ? <AlertTriangle size={11} className="shrink-0 text-[var(--warn)]" aria-label={t('inspector.fontMissing')} /> : null}
-        {row.elsewhere ? <span className="shrink-0 text-[10px] text-[var(--text-faint)]">{t('inspector.fontElsewhere')}</span> : null}
+        {row.elsewhere ? <span className="of-menu-hint">{t('inspector.fontElsewhere')}</span> : null}
         {glyph ? (
-          <span aria-hidden className="shrink-0 text-[13px] text-[var(--text-faint)]" style={{ fontFamily: rowFontFamily(row) }}>{glyph}</span>
+          <span aria-hidden className="of-menu-hint" style={{ fontFamily: rowFontFamily(row) }}>{glyph}</span>
         ) : null}
+        {/* the tick on the face in use; its room kept on the others, so the samples line up */}
+        <Check aria-hidden className={current ? undefined : 'invisible'} />
       </button>
     );
   };
@@ -229,10 +230,12 @@ export function FontFamilyPicker({
            Esc here as "clicked elsewhere, drop the selection" */
         <div data-film-inspector="">
           <div className="fixed inset-0 z-[10150]" onPointerDown={close} aria-hidden />
+          {/* the popup menu (globals.css .of-menu): the search across its top, the lines inset under it, each set in
+              its own face at its own height */}
           <div
             role="dialog"
             aria-label={label}
-            className="fixed z-[10151] flex flex-col overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]"
+            className="of-menu fixed z-[10151] flex flex-col overflow-hidden p-0"
             style={{ left: at.left, top: at.top, width: at.width, maxHeight: at.maxHeight }}
           >
             <input
@@ -248,26 +251,26 @@ export function FontFamilyPicker({
                 /* close the menu only: bubbling up, the stage would take it as "deselect" */
                 else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
               }}
-              className="h-8 shrink-0 border-b border-[var(--border)] bg-transparent px-2.5 text-[12px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+              className="h-8 shrink-0 border-b !border-[var(--menu-line)] bg-transparent px-[calc(var(--menu-pad)+var(--menu-row-px))] text-[var(--menu-text)] outline-none placeholder:text-[var(--menu-muted)]"
             />
             <div
               ref={listRef}
               role="listbox"
-              className="min-h-0 flex-1 overflow-y-auto py-1"
+              className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]"
               /* the hand left the rows: the picture shows the layer's own font again */
               onPointerLeave={() => show(undefined)}
             >
               {installed == null && !rows.length ? (
-                <p className="px-2.5 py-2 text-[12px] text-[var(--text-faint)]">{t('inspector.fontLoading')}</p>
+                <p className="of-menu-header">{t('inspector.fontLoading')}</p>
               ) : null}
               {sections.map((s) => (
                 <div key={s.id} role="group" aria-label={t(SECTION_LABEL[s.id])}>
-                  <div className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] font-medium text-[var(--text-faint)]">{t(SECTION_LABEL[s.id])}</div>
+                  <div className="of-menu-header">{t(SECTION_LABEL[s.id])}</div>
                   {s.rows.map((row) => rowOf(row, s.id))}
                 </div>
               ))}
               {installed != null && !options.length ? (
-                <p className="px-2.5 py-2 text-[12px] text-[var(--text-faint)]">{t('inspector.fontNone')}</p>
+                <p className="of-menu-header">{t('inspector.fontNone')}</p>
               ) : null}
             </div>
           </div>

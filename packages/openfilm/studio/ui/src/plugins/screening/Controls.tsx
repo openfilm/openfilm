@@ -3,13 +3,10 @@
  * its own (the same icons, white): play, volume and the time on the left; the speed and full screen on the right.
  */
 import * as React from 'react';
+import { Check } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
-import { Icon } from '@/components/player-controls/controls-bar';
 import { mediaButton, SpeedFace } from '@/components/player-controls/MediaButtons';
 import { PLAYBACK_SPEEDS } from '@/lib/playback-speed';
-
-/* material icons, 24×24, as the player's */
-const PATH_CHECK = 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z';
 
 /** A bare icon button of the row (the player's look), with Studio's tooltip. */
 export const Btn = React.forwardRef<HTMLButtonElement, { label: string; onClick: () => void; active?: boolean; children: React.ReactNode } & React.HTMLAttributes<HTMLButtonElement>>(
@@ -26,8 +23,8 @@ export const Btn = React.forwardRef<HTMLButtonElement, { label: string; onClick:
 );
 
 /**
- * The speed: the button says it (1×), a press opens the speeds to pick from, above it, as the player's settings list
- * them. A press anywhere else, or Esc, closes it.
+ * The speed: the button says it (1×), a press opens the speeds to pick from, above it, drawn as every popup menu is
+ * (globals.css .of-menu). A press anywhere else, or Esc, closes it.
  */
 export function SpeedMenu({ rate, label, normal, onRate }: { rate: number; label: string; normal: string; onRate: (rate: number) => void }) {
   const [open, setOpen] = React.useState(false);
@@ -49,13 +46,13 @@ export function SpeedMenu({ rate, label, normal, onRate }: { rate: number; label
         </button>
       </Tooltip>
       {open ? (
-        <div role="menu" aria-label={label} className="absolute bottom-[44px] right-0 z-30 min-w-[150px] rounded-[12px] bg-[rgb(28_28_28/.94)] py-1.5 shadow-[0_8px_28px_rgb(0_0_0/.45)] backdrop-blur">
-          <div className="px-4 pb-1.5 pt-1 text-[12px] text-white/55">{label}</div>
+        <div role="menu" aria-label={label} className="of-menu absolute bottom-[44px] right-0 z-30 min-w-[150px]">
+          <div className="of-menu-header">{label}</div>
           {[...PLAYBACK_SPEEDS].reverse().map((s) => (
             <button key={s} type="button" role="menuitemradio" aria-checked={s === rate} onClick={() => { onRate(s); setOpen(false); }}
-              className="flex w-full items-center gap-2.5 px-3 py-[7px] text-left text-[13px] text-[#eee] transition-colors hover:bg-white/10">
-              <span className="grid w-5 place-items-center">{s === rate ? <Icon d={PATH_CHECK} size={16} /> : null}</span>
-              {s === 1 ? normal : `${s}×`}
+              className="of-menu-item">
+              <span className="min-w-0 flex-1 truncate">{s === 1 ? normal : `${s}×`}</span>
+              {s === rate ? <Check aria-hidden /> : null}
             </button>
           ))}
         </div>

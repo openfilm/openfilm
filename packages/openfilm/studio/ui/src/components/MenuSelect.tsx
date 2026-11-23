@@ -129,7 +129,8 @@ export function MenuSelect({
         aria-label={label}
         onKeyDown={onKeyDown}
         onMouseLeave={() => show(undefined)}
-        className="relative overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--bg-raised)] p-1 shadow-[var(--shadow-lg)]"
+        /* the popup menu (globals.css .of-menu) */
+        className="of-menu relative overflow-y-auto"
         style={{
           width: menuWidth === 'content' ? 'max-content' : Math.max(width, 160),
           minWidth: Math.max(width, 160),
@@ -139,11 +140,8 @@ export function MenuSelect({
       >
         {groups.map((group, g) => (
           <div key={group.label ?? g} role="group" aria-label={group.label}>
-            {group.label ? (
-              <div className={`px-2 pb-1 text-[10.5px] font-medium text-[var(--text-faint)] ${g > 0 ? 'mt-1 border-t border-[var(--border)] pt-2' : 'pt-1'}`}>
-                {group.label}
-              </div>
-            ) : g > 0 ? <div className="mx-1 my-1 h-px bg-[var(--border)]" /> : null}
+            {g > 0 ? <div aria-hidden className="of-menu-sep" /> : null}
+            {group.label ? <div className="of-menu-header">{group.label}</div> : null}
             {group.choices.map((choice) => {
               index += 1;
               const i = index;
@@ -158,10 +156,11 @@ export function MenuSelect({
                   onMouseEnter={() => { setActive(i); show(choice); }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(choice)}
-                  className={`flex w-full items-center gap-2 rounded-[5px] px-2 text-left text-[var(--text)] ${size === 'md' ? 'h-8 text-[13px]' : 'h-7 text-[11.5px]'} ${i === active ? 'bg-[var(--bg-hover)]' : ''}`}
+                  data-active={i === active ? '' : undefined}
+                  className="of-menu-item"
                 >
                   <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-                  {chosen ? <Check size={12} aria-hidden className="shrink-0 text-[var(--accent)]" /> : null}
+                  {chosen ? <Check aria-hidden /> : null}
                 </button>
               );
             })}

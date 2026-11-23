@@ -1029,13 +1029,14 @@ export function EffectsSection({ look, t, inner = false }: { look: Look; t: T; i
             </button>
           )}
         >
-          <div className="min-w-[140px] rounded-[7px] border border-[var(--border)] bg-[var(--bg-raised)] p-1 shadow-[var(--shadow-lg)]">
+          {/* the popup menu (globals.css .of-menu) */}
+          <div className="of-menu min-w-[140px]">
             {missing.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 onClick={() => add(m.id)}
-                className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[11.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
+                className="of-menu-item"
               >
                 {m.label}
               </button>
@@ -1360,7 +1361,8 @@ function FontSizeMenu({ t, onPick, onPreview, onRevert }: { t: T; onPick: (n: nu
         role="listbox"
         aria-label={t('inspector.fontSizes')}
         onMouseLeave={() => show(null)}
-        className="w-[72px] overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--bg-raised)] py-1 shadow-[var(--shadow-lg)]"
+        /* the popup menu (globals.css .of-menu): a short column of numbers swept through with the pointer */
+        className="of-menu w-[72px] overflow-y-auto"
         style={{ maxHeight: 'min(320px, var(--popover-max-h, 320px))' }}
       >
         {FONT_SIZES.map((n) => (
@@ -1371,7 +1373,7 @@ function FontSizeMenu({ t, onPick, onPreview, onRevert }: { t: T; onPick: (n: nu
             aria-selected={false}
             onMouseEnter={() => show(n)}
             onClick={() => { previewing.current = false; setOpen(false); onPick(n); }}
-            className="block w-full px-3 py-[3px] text-left text-[11.5px] tabular-nums text-[var(--text)] hover:bg-[var(--bg-hover)]"
+            className="of-menu-item tabular-nums"
           >
             {n}
           </button>

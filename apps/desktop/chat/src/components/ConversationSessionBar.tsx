@@ -56,6 +56,8 @@ function TitleInput({ initial, placeholder, className, onDone }: {
 }
 
 const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
+/* a menu line's words, cut short when too long */
+const LABEL = 'min-w-0 flex-1 truncate';
 
 /** The conversation's title, at the left of its title bar, renamed in place; its menu (…) at the right. */
 export function ConversationTitle({ sessionId, title, pinned, running, onRename, onPin, onArchive, onNew, onReveal }: {
@@ -105,34 +107,35 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
             className="grid h-[26px] w-[26px] place-items-center rounded-md text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
             <MoreHorizontal size={16} aria-hidden />
           </button>}>
-          {/* what is done with this conversation: a new one, its name, its place in the list, its files, put away */}
-          <div id={menuId} role="menu" aria-label={t('projectMenu.more')} className={`${menu.menu} ${menu.chatMenu}`}
+          {/* what is done with this conversation: a new one, its name, its place in the list, its files, put away;
+              the popup menu (globals.css .of-menu) */}
+          <div id={menuId} role="menu" aria-label={t('projectMenu.more')} className={menu.chatMenu}
             onKeyDown={event => {
               if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                 event.preventDefault(); event.stopPropagation(); more.dismiss(); moreButton.current?.focus();
               }
             }}>
-            {onNew && <button type="button" role="menuitem" className={menu.chatRow} data-conversation-new onClick={act(onNew)}>
-              <SquarePen size={16} aria-hidden /><span>{t('projectMenu.newSession')}</span>
+            {onNew && <button type="button" role="menuitem" className="of-menu-item" data-conversation-new onClick={act(onNew)}>
+              <span className="of-menu-icon"><SquarePen aria-hidden /></span><span className={LABEL}>{t('projectMenu.newSession')}</span>
             </button>}
-            <button type="button" role="menuitem" className={menu.chatRow} onClick={act(() => setEditing(true))}>
-              <Pencil size={16} aria-hidden /><span>{t('projectMenu.rename')}</span>
+            <button type="button" role="menuitem" className="of-menu-item" onClick={act(() => setEditing(true))}>
+              <span className="of-menu-icon"><Pencil aria-hidden /></span><span className={LABEL}>{t('projectMenu.rename')}</span>
             </button>
-            {onPin && <button type="button" role="menuitem" className={menu.chatRow} onClick={act(() => onPin(sessionId, !pinned))}>
-              {pinned ? <PinOff size={16} aria-hidden /> : <Pin size={16} aria-hidden />}
-              <span>{t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin')}</span>
+            {onPin && <button type="button" role="menuitem" className="of-menu-item" onClick={act(() => onPin(sessionId, !pinned))}>
+              <span className="of-menu-icon">{pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}</span>
+              <span className={LABEL}>{t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin')}</span>
             </button>}
             {onReveal && <>
-              <div role="separator" className={menu.chatSeparator} />
-              <button type="button" role="menuitem" className={menu.chatRow} onClick={act(onReveal)}>
-                <FolderOpen size={16} aria-hidden /><span>{t('projectMenu.revealChat')}</span>
+              <div role="separator" className="of-menu-sep" />
+              <button type="button" role="menuitem" className="of-menu-item" onClick={act(onReveal)}>
+                <span className="of-menu-icon"><FolderOpen aria-hidden /></span><span className={LABEL}>{t('projectMenu.revealChat')}</span>
               </button>
             </>}
             {onArchive && <>
-              <div role="separator" className={menu.chatSeparator} />
-              <button type="button" role="menuitem" className={menu.chatRow} disabled={running} title={running ? t('projectMenu.archiveBusy') : undefined}
+              <div role="separator" className="of-menu-sep" />
+              <button type="button" role="menuitem" className="of-menu-item" disabled={running} title={running ? t('projectMenu.archiveBusy') : undefined}
                 onClick={act(() => onArchive(sessionId, true))}>
-                <Archive size={16} aria-hidden /><span>{t('projectMenu.archive')}</span>
+                <span className="of-menu-icon"><Archive aria-hidden /></span><span className={LABEL}>{t('projectMenu.archive')}</span>
               </button>
             </>}
           </div>
@@ -174,8 +177,9 @@ export function ConversationManager({
         className="grid h-6 w-[22px] place-items-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)]">
         <History size={14} aria-hidden />
       </button>}>
+      {/* the popup menu's card (globals.css .of-menu) */}
       <div ref={panel} id={id} data-conversation-menu role="dialog" aria-label={t('project.sessionHistory')}
-        className={`${menu.menu} ${menu.chatMenu}`}
+        className={menu.historyMenu}
         onKeyDown={event => {
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault(); event.stopPropagation(); popup.dismiss(); trigger.current?.focus();
@@ -209,7 +213,7 @@ function SessionRow({ item, label, active, running, onSelect, onRenameSession, o
         <>{icon}<TitleInput
           initial={item.title.trim()}
           onDone={(title) => { setRenaming(false); if (title) onRenameSession?.(item.id, title); }}
-          className="h-full min-w-0 flex-1 bg-transparent text-[12px] text-[var(--text)] outline-none"
+          className="h-full min-w-0 flex-1 bg-transparent text-[var(--text)] outline-none"
         /></>
       ) : (
         <button type="button" aria-current={active || undefined} onClick={onSelect}
@@ -308,7 +312,7 @@ function SessionHistory({
             <button type="button" aria-expanded={showArchived} onClick={() => setArchivedOpen((open) => !open)}
               className={`${menu.row} ${menu.archivedToggle}`}>
               <ChevronRight size={13} className={`shrink-0 transition ${showArchived ? 'rotate-90' : ''}`} />
-              <span className={menu.rowName}>{t('projectMenu.archived')}</span><span className="text-[11px] text-[var(--text-faint)]">{archived.length}</span>
+              <span className={menu.rowName}>{t('projectMenu.archived')}</span><span className="of-menu-hint">{archived.length}</span>
             </button>
             {showArchived ? archived.map(row) : null}
           </>

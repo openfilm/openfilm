@@ -135,7 +135,15 @@ export function Tooltip({
     'data-shortcut': shortcut,
     'aria-describedby': [own['aria-describedby'], at ? descriptionId : undefined].filter(Boolean).join(' ') || undefined,
     onMouseEnter: chain(onEnter, own.onMouseEnter),
-    onFocus: chain((event: React.FocusEvent<HTMLElement>) => { host.current = event.currentTarget; clear(); show(); }, own.onFocus),
+    /* Shown on a focus from the keyboard only: a click focuses the button too, right after the press hid the tooltip,
+       and it would come back over the menu the click just opened. */
+    onFocus: chain((event: React.FocusEvent<HTMLElement>) => {
+      host.current = event.currentTarget;
+      clear();
+      if (event.currentTarget.matches(':focus-visible')) show();
+    }, own.onFocus),
+    /* Enter or Space runs the button (a menu opens over where the tooltip was): hide it, as a press does */
+    onKeyDown: chain((event: React.KeyboardEvent<HTMLElement>) => { if (event.key === 'Enter' || event.key === ' ') onLeave(); }, own.onKeyDown),
     onBlur: chain(onLeave, own.onBlur),
     onMouseLeave: chain(onLeave, own.onMouseLeave),
     /* Hide on press: a tooltip left floating after a click would cover the part of the UI that just changed. */

@@ -188,16 +188,17 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
                 <ProviderMark id={picked.via} size={15} /><span className="max-w-[200px] truncate">{picked.name}</span><ChevronDown size={13} />
               </button>
               {modelsOpen ? (
-                <div className="cv-bar-up absolute bottom-full right-0 z-20 mb-2 max-h-[320px] w-[300px] overflow-y-auto rounded-[16px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] p-1.5 shadow-[var(--cv-float-shadow)]">
+                /* the popup menu (globals.css .of-menu) */
+                <div className="of-menu cv-bar-up absolute bottom-full right-0 z-20 mb-2 max-h-[320px] w-[300px] overflow-y-auto">
                   {models.map((m) => (
                     <button key={key(m)} type="button" onClick={() => { setPicked(m); setModelsOpen(false); setSec((s) => lengthOf('video', s, m.spec, 'omni') ?? s); }}
-                      className="flex h-10 w-full items-center gap-2 rounded-[9px] px-2 text-left text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
-                      <ProviderMark id={m.via} size={15} />
+                      data-two-line={isOwn(tool, m) ? '' : undefined} className="of-menu-item">
+                      <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate leading-4">{m.name}</span>
-                        {isOwn(tool, m) ? <span className="block truncate text-[11px] leading-4 text-[var(--cv-ink-3)]">{t('canvas.clipTools.madeFor')}</span> : null}
+                        <span className="block truncate">{m.name}</span>
+                        {isOwn(tool, m) ? <span className="of-menu-sub truncate">{t('canvas.clipTools.madeFor')}</span> : null}
                       </span>
-                      {key(m) === key(picked) ? <Check size={14} className="text-[var(--cv-ink-2)]" /> : null}
+                      {key(m) === key(picked) ? <Check aria-hidden /> : null}
                     </button>
                   ))}
                 </div>

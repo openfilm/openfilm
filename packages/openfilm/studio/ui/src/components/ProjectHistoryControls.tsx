@@ -457,19 +457,18 @@ export function ProjectHistoryControls({
                   <ListFilter size={14} strokeWidth={filtersActive ? 2.25 : 1.6} />
                 </button>
                 {filtersOpen ? (
+                  /* the popup menu (globals.css .of-menu): the version types, each a line with its box */
                   <fieldset
                     id={filterPanelId}
                     aria-label={t('versions.filterVersions')}
-                    className="absolute left-0 right-0 top-[calc(100%+6px)] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-raised)] p-2.5 shadow-[var(--shadow-lg)]"
+                    className="of-menu absolute left-0 right-0 top-[calc(100%+6px)]"
                   >
                     <legend className="sr-only">{t('versions.filterVersions')}</legend>
-                    <p className="px-1 pb-2 text-[10px] font-medium text-[var(--text-faint)]">
-                      {t('versions.versionTypes')}
-                    </p>
+                    <p className="of-menu-header">{t('versions.versionTypes')}</p>
                     {HISTORY_VERSION_TYPES.map((type) => (
                       <label
                         key={type}
-                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)]"
+                        className="of-menu-item cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -483,13 +482,13 @@ export function ProjectHistoryControls({
                           className="h-3 w-3 accent-[var(--text)]"
                         />
                         <span className="flex-1">{t(`versions.type${type[0].toUpperCase()}${type.slice(1)}`)}</span>
-                        <span className="text-[10px] tabular-nums text-[var(--text-faint)]">
+                        <span className="of-menu-hint tabular-nums">
                           {all.filter((v) => historyVersionType(v) === type).length}
                         </span>
                       </label>
                     ))}
-                    <div className="my-2 border-t border-[var(--border)]" />
-                    <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-[11px] hover:bg-[var(--bg-hover)]">
+                    <div aria-hidden className="of-menu-sep" />
+                    <label className="of-menu-item cursor-pointer">
                       <input
                         type="checkbox"
                         checked={namedOnly}
@@ -504,7 +503,7 @@ export function ProjectHistoryControls({
                         setTypeOverride(new Set(HISTORY_VERSION_TYPES));
                         setNamedOnly(false);
                       }}
-                      className="mt-2 w-full rounded-md border border-[var(--border)] py-1.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                      className="mt-1 w-full rounded-[var(--menu-row-radius)] border !border-[var(--menu-line)] py-1 text-[length:var(--menu-font-small)] text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"
                     >
                       {t('versions.showAllTypes')}
                     </button>

@@ -298,10 +298,10 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
                 </button>
                 {popup === 'frames' ? (
                   <div id={menuId} className="absolute bottom-full right-0 z-10 min-w-max pb-1">
-                    <div className="flex flex-col rounded-lg border border-white/12 bg-[#1b1b1b] p-1 shadow-lg">
+                    {/* the popup menu (globals.css .of-menu) */}
+                    <div className="of-menu flex flex-col">
                       {frameModes.map((mode) => (
-                        <button key={mode} type="button" onClick={() => { void capture(mode); }}
-                          className="rounded-md px-2.5 py-1.5 text-left text-xs text-white hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-white">
+                        <button key={mode} type="button" onClick={() => { void capture(mode); }} className="of-menu-item">
                           {t(`canvas.video.${mode}`)}
                         </button>
                       ))}

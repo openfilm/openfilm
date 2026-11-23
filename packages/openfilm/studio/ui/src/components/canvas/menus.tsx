@@ -6,7 +6,7 @@
  * ⊕, what to bring into it. The toolbar's templates button opens it on the templates.
  */
 import React from 'react';
-import { ChevronRight, Images, LayoutTemplate, Search, Type as TypeIcon, Upload, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Images, LayoutTemplate, Search, Type as TypeIcon, Upload, X } from 'lucide-react';
 
 /** the nodes a menu adds, as a film is made: the words, the pictures, the clips, the sound (the edit takes the cut) */
 const ADD_KINDS = ['note', 'image', 'video', 'music'] as const;
@@ -120,11 +120,11 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
   const head = sections[0]?.title ?? t('canvas.menu.nodes');
   return (
     <div ref={ref} data-canvas-add-menu className={`${MENU} fixed z-[200] overflow-hidden`} style={{ ...place, width: MENU_WIDTH }}>
-      <label className="flex h-9 items-center gap-2 px-2.5">
+      <label className="flex min-h-[var(--menu-row-h)] items-center gap-[var(--menu-gap)] px-[var(--menu-row-px)]">
         {view === 'kinds' ? null : (
           <button type="button" aria-label={t('canvas.menu.back')} onClick={() => { setView('kinds'); setActive(0); }}
-            className="-ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--cv-ink-3)] hover:text-[var(--cv-ink)]">
-            <ChevronRight size={15} className="rotate-180" />
+            className="-ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--menu-muted)] hover:text-[var(--menu-text)]">
+            <ChevronLeft size={15} />
           </button>
         )}
         <input
@@ -138,28 +138,28 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
             else if (event.key === 'Enter') flat[active]?.run();
           }}
           placeholder={head}
-          className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-ink-3)]"
+          className="min-w-0 flex-1 bg-transparent text-[var(--menu-text)] outline-none placeholder:text-[var(--menu-muted)]"
         />
-        <Search size={15} className="shrink-0 text-[var(--cv-ink-3)]" />
+        <Search size={15} className="shrink-0 text-[var(--menu-muted)]" />
       </label>
       <div className="overflow-y-auto" style={{ maxHeight: menu.wire ? Math.min(460, window.innerHeight - top - 52) : 460 }}>
         {sections.filter((sec) => sec.rows.length).map((section, si) => (
-          <div key={section.title} className={si ? 'mt-1.5 border-t !border-[var(--cv-float-line)] pt-1.5' : ''}>
-            {si ? <div className={MENU_TITLE}>{section.title}</div> : null}
+          <div key={section.title}>
+            {si ? <><div aria-hidden className="of-menu-sep" /><div className={MENU_TITLE}>{section.title}</div></> : null}
             {section.rows.map((row) => {
               n += 1;
               const i = n;
               return (
                 <button key={row.key} type="button" onMouseEnter={() => setActive(i)} onClick={row.run}
-                  className={`${MENU_ROW} ${i === active ? 'bg-[var(--cv-float-hover)]' : ''}`}>
-                  <span className="shrink-0">{row.icon}</span>
+                  data-active={i === active ? '' : undefined} className={MENU_ROW}>
+                  <span className="of-menu-icon">{row.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{row.label}</span>
-                  {row.badge ? <span className="shrink-0 rounded bg-[var(--cv-chip)] px-1.5 text-[10.5px] text-[var(--cv-ink-2)]">{row.badge}</span> : null}
-                  {row.more ? <ChevronRight size={15} className="shrink-0 text-[var(--cv-ink-3)]" /> : null}
+                  {row.badge ? <span className="of-menu-hint">{row.badge}</span> : null}
+                  {row.more ? <ChevronRight aria-hidden /> : null}
                   {row.remove && i === active ? (
                     <span role="button" tabIndex={-1} aria-label={t('canvas.removeTemplate')} title={t('canvas.removeTemplate')}
                       onClick={(event) => { event.stopPropagation(); row.remove!(); }}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--cv-ink-3)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]">
                       <X size={12} />
                     </span>
                   ) : null}
@@ -168,7 +168,7 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
             })}
           </div>
         ))}
-        {flat.length ? null : <div className="flex h-9 items-center px-2.5 text-[14px] text-[var(--cv-ink-3)]">{t('canvas.nothing')}</div>}
+        {flat.length ? null : <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('canvas.nothing')}</div>}
       </div>
     </div>
   );

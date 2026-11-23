@@ -133,7 +133,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   };
   const link = (label: string, href: string, icon: React.ReactNode) => (
     <a role="menuitem" tabIndex={-1} href={href} target="_blank" rel="noreferrer" onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => dismiss(true)} className={styles.row}>
-      <span className={styles.icon} aria-hidden>{icon}</span><span className={styles.label}>{t(label)}</span>
+      <span className="of-menu-icon" aria-hidden>{icon}</span><span className={styles.label}>{t(label)}</span>
     </a>
   );
   const social = (channel: { id: SocialPlatform; href: string }) => {
@@ -175,22 +175,22 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     <div ref={panel} id={id} data-app-menu role="menu" tabIndex={-1} aria-label={menuLabel}
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={styles.menu}>
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
-        <Settings2 size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('settings.title')}</span>
+        <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
       {/* in the app the Community opens from the chat's Add menu (+); Studio in a browser has no chat: here */}
       {studioHost ? null : (
         <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); openPlugins(); }}>
-          <Community size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('assetDrawer.pluginsWindow')}</span>
+          <span className="of-menu-icon"><Community aria-hidden /></span><span className={styles.label}>{t('assetDrawer.pluginsWindow')}</span>
         </button>
       )}
       <button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
-        className={`${styles.row} ${community ? styles.active : ''}`}
+        className={styles.row} data-active={community ? '' : undefined}
         onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
         onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); openCommunity(true); } }} onClick={(event) => { openCommunity(event.detail === 0); if (event.detail > 0) focusPanel(true); }}>
-        <Users size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight size={12} className={styles.end} aria-hidden />
+        <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight aria-hidden />
       </button>
-      {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare size={15} />)}
-      {link('appMenu.star', PRODUCT_LINKS.github, <Star size={15} />)}
+      {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare />)}
+      {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
     </div>
     {community ? <div ref={flyout} id={`${id}-community`} data-community-menu role="menu" tabIndex={-1} aria-label={t('appMenu.community')}
       className={styles.flyout} style={{ left: position?.left ?? `calc(100% + ${SIDE_GAP}px)`, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}

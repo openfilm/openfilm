@@ -13,7 +13,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { MonitorDown, Puzzle, SquarePen } from 'lucide-react';
+import { MonitorDown, Puzzle } from 'lucide-react';
 import { api, ApiError, type ProjectFilm } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -316,10 +316,8 @@ function DesktopHeader({ frame, navigation, menu, children }: {
     <div data-chat-header className={tabStyles.chatHeader} data-split={chatOpen || undefined} data-joined={joinsChat || undefined}
       data-edge={chatOpen && sideColumn ? (box ? 'outer' : 'inner') : undefined}
       style={chatOpen ? { width: box ? box.width : HOST_PANEL_WIDTH } : undefined}>
+      {/* no new-conversation button of its own here: the conversation's More (…) at the title's right starts one */}
       {chatOpen && <div className={tabStyles.chatTitle}>
-      {/* the sidebar put away: a new conversation from the chat's own corner */}
-      {!docked && <button type="button" className={tabStyles.chatNew} data-chat-new aria-label={t('desktopNavigation.newChat')}
-        title={t('desktopNavigation.newChat')} onClick={newChat}><SquarePen size={15} strokeWidth={1.8} aria-hidden /></button>}
       <div ref={navigation.setTitleSlot} className={tabStyles.titleSlot} />
     </div>}
     </div>

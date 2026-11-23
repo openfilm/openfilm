@@ -1314,11 +1314,6 @@ function SortButton({ sort, onSort }: { sort: LibrarySort; onSort: (next: Librar
       window.removeEventListener('resize', close);
     };
   }, [anchor]);
-  const row = (selected: boolean) =>
-    `flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] transition hover:bg-[var(--bg-hover)] ${
-      selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'
-    }`;
-
   return (
     <>
       <Tooltip label={t('library.sortLabel')}>
@@ -1341,22 +1336,21 @@ function SortButton({ sort, onSort }: { sort: LibrarySort; onSort: (next: Librar
         ? createPortal(
             <div
               role="dialog"
-              className="fixed z-[10060] w-[200px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] pb-1.5 shadow-[var(--shadow-lg)]"
+              /* the popup menu (globals.css .of-menu) */
+              className="of-menu fixed z-[10060] w-[200px] overflow-hidden"
               style={{ left: anchor.left, top: anchor.top, animation: 'openfilm-rise 0.14s ease-out both' }}
               onClick={(event) => event.stopPropagation()}
             >
-              <p className="px-3 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
-                {t('library.sortLabel')}
-              </p>
+              <p className="of-menu-header">{t('library.sortLabel')}</p>
               {SORT_OPTIONS.map((option) => (
                 <button
                   key={option.id}
                   type="button"
                   onClick={() => onSort(option.id)}
-                  className={row(option.id === sort)}
+                  className="of-menu-item"
                 >
-                  <Check size={14} className={option.id === sort ? 'text-[var(--text)]' : 'text-transparent'} />
-                  {t(option.labelKey)}
+                  <span className="min-w-0 flex-1 truncate">{t(option.labelKey)}</span>
+                  {option.id === sort ? <Check aria-hidden /> : null}
                 </button>
               ))}
             </div>,

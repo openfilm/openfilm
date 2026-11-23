@@ -20,7 +20,7 @@ import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
-import { CardActions, CardButton, COMPOSER_SURFACE, ComposerCard } from '@/components/ComposerCard';
+import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
 import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
@@ -428,10 +428,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /* the composer's Add menu, and one of its lines (its key, or the character that opens the same, on the right) */
   const [addOpen, setAddOpen] = React.useState(false);
   const addItem = (icon: React.ReactNode, text: string, run: () => void, keys?: string) => (
-    <button type="button" role="menuitem" onClick={() => { setAddOpen(false); run(); }}
-      className="flex h-[30px] w-full items-center gap-2 rounded-[7px] px-2 text-left text-[13px] leading-none text-[var(--text)] outline-none hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]">
-      <span className="flex w-4 shrink-0 justify-center text-[var(--text-muted)]">{icon}</span><span className="min-w-0 flex-1 truncate">{text}</span>
-      {keys ? <span className="shrink-0 pl-3 text-[12px] tracking-[0.04em] text-[var(--text-faint)]">{keys}</span> : null}
+    <button type="button" role="menuitem" onClick={() => { setAddOpen(false); run(); }} className="of-menu-item">
+      <span className="of-menu-icon">{icon}</span><span className="min-w-0 flex-1 truncate">{text}</span>
+      {keys ? <span className="of-menu-hint">{keys}</span> : null}
     </button>
   );
   const attachKeys = /mac/i.test(navigator.platform) ? '⌘ U' : 'Ctrl+U';
@@ -1274,12 +1273,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                 </button>
               </Tooltip>
             )}>
-            <div role="menu" aria-label={t('project.addMenu')} style={{ background: COMPOSER_SURFACE }}
-              className="flex w-[224px] flex-col rounded-[10px] border border-[var(--border)] p-[5px] shadow-[0_8px_24px_rgba(0,0,0,0.22),0_1px_3px_rgba(0,0,0,0.1)]">
-              {addItem(<Paperclip size={15} strokeWidth={1.5} />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
-              {app.pickFolder ? addItem(<Folder size={15} strokeWidth={1.5} />, t('project.addFolder'), () => void attachFolder()) : null}
-              {addItem(<Blocks size={15} strokeWidth={1.5} />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
-              {addItem(<AtSign size={15} strokeWidth={1.5} />, t('project.addReference'), () => typeTrigger('@'), '@')}
+            {/* the popup menu (Studio's globals.css .of-menu) */}
+            <div role="menu" aria-label={t('project.addMenu')} className="of-menu flex w-max min-w-[224px] max-w-[320px] flex-col">
+              {addItem(<Paperclip aria-hidden />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
+              {app.pickFolder ? addItem(<Folder aria-hidden />, t('project.addFolder'), () => void attachFolder()) : null}
+              {addItem(<Blocks aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
+              {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
             </div>
           </Popover>
           <div className="min-w-0 flex-1">

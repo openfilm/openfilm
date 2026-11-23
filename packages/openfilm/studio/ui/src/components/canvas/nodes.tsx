@@ -10,7 +10,7 @@
 import React from 'react';
 import { Handle, NodeResizeControl, NodeResizer, NodeToolbar, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import {
-  AudioLines, BookmarkPlus, CircleAlert, Bot, Clapperboard, Download, FileQuestion, Image as ImageIcon, Layers, LayoutGrid, Loader2, Maximize2, Mic, Music, Play, Plus, Scissors,
+  AudioLines, BookmarkPlus, Check, CircleAlert, Bot, Clapperboard, Download, FileQuestion, Image as ImageIcon, Layers, LayoutGrid, Loader2, Maximize2, Mic, Music, Play, Plus, Scissors,
   MessageSquareQuote, Square, Trash2, Type as TypeIcon, Ungroup, UserRound, Video,
 } from 'lucide-react';
 import { useT } from '@/i18n';
@@ -20,7 +20,7 @@ import { Tooltip } from '../Tooltip';
 import { fileCardWidth, modelTime, numberOf, useBoard, type BoardNode, type CutNode, type FileNode, type FrameNode, type MakeNode, type NoteNode, type UploadStatus } from './board';
 import { ActionBar, CutPanel, MakePanel, NotePanel } from './panels';
 import { DocSheet, DocView, FormatBar, saveText, useDoc } from './doc';
-import { MENU } from './menu-style';
+import { MENU, MENU_ROW } from './menu-style';
 import { SoundCard } from './sound';
 import { CanvasVideo } from './video';
 
@@ -455,7 +455,8 @@ function NoteVersions({ id, text, earlier, open, onOpen, readOnly }: { id: strin
     board.setData(id, { versions: rest.length ? rest : undefined });
     if (!rest.length) onOpen(false);
   };
-  const row = 'flex h-9 w-full min-w-0 items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px]';
+  /* what each version is called, before its first line */
+  const tag = 'shrink-0 text-[length:var(--menu-font-small)] tabular-nums text-[var(--menu-muted)]';
   return (
     /* in the name row over the card, at its right */
     <div className="nodrag nopan nowheel pointer-events-auto relative shrink-0">
@@ -465,18 +466,20 @@ function NoteVersions({ id, text, earlier, open, onOpen, readOnly }: { id: strin
       </button>
       {open ? (
         <div className={`${MENU} absolute right-0 top-full z-30 mt-1.5 max-h-[260px] w-[240px] overflow-y-auto`} onPointerDown={(event) => event.stopPropagation()}>
-          <div className={`${row} bg-[var(--cv-float-hover)] text-[var(--cv-ink)]`}>
-            <span className="shrink-0 text-[11.5px] text-[var(--cv-edge-lit)]">{t('canvas.noteVersions.current')}</span>
+          {/* the one shown: a line as the menu's, ticked, nothing to pick */}
+          <div className="flex min-h-[var(--menu-row-h)] items-center gap-[var(--menu-gap)] px-[var(--menu-row-px)]">
+            <span className={tag}>{t('canvas.noteVersions.current')}</span>
             <span className="min-w-0 flex-1 truncate">{firstLine(text)}</span>
+            <Check aria-hidden />
           </div>
           {earlier.map((words, i) => ({ words, i })).reverse().map(({ words, i }) => (
-            <div key={`${i}:${words.length}`} className={`group/version ${row} text-[var(--cv-ink)] hover:bg-[var(--cv-float-hover)]`}>
-              <button type="button" onClick={() => pick(i)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--cv-ink-3)]">{t('canvas.noteVersions.version').replace('{n}', String(i + 1))}</span>
+            <div key={`${i}:${words.length}`} className={`group/version ${MENU_ROW}`}>
+              <button type="button" onClick={() => pick(i)} className="flex min-w-0 flex-1 items-center gap-[var(--menu-gap)] self-stretch text-left">
+                <span className={tag}>{t('canvas.noteVersions.version').replace('{n}', String(i + 1))}</span>
                 <span className="min-w-0 flex-1 truncate">{firstLine(words)}</span>
               </button>
               <button type="button" aria-label={t('canvas.noteVersions.remove')} title={t('canvas.noteVersions.remove')} onClick={() => remove(i)}
-                className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--cv-ink-3)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] group-hover/version:flex"><Trash2 size={13} /></button>
+                className="-mr-1.5 hidden h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)] group-hover/version:flex"><Trash2 size={13} /></button>
             </div>
           ))}
         </div>
@@ -486,7 +489,7 @@ function NoteVersions({ id, text, earlier, open, onOpen, readOnly }: { id: strin
 }
 
 const SWATCH = 'h-7 w-7 rounded-[7px] transition hover:scale-105';
-const SWATCH_ON = 'ring-2 ring-white ring-offset-2 ring-offset-[var(--cv-float)]';
+const SWATCH_ON = 'ring-2 ring-white ring-offset-2 ring-offset-[var(--menu-bg)]';
 
 /** The bar over a selected note: its color (none: the card's own), the note opened large, its words saved as a Markdown file. */
 function NoteBar({ id, color, text, name, onExpand }: { id: string; color?: GroupColor; text: string; name: string; onExpand: () => void }) {

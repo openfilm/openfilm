@@ -32,6 +32,25 @@
   --radius-lg: 16px;
   --bg-topbar-popover: var(--bg-raised);
 
+  /* Popup menus: a menu, a context menu, a dropdown's list, everywhere one size, measured off the Claude app's menus
+     (a 2x screenshot, pixel for pixel): the system's own type (SF Pro on a Mac), a card a step lighter than what it
+     opens over with a hairline edge, 28 px rows whose content starts 15 px in, an icon in a 20 px box (16 px of ink,
+     a 1.3 px line) 8 px before the words, lines inset as far as the content. The .of-menu classes below draw it; the
+     colors per theme. */
+  --menu-font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--font-cjk-sans);
+  --menu-font: 14.25px;
+  --menu-font-small: 13px;
+  --menu-radius: 12px;
+  --menu-pad: 5px;
+  --menu-row-h: 28px;
+  --menu-row-radius: 7px;
+  --menu-row-px: 10px;
+  --menu-gap: 8px;
+  --menu-icon-box: 20px;
+  --menu-icon: 17.5px;
+  --menu-icon-stroke: 1.8;
+  --menu-sep-margin: 4px 10px;
+
   /* a host window's controls (lib/host.ts); nothing to make room for in a browser */
   --titlebar-logo-x: 6px;
   --titlebar-right-x: 0px;
@@ -90,6 +109,20 @@
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.05), 0 1px 3px rgba(16, 16, 24, 0.05);
   --shadow-lg: 0 12px 32px rgba(16, 16, 24, 0.1), 0 4px 8px rgba(16, 16, 24, 0.05);
+
+  --menu-bg: #ffffff;
+  --menu-border: #e3e3e6;
+  --menu-hover: rgba(16, 16, 24, 0.055);
+  --menu-line: #e8e8eb;
+  --menu-shadow: 0 4px 14px rgba(16, 16, 24, 0.14);
+  --menu-text: #161619;
+  --menu-muted: #6b6b71;
+  --menu-danger: #d1342f;
+  --menu-check: var(--accent);
+  --menu-badge: rgba(16, 16, 24, 0.06);
+  --menu-switch-off: rgba(16, 16, 24, 0.2);
+  /* the chosen one of a row of choices in a menu (the playback speeds): lifted off the row */
+  --menu-segment: #ffffff;
 
   --clip-video: #54789d;
   --clip-image: #497c93;
@@ -176,6 +209,19 @@
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5), 0 4px 10px rgba(0, 0, 0, 0.3);
+
+  --menu-bg: #303030;
+  --menu-border: #383838;
+  --menu-hover: rgba(255, 255, 255, 0.06);
+  --menu-line: #454444;
+  --menu-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+  --menu-text: #f0f0f0;
+  --menu-muted: #a6a6a6;
+  --menu-danger: #fa8080;
+  --menu-check: var(--accent);
+  --menu-badge: #3b3b3b;
+  --menu-switch-off: #595959;
+  --menu-segment: #4b4b4b;
 
   --clip-video: #354f6a;
   --clip-image: #2e5363;
@@ -859,3 +905,59 @@ html[data-file-drag] iframe { pointer-events: none; }
 [data-sticker-idle="spin"] { animation: sticker-spin 4s linear infinite; }
 [data-sticker-idle="pop"] { animation: sticker-pop 1.6s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { [data-sticker-idle] { animation: none; } }
+
+/* ── Popup menus (the --menu-* above) ──
+   .of-menu on the card; inside it .of-menu-item a line (28 px), .of-menu-icon its icon's box, .of-menu-hint what is on
+   its right (a key, a value, a count), .of-menu-sep a line between groups, .of-menu-header a heading (13 px, muted),
+   .of-menu-sub the second line under a name. Lucide's own class names pick out the arrow to a submenu and the tick. */
+/* in the components layer: a utility on the same element (a list that keeps its own height) still wins */
+@layer components {
+.of-menu {
+  box-sizing: border-box;
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  background: var(--menu-bg);
+  box-shadow: var(--menu-shadow);
+  padding: var(--menu-pad);
+  color: var(--menu-text);
+  font-family: var(--menu-font-family);
+  font-size: var(--menu-font);
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.of-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--menu-gap);
+  width: 100%;
+  min-height: var(--menu-row-h);
+  /* a pixel under the words: they sit half a pixel above the line's middle, as Claude's do */
+  padding: 0 var(--menu-row-px) 1px;
+  border-radius: var(--menu-row-radius);
+  color: var(--menu-text);
+  font-size: var(--menu-font);
+  text-align: start;
+  outline: none;
+}
+.of-menu-item:is(:hover, :focus-visible, [data-active]):not(:disabled, [aria-disabled='true']) { background: var(--menu-hover); }
+.of-menu-item:is(:disabled, [aria-disabled='true']) { opacity: .4; }
+.of-menu-item[data-danger] { color: var(--menu-danger); }
+.of-menu-item[data-two-line] { padding-top: 3.5px; padding-bottom: 4.5px; }
+.of-menu-icon { display: flex; flex: none; align-items: center; justify-content: center; width: var(--menu-icon-box); height: var(--menu-icon-box); }
+.of-menu-icon > svg, .of-menu-icon > img { width: var(--menu-icon); height: var(--menu-icon); }
+.of-menu .lucide { stroke-width: var(--menu-icon-stroke); }
+.of-menu-hint { flex: none; margin-inline-start: auto; padding-inline-start: 12px; color: var(--menu-muted); font-size: var(--menu-font-small); }
+.of-menu-sub { display: block; color: var(--menu-muted); font-size: var(--menu-font-small); line-height: 18px; }
+.of-menu-header { display: flex; align-items: center; min-height: 22px; padding: 2px var(--menu-row-px); color: var(--menu-muted); font-size: var(--menu-font-small); line-height: 18px; }
+.of-menu-sep { height: 1px; margin: var(--menu-sep-margin); background: var(--menu-line); }
+/* the arrow to a submenu: 16 px, a 1 px line, its ink at the content's edge */
+.of-menu .lucide-chevron-right { flex: none; width: 16px; height: 16px; margin-inline-end: -4.5px; stroke-width: 1.5; color: var(--menu-muted); }
+/* the tick on what is chosen: at the line's end */
+.of-menu .lucide-check { flex: none; width: 16px; height: 16px; stroke-width: 2; color: var(--menu-check); }
+.of-menu-badge { display: grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; margin-inline-start: auto; background: var(--menu-badge); color: var(--menu-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+}
+
+/* The card's edge in its own color, outside the layer: the `* { border-color }` rule above is outside any layer and
+   would win over the layer's (the chat's own `*` rule too, hence the html in front). */
+html .of-menu { border-color: var(--menu-border); }

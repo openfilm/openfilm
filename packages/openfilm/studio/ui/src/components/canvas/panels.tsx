@@ -23,6 +23,7 @@ import { studioHost } from '@/lib/host';
 import { frameOf } from './pixels';
 import { CLIP_TOOLS, clipModels, type ClipToolKey } from '@/lib/canvas-clip';
 import { Popover } from '../Popover';
+import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
 import { Tooltip } from '../Tooltip';
 import { keepLastModel, lastModel, useBoard, type Choice, type MakeData } from './board';
 import { ProviderMark } from '../settings/ProviderMark';
@@ -40,6 +41,8 @@ const MOD = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) 
 /** the lengths offered for each kind, in seconds */
 const MAKE_LENGTHS: Partial<Record<MakeData['make'], number[]>> = { video: [4, 5, 6, 8, 10, 15], sfx: [1, 2, 3, 5, 10], music: [15, 30, 60, 120] };
 const CARD = 'cv-pop rounded-[16px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] shadow-[var(--cv-float-shadow)]';
+/** what a menu's list says when it has nothing to list: a muted line */
+const EMPTY = 'flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]';
 /** a choice in a settings popover: a soft cell, the one in use lit with a hairline round it */
 const OPTION = 'rounded-[8px] text-[12px] transition';
 const OPTION_ON = 'bg-[var(--cv-float-hover)] text-[var(--cv-ink)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--cv-ink)_28%,transparent)]';
@@ -361,23 +364,26 @@ function VideoActionBar({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A list in a popover: rows with an icon, a name and a word under it, the one in use checked. */
+/**
+ * A list in a popover, drawn as the popup menu (globals.css .of-menu): lines with a picture or an icon, a name and a
+ * word under it, the one in use ticked.
+ */
 function Listing<T>({ rows, picked, onPick, empty }: {
   rows: Array<{ key: string; value: T; label: string; note?: string; icon?: React.ReactNode }>; picked?: string; onPick: (value: T) => void; empty?: string;
 }) {
   return (
-    <div className={`max-h-[320px] w-[280px] overflow-y-auto p-1 ${CARD}`}>
+    <div className={`${MENU} max-h-[320px] w-[280px] overflow-y-auto`}>
       {rows.length ? rows.map((row) => (
-        <button key={row.key} type="button" onClick={() => onPick(row.value)}
-          className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-[var(--cv-ink)] hover:bg-[var(--cv-float-hover)]">
-          {row.icon ? <span className="shrink-0 text-[var(--cv-label)]">{row.icon}</span> : null}
+        <button key={row.key} type="button" onClick={() => onPick(row.value)} className="of-menu-item py-1">
+          {/* a file's own small picture, at its size; else its kind's icon */}
+          {row.icon ? <span className="flex shrink-0">{row.icon}</span> : null}
           <span className="min-w-0 flex-1">
             <span className="block truncate">{row.label}</span>
-            {row.note ? <span className="block truncate text-[11.5px] text-[var(--cv-label)]">{row.note}</span> : null}
+            {row.note ? <span className="of-menu-sub truncate">{row.note}</span> : null}
           </span>
-          {picked === row.key ? <Check size={14} className="shrink-0 text-[var(--cv-label)]" /> : null}
+          {picked === row.key ? <Check aria-hidden /> : null}
         </button>
-      )) : <div className="px-2 py-2 text-[12.5px] text-[var(--cv-label)]">{empty}</div>}
+      )) : <div className={EMPTY}>{empty}</div>}
     </div>
   );
 }
@@ -499,39 +505,39 @@ function ModelPicker({ choices, picked, fallback, onPick, onConnect }: {
     const on = picked?.via === c.via && picked?.model === c.model;
     return (
       <button key={`${c.via}|${c.model ?? ''}`} type="button" onClick={() => (c.connected ? onPick(c) : onConnect())}
-        className={`flex w-full min-w-0 items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left text-[13px] hover:bg-[var(--cv-float-hover)] ${on ? 'bg-[var(--cv-float-hover)]' : ''} ${c.connected ? 'text-[var(--cv-ink)]' : 'text-[var(--cv-ink-3)]'}`}>
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-[var(--cv-chip)]"><ProviderMark id={c.via} size={13} /></span>
-        <span className="min-w-0 flex-1 truncate leading-5">{c.name}</span>
-        {on ? <Check size={14} className="shrink-0 text-[var(--cv-label)]" />
-          : !c.connected ? <span className="shrink-0 rounded-md border !border-[var(--cv-float-line)] px-1.5 text-[11px] leading-[18px] text-[var(--cv-label)]">{t('canvas.panel.models.connect')}</span> : null}
+        className={`of-menu-item ${c.connected ? '' : 'text-[var(--menu-muted)]'}`}>
+        <span className="of-menu-icon"><ProviderMark id={c.via} size={15} /></span>
+        <span className="min-w-0 flex-1 truncate">{c.name}</span>
+        {on ? <Check aria-hidden />
+          : !c.connected ? <span className="of-menu-hint">{t('canvas.panel.models.connect')}</span> : null}
       </button>
     );
   };
   const mine = shown.filter((c) => c.connected);
   const others = shown.filter((c) => !c.connected);
   return (
-    <div className={`flex max-h-[420px] w-[320px] flex-col ${CARD}`}>
-      <label className="flex shrink-0 items-center gap-2 border-b !border-[var(--cv-float-line)] px-3 py-2 text-[var(--cv-label)]">
+    /* the popup menu (globals.css .of-menu): the search across its top, the lines under it */
+    <div className={`${MENU} flex max-h-[420px] w-[320px] flex-col p-0`}>
+      <label className={MENU_SEARCH}>
         <Search size={14} />
         <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('canvas.panel.models.search')}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-label)]" />
+          className={MENU_SEARCH_INPUT} />
       </label>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1">
+      <div className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]">
         {!q ? (
-          <button type="button" onClick={() => onPick(null)}
-            className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-[var(--cv-ink)] hover:bg-[var(--cv-float-hover)]">
+          <button type="button" onClick={() => onPick(null)} data-two-line={fallback ? '' : undefined} className="of-menu-item">
             <span className="min-w-0 flex-1">
               <span className="block truncate">{t('canvas.panel.followSettings')}</span>
-              {fallback ? <span className="block truncate text-[11.5px] text-[var(--cv-label)]">{fallback.name} · {fallback.provider}</span> : null}
+              {fallback ? <span className="of-menu-sub truncate">{fallback.name} · {fallback.provider}</span> : null}
             </span>
-            {!picked ? <Check size={14} className="shrink-0 text-[var(--cv-label)]" /> : null}
+            {!picked ? <Check aria-hidden /> : null}
           </button>
         ) : null}
-        {mine.length ? <div className="px-2 pb-1 pt-2.5 text-[11px] font-medium text-[var(--cv-label)]">{t('canvas.panel.models.mine')}</div> : null}
+        {mine.length ? <div className="of-menu-header">{t('canvas.panel.models.mine')}</div> : null}
         {mine.map(row)}
-        {others.length ? <div className="px-2 pb-1 pt-2.5 text-[11px] font-medium text-[var(--cv-label)]">{t('canvas.panel.models.others')}</div> : null}
+        {others.length ? <div className="of-menu-header">{t('canvas.panel.models.others')}</div> : null}
         {others.map(row)}
-        {!shown.length ? <div className="px-2 py-2 text-[12.5px] text-[var(--cv-label)]">{t('canvas.panel.models.none')}</div> : null}
+        {!shown.length ? <div className={EMPTY}>{t('canvas.panel.models.none')}</div> : null}
       </div>
     </div>
   );
@@ -812,17 +818,18 @@ function MoreTools({ tools, open, onOpen }: { tools: BarTool[]; open: boolean; o
     <Popover open={open} onOpenChange={onOpen} placement="bottom" align="end"
       trigger={<button type="button" className={`${btn} ${open ? 'bg-[var(--cv-float-hover)]' : ''}`} onClick={() => onOpen(!open)}>{t('canvas.bar.more')}<ChevronDown size={13} className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`} /></button>}>
       {opened?.picker ? opened.picker : (
-        <div className={`${opened?.menu ? 'w-[372px]' : 'w-[220px]'} p-1.5 ${CARD}`}>
+        /* the popup menu (globals.css .of-menu); a tool's own tiles open in its place */
+        <div className={`${MENU} ${opened?.menu ? 'w-[372px]' : 'w-[220px]'}`}>
           {opened?.menu ? (
             <>
-              <button type="button" onClick={() => setInside(null)} className="mb-1 flex h-7 items-center gap-1 rounded-[7px] px-1.5 text-[12px] text-[var(--cv-ink-3)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><ChevronLeft size={13} />{t('canvas.bar.more')}</button>
+              <button type="button" onClick={() => setInside(null)} className="mb-1 flex h-7 items-center gap-1 rounded-[var(--menu-row-radius)] px-1.5 text-[length:var(--menu-font-small)] text-[var(--menu-muted)] transition hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"><ChevronLeft size={13} />{t('canvas.bar.more')}</button>
               <ToolTiles label={opened.label} caption={opened.menu.caption} tone={opened.menu.tone} icon={opened.icon} items={opened.menu.items} onDone={() => onOpen(false)} />
             </>
           ) : tools.map((x) => (
             <button key={x.key} type="button" onClick={() => { if (x.menu || x.picker) setInside(x.key); else { onOpen(false); x.run?.(); } }}
-              className="flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13.5px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
-              {React.createElement(x.icon, { size: 16 })}<span className="min-w-0 flex-1 truncate">{x.label}</span>
-              {x.menu || x.picker ? <ChevronRight size={14} className="text-[var(--cv-ink-3)]" /> : null}
+              className="of-menu-item">
+              <span className="of-menu-icon">{React.createElement(x.icon, { size: 16 })}</span><span className="min-w-0 flex-1 truncate">{x.label}</span>
+              {x.menu || x.picker ? <ChevronRight aria-hidden /> : null}
             </button>
           ))}
         </div>
@@ -1068,10 +1075,11 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
     { key: 'effects', label: t('canvas.library.effectChip'), icon: Clapperboard, pick: () => board.openLibrary('effects', id) },
   ] : [];
   const addMenu = (
-    <div className={`w-[176px] p-1 ${CARD}`}>
-      <button type="button" className={`${PICK} w-full`} onClick={() => { setOpen(null); board.upload(id, 'input'); }}><Plus size={15} />{t('canvas.panel.upload')}</button>
-      <button type="button" className={`${PICK} w-full`} onClick={() => { setOpen(null); board.pick(id); }}><LayoutGrid size={15} />{t('canvas.panel.fromBoard')}</button>
-      <button type="button" className={`${PICK} w-full`} onClick={() => setOpen('assets')}><Images size={15} />{t('canvas.panel.fromAssets')}</button>
+    /* the popup menu (globals.css .of-menu) */
+    <div className={`${MENU} w-[176px]`}>
+      <button type="button" className="of-menu-item" onClick={() => { setOpen(null); board.upload(id, 'input'); }}><span className="of-menu-icon"><Plus /></span>{t('canvas.panel.upload')}</button>
+      <button type="button" className="of-menu-item" onClick={() => { setOpen(null); board.pick(id); }}><span className="of-menu-icon"><LayoutGrid /></span>{t('canvas.panel.fromBoard')}</button>
+      <button type="button" className="of-menu-item" onClick={() => setOpen('assets')}><span className="of-menu-icon"><Images /></span>{t('canvas.panel.fromAssets')}</button>
     </div>
   );
   const presetMenu = <PresetPicker picked={preset?.id} hasPicture={hasPicture} onPick={usePreset} />;
@@ -1274,10 +1282,10 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           />
           {mention && takesSubjects ? (
             /* what @ names: what is in it already, then a subject or a picture to bring in */
-            <div className={`absolute bottom-full left-0 z-30 mb-1 w-[320px] p-1.5 ${CARD}`} onMouseDown={(event) => event.preventDefault()}>
-              <div className="flex h-7 items-center gap-1 px-2 text-[12px] text-[var(--cv-ink-3)]">
+            <div className={`${MENU} absolute bottom-full left-0 z-30 mb-1 w-[320px]`} onMouseDown={(event) => event.preventDefault()}>
+              <div className="of-menu-header gap-1">
                 {mention.view ? (
-                  <button type="button" onClick={() => setMention({ ...mention, view: undefined, index: 0 })} className="-ml-1 flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><ChevronLeft size={14} /></button>
+                  <button type="button" onClick={() => setMention({ ...mention, view: undefined, index: 0 })} className="-ml-1 flex h-6 w-6 items-center justify-center rounded-[var(--menu-row-radius)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"><ChevronLeft size={14} /></button>
                 ) : null}
                 {mention.view === 'subjects' ? t('canvas.subjects.title') : mention.view === 'pictures' ? t('canvas.panel.mentionPictures') : t('canvas.panel.mentionTitle')}
               </div>
@@ -1285,25 +1293,26 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 {offers.map((o, i) => (
                   <React.Fragment key={o.key}>
                     {!mention.view && o.key === '+subjects' ? (
-                      <>{i > 0 ? <div className="mx-2 my-1 h-px bg-[var(--cv-float-line)]" /> : null}<div className="flex h-7 items-center px-2 text-[12px] text-[var(--cv-ink-3)]">{t('canvas.panel.mentionAdd')}</div></>
+                      <>{i > 0 ? <div aria-hidden className="of-menu-sep" /> : null}<div className="of-menu-header">{t('canvas.panel.mentionAdd')}</div></>
                     ) : null}
+                    {/* a line as the menu's, as tall as the 32 px picture of what it names */}
                     <button type="button" onMouseEnter={() => setMention({ ...mention, index: i })} onClick={o.run}
-                      className={`flex h-11 w-full items-center gap-2.5 rounded-[10px] px-2 text-left text-[13.5px] text-[var(--cv-ink)] ${i === mention.index ? 'bg-[var(--cv-float-hover)]' : ''}`}>
+                      data-active={i === mention.index ? '' : undefined} className="of-menu-item py-1">
                       {o.thumb ? <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[8px] bg-[var(--cv-chip)]"><img src={o.thumb} alt="" className="h-full w-full object-cover" /></span>
-                        : <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] text-[var(--cv-ink-2)]">{o.icon}</span>}
+                        : <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px]">{o.icon}</span>}
                       <span className="min-w-0 flex-1 truncate">{o.label}</span>
-                      {o.note ? <span className="shrink-0 text-[11.5px] text-[var(--cv-ink-3)]">{o.note}</span> : null}
-                      {o.more ? <ChevronRight size={15} className="shrink-0 text-[var(--cv-ink-3)]" /> : null}
+                      {o.note ? <span className="of-menu-hint">{o.note}</span> : null}
+                      {o.more ? <ChevronRight aria-hidden /> : null}
                     </button>
                   </React.Fragment>
                 ))}
-                {!offers.length ? <div className="px-2 py-2 text-[12.5px] leading-snug text-[var(--cv-ink-3)]">{t(mention.view === 'subjects' ? (subjectList?.length ? 'canvas.subjects.noMatch' : 'canvas.subjects.empty') : 'canvas.panel.nothingInAssets')}</div> : null}
+                {!offers.length ? <div className={`${EMPTY} py-1 leading-snug`}>{t(mention.view === 'subjects' ? (subjectList?.length ? 'canvas.subjects.noMatch' : 'canvas.subjects.empty') : 'canvas.panel.nothingInAssets')}</div> : null}
               </div>
               {mention.view === 'subjects' ? (
                 <>
-                  <div className="my-1 h-px bg-[var(--cv-float-line)]" />
+                  <div aria-hidden className="of-menu-sep" />
                   <button type="button" onClick={() => { setMention(null); board.openLibrary('characters', id); }}
-                    className="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-[13px] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><Plus size={14} />{t('canvas.subjects.manage')}</button>
+                    className="of-menu-item"><span className="of-menu-icon"><Plus /></span>{t('canvas.subjects.manage')}</button>
                 </>
               ) : null}
             </div>
@@ -1346,20 +1355,21 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                   {React.createElement(MODE_ICONS[shownMode!], { size: 14 })}<span className="truncate">{t(`canvas.modes.${shownMode}`)}</span><ChevronDown size={13} />
                 </button>
               )}>
-              <div className={`w-[232px] p-1 ${CARD}`}>
-                <div className="flex h-7 items-center px-2 text-[12px] text-[var(--cv-ink-3)]">{t('canvas.modes.title')}</div>
+              {/* the popup menu (globals.css .of-menu) */}
+              <div className={`${MENU} w-[232px]`}>
+                <div className="of-menu-header">{t('canvas.modes.title')}</div>
                 {/* only the ways this model makes a clip; its references as one, saying what it takes */}
                 {ways.map((m) => {
                   const on = m === shownMode || (m === 'omni' && shownMode === 'refs') || (m === 'refs' && shownMode === 'omni');
                   return (
                     <button key={m} type="button" onClick={() => { setOpts({ mode: m, frames: undefined }); setOpen(null); }}
-                      className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)] ${on ? 'bg-[var(--cv-float-hover)]' : ''}`}>
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--cv-chip)] text-[var(--cv-ink-2)]">{React.createElement(MODE_ICONS[m], { size: 15 })}</span>
+                      data-two-line="" className="of-menu-item">
+                      <span className="of-menu-icon">{React.createElement(MODE_ICONS[m], { size: 15 })}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] leading-5">{t(`canvas.modes.${m}`)}</span>
-                        <span className="block truncate text-[11.5px] leading-4 text-[var(--cv-ink-3)]">{m === 'omni' || m === 'refs' ? takes : t(`canvas.modes.about.${m}`)}</span>
+                        <span className="block">{t(`canvas.modes.${m}`)}</span>
+                        <span className="of-menu-sub truncate">{m === 'omni' || m === 'refs' ? takes : t(`canvas.modes.about.${m}`)}</span>
                       </span>
-                      {on ? <Check size={14} className="shrink-0 text-[var(--cv-ink-2)]" /> : null}
+                      {on ? <Check aria-hidden /> : null}
                     </button>
                   );
                 })}

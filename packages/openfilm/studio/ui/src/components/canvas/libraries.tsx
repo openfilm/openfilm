@@ -465,10 +465,11 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
             <div className="relative">
               <button type="button" className={current ? secondary : primary} onClick={() => { setKind(tab === 'all' ? 'person' : tab); setStep(step === 'menu' ? null : 'menu'); }}><Plus size={14} />{t('canvas.characters.create')}</button>
               {step === 'menu' ? (
-                <div className={`absolute bottom-11 w-[200px] rounded-[12px] bg-[var(--cv-float)] p-1 text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)] ${current ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}>
-                  <button type="button" className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-[13px] hover:bg-[var(--cv-float-hover)]" onClick={() => { setName(''); setAbout(''); setStep('generate'); }}><Sparkles size={14} />{t('canvas.characters.generateNew')}</button>
-                  <button type="button" className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-[13px] hover:bg-[var(--cv-float-hover)]" onClick={() => { void onImport().then((paths) => { if (paths.length) { setChosen(paths); setName(''); setAbout(''); setStep('name'); } else setStep(null); }); }}><Upload size={14} />{t('canvas.characters.fromComputer')}</button>
-                  <button type="button" className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-[13px] hover:bg-[var(--cv-float-hover)]" onClick={() => { setChosen([]); setStep('import'); }}><ImageIcon size={14} />{t('canvas.characters.fromAssets')}</button>
+                /* the popup menu (globals.css .of-menu) */
+                <div className={`of-menu absolute bottom-11 w-[200px] ${current ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}>
+                  <button type="button" className="of-menu-item" onClick={() => { setName(''); setAbout(''); setStep('generate'); }}><span className="of-menu-icon"><Sparkles /></span>{t('canvas.characters.generateNew')}</button>
+                  <button type="button" className="of-menu-item" onClick={() => { void onImport().then((paths) => { if (paths.length) { setChosen(paths); setName(''); setAbout(''); setStep('name'); } else setStep(null); }); }}><span className="of-menu-icon"><Upload /></span>{t('canvas.characters.fromComputer')}</button>
+                  <button type="button" className="of-menu-item" onClick={() => { setChosen([]); setStep('import'); }}><span className="of-menu-icon"><ImageIcon /></span>{t('canvas.characters.fromAssets')}</button>
                 </div>
               ) : null}
             </div>

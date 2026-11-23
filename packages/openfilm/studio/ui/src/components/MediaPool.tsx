@@ -15,6 +15,7 @@
  * (`sources`), and does each change through a callback; the listing it passes next shows the result.
  */
 import React from 'react';
+import { flushSync } from 'react-dom';
 import resourceStyles from './ProjectsView.module.css';
 import { ResourceDestinationDialog } from './ResourceDestinationDialog';
 import { setResourceClipboard, useResourceClipboard } from '@/lib/resource-clipboard';
@@ -966,9 +967,16 @@ export function MediaPool({
   /* a callback ref: watched from when the element is there, however late it comes */
   const [rootEl, setRootEl] = React.useState<HTMLDivElement | null>(null);
   const [paneWidth, setPaneWidth] = React.useState(0);
-  React.useEffect(() => {
-    if (!rootEl || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([entry]) => setPaneWidth(Math.round(entry?.contentRect.width ?? 0)));
+  /* measured before the first frame is painted, and again before each frame its width changes in (a ResizeObserver
+     runs then; flushSync draws its answer in that frame): drawn once at the wrong width, the bar would flash its
+     fuller form. Put away (the drawer hidden while the chat shows) it measures 0: what it was stays, so the pane opened
+     again is drawn as it was. */
+  React.useLayoutEffect(() => {
+    if (!rootEl) return undefined;
+    const take = (width: number) => { if (width > 0) setPaneWidth(Math.round(width)); };
+    take(rootEl.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([entry]) => flushSync(() => take(entry?.contentRect.width ?? 0)));
     ro.observe(rootEl);
     return () => ro.disconnect();
   }, [rootEl]);

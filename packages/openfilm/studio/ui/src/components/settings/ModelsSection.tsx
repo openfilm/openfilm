@@ -175,14 +175,15 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
   const pick = (choice: Choice | null) => { setOpen(false); if (choice?.value !== current?.value) onPick(choice); };
   const connect = (id: string) => { setOpen(false); onConnect(id); };
 
-  const rowClass = 'flex w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left outline-none hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]';
+  /* a model's line, its name in line with its maker's (the icon's box and the gap before it) */
+  const indent = 'pl-[calc(var(--menu-row-px)+var(--menu-icon-box)+var(--menu-gap))]';
   const option = (choice: Choice | null, text: string) => {
     const selected = (choice?.value ?? '') === (current?.value ?? '');
     return (
       <button key={choice?.value ?? ''} type="button" role="option" aria-selected={selected} onClick={() => pick(choice)}
-        className={`${rowClass} h-9 pl-[38px] text-[14px] ${choice ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
+        className={`of-menu-item ${indent} ${choice ? '' : 'text-[var(--menu-muted)]'}`}>
         <span className="min-w-0 flex-1 truncate">{text}</span>
-        {selected ? <Check size={16} className="shrink-0" /> : null}
+        {selected ? <Check aria-hidden /> : null}
       </button>
     );
   };
@@ -190,15 +191,15 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
   const heading = (p: OwnProvider, connectable: boolean) => {
     const inner = (
       <>
-        <span className="flex w-4 justify-center"><ProviderMark id={p.id} size={15} /></span>
+        <span className="of-menu-icon"><ProviderMark id={p.id} size={15} /></span>
         <span className="min-w-0 flex-1 truncate">{p.name}</span>
-        {connectable ? <span className="shrink-0 text-[12.5px] font-normal text-[var(--text-faint)] group-hover:text-[var(--text)]">{t('settings.providers.connect')}</span> : null}
+        {connectable ? <span className="of-menu-hint group-hover:text-[var(--menu-text)]">{t('settings.providers.connect')}</span> : null}
       </>
     );
     return connectable ? (
       <button type="button" data-connect onClick={() => connect(p.id)}
-        className={`${rowClass} group h-8 text-[13px] font-medium text-[var(--text-muted)]`}>{inner}</button>
-    ) : <div className="flex h-8 items-center gap-2.5 px-2.5 text-[13px] font-medium text-[var(--text-muted)]">{inner}</div>;
+        className="of-menu-item group text-[length:var(--menu-font-small)] text-[var(--menu-muted)]">{inner}</button>
+    ) : <div className="of-menu-header min-h-[var(--menu-row-h)] gap-[var(--menu-gap)]">{inner}</div>;
   };
 
   const trigger = (
@@ -215,8 +216,9 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
   return (
     <div className="shrink-0">
       <Popover open={open} onOpenChange={setOpen} placement="auto" align="end" layer={10060} trigger={trigger}>
+        {/* the popup menu (globals.css .of-menu) */}
         <div ref={list} role="listbox" aria-label={label} onKeyDown={onKeyDown}
-          className="max-h-[min(480px,var(--popover-max-h))] w-[340px] overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--bg-raised)] p-1.5 shadow-[var(--shadow-lg)]">
+          className="of-menu max-h-[min(480px,var(--popover-max-h))] w-[340px] overflow-y-auto">
           {connected.map((p) => (
             <div key={p.id} role="group" aria-label={p.name} className="pb-1">
               {heading(p, false)}
@@ -225,14 +227,15 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
           ))}
           {connected.length ? option(null, t('settings.models.none')) : null}
           {waiting.length ? (
-            <div className={connected.length ? 'mt-1.5 border-t border-[var(--border)] pt-1.5' : ''}>
-              <div className="px-2.5 pb-1 pt-1.5 text-[12px] text-[var(--text-faint)]">{t('settings.models.notConnected')}</div>
+            <div>
+              {connected.length ? <div aria-hidden className="of-menu-sep" /> : null}
+              <div className="of-menu-header">{t('settings.models.notConnected')}</div>
               {waiting.map((p) => (
                 <div key={p.id} role="group" aria-label={`${p.name}: ${t('settings.providers.connect')}`} className="pb-1">
                   {heading(p, true)}
                   {choicesOf(p).map((c) => (
                     <button key={c.value} type="button" tabIndex={-1} onClick={() => connect(p.id)}
-                      className={`${rowClass} h-8 pl-[38px] text-[13.5px] text-[var(--text-faint)] hover:text-[var(--text-muted)]`}>
+                      className={`of-menu-item ${indent} text-[var(--menu-muted)]`}>
                       <span className="min-w-0 flex-1 truncate">{c.name}</span>
                     </button>
                   ))}
