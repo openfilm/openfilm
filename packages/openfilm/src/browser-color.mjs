@@ -5,10 +5,11 @@
  * iPhone's HLG) through its own tone mapping, which neither ffmpeg's conversion nor the Mac's own matches (an iPhone
  * 4K HLG frame: 8 and 23 levels apart on average), and a CSS filter (brightness, contrast, saturate…) by its own
  * arithmetic. Both act on each pixel alone, by its color, so they are learned as a table: a picture of flat patches,
- * one for each of 17 × 17 × 17 colors of the file's own kind (its codec, depth, matrix, primaries, transfer and
+ * one for each of 33 × 33 × 33 colors of the file's own kind (its codec, depth, matrix, primaries, transfer and
  * range), is shown by the browser through the same CSS, captured, and each patch read. That is a 3D LUT from the
  * file's colors (as R'G'B', its matrix undone, full range) to the picture the browser shows. Measured on that iPhone
- * frame: 0.54 levels apart on average (3 at most); through brightness·contrast·saturate, 0.67 (5).
+ * frame: 0.54 levels apart on average (3 at most) with 17 colors a side; through brightness·contrast·saturate, 0.67 (5)
+ * with 17, 0.49 (4) with 33, which is what is learned.
  *
  * A table is kept per browser, machine, kind and filter, in OpenFilm's shared cache, and learned in a few seconds the
  * first time. What a table cannot hold (a filter that reads other pixels: a blur, a shadow; a kind whose patches cannot
@@ -21,13 +22,15 @@ import { join } from 'node:path';
 import { sharedHome } from './locations.mjs';
 import { hash } from './shared.mjs';
 
-/** Changing how tables are learned makes new ones. */
-const VERSION = 1;
-/** Colors along each side of a table. */
-const SIDE = 17;
-/** A patch's side in pixels: a whole block of 4:2:0's color, so no patch's color bleeds into another's. */
-const PATCH = 16;
-const COLUMNS = 72;
+/** Changing how tables are learned makes new ones (2: 33 colors a side, not 17). */
+const VERSION = 2;
+/** Colors along each side of a table: 33 is near twice as close to the browser as 17 (on an iPhone HLG frame through
+    a filter, 0.49 levels apart on average instead of 0.67, 1% of pixels two or more apart instead of 12%). */
+const SIDE = 33;
+/** A patch's side in pixels: whole blocks of 4:2:0's color and of the codecs' transforms, so no patch's color bleeds
+    into another's; its middle half is read. */
+const PATCH = 8;
+const COLUMNS = 192;
 /** Pixels apart within one patch's middle past which the browser is not showing each color as one (dither, noise). */
 const SPREAD = 2;
 
@@ -42,9 +45,14 @@ const PER_PIXEL = new Set(['brightness', 'contrast', 'saturate', 'grayscale', 's
  * @returns {Kind | null}
  */
 export function lookKind(stream, source = 'video') {
-  if (source === 'image') return { source: 'image', codec: 'png', depth: 8, matrix: 'rgb', primaries: 'bt709', transfer: 'iec61966-2-1', range: 'pc' };
-  if (!stream) return null;
   const said = (/** @type {unknown} */ v) => (typeof v === 'string' && v && v !== 'unknown' ? v : null);
+  if (source === 'image') {
+    /* a still's colors as its file says them: a PNG of 16 bits, and one that says it is HDR (its cICP: a frame taken
+       from an iPhone's HLG footage is BT.2020 and HLG), which the browser tone-maps as it does the footage */
+    const depth = /^(rgb48|rgba64|gray16|ya16)/.test(String(stream?.pix_fmt)) ? 16 : 8;
+    return { source: 'image', codec: 'png', depth, matrix: 'rgb', primaries: said(stream?.color_primaries), transfer: said(stream?.color_transfer), range: 'pc' };
+  }
+  if (!stream) return null;
   const codec = String(stream.codec_name);
   const depth = /^yuvj?420p$/.test(stream.pix_fmt) ? 8 : stream.pix_fmt === 'yuv420p10le' ? 10 : 0;
   if (!depth || !['hevc', 'h264'].includes(codec) || (codec === 'h264' && depth !== 8)) return null;
@@ -87,12 +95,19 @@ async function patches(kind, dir) {
   const level = (/** @type {number} */ i) => i / (SIDE - 1);
   const colors = Array.from({ length: SIDE ** 3 }, (_, i) => [level(i % SIDE), level(Math.floor(i / SIDE) % SIDE), level(Math.floor(i / SIDE / SIDE))]);
   if (kind.source === 'image') {
-    const rgb = Buffer.alloc(w * h * 3);
+    const wide = kind.depth > 8;
+    const rgb = Buffer.alloc(w * h * 3 * (wide ? 2 : 1));
     colors.forEach(([r, g, b], i) => {
       const px = (i % COLUMNS) * PATCH, py = Math.floor(i / COLUMNS) * PATCH;
-      for (let y = 0; y < PATCH; y++) for (let x = 0; x < PATCH; x++) rgb.set([r, g, b].map((v) => Math.round(v * 255)), ((py + y) * w + px + x) * 3);
+      for (let y = 0; y < PATCH; y++) for (let x = 0; x < PATCH; x++) {
+        const o = ((py + y) * w + px + x) * 3;
+        [r, g, b].forEach((v, c) => { if (wide) rgb.writeUInt16BE(Math.round(v * 65535), (o + c) * 2); else rgb[o + c] = Math.round(v * 255); });
+      }
     });
-    await run(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${w}x${h}`, '-i', 'pipe:0', '-frames:v', '1', join(dir, 'patches.png')], rgb);
+    /* its colors said as the still says them (ffmpeg writes them as the PNG's cICP) */
+    const tags = [kind.primaries && `color_primaries=${kind.primaries}`, kind.transfer && `color_trc=${kind.transfer}`].filter(Boolean).join(':');
+    await run(['-f', 'rawvideo', '-pix_fmt', wide ? 'rgb48be' : 'rgb24', '-s', `${w}x${h}`, '-i', 'pipe:0', ...(tags ? ['-vf', `setparams=${tags}:colorspace=gbr:range=pc`] : []),
+      '-frames:v', '1', join(dir, 'patches.png')], rgb);
     return { name: 'patches.png', w, h };
   }
   const [kr, kb] = MATRICES[kind.matrix];

@@ -21,14 +21,14 @@
  * browser. The parts composed here join the parts a browser draws, encoded the same way (render.mjs).
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clipSpan, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { footageFrames, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { hardwareDecoding } from './encoders.mjs';
 import { ffmpegRate } from './rate.mjs';
-import { ffmpeg, fileOf, outDir } from './shared.mjs';
+import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
 
 /**
  * @typedef {import('./rate.mjs').Rate} Rate
@@ -49,6 +49,8 @@ import { ffmpeg, fileOf, outDir } from './shared.mjs';
 const COST = { browser: 34, picture: 36, composed: 2 };
 /** A stretch is composed when that costs less than this share of drawing it. */
 const WORTH = 0.8;
+/** Changing how a way is composed or checked forgets the ways found alike before. */
+const CHECKS = 1;
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
 const pageLayers = () => {
@@ -166,11 +168,11 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       if (stream?.field_order && !['progressive', 'unknown'].includes(stream.field_order)) { layer.why.push('fields'); continue; }
     } else {
       /* a still with an alpha shows what is under it through its clear parts: drawn by the browser */
-      const still = await probed(layer.file);
-      if (!still) { layer.why.push('a still not read'); continue; }
-      if (/^(rgba|bgra|argb|abgr|ya|gbrap|yuva|pal8)/.test(String(still.pix_fmt))) { layer.why.push('a still with alpha'); continue; }
+      stream = await probed(layer.file);
+      if (!stream) { layer.why.push('a still not read'); continue; }
+      if (/^(rgba|bgra|argb|abgr|ya|gbrap|yuva|pal8)/.test(String(stream.pix_fmt))) { layer.why.push('a still with alpha'); continue; }
     }
-    const kind = f.kind === 'video' ? lookKind(stream) : lookKind(null, 'image');
+    const kind = f.kind === 'video' ? lookKind(stream) : lookKind(stream, 'image');
     if (!kind) { layer.why.push('a kind of picture not learned'); continue; }
     const cube = await learnedLook(browser, kind, /** @type {string} */ (layer.filter), { renderer });
     if (!cube) { layer.why.push('colors not learned'); continue; }
@@ -294,11 +296,16 @@ export function composeRuns(film, states, f0, f1, fps, duration, { grid, least, 
     else runs.push({ a, b, composed });
   };
   const mp = pixels / 1e6;
-  /* is a stretch worth composing: the pictures of its pages, drawn alone, and its frames composed, against its frames drawn */
+  /** @type {Set<number>} the pages' pictures a stretch composed before needs: drawn once, for every stretch */
+  const drawn = new Set();
+  /* is a stretch worth composing: the pictures of its pages not drawn yet, drawn alone, and its frames composed,
+     against its frames drawn */
   const worth = (/** @type {number} */ a, /** @type {number} */ b) => {
     const pictures = new Set();
-    for (let f = a; f < b; f++) if (states[f - f0]) pictures.add(states[f - f0]);
-    return pictures.size * COST.picture * mp + (b - a) * COST.composed * mp < WORTH * ((b - a) * COST.browser * mp) / Math.max(1, workers);
+    for (let f = a; f < b; f++) if (states[f - f0] && !drawn.has(states[f - f0])) pictures.add(states[f - f0]);
+    const yes = pictures.size * COST.picture * mp + (b - a) * COST.composed * mp < WORTH * ((b - a) * COST.browser * mp) / Math.max(1, workers);
+    if (yes) for (const p of pictures) drawn.add(p);
+    return yes;
   };
   let at = f0;
   for (let f = f0; f <= f1; f++) {
@@ -519,10 +526,11 @@ export const alikeComposed = (far) => !!far && far.most < BLOCK_APART && far.mea
  * picture at frame f, a PNG with alpha at the export's size.
  * @param {{ seek: (t: number) => Promise<unknown>, capture: (how: { format: 'png' }) => Promise<Buffer> }} drawn
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} f1
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string> }} how
- * @returns {Promise<{ checked: number, refused: string[] }>}
+ * A way found alike is remembered (`known`, by the browser it was found with): it is not checked again.
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string }} how
+ * @returns {Promise<{ checked: number, known: number, refused: string[] }>}
  */
-export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture }) {
+export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known }) {
   const fps = rate.fps;
   /** @type {Map<string, Layer[]>} */
   const ways = new Map();
@@ -536,8 +544,15 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
   }
   /** @type {string[]} */
   const refused = [];
-  let checked = 0, warm = false;
-  for (const layers of ways.values()) {
+  let checked = 0, skipped = 0, warm = false;
+  /* the ways found alike before, by this browser on this machine (composeFilm's `known`) */
+  const book = join(looksDir(), 'alike.json');
+  /** @type {Record<string, number>} */
+  let alike = {};
+  try { alike = known ? JSON.parse(readFileSync(book, 'utf8')) : {}; } catch { alike = {}; }
+  const keyOf = (/** @type {string} */ way) => hash(Buffer.from(`${known}\0${scale}\0${way}`));
+  for (const [way, layers] of ways.entries()) {
+    if (known && alike[keyOf(way)]) { skipped++; continue; }
     /* a frame a quarter into one of its clips, where everything on is composed */
     let f = -1;
     for (const l of layers) {
@@ -560,11 +575,17 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
     const p = placed(layers[0], scale);
     const far = await composedApart(plan, film, shot, { size, scale, rate, pictures }, { x: p.x, y: p.y, w: p.cw, h: p.ch });
     checked++;
-    if (alikeComposed(far)) continue;
+    if (alikeComposed(far)) {
+      if (known) {
+        alike[keyOf(way)] = Date.now();
+        try { writeFileSync(`${book}.${process.pid}`, JSON.stringify(alike)); renameSync(`${book}.${process.pid}`, book); } catch { /* checked again next time */ }
+      }
+      continue;
+    }
     for (const l of layers) { l.look = null; l.why.push(`not the browser's picture (${far ? `${far.mean.toFixed(2)} apart, a block ${far.most}` : 'could not compare'})`); }
     refused.push(...layers.map((l) => l.id));
   }
-  return { checked, refused };
+  return { checked, known: skipped, refused };
 }
 
 /**
@@ -618,7 +639,9 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, s
       }
       return /** @type {Promise<string>} */ (made.get(state));
     };
-    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture });
+    /* a way checked alike before by this browser, on this machine, is not checked again */
+    const known = JSON.stringify([CHECKS, browser.version(), renderer, process.platform, process.arch]);
+    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known });
     await drawn.close().catch(() => {});
     drawn = null;
     const runs = composeRuns(film, states, f0, f1, rate.fps, end, { grid: second, least: second, pixels: size.w * size.h, workers });

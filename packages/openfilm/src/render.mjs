@@ -517,8 +517,14 @@ export async function render(args, opts = {}) {
       const pictures = new Map();
       /* the pages' pictures over the composed chunks, drawn one after another from now on, while the first are composed */
       if (composing) for (const c of read) for (const pic of composedPlans.get(c)?.pictures ?? []) composing.picture(pic.at, pic.state).catch(() => {});
-      const reading = (async () => {
-        for (const c of read) {
+      /* the chunks read or composed here, each by an ffmpeg of its own. With the graphics chip's encoder (its own
+         circuit) the processor's share is the filters, and a few run at once; x264 and x265 take every core alone,
+         and two at once come to less than one (a 4K master: 11 frames a second against 13) */
+      const readQueue = [...read];
+      /* (footage read straight draws its captions' pictures in one page as it goes: one at a time) */
+      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(3, Math.floor(machine().cores / 2))) : 1;
+      const readOne = async () => {
+        for (let c = readQueue.shift(); c; c = readQueue.shift()) {
           if (stop.signal.aborted) return;
           const made = composedPlans.get(c);
           if (made && composing) {
@@ -561,7 +567,8 @@ export async function render(args, opts = {}) {
           straightFrames += c.b - c.a;
           for (let n = c.a; n < c.b; n++) progress();
         }
-      })();
+      };
+      const reading = Promise.all(Array.from({ length: Math.min(together, Math.max(1, readQueue.length)) }, readOne)).then(() => {});
       const runs = [...pages.map((film) => draw(film)()), reading];
       try {
         await unlessCancelled(Promise.all(runs));

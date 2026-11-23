@@ -30,6 +30,12 @@ test('a clip\'s colors are learned through the CSS filters that change each pixe
   assert.equal(lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p', height: 480 })?.matrix, 'smpte170m');
   assert.equal(lookKind({ codec_name: 'h264', pix_fmt: 'yuv422p', height: 1080 }), null);
   assert.equal(lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p10le', height: 1080 }), null);
+  /* a still as its file says it: a frame taken from HLG footage, 16 bits and its cICP saying BT.2020 and HLG, is
+     learned as such (the browser tone-maps it); a plain JPEG has no colors said */
+  assert.deepEqual(lookKind({ pix_fmt: 'rgb48be', color_space: 'gbr', color_transfer: 'arib-std-b67', color_primaries: 'bt2020' }, 'image'),
+    { source: 'image', codec: 'png', depth: 16, matrix: 'rgb', primaries: 'bt2020', transfer: 'arib-std-b67', range: 'pc' });
+  assert.deepEqual(lookKind({ pix_fmt: 'yuvj420p', color_space: 'bt470bg' }, 'image'),
+    { source: 'image', codec: 'png', depth: 8, matrix: 'rgb', primaries: null, transfer: null, range: 'pc' });
 });
 
 test('a picture lands where CSS fits it in its box: cover crops at its position, contain and fill fit inside', () => {
@@ -60,7 +66,10 @@ test('composed where every picture on is composed with pages only over them, and
   assert.deepEqual(composeRuns(film, still, 0, frames, fps, 10, { grid: 10, least: 10, pixels: 640 * 360, workers: 1 }), [{ a: 0, b: 100, composed: true }]);
   /* pages that change on every frame of the second half: those drawn, their pictures cost what the frames do */
   const moving = Int32Array.from({ length: frames }, (_, f) => (f < 50 ? 1 : f + 2));
-  assert.deepEqual(composeRuns(film, moving, 0, frames, fps, 10, { grid: 10, least: 10, pixels: 640 * 360, workers: 1 }), [{ a: 0, b: 50, composed: true }, { a: 50, b: 100, composed: false }]);
+  assert.deepEqual(composeRuns(film, moving, 0, frames, fps, 10, { grid: 10, least: 10, pixels: 640 * 360, workers: 3 }), [{ a: 0, b: 50, composed: true }, { a: 50, b: 100, composed: false }]);
+  /* a short last stretch whose pictures are drawn for the stretches before costs only its frames: composed */
+  const tail = Int32Array.from({ length: 95 }, (_, f) => (f < 60 ? 1 : 2));
+  assert.deepEqual(composeRuns(film, tail, 0, 95, fps, 9.5, { grid: 30, least: 30, pixels: 2160 * 3840, workers: 3 }), [{ a: 0, b: 95, composed: true }]);
 });
 
 test('a plan: each clip on its frames from the second it shows, the pages\' pictures over the frames each is on', () => {
