@@ -234,7 +234,7 @@
         "es": "Scopes"
       },
       "edge": "right",
-      "size": 312,
+      "size": 280,
       "min": [
         220,
         200
@@ -254,7 +254,7 @@
         "es": "Planos"
       },
       "edge": "bottom",
-      "size": 112,
+      "size": 96,
       "min": [
         240,
         88
@@ -274,7 +274,7 @@
         "es": "Gradación"
       },
       "edge": "bottom",
-      "size": 330,
+      "size": 280,
       "min": [
         320,
         220

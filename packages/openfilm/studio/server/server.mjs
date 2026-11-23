@@ -775,7 +775,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { order: workbenchOrder() });
     }
     /* an own plugin's routes, `plugins/<id>/…`, from its server.mjs, while it is on (plugin-servers.mjs) */
-    if (parts[0] === 'plugins' && parts.length > 2) return pluginServers.route(req, res, parts[1], parts.slice(2), url);
+    /* but a clip's balance worked out (the color plugin's) is also the edit's own Auto adjust (inspector-color), so it
+       is answered with that plugin off too: POST plugins/color/projects/<id>/clips/<clip>/balance */
+    if (parts[0] === 'plugins' && parts.length > 2) {
+      const balance = parts[1] === 'color' && req.method === 'POST' && parts.length === 7 && parts[2] === 'projects' && parts[4] === 'clips' && parts[6] === 'balance';
+      return pluginServers.route(req, res, parts[1], parts.slice(2), url, { always: balance });
+    }
     if (parts[0] === 'plugins' && parts.length === 2 && req.method === 'PUT') {
       const { on } = /** @type {{ on?: unknown }} */ (await readJson(req) ?? {});
       /* on: true or false; null: removed (one that comes with OpenFilm is only turned off) */

@@ -142,10 +142,11 @@ export function createPluginServers({ emit }) {
   return {
     /**
      * Answer `/api/plugins/<id>/<parts…>`: the route of a plugin that is on, else 404.
-     * @param {Req} req @param {Res} res @param {string} id @param {string[]} parts @param {URL} url
+     * `always`: answered whether or not it is on (a route the edit itself uses: server.mjs says which).
+     * @param {Req} req @param {Res} res @param {string} id @param {string[]} parts @param {URL} url @param {{ always?: boolean }} [how]
      */
-    async route(req, res, id, parts, url) {
-      if (!pluginStates().some((p) => p.id === id && p.on)) throw new HttpError(404, 'no such API');
+    async route(req, res, id, parts, url, { always = false } = {}) {
+      if (!always && !pluginStates().some((p) => p.id === id && p.on)) throw new HttpError(404, 'no such API');
       let routes;
       /* a 500, which Studio's log keeps (server.mjs) */
       try { routes = await load(id); } catch (e) {

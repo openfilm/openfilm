@@ -6,15 +6,15 @@
     "histogram": "Histogram"
   },
   "clips": "{n} clips",
-  "footage": "Footage",
+  "footage": "Shot as",
   "layers": "Layers",
-  "own": "This shot",
-  "ownMany": "Each shot's own",
-  "shared": "Shared by {n} clips",
+  "own": "This shot only",
+  "ownMany": "Each shot on its own",
+  "shared": "Used by {n} shots",
   "filter": "Filter",
   "lut": "LUT",
-  "addShared": "Shared",
-  "addSharedTip": "One layer the picked clips share: change it once, they all change",
+  "addShared": "Group",
+  "addSharedTip": "One layer the picked shots share: change it once, they all change",
   "importLut": "Import LUT",
   "exportLut": "Export LUT",
   "detach": "Make it this clip's",
@@ -76,7 +76,8 @@
   "removeOp": "Remove this operation",
   "op": {
     "balance": "Balance",
-    "match": "Match"
+    "match": "Match",
+    "hsl": "HSL"
   },
   "pickMatch": "Click a shot: this one is matched to its color",
   "pickCopy": "Click shots to copy this grade to them",
@@ -96,8 +97,8 @@
   "stack": "This shot's grade",
   "stackMany": "Grade of {n} shots",
   "stackHint": "Applied top to bottom",
-  "empty": "Empty",
-  "output": "Output · Rec.709",
+  "empty": "Not adjusted",
+  "output": "To the screen · Rec.709",
   "key": {
     "temperature": "Temperature",
     "tint": "Tint",
@@ -105,7 +106,12 @@
     "contrast": "Contrast",
     "highlights": "Highlights",
     "shadows": "Shadows",
-    "saturation": "Saturation"
+    "saturation": "Saturation",
+    "whites": "Whites",
+    "blacks": "Blacks",
+    "brilliance": "Brilliance",
+    "vibrance": "Vibrance",
+    "fade": "Fade"
   },
   "hue": "Hue",
   "styles": "Styles",
@@ -161,5 +167,57 @@
   "drawnOut": "Output · as shown",
   "hueDrawn": "Hue curves can’t be drawn on a page or a still: not here",
   "exportLutDrawn": "A page’s or a still’s grade is drawn by the browser itself, not exported as a LUT",
-  "scrubTip": "Drag across: move through the shot"
+  "scrubTip": "Drag across: move through the shot",
+  "footageTip": "How this footage was shot. Phone and ordinary camera video: Ordinary video. Log footage (it looks grey): pick its camera, so its color comes back.",
+  "showLayer": "Show this layer again",
+  "hideLayer": "Turn this layer off for a look (not saved)",
+  "adviceCount": "{n} to check",
+  "advice": "Suggestions",
+  "looking": "Looking at the picture…",
+  "adviceMany": "Several shots picked: suggestions are per shot, pick one to see its own.",
+  "adviceOk": "Checked: exposure, white balance and saturation are in the usual ranges.",
+  "ignore": "Ignore (meant this way)",
+  "fix": {
+    "log": "Pick the footage",
+    "clipped": "Lower highlights",
+    "crushed": "Lift shadows",
+    "jump": "Match to {name}"
+  },
+  "find": {
+    "log": "Flat and grey, like camera log footage",
+    "logBody": "Pick its camera under \"Shot as\" on the left so its color comes back. Not sure which? Ask your agent.",
+    "clipped": "{n}% is blown out to white",
+    "clippedBody": "Lowering the highlights brings some detail back; ignore it for a white page or a bright window.",
+    "crushed": "{n}% is crushed to black",
+    "crushedBody": "Lifting the shadows shows what is in the dark; ignore it for a night or a silhouette.",
+    "dark": "Dark (middle at {ire} IRE)",
+    "darkBody": "Usually 33–52 IRE. Auto balance brightens it some; ignore it for a night scene.",
+    "bright": "Bright (middle at {ire} IRE)",
+    "brightBody": "Usually 33–52 IRE. Auto balance brings it down a little; ignore it for a white page or snow.",
+    "cast": "A {cast} cast ({k} K)",
+    "castBody": "What should be grey has a color. Auto balance or the white picker takes it away; ignore it if you want this mood.",
+    "skin": "Skin tones lean {way}",
+    "skinBody": "With people in it, adjust it under Hue or ask your agent; without (wood, sand), ignore it.",
+    "jump": "Does not match the shot before: {name}",
+    "jumpBody": "At the cut: brightness {ire} IRE, white {k} K. Match it for the same scene; a new scene may differ."
+  },
+  "cast": {
+    "warm": "warm",
+    "cool": "cool",
+    "green": "green",
+    "magenta": "magenta"
+  },
+  "skinYellow": "yellow",
+  "skinRed": "red",
+  "askAgent": "Ask your agent",
+  "askNote": "Puts the sentence in the chat box; edit it before you send.",
+  "ask": {
+    "restore": "This shot looks grey, bring back its normal color",
+    "match": "Make all the shots match",
+    "film": "Give the whole film a warm, cinematic look",
+    "skin": "Make the skin in this shot look more natural"
+  },
+  "moreActions": "More",
+  "hideScopes": "Hide scopes",
+  "showScopes": "Show scopes"
 }

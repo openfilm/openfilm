@@ -133,4 +133,8 @@ export interface ColorHost {
   preview(write: import('./clip-color.ts').ColorWrite | null, ids: readonly string[]): void;
   /** `write` written as one step of the undo (`label` its name in the history); why not, or null. */
   commit(write: import('./clip-color.ts').ColorWrite, label?: string): Promise<string | null>;
+  /** Every video clip of the film, in its order: what the inspector's "Apply to all" copies a grade to. */
+  clips?(): import('./clip-color.ts').ColorClip[];
+  /** Show the color workbench, on the clips in hand (null or none: there is none to show). */
+  openDesk?: (() => void) | null;
 }

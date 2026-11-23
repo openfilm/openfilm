@@ -17,9 +17,9 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Link2, MessageSquarePlus, Minus, Palette, Pipette, Plus, RotateCcw, Sparkles, Unlink, Upload, Wand2 } from 'lucide-react';
+import { Activity, Check, Download, Eye, EyeOff, Link2, MessageSquarePlus, Minus, Palette, Pipette, Plus, RotateCcw, Sparkles, Unlink, Upload, Wand2, X } from 'lucide-react';
 import { addPluginWords, useLanguage, useT } from '@/i18n';
-import { chat, pluginApi, project as projectOf, toast } from '@/studio';
+import { blocks, chat, pluginApi, project as projectOf, toast } from '@/studio';
 import { useBlock } from '@/studio/react';
 import { MenuSelect } from '@/components/MenuSelect';
 import { Tooltip } from '@/components/Tooltip';
@@ -32,7 +32,7 @@ import {
 import { STANDARD, useColorFiles, readColorTexts, writtenHere, type ColorHost } from '@/lib/color-files';
 import { chainOf, partsOf, roleOf, withChain, OUTPUT, SDR_INPUT } from '../../../../../src/color/chain.mjs';
 import {
-  adjustOf, curvesOf, filterOfUrl, hueCurvesOf, isEmptyLayer, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PLAIN_CURVE,
+  adjustOf, curvesOf, filterOfUrl, hueCurvesOf, isEmptyLayer, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PLAIN_CURVE, ZONE_LIMIT,
   type HueCurve, type Points, type RgbCurve, type Wheel, type Zone,
 } from '../../../../../src/color/adjust.mjs';
 import { parseColorTransform } from '../../../../../src/color/ctf.mjs';
@@ -42,7 +42,9 @@ import { bake, cubeText } from '../../../../../src/color/ops.mjs';
 import { CurveEditor } from './CurveEditor';
 import { ScopeView, usePictures, useScopes, useThumbs, type Chain, type Scope } from './Scope';
 import type { FromWorker, Picked } from './scope-worker';
+import { overallOf, overallWheel } from './overall';
 import { ColorWheel } from './Wheels';
+import { useAdvice, useIgnored, type Finding } from './advice';
 
 addPluginWords('color', import.meta.glob('../../../../../plugins/color/i18n/*.json', { eager: true, import: 'default' }));
 
@@ -116,27 +118,13 @@ const TRACK: Partial<Record<AdjustKey, string>> = {
 };
 const UNIT: Partial<Record<AdjustKey, string>> = { exposure: ' EV' };
 
-/* the overall wheel: its puck is the white balance (temperature, tint), its line the exposure */
-const WARM = 0.0015;
-const overallWheel = (temperature: number, tint: number, exposure: number): Wheel => ({
-  r: 1 + WARM * temperature, g: 1 - WARM * tint, b: 1 - WARM * temperature, m: Math.min(1.99, Math.max(0.01, 1 + exposure / ADJUST_RANGE.exposure.max)),
-});
-const overallOf = (w: Wheel) => {
-  const clamp = (v: number, k: AdjustKey) => Math.min(ADJUST_RANGE[k].max, Math.max(ADJUST_RANGE[k].min, Math.round(v / ADJUST_RANGE[k].step) * ADJUST_RANGE[k].step));
-  return {
-    temperature: clamp((w.r - w.b) / (2 * WARM), 'temperature'),
-    tint: clamp(((w.r + w.b) / 2 - w.g) / WARM, 'tint'),
-    exposure: clamp((w.m - 1) * ADJUST_RANGE.exposure.max, 'exposure'),
-  };
-};
-
 type Tab = 'basic' | 'wheels' | 'curves' | 'hue' | 'styles';
 const TABS: readonly Tab[] = ['basic', 'wheels', 'curves', 'hue', 'styles'];
 const RGB: readonly RgbCurve[] = ['master', 'red', 'green', 'blue'];
 const HUES: readonly HueCurve[] = ['hueHue', 'hueSat', 'hueLum', 'lumSat', 'satSat'];
 const CHANNEL: Record<RgbCurve, string> = { master: '#e8e8e8', red: '#ff6b5e', green: '#4fd47a', blue: '#5b8cff' };
 /** The operations a person's controls write, by name; what else a layer holds is listed as it is. */
-const KNOWN: Record<string, Tab> = { adjust: 'basic', 'adjust-tone': 'wheels', curves: 'curves', 'hue-curves': 'hue' };
+const KNOWN: Record<string, Tab> = { adjust: 'basic', 'adjust-tone': 'wheels', 'adjust-vibrance': 'basic', 'adjust-fade': 'basic', curves: 'curves', 'hue-curves': 'hue' };
 
 /** The styles' first card: no filter. */
 const NONE = '\0none';
@@ -172,7 +160,7 @@ function Measured({ className, children }: { className: string; children: (box: 
 /** The film's frame aspect for shots and styles. */
 const THUMB_ASPECT = 16 / 9;
 
-export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onSeek, onPickPoint, onRefer, onLeave }: {
+export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onSeek, onPickPoint, onRefer, onAsk, onLeave }: {
   projectId: string;
   host: ColorHost;
   /** every video clip of the film, in its order */
@@ -188,6 +176,8 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
   onPickPoint?: (done: (point: { x: number; y: number } | null) => void) => void;
   /** The shots `ids` given to the chat as references (with an app that has one). */
   onRefer?: (ids: readonly string[]) => void;
+  /** A request written into the chat's message for the person to send, the shots `ids` its references (an app with a chat). */
+  onAsk?: (text: string, ids: readonly string[]) => void;
   /** Back to the edit, where footage is put in the film (said when the film has none). */
   onLeave?: () => void;
 }) {
@@ -204,7 +194,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
   /* the layer the controls change: the shot's own, or one of its chain */
   const [layer, setLayer] = React.useState<'own' | string>('own');
   React.useEffect(() => { if (layer !== 'own' && !chain.includes(layer)) setLayer('own'); }, [chain, layer]);
-  const [tab, setTab] = useKept<Tab>('openfilm.color.tab', 'wheels');
+  const [tab, setTab] = useKept<Tab>('openfilm.color.tab', 'basic');
   const [draft, setDraft] = React.useState<ColorWrite | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   /* a shot to be picked in the strip: the one to match to, or those to copy to */
@@ -223,6 +213,17 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
   /* the files read: every shot's chain (the strip shows each graded) and the chosen ones' own layers */
   const paths = React.useMemo(() => [...new Set([...chosen.map(ownPath), ...clips.flatMap((c) => chainOf(c.style))])], [chosen, clips]);
   const { text, ready } = useColorFiles(projectId, paths);
+
+  /* ── what is off in each shot (plugins/color adviceOf, what `openfilm color look` tells an agent), asked again when
+     anything its picture is made of changes; what the person ignores, kept ── */
+  const made = React.useMemo(() => clips.map((c) => [c.id, c.src, c.time?.join(',') ?? '', c.speed ?? 1, c.style ?? '',
+    ...chainOf(c.style).map((f) => (roleOf(f) === 'input' || roleOf(f) === 'output' ? f : `${f}=${text(f) ?? ''}`))].join('|')).join('\n'), [clips, text]);
+  const { advice, busy: advising } = useAdvice(projectId, made);
+  const [ignored, ignore] = useIgnored(projectId);
+  const findingsOf = React.useCallback((id: string): Finding[] => (advice?.get(id)?.findings ?? []).filter((f) => !ignored.has(`${id}:${f.kind}`)), [advice, ignored]);
+  /* a row of the stack lit a moment, to say "here" (the footage, when the picture looks like log) */
+  const [pulse, setPulse] = React.useState<string | null>(null);
+  const pulseAt = (what: string) => { setPulse(what); window.setTimeout(() => setPulse((now) => (now === what ? null : now)), 2200); };
 
   /* ── who changed what: each file and each shot's chain as last seen; a change this page did not write is someone
      else's (the agent's), told in the feed and lit for a moment where it shows ── */
@@ -288,7 +289,8 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
     return () => window.clearInterval(t);
   }, [feed.length]);
   const layerPath = layer === 'own' ? (first ? ownPath(first) : '') : layer;
-  const layerText = draft?.files.find((f) => f.path === layerPath)?.text ?? text(layerPath);
+  /* no shot in hand: no layer, and nothing asked of the project for it */
+  const layerText = layerPath ? draft?.files.find((f) => f.path === layerPath)?.text ?? text(layerPath) : null;
   const isCube = layer !== 'own' && !/\.(ctf|clf)$/i.test(layer);
   const filterHere = parts.after.map(filterOfUrl).find(Boolean) ?? null;
   const layerIsFilter = layer !== 'own' && filterOfUrl(layer) != null;
@@ -308,10 +310,24 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
     return out;
   }, [text]);
 
+  /* ── layers hidden for a look (`own`, or a file of the chain): shown without them, nothing written; any change
+     shows them all again ── */
+  const [off, setOff] = React.useState<ReadonlySet<string>>(() => new Set());
+  React.useEffect(() => { setOff(new Set()); }, [first?.id]);
+  const hide = (what: string) => {
+    const next = new Set(off);
+    if (next.has(what)) next.delete(what); else next.add(what);
+    setOff(next);
+    if (!next.size) { setDraft(null); host.preview(null, ids); return; }
+    const look: ColorWrite = { files: [], styles: chosen.map((c) => ({ id: c.id, style: withChain(c.style, chainOf(c.style).filter((f) => !next.has(f) && !(next.has('own') && f === ownPath(c)))) })) };
+    setDraft(look); host.preview(look, ids);
+  };
+
   /* ── changes: shown as dragged, written when let go ── */
-  const show = React.useCallback((write: ColorWrite) => { setDraft(write); host.preview(write, ids); }, [host, ids]);
+  const show = React.useCallback((write: ColorWrite) => { setOff((was) => (was.size ? new Set() : was)); setDraft(write); host.preview(write, ids); }, [host, ids]);
   const revert = React.useCallback(() => { setDraft(null); host.preview(null, ids); }, [host, ids]);
   const write = React.useCallback(async (next: ColorWrite, label = 'history.stepColor') => {
+    setOff((was) => (was.size ? new Set() : was));
     setDraft(null);
     for (const st of next.styles) ownStyles.current.set(st.id, Date.now());
     const failedWhy = await host.commit(next, label);
@@ -506,6 +522,10 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
                 {thumb ? <img src={thumb} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" /> : null}
                 <span className="absolute left-1 top-1 rounded-[4px] bg-black/70 px-1 font-mono text-[10px] leading-[14px] text-white/90">{String(i + 1).padStart(2, '0')}</span>
                 {graded ? <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent)] shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" aria-label={w('graded')} /> : null}
+                {findingsOf(c.id).length ? (
+                  <span className="absolute bottom-1.5 left-1 rounded-[4px] bg-[#e0a43a] px-1 text-[10px] font-medium leading-[14px] text-black/85 shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
+                    title={findingsOf(c.id).map((f) => findingTitle(w, f, clips)).join('\n')}>{w('adviceCount', { n: findingsOf(c.id).length })}</span>
+                ) : null}
                 {shared.length ? <span className="absolute inset-x-0 bottom-0 h-[3px]" style={{ background: groupColor(shared[0]!, groups) }} /> : null}
                 {along != null ? <span className="absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.6)]" style={{ left: `${along * 100}%` }} /> : null}
               </div>
@@ -582,7 +602,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
               <Swatch fill="#3a3a3c" />{w('drawnIn', { kind: w(first.kind === 'page' ? 'kindPage' : 'kindStill') })}
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-1">
+            <div className="flex items-center gap-2 rounded-[6px] px-1 transition-[box-shadow] duration-500" style={{ boxShadow: pulse === 'footage' ? GLOW : undefined }} title={w('footageTip')}>
               <Swatch fill="#3a3a3c" />
               <div className="min-w-0 flex-1">
                 <MenuSelect label={w('footage')} prefix={w('footage')} value={kindsHere.size === 1 ? [...kindsHere][0]! : ''} disabled={busy !== null} menuWidth="content" size="xs"
@@ -593,6 +613,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
           <Joint />
           {parts.layers.filter((l) => l !== ownPath(first)).map((l) => (
             <StackRow key={l} on={layer === l} lit={lit.has(l)} onPick={() => setLayer(l)} swatch={<Swatch fill={groupColor(l, groups)} />} name={layerName(l)} note={w('shared', { n: sharedBy(l) })}
+              hidden={off.has(l)} onHide={() => hide(l)} hideLabel={w(off.has(l) ? 'showLayer' : 'hideLayer')}
               actions={<>
                 {pointAt(l)}
                 {roleOf(l) === 'layer' && /\.(ctf|clf)$/i.test(l) && chosen.length === 1 ? <RowAction label={w('detach')} onClick={() => { void write(detachWrite(first, text, l, STANDARD)).then(() => setLayer('own')); }}><Unlink size={11} /></RowAction> : null}
@@ -600,6 +621,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
               </>} />
           ))}
           <StackRow on={layer === 'own'} lit={chosen.some((c) => lit.has(ownPath(c)))} onPick={() => setLayer('own')} swatch={<Swatch fill="var(--accent)" />} name={chosen.length > 1 ? w('ownMany') : w('own')}
+            hidden={off.has('own')} onHide={() => hide('own')} hideLabel={w(off.has('own') ? 'showLayer' : 'hideLayer')}
             note={chosen.length > 1 ? w('clips', { n: chosen.length }) : summary(ownPath(first)) || w('empty')}
             actions={chosen.length === 1 && text(ownPath(first)) ? pointAt(ownPath(first)) : undefined} />
           {parts.after.map((l) => {
@@ -607,6 +629,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
             const item = filterItemOf(l);
             return (
               <StackRow key={l} on={layer === l} lit={lit.has(l)} onPick={() => { setLayer(l); if (f) setTab('styles'); }} swatch={<Swatch fill={f ? 'linear-gradient(135deg,#e2b07a,#7a8fb0)' : '#555'} />}
+                hidden={off.has(l)} onHide={() => hide(l)} hideLabel={w(off.has(l) ? 'showLayer' : 'hideLayer')}
                 name={item ? nameOf(item.name, lang) : layerName(l)} note={f ? `${Math.round(f.amount * 100)}%` : w('lut')}
                 actions={<RowAction label={w('remove')} onClick={() => { void write(removeWrite(chosen, l)); }}><Minus size={11} /></RowAction>} />
             );
@@ -662,7 +685,8 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
       if (isCube) return <Note>{w('fileLayer')}</Note>;
       if (tab === 'basic') return (
         <div className="flex h-full flex-col gap-4 overflow-y-auto px-5 py-3">
-          <div className="grid grid-cols-4 gap-x-6 gap-y-4">{(['temperature', 'tint', 'exposure', 'contrast', 'highlights', 'shadows', 'saturation'] as const).map(slider)}</div>
+          {/* vibrance is a hue curve: a page's or a still's picture has none (src/color/page-grade.mjs) */}
+          <div className="grid grid-cols-4 gap-x-6 gap-y-4">{(['temperature', 'tint', 'exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'saturation', 'vibrance', 'fade'] as const).filter((k) => k !== 'vibrance' || !allDrawn).map(slider)}</div>
           {more.length ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-[11px] text-[var(--text-faint)]">{w('more')}</span>
@@ -684,7 +708,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
               <>
                 <div className="flex items-start justify-around gap-6">
                   {(['shadows', 'midtones', 'highlights'] as const).map((z) => (
-                    <ColorWheel key={`${layerPath}-${z}`} wheel={wheels[z]} label={w(z)} size={size}
+                    <ColorWheel key={`${layerPath}-${z}`} wheel={wheels[z]} label={w(z)} size={size} limit={ZONE_LIMIT[z]}
                       onPreview={(wh) => show(wheelWrite(z, wh))} onCommit={(wh) => { void write(wheelWrite(z, wh)); }}
                       onReset={() => { void write(wheelWrite(z, { r: 1, g: 1, b: 1, m: 1 })); }} />
                   ))}
@@ -718,9 +742,62 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
       );
     })();
 
+    /* ── what to do next: what is off in this shot, each with the click that answers it ── */
+    const findings = chosen.length === 1 ? findingsOf(first.id) : [];
+    const answer = (f: Finding): { label: string; go: () => void } | null => {
+      if (busy !== null) return null;
+      if (f.kind === 'log') return drawnOf(first) ? null : { label: w('fix.log'), go: () => { setLayer('own'); pulseAt('footage'); } };
+      if (f.kind === 'clipped') return { label: w('fix.clipped'), go: () => { void write(adjustWrite(chosen, text, (now) => ({ highlights: Math.max(-100, now.highlights - 40) }), STANDARD, layer)); } };
+      if (f.kind === 'crushed') return { label: w('fix.crushed'), go: () => { void write(adjustWrite(chosen, text, (now) => ({ shadows: Math.min(100, now.shadows + 30) }), STANDARD, layer)); } };
+      if (f.kind === 'dark' || f.kind === 'bright' || f.kind === 'cast') return { label: w('auto'), go: () => { void run('auto', () => planned('balance')); } };
+      if (f.kind === 'jump') return { label: w('fix.jump', { name: shotName(f.from, clips) }), go: () => { void run('match', () => planned('match', { to: f.from })); } };
+      return null;
+    };
+    const ASKS = ['restore', 'match', 'film', 'skin'] as const;
     const actions = (
       <div className="flex h-full min-h-0 flex-col gap-1.5 overflow-y-auto border-l border-[var(--border)] px-3 pb-3">
-        <span className="flex h-9 shrink-0 items-center text-[12px] font-medium text-[var(--text)]">{w('oneClick')}</span>
+        <span className="flex h-9 shrink-0 items-center justify-between gap-2 text-[12px] font-medium text-[var(--text)]">
+          {w('advice')}
+          {advising ? <span className="text-[10.5px] font-normal text-[var(--text-faint)]">{w('looking')}</span> : null}
+        </span>
+        {chosen.length > 1 ? (
+          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{w('adviceMany')}</p>
+        ) : findings.length ? findings.map((f) => {
+          const fix = answer(f);
+          return (
+            <div key={f.kind} className="flex shrink-0 flex-col gap-1 rounded-[8px] bg-[var(--bg-field)] px-2.5 py-2">
+              <div className="flex items-start gap-1.5">
+                <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#e0a43a]" />
+                <span className="min-w-0 flex-1 text-[11.5px] leading-[16px] text-[var(--text)]">{findingTitle(w, f, clips)}</span>
+                <RowAction label={w('ignore')} onClick={() => ignore(first.id, f.kind)}><X size={11} /></RowAction>
+              </div>
+              <p className="pl-3 text-[10.5px] leading-[15px] text-[var(--text-muted)]">{w(`find.${f.kind}Body`, f.kind === 'jump' ? { ire: `${f.ire > 0 ? '+' : ''}${f.ire}`, k: `${f.kelvin > 0 ? '+' : ''}${f.kelvin}` } : {})}</p>
+              {fix ? (
+                <button type="button" onClick={fix.go}
+                  className="ml-3 flex h-6 items-center gap-1 self-start rounded-[5px] bg-[var(--bg-selected)] px-2 text-[11px] text-[var(--text)] transition hover:bg-[var(--bg-pressed)]">
+                  <Wand2 size={11} />{fix.label}
+                </button>
+              ) : null}
+            </div>
+          );
+        }) : advice ? (
+          <p className="flex shrink-0 items-start gap-1.5 text-[10.5px] leading-[15px] text-[var(--text-muted)]"><Check size={12} className="mt-px shrink-0 text-[#62c98a]" />{w('adviceOk')}</p>
+        ) : null}
+
+        {onAsk ? (
+          <>
+            <span className="mt-2 flex h-6 shrink-0 items-center text-[12px] font-medium text-[var(--text)]">{w('askAgent')}</span>
+            <div className="flex shrink-0 flex-wrap gap-1">
+              {ASKS.map((k) => (
+                <button key={k} type="button" onClick={() => onAsk(w(`ask.${k}`), k === 'match' || k === 'film' ? clips.map((c) => c.id) : ids)}
+                  className="rounded-full bg-[var(--bg-field)] px-2.5 py-1 text-left text-[11px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]">{w(`ask.${k}`)}</button>
+              ))}
+            </div>
+            <p className="text-[10px] leading-[14px] text-[var(--text-faint)]">{w('askNote')}</p>
+          </>
+        ) : null}
+
+        <span className="mt-2 flex h-6 shrink-0 items-center text-[11px] text-[var(--text-faint)]">{w('moreActions')}</span>
         <ActionRow icon={<Wand2 size={13} />} label={busy === 'auto' ? w('working') : w('auto')} note={w('autoNote')} tip={w('autoTip')} disabled={busy !== null || chosen.length > 1}
           onClick={() => { void run('auto', () => planned('balance')); }} />
         <ActionRow label={busy === 'match' ? w('working') : w('matchTo')} note={w('matchNote')} tip={w('matchTip')} on={picking === 'match'} disabled={busy !== null || chosen.length > 1 || clips.length < 2}
@@ -729,7 +806,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
           onClick={() => setPicking((p) => (p === 'copy' ? null : 'copy'))} />
         <ActionRow icon={<RotateCcw size={12} />} label={w('reset')} tip={w('resetTip')} disabled={busy !== null} onClick={() => { void reset(); }} />
         <ActionRow icon={<Download size={12} />} label={w('exportLut')} note=".cube" tip={allDrawn ? w('exportLutDrawn') : undefined} disabled={busy !== null || !chain.length || allDrawn} onClick={() => { void exportLut(); }} />
-        {onRefer ? <ActionRow icon={<Sparkles size={12} />} label={w('toAgent')} note="⌘L" tip={w('toAgentTip')} onClick={() => onRefer(ids)} /> : null}
+        {onRefer && !onAsk ? <ActionRow icon={<Sparkles size={12} />} label={w('toAgent')} note="⌘L" tip={w('toAgentTip')} onClick={() => onRefer(ids)} /> : null}
         {/* what the person and the agent changed, newest first: a click takes that shot */}
         <div className="mt-2 flex shrink-0 flex-col">
           <span className="flex h-6 shrink-0 items-center text-[11px] text-[var(--text-faint)]">{w('together')}</span>
@@ -762,7 +839,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
     );
 
     tools = (
-      <div className="grid h-full min-h-0 grid-cols-[minmax(220px,264px)_minmax(0,1fr)_minmax(196px,232px)] bg-[var(--bg-panel)] text-[var(--text)]">
+      <div className="grid h-full min-h-0 grid-cols-[minmax(208px,248px)_minmax(0,1fr)_minmax(232px,284px)] bg-[var(--bg-panel)] text-[var(--text)]">
         {stack}
         <div className="flex min-h-0 min-w-0 flex-col">
           <div role="tablist" aria-label={w('controls')} className="flex h-9 shrink-0 items-center gap-0.5 px-3">
@@ -785,6 +862,10 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
                 </button>
               </Tooltip>
             ) : null}
+            <Tooltip label={w(blockScopes.shown ? 'hideScopes' : 'showScopes')}>
+              <button type="button" aria-pressed={blockScopes.shown} aria-label={w(blockScopes.shown ? 'hideScopes' : 'showScopes')} onClick={() => blocks.open('color', 'scopes', !blockScopes.shown)}
+                className={`flex h-7 w-7 items-center justify-center rounded-[6px] transition hover:bg-[var(--bg-hover)] ${blockScopes.shown ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}><Activity size={13} /></button>
+            </Tooltip>
             {tabReset ? (
               <Tooltip label={w('resetTab')}>
                 <button type="button" aria-label={w('resetTab')} onClick={() => { void write(tabReset); }}
@@ -809,6 +890,21 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
   );
 }
 
+/** A shot by id as the strip names it: its number and file. */
+function shotName(id: string, clips: readonly GradedClip[]): string {
+  const i = clips.findIndex((c) => c.id === id);
+  return i < 0 ? id : `${String(i + 1).padStart(2, '0')} ${fileName(clips[i]!.src)}`;
+}
+/** What is off, in a line. */
+function findingTitle(w: Words, f: Finding, clips: readonly GradedClip[]): string {
+  if (f.kind === 'clipped' || f.kind === 'crushed') return w(`find.${f.kind}`, { n: (f.share * 100).toFixed(f.share < 0.1 ? 1 : 0) });
+  if (f.kind === 'dark' || f.kind === 'bright') return w(`find.${f.kind}`, { ire: Math.round(f.ire) });
+  if (f.kind === 'cast') return w('find.cast', { cast: w(`cast.${f.cast}`), k: f.kelvin });
+  if (f.kind === 'skin') return w('find.skin', { way: w(f.degrees > 0 ? 'skinYellow' : 'skinRed') });
+  if (f.kind === 'jump') return w('find.jump', { name: shotName(f.from, clips) });
+  return w('find.log');
+}
+
 const SMALL_BTN = 'flex h-7 items-center gap-1 rounded-[6px] bg-[var(--bg-field)] px-2 text-[11.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]';
 
 function Swatch({ fill }: { fill: string }) {
@@ -818,15 +914,20 @@ function Swatch({ fill }: { fill: string }) {
 function Joint() {
   return <span aria-hidden className="ml-[13px] h-2 w-px bg-[var(--border)]" />;
 }
-function StackRow({ on, lit = false, onPick, swatch, name, note, actions }: { on: boolean; lit?: boolean; onPick: () => void; swatch: React.ReactNode; name: string; note: string; actions?: React.ReactNode }) {
+function StackRow({ on, lit = false, onPick, swatch, name, note, actions, hidden = false, onHide, hideLabel = '' }: {
+  on: boolean; lit?: boolean; onPick: () => void; swatch: React.ReactNode; name: string; note: string; actions?: React.ReactNode;
+  /** Hidden for a look (nothing written), and the eye that hides it or shows it again. */
+  hidden?: boolean; onHide?: () => void; hideLabel?: string;
+}) {
+  const eye = onHide ? <RowAction label={hideLabel} onClick={onHide}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</RowAction> : null;
   return (
     <div role="option" aria-selected={on} tabIndex={0} onClick={onPick} onKeyDown={(e) => { if (e.key === 'Enter') onPick(); }}
       style={{ boxShadow: lit ? GLOW : undefined }}
       className={`group flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[6px] px-2 text-[12px] outline-none transition-[background-color,box-shadow] duration-500 ${on ? 'bg-[var(--bg-selected)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)]'}`}>
       {swatch}
-      <span className="min-w-0 flex-1 truncate">{name}</span>
-      <span className="shrink-0 truncate text-[10.5px] text-[var(--text-faint)] group-hover:hidden">{note}</span>
-      {actions ? <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">{actions}</span> : null}
+      <span className={`min-w-0 flex-1 truncate ${hidden ? 'line-through opacity-50' : ''}`}>{name}</span>
+      {hidden ? <span className="shrink-0 group-hover:hidden">{eye}</span> : <span className="shrink-0 truncate text-[10.5px] text-[var(--text-faint)] group-hover:hidden">{note}</span>}
+      {actions || eye ? <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">{eye}{actions}</span> : null}
     </div>
   );
 }

@@ -66,8 +66,10 @@ const signed = (v: number, d = 2) => { const r = Math.round(v * 10 ** d) / 10 **
  * One wheel, `size` px across. `readout` is what its line reads (by default the brightness as -1…1); `detail` what is
  * under its name (by default its red, green and blue against as they were).
  */
-export function ColorWheel({ wheel, label, size = 132, readout, detail, onPreview, onCommit, onReset }: {
-  wheel: Wheel; label: string; size?: number; readout?: (w: Wheel) => string; detail?: (w: Wheel) => React.ReactNode;
+export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], readout, detail, onPreview, onCommit, onReset }: {
+  wheel: Wheel; label: string; size?: number;
+  /** The least and the most its line goes to (a tone zone's own: src/color/adjust ZONE_LIMIT). */
+  limit?: readonly [number, number]; readout?: (w: Wheel) => string; detail?: (w: Wheel) => React.ReactNode;
   onPreview: (w: Wheel) => void; onCommit: (w: Wheel) => void; onReset?: () => void;
 }) {
   const SIZE = size;
@@ -119,7 +121,7 @@ export function ColorWheel({ wheel, label, size = 132, readout, detail, onPrevie
   const lineMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const l = line.current;
     if (!l) return;
-    const m = Math.min(1.99, Math.max(0.01, l.m + ((e.clientX - l.x) / SIZE) * (e.shiftKey ? 0.2 : 1)));
+    const m = Math.min(limit[1], Math.max(limit[0], l.m + ((e.clientX - l.x) / SIZE) * (e.shiftKey ? 0.2 : 1)));
     set({ ...w, m: Math.round(m * 1000) / 1000 });
   };
   const lineUp = (e: React.PointerEvent<HTMLDivElement>) => { if (!line.current) return; line.current = null; e.currentTarget.releasePointerCapture(e.pointerId); commit(); };
