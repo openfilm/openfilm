@@ -1,8 +1,9 @@
 /**
  * The bell at the right of the account, at the sidebar's foot: a dot while something is unread, and pressed, a panel
  * beside the sidebar, its foot on the bell's line. Its tabs: All, Activity (people and the person's own work: a follow,
- * a comment, a reply, what became of what they shared) and Updates (OpenFilm's news, a new version waiting). Each opens
- * what it is about and is read; a new version is restarted into from where it is told.
+ * a comment, a reply, likes on one thing told as one line, OpenFilm featuring what they shared or them, what became of
+ * what they shared) and Updates (OpenFilm's news, a new version waiting). Each opens what it is about and is read; a
+ * new version is restarted into from where it is told.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -15,6 +16,23 @@ import { BrandLogo } from './BrandLogo';
 import styles from './Notifications.module.css';
 
 type Tab = 'all' | 'activity' | 'updates';
+/** a line of the panel: one thing told, or the likes on one thing (the latest first, and how many more) */
+interface Row { notice: Notice; ids: string[]; others: number; read: boolean }
+
+/* the likes on one thing as one line, where the latest of them is; the rest as they are */
+function rowsOf(list: Notice[]): Row[] {
+  const rows: Row[] = [];
+  const likes = new Map<string, Row>();
+  for (const n of list) {
+    const on = n.kind === 'like' ? n.entry?.id : undefined;
+    const had = on ? likes.get(on) : undefined;
+    if (had) { had.ids.push(n.id); had.others += 1; had.read &&= n.read; continue; }
+    const row = { notice: n, ids: [n.id], others: 0, read: n.read };
+    if (on) likes.set(on, row);
+    rows.push(row);
+  }
+  return rows;
+}
 
 /* "3 minutes ago", in the person's language */
 function ago(iso: string, language: string): string {
@@ -30,7 +48,7 @@ function ago(iso: string, language: string): string {
 /* what a notification is about, opened: the maker's page, the thing (a skill's or plugin's page, a pack's, a film), one's
    own profile (a review), the news's link */
 function openWhat(n: Notice) {
-  if (n.kind === 'review') { showPluginsLine('me'); return; }
+  if (n.kind === 'review' || (n.kind === 'featured' && !n.entry)) { showPluginsLine('me'); return; }
   if (n.kind === 'update') return;
   if (n.kind === 'news') {
     const link = n.news.link;
@@ -84,24 +102,25 @@ export function NotificationsButton() {
     window.addEventListener('resize', placeIt);
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); window.removeEventListener('resize', placeIt); };
   }, [open, placeIt]);
-  const shown = all.filter((n) => tab === 'all' || (tab === 'activity') === isActivity(n));
+  const shown = rowsOf(all.filter((n) => tab === 'all' || (tab === 'activity') === isActivity(n)));
   const wordsOf = (record: Record<string, string>) => record[language] ?? record[language.split('-')[0]] ?? record.en ?? Object.values(record)[0] ?? '';
   /* the sentence in the person's language, who and what in bold */
-  const sentence = (key: string, names: Record<string, string>) => t(key).split(/(\{name\}|\{title\}|\{version\})/).map((part, i) =>
-    part in names ? <b key={i}>{names[part]}</b> : part);
-  const pick = (n: Notice) => {
-    if (!n.read) void markNotificationsRead([n.id]);
-    if (n.kind === 'update') return;
+  const sentence = (key: string, names: Record<string, string>) => t(key).split(/(\{name\}|\{title\}|\{version\}|\{n\})/).map((part, i) =>
+    part === '{n}' ? names[part] : part in names ? <b key={i}>{names[part]}</b> : part);
+  const pick = (row: Row) => {
+    if (!row.read) void markNotificationsRead(row.ids);
+    if (row.notice.kind === 'update') return;
     setOpen(false);
-    openWhat(n);
+    openWhat(row.notice);
   };
   const restart = () => { void studioHost?.update?.restart(); };
-  const item = (n: Notice) => {
-    const unreadDot = n.read ? null : <span className={styles.dot} aria-label={t('notifications.unread')} />;
+  const item = (row: Row) => {
+    const n = row.notice;
+    const unreadDot = row.read ? null : <span className={styles.dot} aria-label={t('notifications.unread')} />;
     if (n.kind === 'news') {
       return (
         <li key={n.id}>
-          <button type="button" className={styles.news} data-notification="news" data-unread={n.read ? undefined : ''} onClick={() => pick(n)}>
+          <button type="button" className={styles.news} data-notification="news" data-unread={row.read ? undefined : ''} onClick={() => pick(row)}>
             <span className={styles.newsHead}><b>{wordsOf(n.news.title)}</b>{unreadDot}</span>
             {wordsOf(n.news.text) ? <span className={styles.newsText}>{wordsOf(n.news.text)}</span> : null}
             {n.news.image ? <img className={styles.newsImage} src={n.news.image} alt="" referrerPolicy="no-referrer" /> : null}
@@ -110,18 +129,20 @@ export function NotificationsButton() {
         </li>
       );
     }
-    const mark = n.kind === 'update' ? <span className={styles.mark}><BrandLogo size={16} /></span>
+    const mark = n.kind === 'update' || n.kind === 'featured' ? <span className={styles.mark}><BrandLogo size={16} /></span>
       : n.kind === 'review' ? <span className={styles.mark} data-tone={n.state === 'approved' ? 'good' : 'bad'}>{n.state === 'approved' ? <CircleCheck size={17} aria-hidden /> : <CircleAlert size={17} aria-hidden />}</span>
         : <span className={styles.face}><Face actor={n.actor} /></span>;
     const line = n.kind === 'update' ? sentence('notifications.updateReady', { '{version}': n.update.version })
       : n.kind === 'review' ? sentence(`notifications.review_${n.state}`, { '{title}': n.title })
-        : sentence(`notifications.${n.kind}`, { '{name}': n.actor.displayName || n.actor.name, '{title}': n.entry?.title ?? '' });
+        : n.kind === 'featured' ? sentence(n.entry ? 'notifications.featured' : 'notifications.featuredMaker', { '{title}': n.entry?.title ?? '' })
+          : sentence(n.kind === 'like' && row.others ? 'notifications.likeMore' : `notifications.${n.kind}`,
+            { '{name}': n.actor.displayName || n.actor.name, '{title}': n.entry?.title ?? '', '{n}': new Intl.NumberFormat(language).format(row.others) });
     const excerpt = n.kind === 'review' ? (n.state !== 'approved' ? n.note : undefined) : n.kind === 'update' ? undefined : n.comment?.excerpt;
     /* a new version: told, with the way to restart into it (read once the panel showed it) */
     if (n.kind === 'update') {
       return (
         <li key={n.id}>
-          <div className={styles.item} data-notification="update" data-unread={n.read ? undefined : ''}>
+          <div className={styles.item} data-notification="update" data-unread={row.read ? undefined : ''}>
             {mark}
             <span className={styles.words}>
               <span className={styles.line}>{line}</span>
@@ -136,7 +157,7 @@ export function NotificationsButton() {
     }
     return (
       <li key={n.id}>
-        <button type="button" className={styles.item} data-notification={n.kind} data-unread={n.read ? undefined : ''} onClick={() => pick(n)}>
+        <button type="button" className={styles.item} data-notification={n.kind} data-unread={row.read ? undefined : ''} onClick={() => pick(row)}>
           {mark}
           <span className={styles.words}>
             <span className={styles.line}>{line}</span>
@@ -177,7 +198,7 @@ export function NotificationsButton() {
           </div>
           <div className={styles.list}>
             {told.list === null && tab !== 'updates' && told.signedIn ? <p className={styles.empty}>…</p>
-              : shown.length ? <ol>{shown.map(item)}</ol> : <p className={styles.empty}>{empty}</p>}
+              : shown.length ? <ol>{shown.map((row) => item(row))}</ol> : <p className={styles.empty}>{empty}</p>}
           </div>
         </div>, document.body) : null}
     </>

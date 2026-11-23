@@ -2,8 +2,9 @@
  * What the person is told about, in two kinds:
  *
  *   · activity: people and their own work in the Community. Someone followed them, commented on what they shared,
- *     answered their comment (told by the Community, through Studio: community-share.mjs); and what became of what they
- *     shared, listed or not (read from their submissions here: a review whose outcome they have not seen yet).
+ *     answered their comment, liked what they shared; OpenFilm featured it, or them among the makers (told by the
+ *     Community, through Studio: community-share.mjs); and what became of what they shared, listed or not (read from
+ *     their submissions here: a review whose outcome they have not seen yet).
  *   · updates: OpenFilm's own. Its news (the Community's, as the home page's banner has it) and a new version of the app
  *     downloaded and waiting for a restart.
  *
@@ -17,9 +18,10 @@ import { sourcesApi, type News } from './project-sources';
 
 export interface CommunityNotification {
   id: string;
-  kind: 'follow' | 'comment' | 'reply';
+  kind: 'follow' | 'comment' | 'reply' | 'like' | 'featured';
   createdAt: string;
   read: boolean;
+  /** who did it (a feature: OpenFilm, `openfilm`) */
   actor: { name: string; displayName: string; avatar: string | null };
   entry?: { id: string; title: string; hosted: boolean };
   comment?: { id: string; excerpt: string };
