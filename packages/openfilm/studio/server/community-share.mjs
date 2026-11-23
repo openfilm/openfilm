@@ -151,6 +151,32 @@ export async function publicProfile(name, { fetch: get, now = Date.now() } = {})
 }
 
 /**
+ * Who follows someone in the Community (`followers`), or whom they follow (`following`): the latest first, 50 at a time,
+ * read on from `before` (the last answer's `next`). Signed in, each says whether the person follows them, and which is
+ * the person themselves.
+ * @param {string} name @param {'followers' | 'following'} which @param {string | null} before @param {Options} [o]
+ * @returns {Promise<{ people: Array<{ name: string, displayName: string, avatar: string | null, headline: string | null, following?: boolean, self?: boolean }>, next: string | null, signedIn: boolean }>}
+ */
+export async function people(name, which, before = null, { fetch: get } = {}) {
+  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
+  const at = typeof before === 'string' && Number.isFinite(Date.parse(before)) ? `?before=${encodeURIComponent(before)}` : '';
+  const { people: list, next } = await ask('GET', `/v1/community/profiles/${name}/${which}${at}`, { fetch: get, timeoutMs: 10_000 });
+  const shown = Array.isArray(list) ? list : [];
+  const key = await accountKey();
+  if (!key || !shown.length) return { people: shown, next: typeof next === 'string' ? next : null, signedIn: Boolean(key) };
+  const [{ following }, mine] = await Promise.all([
+    ask('GET', `/v1/community/follows?names=${shown.map((p) => p.name).join(',')}`, { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ following: [] })),
+    ask('GET', '/v1/community/profile', { key, fetch: get, timeoutMs: 10_000 }).catch(() => ({ profile: null })),
+  ]);
+  const followed = new Set(Array.isArray(following) ? following : []);
+  const self = mine?.profile?.name ?? null;
+  return {
+    people: shown.map((p) => ({ ...p, following: followed.has(p.name), ...(p.name === self ? { self: true } : {}) })),
+    next: typeof next === 'string' ? next : null, signedIn: true,
+  };
+}
+
+/**
  * Whether the person follows someone in the Community, and how many do (GET); following them or not (`on`, PUT/DELETE).
  * Not signed in: `{ signedIn: false }`, and following asks them to sign in first.
  * @param {string} name @param {boolean | null} on null: only ask @param {Options} [o]
@@ -161,9 +187,10 @@ export async function follow(name, on = null, { fetch: get } = {}) {
   const key = await accountKey();
   if (!key) { if (on === null) return { signedIn: false }; throw signInFirst(); }
   const { following, followers } = await ask(on === null ? 'GET' : on ? 'PUT' : 'DELETE', `/v1/community/follows/${name}`, { key, fetch: get, timeoutMs: 10_000 });
-  /* their page's count is what was just said */
+  /* their page's count is what was just said; the person's own (how many they follow) is read again */
   const kept = publicProfiles.get(name);
   if (kept?.profile) kept.profile = { ...kept.profile, followers };
+  if (on !== null) for (const other of [...publicProfiles.keys()]) if (other !== name) publicProfiles.delete(other);
   return { signedIn: true, following: Boolean(following), followers: Number(followers) || 0 };
 }
 

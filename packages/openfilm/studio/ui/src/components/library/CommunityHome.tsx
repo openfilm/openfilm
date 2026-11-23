@@ -14,7 +14,9 @@ import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, type Tutorial } from '@/lib/community-tutorials';
 import { makerName, byOpenFilm } from '@/lib/library';
 import type { Example } from '@/lib/project-sources';
-import type { CommunityProfile, CommunityProfileWords } from '@/lib/community-share';
+import { shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { showPluginsLine } from '@/lib/plugins-window';
+import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { ContextMenu } from '../ContextMenu';
 import { useSidePageLead } from '../SidePage';
@@ -401,7 +403,7 @@ function coverOf(name: string): string {
  * own page, the submissions and how each review went. Who someone is here is their @name; the account's number inside
  * OpenFilm is never shown. OpenFilm's own page has its tick; a GitHub author with no account here, their GitHub.
  */
-export function CreatorPage({ name, resources, profile, own, signedIn, following, onEdit, onFollow, onPublish, submissions }: {
+export function CreatorPage({ name, resources, profile, own, signedIn, following, onEdit, onFollow, onPublish, submissions, onFollowsChanged }: {
   name: string; resources: CreatorResource[];
   profile: MakerProfile | null;
   own: boolean;
@@ -415,6 +417,8 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   onPublish?: () => void;
   /** one's own page: what they shared and how its review went (library/CommunityShare MySubmissions) */
   submissions?: React.ReactNode;
+  /** someone was followed or not from their followers' list: the counts are read again */
+  onFollowsChanged?: () => void;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -427,6 +431,8 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   const [said, setSaid] = React.useState<string | null>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = React.useState(false);
+  /* the list of their followers, or of those they follow, open over the page */
+  const [peopleOpen, setPeopleOpen] = React.useState<'followers' | 'following' | null>(null);
   const official = byOpenFilm(name);
   const shownName = official ? 'OpenFilm' : profile?.displayName || makerName(name);
   const joined = profile ? new Date(profile.since) : null;
@@ -499,7 +505,13 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
                 </ul>
               ) : null}
               <dl className={styles.profileStats}>
-                {stats.map((stat) => <div key={stat.key} data-creator-stat={stat.key}><dd>{compact(stat.n, language)}</dd><dt>{stat.label}</dt></div>)}
+                {stats.map((stat) => (stat.key === 'followers' || stat.key === 'following') && profile ? (
+                  <div key={stat.key} data-creator-stat={stat.key}>
+                    <dd><button type="button" className={styles.profileStatLink} onClick={() => setPeopleOpen(stat.key as 'followers' | 'following')}>
+                      <b>{compact(stat.n, language)}</b><span>{stat.label}</span>
+                    </button></dd>
+                  </div>
+                ) : <div key={stat.key} data-creator-stat={stat.key}><dd>{compact(stat.n, language)}</dd><dt>{stat.label}</dt></div>)}
               </dl>
             </>
           )}
@@ -531,6 +543,10 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
           </div>
         )}
       </div>
+      {peopleOpen && profile ? (
+        <PeopleDialog name={name} shownName={shownName} counts={{ followers: profile.followers ?? 0, following: profile.following ?? 0 }} first={peopleOpen}
+          onClose={(changed) => { setPeopleOpen(null); if (changed) onFollowsChanged?.(); }} />
+      ) : null}
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} align="end" onClose={() => setMenu(null)} items={[
           ...(profile ? [{ id: 'link', label: t('communityHome.copyProfileLink'), icon: <Link2 size={15} />, onSelect: () => void copy(`https://openfilm.dev/@${name}`, t('communityHome.profileLinkCopied')) }] : []),
@@ -539,6 +555,93 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
       ) : null}
     </div>
   );
+}
+
+/**
+ * Who follows a maker, and whom they follow, over their page: two tabs, the latest first, 50 at a time with the way to
+ * more. Each person in a line (their picture, name, `@name`, what they do), opening their page; signed in, Follow or
+ * Following at the right (none for the person themselves). `onClose(changed)`: whether someone was followed or not.
+ */
+function PeopleDialog({ name, shownName, counts, first, onClose }: {
+  name: string; shownName: string; counts: { followers: number; following: number }; first: 'followers' | 'following';
+  onClose: (changed: boolean) => void;
+}) {
+  const t = useT();
+  const language = useLanguage();
+  const [tab, setTab] = React.useState(first);
+  const [lists, setLists] = React.useState<Partial<Record<'followers' | 'following', { people: CommunityPerson[]; next: string | null; signedIn: boolean } | 'failed'>>>({});
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [said, setSaid] = React.useState<string | null>(null);
+  const changed = React.useRef(false);
+  const read = React.useCallback((which: 'followers' | 'following', before: string | null = null) => {
+    void shareApi.people(name, which, before).then((page) => setLists((now) => {
+      const had = now[which];
+      const people = before && had && had !== 'failed' ? [...had.people, ...page.people] : page.people;
+      return { ...now, [which]: { ...page, people } };
+    }), () => setLists((now) => ({ ...now, [which]: now[which] ?? 'failed' })));
+  }, [name]);
+  React.useEffect(() => { if (!lists[tab]) read(tab); }, [tab, lists, read]);
+  const close = React.useCallback(() => onClose(changed.current), [onClose]);
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [close]);
+  const list = lists[tab];
+  const follow = (person: CommunityPerson) => {
+    setBusy(person.name); setSaid(null);
+    void shareApi.follow(person.name, !person.following).then((r) => {
+      changed.current = true;
+      setLists((now) => {
+        const had = now[tab];
+        if (!had || had === 'failed') return now;
+        return { ...now, [tab]: { ...had, people: had.people.map((p) => (p.name === person.name ? { ...p, following: r.following ?? !person.following } : p)) } };
+      });
+    }, (e) => setSaid(e instanceof Error ? e.message : String(e))).finally(() => setBusy(null));
+  };
+  const open = (person: CommunityPerson) => { close(); showPluginsLine(`author:${person.name}`); };
+  return createPortal(
+    <div className={styles.peopleBack} onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div role="dialog" aria-modal="true" aria-label={shownName} className={styles.people} data-people-dialog={tab}>
+        <header className={styles.peopleHead}>
+          <h2>{shownName}</h2>
+          <div className={styles.peopleTabs} role="tablist">
+            {(['followers', 'following'] as const).map((which) => (
+              <button key={which} type="button" role="tab" aria-selected={tab === which} onClick={() => setTab(which)} data-people-tab={which}>
+                {t(which === 'followers' ? 'communityHome.peopleFollowers' : 'communityHome.peopleFollowing')}<span>{compact(counts[which], language)}</span>
+              </button>
+            ))}
+          </div>
+        </header>
+        <div className={styles.peopleList}>
+          {!list ? <p className={styles.peopleNote}>…</p>
+            : list === 'failed' ? <p className={styles.peopleNote}>{t('communityHome.peopleFailed')}</p>
+              : !list.people.length ? <p className={styles.peopleNote}>{t(tab === 'followers' ? 'communityHome.peopleNone' : 'communityHome.peopleNoneFollowing')}</p>
+                : (
+                  <ol>
+                    {list.people.map((person) => (
+                      <li key={person.name} className={styles.person}>
+                        <button type="button" className={styles.personWho} onClick={() => open(person)} data-person={person.name}>
+                          <span className={styles.personFace}>{person.avatar ? <img src={person.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={person.name} size={40} />}</span>
+                          <span className={styles.personWords}>
+                            <b>{person.displayName || person.name}{person.self ? <small>{t('communityHome.peopleYou')}</small> : null}</b>
+                            <span>@{person.name}{person.headline ? ` · ${person.headline}` : ''}</span>
+                          </span>
+                        </button>
+                        {list.signedIn && !person.self ? (
+                          <button type="button" className={person.following ? styles.makerFollowing : styles.makerFollow} disabled={busy === person.name} onClick={() => follow(person)} data-person-follow={person.following ? 'on' : 'off'}>
+                            {person.following ? t('communityHome.following') : t('communityHome.follow')}
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+          {list && list !== 'failed' && list.next ? <button type="button" className={styles.peopleMore} onClick={() => read(tab, list.next)}>{t('communityHome.peopleMore')}</button> : null}
+          {said ? <p role="status" className={styles.peopleNote}>{said}</p> : null}
+        </div>
+      </div>
+    </div>, document.body);
 }
 
 /**

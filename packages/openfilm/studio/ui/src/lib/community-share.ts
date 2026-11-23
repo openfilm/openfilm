@@ -18,6 +18,8 @@ export interface CommunityProfile {
   pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
 }
 /** What a page says that its owner writes (`PUT community/profile`): '' clears one. */
+/** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
+export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
 export interface CommunityProfileWords { name?: string; displayName?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[] }
 export type ShareProblem = 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
 /** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
@@ -61,6 +63,9 @@ export const shareApi = {
   saveProfile: (body: CommunityProfileWords) => call<{ profile: CommunityProfile }>('community/profile', 'PUT', body),
   /** whether the person follows them (`on` null), or follow them / stop: how many follow them, after */
   follow: (name: string, on: boolean | null = null) => call<{ signedIn: boolean; following?: boolean; followers?: number }>(`community/follows/${encodeURIComponent(name)}`, on === null ? 'GET' : on ? 'PUT' : 'DELETE'),
+  /** Who follows someone (`followers`) or whom they follow (`following`), 50 at a time from `before`; signed in, whether the person follows each. */
+  people: (name: string, which: 'followers' | 'following', before?: string | null) =>
+    call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
   author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
   check: (paths: string[]) => call<{ items: Shareable[]; folder?: string }>('community/share/check', 'POST', { paths }),

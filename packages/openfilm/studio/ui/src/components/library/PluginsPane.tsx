@@ -1479,6 +1479,14 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
   const [own, setOwn] = React.useState(false);
   const [signedIn, setSignedIn] = React.useState(false);
   const [following, setFollowing] = React.useState<boolean | null>(null);
+  /* read again when someone was followed or not from their lists */
+  const [again, setAgain] = React.useState(0);
+  React.useEffect(() => {
+    if (!again) return undefined;
+    let live = true;
+    void shareApi.author(name).then((p) => { if (live && p) setProfile(p); });
+    return () => { live = false; };
+  }, [name, again]);
   React.useEffect(() => {
     let live = true;
     void shareApi.author(name).then((p) => { if (live) setProfile(p); });
@@ -1504,7 +1512,7 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
     if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
   };
   return <CreatorPage name={name} resources={resources} profile={profile} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
-    onPublish={() => showPluginsLine('publish')} submissions={own ? <MySubmissions /> : undefined} />;
+    onPublish={() => showPluginsLine('publish')} submissions={own ? <MySubmissions /> : undefined} onFollowsChanged={() => setAgain((n) => n + 1)} />;
 }
 
 /**

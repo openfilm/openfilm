@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
+import { addComment, communityProfile, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -135,6 +135,24 @@ test('following someone: asked, done and undone with the person\'s key; their pa
     ['GET /v1/community/follows/noor', 'Bearer ofk_test_key'], ['PUT /v1/community/follows/noor', 'Bearer ofk_test_key'], ['DELETE /v1/community/follows/noor', 'Bearer ofk_test_key'],
   ]);
   await assert.rejects(follow('Not A Name', true, { fetch: cloud.get }), (e) => e.status === 404);
+});
+
+test('who follows someone and whom they follow: read with no key, each marked as the person follows them, and the person themselves', async (t) => {
+  fixture(t);
+  const two = [{ name: 'wen', displayName: 'Wen', avatar: null, headline: null }, { name: 'mika', displayName: 'Mika', avatar: null, headline: 'Shoots rain' }];
+  const cloud = service({
+    'GET /v1/community/profiles/noor/followers': { people: two, next: '2026-11-20T00:00:00.000Z' },
+    'GET /v1/community/profiles/noor/followers?before=2026-11-20T00%3A00%3A00.000Z': { people: [], next: null },
+    'GET /v1/community/follows?names=wen,mika': { following: ['wen'] },
+    'GET /v1/community/profile': { profile: { name: 'mika' } },
+  });
+  assert.deepEqual(await people('noor', 'followers', null, { fetch: cloud.get }), {
+    people: [{ ...two[0], following: true }, { ...two[1], following: false, self: true }], next: '2026-11-20T00:00:00.000Z', signedIn: true,
+  });
+  assert.deepEqual(await people('noor', 'followers', '2026-11-20T00:00:00.000Z', { fetch: cloud.get }), { people: [], next: null, signedIn: true });
+  /* the list itself is anyone's: asked with no key */
+  assert.equal(cloud.calls.find((c) => c.what === 'GET /v1/community/profiles/noor/followers')?.authorization, null);
+  await assert.rejects(people('Not A Name', 'following', null, { fetch: cloud.get }), (e) => e.status === 404);
 });
 
 test('likes, saves and comments: counts for anyone, the rest with the person\'s key; not an entry is refused here', async (t) => {

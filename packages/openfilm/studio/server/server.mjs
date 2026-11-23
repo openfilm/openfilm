@@ -83,7 +83,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
+import { addComment, communityProfile, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
@@ -1060,6 +1060,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 3 && req.method === 'GET') {
       return json(res, 200, { profile: await publicProfile(parts[2]) });
+    }
+    /* who follows someone, whom they follow (community-share.mjs people) */
+    if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 4 && (parts[3] === 'followers' || parts[3] === 'following') && req.method === 'GET') {
+      return json(res, 200, await people(decodeURIComponent(parts[2]), parts[3], url.searchParams.get('before')));
     }
     if (parts[0] === 'community' && parts[1] === 'share' && parts.length === 3 && parts[2] === 'check' && req.method === 'POST') {
       const paths = (await readJson(req))?.paths;
