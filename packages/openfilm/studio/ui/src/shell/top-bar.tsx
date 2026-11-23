@@ -22,7 +22,7 @@ import { readCanvasDoc } from '@/lib/canvas';
 import { HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
-import { closePlugins, openPlugins, usePluginsWindow } from '@/lib/plugins-window';
+import { closePlugins, openPlugins, setExampleCanvas, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
@@ -372,6 +372,15 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   const { projectId, loaded, failure, toast, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, setCanvasOpen } = frame;
   /* the desktop window shows the projects as a page right of its sidebar (lib/side-page) */
   const host = useSidePageHost();
+  /* an example's canvas laid down on this film's, from the example's page (the Community's, or the projects window's) */
+  const layExampleCanvas = React.useCallback((id: string) => {
+    void api.exampleCanvasInto(projectId, id).then((raw) => {
+      setCanvasOpen(true);
+      commandTo('canvas', { type: 'lay-board', board: readCanvasDoc(raw) });
+      toast.show(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${id}/`));
+    }, (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
+  }, [projectId, setCanvasOpen, toast, t]);
+  React.useEffect(() => { setExampleCanvas(layExampleCanvas); return () => setExampleCanvas(null); }, [layExampleCanvas]);
   if (!loaded || failure) return null;
   const projects = (
       <ProjectsPopover coverFromFrame={topBar?.coverFromFrame} open={projectsOpen !== false} currentProjectId={projectId} embedded={Boolean(host)}
@@ -380,14 +389,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
           if (!studioHost?.tabs || host) setProjectsOpen(false);
           if (id !== projectId) openProject(id);
         }} onCurrentRemoved={leaveProject} onClose={() => setProjectsOpen(false)}
-        onUseCanvas={(example) => {
-          setProjectsOpen(false);
-          void api.exampleCanvasInto(projectId, example.id).then((raw) => {
-            setCanvasOpen(true);
-            commandTo('canvas', { type: 'lay-board', board: readCanvasDoc(raw) });
-            toast.show(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${example.id}/`));
-          }, (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
-        }} />
+        onUseCanvas={(example) => { setProjectsOpen(false); layExampleCanvas(example.id); }} />
   );
   return (
     <>

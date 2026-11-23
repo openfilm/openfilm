@@ -1,37 +1,28 @@
-.starts { padding: 22px var(--page-x, 24px) 6px; }
-.starts h3 { margin: 0 0 12px; color: var(--text-muted); font-size: 13.5px; font-weight: 400; }
-.row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 176px)); gap: 12px; }
-.tile { display: grid; gap: 9px; min-width: 0; text-align: start; outline: none; }
-.tile:disabled { opacity: .6; }
-/* the face: a deep colour, a lighter mark of the same hue, and a faint grain of dots fading in from its corner */
-.face {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 108px;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--face);
-  color: var(--mark);
-  transition: filter 140ms ease, transform 140ms ease;
+/* no project yet: what the list would show is the ways to start, in the middle of the page */
+.starts { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 12vh var(--page-x, 24px) 40px; }
+.starts h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.row { display: grid; grid-template-columns: repeat(4, 148px); gap: 12px; }
+@container (max-width: 680px) { .row { grid-template-columns: repeat(2, 148px); } }
+.way {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 104px;
+  padding: 0 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  color: var(--text);
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
-.face::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--mark) 26%, transparent) 1.1px, transparent 1.5px);
-  background-size: 11px 11px;
-  -webkit-mask-image: linear-gradient(135deg, transparent 45%, #000 130%);
-  mask-image: linear-gradient(135deg, transparent 45%, #000 130%);
-  pointer-events: none;
-}
-.face > svg { position: relative; }
-.face[data-tone='blue'] { --face: #17408f; --mark: #a9c8ff; }
-.face[data-tone='violet'] { --face: #45309a; --mark: #cfc2ff; }
-.face[data-tone='teal'] { --face: #0d4f48; --mark: #86ead9; }
-.face[data-tone='amber'] { --face: #7a3511; --mark: #ffbf96; }
-.face[data-tone='slate'] { --face: #2d3340; --mark: #c5cede; }
-.tile:hover:not(:disabled) .face { filter: brightness(1.12); }
-.tile:active:not(:disabled) .face { transform: scale(.985); }
-.tile:focus-visible .face { outline: 2px solid var(--accent); outline-offset: 2px; }
-.label { overflow: hidden; padding-inline: 2px; color: var(--text); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.way:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.way:disabled { opacity: .55; }
+.way:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mark { display: grid; place-items: center; color: var(--text-muted); }
+.way:hover:not(:disabled) .mark { color: var(--text); }
+.label { overflow: hidden; max-width: 100%; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.examples { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 6px; color: var(--text-muted); font-size: 13px; }
+.examples:hover { background: var(--bg-hover); color: var(--text); }
+.examples:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

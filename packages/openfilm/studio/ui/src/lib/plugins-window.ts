@@ -45,13 +45,21 @@ export function closePlugins(): void { set({ ...state, open: false, page: null }
 export function showPluginsLine(line: PluginsLine | string, sub: string | null = null): void { set({ ...state, line: named(line), page: null, sub }); }
 export function showPluginsPage(page: string | null): void { set({ ...state, page }); }
 
+/** The page of an example film in the Community: `example:` and its id. */
+export const EXAMPLE_PAGE = 'example:';
 /**
- * An example opened: its page is the projects window's (where it is copied into a new project), which the shell opens
- * (shell/ProjectFrame sets how).
+ * An example opened (a film on a shelf, a notification, the agent's chat): its page is the Community's, among its
+ * example films (library/ExamplePage), where it is watched, copied into a new project, or pointed at.
  */
-let exampleOpener: ((id: string) => void) | null = null;
-export function setExampleOpener(fn: ((id: string) => void) | null): void { exampleOpener = fn; }
-export function openExample(id: string): void { closePlugins(); exampleOpener?.(id); }
+export function openExample(id: string): void { openPlugins({ line: 'examples', page: `${EXAMPLE_PAGE}${id}` }); }
+
+/**
+ * An example's canvas laid down on the project's own, from its page: the page of a project says how (shell/top-bar
+ * sets it); none, the page does not offer it.
+ */
+let exampleCanvas: ((id: string) => void) | null = null;
+export function setExampleCanvas(fn: ((id: string) => void) | null): void { exampleCanvas = fn; }
+export function exampleCanvasNow(): ((id: string) => void) | null { return exampleCanvas; }
 
 export function usePluginsWindow(): PluginsWindowState {
   return React.useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state);

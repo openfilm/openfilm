@@ -1,7 +1,95 @@
 /*
- * What is drawn differently inside a desktop sidebar page (components/SidePage): the Community's store lays its
- * things out as cards with room between them, where a window lists them in rows (components/library/Store).
+ * The desktop sidebar's pages (components/SidePage): the frame, the bar on the window's title bar line, and what is
+ * drawn differently inside a page (the Community's store lays its things out as cards with room between them, where a
+ * window lists them in rows, components/library/Store).
  */
+.side-page {
+  --dialog-main: var(--bg-panel);
+  /* the room either side of what a page lists */
+  --page-x: 24px;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+/* The bar: 36 px, as the project's own bar; with the window's buttons drawn over the top (macOS) its line is 1 px
+   down, as that bar's is (ProjectTabs.module.css), so its middle is the buttons' middle. */
+.side-page-bar {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 36px;
+  /* the steps' marks over the page's own edge (24 px); at the right, clear of the window's buttons where they are drawn
+     there (Windows) */
+  padding: 0 calc(20px + var(--titlebar-right-x, 0px)) 0 var(--bar-start, 18px);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+:root[data-host-titlebar-inset='controls'] :is(.side-page-bar, [data-community-bar]) { padding-top: 1px; }
+.side-page-bar :is(button, label, input, nav, a) { -webkit-app-region: no-drag; app-region: no-drag; }
+/* The sidebar put away: the window's buttons and the sidebar's button are at the page's top left (the corner's
+   26 px button ends 32 px after the window's buttons, shell/top-bar), the bar starts 8 px after them. */
+[data-side-page-host]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 40px); }
+
+.side-page-step { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 6px; color: var(--text-muted); }
+.side-page-step:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.side-page-step:disabled { opacity: .35; }
+/* where one is: the page's name, then the places in it, the last one where one is */
+.side-page-way { display: flex; align-items: center; gap: 1px; min-width: 0; margin-left: 6px; overflow: hidden; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.side-page-way > :is(button, span) { overflow: hidden; flex: 0 1 auto; min-width: 0; padding: 3px 6px; border-radius: 5px; color: inherit; text-overflow: ellipsis; }
+.side-page-way > button:hover { background: var(--bg-hover); color: var(--text); }
+.side-page-way > [aria-current] { color: var(--text); font-weight: 600; }
+.side-page-way > svg { flex: none; opacity: .5; }
+.side-page-fill { flex: 1; min-width: 8px; align-self: stretch; }
+.side-page-search {
+  display: flex;
+  flex: 0 1 240px;
+  align-items: center;
+  gap: 7px;
+  min-width: 120px;
+  height: 28px;
+  margin-right: 6px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text-muted);
+  cursor: text;
+}
+.side-page-search:focus-within { border-color: color-mix(in srgb, var(--text) 24%, transparent); background: transparent; }
+.side-page-search input { flex: 1; min-width: 0; background: transparent; color: var(--text); font-size: 12.5px; outline: none; }
+.side-page-search input::placeholder { color: var(--text-muted); opacity: 1; }
+.side-page-search input::-webkit-search-cancel-button { display: none; }
+/* a tool: an icon, quiet */
+.side-page-tool { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; color: var(--text-muted); }
+.side-page-tool:hover:not(:disabled), .side-page-tool[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.side-page-tool:disabled { opacity: .4; }
+/* a button with words: quiet, or the page's one main thing to do */
+.side-page-quiet, .side-page-primary { display: flex; flex: none; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.side-page-quiet { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.side-page-quiet:hover:not(:disabled), .side-page-quiet[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.side-page-primary { background: var(--text); color: var(--bg-panel); font-weight: 600; }
+.side-page-primary:hover:not(:disabled) { opacity: .9; }
+.side-page-primary:disabled, .side-page-quiet:disabled { opacity: .5; }
+/* a main thing with more ways to do it: the words do the usual one, the chevron beside them opens the others */
+.side-page-split { display: flex; flex: none; align-items: stretch; height: 28px; border-radius: 7px; background: var(--text); color: var(--bg-panel); }
+.side-page-split > button { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.side-page-split > button:first-child { padding: 0 9px 0 10px; border-radius: 7px 0 0 7px; }
+.side-page-split > button:last-child { padding: 0 7px 0 6px; border-left: 1px solid color-mix(in srgb, var(--bg-panel) 22%, transparent); border-radius: 0 7px 7px 0; }
+.side-page-split > button:hover:not(:disabled), .side-page-split > button[aria-expanded='true'] { background: color-mix(in srgb, var(--bg-panel) 12%, transparent); }
+.side-page-split > button:disabled { opacity: .5; }
+.side-page-divider { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--frame-line); }
+:is(.side-page-step, .side-page-way > button, .side-page-tool, .side-page-quiet, .side-page-primary, .side-page-split > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 /* rows of a list (plugins, connectors): two across in a wide window, as a community lists its plugins */
 [data-side-page-frame] .store-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 10px 40px; }
 [data-side-page-frame] .cover-grid { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px; }
@@ -9,16 +97,52 @@
 [data-side-page-frame] .\@container > :is(.cover-grid, .example-grid) { grid-template-columns: repeat(auto-fill, minmax(max(236px, calc((100% - 48px) / 4)), 1fr)); gap: 16px; }
 [data-side-page-frame] .example-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 
-/* The strip at a page's top that drags the window (SidePageDrag): nothing of the page is under it. */
-.side-page-drag { position: absolute; inset: 0 0 auto; z-index: 1; height: 38px; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
-/* The sidebar put away: the window's controls and the sidebar's button are at the page's top left, the Community's bar starts after them. */
-[data-side-page-host]:not([data-docked]) [data-community-bar] { --bar-start: calc(var(--titlebar-logo-x) + 40px); }
-
-/* The library page (components/LibraryPage): the media pane in the page's column, its tiles a little further apart. The
-   page's head has Import and New folder, so the pane's own bar leaves them, and the line before them, out. */
-[data-library-page] .library-files [data-explorer-toolbar] { height: 52px; min-height: 52px; padding-inline: calc(var(--page-x) - 6px) var(--page-x); border-bottom: 0; }
-[data-library-page] .library-files [data-explorer-command='new-folder'],
-[data-library-page] .library-files [data-explorer-command='import'],
-[data-library-page] .library-files [data-explorer-toolbar] > span[aria-hidden]:first-of-type { display: none; }
-[data-library-page] .library-files :has(> [data-browser-grid]) { padding-inline: var(--page-x); padding-top: 4px; }
-[data-library-page] .library-files [data-browser-grid]:not([class*='flex-col']) { gap: 18px 14px; }
+/* The library page (components/LibraryPage): the media pane's own bar is the page's bar, on the window's title bar
+   line, laid out as every page's is (back and on, where one is, then the tools, the search and Import at its right);
+   its Up and its Import button are left out (the way says where one is; Import is the page's main button). */
+[data-library-page] [data-explorer-toolbar] {
+  position: relative;
+  z-index: 3;
+  gap: 2px;
+  height: 36px;
+  min-height: 36px;
+  /* the steps' marks over the page's own edge (24 px); at the right, clear of the window's buttons where they are drawn
+     there (Windows) */
+  padding: 0 calc(20px + var(--titlebar-right-x, 0px)) 0 var(--bar-start, 18px);
+  border-bottom: 0;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+:root[data-host-titlebar-inset='controls'] [data-library-page] [data-explorer-toolbar] { padding-top: 1px; }
+[data-side-page-host]:not([data-docked]) [data-library-page] [data-explorer-toolbar] { --bar-start: calc(var(--titlebar-logo-x) + 40px); }
+[data-library-page] [data-explorer-toolbar] :is(button, label, input, nav) { -webkit-app-region: no-drag; app-region: no-drag; }
+[data-library-page] [data-explorer-toolbar] [data-explorer-up],
+[data-library-page] [data-explorer-toolbar] [data-explorer-command='import'] { display: none; }
+/* what is in it, as in every page's bar: the steps 26 px, the way as words (the first one's mark left out), the tools
+   28 px, the search before them (the pane draws it last), Import and the Community's things last of all */
+[data-library-page] [data-explorer-toolbar] > button { width: 28px; height: 28px; border-radius: 7px; }
+[data-library-page] [data-explorer-toolbar] > button:is(:nth-child(1), :nth-child(2)) { width: 26px; height: 26px; border-radius: 6px; }
+[data-library-page] [data-explorer-toolbar] > button:is(:nth-child(1), :nth-child(2)):disabled { opacity: .35; }
+[data-library-page] [data-explorer-toolbar] > nav { flex: 0 1 auto; height: auto; margin: 0 0 0 6px; overflow: hidden; border: 0; background: none; color: var(--text-muted); font-size: 13px; font-weight: 400; }
+[data-library-page] [data-explorer-toolbar] > nav button { gap: 0; max-width: 200px; padding: 3px 6px; border-radius: 5px; }
+[data-library-page] [data-explorer-toolbar] > nav button:hover { color: var(--text); }
+[data-library-page] [data-explorer-toolbar] > nav > button:first-child svg { display: none; }
+[data-library-page] [data-explorer-toolbar] > nav > button:last-child:not([data-explorer-places]),
+[data-library-page] [data-explorer-toolbar] > nav > button:first-child:has(+ [data-explorer-places]:last-child) { color: var(--text); font-weight: 600; }
+[data-library-page] [data-explorer-toolbar] > nav > [data-explorer-places] { margin-left: -4px; padding: 3px 3px; color: var(--text-muted); }
+[data-library-page] [data-explorer-toolbar] > nav > [data-explorer-places] svg { display: block; opacity: 1; }
+[data-library-page] [data-explorer-toolbar] > nav > svg { opacity: .5; }
+[data-library-page] [data-explorer-toolbar] > span[aria-hidden]:first-of-type { flex: 1; width: auto; height: auto; margin: 0; align-self: stretch; background: none; }
+[data-library-page] [data-explorer-toolbar] > span[aria-hidden]:first-of-type ~ * { order: 2; }
+[data-library-page] [data-explorer-toolbar] > span[aria-hidden]:first-of-type ~ span[aria-hidden] { width: 1px; height: 16px; margin: 0 6px; background: var(--frame-line); }
+[data-library-page] [data-explorer-toolbar] > span[aria-hidden]:first-of-type ~ label { order: 1; flex: 0 1 240px; width: 240px; min-width: 120px; max-width: 32%; margin: 0 6px 0 0; }
+[data-library-page] [data-explorer-toolbar] > span[aria-hidden]:first-of-type ~ [data-library-tools] { order: 3; }
+[data-library-page] [data-explorer-toolbar] > label input { height: 28px; padding-left: 28px; border-color: transparent; border-radius: 7px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); font-size: 12.5px; }
+[data-library-page] [data-explorer-toolbar] > label input:focus { border-color: color-mix(in srgb, var(--text) 24%, transparent); background: transparent; }
+[data-library-page] [data-explorer-toolbar] > label input::placeholder { color: var(--text-muted); }
+[data-library-page] [data-explorer-toolbar] > label svg { top: 7px; left: 9px; color: var(--text-muted); }
+[data-library-page] [data-explorer-toolbar] [data-resource-view] { width: auto; height: 28px; padding: 0 5px 0 6px; gap: 1px; border-radius: 7px; }
+[data-library-page] [data-explorer-toolbar] [data-resource-view] > span { display: none; }
+/* the files, the whole page under the bar */
+[data-library-page] .library-files :has(> [data-browser-grid]) { padding-inline: var(--page-x); padding-top: 10px; }
+[data-library-page] .library-files [data-browser-grid]:not([class*='flex-col']) { gap: 22px 16px; }

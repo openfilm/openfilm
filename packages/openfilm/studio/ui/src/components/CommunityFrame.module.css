@@ -11,50 +11,6 @@
   color: var(--text);
 }
 
-/* the bar at the window's top: where one is, and the search; it drags the window, its controls do not */
-.bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 46px;
-  padding: 0 14px 0 var(--bar-start, 14px);
-  -webkit-app-region: drag;
-  app-region: drag;
-}
-.bar :is(button, label, nav) { -webkit-app-region: no-drag; app-region: no-drag; }
-.step { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
-.step:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.step:disabled { opacity: .35; }
-.way { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: 6px; color: var(--text-muted); font-size: 13px; }
-.way button { padding: 3px 6px; border-radius: 5px; color: inherit; }
-.way button:hover { background: var(--bg-hover); color: var(--text); }
-.way span { overflow: hidden; padding: 3px 2px; text-overflow: ellipsis; white-space: nowrap; }
-.way [aria-current] { color: var(--text); font-weight: 500; }
-.way svg { flex: none; opacity: .6; }
-.search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 300px;
-  max-width: 40%;
-  height: 30px;
-  margin-left: auto;
-  padding: 0 10px;
-  border: 1px solid var(--frame-line);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  color: var(--text-muted);
-  cursor: text;
-}
-.publish { display: flex; flex: none; align-items: center; gap: 6px; height: 30px; margin-left: 8px; padding: 0 12px; border-radius: 8px; background: var(--text); color: var(--bg-panel); font-size: 12.5px; font-weight: 600; }
-.publish:hover { opacity: .9; }
-.publish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.search:focus-within { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
-.search input { flex: 1; min-width: 0; background: transparent; color: var(--text); font-size: 12.5px; outline: none; }
-.search input::placeholder { color: var(--text-muted); opacity: 1; }
-.search input::-webkit-search-cancel-button { display: none; }
-
 /* the places: chips under the banner (the first page) or at the page's top */
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 22px; }
 /* a place's head: its name large, what it is under it */
@@ -104,7 +60,7 @@
 .menuItem i { padding: 0 7px; border: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: 7px; color: var(--text); font-size: 12px; font-style: normal; line-height: 20px; }
 .menuHeading { padding: 8px 20px 4px; color: var(--text-muted); font-size: 12px; }
 .menuRule { height: 1px; margin: 8px 0; background: color-mix(in srgb, var(--text) 12%, transparent); }
-.chip:focus-visible, .step:focus-visible, .way button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 /* the store's buttons in these pages: quiet, outlined (Get), or a word with a tick (here already) */
 .frame :global([data-get-button]) { height: 30px; min-width: 0; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; }

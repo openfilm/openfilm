@@ -648,31 +648,43 @@
 .listTools [data-resource-view] > span { display: none; }
 .listTools [data-resource-view] { height: 32px; padding-inline: 8px; gap: 2px; border-radius: 8px; }
 
-/* In the desktop sidebar's projects page (components/SidePage `gallery`): the page's column; each project a card of its
-   own, its cover across the top and its name and date under it, large enough to tell films apart at a glance. */
-:global([data-side-page-frame='gallery']) .listBar,
-:global([data-side-page-frame='gallery']) .grid,
-:global([data-side-page-frame='gallery']) .list,
-:global([data-side-page-frame='gallery']) .status { padding-inline: var(--page-x); }
-:global([data-side-page-frame='gallery']) .listBar { min-height: 56px; padding-top: 18px; padding-bottom: 10px; }
-:global([data-side-page-frame='gallery']) .listTitle { color: var(--text-muted); font-size: 13.5px; font-weight: 400; letter-spacing: 0; }
-:global([data-side-page-frame='gallery']) .grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--resource-tile, 180px) * 1.55)), 1fr));
-  gap: 18px;
-  padding-top: 4px;
-  padding-bottom: 28px;
+/* In the desktop sidebar's projects page (components/SidePage): the bar on the window's title bar line, the list the
+   whole page under it. Each project is its cover, with its name and when it was last opened under it, as a design
+   tool's file browser lists files: no box round it, the cover's edge lit when pointed at, the accent when picked. */
+.pageTools { display: flex; flex: none; align-items: center; gap: 2px; }
+.pageTools button { width: 28px; height: 28px; border-radius: 7px; }
+.pageTools [data-resource-view] { width: auto; padding: 0 5px 0 6px; gap: 1px; }
+.pageTools [data-resource-view] > span { display: none; }
+:global([data-side-page-frame='projects']) .surface { scrollbar-gutter: auto; }
+:global([data-side-page-frame='projects']) .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--resource-tile, 180px) * 1.4)), 1fr));
+  gap: 26px 20px;
+  padding: 12px var(--page-x) 36px;
 }
-:global([data-side-page-frame='gallery']) .card {
-  overflow: hidden;
-  padding: 0 0 14px;
-  border: 1px solid var(--frame-line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--text) 3%, transparent);
+:global([data-side-page-frame='projects']) .card,
+:global([data-side-page-frame='projects']) .card:hover,
+:global([data-side-page-frame='projects']) .card[aria-selected='true'] { padding: 0; border: 0; border-radius: 10px; background: none; }
+:global([data-side-page-frame='projects']) .card .cover { aspect-ratio: 16 / 9; margin-bottom: 10px; border-radius: 10px; box-shadow: none; }
+:global([data-side-page-frame='projects']) .card .cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--frame-line);
+  pointer-events: none;
+  transition: box-shadow 120ms ease;
 }
-:global([data-side-page-frame='gallery']) .card:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
-:global([data-side-page-frame='gallery']) .card[aria-selected='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
-:global([data-side-page-frame='gallery']) .card .cover { aspect-ratio: 16 / 9; margin-bottom: 13px; border-radius: 0; box-shadow: none; }
-:global([data-side-page-frame='gallery']) .card .name { padding-inline: 16px 10px; font-size: 14.5px; line-height: 22px; }
-:global([data-side-page-frame='gallery']) .card .meta { margin-top: 1px; padding-inline: 16px; font-size: 12.5px; }
-:global([data-side-page-frame='gallery']) .card .duration { right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; font-size: 11px; }
-:global([data-side-page-frame='gallery']) .status { border-top: 0; }
+:global([data-side-page-frame='projects']) .card:hover .cover::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+:global([data-side-page-frame='projects']) .card[aria-selected='true'] .cover::after,
+:global([data-side-page-frame='projects']) .card:focus-visible .cover::after { box-shadow: inset 0 0 0 2px var(--accent); }
+:global([data-side-page-frame='projects']) .card:focus-visible { outline: none; }
+:global([data-side-page-frame='projects']) .card .folderCover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+:global([data-side-page-frame='projects']) .card .folderCover svg { width: 44%; height: 44%; }
+:global([data-side-page-frame='projects']) .card .name { gap: 4px; padding-inline: 2px; font-size: 13px; line-height: 20px; }
+:global([data-side-page-frame='projects']) .card .meta { margin-top: 1px; padding-inline: 2px; color: var(--text-muted); font-size: 12px; letter-spacing: 0; }
+:global([data-side-page-frame='projects']) .card .itemMenu { margin-right: -4px; }
+:global([data-side-page-frame='projects']) .card .duration { z-index: 2; right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(0, 0, 0, .6); font-size: 11px; font-weight: 500; backdrop-filter: blur(4px); }
+:global([data-side-page-frame='projects']) .list { padding: 4px var(--page-x) 32px; }
+:global([data-side-page-frame='projects']) .listHeader { background: var(--bg-panel); }
+:global([data-side-page-frame='projects']) .row[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent; }

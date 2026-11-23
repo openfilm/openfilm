@@ -31,6 +31,7 @@ import {
   BookmarkPlus,
   Layers,
   Component as ComponentIcon,
+  ChevronDown,
   ChevronRight,
   Clapperboard,
   Copy,
@@ -241,7 +242,9 @@ export interface MediaPoolProps {
   onAdd?: (file: WorkspaceResource) => void;
   /** The full library uses this same browser, with its own navigation and organization actions. */
   browser?: {
-    explorer?: { history?: { canBack: boolean; canForward: boolean; go: (step: number) => void }; title?: string; icon?: React.ReactNode; onUp: () => void; canUp?: boolean; tools?: React.ReactNode; leading?: React.ReactNode; hideItems?: boolean; onNewFolder?: () => void; onConnect?: () => void };
+    explorer?: { history?: { canBack: boolean; canForward: boolean; go: (step: number) => void }; title?: string; icon?: React.ReactNode; onUp: () => void; canUp?: boolean; tools?: React.ReactNode; leading?: React.ReactNode; hideItems?: boolean; onNewFolder?: () => void; onConnect?: () => void;
+      /** the other places it could show, as a menu off a chevron after the way's first word (the library's folders) */
+      rootMenu?: ContextMenuEntry[] };
     folderMenu?: (rel: string) => ContextMenuEntry[];
     deferPreview?: boolean;
     browseFolders?: (path: string) => Promise<string[]>;
@@ -1155,9 +1158,10 @@ export function MediaPool({
       {browser?.explorer ? <div data-browser-toolbar="" data-explorer-toolbar="" className={resourceStyles.navigation}>
         <button type="button" className={resourceStyles.iconButton} aria-label={t('projectBrowser.back')} disabled={browser.explorer.history ? !browser.explorer.history.canBack : folderHistory.index === 0} onClick={() => browser.explorer!.history ? browser.explorer!.history.go(-1) : folderBack(-1)}><ArrowLeft size={16} /></button>
         <button type="button" className={resourceStyles.iconButton} aria-label={t('projectBrowser.forward')} disabled={browser.explorer.history ? !browser.explorer.history.canForward : folderHistory.index >= folderHistory.entries.length - 1} onClick={() => browser.explorer!.history ? browser.explorer!.history.go(1) : folderBack(1)}><ArrowRight size={16} /></button>
-        <button type="button" className={resourceStyles.iconButton} aria-label={t('projects.folderUp')} disabled={browser.explorer.canUp === false} onClick={() => { setPicked([]); setQuery(''); if (at && !browser.flat) setAt(at.split('/').slice(0, -1).join('/')); else browser.explorer!.onUp(); }}><ArrowUp size={16} /></button>
+        <button type="button" className={resourceStyles.iconButton} data-explorer-up="" aria-label={t('projects.folderUp')} disabled={browser.explorer.canUp === false} onClick={() => { setPicked([]); setQuery(''); if (at && !browser.flat) setAt(at.split('/').slice(0, -1).join('/')); else browser.explorer!.onUp(); }}><ArrowUp size={16} /></button>
         <nav className={resourceStyles.path} aria-label={t('projectBrowser.path')}>
           <button type="button" onClick={() => { if (!browser.flat) setAt(''); }} {...dropProps('')}>{browser.explorer.icon ?? <LibraryBig size={15} strokeWidth={1.75} />}<span>{browser.explorer.title ?? topName}</span></button>
+          {browser.explorer.rootMenu ? <button type="button" data-explorer-places="" aria-haspopup="menu" aria-label={browser.explorer.title ?? topName} onClick={e => barMenu(e, browser.explorer!.rootMenu!)}><ChevronDown size={13} /></button> : null}
           {!browser.flat ? crumbs.map((name, i) => { const rel = crumbs.slice(0, i + 1).join('/'); return <React.Fragment key={rel}><ChevronRight size={12} /><button type="button" onClick={() => setAt(rel)} {...dropProps(rel)}><span>{name}</span></button></React.Fragment>; }) : null}
         </nav>
         {/* making: a folder, files brought in, a folder connected */}
@@ -1732,7 +1736,10 @@ function FileTile(p: {
       <div data-card-caption="" className="mt-1 min-w-0 px-0.5">
         {p.renaming ? <NameInput value={p.file.name} onDone={p.onRename} onCancel={p.onCancelRename} />
           : <div className={`truncate text-[12px] ${p.selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.file.name}</div>}
-        {p.refined ? <div data-card-meta=""><span>{p.typeText}</span><span>{p.file.w && p.file.h ? `${p.file.w} × ${p.file.h}` : p.file.size ? formatFileSize(p.file.size) : ''}</span></div> : null}
+        {p.refined ? (() => {
+          const size = p.file.w && p.file.h ? `${p.file.w} × ${p.file.h}` : p.file.size ? formatFileSize(p.file.size) : '';
+          return <div data-card-meta="" className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-[var(--text-faint)]"><span className="shrink-0">{p.typeText}</span>{size ? <><span aria-hidden>·</span><span className="truncate tabular-nums">{size}</span></> : null}</div>;
+        })() : null}
         {p.where ? <div className="truncate text-left text-[11px] text-[var(--text-faint)]" dir="rtl"><bdi>{p.where}</bdi></div> : null}
       </div>
       </>}

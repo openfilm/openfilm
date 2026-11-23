@@ -48,6 +48,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
+import { SidePageBar, SidePageSearch, SidePageSteps, useInSidePage } from './SidePage';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -83,10 +84,12 @@ export function ProjectsView({
   display,
   onDisplay,
   navigation, onBin,
-  startsSlot,
+  firstStarts, barEnd,
 }: {
-  /** the ways to start at the top, drawn by whoever shows the projects in place of the three cards (the desktop page's tiles) */
-  startsSlot?: React.ReactNode;
+  /** in a sidebar page: the ways to start, shown while there is no project yet (in place of the list) */
+  firstStarts?: React.ReactNode;
+  /** in a sidebar page: the page's main button at the end of its bar (New project and the other ways to start) */
+  barEnd?: React.ReactNode;
   projects: LibraryProject[];
   /** A project is being created or opened; "New project" does not take a second click meanwhile. */
   creating?: boolean;
@@ -136,6 +139,8 @@ export function ProjectsView({
   const t = useT();
   const language = useLanguage();
   const cover = React.useContext(ProjectCoverContext);
+  /* in the desktop sidebar's page: its bar is the page's (on the window's title bar line), its list the whole page */
+  const inPage = useInSidePage();
   const [sort, setSort] = React.useState<LibrarySort>(() =>
     readPreference('sort', 'recent', ['recent', 'newest', 'oldest', 'duration', 'title']),
   );
@@ -677,6 +682,35 @@ export function ProjectsView({
 
   return (
     <div className={styles.browser} onKeyDown={onKeyDown} data-project-browser="" data-icon-size={display} style={{ '--resource-tile': `${RESOURCE_TILE_SIZE[display === 'list' ? 'medium' : display]}px`, ...(shown ? {} : { display: 'none' }) } as React.CSSProperties}>
+      {inPage ? (
+        /* the page's bar, as every sidebar page's (components/SidePage): back and on, where one is (the projects, a
+           folder's path, the results of a search), then the search, the tools for the projects and New */
+        <SidePageBar className={styles.pageBar}>
+          <SidePageSteps back={location.index > 0 ? () => history(-1) : undefined} forward={location.index < location.entries.length - 1 ? () => history(1) : undefined} />
+          <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
+            <button type="button" aria-current={!folderId && !query ? 'page' : undefined} onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button>
+            {trail.map((folder, index) => (
+              <React.Fragment key={folder.id}>
+                <ChevronRight size={12} aria-hidden />
+                <button type="button" aria-current={!query && index === trail.length - 1 ? 'page' : undefined} onClick={() => navigate(folder.id)} {...dropProps(folder.id)}>{folder.name}</button>
+              </React.Fragment>
+            ))}
+            {query ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{t('projectBrowser.results')}</span></> : null}
+          </nav>
+          <span className="side-page-fill" {...dropProps(folderId)} />
+          <SidePageSearch inputRef={search} value={query} placeholder={t('projectBrowser.search')}
+            onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
+          <span className={styles.pageTools}>
+            <Tooltip label={t('projects.newFolder')} side="bottom"><button type="button" className="side-page-tool" data-explorer-command="" aria-label={t('projects.newFolder')} onClick={() => void newFolder()}><FolderPlus size={16} strokeWidth={1.7} /></button></Tooltip>
+            <SortButton sort={sort} onSort={next => { setSort(next); setReversed(false); }} />
+            <FileViewControl value={display} onChange={onDisplay} />
+            <Tooltip label={t('projectMenu.more')} side="bottom"><button type="button" className="side-page-tool" aria-label={t('projectMenu.more')} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setContext({ x: rect.left, y: rect.bottom + 6, keys: [...selected] }); }}><MoreHorizontal size={16} /></button></Tooltip>
+            {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom"><button type="button" className="side-page-tool" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={16} strokeWidth={1.7} /></button></Tooltip> : null}
+          </span>
+          <span className="side-page-divider" aria-hidden />
+          {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={14} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
+        </SidePageBar>
+      ) : null}
       <div className={styles.body}>
         <main className={styles.main} aria-label={t('projects.sideProjects')}>
           <div
@@ -749,7 +783,7 @@ export function ProjectsView({
           >
             {/* ways to start (at the top level, not while searching): a new project, a folder on this computer, a
                 repository, side by side */}
-            {!folderId && !query && startsSlot ? startsSlot : !folderId && !query ? (
+            {!inPage && !folderId && !query ? (
               <div className={styles.starts}>
                 <button type="button" className={`${styles.startCard} ${styles.startNew}`} disabled={creating} data-start="new" onClick={() => onNewProject(null)}>
                   <span className={styles.startPlus}><Plus size={20} strokeWidth={2.2} /></span>
@@ -767,7 +801,7 @@ export function ProjectsView({
             ) : null}
             {/* the projects' own bar, staying at the top as they scroll: where one is (the projects, or a folder's path
                 with the way back), then the tools for them gathered at its end */}
-            <div className={styles.listBar}>
+            {inPage ? null : <div className={styles.listBar}>
               {/* back and forward once there is somewhere to go (a folder was opened) */}
               {location.entries.length > 1 ? (
                 <>
@@ -814,7 +848,7 @@ export function ProjectsView({
                 {/* OpenFilm's recycle bin: what was deleted in OpenFilm, projects and everything else, to put back */}
                 {onBin ? <Tooltip label={t('recycleBin.title')}><button type="button" className={styles.iconButton} aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={16} strokeWidth={1.7} /></button></Tooltip> : null}
               </span>
-            </div>
+            </div>}
             {view === 'list' ? (
               <div className={styles.list}>
                 <div className={styles.listHeader}>
@@ -853,7 +887,7 @@ export function ProjectsView({
                 {entries.map(renderEntry)}
               </div>
             )}
-            {!entries.length ? (
+            {!entries.length && inPage && firstStarts && !folderId && !query ? firstStarts : !entries.length ? (
               <div className={styles.empty}>
                 <FolderOpen size={36} strokeWidth={1} />
                 <span>{t(query ? 'library.noMatches' : 'projectBrowser.empty')}</span>
@@ -878,11 +912,11 @@ export function ProjectsView({
             ) : null}
             {marquee ? <div className={styles.marquee} style={marquee} /> : null}
           </div>
-          <footer className={styles.status} aria-live="polite">
+          {inPage ? null : <footer className={styles.status} aria-live="polite">
             <span>{t('projectBrowser.itemCount').replace('{n}', String(entries.length))}</span>
             {selected.size ? <span>{t('library.selectedCount').replace('{n}', String(selected.size))}</span> : null}
             <span className={styles.hint}>{t('projectBrowser.hint')}</span>
-          </footer>
+          </footer>}
         </main>
       </div>
       {context ? (

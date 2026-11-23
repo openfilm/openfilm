@@ -34,7 +34,7 @@ import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
-import { openPlugins, setExampleOpener } from '@/lib/plugins-window';
+import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
@@ -345,11 +345,11 @@ export function useProjectFrame(projectId: string) {
     if (link) { openLink.current(link); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {
-      /* the Community window: on Discover, on its skills ("More skills"), or on a skill's page; an example: the projects window's examples */
+      /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
       const open = command.open;
       if (open?.kind === 'plugins' || open?.kind === 'discover' || open?.kind === 'skill' || open?.kind === 'community') {
         openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
-      } else windows.setProjectsOpen({ example: open?.kind === 'example' ? open.id : undefined });
+      } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
       return;
     }
     tellCommand(command);
@@ -360,8 +360,6 @@ export function useProjectFrame(projectId: string) {
       studioHost?.workbenchChanged?.({ projectId, current: shown.nowShown, available: shown.workModes });
     }
   }, [projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes]);
-  /* an example opened in the Community: its page in the projects window */
-  React.useEffect(() => { setExampleOpener((id) => windows.setProjectsOpen({ example: id })); return () => setExampleOpener(null); }, [windows.setProjectsOpen]);
   /* what was asked of a workbench that was not there yet (studio/hub) is not given to one of the next project */
   React.useEffect(() => forgetAsked, [projectId]);
 

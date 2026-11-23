@@ -1,8 +1,11 @@
 /**
  * The Projects popover (the top bar's Projects button; with the app's tabs, their `+`, and the window with no tab open):
  * a large centered dialog to switch project, start one, open a folder, get a film from GitHub, rename, delete, or
- * file projects in folders of the list; or, with "Examples" picked in the project header, to start from an example
+ * file projects in folders of the list; or, with "Examples" picked in its side, to start from an example
  * (ExamplesGallery). Its projects are ProjectsView; this file holds the data and actions.
+ *
+ * In the desktop sidebar's page (`embedded`) it is the projects alone: the example films are the Community's (where
+ * each has its page), so the page's New menu and its empty state lead there, and nothing of them is drawn here.
  *
  * Studio's projects are folders on disk. Deleting one moves its folder to the Recycle Bin. Removing it from the list
  * keeps the folder. One whose folder or film file is gone (`missing`) can be located or removed from the list.
@@ -16,7 +19,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, Plus, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { api, ApiError, LIBRARY_EVENT } from '@/api';
 import { recycleRefusalOf, recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
 import { useT } from '@/i18n';
@@ -35,8 +38,8 @@ import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
 import resourceStyles from './ProjectsView.module.css';
 import { RecycleBinView } from './RecycleBinView';
 import { ProjectsSidebar } from './ProjectsSidebar';
-import { SidePage, SidePageButton } from './SidePage';
-import { ProjectStarts } from './ProjectStarts';
+import { SidePageBar, SidePageFrame, SidePageSteps } from './SidePage';
+import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
 import { openOn } from '@/lib/workbench-start';
 import { readResourceView, RESOURCE_VIEW_KEY } from '@/lib/resource-center';
@@ -302,7 +305,7 @@ export function ProjectsPopover({
   const navigateProjects = (folderId: string | null = null) => { setProjectNavigation(old => ({ folderId, seq: old.seq + 1 })); setView('projects'); };
   React.useLayoutEffect(() => {
     if (!open) return;
-    if (examples) { setView('examples'); return; }
+    if (examples && !embedded) { setView('examples'); return; }
     navigateProjects(null);
   }, [open, Boolean(examples), examples?.example]);
   React.useEffect(() => { try { localStorage.setItem(RESOURCE_VIEW_KEY, display); } catch { /* private window */ } }, [display]);
@@ -526,17 +529,15 @@ export function ProjectsPopover({
     />
   );
 
-  /* in the desktop sidebar's page: a gallery's frame (components/SidePage); the ways to start are a row of tiles over
-     the projects (ProjectStarts) */
+  /* in the desktop sidebar's page: the page's frame (components/SidePage), whose bar the projects draw (ProjectsView);
+     the ways to start are New's menu at the bar's end, and the cards of the empty page (ProjectStarts) */
   const framed = (node: React.ReactNode) => !embedded ? node : (
-    <SidePage layout="gallery" title={t('projects.sideProjects')}
-      places={[{ id: 'projects', label: t('launcher.projects'), ...(lib.loaded ? { count: lib.projects.length } : {}) }, { id: 'examples', label: t('launcher.examples') }]}
-      place={view === 'recycle' ? 'projects' : view} onPlace={(place) => (place === 'projects' ? navigateProjects(null) : setView('examples'))}
-      actions={<SidePageButton primary icon={<Plus size={15} strokeWidth={2} />} disabled={busy !== null} onClick={() => void newProject(null)}>{t('projects.newProject')}</SidePageButton>}
-      data={{ 'data-projects-page': '' }}>
-      {node}
-    </SidePage>
+    <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
   );
+  const ways: ProjectStartWays = {
+    busy: busy !== null, onNew: () => void newProject(null, 'edit'), onCanvas: () => void newProject(null, 'canvas'),
+    onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
+  };
 
   const content = (
     <>
@@ -574,8 +575,7 @@ export function ProjectsPopover({
               {lib.loaded ? (
             <ProjectCoverContext.Provider value={cover.actions}>
               <ProjectsView
-                startsSlot={embedded ? <ProjectStarts busy={busy !== null} onNew={() => void newProject(null, 'edit')} onCanvas={() => void newProject(null, 'canvas')}
-                  onFolder={() => void openFolder()} onGitHub={() => setGithub({})} onExamples={() => setView('examples')} /> : undefined}
+                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} /> } : {})}
                 shown={view === 'projects'}
                 onBin={() => setView('recycle')}
                   display={display} onDisplay={setDisplay} navigation={projectNavigation}
@@ -620,7 +620,10 @@ export function ProjectsPopover({
                 onMoveFolder={lib.moveFolder}
               />
               </ProjectCoverContext.Provider>
-              ) : view !== 'projects' ? null : lib.loadFailed ? (
+              ) : view !== 'projects' ? null : <>{embedded ? (
+                /* the page's bar while the projects are read (they draw it once they are) */
+                <SidePageBar><SidePageSteps /><nav className="side-page-way"><span aria-current="page">{t('projects.sideProjects')}</span></nav></SidePageBar>
+              ) : null}{lib.loadFailed ? (
                 <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[var(--text-muted)]">
                   {t('projects.loadFailed')}
                   <button
@@ -635,7 +638,7 @@ export function ProjectsPopover({
                 <div className="flex flex-1 items-center justify-center text-[var(--text-muted)]">
                   <Loader2 size={18} className="animate-spin" />
                 </div>
-              )}
+              )}</>}
             </>
           )}
             </div>

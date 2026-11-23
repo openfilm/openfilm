@@ -6,12 +6,12 @@
  * first, then each kind; a kind with sub-levels opens a menu of them). A place is a page of its own: its name large, what
  * it is in a line, its own sub-levels as chips under them (`CommunityPageHead`), no row of places over it.
  *
- * The bar drags the window (the page has no title bar over it); what is pressed in it does not.
+ * The bar is every sidebar page's (components/SidePage `SidePageBar`): on the window's title bar line, dragging the
+ * window; what is pressed in it does not.
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Search, Upload } from 'lucide-react';
-import { useT } from '@/i18n';
-import { InSidePage, SidePageActions, SidePageLead, useSidePageActions } from './SidePage';
+import { ChevronDown, ChevronRight, Upload } from 'lucide-react';
+import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, SidePageSteps, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
 
 /** A line of a chip's menu: a sub-level to go to, a group's quiet name over the lines after it, or a rule. */
@@ -39,7 +39,6 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
   canPublish?: boolean;
   children: React.ReactNode;
 }) {
-  const t = useT();
   /* the chip whose menu is open */
   const [opened, setOpened] = React.useState<string | null>(null);
   /* the places on the first page, going up with it as it is read (its banner over them); a chip with sub-levels opens
@@ -57,10 +56,9 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
   );
   return (
     <div className={styles.frame} data-side-page-frame="community" data-community-page="">
-      <header className={styles.bar} data-community-bar>
-        <button type="button" className={styles.step} aria-label={t('desktopNavigation.communityBack')} title={t('desktopNavigation.communityBack')} disabled={!back} onClick={back}><ArrowLeft size={15} aria-hidden /></button>
-        <button type="button" className={styles.step} aria-label={t('desktopNavigation.communityForward')} title={t('desktopNavigation.communityForward')} disabled={!forward} onClick={forward}><ArrowRight size={15} aria-hidden /></button>
-        <nav className={styles.way} aria-label={home}>
+      <SidePageBar data-community-bar="">
+        <SidePageSteps back={back} forward={forward} />
+        <nav className="side-page-way" aria-label={home}>
           {bare ? <span aria-current="page">{home}</span> : <>
             <button type="button" aria-current={crumbs.length ? undefined : 'page'} onClick={onHome}>{home}</button>
             {crumbs.map((crumb, index) => <React.Fragment key={`${index}:${crumb}`}>
@@ -68,19 +66,16 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
             </React.Fragment>)}
           </>}
         </nav>
+        <span className="side-page-fill" />
         {bare ? null : <>
-          <label className={styles.search}>
-            <Search size={14} strokeWidth={1.8} aria-hidden />
-            <input ref={search.inputRef} type="search" value={search.value} placeholder={search.placeholder} aria-label={search.placeholder}
-              onChange={event => search.onChange(event.target.value)} />
-          </label>
+          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} {...(search.inputRef ? { inputRef: search.inputRef } : {})} />
           {canPublish ? (
-            <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
+            <button type="button" className="side-page-primary" data-community-publish onClick={onPublish}>
               <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
             </button>
           ) : null}
         </>}
-      </header>
+      </SidePageBar>
       <InSidePage.Provider value={true}>
         <SidePageLead.Provider value={lead}>
           <SidePageActions.Provider value={trailing ?? null}>

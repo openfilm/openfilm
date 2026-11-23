@@ -26,7 +26,8 @@ import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useKeyHint } from '@/lib/keymap-store';
 import type { ActionId } from '@/lib/keymap';
-import { openExample, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { EXAMPLE_PAGE, openExample, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
 import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
 import { makersShown, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
@@ -300,6 +301,8 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
     ).finally(() => setInstalling(null));
   };
 
+  /* an example film's page: the Community's, where it is watched, copied into a project or pointed at */
+  if (opened?.startsWith(EXAMPLE_PAGE)) return <ExamplePage id={opened.slice(EXAMPLE_PAGE.length)} projectId={projectId} onBack={() => open(null)} />;
   /* a page: one of OpenFilm's own plugins, or a skill asked for by uid or by the name agents know it by (the chat's) */
   const ownPage = opened?.startsWith(PLUGIN_PAGE) ? own.find((p) => p.id === opened.slice(PLUGIN_PAGE.length)) : undefined;
   if (ownPage) {
@@ -452,8 +455,8 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
   /* the kind of film an example is, in words (none: Other) */
   const exampleKind = (c: string | null) => { if (!c) return t('assetDrawer.examplesOther'); const key = `gallery.cat.${c}`; const said = t(key); return said === key ? c : said; };
   /* a thing on a picked shelf (the Community's featured.json), whatever its kind: its picture, its name, what kind of
-     thing it is and whose; a click opens it as its own page does (an example in the projects window, a thing of the
-     library large over the page) */
+     thing it is and whose; a click opens it as its own page does (an example's page, a thing of the library large over
+     the page) */
   const shelfCard = (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>) => {
     if (thing.kind === 'skill') return skillCard(thing.skill, true);
     if (thing.kind === 'example') {
@@ -943,9 +946,8 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
 }
 
 /**
- * Examples: whole projects made with OpenFilm, to start from or learn from (the projects window copies one into a new
- * project). A grid for each kind of film, each film by its poster (its preview playing under the pointer); one opened
- * is its page in the projects window. Anyone can share one: the foot shares the film open now (`projectId`), or with
+ * Examples: whole projects made with OpenFilm, to start from or learn from. A grid for each kind of film, each film by
+ * its poster (its preview playing under the pointer); one opened is its page here (library/ExamplePage). Anyone can share one: the foot shares the film open now (`projectId`), or with
  * none open leads to Publish.
  */
 function ExamplesStore({ query, projectId }: { query: string; projectId: string | null }) {

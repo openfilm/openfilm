@@ -232,8 +232,10 @@ function ExampleCard({ example, label, onOpen }: { example: Example; label: stri
  * An example on its own: its preview with sound, its parts on a strip (one picked by a click, a stretch by dragging
  * across them; none: the whole film), and what to do with it.
  */
-function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, categoryLabel }: {
+export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, categoryLabel, className = 'px-6 pb-10' }: {
   example: Example; onStart: (example: Example) => void;
+  /** the room round it (none in the Community's page, which has its own column) */
+  className?: string;
   onReference?: (example: Example, part: ExamplePart) => void; categoryLabel: (c: string) => string;
   onUseCanvas?: (example: Example) => void; onExplain?: (example: Example, canvas: boolean) => void;
 }) {
@@ -267,7 +269,7 @@ function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, 
   const entry = example.owner ? exampleEntry({ id: example.id, owner: example.owner, ...(example.shared ? { shared: true as const } : {}) }) : null;
 
   return (
-    <div className="px-6 pb-10">
+    <div className={className}>
       <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-7">
         <div>
           {board ? (
