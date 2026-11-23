@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, Layers, LayoutGrid, Wand2, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -74,7 +74,9 @@ const kindsOf = (cat: Category): readonly ResourceKind[] | null =>
 const MAKING_GUIDE = 'https://openfilm.dev/docs/community/';
 
 /** A line of the side bar: a new line of words, this project, the person's text looks, one of their folders, a pack. */
-type Line = { key: string; kind: 'new' | 'project' | 'presets' | 'folder' | 'pack' | 'view'; name: string; group?: string; link?: MediaLink; official?: boolean };
+type Line = { key: string; kind: 'new' | 'project' | 'presets' | 'folder' | 'pack' | 'view'; name: string; group?: string; link?: MediaLink; official?: boolean;
+  /** the mark the Library page gives the same place (the media's This film and Library lines) */
+  icon?: LucideIcon };
 
 /* rows of a long list drawn at first, and more each time it is scrolled near its end */
 const PAGE = 80;
@@ -450,7 +452,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const sectioned = cat !== 'media' && cat !== 'voice' && cat !== 'captions' && cat !== 'cover' && cat !== 'coverPicture';
   const head: Line[] = [
     ...(cat === 'text' ? [{ key: NEW_TEXT, kind: 'new' as const, name: t('assetDrawer.textNew') }] : []),
-    ...(sectioned ? [] : [{ key: 'project', kind: 'project' as const, name: t('assetDrawer.mediaProject') }]),
+    ...(sectioned ? [] : [{ key: 'project', kind: 'project' as const, name: t('assetDrawer.mediaProject'), ...(cat === 'media' ? { icon: Clapperboard } : {}) }]),
     ...(cat === 'text' ? [{ key: PRESETS, kind: 'presets' as const, name: t('assetDrawer.textPresets') }] : []),
   ];
   const packs: Line[] = cat === 'text'
@@ -465,7 +467,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const packsShown = packs.filter((p, i) => !hidden.includes(p.key) && packs.findIndex((o) => o.key === p.key) === i);
   /* the person's folders (the media's 我的), in their order; a category's packs (under 官方 and 社区) */
   const movable = sectioned ? packsShown : inOrder(
-    folders.map((f): Line => ({ key: f.path, kind: 'folder', name: f.name, ...(f.link ? { link: f.link } : {}) })),
+    folders.map((f): Line => ({ key: f.path, kind: 'folder', name: f.name, icon: f.link ? HardDrive : Folder, ...(f.link ? { link: f.link } : {}) })),
     (line) => line.key, order);
   /* the packs of a category, under its namespaces: OpenFilm's own (官方), those got from the Community (社区) */
   const officialPacks = cat === 'text' ? [] : packsShown.filter((p) => p.official);
@@ -475,9 +477,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the Library's own places in the media's side bar, as its page has them (components/LibraryPage): All, Recently
      added, every collection (the smart ones too); the media pane shows them as it shows a folder (shell/library) */
   const libraryViews: Line[] = cat === 'media' ? [
-    { key: 'library:all', kind: 'view', name: t('desktopNavigation.libAll') },
-    { key: 'library:recent', kind: 'view', name: t('desktopNavigation.libRecent') },
-    ...(shelf?.collections ?? []).map((c): Line => ({ key: `library:${c.rule ? 'smart' : 'collection'}:${c.id}`, kind: 'view', name: c.name })),
+    { key: 'library:all', kind: 'view', name: t('desktopNavigation.libAll'), icon: LayoutGrid },
+    { key: 'library:recent', kind: 'view', name: t('desktopNavigation.libRecent'), icon: Clock },
+    ...(shelf?.collections ?? []).map((c): Line => ({ key: `library:${c.rule ? 'smart' : 'collection'}:${c.id}`, kind: 'view', name: c.name, icon: c.rule ? Wand2 : Layers })),
   ] : [];
   const lines = [...head, ...libraryViews, ...movable];
   const holdLine = (e: React.PointerEvent<HTMLElement>, key: string) => {
@@ -1119,6 +1121,7 @@ function RailLine({ line, on, onPick, onMenu, onHold, held = false, style, drop,
       }}
       /* the one shown in the accent; a folder something is dragged over, ringed; the one held, lifted */
       className={`${look === 'box' ? RAIL_BOX : RAIL_CHILD} ${on ? 'text-[var(--accent)]' : 'text-[var(--text)]'} ${held ? 'cursor-grabbing bg-[var(--bg-raised)] shadow-[0_6px_18px_rgba(0,0,0,0.28)] ring-1 ring-[var(--border-strong)]' : ''} ${over ? 'ring-1 ring-[var(--accent)]' : ''} ${line.link?.missing ? 'opacity-60' : ''}`}>
+      {line.icon ? <line.icon size={13} strokeWidth={1.9} aria-hidden className="mr-1.5 shrink-0 opacity-75" /> : null}
       <span className="min-w-0 flex-1 truncate">{label ?? line.name}</span>
     </button>
   );

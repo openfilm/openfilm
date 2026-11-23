@@ -56,6 +56,26 @@ export function useLibraryShelf(on = true): LibraryShelf | null {
   return shelf;
 }
 
+/** What of the library a film has taken (studio/server asset-library.mjs filmAssets): the library's files in it (the
+ * Library page's "In this film"), and the film's files that came from the library, each with its library file (the
+ * chat's Assets marks them "Library"). Read again as the library changes, and as `again` does (the film's files). */
+export interface FilmAssets { inFilm: ReadonlySet<string>; fromLibrary: ReadonlyMap<string, string> }
+const NO_FILM: FilmAssets = { inFilm: new Set(), fromLibrary: new Map() };
+export function useFilmAssets(projectId: string | null, again?: unknown): FilmAssets {
+  const revision = useSavedRevision();
+  const [film, setFilm] = React.useState<FilmAssets>(NO_FILM);
+  React.useEffect(() => {
+    if (!projectId) { setFilm(NO_FILM); return undefined; }
+    let live = true;
+    void send<{ items: { path: string; taken: string[] }[] }>('GET', `film?project=${encodeURIComponent(projectId)}`).then((read) => {
+      if (!live) return;
+      setFilm({ inFilm: new Set(read.items.map((i) => i.path)), fromLibrary: new Map(read.items.flatMap((i) => i.taken.map((p) => [p, i.path] as const))) });
+    }, () => {});
+    return () => { live = false; };
+  }, [projectId, revision, again]);
+  return film;
+}
+
 /** How long a short, medium and long one is (seconds): under 10, 10 to 60, over 60. */
 const SHORT = 10;
 const LONG = 60;

@@ -473,6 +473,22 @@ export async function addLibraryAsset(
   });
 }
 
+/** What of the library one film has taken (its project's id): each library file's place, and the film's files it became
+ * there (the Library page marks the first "In this film"; the chat's Assets marks the second "Library").
+ * @param {unknown} projectId */
+export async function filmAssets(projectId) {
+  const project = (await listProjects()).find((p) => p.id === projectId && !p.missing);
+  if (!project) return { items: [] };
+  const catalog = await readCatalog();
+  const pathOf = new Map(Object.values(catalog.items ?? {}).map((item) => [item.id, item.path]));
+  const items = [];
+  for (const binding of await bindingsOf(project.path)) {
+    const path = pathOf.get(binding.assetId) ?? binding.source;
+    if (path) items.push({ path, taken: takenPaths(binding.taken) });
+  }
+  return { items };
+}
+
 /** Known additions and timeline uses, read only for the selected asset. */
 export async function assetUsage(/** @type {unknown} */ source) {
   const meta = typeof source === 'string' ? (await readCatalog()).items[source] : null;

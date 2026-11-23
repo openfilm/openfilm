@@ -19,13 +19,13 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, AudioLines, ChevronRight, Clock, Copy, FileQuestion, Film, Folder, FolderPlus, HardDrive, Hash, Image as ImageIcon, Layers,
+  ArrowUpDown, AudioLines, ChevronRight, Clapperboard, Clock, Copy, FileQuestion, Film, Folder, FolderPlus, HardDrive, Hash, Image as ImageIcon, Layers,
   LayoutGrid, Link2, ListFilter, Package, Plus, Shapes, Sparkles, Star, Trash2, Upload, Wand2, X,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { nameOf as packName, useLibraryAdded, useLibraryIndex } from '@/lib/library';
-import { libraryMeta, matchesRule, ruleIsEmpty, searchWordsOf, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
+import { libraryMeta, matchesRule, ruleIsEmpty, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
@@ -69,6 +69,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const { ready, folders } = useLibraryPlaces();
   const shelf = useLibraryShelf(true);
   const starred = useStarredSaved();
+  /* the film one came from: what of the library it has taken (its own place, "In this film", and a mark on each) */
+  const film = useFilmAssets(projectId);
   /* the place shown: all, recent, starred, unused, duplicates, kind:<kind>, a folder (its saved/ path),
      collection:<id> or smart:<id>, tag:<tag>; opened by Back or Forward (lib/side-history), the one it was on then */
   const [opening] = React.useState(() => sideHistory.pending('library'));
@@ -80,6 +82,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* a place that is gone (a folder renamed or taken away, a collection deleted): back to All */
   React.useEffect(() => {
     if (ready && spot.startsWith(`${SAVED}/`) && !folder) setSpot('all');
+    if (spot === 'film' && !projectId) setSpot('all');
     if (shelf && (spot.startsWith('collection:') || spot.startsWith('smart:')) && !collection) setSpot('all');
   }, [ready, shelf, spot, folder, collection]);
   const [at, setAt] = React.useState('');
@@ -119,9 +122,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const shown = React.useMemo(() => {
     if (!listing.ready) return null;
     const keep = listing.files.filter((file) => matchesRule(file, listing.meta[file.path], rule, starred)
+      && (spot !== 'film' || film.inFilm.has(file.path))
       && (folder || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
     return { ...listing, files: keep };
-  }, [listing, JSON.stringify(rule), starred, words, folder]);
+  }, [listing, JSON.stringify(rule), starred, words, folder, spot, film]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (next: string) => {
     setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); smartLoaded.current = null;
@@ -199,16 +203,17 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const badge = (file: WorkspaceResource) => {
     const stars = shown?.meta[file.path]?.rating ?? 0;
     const kind = file.kind === 'mg' ? t('assets.kindPage') : extOf(file.name);
-    return stars ? `${kind} · ${'★'.repeat(stars)}` : kind;
+    const said = stars ? `${kind} · ${'★'.repeat(stars)}` : kind;
+    return film.inFilm.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
   };
 
   /* the place's name, said in the bar's way and as the head's title */
   const placeName = folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
-    : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
+    : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAll');
   const note = folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
     : collection ? t(collection.rule ? 'desktopNavigation.libSmartNote' : 'desktopNavigation.libCollectionNote')
-    : tag ? t('desktopNavigation.libTagNote') : spot === 'recent' ? t('desktopNavigation.libRecentNote') : spot === 'starred' ? t('desktopNavigation.libStarredNote')
+    : tag ? t('desktopNavigation.libTagNote') : spot === 'film' ? t('desktopNavigation.libInFilmNote') : spot === 'recent' ? t('desktopNavigation.libRecentNote') : spot === 'starred' ? t('desktopNavigation.libStarredNote')
     : spot === 'unused' ? t('desktopNavigation.libUnusedNote') : spot === 'duplicates' ? t('desktopNavigation.libDuplicatesNote') : kindPlace ? undefined : t('desktopNavigation.libraryNote');
   const way = <>
     <button type="button" onClick={() => choose('all')}>{t('desktopNavigation.library')}</button>
@@ -259,7 +264,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
       <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav></SidePageBar>
       <div className="library-body">
-        <LibraryNav spot={spot} onChoose={choose} folders={folders} shelf={shelf} naming={naming} onNaming={setNaming} onNamed={(name) => void named(name)}
+        <LibraryNav spot={spot} onChoose={choose} filmCount={projectId ? film.inFilm.size : null} folders={folders} shelf={shelf} naming={naming} onNaming={setNaming} onNamed={(name) => void named(name)}
           onLink={() => void linkFolder()} onRelink={(path) => void relinkFolder(path)} canSaveSmart={!ruleIsEmpty(filters)} lang={lang} />
         <div className="library-main">
           <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
@@ -356,7 +361,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 </div>
               )}
               {chosen.length ? (
-                <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} tagFocus={tagFocus}
+                <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
                   onClose={() => { setPicked(null); setSelection([]); }} onCollectionMade={madeCollection} />
               ) : null}
             </div>
@@ -371,8 +376,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
  * The Library's own places, down its left (see the page's head comment); each with its right-click (a folder: show
  * it, reconnect it, rename it; a collection: rename it, take it away).
  */
-function LibraryNav({ spot, onChoose, folders, shelf, naming, onNaming, onNamed, onLink, onRelink, canSaveSmart, lang }: {
-  spot: string; onChoose: (spot: string) => void; folders: readonly { path: string; name: string; link?: { to: string; missing?: boolean } }[];
+function LibraryNav({ spot, onChoose, filmCount, folders, shelf, naming, onNaming, onNamed, onLink, onRelink, canSaveSmart, lang }: {
+  spot: string; onChoose: (spot: string) => void; filmCount: number | null; folders: readonly { path: string; name: string; link?: { to: string; missing?: boolean } }[];
   shelf: ReturnType<typeof useLibraryShelf>; naming: Naming; onNaming: (naming: Naming) => void; onNamed: (name: string) => void;
   onLink: () => void; onRelink: (path: string) => void; canSaveSmart: boolean; lang: ReturnType<typeof useLanguage>;
 }) {
@@ -406,6 +411,14 @@ function LibraryNav({ spot, onChoose, folders, shelf, naming, onNaming, onNamed,
   const collections = shelf?.collections ?? [];
   return (
     <nav className="library-nav" aria-label={t('desktopNavigation.library')}>
+      {/* opened from a film: the film first, as the chat's Assets has it (本片, then 资源库) */}
+      {filmCount !== null ? <>
+        <h3>{t('desktopNavigation.libFilm')}</h3>
+        <div className="library-nav-group">
+          {item('film', <Clapperboard {...mark} />, t('desktopNavigation.libInFilm'), { extra: <small className="library-nav-count">{filmCount}</small> })}
+        </div>
+        <h3>{t('desktopNavigation.library')}</h3>
+      </> : null}
       <div className="library-nav-group">
         {item('all', <LayoutGrid {...mark} />, t('desktopNavigation.libAll'))}
         {item('recent', <Clock {...mark} />, t('desktopNavigation.libRecent'))}

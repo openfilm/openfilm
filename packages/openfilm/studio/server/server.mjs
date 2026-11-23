@@ -72,7 +72,7 @@ import { clearProjectCache, storage, sweepProjectCopies } from './storage.mjs';
 import { chooseStorage } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, bringClip, saveClip, saveFile, saveGroup, takeSaved } from './saved.mjs';
-import { addLibraryAsset, assetCatalog, assetUsage, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
+import { addLibraryAsset, assetCatalog, assetUsage, filmAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
 import { FILM_FILE, clipKind, isPage, soundOnly } from '../../src/film-doc.mjs';
 import { listenLocal } from '../../src/host.mjs';
@@ -611,6 +611,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, { ids, paths: await starredPaths(ids) });
       }
       if (sub === 'usage' && req.method === 'GET') return json(res, 200, await assetUsage(at));
+      if (sub === 'film' && req.method === 'GET') return json(res, 200, await filmAssets(url.searchParams.get('project')));
       /* the library page's shelf (tags, collections, how much it holds), what the person says of files (tags, stars, a
          note), and its collections */
       if (sub === 'shelf' && req.method === 'GET') return json(res, 200, await libraryShelf());

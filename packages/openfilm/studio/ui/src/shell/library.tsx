@@ -20,7 +20,7 @@ import { HOST_PANEL_WIDTH, studioHost, workspaceOrigin, type HostPanel } from '@
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
 import type { Plugin } from '@/lib/plugins';
 import { importIntoSaved, refreshSaved, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
-import { matchesRule, searchWordsOf, useLibraryShelf } from '@/lib/library-meta';
+import { matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
 import { Star, Upload } from 'lucide-react';
 import { askShare } from '@/lib/community-share';
@@ -216,11 +216,16 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       { rating: t('desktopNavigation.libRating'), none: t('desktopNavigation.libNoRating'), collection: t('desktopNavigation.libAddToCollection'), newName: t('desktopNavigation.libNewCollectionName') },
       (id) => switchMedia(`library:collection:${id}`)), { id: 'lib-sep', separator: true } as const] : []),
   ];
+  /* what of the library this film has taken: the Library's files in it, the film's files from it (marked both ways) */
+  const film = useFilmAssets(projectId, scopedListing);
+  const kindWord = (file: WorkspaceResource) => file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
   const libraryBadge = (file: WorkspaceResource) => {
     const stars = savedListing.meta[file.path]?.rating ?? 0;
-    const kind = file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
-    return stars ? `${kind} · ${'★'.repeat(stars)}` : kind;
+    const said = stars ? `${kindWord(file)} · ${'★'.repeat(stars)}` : kindWord(file);
+    return film.inFilm.has(file.path) ? `${t('assetDrawer.mediaProject')} · ${said}` : said;
   };
+  /* the film's files that came from the Library: said so on their tiles */
+  const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
   const libraryPlaceName = libraryPlace === 'all' ? t('desktopNavigation.libAll') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent')
     : shelf?.collections.find((c) => libraryPlace?.endsWith(`:${c.id}`))?.name;
   /* where the drawer writes the way out of a try when no workbench has a place for it */
@@ -292,6 +297,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onSave={folders.length ? saveFiles : undefined}
       saveFolders={folders}
       scope="project"
+      badgeOf={filmBadge}
       {...(studioHost?.refer ? { fileRef: refOfFile, onRefer: studioHost.refer } : {})}
       reveal={revealMedia}
       onRevealed={mediaRevealed}

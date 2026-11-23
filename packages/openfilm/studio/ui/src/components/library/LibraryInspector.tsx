@@ -9,14 +9,14 @@
  *              taken off all; one typed added to all), stars, a star, a collection, added to this film.
  */
 import * as React from 'react';
-import { AudioLines, FileQuestion, FolderOpen, Plus, Star, X } from 'lucide-react';
+import { AudioLines, Check, FileQuestion, FolderOpen, Plus, Star, X } from 'lucide-react';
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { assetLibrary, type AssetUse } from '@/lib/asset-library';
 import { studioHost } from '@/lib/host';
 import { libraryMeta, type FileMeta, type LibraryShelf } from '@/lib/library-meta';
 import { openProject } from '@/lib/navigate';
-import { savedActions, savedSources, starSaved } from '@/lib/saved';
+import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved';
 import { fileRef } from '@/lib/studio-refs';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
@@ -27,6 +27,8 @@ const lengthOf = (ms: number) => { const s = Math.round(ms / 1000); return `${Ma
 /** A file brought into this film (its own copy or link there): its path in the project. */
 export async function takeIntoFilm(projectId: string, file: WorkspaceResource): Promise<string | null> {
   const taken = await api.takeSaved(projectId, file.path);
+  /* the Library page's "In this film" and the chat's Assets follow */
+  refreshSaved();
   return 'path' in taken ? taken.path : null;
 }
 
@@ -88,12 +90,14 @@ export function libraryFileItems(shelf: LibraryShelf | null, paths: string[], wo
   ];
 }
 
-export function LibraryInspector({ files, meta, starred, shelf, projectId, tagFocus, onClose, onCollectionMade }: {
+export function LibraryInspector({ files, meta, starred, shelf, projectId, inFilm, tagFocus, onClose, onCollectionMade }: {
   files: WorkspaceResource[];
   meta: Readonly<Record<string, FileMeta>>;
   starred: ReadonlySet<string>;
   shelf: LibraryShelf | null;
   projectId: string | null;
+  /** the library's files this film has taken already */
+  inFilm?: ReadonlySet<string>;
   /** a number changed by "Add tags…": the tag field takes the focus */
   tagFocus: number;
   onClose: () => void;
@@ -165,7 +169,7 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, tagFo
   }
 
   const file = files[0]!;
-  return <OneFile key={file.path} file={file} meta={meta[file.path]} starred={starred.has(file.path)} shelf={shelf} known={known} projectId={projectId}
+  return <OneFile key={file.path} file={file} meta={meta[file.path]} starred={starred.has(file.path)} shelf={shelf} known={known} projectId={projectId} inFilm={Boolean(inFilm?.has(file.path))}
     tagField={tagField} head={head} said={said} setSaid={setSaid} onCollectionMenu={collectionMenu} menu={menuEl} />;
 }
 
@@ -174,8 +178,8 @@ function Thumb({ file }: { file: WorkspaceResource }) {
   return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
 }
 
-function OneFile({ file, meta, starred, shelf, known, projectId, tagField, head, said, setSaid, onCollectionMenu, menu }: {
-  file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null;
+function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagField, head, said, setSaid, onCollectionMenu, menu }: {
+  file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inFilm: boolean;
   tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
   onCollectionMenu: (from: HTMLElement) => void; menu: React.ReactNode;
 }) {
@@ -237,7 +241,9 @@ function OneFile({ file, meta, starred, shelf, known, projectId, tagField, head,
       <Stars value={meta?.rating ?? 0} label={t('desktopNavigation.libRating')} onChange={(rating) => void libraryMeta.edit([file.path], { rating })} />
       {projectId ? (
         <div className="library-details-actions">
-          <button type="button" className="side-page-primary" onClick={() => void addHere()}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddHere')}</button>
+          {/* already in this film: said, and added once more if pressed */}
+          {inFilm ? <button type="button" className="side-page-quiet library-in-film" onClick={() => void addHere()}><Check size={15} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAlreadyIn')}</button>
+            : <button type="button" className="side-page-primary" onClick={() => void addHere()}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddHere')}</button>}
           {studioHost?.refer ? <button type="button" className="side-page-quiet" onClick={() => void referHere()}>{t('desktopNavigation.libRefer')}</button> : null}
         </div>
       ) : null}

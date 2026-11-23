@@ -245,6 +245,8 @@ export interface MediaPoolProps {
    * picked; dragging it there is the usual way).
    */
   onAdd?: (file: WorkspaceResource) => void;
+  /** A tile's words of its own (the chat's Assets: "Library" on the film's files that came from it), else its kind. */
+  badgeOf?: (file: WorkspaceResource) => string | undefined;
   /** The full library uses this same browser, with its own navigation and organization actions. */
   browser?: {
     explorer?: { history?: { canBack: boolean; canForward: boolean; go: (step: number) => void }; title?: string; icon?: React.ReactNode; onUp: () => void; canUp?: boolean; tools?: React.ReactNode; leading?: React.ReactNode; hideItems?: boolean; onNewFolder?: () => void; onConnect?: () => void;
@@ -273,7 +275,7 @@ export interface MediaPoolProps {
     protectedEntry?: (path: string) => boolean;
     isLinkEntry?: (path: string) => boolean;
     onCount?: (count: number) => void;
-    badge?: (file: WorkspaceResource) => string;
+    badge?: (file: WorkspaceResource) => string | undefined;
   };
 }
 
@@ -317,6 +319,7 @@ export function MediaPool({
   litPath,
   onAdd,
   browser,
+  badgeOf,
 }: MediaPoolProps) {
   const t = useT();
   const clipboard = useResourceClipboard();
@@ -1391,7 +1394,7 @@ export function MediaPool({
                 moving={() => dragKeys(item.file.path)}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
-                typeText={browser?.badge?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
+                typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
                 library={inSaved}
                 {...(stackCounts?.get(item.file.path) ? { versions: stackCounts.get(item.file.path)!, versionsLabel: t('made.versions').replace('{n}', String(stackCounts.get(item.file.path))) } : {})}
                 {...(item.file.bundle?.props ? { componentMark: t('saved.component') } : {})}
