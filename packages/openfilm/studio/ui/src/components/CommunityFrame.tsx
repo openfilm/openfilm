@@ -29,7 +29,7 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
   crumbs: readonly string[];
   back?: (() => void) | undefined;
   forward?: (() => void) | undefined;
-  search: { value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement> };
+  search: { value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; onFocus?: () => void };
   /** Publish, at the bar's right after the search */
   onPublish: () => void;
   publishLabel: string;
@@ -71,7 +71,8 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
         </nav>
         <span className="side-page-fill" />
         {bare ? null : <>
-          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} shortcut={SEARCH_SHORTCUT} {...(search.inputRef ? { inputRef: search.inputRef } : {})} />
+          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} shortcut={SEARCH_SHORTCUT} {...(search.inputRef ? { inputRef: search.inputRef } : {})}
+            {...(search.onKeyDown ? { onKeyDown: search.onKeyDown } : {})} {...(search.onFocus ? { onFocus: search.onFocus } : {})} />
           {canPublish ? (
             <button type="button" className="side-page-primary" data-community-publish onClick={onPublish}>
               <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}

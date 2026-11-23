@@ -83,16 +83,16 @@ export function SidePageSteps({ back, forward }: { back?: (() => void) | undefin
  * A page's search: what is typed is searched as it is typed; × (or Esc) clears it, Esc again leaves the field; its key
  * (`shortcut`) is said in it while it is empty and not in use.
  */
-export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDown, shortcut }: {
+export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDown, onFocus, shortcut }: {
   value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>;
-  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; shortcut?: string;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; onFocus?: () => void; shortcut?: string;
 }) {
   const t = useT();
   return (
     <label className="side-page-search" data-filled={value ? '' : undefined}>
       <Search size={14} strokeWidth={1.8} aria-hidden />
       <input ref={inputRef} type="search" value={value} placeholder={placeholder} aria-label={placeholder}
-        onChange={event => onChange(event.target.value)}
+        onChange={event => onChange(event.target.value)} onFocus={onFocus}
         onKeyDown={event => {
           onKeyDown?.(event);
           if (event.defaultPrevented || event.key !== 'Escape') return;

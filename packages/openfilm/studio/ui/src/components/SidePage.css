@@ -39,7 +39,7 @@
 }
 :root[data-host-titlebar-inset='controls'] :is(.side-page-bar, [data-community-bar]) { padding-top: 1px; }
 /* in it, things at the chat bar's size: 26 px, as its buttons */
-.side-page-bar .side-page-search { flex-basis: 220px; height: 26px; margin-right: 4px; padding: 0 8px; border-radius: 6px; }
+.side-page-bar .side-page-search { flex-basis: 300px; height: 26px; margin-right: 4px; padding: 0 8px; border-radius: 6px; }
 .side-page-bar .side-page-search input { font-size: 12px; }
 .side-page-bar .side-page-primary { gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 .side-page-bar .side-page-way > [aria-current] { font-weight: 500; }

@@ -26,7 +26,8 @@ import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useKeyHint } from '@/lib/keymap-store';
 import type { ActionId } from '@/lib/keymap';
-import { EXAMPLE_PAGE, openExample, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { EXAMPLE_PAGE, openExample, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
+import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
 import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
@@ -47,7 +48,7 @@ import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { CommunityHome, CreatorCard, CreatorPage, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
+import { CommunityHome, CreatorCard, CreatorPage, MakerMark, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -64,6 +65,7 @@ import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, Stat
 import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
+import { profilesSeen } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
 import { CommentsSection, SocialActions } from './CommunitySocial';
@@ -500,7 +502,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* one's own profile (the account menu's way to it): their page as anyone's, or, with none yet, made here */
   if (line === 'me' && !me.profile) {
     if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
-    return me.read ? <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.suggested}
+    return me.read ? <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
       onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} /> : null;
   }
   /* an author's page: what they made, plugins and skills as Discover lists them, then the library's things */
@@ -1506,8 +1508,6 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 
 
 
-/** An @name from words (the account's name): lowercase letters, digits and dashes, 3 to 30 of them (the Community's rule). */
-const handleFrom = (words: string): string => words.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
 /** The account's own picture, the only one the Community keeps (its address on the account site). */
 export const accountPicture = (url: string | null | undefined): string | undefined => (url && /^https:\/\/img\.clerk\.com\//.test(url) ? url : undefined);
 
@@ -1516,22 +1516,20 @@ export const accountPicture = (url: string | null | undefined): string | undefin
  * and a free name for one; `make`, the page made with the name they chose (then read again).
  *
  * Signed in with no page yet, it is made at once, as a social network makes one with the account: the account's name
- * shown, an @name from it (else the one the Community suggests; numbered when taken), the account's picture. The page
- * is then theirs to change (Edit profile). Only when that cannot be done is the person asked (`making` false).
+ * shown, an @name the system draws at random (nothing of the person in it: their email, their name), the account's
+ * picture. The page is then theirs to change (Edit profile: the @name once in 30 days). Only when that cannot be done
+ * is the person asked (`making` false).
  */
-/*
- * What was read last of profiles, kept while Studio is open: a page opened again shows it at once, and is read afresh
- * under it (as a social app shows what it had, never a blank page to wait on).
- */
-let ownProfileSeen: { signedIn: boolean; profile: CommunityProfile | null; suggested: string } | null = null;
-const creatorSeen = new Map<string, { profile: CommunityProfile | null; own: boolean; signedIn: boolean; following: boolean | null }>();
+/** A new @name, the system's own: `user-` and eight letters and digits drawn at random, nothing of the person in it. */
+const randomHandle = (): string => `user-${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;
 
 function useOwnProfile(wanted: boolean) {
   const t = useT();
   const { own } = useOpenFilmAccount();
   /* the page being made on its own (null: not tried; false: it could not be) */
   const [autoMade, setAutoMade] = React.useState<boolean | null>(null);
-  const [state, setState] = React.useState(() => (ownProfileSeen ? { read: true, ...ownProfileSeen, failed: null as 'unavailable' | 'offline' | null }
+  /* what was read before (lib/community-profiles, kept on this computer): shown at once, read afresh under it */
+  const [state, setState] = React.useState(() => (profilesSeen.own() ? { read: true, ...profilesSeen.own()!, failed: null as 'unavailable' | 'offline' | null }
     : { read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: null as 'unavailable' | 'offline' | null }));
   const [again, setAgain] = React.useState(0);
   /* signed in here (the account menu's own say): the Community not answering is not being signed out */
@@ -1544,11 +1542,11 @@ function useOwnProfile(wanted: boolean) {
     let live = true;
     void shareApi.profile().then((r) => {
       const signedIn = r.signedIn || accountIn;
-      if (r.signedIn) ownProfileSeen = { signedIn, profile: r.profile, suggested: r.suggested ?? '' };
+      profilesSeen.setOwn(r.signedIn ? { signedIn, profile: r.profile, suggested: r.suggested ?? '' } : null);
       if (live) setState({ read: true, signedIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
     }, (e) => {
       /* not reached: what was read before stays shown */
-      if (live && !ownProfileSeen) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });
+      if (live && !profilesSeen.own()) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });
     });
     return () => { live = false; };
   }, [wanted, again, accountIn, service]);
@@ -1566,9 +1564,7 @@ function useOwnProfile(wanted: boolean) {
   React.useEffect(() => {
     if (!missing || autoMade !== null) return;
     setAutoMade(true);
-    const base = handleFrom(shownName.includes('@') ? shownName.split('@')[0]! : shownName);
-    const names = [...new Set([...(base.length >= 3 ? [base] : []), ...(state.suggested ? [state.suggested] : []),
-      ...(base.length >= 3 ? [2, 3, 4].map((n) => `${base.slice(0, 27)}-${n}`) : [])])];
+    const names = Array.from({ length: 4 }, randomHandle);
     void (async () => {
       for (const name of names) {
         for (const avatar of picture ? [picture, undefined] : [undefined]) {
@@ -1583,21 +1579,22 @@ function useOwnProfile(wanted: boolean) {
       }
       setAutoMade(false);
     })();
-  }, [missing, autoMade, shownName, picture, state.suggested]);
-  return { ...state, make, retry, making: missing && autoMade !== false, avatar: own?.profile?.avatar ?? null, shownName };
+  }, [missing, autoMade, shownName, picture]);
+  const [randomName] = React.useState(randomHandle);
+  return { ...state, make, retry, making: missing && autoMade !== false, avatar: own?.profile?.avatar ?? null, shownName, randomName };
 }
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
 function CreatorView({ name, resources }: { name: string; resources: CreatorResource[] }) {
   /* what was read of them before, shown at once; read afresh under it */
-  const seen = creatorSeen.get(name);
+  const seen = profilesSeen.of(name);
   const [profile, setProfile] = React.useState<CommunityProfile | null>(seen?.profile ?? null);
   const { own: account } = useOpenFilmAccount();
   const picture = accountPicture(account?.profile?.avatar);
   const [own, setOwn] = React.useState(seen?.own ?? false);
   const [signedIn, setSignedIn] = React.useState(seen?.signedIn ?? false);
   const [following, setFollowing] = React.useState<boolean | null>(seen?.following ?? null);
-  React.useEffect(() => { if (profile) creatorSeen.set(name, { profile, own, signedIn, following }); }, [name, profile, own, signedIn, following]);
+  React.useEffect(() => { if (profile) profilesSeen.set(name, { profile, own, signedIn, following }); }, [name, profile, own, signedIn, following]);
   /* read again when someone was followed or not from their lists */
   const [again, setAgain] = React.useState(0);
   React.useEffect(() => {
@@ -1751,4 +1748,69 @@ function SavedShelf({ find, card }: {
       <div className={COVER_GRID} data-saved-shelf="">{things.map(card)}</div>
     </Shelf>
   );
+}
+
+/**
+ * The Community's search as it is typed (components/PluginsWindow draws it under the field): the places whose names
+ * match, then a few films, skills, plugins, assets and people that do, each opened from here (library/
+ * CommunitySearchMenu). What it reads is what the Community's pages read, shown at once from what was read last.
+ */
+export function QuickSearch({ anchor, term, projectId, onSeeAll, onClose }: {
+  anchor: () => HTMLElement | null; term: string; projectId: string | null; onSeeAll: () => void; onClose: (picked: boolean) => void;
+}) {
+  const t = useT();
+  const lang = useLanguage();
+  const words = useSkillWords();
+  const pluginWords = usePluginWords();
+  const own = usePlugins();
+  const library = useLibraryIndex();
+  const [skills, setSkills] = React.useState<SkillEntry[]>(() => seenSkills(projectId) ?? []);
+  const [examples, setExamples] = React.useState<Example[]>(() => seenExamples() ?? []);
+  React.useEffect(() => {
+    let live = true;
+    if (!skills.length) void sourcesApi.skills(projectId).then((list) => { if (live) setSkills(list); }, () => {});
+    if (!examples.length) void sourcesApi.examples().then((list) => { if (live) setExamples(list); });
+    return () => { live = false; };
+  }, [projectId]);
+  const q = term.toLowerCase();
+  const hit = (...said: (string | null | undefined)[]) => said.some((w) => w?.toLowerCase().includes(q));
+  const catalog = skills.filter((k) => !k.core && k.source === 'official');
+  const by = (owner: string | null | undefined) => (owner ? makerName(owner) : 'OpenFilm');
+  const exampleKind = (c: string | null) => { if (!c) return ''; const key = `gallery.cat.${c}`; const said = t(key); return said === key ? c : said; };
+  /* the places: a skill's kind of work, a kind of asset, a kind of plugin, the Community's own pages */
+  const assetKind = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
+  const places = [
+    ...CATEGORIES.map((c) => ({ key: `skills:${c}`, label: t(`assetDrawer.skillCat_${c}`), within: t('assetDrawer.tab_skills'), onPick: () => showPluginsLine('skills', c) })),
+    ...['template', 'media', 'sticker', 'text', 'effect', 'transition', 'filter', 'music', 'sound'].map((k) => ({ key: `kind:${k}`, label: assetKind(k), within: t('communityHome.assets'), onPick: () => showPluginsLine(`kind:${k}`) })),
+    { key: 'plugins:editors', label: t('assetDrawer.shelfEditors'), within: t('assetDrawer.tab_plugins'), onPick: () => showPluginsLine('plugins', 'editors') },
+    { key: 'plugins:connectors', label: t('assetDrawer.shelfConnectors'), within: t('assetDrawer.tab_plugins'), onPick: () => showPluginsLine('plugins', 'connectors') },
+    ...(['examples', 'tutorials', 'creators', 'benchmark'] as const).map((line) => ({ key: line, label: t(`communityHome.${line}`), within: t('assetDrawer.pluginsWindow'), onPick: () => showPluginsLine(line) })),
+  ].filter((p) => { const label = p.label.toLowerCase(); return label.includes(q) || (q.length >= 2 && q.includes(label)); }).slice(0, 6);
+  const films = examples.filter((e) => hit(e.title, e.description, exampleKind(e.category), e.owner, e.owner ? makerName(e.owner) : null)).slice(0, 3);
+  const skillsFound = catalog.filter((k) => !isPlugin(k) && hit(words(k).title, words(k).summary, k.name, k.uid)).slice(0, 3);
+  const ownPlugins = own.filter((p) => !p.soon && Boolean(p.workbench || p.tab || p.mcpServers) && hit(pluginWords(p).title, pluginWords(p).summary, p.id));
+  const theirPlugins = catalog.filter((k) => isPlugin(k) && hit(words(k).title, words(k).summary, k.name, k.uid));
+  const packs = (library?.packs ?? []).filter((p) => !p.official && !p.lone && hit(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : null)).slice(0, 3);
+  /* the people: everyone with work here, the most first */
+  const counts = new Map<string, number>();
+  for (const who of [...catalog.filter((k) => communityOf(k)).map(ownerOf), ...examples.map((e) => e.owner?.toLowerCase() ?? ''), ...(library?.packs ?? []).filter((p) => !p.official).map((p) => p.by?.toLowerCase() ?? '')]) {
+    if (who) counts.set(who, (counts.get(who) ?? 0) + 1);
+  }
+  const people = [...counts].filter(([name]) => hit(name, makerName(name))).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const groups = [
+    { key: 'films', title: t('communityHome.examples'), rows: films.map((e) => ({ key: `film:${e.id}`, shape: 'wide' as const, title: e.title, by: by(e.owner),
+      picture: e.poster ? <img src={e.poster} alt="" draggable={false} /> : <Clapperboard size={18} strokeWidth={1.6} />, onOpen: () => openExample(e.id) })) },
+    { key: 'skills', title: t('assetDrawer.tab_skills'), rows: skillsFound.map((k) => ({ key: k.uid, shape: 'wide' as const, title: words(k).title, by: communityOf(k) ? by(makerOf(k)) : 'OpenFilm',
+      picture: <SkillCover skill={k} title={words(k).title} playing={false} />, onOpen: () => showPluginsPage(k.uid) })) },
+    { key: 'plugins', title: t('assetDrawer.tab_plugins'), rows: [
+      ...ownPlugins.map((p) => ({ key: p.id, shape: 'square' as const, title: pluginWords(p).title, by: 'OpenFilm', picture: <WorkbenchMark plugin={p} size={44} />, onOpen: () => showPluginsPage(`${PLUGIN_PAGE}${p.id}`) })),
+      ...theirPlugins.map((k) => ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: by(makerOf(k)), picture: <WorkbenchMark plugin={pluginOfSkill(k)} size={44} />, onOpen: () => showPluginsPage(k.uid) })),
+    ].slice(0, 3) },
+    { key: 'assets', title: t('communityHome.assets'), rows: packs.map((p) => ({ key: `pack:${p.id}`, shape: 'wide' as const, title: nameOf(p.name, lang), by: by(p.by),
+      picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => showPluginsPage(`${PACK_PAGE}${p.id}`) })) },
+    { key: 'creators', title: t('communityHome.creators'), rows: people.map(([name, n]) => ({ key: `@${name}`, shape: 'round' as const, title: makerName(name),
+      by: `@${name} · ${t(n === 1 ? 'communityHome.searchWorksOne' : 'communityHome.searchWorks').replace('{n}', String(n))}`,
+      picture: <MakerMark name={name} size={44} />, onOpen: () => showPluginsLine(`author:${name}`) })) },
+  ];
+  return <CommunitySearchMenu anchor={anchor} term={term} chips={places} groups={groups} onSeeAll={onSeeAll} onClose={onClose} />;
 }

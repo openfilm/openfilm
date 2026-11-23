@@ -22,6 +22,7 @@ import { readCanvasDoc } from '@/lib/canvas';
 import { HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
+import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { closePlugins, openPlugins, setDesktopOffer, setExampleCanvas, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import { NotificationsButton } from '@/components/Notifications';
@@ -262,6 +263,8 @@ function DesktopHeader({ frame, navigation, menu, children }: {
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
   };
+  /* the person's Community page read as the window opens: it is there at once when they open it */
+  React.useEffect(() => { prefetchOwnProfile(); }, []);
   /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window */
   const [searching, setSearching] = React.useState(false);
   React.useEffect(() => {

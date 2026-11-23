@@ -438,8 +438,8 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   const language = useLanguage();
   const social = useSocial();
   const kinds = (['films', 'skills', 'plugins', 'things'] as const).filter((k) => resources.some((r) => r.kind === k));
-  const [kind, setKind] = React.useState<(typeof kinds)[number] | 'all'>('all');
-  const [tab, setTab] = React.useState<'works' | 'submissions'>('works');
+  /* the tabs, one row as a social profile's: all their work, each kind of it there is, and (one's own) what they sent */
+  const [tab, setTab] = React.useState<(typeof kinds)[number] | 'all' | 'submissions'>('all');
   const [editing, setEditing] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [said, setSaid] = React.useState<string | null>(null);
@@ -452,7 +452,7 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   const joined = profile ? new Date(profile.since) : null;
   const say = (text: string) => { setSaid(text); window.setTimeout(() => setSaid(null), 2200); };
   const copy = async (text: string, done: string) => { try { await navigator.clipboard.writeText(text); say(done); } catch { /* not copied */ } };
-  const shown = resources.filter((r) => kind === 'all' || r.kind === kind);
+  const shown = resources.filter((r) => tab === 'all' || tab === 'submissions' || r.kind === tab);
   const label = (k: (typeof kinds)[number]) => t(`communityHome.creatorKind_${k}`);
   const likes = resources.reduce((sum, r) => sum + (r.entry ? social.counts[r.entry]?.likes ?? 0 : 0), 0);
   const follow = () => {
@@ -529,9 +529,14 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
           {said ? <p role="status" className={styles.makerSaid}>{said}</p> : null}
         </header>
         <div className={styles.profileTabs} role="tablist" aria-label={shownName}>
-          <button type="button" role="tab" aria-selected={tab === 'works'} onClick={() => setTab('works')} data-creator-tab="works">
+          <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')} data-creator-tab="all">
             {t('communityHome.profileWorks')}<span>{compact(resources.length, language)}</span>
           </button>
+          {kinds.length > 1 ? kinds.map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-creator-tab={k}>
+              {label(k)}<span>{compact(resources.filter((r) => r.kind === k).length, language)}</span>
+            </button>
+          )) : null}
           {own && submissions ? (
             <button type="button" role="tab" aria-selected={tab === 'submissions'} onClick={() => setTab('submissions')} data-creator-tab="submissions">
               {t('communityHome.profileSubmissions')}
@@ -542,15 +547,6 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
         </div>
         {tab === 'submissions' && own && submissions ? <div className={styles.profileBody}>{submissions}</div> : (
           <div className={styles.profileBody}>
-            {kinds.length > 1 ? (
-              <div className={styles.makerKinds} role="tablist" aria-label={t('communityHome.creatorWorksLabel')}>
-                {(['all', ...kinds] as const).map((k) => (
-                  <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>
-                    {k === 'all' ? t('communityHome.creatorAll') : label(k)}
-                  </button>
-                ))}
-              </div>
-            ) : null}
             {shown.length ? <div className={styles.resources}>{shown.map((r) => <ResourceCard key={r.key} resource={r} />)}</div> : (
               <div className={styles.profileEmpty}>
                 <span className={styles.profileEmptyMark} aria-hidden><Clapperboard size={22} strokeWidth={1.6} /></span>

@@ -17,7 +17,7 @@ import { useSidePageHost } from '@/lib/side-page';
 import { closePlugins, openPlugins, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
-import { PluginsPane } from './library/PluginsPane';
+import { PluginsPane, QuickSearch } from './library/PluginsPane';
 import { CommunityFrame, type CommunityMenuItem } from './CommunityFrame';
 import { CATEGORIES } from '@/lib/plugin-profile';
 
@@ -32,7 +32,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const [query, setQuery] = React.useState('');
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const search = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => { if (open) setQuery(asked ?? ''); }, [open, asked]);
+  /* the search: what is typed (`query`, its quick results under the field while `menuOpen`), and what was asked for
+     with Enter or "See all results" (`committed`: the page of everything that matches) */
+  const [committed, setCommitted] = React.useState('');
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  React.useEffect(() => { if (open) { setQuery(asked ?? ''); setCommitted(asked ?? ''); setMenuOpen(false); } }, [open, asked]);
   /* where one has been in it since it was opened, for the page's Back and Forward (the desktop page's bar) */
   const [trail, setTrail] = React.useState<{ entries: { line: PluginsLine; page: string | null; sub: string | null }[]; index: number }>({ entries: [], index: -1 });
   React.useEffect(() => {
@@ -72,9 +76,24 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     const r = e.currentTarget.getBoundingClientRect();
     setMenu({ x: r.left, y: r.top, items: addItems() });
   };
-  const pane = <PluginsPane line={line} sub={sub ?? null} query={query} onQuery={setQuery} projectId={projectId} opened={page} onOpen={showPluginsPage}
+  const pane = <PluginsPane line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage}
     {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
-  const onSearch = (value: string) => { setQuery(value); if (page) showPluginsPage(null); };
+  const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
+  /* everything that matches, on a page of its own */
+  const commit = () => {
+    const words = query.trim();
+    if (!words) return;
+    setCommitted(words); setMenuOpen(false);
+    if (page) showPluginsPage(null);
+    search.current?.blur();
+  };
+  const searchKeys = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); commit(); }
+    else if (event.key === 'ArrowDown' && menuOpen) { event.preventDefault(); document.querySelector<HTMLElement>('[data-community-search-menu] [data-search-row]')?.focus(); }
+    /* Esc: the quick results put away first, then (the field's own) what is typed */
+    else if (event.key === 'Escape' && menuOpen) { event.preventDefault(); setMenuOpen(false); }
+  };
+  const searchAnchor = React.useCallback(() => search.current?.closest('label') ?? null, []);
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way, the search and
      Publish in a bar at the top; the places as chips, what the person saved first, then the tutorials, the films, the
      skills, the plugins, the model leaderboard, the templates, the library's things, music and the makers */
@@ -94,8 +113,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     const mark = { size: 15, strokeWidth: 1.7, 'aria-hidden': true } as const;
     /* each place its own colour, on its chip's mark and on the chip while it is shown */
     /* a place picked: the search, if any, is put away (the place is shown whole) */
-    const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && !query.trim() && shown === id, onPick: () => { setQuery(''); showPluginsLine(id); }, ...(menu ? { menu } : {}) });
-    const go = (to: PluginsLine, label: string, subLevel: string | null = null) => ({ id: `${to}:${subLevel ?? ''}`, label, onPick: () => { setQuery(''); showPluginsLine(to, subLevel); } });
+    const leaveSearch = () => { setQuery(''); setCommitted(''); setMenuOpen(false); };
+    const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && !committed && shown === id, onPick: () => { leaveSearch(); showPluginsLine(id); }, ...(menu ? { menu } : {}) });
+    const go = (to: PluginsLine, label: string, subLevel: string | null = null) => ({ id: `${to}:${subLevel ?? ''}`, label, onPick: () => { leaveSearch(); showPluginsLine(to, subLevel); } });
     const kindItem = (kind: string) => go(`kind:${kind}` as PluginsLine, kindLabel(kind));
     /* a place's categories, chosen from its chip (the place itself, all of it, is its page's first chip): groups apart
        by rules, as a community's menus are */
@@ -121,13 +141,13 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     };
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
-        onEscape={() => { if (page) { showPluginsPage(null); return true; } if (query.trim()) { setQuery(''); return true; } return false; }}>
-        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => { setQuery(''); showPluginsLine('featured'); }} bare={line === 'me'} canPublish={service !== 'unavailable'}
-          crumbs={query.trim() && !page ? [t('communityHome.searchCrumb')]
+        onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
+        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} bare={line === 'me'} canPublish={service !== 'unavailable'}
+          crumbs={committed && !page ? [t('communityHome.searchCrumb')]
             : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
           back={trail.index > 0 ? () => step(trail.index - 1) : undefined}
           forward={trail.index < trail.entries.length - 1 ? () => step(trail.index + 1) : undefined}
-          search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search }}
+          search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
           onPublish={() => showPluginsLine('publish')} publishLabel={t('communityHome.publishShort')}
           chips={[
             chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
@@ -142,6 +162,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           ) : undefined}>
           {pane}
         </CommunityFrame>
+        {/* what is typed, found as it is typed, under the field */}
+        {menuOpen && query.trim() ? <QuickSearch anchor={searchAnchor} term={query.trim()} projectId={projectId} onSeeAll={commit}
+          onClose={(picked) => { setMenuOpen(false); if (picked) setCommitted(''); }} /> : null}
         {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} /> : null}
       </LargeDialog>, host);
   }
