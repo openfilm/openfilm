@@ -14,7 +14,7 @@ import { SourceError } from './project-sources.ts';
  * OpenFilm, is never shown. What it says, as they wrote it, and how many follow them and they follow.
  */
 export interface CommunityProfile {
-  id?: number; name: string; displayName: string; bio: string; avatar: string | null; since: string;
+  name: string; displayName: string; bio: string; avatar: string | null; since: string;
   pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
   /** the band at the top of their page, one of OpenFilm's (none: the one their name picks) */
   banner?: string;
@@ -61,7 +61,7 @@ async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T>
 }
 
 export const shareApi = {
-  profile: () => call<{ signedIn: boolean; profile: CommunityProfile | null; id?: number; suggested?: string }>('community/profile'),
+  profile: () => call<{ signedIn: boolean; profile: CommunityProfile | null; suggested?: string }>('community/profile'),
   saveProfile: (body: CommunityProfileWords) => call<{ profile: CommunityProfile }>('community/profile', 'PUT', body),
   /** whether the person follows them (`on` null), or follow them / stop: how many follow them, after */
   follow: (name: string, on: boolean | null = null) => call<{ signedIn: boolean; following?: boolean; followers?: number }>(`community/follows/${encodeURIComponent(name)}`, on === null ? 'GET' : on ? 'PUT' : 'DELETE'),

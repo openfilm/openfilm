@@ -90,13 +90,13 @@ test('the person\'s page in the Community: none when signed out; a name is taken
   assert.deepEqual(await communityProfile({ fetch: async () => { throw new Error('not asked when signed out'); } }), { signedIn: false, profile: null });
   await assert.rejects(saveCommunityProfile({ name: 'mika' }), (e) => e.status === 409 && e.extra.code === 'sign-in');
   process.env.OPENFILM_API_KEY = 'ofk_test_key';
-  const profile = { id: 2, name: 'mika', displayName: 'Mika', bio: '', avatar: null, since: '2026-11-21T12:00:00.000Z' };
+  const profile = { name: 'mika', displayName: 'Mika', bio: '', avatar: null, since: '2026-11-21T12:00:00.000Z' };
   const cloud = service({
-    'GET /v1/community/profile': { profile: null, id: 2, suggested: 'mika-films' },
+    'GET /v1/community/profile': { profile: null, suggested: 'mika_films' },
     'PUT /v1/community/profile': (call) => (call.body.name === 'taken' ? Response.json({ error: 'name_taken', message: 'That name is taken. Pick another.' }, { status: 409 }) : { profile }),
   });
   /* the account's UID comes before any name */
-  assert.deepEqual(await communityProfile({ fetch: cloud.get }), { signedIn: true, profile: null, id: 2, suggested: 'mika-films' });
+  assert.deepEqual(await communityProfile({ fetch: cloud.get }), { signedIn: true, profile: null, suggested: 'mika_films' });
   assert.deepEqual(await saveCommunityProfile({ name: 'mika', displayName: 'Mika', more: 'ignored' }, { fetch: cloud.get }), { signedIn: true, profile });
   assert.deepEqual(cloud.calls.at(-1), { what: 'PUT /v1/community/profile', authorization: 'Bearer ofk_test_key', body: { name: 'mika', displayName: 'Mika' } });
   await assert.rejects(saveCommunityProfile({ name: 'taken' }, { fetch: cloud.get }), (e) => e.status === 409 && e.extra.code === 'name_taken' && /taken/.test(e.message));
@@ -107,15 +107,15 @@ test('the person\'s page in the Community: none when signed out; a name is taken
 
 test('anyone\'s page is read with no key, by name, and kept a while; a name with no account has none', async (t) => {
   fixture(t);
-  const noor = { id: 2, name: 'noor', displayName: 'Noor', bio: 'Trains.', avatar: null, since: '2026-11-01T00:00:00.000Z' };
-  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor }, 'GET /v1/community/profiles/2': { profile: noor } });
+  const noor = { name: 'noor', displayName: 'Noor', bio: 'Trains.', avatar: null, since: '2026-11-01T00:00:00.000Z' };
+  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor } });
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1000 }))?.displayName, 'Noor');
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 2000 }))?.displayName, 'Noor');
   /* any case is the same name, kept with it */
   assert.equal((await publicProfile('@Noor', { fetch: cloud.get, now: 2500 }))?.displayName, 'Noor');
   assert.equal(await publicProfile('riverisbuilding', { fetch: cloud.get, now: 1000 }), null);
   assert.equal(await publicProfile('Not A Name', { fetch: cloud.get }), null);
-  /* who someone is, is their @name: the account's number finds no one */
+  /* who someone is, is their @name; a number is no one's name */
   assert.equal(await publicProfile('2', { fetch: cloud.get, now: 1000 }), null);
   assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null]]);
 });
@@ -123,7 +123,7 @@ test('anyone\'s page is read with no key, by name, and kept a while; a name with
 test('following someone: asked, done and undone with the person\'s key; their page\'s count follows; signed out, asked to sign in', async (t) => {
   fixture(t);
   const cloud = service({
-    'GET /v1/community/profiles/noor': { profile: { id: 3, name: 'noor', displayName: 'Noor', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z', followers: 0 } },
+    'GET /v1/community/profiles/noor': { profile: { name: 'noor', displayName: 'Noor', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z', followers: 0 } },
     'GET /v1/community/follows/noor': { following: false, followers: 0 },
     'PUT /v1/community/follows/noor': { following: true, followers: 1 },
     'DELETE /v1/community/follows/noor': { following: false, followers: 0 },

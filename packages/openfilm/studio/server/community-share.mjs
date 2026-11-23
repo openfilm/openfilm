@@ -69,7 +69,7 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
 
 /** @typedef {{ fetch?: typeof fetch }} Options */
 /**
- * @typedef {{ id?: number, name: string, displayName: string, bio: string, avatar: string | null, since: string, pronouns?: string,
+ * @typedef {{ name: string, displayName: string, bio: string, avatar: string | null, since: string, pronouns?: string,
  *   headline?: string, location?: string, links?: string[], followers?: number, following?: number }} Profile
  * Who they are in the Community is `@name`; `id`, the account's number inside OpenFilm, is never shown.
  */
@@ -138,13 +138,13 @@ export async function communityService({ fetch: get, now = Date.now() } = {}) {
  * The person's name and page in the Community. Not signed in: `{ signedIn: false, profile: null }`. Signed in: `id`,
  * their account's number inside OpenFilm (never shown); with no name yet, `profile` null and `suggested`, a free name
  * they could take.
- * @param {Options} [o] @returns {Promise<{ signedIn: boolean, profile: Profile | null, id?: number, suggested?: string }>}
+ * @param {Options} [o] @returns {Promise<{ signedIn: boolean, profile: Profile | null, suggested?: string }>}
  */
 export async function communityProfile({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) return { signedIn: false, profile: null };
-  const { profile, id, suggested } = await ask('GET', '/v1/community/profile', { key, fetch: get });
-  return { signedIn: true, profile: profile ?? null, ...(Number.isSafeInteger(id) ? { id } : {}), ...(typeof suggested === 'string' ? { suggested } : {}) };
+  const { profile, suggested } = await ask('GET', '/v1/community/profile', { key, fetch: get });
+  return { signedIn: true, profile: profile ?? null, ...(typeof suggested === 'string' ? { suggested } : {}) };
 }
 
 /** Takes the name (the first time) and writes the page's words. @param {unknown} body @param {Options} [o] */
