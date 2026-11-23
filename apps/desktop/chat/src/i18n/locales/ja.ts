@@ -275,6 +275,12 @@ export const ja: Words = {
   projectMenu: {
     revealChat: 'チャットのファイルを表示',
     archiveBusy: '実行中はアーカイブできません',
+    cancel: 'キャンセル',
+    delete: '削除',
+    deleteBusy: '実行中は削除できません',
+    deleteTitle: 'このチャットを削除しますか？',
+    deleteBody: `一覧から消え、メッセージとログは${TRASH}に移動します。`,
+    deleteKept: `チャットは削除しましたが、一部のファイルを${TRASH}に移動できませんでした。プロジェクトの .film フォルダに残っています。`,
     more: 'その他',
     manageSessions: 'チャットを管理',
     archive: 'アーカイブ',

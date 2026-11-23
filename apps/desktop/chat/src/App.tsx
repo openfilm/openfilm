@@ -83,7 +83,7 @@ import { Divider } from './components/Divider';
 import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
-import { useProjectChat } from './lib/chat-store';
+import { dropChatTurns, useProjectChat } from './lib/chat-store';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
@@ -1171,6 +1171,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     editSession(id, { archived });
     if (archived && shownSession.current === id) createSession();
   };
+  /* the conversation deleted, once the person said so: its files to the system's trash (src/chat-store.mjs
+     deleteConversation), it off the list, and the one shown, a new one in its place; one that is working is not. Asked of
+     the app before it leaves the list here, so the app reads what the list on disk says of it (its agent's sessions)
+     before the list without it is written over it. */
+  const onDeleteSession = (id: string): boolean => {
+    if (running.has(id)) return false;
+    const deleting = app.chat.deleteSession(projectKey, id);
+    drafts.current.delete(id);
+    dropChatTurns(projectKey, id);
+    setSessions((list) => { const out = list.filter((s) => s.id !== id); saveSessions(projectKey, out); return out; });
+    if (shownSession.current === id) createSession();
+    void deleting.then(
+      (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
+      () => setFollowUpError(t('projectMenu.deleteKept')),
+    );
+    return true;
+  };
   const shownSessions = React.useMemo(
     () => (sessions.some((s) => s.id === sessionId) ? sessions : [{ ...newSession(), id: sessionId }, ...sessions]),
     [sessions, sessionId],
@@ -1192,10 +1209,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     else if (shownSessions.some(session => session.id === id && !session.archived)) onSelectSession(id);
   };
   React.useEffect(() => app.onSelectConversation(project.id, id => selectFromNavigation.current(id)), [project.id]);
-  /* the sidebar renames, pins or archives one of these conversations; one that is working is not archived */
+  /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
+     one that is working is not archived or deleted */
   const editFromNavigation = React.useRef<(id: string, edit: HostConversationEdit) => boolean>(() => false);
   editFromNavigation.current = (id, edit) => {
-    if (edit.archived && running.has(id)) return false;
+    if ((edit.archived || edit.deleted) && running.has(id)) return false;
+    if (edit.deleted) return onDeleteSession(id);
     if (edit.title !== undefined) onRenameSession(id, edit.title);
     if (edit.pinned !== undefined) onPinSession(id, edit.pinned);
     if (edit.archived !== undefined) onArchiveSession(id, edit.archived);
@@ -1368,7 +1387,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                 {titleSlot && createPortal(<ConversationTitle key={sessionId} sessionId={sessionId}
                   title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}
                   pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
-                  onRename={onRenameSession} onPin={onPinSession} onArchive={onArchiveSession}
+                  onRename={onRenameSession} onPin={onPinSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
                   onNew={() => { onNewSession(); }} onReveal={() => { void app.chat.reveal(project.path); }} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
                   sessions={shownSessions}

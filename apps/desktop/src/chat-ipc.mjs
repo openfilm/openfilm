@@ -3,6 +3,9 @@
  *
  *   desktop:chat:load      { project } → { sessions, last, turns }
  *   desktop:chat:sessions  { project, sessions, last }
+ *   desktop:chat:delete    { project, sessionId } → { ok, trashed, failed }   the conversation's files to the system's
+ *                          trash (chat-store.mjs deleteConversation; a file it refuses stays and is said, the others
+ *                          still go), then it off the list
  *   desktop:chat:turn      { project, turn, items }
  *   desktop:chat:log       { project, turnId, since? } → { file, cut, whole, events, calls, callsWhole, callsCut, at }
  *                          | { same } | null   (chat-store.mjs readLog): `since`, an earlier read's `at`, only what is
@@ -26,7 +29,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
-import { chatDir, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
+import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { changes, dropHold, holdDir, snapshot, undoTurn } from './file-changes.mjs';
 
@@ -70,7 +73,8 @@ const SNAPSHOTS_MAX = 8;
 /**
  * @param {import('electron').IpcMain} ipcMain
  * @param {{ trusted: (event: any) => boolean, projects: () => Promise<string[]>, dataDir: string,
- *           reveal: (path: string) => void, tell: (channel: string, value: unknown) => void, log: (line: string) => void,
+ *           reveal: (path: string) => void, trash: (path: string) => Promise<void>,
+ *           tell: (channel: string, value: unknown) => void, log: (line: string) => void,
  *           filmPutBack: (dir: string, done?: boolean) => Promise<unknown> }} opts
  */
 export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, trash, tell, log, filmPutBack }) {
@@ -91,6 +95,13 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:chat:load', async ({ project: path }) => loadChat(await project(path)));
   handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => { saveSessions(await project(path), { sessions, last }); return { ok: true }; });
   handle('desktop:chat:turn', async ({ project: path, turn, items }) => { saveTurn(await project(path), { turn, items }); return { ok: true }; });
+  handle('desktop:chat:delete', async ({ project: path, sessionId }) => {
+    const dir = await project(path);
+    if (typeof sessionId !== 'string' || !sessionId) throw new Error('which conversation?');
+    const done = await deleteConversation(dir, sessionId, trash);
+    if (!done.ok) log(`desktop:chat:delete: not taken by the trash: ${done.failed.join(', ')}\n`);
+    return done;
+  });
   handle('desktop:chat:ref-image', async ({ project: path, turnId, n, bytes }) => saveRefImage(await project(path), turnId, n, bytes));
   handle('desktop:chat:attachment', async ({ project: path, name, bytes }) => saveAttachment(await project(path), name, bytes));
   handle('desktop:chat:paths', async ({ paths }) => describePaths(paths));

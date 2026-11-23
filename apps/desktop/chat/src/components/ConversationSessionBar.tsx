@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, FolderOpen, MessageCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SquarePen } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, FolderOpen, MessageCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SquarePen, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -9,6 +9,7 @@ import { useT } from '@/i18n';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
 import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
 import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
+import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
 import menu from 'openfilm/studio-ui/components/WorkspaceMenu.module.css';
 
 /** What a conversation's menus do: rename, pin, archive. */
@@ -61,11 +62,13 @@ const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
 const LABEL = 'min-w-0 flex-1 truncate';
 
 /** The conversation's title, at the left of its title bar, renamed in place; its menu (…) at the right. */
-export function ConversationTitle({ sessionId, title, pinned, running, onRename, onPin, onArchive, onNew, onReveal }: {
+export function ConversationTitle({ sessionId, title, pinned, running, onRename, onPin, onArchive, onDelete, onNew, onReveal }: {
   sessionId: string; title: string; pinned: boolean; running: boolean;
   onRename: (id: string, next: string) => void;
   onPin?: (id: string, pinned: boolean) => void;
   onArchive?: (id: string, archived: boolean) => void;
+  /** deleted (once the person says so): its files to the system's trash, a new conversation in its place */
+  onDelete?: (id: string) => void;
   /** a new conversation in its place */
   onNew?: () => void;
   /** the folder its record is kept in, shown in the file manager */
@@ -79,6 +82,8 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
   const menuId = React.useId();
   const placeholder = t('project.untitledSession');
   const act = (fn: () => void) => () => { more.dismiss(); fn(); };
+  /* Delete waits on the person's answer (Studio's ConfirmDialog, as the sidebar's) */
+  const [deleting, setDeleting] = React.useState(false);
   /* opened, it takes the keys (its letters, Esc): the button keeps no focus of its own when pressed */
   const menuRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -86,15 +91,17 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
     const frame = requestAnimationFrame(() => menuRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [more.open]);
-  /* what is done with this conversation: a new one, its name, its place in the list, its files, put away; each with
-     the letter that runs it while the menu is open */
-  const lines: { id: string; icon: React.ReactNode; label: string; shortcut: string; run: () => void; before?: boolean; disabled?: boolean; title?: string }[] = [
+  /* what is done with this conversation: a new one, its name, its place in the list, its files, put away, deleted; each
+     with the letter that runs it while the menu is open */
+  const lines: { id: string; icon: React.ReactNode; label: string; shortcut: string; run: () => void; before?: boolean; danger?: boolean; disabled?: boolean; title?: string }[] = [
     ...(onNew ? [{ id: 'new', icon: <SquarePen aria-hidden />, label: t('projectMenu.newSession'), shortcut: 'N', run: onNew }] : []),
     { id: 'rename', icon: <Pencil aria-hidden />, label: t('projectMenu.rename'), shortcut: 'R', run: () => setEditing(true) },
     ...(onPin ? [{ id: 'pin', icon: pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />, label: t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin'), shortcut: 'P', run: () => onPin(sessionId, !pinned) }] : []),
     ...(onReveal ? [{ id: 'reveal', icon: <FolderOpen aria-hidden />, label: t('projectMenu.revealChat'), shortcut: 'O', run: onReveal, before: true }] : []),
     ...(onArchive ? [{ id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
       disabled: running, title: running ? t('projectMenu.archiveBusy') : undefined }] : []),
+    ...(onDelete ? [{ id: 'delete', icon: <Trash2 aria-hidden />, label: t('projectMenu.delete'), shortcut: 'D', run: () => setDeleting(true), before: true, danger: true,
+      disabled: running, title: running ? t('projectMenu.deleteBusy') : undefined }] : []),
   ];
   return (
     <div data-conversation-bar data-studio-host-panel className="flex min-w-0 flex-1 items-center gap-2">
@@ -140,7 +147,7 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
             {lines.map(line => <React.Fragment key={line.id}>
               {line.before ? <div role="separator" className="of-menu-sep" /> : null}
               <button type="button" role="menuitem" className="of-menu-item" disabled={line.disabled} title={line.title}
-                data-conversation-new={line.id === 'new' || undefined} onClick={act(line.run)}>
+                data-danger={line.danger ? '' : undefined} data-conversation-new={line.id === 'new' || undefined} onClick={act(line.run)}>
                 <span className="of-menu-icon">{line.icon}</span><span className={LABEL}>{line.label}</span>
                 <span className="of-menu-hint">{line.shortcut}</span>
               </button>
@@ -148,6 +155,13 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
           </div>
         </Popover>
       </div>
+      {/* asked first: its messages and logs go to the system's trash; not deleted, focus goes back on the … it was asked
+          from (the menu that was over it is gone) */}
+      {onDelete ? <ConfirmDialog open={deleting} danger
+        title={t('projectMenu.deleteTitle')} description={t('projectMenu.deleteBody')}
+        confirmLabel={t('projectMenu.delete')} cancelLabel={t('projectMenu.cancel')}
+        onCancel={() => { setDeleting(false); requestAnimationFrame(() => moreButton.current?.focus()); }}
+        onConfirm={() => { setDeleting(false); onDelete(sessionId); }} /> : null}
     </div>
   );
 }

@@ -32,6 +32,9 @@
  *                          kept for the agent: the message names the path. A file or folder dragged in from the disk
  *                          stays where it is, and the message names that path instead
  *
+ * A conversation deleted takes its own files of these to the system's trash, and leaves those another may share
+ * (conversationFiles says which).
+ *
  * `.film/` is Studio's own (its projects.mjs says what else is there): a film never reads it, and nothing in it is
  * served. Reads no Electron module, so `node --test` can use it.
  */
@@ -359,6 +362,101 @@ export function unsavedTurns(project, { except = [] } = {}) {
     if (prompt?.meta?.turnId && typeof prompt.meta.turnId === 'string') out.push({ turnId: prompt.meta.turnId, events });
   }
   return out;
+}
+
+/** the most of a session file of the app's own agent read for its first line (which session it is) */
+const HEADER_MAX = 64 * 1024;
+
+/** The first line of `file`, parsed, read alone; null: no file, no whole line in its first `max` bytes, not JSON. */
+function firstLine(file, max) {
+  const found = statOf(file);
+  if (!found?.isFile()) return null;
+  let first = null;
+  eachLine(file, 0, Math.min(found.size, max), (text) => { first ??= text; });
+  try { return first === null ? null : JSON.parse(first); } catch { return null; }
+}
+
+/** Each agent's own id of a conversation (its `agentSessions`), as the list keeps it. */
+const agentIdsOf = (session) => (session?.agentSessions && typeof session.agentSessions === 'object'
+  ? Object.values(session.agentSessions).filter((id) => typeof id === 'string' && id)
+  : []);
+
+/**
+ * The files of the conversation `sessionId` that are there now (their paths), to go with it when it is deleted: its
+ * finished turns (`.film/chat/turns`), each turn's logs (`.film/logs`) and the pictures its references point at
+ * (`.film/refs`); a turn with a log and no saved record (the app closed on it) is its own when the log's first line
+ * (its prompt) names the conversation. And the app's own agent's sessions (`.film/chat/agent`) it records as its own
+ * (`agentSessions`), each found by its first line as Pi finds it, unless another conversation records the same one.
+ *
+ * Left where they are: the pictures in `.film/logs/images` (named by their content: another turn's log may name the
+ * same one), the files pasted into its messages (`.film/attachments`: another message may name the same path), and
+ * what another agent (Claude Code, Codex…) keeps of it in its own folder, outside the project.
+ */
+export function conversationFiles(project, sessionId) {
+  if (typeof sessionId !== 'string' || !sessionId) return [];
+  const list = (dir) => { try { return readdirSync(dir); } catch { return []; } };
+  const files = [];
+  /* its turns, by the name each one's files share (the turn's id, fileOf) */
+  const turnsDir = join(chatDir(project), 'turns');
+  const saved = new Set();
+  const own = new Set();
+  for (const name of list(turnsDir)) {
+    if (!name.endsWith('.json')) continue;
+    const base = name.slice(0, -'.json'.length);
+    saved.add(base);
+    if (readJson(join(turnsDir, name), null)?.turn?.sessionId !== sessionId) continue;
+    own.add(base);
+    files.push(join(turnsDir, name));
+  }
+  const logs = list(logsDir(project));
+  for (const name of logs) {
+    if (!name.endsWith('.jsonl') || name.endsWith('.model.jsonl')) continue;
+    const base = name.slice(0, -'.jsonl'.length);
+    if (!saved.has(base) && logPrompt(project, base)?.meta?.sessionId === sessionId) own.add(base);
+  }
+  for (const name of logs) {
+    const base = name.endsWith('.model.jsonl') ? name.slice(0, -'.model.jsonl'.length)
+      : name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : null;
+    if (base !== null && own.has(base)) files.push(join(logsDir(project), name));
+  }
+  for (const name of list(refsDir(project))) {
+    const ref = /^(.+)-\d+\.jpg$/.exec(name);
+    if (ref && own.has(ref[1])) files.push(join(refsDir(project), name));
+  }
+  const { sessions } = readSessions(project);
+  const others = new Set(sessions.filter((s) => s.id !== sessionId).flatMap(agentIdsOf));
+  const agentIds = new Set(agentIdsOf(sessions.find((s) => s.id === sessionId)).filter((id) => !others.has(id)));
+  if (agentIds.size) {
+    const dir = agentSessionsDir(project);
+    for (const name of list(dir)) {
+      if (!name.endsWith('.jsonl')) continue;
+      const header = firstLine(join(dir, name), HEADER_MAX);
+      if (header?.type === 'session' && agentIds.has(header.id)) files.push(join(dir, name));
+    }
+  }
+  return files;
+}
+
+/** The list of conversations without `sessionId` (none shown last, if it was the one); false: it was not there. */
+export function dropSession(project, sessionId) {
+  const { sessions, last } = readSessions(project);
+  const kept = sessions.filter((s) => s.id !== sessionId);
+  if (kept.length === sessions.length && last !== sessionId) return false;
+  saveSessions(project, { sessions: kept, last: last === sessionId ? null : last });
+  return true;
+}
+
+/**
+ * Delete the conversation `sessionId`: each of its files (conversationFiles) to the system's trash, where it can be
+ * restored, by `trash(path)` (Electron's shell.trashItem); then it off the list (dropSession). A file the trash does
+ * not take stays where it is and is said (`failed`); the others still go. → { ok, trashed, failed }
+ */
+export async function deleteConversation(project, sessionId, trash) {
+  const files = conversationFiles(project, sessionId);
+  const done = await Promise.all(files.map((file) => Promise.resolve().then(() => trash(file)).then(() => true, () => false)));
+  dropSession(project, sessionId);
+  const failed = files.filter((_, i) => !done[i]);
+  return { ok: failed.length === 0, trashed: files.filter((_, i) => done[i]), failed };
 }
 
 const IMAGE_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };

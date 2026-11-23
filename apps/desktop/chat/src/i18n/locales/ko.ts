@@ -271,6 +271,12 @@ export const ko: Words = {
   projectMenu: {
     revealChat: '대화 파일 보기',
     archiveBusy: '진행 중에는 보관할 수 없습니다',
+    cancel: '취소',
+    delete: '삭제',
+    deleteBusy: '진행 중에는 삭제할 수 없습니다',
+    deleteTitle: '이 대화를 삭제할까요?',
+    deleteBody: '목록에서 사라지고, 메시지와 로그는 휴지통으로 이동합니다.',
+    deleteKept: '대화는 삭제했지만 일부 파일을 휴지통으로 옮기지 못했습니다. 프로젝트의 .film 폴더에 남아 있습니다.',
     more: '더 보기',
     manageSessions: '채팅 관리',
     archive: '보관',

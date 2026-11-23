@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { attachmentsDir, chatDir, describePaths, loadChat, logsDir, openLog, readLog, refsDir, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, writeModelLog } from './chat-store.mjs';
+import { join, relative } from 'node:path';
+import { agentSessionsDir, attachmentsDir, chatDir, conversationFiles, deleteConversation, describePaths, dropSession, loadChat, logsDir, openLog, readLog, readSessions, refsDir, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, writeModelLog } from './chat-store.mjs';
 
 const project = () => mkdtempSync(join(tmpdir(), 'of-chat-'));
 const turn = (id, createdAt) => ({ turn: { id, createdAt, sessionId: 's1', prompt: id }, items: [{ kind: 'text', text: id }] });
@@ -297,4 +297,104 @@ test('a very long attachment name keeps its ending whole', () => {
   const second = saveAttachment(dir, 'a'.repeat(196) + '.jpeg', bytes).path;
   assert.ok(second.endsWith(' 2.jpeg'), second);
   assert.ok(second.length <= '.film/attachments/'.length + 200, second);
+});
+
+/** a project with two conversations: s1's turns, logs, pictures and agent session, and s2's beside them */
+async function twoConversations() {
+  const dir = project();
+  saveSessions(dir, { last: 's1', sessions: [
+    { id: 's1', title: 'One', createdAt: 'x', agentSessions: { openfilm: 'pi-one', claude: 'cc-one', byok: 'pi-shared' } },
+    { id: 's2', title: 'Two', createdAt: 'x', agentSessions: { openfilm: 'pi-two', byok: 'pi-shared' } },
+  ] });
+  const said = (id, sessionId) => ({ turn: { id, createdAt: 'x', sessionId, prompt: id }, items: [] });
+  saveTurn(dir, said('local:a1', 's1'));
+  saveTurn(dir, said('local:a1-2', 's2'));
+  saveTurn(dir, said('local:b1', 's2'));
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  saveRefImage(dir, 'local:a1', 1, jpeg);
+  saveRefImage(dir, 'local:a1', 12, jpeg);
+  saveRefImage(dir, 'local:a1-2', 1, jpeg);
+  saveRefImage(dir, 'local:b1', 1, jpeg);
+  const write = (id, meta, part = '') => { const log = openLog(dir, id, () => {}, part); log.write(part ? 'call' : 'prompt', { text: id, ...(meta ? { meta } : {}) }); log.end(); };
+  write('local:a1', { turnId: 'local:a1', sessionId: 's1' });
+  write('local:a1', null, '.model');
+  write('local:a1-2', { turnId: 'local:a1-2', sessionId: 's2' });
+  write('local:lost', { turnId: 'local:lost', sessionId: 's1' });
+  write('local:lost2', { turnId: 'local:lost2', sessionId: 's2' });
+  await Promise.all(['local:a1', 'local:a1-2', 'local:lost', 'local:lost2'].map((id) => logOnDisk(dir, id)));
+  await until(() => existsSync(join(logsDir(dir), 'local-a1.model.jsonl')), Boolean);
+  const agent = agentSessionsDir(dir);
+  mkdirSync(agent, { recursive: true });
+  const header = (id) => `${JSON.stringify({ type: 'session', version: 3, id, timestamp: 'x', cwd: dir })}\n{"type":"message"}\n`;
+  writeFileSync(join(agent, '2026-11-23T00-00-00-000Z_pi-one.jsonl'), header('pi-one'));
+  writeFileSync(join(agent, '2026-11-23T00-00-01-000Z_pi-two.jsonl'), header('pi-two'));
+  writeFileSync(join(agent, '2026-11-23T00-00-02-000Z_pi-shared.jsonl'), header('pi-shared'));
+  writeFileSync(join(agent, 'pi-one.jsonl'), '{"type":"message","id":"pi-one"}\n');
+  /* a picture a log names, kept by its content (any turn's log may name the same one), and a pasted file */
+  mkdirSync(join(logsDir(dir), 'images'), { recursive: true });
+  writeFileSync(join(logsDir(dir), 'images', 'abc.png'), 'png');
+  saveAttachment(dir, 'pasted.png', new Uint8Array([1]));
+  return dir;
+}
+const names = (dir, files) => files.map((f) => relative(dir, f).replace(/\\/g, '/')).sort();
+
+test('a conversation\'s files are its turns, their logs and pictures, the logs of its unsaved turns, and its own agent sessions', async () => {
+  const dir = await twoConversations();
+  assert.deepEqual(names(dir, conversationFiles(dir, 's1')), [
+    '.film/chat/agent/2026-11-23T00-00-00-000Z_pi-one.jsonl',
+    '.film/chat/turns/local-a1.json',
+    '.film/logs/local-a1.jsonl',
+    '.film/logs/local-a1.model.jsonl',
+    '.film/logs/local-lost.jsonl',
+    '.film/refs/local-a1-1.jpg',
+    '.film/refs/local-a1-12.jpg',
+  ], 'not another\'s turn whose id starts the same, an agent session another records too, a file only named like one, the pictures logs share or what was pasted');
+  assert.deepEqual(names(dir, conversationFiles(dir, 's2')), [
+    '.film/chat/agent/2026-11-23T00-00-01-000Z_pi-two.jsonl',
+    '.film/chat/turns/local-a1-2.json',
+    '.film/chat/turns/local-b1.json',
+    '.film/logs/local-a1-2.jsonl',
+    '.film/logs/local-lost2.jsonl',
+    '.film/refs/local-a1-2-1.jpg',
+    '.film/refs/local-b1-1.jpg',
+  ]);
+  assert.deepEqual(conversationFiles(dir, 'nope'), []);
+  assert.deepEqual(conversationFiles(dir, ''), []);
+  assert.deepEqual(conversationFiles(project(), 's1'), [], 'a project with no chat has none');
+});
+
+test('a conversation dropped from the list takes the one shown last with it, and nothing else', () => {
+  const dir = project();
+  saveSessions(dir, { last: 's1', sessions: [{ id: 's1', createdAt: 'x' }, { id: 's2', createdAt: 'x', title: 'Two' }] });
+  assert.equal(dropSession(dir, 's1'), true);
+  assert.deepEqual(readSessions(dir), { last: null, sessions: [{ id: 's2', createdAt: 'x', title: 'Two' }] });
+  saveSessions(dir, { last: 's2', sessions: [{ id: 's2', createdAt: 'x' }, { id: 's3', createdAt: 'x' }] });
+  assert.equal(dropSession(dir, 's3'), true);
+  assert.deepEqual(readSessions(dir), { last: 's2', sessions: [{ id: 's2', createdAt: 'x' }] });
+  const before = readFileSync(join(chatDir(dir), 'sessions.json'), 'utf8');
+  assert.equal(dropSession(dir, 'nope'), false);
+  assert.equal(readFileSync(join(chatDir(dir), 'sessions.json'), 'utf8'), before, 'not there: not written');
+});
+
+test('a conversation deleted goes to the trash file by file, a file the trash refuses is said, and it leaves the list', async () => {
+  const dir = await twoConversations();
+  const files = conversationFiles(dir, 's1');
+  const asked = [];
+  const refused = files.find((f) => f.endsWith('local-a1.model.jsonl'));
+  const done = await deleteConversation(dir, 's1', async (file) => { asked.push(file); if (file === refused) throw new Error('no'); });
+  assert.deepEqual(asked.sort(), [...files].sort());
+  assert.equal(done.ok, false);
+  assert.deepEqual(done.failed, [refused]);
+  assert.deepEqual(done.trashed.sort(), files.filter((f) => f !== refused).sort());
+  assert.deepEqual(readSessions(dir).sessions.map((s) => s.id), ['s2']);
+  assert.equal(readSessions(dir).last, null);
+  /* the agent session both recorded is the other's own once the first is gone */
+  const all = await deleteConversation(dir, 's2', () => {});
+  assert.equal(all.ok, true);
+  assert.deepEqual(names(dir, all.trashed).filter((f) => f.startsWith('.film/chat/agent/')), [
+    '.film/chat/agent/2026-11-23T00-00-01-000Z_pi-two.jsonl',
+    '.film/chat/agent/2026-11-23T00-00-02-000Z_pi-shared.jsonl',
+  ]);
+  assert.equal(all.trashed.length, 8);
+  assert.deepEqual(readSessions(dir).sessions, []);
 });

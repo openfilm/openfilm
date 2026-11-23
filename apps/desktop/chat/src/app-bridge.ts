@@ -88,6 +88,8 @@ interface AppBridge {
   chat: {
     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+    /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
+    deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
     saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
     log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;

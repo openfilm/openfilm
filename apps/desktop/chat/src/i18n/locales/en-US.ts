@@ -276,6 +276,12 @@ export const enUS = {
   projectMenu: {
     revealChat: 'Show chat files',
     archiveBusy: 'Can\u2019t archive while it is working',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    deleteBusy: 'Can\u2019t delete while it is working',
+    deleteTitle: 'Delete this chat?',
+    deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
+    deleteKept: `The chat is deleted, but not all of its files could be moved to ${TRASH}: the rest stay in the project\u2019s .film folder.`,
     more: 'More',
     manageSessions: 'Manage chats',
     archive: 'Archive',

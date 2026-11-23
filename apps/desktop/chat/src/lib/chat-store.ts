@@ -106,6 +106,12 @@ export function setLastSession(project: string, id: string) {
 }
 
 export const chatTurns = (project: string): SavedTurn[] => record(project).turns;
+/** A conversation deleted: its turns out of the record held here (the app takes their files, src/chat-store.mjs
+ * deleteConversation; the list without it is written as any change to it is). */
+export function dropChatTurns(project: string, sessionId: string) {
+  const chat = record(project);
+  chat.turns = chat.turns.filter((t) => t.turn.sessionId !== sessionId);
+}
 export function putChatTurn(project: string, entry: SavedTurn) {
   const chat = record(project);
   chat.turns = [...chat.turns.filter((t) => t.turn.id !== entry.turn.id), entry];

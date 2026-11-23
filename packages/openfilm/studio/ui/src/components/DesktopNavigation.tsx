@@ -6,7 +6,7 @@
  * A project's row shows its folder (open while its conversations show); a click on it folds or unfolds them, and pointed
  * at, the folder gives way to the triangle, and More (rename, show its folder, take it off the list) and New chat come
  * at its right. A conversation's row is its name, lit while it is the one shown (its project is not); pointed at, More
- * (pin, rename, archive) comes at its right. Going to a conversation leaves the page shown.
+ * (pin, rename, archive, delete) comes at its right. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
 import { Folder, FolderOpen, Folders, LibraryBig, MessageCirclePlus, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
@@ -16,6 +16,7 @@ import { studioHost, type HostConversationEdit, type HostConversationList, type 
 import { openProject } from '@/lib/navigate';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
 import { useOpenProjects } from '@/lib/sidebar-state';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useHostTabs } from './ProjectCard';
@@ -71,6 +72,8 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
   const [failed, setFailed] = React.useState(false);
   const [asked, setAsked] = React.useState(0);
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  /* the conversation whose Delete waits on the person's answer */
+  const [deleting, setDeleting] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!bridge) return;
     let mounted = true;
@@ -94,16 +97,31 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
   const change = async (id: string, edit: HostConversationEdit) => {
     try {
       const ok = await bridge?.edit?.(projectId, id, edit);
-      if (ok === false) onError(t(edit.archived ? 'desktopNavigation.archiveRunning' : 'desktopNavigation.editFailed'));
+      if (ok === false) onError(t(edit.deleted ? 'desktopNavigation.deleteRunning' : edit.archived ? 'desktopNavigation.archiveRunning' : 'desktopNavigation.editFailed'));
     } catch {
-      onError(t('desktopNavigation.editFailed'));
+      onError(t(edit.deleted ? 'desktopNavigation.deleteFailed' : 'desktopNavigation.editFailed'));
     }
     /* another project's list is not told of the change: read it again */
     if (bridge?.get()?.projectId !== projectId) setAsked(n => n + 1);
   };
   const canEdit = Boolean(bridge?.edit);
   const sessions = chats?.sessions ?? [];
-  return sessions.map(session => {
+  /* asked first: its messages and logs go to the system's trash, from where they can be restored */
+  const confirmDelete = <ConfirmDialog open={deleting !== null} danger
+    title={t('desktopNavigation.deleteTitle')} description={t('desktopNavigation.deleteBody')}
+    confirmLabel={t('desktopNavigation.delete')} cancelLabel={t('confirm.cancel')}
+    onCancel={() => {
+      const id = deleting;
+      setDeleting(null);
+      /* back on the … it was asked from (the menu that was over it is gone) */
+      if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-session-more="${CSS.escape(id)}"]`)?.focus());
+    }}
+    onConfirm={() => {
+      const id = deleting;
+      setDeleting(null);
+      if (id) void change(id, { deleted: true });
+    }} />;
+  return <>{sessions.map(session => {
     const title = session.title || t('desktopNavigation.newChat');
     const pin = () => void change(session.id, { pinned: !session.pinned });
     const archive = () => void change(session.id, { archived: true });
@@ -113,6 +131,8 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
       { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(session.id) },
       { id: 'sep', separator: true },
       { id: 'archive', label: t('desktopNavigation.archive'), shortcut: 'A', onSelect: archive },
+      { id: 'sep-delete', separator: true },
+      { id: 'delete', label: t('desktopNavigation.delete'), shortcut: 'D', danger: true, onSelect: () => setDeleting(session.id) },
     ];
     const owner = `session:${session.id}`;
     return <div key={session.id} className={styles.sessionRow} data-renaming={renaming === session.id || undefined}
@@ -132,7 +152,7 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
           onClick={event => onMenu(menuAt(event.currentTarget, items, owner))}><MoreHorizontal size={14} aria-hidden /></button>
       </span>}
     </div>;
-  });
+  })}{confirmDelete}</>;
 }
 
 export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename, onSearch, footer }: {

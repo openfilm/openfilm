@@ -28,7 +28,7 @@ import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
-import { readSessions, saveSessions } from './chat-store.mjs';
+import { deleteConversation, readSessions, saveSessions } from './chat-store.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
@@ -861,10 +861,11 @@ async function start() {
     const { sessions, last } = readSessions(project.path);
     return navigationSessions(sessions, last);
   });
-  /* a conversation changed from a sidebar: by the chat that holds it when its project is open in a tab, else on disk */
+  /* a conversation changed from a sidebar: by the chat that holds it when its project is open in a tab, else on disk.
+     Deleted, it is that alone: its files to the system's trash (chat-store.mjs deleteConversation), it off the list */
   tabHandle('desktop:conversations:edit', async (_self, { projectId, sessionId, edit }) => {
-    if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false;
-    const change = {
+    if (typeof sessionId !== 'string' || !sessionId || !edit || typeof edit !== 'object') return false;
+    const change = edit.deleted === true ? { deleted: true } : {
       ...(typeof edit.title === 'string' && edit.title.trim() ? { title: edit.title.trim().slice(0, 200) } : {}),
       ...(typeof edit.pinned === 'boolean' ? { pinned: edit.pinned } : {}),
       ...(typeof edit.archived === 'boolean' ? { archived: edit.archived } : {}),
@@ -879,6 +880,14 @@ async function start() {
     }
     const kept = readSessions(project.path);
     if (!kept.sessions.some(session => session.id === sessionId)) return false;
+    if (change.deleted) {
+      /* a turn still running in the folder (its tab just closed) may be this conversation's, its log still written */
+      const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+      if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
+      const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
+      if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
+      return true;
+    }
     saveSessions(project.path, { last: kept.last, sessions: kept.sessions.map(session => session.id === sessionId ? { ...session, ...change } : session) });
     return true;
   });

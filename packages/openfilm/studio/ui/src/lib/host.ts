@@ -16,8 +16,11 @@ export interface HostConversationList {
   sessions: { id: string; title: string; pinned?: boolean; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
-/** A conversation changed from the sidebar: renamed, pinned or not, archived. */
-export interface HostConversationEdit { title?: string; pinned?: boolean; archived?: boolean }
+/**
+ * A conversation changed from the sidebar: renamed, pinned or not, archived; or deleted (`deleted`, alone: its messages
+ * and logs to the system's trash, it off the list).
+ */
+export interface HostConversationEdit { title?: string; pinned?: boolean; archived?: boolean; deleted?: true }
 export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: () => void }
 
 /** Settings → Developer, as the app keeps it (`developer` below). */
@@ -42,7 +45,7 @@ export interface StudioHost {
     subscribe: (listener: () => void) => () => void;
     list: (projectId: string) => Promise<HostConversationList>;
     open: (projectId: string, sessionId: string | null) => Promise<unknown>;
-    /** change a conversation of any project (false: it could not be, as one archived while it works) */
+    /** change a conversation of any project (false: it could not be, as one archived or deleted while it works) */
     edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
     setTitleSlot: (element: HTMLElement | null) => void;
     setManagerSlot: (slot: ConversationManagerSlot | null) => void;
