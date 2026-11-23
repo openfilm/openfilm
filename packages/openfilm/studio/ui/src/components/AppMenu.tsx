@@ -18,6 +18,7 @@ import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
 import { communityChannels, CREATOR_CHANNELS, CREATOR_HANDLE, PRODUCT_LINKS } from '@/lib/product-links';
 import { shareApi, type CommunityProfile } from '@/lib/community-share';
+import { useCommunityService } from '@/lib/community-service';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { BrandLogo } from './BrandLogo';
 import { Popover } from './Popover';
@@ -230,6 +231,7 @@ type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, 
  */
 function AccountHead({ onPick }: { onPick: () => void }) {
   const t = useT();
+  const service = useCommunityService();
   const { own } = useOpenFilmAccount();
   const providers = useProviders();
   /* signed in, or a key from the environment (accountState) */
@@ -254,6 +256,18 @@ function AccountHead({ onPick }: { onPick: () => void }) {
   }
   const profile = community?.profile ?? null;
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
+  /* a service with no Community: who they are, and no way to a profile there is not */
+  if (service === 'unavailable') {
+    return (
+      <>
+        <div className={`${styles.who} ${styles.whoStill}`} data-account-head="no-community">
+          <Avatar src={own?.profile?.avatar} name={name} size={32} />
+          <span className={styles.whoWords}><b>{name}</b></span>
+        </div>
+        <div className="of-menu-sep" role="separator" />
+      </>
+    );
+  }
   return (
     <>
       <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head={profile?.name ?? 'no-page'} onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>

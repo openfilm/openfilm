@@ -18,7 +18,7 @@ import styles from './CommunityFrame.module.css';
 export type CommunityMenuItem = { id: string; label: string; badge?: string; onPick: () => void } | { heading: string } | { rule: true };
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
 
-export function CommunityFrame({ home, onHome, crumbs, back, forward, search, onPublish, publishLabel, chips, trailing, bare = false, children }: {
+export function CommunityFrame({ home, onHome, crumbs, back, forward, search, onPublish, publishLabel, chips, trailing, bare = false, canPublish = true, children }: {
   /** the Community's own name, the first word of the way: pressed, its first page (`bare`: the page's title) */
   home: string;
   onHome: () => void;
@@ -35,6 +35,8 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
   trailing?: React.ReactNode;
   /** a page of the person's own shown here (their profile): the bar has its title alone, with the steps back and on */
   bare?: boolean;
+  /** whether there is somewhere to publish to (a service with a Community): none, no Publish */
+  canPublish?: boolean;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -72,9 +74,11 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
             <input ref={search.inputRef} type="search" value={search.value} placeholder={search.placeholder} aria-label={search.placeholder}
               onChange={event => search.onChange(event.target.value)} />
           </label>
-          <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
-            <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
-          </button>
+          {canPublish ? (
+            <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
+              <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
+            </button>
+          ) : null}
         </>}
       </header>
       <InSidePage.Provider value={true}>

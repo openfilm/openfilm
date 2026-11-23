@@ -63,6 +63,7 @@ import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, Stat
 import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
+import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
 import { CommentsSection, SocialActions } from './CommunitySocial';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
@@ -1454,18 +1455,23 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 function useOwnProfile(wanted: boolean) {
   const t = useT();
   const { own } = useOpenFilmAccount();
-  const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: false });
+  const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: null as 'unavailable' | 'offline' | null });
   const [again, setAgain] = React.useState(0);
   /* signed in here (the account menu's own say): the Community not answering is not being signed out */
   const accountIn = Boolean(own?.source);
+  const service = useCommunityService();
   React.useEffect(() => {
-    if (!wanted) return undefined;
+    if (!wanted || service === 'checking') return undefined;
+    /* a service with no Community: no profile to ask for, and none to try again */
+    if (service === 'unavailable') { setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: 'unavailable' }); return undefined; }
     let live = true;
     void shareApi.profile().then((r) => {
-      if (live) setState({ read: true, signedIn: r.signedIn || accountIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn });
-    }, () => { if (live) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: accountIn }); });
+      if (live) setState({ read: true, signedIn: r.signedIn || accountIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
+    }, (e) => {
+      if (live) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });
+    });
     return () => { live = false; };
-  }, [wanted, again, accountIn]);
+  }, [wanted, again, accountIn, service]);
   const make = async (words: { name: string; displayName: string }) => {
     try { await shareApi.saveProfile(words); } catch (e) {
       const code = e instanceof SourceError ? e.code : null;
@@ -1473,7 +1479,8 @@ function useOwnProfile(wanted: boolean) {
     }
     setAgain((n) => n + 1);
   };
-  return { ...state, make, retry: () => setAgain((n) => n + 1), avatar: own?.profile?.avatar ?? null, shownName: own?.profile?.name || own?.account || '' };
+  const retry = () => { void recheckCommunityService().finally(() => setAgain((n) => n + 1)); };
+  return { ...state, make, retry, avatar: own?.profile?.avatar ?? null, shownName: own?.profile?.name || own?.account || '' };
 }
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */

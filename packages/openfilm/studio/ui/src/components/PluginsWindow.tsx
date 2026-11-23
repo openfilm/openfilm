@@ -6,6 +6,7 @@
  * of its own; and at its foot Publish and Add (import a folder or a link, or another catalog to read). A thing added goes back to where it is used (the top right, the conversation, the
  * agent, the library drawer). Opened from the chat's Community button, the OpenFilm menu and links (lib/plugins-window).
  */
+import { useCommunityService } from '@/lib/community-service';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, CircleUserRound, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
@@ -42,6 +43,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       return { entries: [...old.entries.slice(0, old.index + 1), { line, page, sub: sub ?? null }], index: old.index + 1 };
     });
   }, [open, line, page, sub]);
+  /* what needs the Community's service is not offered where there is none */
+  const service = useCommunityService();
   if (!open) return null;
   const importAny = studioHost?.skills?.add;
   const place = (to: PluginsLine, icon: React.ReactNode, name: string, active = line === to) => (
@@ -105,7 +108,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins} focusFirst={search}
         onEscape={() => { if (!page) return false; showPluginsPage(null); return true; }}>
-        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => showPluginsLine('featured')} bare={line === 'me'}
+        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => showPluginsLine('featured')} bare={line === 'me'} canPublish={service !== 'unavailable'}
           crumbs={[...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
           back={trail.index > 0 ? () => step(trail.index - 1) : undefined}
           forward={trail.index < trail.entries.length - 1 ? () => step(trail.index + 1) : undefined}

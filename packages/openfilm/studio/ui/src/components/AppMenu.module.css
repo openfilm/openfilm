@@ -53,4 +53,5 @@
 .whoWords b, .whoWords small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whoWords b { color: var(--text); font-size: 14px; font-weight: 600; line-height: 19px; }
 .whoWords small { color: var(--menu-muted); font-size: 12px; line-height: 16px; }
+.whoStill, .whoStill:hover { background: transparent; cursor: default; }
 .whoGo { flex: none; width: 14px; height: 14px; color: var(--menu-muted); }

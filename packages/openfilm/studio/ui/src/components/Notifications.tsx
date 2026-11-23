@@ -12,6 +12,7 @@ import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
 import { openExample, openPlugins, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { useCommunityService } from '@/lib/community-service';
 import { BrandLogo } from './BrandLogo';
 import styles from './Notifications.module.css';
 
@@ -75,6 +76,7 @@ export function NotificationsButton() {
   const t = useT();
   const language = useLanguage();
   const told = useNotifications();
+  const service = useCommunityService();
   const { all, unread } = noticesOf(told);
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<Tab>('all');
@@ -169,7 +171,8 @@ export function NotificationsButton() {
       </li>
     );
   };
-  const empty = tab === 'updates' ? t('notifications.noneUpdates') : !told.signedIn && tab === 'activity' ? t('notifications.signIn') : t('notifications.none');
+  const empty = tab === 'updates' ? t('notifications.noneUpdates') : service === 'unavailable' && tab === 'activity' ? t('notifications.noCommunity')
+    : !told.signedIn && tab === 'activity' ? t('notifications.signIn') : t('notifications.none');
   const label = unread ? t('notifications.titleUnread').replace('{n}', String(unread)) : t('notifications.title');
   return (
     <>

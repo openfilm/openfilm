@@ -101,7 +101,31 @@ async function ask(method, path, { key, body, fetch: get = fetch, timeoutMs = 30
   if (res.ok) return answer;
   if (res.status === 401) throw new HttpError(409, 'Your OpenFilm sign-in is no longer valid. Sign in again.', { code: 'sign-in' });
   const { error, message, ...more } = answer && typeof answer === 'object' ? answer : {};
+  /* a service with no such route (one from before the Community was OpenFilm's own): not a failure to try again */
+  if (res.status === 404 && typeof message === 'string' && /^Cannot (GET|POST|PUT|PATCH|DELETE) \/v1\//.test(message)) {
+    throw new HttpError(503, 'This OpenFilm service has no Community yet.', { code: 'unavailable' });
+  }
   throw new HttpError(res.status >= 500 ? 502 : res.status, typeof message === 'string' ? message : `OpenFilm's service answered ${res.status}.`, { ...more, code: typeof error === 'string' ? error : 'failed' });
+}
+
+/** @type {{ at: number, state: 'available' | 'unavailable' | 'offline' } | null} */
+let serviceSeen = null;
+/**
+ * Whether OpenFilm's service here has the Community (profiles, following, likes, comments, notifications, sharing):
+ * `available`; `unavailable`, a service from before it (or none answering for it); `offline`, none reached. Asked of
+ * a public route with no key; kept five minutes (offline, half a minute).
+ * @param {Options & { now?: number }} [o] @returns {Promise<{ state: 'available' | 'unavailable' | 'offline' }>}
+ */
+export async function communityService({ fetch: get, now = Date.now() } = {}) {
+  if (serviceSeen && now - serviceSeen.at < (serviceSeen.state === 'offline' ? 30_000 : 300_000)) return { state: serviceSeen.state };
+  /** @type {'available' | 'unavailable' | 'offline'} */
+  let state = 'available';
+  try { await ask('GET', '/v1/community/profiles/openfilm', { fetch: get, timeoutMs: 6000 }); } catch (e) {
+    const code = e instanceof HttpError ? /** @type {{ code?: string }} */ (e.extra ?? {}).code : null;
+    state = code === 'unavailable' ? 'unavailable' : code === 'network' || (e instanceof HttpError && e.status === 502) ? 'offline' : 'available';
+  }
+  serviceSeen = { at: now, state };
+  return { state };
 }
 
 /**

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -135,6 +135,21 @@ test('following someone: asked, done and undone with the person\'s key; their pa
     ['GET /v1/community/follows/noor', 'Bearer ofk_test_key'], ['PUT /v1/community/follows/noor', 'Bearer ofk_test_key'], ['DELETE /v1/community/follows/noor', 'Bearer ofk_test_key'],
   ]);
   await assert.rejects(follow('Not A Name', true, { fetch: cloud.get }), (e) => e.status === 404);
+});
+
+test('whether the service has the Community: a route it does not know is no Community (not a failure to retry); none reached is offline', async (t) => {
+  fixture(t, { signedIn: false });
+  const old = async () => Response.json({ message: 'Cannot GET /v1/community/profiles/openfilm', error: 'Not Found', statusCode: 404 }, { status: 404 });
+  assert.deepEqual(await communityService({ fetch: old, now: 1 }), { state: 'unavailable' });
+  assert.deepEqual(await communityService({ fetch: async () => { throw new Error('a later answer is not asked'); }, now: 2 }), { state: 'unavailable' }, 'kept a while');
+  const none = async () => { throw new Error('offline'); };
+  assert.deepEqual(await communityService({ fetch: none, now: 1e9 }), { state: 'offline' });
+  const live = async () => Response.json({ profile: { name: 'openfilm' } });
+  assert.deepEqual(await communityService({ fetch: live, now: 1e9 + 31_000 }), { state: 'available' }, 'offline is asked again soon');
+  /* a call to a route the service lacks says so, with its own code */
+  process.env.OPENFILM_API_KEY = 'ofk_test_key';
+  await assert.rejects(communityProfile({ fetch: async () => Response.json({ message: 'Cannot GET /v1/community/profile', error: 'Not Found', statusCode: 404 }, { status: 404 }) }),
+    (e) => e.status === 503 && e.extra.code === 'unavailable');
 });
 
 test('who follows someone and whom they follow: read with no key, each marked as the person follows them, and the person themselves', async (t) => {

@@ -3,6 +3,7 @@
  * (to the person's Saved), and under the page what people said, the newest first, each with its answers. Writing
  * needs the person signed in to OpenFilm, and a comment their name in the Community; reading needs nothing.
  */
+import { useCommunityService } from '@/lib/community-service';
 import * as React from 'react';
 import { Bookmark, BookmarkCheck, Flag, Heart, MessageCircle, Trash2, Reply } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
@@ -26,11 +27,14 @@ export function SocialActions({ entry, comments = true }: { entry: string; comme
   const t = useT();
   const social = useSocial();
   const said = useSaid();
+  const service = useCommunityService();
   const [note, setNote] = React.useState<string | null>(null);
   const liked = social.liked.has(entry);
   const saved = social.saved.includes(entry);
   const counts = social.counts[entry];
   const act = (run: () => Promise<void>) => { setNote(null); void run().catch((e) => setNote(said(e))); };
+  /* a service with no Community: nothing to like or save there */
+  if (service === 'unavailable') return null;
   return (
     <div className="flex flex-wrap items-center gap-2" data-social={entry}>
       <button type="button" aria-pressed={liked} onClick={() => act(() => setLiked(entry, !liked))} data-social-like={liked ? 'on' : 'off'}
@@ -68,6 +72,7 @@ function ago(iso: string, language: string): string {
 export function CommentsSection({ entry }: { entry: string }) {
   const t = useT();
   const said = useSaid();
+  const service = useCommunityService();
   const [list, setList] = React.useState<CommunityComment[] | null>(null);
   const [count, setCount] = React.useState(0);
   const [me, setMe] = React.useState<string | null>(null);
@@ -84,6 +89,7 @@ export function CommentsSection({ entry }: { entry: string }) {
     setError(null);
     try { await commentsApi.remove(entry, id); await read(); } catch (e) { setError(said(e)); }
   };
+  if (service === 'unavailable') return null;
   return (
     <section id={`comments-${entry}`} className="mt-10 scroll-mt-6" data-comments={entry}>
       <h2 className="mb-3 text-[15px] font-semibold text-[var(--text)]">{t('social.comments')}{count ? <span className="ml-2 font-normal text-[var(--text-faint)]">{count.toLocaleString()}</span> : null}</h2>
