@@ -1,8 +1,8 @@
 /**
  * The ways to start a film, in the projects' page (the desktop sidebar's, components/SidePage):
  *
- *   `NewProjectButton`  the page's main button, at the end of its bar: its words make a blank film at once, the chevron
- *                       beside them opens the other ways (on the canvas, a folder of this computer, a repository, an
+ *   `NewProjectButton`  the page's main button, at its head's right: its words make a blank film at once, the chevron
+ *                       beside them opens the ways to bring one in (a folder of this computer, a repository, an
  *                       example film, which is the Community's: the examples are browsed and opened there, never here).
  *   `ProjectStarts`     while there is no project yet, in place of the list: the same ways, each a card to press.
  */
@@ -21,15 +21,12 @@ export interface ProjectStartWays {
 /** The example films, in the Community (where each has its page: watched, copied into a project, pointed at). */
 export const openExampleFilms = () => openPlugins({ line: 'examples' });
 
-export function NewProjectButton({ busy, onNew, onCanvas, onFolder, onGitHub }: ProjectStartWays) {
+export function NewProjectButton({ busy, onNew, onFolder, onGitHub }: ProjectStartWays) {
   const t = useT();
   const more = React.useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const icon = { size: 16, strokeWidth: 1.6 } as const;
   const items: ContextMenuEntry[] = [
-    { id: 'blank', label: t('desktopNavigation.startBlank'), icon: <Clapperboard {...icon} />, disabled: busy, onSelect: onNew },
-    { id: 'canvas', label: t('desktopNavigation.startCanvas'), icon: <Shapes {...icon} />, disabled: busy, onSelect: onCanvas },
-    { id: 'sep-open', separator: true },
     { id: 'folder', label: t('projects.openFolderShort'), icon: <FolderOpen {...icon} />, onSelect: onFolder },
     { id: 'github', label: t('projects.githubShort'), icon: <Github {...icon} />, onSelect: onGitHub },
     { id: 'sep-example', separator: true },
