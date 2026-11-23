@@ -54,6 +54,14 @@ export const sideHistory = {
     index = entries.length - 1;
     emit();
   },
+  /** go to a place from elsewhere (the chat's Assets: "Manage in the Library"): its page shown on it */
+  open(spot: SideSpot): void {
+    const apply = appliers.get(spot.page);
+    /* the page is open: told now; else it takes the place as it opens */
+    if (apply) { pendingSpot = null; show?.(spot.page); apply(spot); return; }
+    pendingSpot = spot;
+    show?.(spot.page);
+  },
   back: () => go(-1),
   forward: () => go(1),
   /** how a page not shown is shown (the shell's) */

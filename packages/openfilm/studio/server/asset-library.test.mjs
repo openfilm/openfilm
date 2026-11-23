@@ -363,3 +363,36 @@ test('project and asset library roots cannot be deleted, even if registered as p
       assert.ok(await readFile(join(root, 'film.html'), 'utf8'));
     }
   }));
+
+test('the library page: tags, stars and notes; collections; by tag, collection, unused and duplicates', async () => {
+  await fixture(async ({ call, saved }) => {
+    await mkdir(join(saved, 'Shots'), { recursive: true });
+    await writeFile(join(saved, 'Shots', 'a.png'), Buffer.alloc(2048, 7));
+    await writeFile(join(saved, 'Shots', 'a copy.png'), Buffer.alloc(2048, 7));
+    await call('saved/files?at=saved&view=all');
+    await call('saved/meta', 'PATCH', { paths: ['saved/Shots/a.png', 'saved/logo.svg'], tags: { add: ['Brand ', 'blue'] }, rating: 4 });
+    await call('saved/meta', 'PATCH', { paths: ['saved/logo.svg'], tags: { remove: ['blue'] }, note: 'the round one' });
+    const shelf = await call('saved/shelf');
+    assert.deepEqual(shelf.tags.map((tag) => [tag.name, tag.count]), [['Brand', 2], ['blue', 1]]);
+    const all = await call('saved/files?at=saved&view=all');
+    assert.deepEqual(all.catalog.items['saved/logo.svg'].tags, ['Brand']);
+    assert.equal(all.catalog.items['saved/logo.svg'].note, 'the round one');
+    assert.equal(all.catalog.items['saved/Shots/a.png'].rating, 4);
+    const byTag = await call('saved/files?at=saved&view=tag:blue');
+    assert.deepEqual(byTag.files.map((file) => file.path), ['saved/Shots/a.png']);
+    const { id } = await call('saved/collections', 'POST', { op: 'create', name: ' Picks ', paths: ['saved/logo.svg'] });
+    await call('saved/collections', 'POST', { op: 'add', id, paths: ['saved/Shots/a.png'] });
+    await call('saved/collections', 'POST', { op: 'remove', id, paths: ['saved/logo.svg'] });
+    const picks = await call(`saved/files?at=saved&view=collection:${id}`);
+    assert.deepEqual(picks.files.map((file) => file.path), ['saved/Shots/a.png']);
+    assert.deepEqual((await call('saved/shelf')).collections.map((c) => [c.name, c.count]), [['Picks', 1]]);
+    await call('saved/collections', 'POST', { op: 'create', name: 'Four stars', rule: { minRating: 4, nonsense: 1 } });
+    assert.deepEqual((await call('saved/shelf')).collections[1].rule, { minRating: 4 });
+    const twins = await call('saved/files?at=saved&view=duplicates');
+    assert.deepEqual(twins.files.map((file) => file.path).sort(), ['saved/Shots/a copy.png', 'saved/Shots/a.png']);
+    assert.equal(twins.dupes['saved/Shots/a.png'], twins.dupes['saved/Shots/a copy.png']);
+    const unused = await call('saved/files?at=saved&view=unused');
+    assert.equal(unused.files.length, 3);
+    await call('saved/meta', 'PATCH', { paths: ['../escape'] }, 400);
+  });
+});
