@@ -30,7 +30,6 @@ import {
   type TextNode,
 } from 'lexical';
 import { FileText, Image as ImageIcon, Music, Video } from 'lucide-react';
-import { COMPOSER_SURFACE } from '../ComposerCard';
 import { PILL_ICON } from './PromptPill';
 import { $createPromptReferenceNode } from './PromptReferenceNode';
 import {
@@ -301,21 +300,20 @@ function MentionMenu({
       aria-label={label}
       /* Marks the open mention menu. */
       data-prompt-menu=""
-      style={{ ...style, background: COMPOSER_SURFACE }}
-      className="z-[10000] flex flex-col overflow-hidden rounded-[14px] border border-[var(--border)] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.45),0_2px_8px_rgba(0,0,0,0.12)]"
+      style={style}
+      /* the popup menu (Studio's globals.css .of-menu): the list pads itself, the key hints run under it edge to edge */
+      className="of-menu z-[10000] flex flex-col overflow-hidden p-0"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-1.5">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-[var(--menu-pad)]">
         {options.map((option, index) => {
           const { item, groupLabel, firstOfGroup } = option.entry;
           const Icon = item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
           const selected = index === selectedIndex;
           return (
             <React.Fragment key={option.key}>
+              {firstOfGroup && index > 0 ? <div role="presentation" className="of-menu-sep" /> : null}
               {firstOfGroup ? (
-                <div
-                  role="presentation"
-                  className={`px-2 pb-1 text-[11px] font-medium text-[var(--text-faint)] ${index === 0 ? 'pt-1' : 'mt-1 border-t border-[var(--border)] pt-2.5'}`}
-                >
+                <div role="presentation" className="of-menu-header">
                   {groupLabel}
                 </div>
               ) : null}
@@ -331,26 +329,24 @@ function MentionMenu({
                 /* Keep focus in the editor on mouse down, so typing continues after the pick. */
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onPick(option)}
-                className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] ${
-                  item.disabled
-                    ? 'cursor-not-allowed opacity-50'
-                    : `cursor-pointer ${selected ? 'bg-[var(--bg-hover)]' : ''}`
-                }`}
+                /* a line of the menu, its 24 px tile in place of the icon's box */
+                data-active={selected && !item.disabled ? '' : undefined}
+                className={`of-menu-item ${item.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
               >
-                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-raised)] text-[var(--text)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)]'}`}>
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
                   <Icon size={13} />
                 </span>
                 {/* A disabled item keeps its full name and the hint shrinks instead. */}
-                <span className={`truncate text-[var(--text)] ${item.disabled || item.describes ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1'}`}>{item.label}</span>
+                <span className={`truncate ${item.disabled || item.describes ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1'}`}>{item.label}</span>
                 {/* Disabled: why. Otherwise: the file size or timecode. */}
                 {item.disabled && item.disabledHint ? (
-                  <span className="min-w-0 flex-1 truncate text-right text-[11px] text-[var(--text-faint)]" title={item.disabledHint}>
+                  <span className="of-menu-hint min-w-0 flex-1 truncate text-right" title={item.disabledHint}>
                     {item.disabledHint}
                   </span>
                 ) : item.detail && item.describes ? (
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-[var(--text-faint)]" title={item.detail}>{item.detail}</span>
+                  <span className="of-menu-hint min-w-0 flex-1 truncate" title={item.detail}>{item.detail}</span>
                 ) : item.detail ? (
-                  <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--text-faint)]">
+                  <span className="of-menu-hint tabular-nums">
                     {item.detail}
                   </span>
                 ) : null}
@@ -360,7 +356,7 @@ function MentionMenu({
         })}
       </div>
       {/* Key hints: the menu is keyboard-first */}
-      <div aria-hidden className="flex shrink-0 items-center gap-3 border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--text-faint)]">
+      <div aria-hidden className="flex shrink-0 items-center gap-3 border-t !border-[var(--menu-line)] px-[calc(var(--menu-pad)+var(--menu-row-px))] py-1.5 text-[11px] text-[var(--menu-muted)]">
         <span><Kbd>↑</Kbd><Kbd>↓</Kbd></span>
         <span><Kbd>↵</Kbd></span>
         <span className="ml-auto"><Kbd>esc</Kbd></span>

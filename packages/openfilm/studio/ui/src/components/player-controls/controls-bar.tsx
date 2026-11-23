@@ -7,6 +7,7 @@
  * changed nothing in most of them.)
  */
 import * as React from 'react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useT } from '@/i18n';
 import {
   TransportIconBtn,
@@ -34,9 +35,6 @@ export const PATH_FULLSCREEN = 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2
 export const PATH_FULLSCREEN_EXIT = 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z';
 /* the speed row's icon (material "speed") */
 const PATH_SPEED = 'M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z';
-const PATH_CHEVRON = 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z';
-const PATH_CHEVRON_BACK = 'M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z';
-const PATH_CHECK = 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z';
 
 /** The subtitles mark (YouTube's), also the timeline's subtitles toggle. */
 export function CaptionsIcon({ size = 24 }: { size?: number }) {
@@ -271,7 +269,7 @@ export function VolumeControl({
 
 /**
  * The settings panel: a root row (playback speed) that opens a list. As YouTube: icon left, current value and a chevron
- * right; the list starts with a "‹ title" row back to the root.
+ * right; the list starts with a "‹ title" row back to the root. Drawn as every popup menu is (globals.css .of-menu).
  */
 function SettingsMenu({
   open,
@@ -297,21 +295,6 @@ function SettingsMenu({
     return () => document.removeEventListener('pointerdown', onDocDown, true);
   }, [open, onOpenChange]);
 
-  const row: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 14,
-    width: '100%',
-    padding: '10px 16px',
-    border: 0,
-    background: 'transparent',
-    color: '#eee',
-    fontSize: 13,
-    cursor: 'pointer',
-    textAlign: 'left',
-    whiteSpace: 'nowrap',
-  };
-  const value: React.CSSProperties = { marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 2, opacity: 0.75 };
   const rateText = (r: number) => (r === 1 ? t('player.speedNormal') : `${r}×`);
 
   return (
@@ -322,41 +305,24 @@ function SettingsMenu({
         </span>
       </TransportIconBtn>
       {open && (
-        <div
-          style={{
-            position: 'absolute',
-            right: 0,
-            bottom: 46,
-            minWidth: 232,
-            borderRadius: 12,
-            background: 'rgba(28,28,28,.94)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            padding: '6px 0',
-            zIndex: 30,
-            boxShadow: '0 8px 28px rgba(0,0,0,.45)',
-          }}
-        >
+        <div className="of-menu absolute bottom-[46px] right-0 z-30 min-w-[232px] whitespace-nowrap">
           {view === 'root' ? (
-            <button type="button" style={row} onClick={() => setView('speed')}>
-              <Icon d={PATH_SPEED} size={20} />
-              <span>{t('player.speed')}</span>
-              <span style={value}>{rateText(rate)}<Icon d={PATH_CHEVRON} size={18} /></span>
+            <button type="button" className="of-menu-item" onClick={() => setView('speed')}>
+              <span className="of-menu-icon"><Icon d={PATH_SPEED} /></span>
+              <span className="flex-1">{t('player.speed')}</span>
+              <span className="of-menu-hint">{rateText(rate)}</span>
+              <ChevronRight aria-hidden />
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                style={{ ...row, padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,.12)', marginBottom: 4 }}
-                onClick={() => setView('root')}
-              >
-                <Icon d={PATH_CHEVRON_BACK} size={20} />
-                <span>{t('player.speed')}</span>
+              <button type="button" className="of-menu-item" onClick={() => setView('root')}>
+                <span className="of-menu-icon"><ChevronLeft aria-hidden /></span>
+                <span className="flex-1">{t('player.speed')}</span>
               </button>
+              <div aria-hidden className="of-menu-sep" />
               {PLAYBACK_SPEEDS.map((s) => (
                 <MenuOption
                   key={s}
-                  style={row}
                   checked={s === rate}
                   onClick={() => { onRateChange(s); onOpenChange(false); }}
                 >
@@ -371,30 +337,20 @@ function SettingsMenu({
   );
 }
 
+/** A speed in the list: the one playing ticked at the line's end. */
 function MenuOption({
   checked,
   onClick,
-  style,
   children,
 }: {
   checked: boolean;
   onClick(): void;
-  style: React.CSSProperties;
   children: React.ReactNode;
 }) {
-  const [hover, setHover] = React.useState(false);
   return (
-    <button
-      type="button"
-      style={{ ...style, gap: 10, background: hover ? 'rgba(255,255,255,.1)' : 'transparent' }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onClick={onClick}
-    >
-      <span style={{ width: 20, display: 'inline-flex', justifyContent: 'center' }}>
-        {checked ? <Icon d={PATH_CHECK} size={18} /> : null}
-      </span>
-      <span>{children}</span>
+    <button type="button" className="of-menu-item" onClick={onClick}>
+      <span className="flex-1">{children}</span>
+      {checked ? <Check aria-hidden /> : null}
     </button>
   );
 }

@@ -18,7 +18,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
 import {
-  AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, Download, FileText, Italic, List, ListOrdered, Maximize2, Quote,
+  AlignCenter, AlignLeft, AlignRight, Bold, Check, ChevronDown, Download, FileText, Italic, List, ListOrdered, Maximize2, Quote,
   Redo2, Strikethrough, Type as TypeIcon, Underline as UnderlineIcon, Undo2, X,
 } from 'lucide-react';
 import { useT } from '@/i18n';
@@ -170,11 +170,13 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
         {menu === 'level' ? (
           <span className={`${MENU} absolute left-0 top-full z-10 mt-1.5 flex w-[150px] flex-col`}>
             {([0, 1, 2, 3] as const).map((level) => (
-              <button key={level} type="button" className={`${pick} ${on.level === level ? 'bg-[var(--cv-float-hover)]' : ''}`}
+              <button key={level} type="button" className={pick}
                 onClick={() => { (level ? run().setHeading({ level }) : run().setParagraph()).run(); setMenu(null); }}>
-                <span className={level === 1 ? 'text-[16px] font-semibold' : level === 2 ? 'text-[14.5px] font-semibold' : level === 3 ? 'text-[13.5px] font-semibold' : ''}>
+                {/* each level set as it reads */}
+                <span className={`min-w-0 flex-1 truncate ${level === 1 ? 'text-[16px] font-semibold' : level === 2 ? 'text-[14.5px] font-semibold' : level === 3 ? 'text-[13.5px] font-semibold' : ''}`}>
                   {level ? t('canvas.words.heading').replace('{n}', String(level)) : t('canvas.words.body')}
                 </span>
+                {on.level === level ? <Check aria-hidden /> : null}
               </button>
             ))}
           </span>
@@ -193,9 +195,11 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
             {(['left', 'center', 'right'] as const).map((align) => {
               const Icon = ALIGN[align];
               return (
-                <button key={align} type="button" className={`${pick} ${on.align === align ? 'bg-[var(--cv-float-hover)]' : ''}`}
+                <button key={align} type="button" className={pick}
                   onClick={() => { run().setTextAlign(align).run(); setMenu(null); }}>
-                  <Icon size={MENU_ICON} />{t(`canvas.words.${align}`)}
+                  <span className="of-menu-icon"><Icon size={MENU_ICON} /></span>
+                  <span className="min-w-0 flex-1 truncate">{t(`canvas.words.${align}`)}</span>
+                  {on.align === align ? <Check aria-hidden /> : null}
                 </button>
               );
             })}

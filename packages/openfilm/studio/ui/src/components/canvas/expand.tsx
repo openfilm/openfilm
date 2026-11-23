@@ -313,16 +313,17 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
                 <ProviderMark id={picked.via} size={15} /><span className="max-w-[180px] truncate">{picked.name}</span><ChevronDown size={13} />
               </button>
               {modelsOpen ? (
-                <div className="cv-bar-up absolute bottom-full right-0 z-20 mb-2 w-[280px] rounded-[16px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] p-1.5 shadow-[var(--cv-float-shadow)]">
+                /* the popup menu (globals.css .of-menu) */
+                <div className="of-menu cv-bar-up absolute bottom-full right-0 z-20 mb-2 w-[280px]">
                   {models.map((m) => (
                     <button key={m.key} type="button" onClick={() => { setModelKey(m.key); setModelsOpen(false); }}
-                      className="flex h-10 w-full items-center gap-2 rounded-[9px] px-2 text-left text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
-                      <ProviderMark id={m.via} size={15} />
+                      data-two-line={!m.mask ? '' : undefined} className="of-menu-item">
+                      <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate leading-4">{m.name}</span>
-                        {!m.mask ? <span className="block truncate text-[11px] leading-4 text-[var(--cv-ink-3)]">{t('canvas.expand.cannot')}</span> : null}
+                        <span className="block truncate">{m.name}</span>
+                        {!m.mask ? <span className="of-menu-sub truncate">{t('canvas.expand.cannot')}</span> : null}
                       </span>
-                      {m.key === picked.key ? <Check size={14} className="text-[var(--cv-ink-2)]" /> : null}
+                      {m.key === picked.key ? <Check aria-hidden /> : null}
                     </button>
                   ))}
                 </div>

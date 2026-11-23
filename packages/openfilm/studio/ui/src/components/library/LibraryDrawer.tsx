@@ -14,6 +14,7 @@
  */
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { AudioLines, BookmarkPlus, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -1214,7 +1215,9 @@ function useSideways() {
   const [state, setState] = React.useState({ over: false, end: false });
   const read = React.useCallback(() => {
     const el = ref.current;
-    if (!el) return;
+    /* put away (the drawer hidden while the chat shows), it measures nothing: what it was stays, so the drawer opened
+       again is drawn as it was, not first without its » and then with it */
+    if (!el || !el.getClientRects().length) return;
     const over = el.scrollWidth > el.clientWidth + 1;
     const end = over && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
     setState((s) => (s.over === over && s.end === end ? s : { over, end }));
@@ -1223,7 +1226,8 @@ function useSideways() {
     const el = ref.current;
     if (!el) return undefined;
     read();
-    const seen = new ResizeObserver(read);
+    /* answered before the frame is painted (a ResizeObserver runs then; flushSync draws its answer in that frame) */
+    const seen = new ResizeObserver(() => flushSync(read));
     seen.observe(el);
     return () => seen.disconnect();
   }, [read]);

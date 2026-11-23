@@ -64,17 +64,18 @@ export function SettingsSelect<T extends string>({ label, value, options, onChan
         </button>
       )}
     >
+      {/* the popup menu (globals.css .of-menu) */}
       <div ref={list} role="listbox" aria-label={label} onKeyDown={onKeyDown}
         style={{ minWidth: width ?? 160 }}
-        className="max-h-[min(320px,var(--popover-max-h))] overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--bg-raised)] p-1 shadow-[var(--shadow-lg)]">
+        className="of-menu max-h-[min(320px,var(--popover-max-h))] overflow-y-auto">
         {options.map((option) => {
           const on = option.value === value;
           return (
             <button key={option.value} type="button" role="option" aria-selected={on} onClick={() => choose(option)}
-              className="flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[14.5px] text-[var(--text)] outline-none hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]">
-              {option.icon ? <span className="flex shrink-0 text-[var(--text-muted)]">{option.icon}</span> : null}
+              className="of-menu-item">
+              {option.icon ? <span className="of-menu-icon">{option.icon}</span> : null}
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              <Check size={16} className={on ? 'shrink-0 text-[var(--text)]' : 'invisible shrink-0'} />
+              {on ? <Check aria-hidden /> : null}
             </button>
           );
         })}

@@ -138,7 +138,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   };
   const link = (label: string, href: string, icon: React.ReactNode) => (
     <a role="menuitem" tabIndex={-1} href={href} target="_blank" rel="noreferrer" onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => dismiss(true)} className={styles.row}>
-      <span className={styles.icon} aria-hidden>{icon}</span><span className={styles.label}>{t(label)}</span>
+      <span className="of-menu-icon" aria-hidden>{icon}</span><span className={styles.label}>{t(label)}</span>
     </a>
   );
   const social = (channel: { id: SocialPlatform; href: string }) => {
@@ -168,7 +168,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   const menuLabel = t(showsAccount ? 'settings.account.group' : 'project.appMenu');
   const row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => (
     <button key={key} type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={key} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); run(); }}>
-      <span className={styles.icon} aria-hidden>{icon}</span><span className={styles.label}>{label}</span>{end}
+      <span className="of-menu-icon" aria-hidden>{icon}</span><span className={styles.label}>{label}</span>{end}
     </button>
   );
   return <><Popover block={sidebar} placement={sidebar ? 'top' : account ? 'bottom' : 'auto'} clampToViewport={showsAccount} open={popup.open} onOpenChange={(next) => { if (next) popup.setOpen(true); else dismiss(focused.current); }} layer={10060}
@@ -186,22 +186,22 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
       {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} onCopied={(text) => toast.show(text)} row={row} /> : null}
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
-        <Settings2 size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('settings.title')}</span>
+        <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
       {/* in the app the Community opens from the chat's Add menu (+); Studio in a browser has no chat: here */}
       {studioHost ? null : (
         <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); openPlugins(); }}>
-          <Community size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('assetDrawer.pluginsWindow')}</span>
+          <span className="of-menu-icon"><Community aria-hidden /></span><span className={styles.label}>{t('assetDrawer.pluginsWindow')}</span>
         </button>
       )}
       <button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
-        className={`${styles.row} ${community ? styles.active : ''}`}
+        className={styles.row} data-active={community ? '' : undefined}
         onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
         onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); openCommunity(true); } }} onClick={(event) => { openCommunity(event.detail === 0); if (event.detail > 0) focusPanel(true); }}>
-        <Users size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight size={12} className={styles.end} aria-hidden />
+        <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight aria-hidden />
       </button>
-      {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare size={15} />)}
-      {link('appMenu.star', PRODUCT_LINKS.github, <Star size={15} />)}
+      {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare />)}
+      {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
       {showsAccount ? <AccountFoot row={row} /> : null}
     </div>
     {community ? <div ref={flyout} id={`${id}-community`} data-community-menu role="menu" tabIndex={-1} aria-label={t('appMenu.community')}
@@ -279,10 +279,10 @@ function AccountHead({ onPick, onCopied, row }: { onPick: () => void; onCopied: 
           {profile ? t('appMenu.myPage') : t('appMenu.makePage')}
         </button>
       </div>
-      {row('submissions', <Upload size={15} />, t('appMenu.mySubmissions'), () => openPlugins({ line: 'publish' }),
-        waiting ? <span className={styles.count}>{t('appMenu.inReview').replace('{n}', String(waiting))}</span> : undefined)}
-      {row('saved', <Bookmark size={15} />, t('appMenu.saved'), () => openPlugins({ line: 'mine' }))}
-      <div className={styles.rule} role="separator" />
+      {row('submissions', <Upload />, t('appMenu.mySubmissions'), () => openPlugins({ line: 'publish' }),
+        waiting ? <span className="of-menu-badge">{t('appMenu.inReview').replace('{n}', String(waiting))}</span> : undefined)}
+      {row('saved', <Bookmark />, t('appMenu.saved'), () => openPlugins({ line: 'mine' }))}
+      <div className="of-menu-sep" role="separator" />
     </>
   );
 }
@@ -296,8 +296,8 @@ function AccountFoot({ row }: { row: Row }) {
   if (own?.source !== 'file') return null;
   return (
     <>
-      <div className={styles.rule} role="separator" />
-      {row('sign-out', <LogOut size={15} />, t('settings.account.signOut'), () => void providers.removeKey('openfilm'))}
+      <div className="of-menu-sep" role="separator" />
+      {row('sign-out', <LogOut />, t('settings.account.signOut'), () => void providers.removeKey('openfilm'))}
     </>
   );
 }

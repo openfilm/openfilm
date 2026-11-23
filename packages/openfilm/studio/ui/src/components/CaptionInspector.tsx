@@ -427,18 +427,20 @@ function Translate({ projectId, src, onTranslated, className }: {
         </button>
       </Tooltip>
     )}>
-      <div className="flex w-[220px] flex-col gap-1 rounded-lg bg-[var(--bg-raised)] p-2 shadow-[var(--shadow-lg)] ring-1 ring-[var(--border)]">
-        <p className="px-1 pb-1 text-[10.5px] leading-snug text-[var(--text-faint)]">{t('captionTrack.translateWhy')}</p>
+      {/* the popup menu (globals.css .of-menu): what it is for over the languages; the one being made keeps its ink
+          while the others wait */}
+      <div className="of-menu flex w-[220px] flex-col">
+        <p className="of-menu-header pb-1">{t('captionTrack.translateWhy')}</p>
         <div className="flex max-h-[240px] flex-col overflow-y-auto">
           {FILM_SUBTITLE_LANGUAGES.map((l) => (
             <button key={l.code} type="button" disabled={!!state.busy} onClick={() => void run(l.code)}
-              className="flex h-7 items-center justify-between rounded-[5px] px-2 text-left text-[12px] text-[var(--text)] hover:bg-[var(--bg-hover)]">
-              <span>{nameOf(l.code)}</span>
-              {state.busy === l.code ? <Loader2 size={12} className="animate-spin text-[var(--text-muted)]" /> : null}
+              className={`of-menu-item ${state.busy === l.code ? 'opacity-100' : ''}`}>
+              <span className="min-w-0 flex-1 truncate">{nameOf(l.code)}</span>
+              {state.busy === l.code ? <Loader2 size={12} className="shrink-0 animate-spin text-[var(--menu-muted)]" /> : null}
             </button>
           ))}
         </div>
-        {state.error ? <p role="alert" title={state.error} className="px-1 pt-1 text-[11px] text-[var(--err)]">{t(failure)}</p> : null}
+        {state.error ? <p role="alert" title={state.error} className="of-menu-header text-[var(--err)]">{t(failure)}</p> : null}
       </div>
     </Popover>
   );

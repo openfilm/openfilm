@@ -488,7 +488,8 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
           <div className="relative">
             <button type="button" aria-label={t('canvas.redraw.more')} className={toolBtn(open === 'more')} onClick={() => setOpen(open === 'more' ? null : 'more')}><MoreHorizontal size={17} /></button>
             {open === 'more' ? (
-              <div className={`cv-bar-down absolute right-0 top-full z-20 mt-2 w-[200px] rounded-[14px] p-1.5 ${float}`}>
+              /* the popup menu (globals.css .of-menu) */
+              <div className="of-menu cv-bar-down absolute right-0 top-full z-20 mt-2 w-[200px]">
                 {([
                   [FlipHorizontal2, 'canvas.redraw.invert', 'I', invert, false],
                   [Grow, 'canvas.redraw.grow', null, () => grow(step), !selected],
@@ -496,8 +497,8 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                   [Trash2, 'canvas.redraw.clear', null, clear, !marks.length],
                 ] as const).map(([Icon, label, key, run, off]) => (
                   <button key={label} type="button" disabled={off} onClick={() => { run(); setOpen(null); }}
-                    className="flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2 text-left text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)] disabled:opacity-35 disabled:hover:bg-transparent">
-                    <Icon size={15} className="text-[var(--cv-ink-2)]" /><span className="flex-1">{t(label)}</span>{key ? <span className="text-[11px] text-[var(--cv-ink-3)]">{key}</span> : null}
+                    className="of-menu-item">
+                    <span className="of-menu-icon"><Icon size={15} /></span><span className="flex-1">{t(label)}</span>{key ? <span className="of-menu-hint">{key}</span> : null}
                   </button>
                 ))}
               </div>
@@ -534,16 +535,16 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                           className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] ${open === 'refs' ? 'bg-[var(--cv-float-hover)]' : 'bg-[color-mix(in_srgb,var(--cv-ink)_5%,transparent)]'}`}><Plus size={18} /></button>
                       </Tooltip>
                     )}>
-                    <div className={`w-[300px] p-1.5 ${float} rounded-[16px]`}>
+                    {/* the popup menu (globals.css .of-menu): a line for the computer, the project's pictures under a heading */}
+                    <div className="of-menu w-[300px]">
                       {onAddRef ? (
-                        <button type="button" onClick={() => { setOpen(null); file.current?.click(); }}
-                          className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2 text-left text-[13.5px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
-                          <Upload size={16} className="text-[var(--cv-ink-2)]" />{t('canvas.redraw.fromComputer')}
+                        <button type="button" onClick={() => { setOpen(null); file.current?.click(); }} className="of-menu-item">
+                          <span className="of-menu-icon"><Upload /></span>{t('canvas.redraw.fromComputer')}
                         </button>
                       ) : null}
                       {pictures?.length ? (
                         <>
-                          <div className="px-2 pb-1.5 pt-2 text-[11.5px] text-[var(--cv-ink-3)]">{t('canvas.redraw.fromProject')}</div>
+                          <div className="of-menu-header">{t('canvas.redraw.fromProject')}</div>
                           <div className="grid max-h-[220px] grid-cols-4 gap-1.5 overflow-y-auto px-1 pb-1">
                             {pictures.filter((p) => !refs.some((r) => r.path === p.path)).map((p) => (
                               <button key={p.path} type="button" title={p.name} onClick={() => { setRefs((list) => [...list, { path: p.path, src: p.src }]); setOpen(null); }}
@@ -572,12 +573,12 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                     <ProviderMark id={picked.via} size={14} /><span className="truncate">{picked.name}</span><ChevronDown size={13} />
                   </button>
                   {open === 'models' ? (
-                    <div className={`cv-bar-up absolute bottom-full left-0 z-20 mb-2 w-[260px] rounded-[14px] p-1.5 ${float}`}>
+                    /* the popup menu (globals.css .of-menu) */
+                    <div className="of-menu cv-bar-up absolute bottom-full left-0 z-20 mb-2 w-[260px]">
                       {models.map((m) => (
-                        <button key={m.key} type="button" onClick={() => { setModelKey(m.key); setOpen(null); }}
-                          className="flex h-9 w-full items-center gap-2 rounded-[9px] px-2 text-left text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
-                          <ProviderMark id={m.via} size={15} /><span className="min-w-0 flex-1 truncate">{m.name}</span>
-                          {m.key === picked.key ? <Check size={14} className="text-[var(--cv-ink-2)]" /> : null}
+                        <button key={m.key} type="button" onClick={() => { setModelKey(m.key); setOpen(null); }} className="of-menu-item">
+                          <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span><span className="min-w-0 flex-1 truncate">{m.name}</span>
+                          {m.key === picked.key ? <Check aria-hidden /> : null}
                         </button>
                       ))}
                     </div>

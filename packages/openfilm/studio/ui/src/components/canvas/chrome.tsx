@@ -150,7 +150,8 @@ export function BottomToolbar({ onKind, onUpload, onTemplates, onLibrary, onChar
             {(['styles', 'effects'] as const).map((which) => (
               <button key={which} type="button" onClick={() => { setLibrary(false); onLibrary(which); }}
                 className={MENU_ROW}>
-                {which === 'styles' ? <Palette size={MENU_ICON} /> : <Clapperboard size={MENU_ICON} />}{t(`canvas.library.${which}`)}
+                <span className="of-menu-icon">{which === 'styles' ? <Palette size={MENU_ICON} /> : <Clapperboard size={MENU_ICON} />}</span>
+                <span className="min-w-0 flex-1 truncate">{t(`canvas.library.${which}`)}</span>
               </button>
             ))}
           </div>
@@ -261,7 +262,9 @@ export function CornerBar({ outline, onOutline, map, onMap, wires, onWires, snap
   const flow = useReactFlow();
   const zoom = useStore((s) => s.transform[2]);
   const [open, setOpen] = React.useState(false);
-  const row = `${MENU_ROW} justify-between`;
+  const row = MENU_ROW;
+  /* a zoom's keys, on the line's right */
+  const keys = 'of-menu-hint [font-family:inherit]';
   const act = (run: () => void) => () => { run(); setOpen(false); };
   return (
     <div className={`${CORNER} right-2`}>
@@ -284,10 +287,10 @@ export function CornerBar({ outline, onOutline, map, onMap, wires, onWires, snap
           </button>
         )}>
         <div className={`${MENU} w-[220px]`}>
-          <button type="button" className={row} onClick={act(() => { void flow.zoomIn({ duration: 150 }); })}>{t('canvas.zoom.in')}<kbd className="font-sans text-[11px] text-[var(--cv-ink-3)]">{MOD}+</kbd></button>
-          <button type="button" className={row} onClick={act(() => { void flow.zoomOut({ duration: 150 }); })}>{t('canvas.zoom.out')}<kbd className="font-sans text-[11px] text-[var(--cv-ink-3)]">{MOD}−</kbd></button>
-          <button type="button" className={row} onClick={act(() => { void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); })}>{t('canvas.fit')}<kbd className="font-sans text-[11px] text-[var(--cv-ink-3)]">{MOD}0</kbd></button>
-          <button type="button" className={row} onClick={act(() => { void flow.zoomTo(1, { duration: 150 }); })}>{t('canvas.zoom.actual')}<kbd className="font-sans text-[11px] text-[var(--cv-ink-3)]">{OPT}0</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.zoomIn({ duration: 150 }); })}>{t('canvas.zoom.in')}<kbd className={keys}>{MOD}+</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.zoomOut({ duration: 150 }); })}>{t('canvas.zoom.out')}<kbd className={keys}>{MOD}−</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); })}>{t('canvas.fit')}<kbd className={keys}>{MOD}0</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.zoomTo(1, { duration: 150 }); })}>{t('canvas.zoom.actual')}<kbd className={keys}>{OPT}0</kbd></button>
         </div>
       </Popover>
     </div>
