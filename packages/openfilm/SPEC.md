@@ -246,8 +246,10 @@ In practice:
   within one call, each seeded by its own number, not by what was drawn before: a few in a preview, otherwise all it
   needs, calling `filmHost.progress()` between them and finishing the GPU's work (below). The film it is in is then
   rendered as it is, without `--blur`: that shot takes its samples itself and every other clip is drawn once a frame,
-  so one path-traced shot does not make the whole film many times slower. Where the host averages `samples` pictures
-  into the frame anyway (motion blur), each call takes its share, numbered on from the others':
+  so one path-traced shot does not make the whole film many times slower. Its samples are averaged as light, before
+  the picture is tone-mapped, as they should be: pictures the host averages are finished ones, in which bright noise
+  comes out dimmer. Where the host averages `samples` pictures into the frame anyway (motion blur), each call takes
+  its share, numbered on from the others':
 
   ```js
   async frame(t, { sample = 0, samples = 1, preview = false } = {}) {
