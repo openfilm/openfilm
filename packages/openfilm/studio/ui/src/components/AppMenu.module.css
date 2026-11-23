@@ -47,7 +47,7 @@
 
 /* the account's menu: who the person is at its top, one two-line row that is also the way to their profile (or to sign in) */
 .accountMenu { width: 228px; }
-.who { composes: of-menu-item from global; height: auto; min-height: 48px; gap: 10px; padding-block: 7px; padding-inline: 6px 9px; }
+.who { composes: of-menu-item from global; height: auto; min-height: 44px; gap: 10px; padding-block: 7px; padding-inline: 6px 9px; }
 .whoMark { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
 .whoWords { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .whoWords b, .whoWords small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

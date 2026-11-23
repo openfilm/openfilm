@@ -386,13 +386,27 @@ function ResourceCard({ resource }: { resource: CreatorResource }) {
 /* 1.2K, 38.4K: counts as people read them at a glance */
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
-/* the band at a profile's top: two hues of the maker's name (no picture is uploaded for it), dim enough for words on
-   the page round it */
-function coverOf(name: string): string {
+/* the bands a profile may have at its top, OpenFilm's (the Community's COMMUNITY_BANNERS; no picture is uploaded for
+   it): each a light from a corner over two or three deep colours, dim enough for the page round it */
+const LIGHT = 'radial-gradient(120% 160% at 88% -10%, rgba(255,255,255,.16), transparent 52%)';
+export const BANNERS = {
+  dusk: `${LIGHT}, linear-gradient(115deg, #3f2357, #24306a 55%, #121b3a)`,
+  ember: `${LIGHT}, linear-gradient(115deg, #7a3418, #4a2014 55%, #1f0e0a)`,
+  forest: `${LIGHT}, linear-gradient(115deg, #2b5a3c, #183a28 55%, #0b1d14)`,
+  ocean: `${LIGHT}, linear-gradient(115deg, #155a6e, #0f3a52 55%, #081a2a)`,
+  sand: `${LIGHT}, linear-gradient(115deg, #7a6236, #4c3d22 55%, #211a10)`,
+  rose: `${LIGHT}, linear-gradient(115deg, #7a2c4e, #4a1c34 55%, #200c17)`,
+  slate: `${LIGHT}, linear-gradient(115deg, #3c4350, #262b34 55%, #13161b)`,
+  aurora: `${LIGHT}, linear-gradient(115deg, #13675e, #1e4a78 50%, #4a2f7a)`,
+} as const;
+type Banner = keyof typeof BANNERS;
+const BANNER_NAMES = Object.keys(BANNERS) as Banner[];
+/* the band chosen, else the one the name picks */
+function bannerOf(name: string, chosen?: string | null): Banner {
+  if (chosen && chosen in BANNERS) return chosen as Banner;
   let hash = 0;
   for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
-  const hue = hash % 360;
-  return `linear-gradient(115deg, hsl(${hue} 42% 30%), hsl(${(hue + 48) % 360} 46% 20%) 60%, hsl(${(hue + 96) % 360} 38% 16%))`;
+  return BANNER_NAMES[hash % BANNER_NAMES.length]!;
 }
 
 /**
@@ -461,7 +475,7 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   return (
     <div className={styles.page} data-community-scroll="" data-creator-page={name}>
       <div className={styles.profile}>
-        <div className={styles.profileCover} style={{ background: coverOf(name) }} aria-hidden />
+        <div className={styles.profileCover} style={{ background: BANNERS[bannerOf(name, profile?.banner)] }} aria-hidden data-banner={bannerOf(name, profile?.banner)} />
         <header className={styles.profileHead} aria-label={shownName}>
           <div className={styles.profileTop}>
             <span className={styles.profilePicture}>
@@ -666,7 +680,7 @@ export function ProfileStart({ signedIn, avatar, shownName, suggested, onSignIn,
   return (
     <div className={styles.page} data-community-scroll="" data-creator-page="">
       <div className={styles.profile}>
-        <div className={styles.profileCover} style={{ background: coverOf(name || shownName || 'openfilm') }} aria-hidden />
+        <div className={styles.profileCover} style={{ background: BANNERS[bannerOf(name || shownName || 'openfilm')] }} aria-hidden />
         <header className={styles.profileHead}>
           <div className={styles.profileTop}>
             <span className={styles.profilePicture}>
@@ -700,6 +714,8 @@ function ProfileEditor({ profile, saving, onSave, onCancel }: { profile: MakerPr
     displayName: profile.displayName, name: profile.name, pronouns: profile.pronouns ?? '', headline: profile.headline ?? '',
     location: profile.location ?? '', bio: profile.bio, links: (profile.links ?? []).join('\n'),
   });
+  /* the band: the one shown now (chosen, or the one the name picks) is the one picked until another is */
+  const [banner, setBanner] = React.useState<Banner>(bannerOf(profile.name, profile.banner));
   const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setW({ ...w, [k]: k === 'name' ? e.target.value.toLowerCase() : e.target.value });
   const field = (k: keyof typeof w, label: string, max: number, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className={styles.makerField}><span>{label}</span><input value={w[k]} onChange={set(k)} maxLength={max} {...more} /></label>
@@ -708,10 +724,20 @@ function ProfileEditor({ profile, saving, onSave, onCancel }: { profile: MakerPr
     ...(w.name !== profile.name ? { name: w.name } : {}),
     displayName: w.displayName.trim() || profile.name, pronouns: w.pronouns.trim(), headline: w.headline.trim(), location: w.location.trim(), bio: w.bio.trim(),
     links: w.links.split(/\s+/).map((l) => l.trim()).filter(Boolean).slice(0, 5),
+    ...(banner !== bannerOf(profile.name, profile.banner) ? { banner } : {}),
   });
   return (
     <div className={styles.makerEditor} data-creator-editor>
       <h2>{t('communityHome.editProfile')}</h2>
+      <div className={styles.makerField}>
+        <span>{t('communityHome.banner')}</span>
+        <div className={styles.bannerPicks} role="radiogroup" aria-label={t('communityHome.banner')}>
+          {BANNER_NAMES.map((id) => (
+            <button key={id} type="button" role="radio" aria-checked={banner === id} aria-label={id} title={id} onClick={() => setBanner(id)}
+              className={styles.bannerPick} style={{ background: BANNERS[id] }} data-banner-pick={id} />
+          ))}
+        </div>
+      </div>
       {field('displayName', t('assetDrawer.shareDisplayName'), 60)}
       <label className={styles.makerField}><span>{t('communityHome.handle')}</span><span className={styles.makerAt}>@<input value={w.name} onChange={set('name')} maxLength={30} spellCheck={false} /></span></label>
       {w.name !== profile.name ? <p className={styles.makerNote}>{t('communityHome.renameNote')}</p> : null}

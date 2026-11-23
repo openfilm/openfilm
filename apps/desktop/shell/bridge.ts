@@ -315,7 +315,7 @@ const update: NonNullable<StudioHost['update']> = {
 /* ── Studio's host ── */
 const mac = native.platform === 'darwin';
 const windows = native.platform === 'win32';
-/** the window's own controls: macOS's traffic lights, 14 px, 11 px in from the window's outline at the left and 11 px from
+/** the window's own controls: macOS's traffic lights, 14 px, 11 px in from the window's outline at the left and 10 px from
     it and from the bar's line (src/main.mjs), end at 64 px (Studio's logo a little after them); Windows draws its buttons
     over the top bar's right */
 const INSET = 72;

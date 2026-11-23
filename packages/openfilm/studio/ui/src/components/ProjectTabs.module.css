@@ -10,7 +10,7 @@
   background: var(--bg-titlebar);
   border-bottom: 1px solid var(--frame-line);
 }
-/* macOS draws the window's 1px outline over the bar's top: what is in the bar is on the middle of the 36px between that
+/* macOS draws the window's 1px outline over the bar's top: what is in the bar is on the middle of the 34px between that
    outline and the bar's line, as the window's controls are (lib/workspaces DESKTOP_TITLEBAR_HEIGHT) */
 :global([data-host-titlebar-inset='controls']) .header { padding-top: 1px; }
 .chatHeader, .editorHeader, .sidebarCorner { display: flex; align-items: center; min-width: 0; }

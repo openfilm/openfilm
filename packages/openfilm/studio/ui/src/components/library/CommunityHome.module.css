@@ -283,6 +283,12 @@
 .makerAt { display: flex; align-items: center; gap: 1px; padding-left: 9px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 7px; color: var(--text-muted); font-size: 13px; }
 .makerAt input { border: 0; padding-left: 1px; }
 .makerNote { margin: -4px 0 0; color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
+/* the bands to choose from: a small one of each */
+.bannerPicks { display: flex; flex-wrap: wrap; gap: 8px; }
+.bannerPick { width: 52px; height: 30px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 7px; }
+.bannerPick:hover { border-color: color-mix(in srgb, var(--text) 36%, transparent); }
+.bannerPick[aria-checked='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bannerPick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .makerEditorActions { display: flex; gap: 8px; margin-top: 4px; }
 @media (max-width: 860px) {
   .profile { padding: 16px 20px 56px; }

@@ -121,8 +121,8 @@ export async function communityProfile({ fetch: get } = {}) {
 export async function saveCommunityProfile(body, { fetch: get } = {}) {
   const key = await accountKey();
   if (!key) throw signInFirst();
-  const { name, displayName, bio, avatar, pronouns, headline, location, links } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
-  const { profile } = await ask('PUT', '/v1/community/profile', { key, fetch: get, body: { name, displayName, bio, avatar, pronouns, headline, location, links } });
+  const { name, displayName, bio, avatar, pronouns, headline, location, links, banner } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
+  const { profile } = await ask('PUT', '/v1/community/profile', { key, fetch: get, body: { name, displayName, bio, avatar, pronouns, headline, location, links, banner } });
   publicProfiles.delete(profile?.name);
   return { signedIn: true, profile: /** @type {Profile} */ (profile) };
 }

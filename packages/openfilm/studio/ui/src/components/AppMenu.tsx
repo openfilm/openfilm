@@ -246,7 +246,7 @@ function AccountHead({ onPick }: { onPick: () => void }) {
       <>
         <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head="signed-out" onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
           <span className={styles.whoMark}><LogIn size={15} aria-hidden /></span>
-          <span className={styles.whoWords}><b>{t('appMenu.signIn')}</b><small>{t('appMenu.signInNote')}</small></span>
+          <span className={styles.whoWords}><b>{t('appMenu.signIn')}</b></span>
         </button>
         <div className="of-menu-sep" role="separator" />
       </>
@@ -260,7 +260,7 @@ function AccountHead({ onPick }: { onPick: () => void }) {
         <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={32} />
         <span className={styles.whoWords}>
           <b>{name}</b>
-          <small data-account-handle={profile?.name}>{profile ? `@${profile.name}` : t('appMenu.profileNone')}</small>
+          {profile ? <small data-account-handle={profile.name}>@{profile.name}</small> : null}
         </span>
         <ChevronRight className={styles.whoGo} aria-hidden />
       </button>
