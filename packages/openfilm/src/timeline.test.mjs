@@ -620,6 +620,34 @@ test('a sought frame that is decoded but never presented (a seek just after load
   }
 });
 
+test('a video clip whose file has no picture (a song kept as an .mp4) is put at its time and not waited for: an export no longer waits five seconds a frame for it', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+  const dir = footage('of-sound-video-');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-c:a', 'aac', join(dir, 'song.mp4')]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'v', src: 'a.mp4', time: [0, 4] }] },
+    { clips: [{ id: 'song', src: 'song.mp4', time: [0, 4] }] },
+  ] }));
+  const s = await open(dir);
+  try {
+    assert.equal(await s.film.page.evaluate(() => document.getElementById('song')?.tagName), 'VIDEO', 'placed as a video clip');
+    /* the first frame loads the files */
+    await s.film.seek(1);
+    const took = [];
+    for (let f = 11; f < 21; f++) {
+      const t0 = performance.now();
+      await s.film.seek(f / 10);
+      took.push(performance.now() - t0);
+    }
+    /* before, each ran out every try of the wait for a frame it never presents: five seconds */
+    assert.ok(took.every((ms) => ms < 900), `${took.map(Math.round)} ms`);
+    const at = await s.film.page.evaluate(() => ['v', 'song'].map((id) => /** @type {HTMLVideoElement} */ (document.getElementById(id)).currentTime));
+    assert.ok(at.every((time) => Math.abs(time - 2) < 0.01), `both at 2 s: ${at}`);
+    assert.ok(s.film.meta.sounds.some((sound) => /song\.mp4/.test(JSON.stringify(sound))), 'its sound is still the film\'s');
+  } finally {
+    await s.close();
+  }
+});
+
 test('a browser that never shows a film\'s video frames: after a few, the film is drawn again where video is shown another way, when there is one; else it fails', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 }, async () => {
   const dir = footage('of-never-shown-');
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mp4', time: [0, 4] }] }] }));

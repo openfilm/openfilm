@@ -406,6 +406,8 @@ function unfade(c) {
 const frames = (n) => new Promise((done) => { const next = () => (--n > 0 ? requestAnimationFrame(next) : done()); requestAnimationFrame(next); });
 
 const SAME_TIME = 1e-4; // s: a video's currentTime is kept to the microsecond, so a time set is read back a hair off
+/** A video element whose file has no picture (its size is known from its metadata on, and is none): sound alone. */
+const noPicture = (v) => v.readyState >= 1 && v.videoWidth === 0;
 const PRESENT_MS = 1000; // how long a sought frame may take to be on screen before the seek is made again
 const LOADED_PRESENT_MS = 120; // and a frame a file was loaded at (see glanceOnce): not sought yet, it is sooner
 const SEEK_TRIES = 3;
@@ -417,12 +419,21 @@ const SEEK_TRIES = 3;
  * moment the new frame is presented. Knowing how long the video's frames last (`frame`, from the host), the frame for t
  * is told by its time: the old frame, shown again as its video turns visible, is not taken for it, even after the seek
  * is done. Not knowing, a frame presented before the seek is done is taken for the old one when it is nearer where the
- * video was. Whether the frame was seen on screen (false: every try ran out).
+ * video was. Whether the frame was seen on screen (false: every try ran out, or the file has no picture).
  */
 async function showVideoAt(v, t, frame = null) {
   /* a seek still under way (the start a video was woken at, see wake): its `seeked` and its frame would be taken for
      this one's, and the picture captured was the earlier time's */
   if (v.seeking) await new Promise((done) => { v.addEventListener('seeked', done, { once: true }); setTimeout(done, 10000); });
+  /* a file with no picture (a song kept as an .mp4, placed as a video clip) presents no frame: put at t, and not
+     waited for. Waited for, every frame of an export ran out every try, five seconds a frame */
+  if (noPicture(v)) {
+    if (Math.abs(v.currentTime - t) >= SAME_TIME) {
+      v.currentTime = t;
+      await new Promise((done) => { v.addEventListener('seeked', done, { once: true }); setTimeout(done, 10000); });
+    }
+    return false;
+  }
   /* the same time again (to the microsecond the element keeps): no seek, nothing new to present (a seek there would
      present nothing, and the wait would run out) */
   if (!v.seeking && Math.abs(v.currentTime - t) < SAME_TIME && v.readyState >= 2) return true;
@@ -545,7 +556,8 @@ function videoShown(v, limit, steady) {
       resolve();
     };
     function sought() {
-      if (!callback) { done(); return; }
+      /* a file with no picture presents no frame: none is waited for */
+      if (!callback || noPicture(v)) { done(); return; }
       /* still seeking (the file's first data came before its seek landed), or playing by itself: there is no one
          frame it ends on */
       const want = v.paused && !v.seeking && v.readyState >= 2 ? frameHeld(v) : null;

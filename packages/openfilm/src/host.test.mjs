@@ -436,6 +436,39 @@ window.film = {
   }
 });
 
+test('a page\'s own video whose file has no picture (a song kept as an .mp4) is not waited for: it presents no frame', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-own-sound-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:a', 'aac', join(dir, 'song.mp4')]);
+  writeFileSync(join(dir, 'page.html'), `<!doctype html><body style="margin:0"><video id="v" src="song.mp4" preload="auto" style="width:320px;height:180px"></video>
+<script>
+const v = document.getElementById('v');
+window.film = {
+  duration: 3, width: 320, height: 180,
+  ready: new Promise((r) => (v.readyState >= 2 ? r() : v.addEventListener('loadeddata', r, { once: true }))),
+  frame(t) { v.currentTime = t; },
+};
+</script></body>`);
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    const film = await FilmPage.open(browser, site.url, 'page.html');
+    const took = [];
+    for (let f = 0; f < 10; f++) {
+      const t0 = performance.now();
+      await film.seek(0.5 + f / 10);
+      took.push(performance.now() - t0);
+    }
+    /* before, each ran out the wait for a frame (a second) */
+    assert.ok(took.every((ms) => ms < 500), `${took.map(Math.round)} ms`);
+    assert.ok(Math.abs(await film.page.evaluate(() => document.getElementById('v').currentTime) - 1.4) < 0.01, 'and it is where the page asked');
+    await film.close();
+  } finally {
+    await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A FilmPage whose CDP session fails `fails` times with `error`, then gives a picture. */
 const flakyCapture = (fails, error) => {
   const page = Object.create(FilmPage.prototype);

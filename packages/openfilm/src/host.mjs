@@ -872,7 +872,8 @@ export class FilmPage {
           resolve();
         };
         function sought() {
-          if (!callback) { done(); return; }
+          // a file with no picture (sound alone, its size known from its metadata and none) presents no frame
+          if (!callback || (v.readyState >= 1 && v.videoWidth === 0)) { done(); return; }
           // still seeking, or playing by itself: there is no one frame it ends on, and the first presented counts
           const want = v.paused && !v.seeking && v.readyState >= 2 ? frameHeld(v) : null;
           // seen last already, by a video in the picture for a second or more: one that has just come on can keep the
