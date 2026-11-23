@@ -458,13 +458,32 @@ export async function render(args, opts = {}) {
          draw the others. One ffmpeg fails at is drawn in a browser after all, with the rest */
       const read = left.filter((c) => plans.has(c));
       for (const c of read) left.splice(left.indexOf(c), 1);
+      /** @type {Promise<void>[]} every chunk's encoding, to be waited for when a render stops */
+      const encodes = [];
+      /* a chunk's encoder finishes its last frames while its browser draws the next chunk. x264 holds back as many as
+         it looks ahead (fifty at `slow`), so a chunk is mostly encoded once its last frame is in: at 4K that kept each
+         browser idle ten seconds and more after every chunk, a third of an export. One encoder at most finishes behind
+         the one being fed: the frames it holds are what it weighs (near 3 GB at 4K), and a new one holds few at first */
       const draw = (/** @type {FilmPage} */ film) => async () => {
+        /** @type {Promise<void> | null} */
+        let behind = null;
         for (let c = left.shift(); c && !stop.signal.aborted; c = left.shift()) {
-          const held = await encode({ film, a: c.a, b: c.b, file: store.drawing(c) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
-            sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame });
-          heldFrames += held;
-          store.finished(c, used);
+          const chunk = c;
+          let drawn = () => {};
+          const allDrawn = new Promise((r) => { drawn = () => r(undefined); });
+          /* the one behind failing stops this one at its next frame, with that one's error */
+          const failed = behind?.then(() => new Promise(() => {}));
+          failed?.catch(() => {});
+          const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
+            sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed })
+            .then((held) => { heldFrames += held; store.finished(chunk, used); });
+          encoded.catch(() => {});
+          encodes.push(encoded);
+          await Promise.race([allDrawn, encoded]);
+          await behind;
+          behind = encoded;
         }
+        await behind;
       };
       /** @type {{ a: number, b: number }[]} */
       const refused = [];
@@ -511,7 +530,8 @@ export async function render(args, opts = {}) {
         }
       } catch (e) {
         stop.abort();
-        if (e !== gone) await Promise.allSettled(runs);
+        /* and the encoders finishing behind them, stopped too: none still writes into the chunks' folder */
+        if (e !== gone) await Promise.allSettled([...runs, ...encodes]);
         throw e === gone ? e : outOfMemory(e, pages.length);
       } finally {
         opts.signal?.removeEventListener('abort', quit);
@@ -726,8 +746,12 @@ function alphaWatch() {
   return watch;
 }
 
-/** Frames [a, b) of one page into one file; sub-frames are averaged by ffmpeg (tmix) and every n-th kept. */
-async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha, duration, first = a, format, onFrame, still, opaque, signal, frameHolds = null, encoderTimeoutMs, sourceFrame = (frame) => frame }) {
+/**
+ * Frames [a, b) of one page into one file; sub-frames are averaged by ffmpeg (tmix) and every n-th kept. `drawn` is
+ * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
+ * promise that rejects when the part before it fails, stops this one at its next frame with that error.
+ */
+async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha, duration, first = a, format, onFrame, still, opaque, signal, frameHolds = null, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null }) {
   /* a 4:2:0 picture wants even dimensions. A --scale between two pixels (1920 x .667) makes the browser's surface
      1281 wide: the file was written, and every strict H.264 encoder after it said `width not divisible by 2`.
      Crop the odd last column or row on the way in: scaling 1281 to 1280 would resample the whole frame, a crop keeps
@@ -789,13 +813,14 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
           frame = await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
           previous = frame;
         } else held++;
-        await wait(Promise.race([write(enc.proc.stdin, frame), ended]));
+        await wait(Promise.race([write(enc.proc.stdin, frame), ended, ...(failed ? [failed] : [])]));
         if (watch) await wait(Promise.race([write(watch.proc.stdin, frame), unwatched]));
       }
       onFrame();
     }
     enc.proc.stdin.end();
     watch?.proc.stdin.end();
+    drawn();
     /* Keep cancellation and the inactivity deadline active while ffmpeg flushes its last frames too. */
     await wait(enc.done);
     if (watch) {
