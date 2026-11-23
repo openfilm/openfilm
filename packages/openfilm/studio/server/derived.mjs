@@ -9,13 +9,13 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audioClips, fileOf, knowAudioChannels, mix } from '../../src/shared.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
-import { clipKind } from '../../src/film-doc.mjs';
+import { clipKind, soundOnly } from '../../src/film-doc.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -62,13 +62,15 @@ async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[
   }
 }
 
+/** The cache key of a file at `rel` of this size and time (ms): it changes when the file does. */
+const keyOf = (/** @type {string} */ rel, /** @type {number} */ size, /** @type {number} */ mtimeMs) => createHash('sha1').update(`${rel}\0${size}\0${Math.round(mtimeMs)}`).digest('hex').slice(0, 20);
+
 /** The file, and the cache key that changes when it does. */
 async function source(/** @type {string} */ root, /** @type {string} */ rel) {
   const abs = readable(root, rel);
   const info = await stat(abs).catch(() => null);
   if (!info?.isFile()) throw new MediaError(`${rel} is not there`, 404);
-  const key = createHash('sha1').update(`${rel}\0${info.size}\0${Math.round(info.mtimeMs)}`).digest('hex').slice(0, 20);
-  return { abs, key };
+  return { abs, key: keyOf(rel, info.size, info.mtimeMs) };
 }
 
 /** A cached result: the file in `.film/cache/<kind>/`, made by `make` (written whole, through a temporary name). */
@@ -82,6 +84,9 @@ async function cached(/** @type {string} */ root, /** @type {string} */ kind, /*
   return bytes;
 }
 
+/** The name a file's probe is kept under: a photograph's of its own (one kept before did not read its Exif, below). */
+const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : 5}.json`;
+
 /**
  * Length and picture size of a media file: `{ duration (s), width, height, fps, audio, codec, pixfmt, profile, level }`;
  * a still has no duration. The size is the picture as it is shown: a video turned a quarter (a phone's portrait video)
@@ -94,7 +99,7 @@ export async function probe(root, rel) {
   /* a photograph a phone took upright has its pixels on their side and an Exif that says so, which ffprobe does not
      say: its size is as it is shown, like a turned video's (kept under a name of its own: one read before was not) */
   const photo = /\.jpe?g$/i.test(rel);
-  const bytes = await cached(root, 'probe', `${key}.${photo ? 6 : 5}.json`, async () => {
+  const bytes = await cached(root, 'probe', probeName(rel, key), async () => {
     const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs])).toString());
     const video = out.streams?.find((/** @type {{ codec_type: string, disposition?: { attached_pic?: number } }} */ s) =>
       s.codec_type === 'video' && !s.disposition?.attached_pic);
@@ -115,6 +120,27 @@ export async function probe(root, rel) {
     }));
   });
   return JSON.parse(bytes.toString());
+}
+
+/**
+ * What probing a file found, when it was probed before as it is now (its path, size and time, as `probe` keeps it);
+ * null when it was not. Nothing is run: what lists a project's files does not wait for ffprobe.
+ * @param {string} root @param {string} rel @param {number} size @param {number} mtimeMs
+ * @returns {{ width?: number, height?: number, audio?: boolean, duration?: number } | null}
+ */
+export function probedBefore(root, rel, size, mtimeMs) {
+  try { return JSON.parse(readFileSync(join(root, TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(rel, size, mtimeMs))), 'utf8')); } catch { return null; }
+}
+
+/**
+ * A project's files (files.mjs listFiles) with each video file that is a sound alone (a song kept as an .mp4,
+ * film-doc soundOnly) listed as the sound it is, `kind: 'audio'`: the media pane shows it with its waveform, and it is
+ * placed as a sound. As far as probes made before tell (probedBefore); the editor probes every file it lists, and
+ * tells a file it has just probed itself.
+ * @template {{ files: { path: string, kind: string, size: number, mtime: number }[] }} L @param {string} root @param {L} listing @returns {L}
+ */
+export function soundsOfVideoFiles(root, listing) {
+  return { ...listing, files: listing.files.map((f) => (f.kind === 'video' && soundOnly(f.path, probedBefore(root, f.path, f.size, f.mtime)) ? { ...f, kind: 'audio' } : f)) };
 }
 
 /**

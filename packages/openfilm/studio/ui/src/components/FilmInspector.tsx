@@ -574,6 +574,8 @@ type ClipWhat = 'page' | 'video' | 'image' | 'audio' | 'caption';
 
 function clipWhat(block: TimelineBlock): ClipWhat {
   if (block.kind === 'caption') return 'caption';
+  /* a sound's block is a sound, of a video file too: its sound taken apart, or a song kept as an .mp4 */
+  if (block.kind === 'voice' || block.kind === 'sfx' || block.kind === 'music') return 'audio';
   if (block.src) {
     const kind = filmClipKind(block.src);
     return kind === 'mg' ? 'page' : kind === 'audio' ? 'audio' : filmSrcIsStill(block.src) ? 'image' : 'video';

@@ -165,9 +165,10 @@ film.html.
 ### Sound
 
 A page has no sound. Every sound in a film is a clip: an `<audio>`, or a `<video>`'s own sound, each one placed,
-trimmed, muted and set in volume on the timeline like any clip. A sound that belongs to a shot is placed at the film
-second the shot plays it; moving the page clip does not move it. The host mixes and encodes the sound; it never
-records it from the page.
+trimmed, muted and set in volume on the timeline like any clip. An `<audio>` may name a video file: its sound alone.
+A video file with no picture, such as a song kept as an `.mp4`, is written so, `<audio src="song.mp4">`, never as a
+`<video>`. A sound that belongs to a shot is placed at the film second the shot plays it; moving the page clip does
+not move it. The host mixes and encodes the sound; it never records it from the page.
 
 A film can be a clip of another: `<iframe src="parts/intro/film.html">`, a film.html in a folder of its own, its
 `src` relative to it. Its picture is a page's; its sound is heard in the film that holds it, each of its sounds where

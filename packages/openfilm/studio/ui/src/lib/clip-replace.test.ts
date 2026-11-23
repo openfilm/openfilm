@@ -47,6 +47,9 @@ test('a sound takes a sound, or a video\'s own sound; never a picture', () => {
   const bed: Clip = { id: 'bed', src: 'assets/bed.mp3', time: [0, 10], volume: 0.4 };
   assert.deepEqual(replaced(bed, 10_000, { path: 'assets/other.wav', kind: 'audio', durationMs: 30_000 }).clip, { ...bed, src: 'assets/other.wav' });
   assert.equal(replaced(bed, 10_000, { path: 'assets/talk.mp4', kind: 'video', durationMs: 30_000 }).clip.sound, true);
+  /* a song kept as an .mp4, which the pane calls a sound: still the video file's sound, never a <video> */
+  assert.equal(replaced(bed, 10_000, { path: 'assets/song.mp4', kind: 'audio', durationMs: 30_000 }).clip.sound, true);
+  assert.equal(canReplace(shot, { path: 'assets/song.mp4', kind: 'audio' }), false, 'nor a picture by it');
   assert.equal(canReplace(bed, { path: 'assets/still.png', kind: 'image' }), false);
   assert.deepEqual(replaceClip(bed, 10_000, { path: 'assets/still.png', kind: 'image' }), { error: 'kind' });
   assert.equal(canReplace(shot, { path: 'assets/bed.mp3', kind: 'audio' }), false);

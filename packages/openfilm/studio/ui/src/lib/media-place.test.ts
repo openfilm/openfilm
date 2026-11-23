@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '../../../server/ops.mjs';
+import { filmHtml } from '../../../../src/film-doc.mjs';
 import type { Op } from '../api.ts';
 import { placeMedia } from './media-place.ts';
+import { factsOfProbe, mediaListingOf, resourceKindOf } from './workspace-resources.ts';
 import type { EditTrack } from './timeline-edit.ts';
 
 const clip = (id: string, s: number, e: number, link?: string) => ({ id, startMs: s * 1000, endMs: e * 1000, inMs: 0, speed: 1, sourceMs: 60_000, ...(link ? { link } : {}) });
@@ -28,6 +30,29 @@ test('with no track targeted, a picture goes at the end of the bottom picture tr
   const heard = placeMedia(m, { file: sound, target: null, at: 'end', mode: 'insert' });
   assert.ok(!('error' in heard));
   assert.deepEqual(run(m, heard.ops)[2], ['vo.mp3@0#0,3', 'assets/music/bed.mp3@3']);
+});
+
+test('a song kept as an .mp4 (a sound, no picture) is a sound in the media pane, and lands on a sound track as one', () => {
+  /* as Studio lists it before its probe says (by its ending), and after: a sound, with its length */
+  const raw = { files: [{ path: 'assets/song.mp4', kind: 'video', size: 1, mtime: 1 }, { path: 'assets/shot.mp4', kind: 'video', size: 1, mtime: 1 }], folders: [], pages: [] };
+  const probes: Record<string, { duration: number; width?: number; height?: number; audio: boolean }> = {
+    'assets/song.mp4': { duration: 30, audio: true },
+    'assets/shot.mp4': { duration: 3, width: 1920, height: 1080, audio: true },
+  };
+  assert.deepEqual(mediaListingOf(raw).files.map((f) => f.kind), ['video', 'video'], 'not probed yet: as its ending says');
+  const files = mediaListingOf(raw, (path) => factsOfProbe(probes[path])).files;
+  assert.deepEqual(files.map((f) => f.kind), ['audio', 'video']);
+  assert.equal(resourceKindOf('assets/song.mp4', factsOfProbe(probes['assets/song.mp4'])), 'audio', 'a file dropped from the computer, probed');
+  const song = files[0]!;
+  const m = model();
+  /* the playhead at 4 s, V1 targeted: a sound goes to a sound track with room all the same */
+  const plan = placeMedia(m, { file: song, target: 1, at: 4000 });
+  assert.ok(!('error' in plan));
+  assert.equal(plan.track, 2);
+  assert.deepEqual(plan.ops[0], { op: 'insert', clip: { src: 'assets/song.mp4', sound: true }, at: 4, track: 2 });
+  /* film.html has it as what it is: the file's sound, an <audio> */
+  const film = applyOps({ stage: { w: 1920, h: 1080 }, ...filmOf(m) } as never, plan.ops as never);
+  assert.match(filmHtml(film as never), /<audio id="song" src="assets\/song\.mp4" at="4"><\/audio>/);
 });
 
 test('at the playhead on the targeted track: an insert pushes what follows, an overwrite covers it', () => {

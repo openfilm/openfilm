@@ -22,7 +22,7 @@ import { elementModel, elementStatic, elementSubject, readElementMotion, sameEle
 import { transformModel, type TransformCommit } from './KeyframesSection';
 import { staticTransform, transformEdits } from '@/lib/clip-transform';
 import { declared, withDeclarations } from '@/lib/clip-look';
-import { declarations } from '../../../../src/film-doc.mjs';
+import { declarations, soundOnly } from '../../../../src/film-doc.mjs';
 import { PARTS, compoundFolder, compoundOf, dissolvedOf, srcInto, srcOutOf } from '../../../server/compound.mjs';
 import type { FilmValue } from '../../../server/ops.mjs';
 import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type MediaMade, type Op, type ProjectSettings, type SavedGroupClip } from '@/api';
@@ -641,8 +641,11 @@ export function ProjectView({ projectId, onProject }: {
   const [split, setSplit] = React.useState<number | null>(null);
   React.useEffect(() => { void preview.current?.stage?.('compare', { off: ungraded, split }); }, [ungraded, split, pageShown]);
   const layersKey = React.useMemo(() => ({}), [film.film, info, pageShown]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* a file's length draws a clip that plays to its end before the preview places it (a split's second half, a drop) */
-  const mediaFacts = React.useMemo<MediaFacts>(() => new Map([...facts].map(([path, f]) => [path, { audio: f.audio, ...(f.durationMs ? { duration: f.durationMs / 1000 } : {}) }])), [facts]);
+  /* a file's length draws a clip that plays to its end before the preview places it (a split's second half, a drop);
+     a video file that is a sound alone (a song kept as an .mp4) is drawn as a sound */
+  const mediaFacts = React.useMemo<MediaFacts>(() => new Map([...facts].map(([path, f]) => [path, {
+    audio: f.audio, ...(f.durationMs ? { duration: f.durationMs / 1000 } : {}), ...(soundOnly(path, f) ? { soundOnly: true } : {}),
+  }])), [facts]);
   React.useEffect(() => {
     probeMedia(film.film?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []);
   }, [film.film, probeMedia]);
@@ -1387,14 +1390,15 @@ export function ProjectView({ projectId, onProject }: {
         const moveIn = cutMovesOn(c.style).in;
         const src = c.src.split('#')[0]!;
         facts.set(c.id, {
-          picture: filmClipKind(c) !== 'audio', fade: fadeMsOf(c), src,
+          /* a <video> of a sound alone (a song kept as an .mp4) is a sound */
+          picture: filmClipKind(c) !== 'audio' && !mediaFacts.get(c.src)?.soundOnly, fade: fadeMsOf(c), src,
           ...(src === WHITE_SRC || src === WHITE_SAVED_SRC ? { white: true } : {}),
           ...(moveIn ? { moveIn: { slug: moveIn.slug, ms: Math.round(moveIn.secs * 1000) } } : {}),
         });
       }
     }
     return (id: string) => facts.get(id);
-  }, [film.film]);
+  }, [film.film, mediaFacts]);
   /* a move is called by its library transition's name */
   const moveLanguage = useLanguage();
   const filmTransitions = React.useMemo(() => findTransitions(editModelOf(timelineTracks, clipLinks), clipFacts).map((tr) => {
@@ -4761,13 +4765,17 @@ export function ProjectView({ projectId, onProject }: {
   };
 
   /* ── files dropped from the computer: imported into assets/ (the media pane's own import), then put on the film ── */
-  /** A file just imported, as the media pane would hand it to a drop: its kind from its name, its length and size probed. */
+  /**
+   * A file just imported, as the media pane would hand it to a drop: its kind from its name, its length and size probed
+   * (a video file that is a sound alone, a song kept as an .mp4, is a sound).
+   */
   const resourceOf = React.useCallback(async (path: string): Promise<ResourceDragItem> => {
     const kind = resourceKindOf(path);
     const base: ResourceDragItem = { path, name: path.slice(path.lastIndexOf('/') + 1), kind, dir: '', size: 0, mtimeMs: 0 };
     if (kind !== 'video' && kind !== 'image' && kind !== 'audio') return base;
     const probe = await fetch(`${projectApi}/media?what=probe&path=${encodeURIComponent(path)}`).then((r) => (r.ok ? r.json() : null), () => null);
-    return { ...base, ...factsOfProbe(probe) };
+    const facts = factsOfProbe(probe);
+    return { ...base, ...facts, kind: resourceKindOf(path, facts) };
   }, [projectApi]);
   /**
    * Import `files`, then insert them as `where` says (worked out from their real lengths), making room for them where

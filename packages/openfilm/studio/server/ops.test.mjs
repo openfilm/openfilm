@@ -63,6 +63,10 @@ test('insert: a copy of a clip, after a clip, on a new track, or on the last tra
   assert.deepEqual(ids(fresh), [['a', 'b'], ['x'], ['v'], ['s']]);
   const kind = applyOps(film(), [{ op: 'insert', clip: { src: 'y.wav' }, at: 3 }]);
   assert.deepEqual(ids(kind)[2], ['s', 'y']);
+  /* a song kept as an .mp4, put in as the sound it is (film-doc soundOnly): on the last track of sounds, not of videos */
+  const song = applyOps(film(), [{ op: 'insert', clip: { src: 'song.mp4', sound: true }, at: 3 }]);
+  assert.deepEqual(ids(song), [['a', 'b'], ['v'], ['s', 'song']]);
+  assert.equal(song.tracks[2].clips[1].sound, true);
 });
 
 test('insert: a clip put back by its id that is there already is not put there twice', () => {

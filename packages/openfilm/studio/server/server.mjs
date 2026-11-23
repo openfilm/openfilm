@@ -32,7 +32,7 @@ import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { ExportError, createExports, draftApps, exportCapabilities, exportsRoot, projectSizes, renderDefaults } from './exports.mjs';
-import { MediaError, frame, loudness, mixLoudness, mixedWaveform, poster, probe, strip, stripPicture, waveform } from './derived.mjs';
+import { MediaError, frame, loudness, mixLoudness, mixedWaveform, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, keepAside, log, recoverVersions, restoreFilm, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
 import * as personEdits from './person-edits.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -74,7 +74,7 @@ import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, bringClip, saveClip, saveFile, saveGroup, takeSaved } from './saved.mjs';
 import { addLibraryAsset, assetCatalog, assetUsage, catalogListing, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
-import { FILM_FILE, clipKind, isPage } from '../../src/film-doc.mjs';
+import { FILM_FILE, clipKind, isPage, soundOnly } from '../../src/film-doc.mjs';
 import { listenLocal } from '../../src/host.mjs';
 import { captionTrackRoutes } from './caption-tracks.mjs';
 import { binDelete, binList, binRestore, recycle } from './recycle-bin.mjs';
@@ -1627,23 +1627,25 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (rest === 'files') {
       const at = url.searchParams.get('path') ?? '';
       if (req.method === 'GET') {
-        /* a compound clip's film uses the media of the project it is in: that one's, named from its folder */
+        /* a compound clip's film uses the media of the project it is in: that one's, named from its folder. A video
+           file found to be a sound alone (a song kept as an .mp4) is listed as a sound */
         const outer = compoundOuter(project.path);
-        if (outer === resolve(project.path)) return json(res, 200, await listFiles(project.path));
-        return json(res, 200, filesFrom(await listFiles(outer), relative(outer, resolve(project.path)).split(sep).join('/')));
+        if (outer === resolve(project.path)) return json(res, 200, soundsOfVideoFiles(project.path, await listFiles(project.path)));
+        return json(res, 200, filesFrom(soundsOfVideoFiles(outer, await listFiles(outer)), relative(outer, resolve(project.path)).split(sep).join('/')));
       }
       /* the body is the file itself, streamed to disk: an import of any size */
       if (req.method === 'PUT') {
         const { path: landed } = await importFile(project.path, at, req);
         /* a picture, video or sound that cannot be read (a broken or mislabelled file) is kept, and said: it would
            only fail later, as a blank tile or a clip that never plays. Read as the kind its ending says: a picture
-           or a video with no picture in it (a size of 0), a sound with no sound */
+           or a video with no picture in it (a size of 0), a sound with no sound. A video file with a sound and no
+           picture is a sound kept as a video (a song downloaded as an .mp4): it is read, as a sound */
         const kind = isPage(landed) ? null : clipKind(landed);
         const unreadable = kind
           ? await probe(project.path, landed).then(
             (/** @type {{ width?: number, height?: number, audio?: boolean }} */ facts) => (kind === 'sound'
               ? (facts.audio ? null : 'there is no sound in it')
-              : (Number(facts.width) > 0 && Number(facts.height) > 0 ? null : 'there is no picture in it')),
+              : ((Number(facts.width) > 0 && Number(facts.height) > 0) || soundOnly(landed, facts) ? null : 'there is no picture in it')),
             (e) => (e instanceof MediaError && e.status !== 501 ? e.message : null))
           : null;
         return json(res, 200, { path: landed, ...(unreadable ? { unreadable } : {}) });

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -69,5 +70,43 @@ test('edit add: what cannot be a clip is said, and nothing is written', async ()
   writeFileSync(join(root, 'film.html'), '<p>not a film');
   await assert.rejects(addToFilm(root, ['a.mp4'], { facts }));
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), '<p>not a film');
+  rmSync(root, { recursive: true, force: true });
+});
+
+const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+
+test('edit add: a song kept as an .mp4 (a sound, no picture) goes in as a sound; a video clip of one counts as one', async () => {
+  /* bgm.mp4 was put in as a video before: it is on the last track of pictures by its ending, and is the film's music */
+  const root = project(['a.mp4', 'new.mp4', 'bgm.mp4', 'song.mp4'], [
+    '<section>\n  <video id="a" src="a.mp4"></video>\n</section>\n',
+    '<section>\n  <video id="bgm" src="bgm.mp4"></video>\n</section>\n',
+  ].join(''));
+  const said = {
+    'a.mp4': { duration: 2.5, w: 1920, h: 1080, audio: true },
+    'new.mp4': { duration: 1.2, w: 1920, h: 1080, audio: false },
+    'bgm.mp4': { duration: 20, w: 0, h: 0, audio: true },
+    'song.mp4': { duration: 30, w: 0, h: 0, audio: true },
+  };
+  const added = await addToFilm(root, ['new.mp4', 'song.mp4'], { facts: async (file) => said[basename(file)] ?? null });
+  /* the picture after the picture (the music's track is no track of pictures), the song after the music */
+  assert.deepEqual(added.map((c) => [c.id, c.at, c.track]), [['new', 2.5, 1], ['song', 20, 2]]);
+  assert.deepEqual(clipsOf(root), [
+    'section', 'video id="a" src="a.mp4"', 'video id="new" src="new.mp4" at="2.5"', '/section',
+    'section', 'video id="bgm" src="bgm.mp4"', 'audio id="song" src="song.mp4" at="20"', '/section',
+  ]);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('edit add: a song .mp4 is told by ffprobe, its cover picture no picture', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  const root = project([]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=1', '-c:a', 'aac', join(root, 'song.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x64', '-frames:v', '1', join(root, 'cover.png')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-i', join(root, 'song.mp4'), '-i', join(root, 'cover.png'), '-map', '0', '-map', '1', '-c:a', 'copy', '-c:v', 'png', '-disposition:v:0', 'attached_pic', join(root, 'covered.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x64:rate=25:duration=1', '-pix_fmt', 'yuv420p', join(root, 'shot.mp4')]);
+  await addToFilm(root, ['song.mp4', 'covered.mp4', 'shot.mp4']);
+  /* the songs on a track of sounds, opened first; the picture on one of its own */
+  assert.deepEqual(clipsOf(root).map((c) => c.split(' ').slice(0, 2).join(' ')), [
+    'section', 'audio id="song"', 'audio id="covered"', '/section', 'section', 'video id="shot"', '/section',
+  ]);
   rmSync(root, { recursive: true, force: true });
 });

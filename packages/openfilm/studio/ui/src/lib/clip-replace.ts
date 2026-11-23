@@ -6,7 +6,7 @@
  * video's own sound).
  */
 import type { Clip, PropValue } from '../api.ts';
-import { filmSrcIsPage, filmSrcIsStill } from './film.ts';
+import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from './film.ts';
 
 export type ReplaceFile = { path: string; kind: string; durationMs?: number; endless?: boolean };
 
@@ -55,6 +55,7 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): Repla
     const own = (clip.overrides as readonly { at?: unknown }[]).filter((o) => o.at === undefined);
     if (own.length !== clip.overrides.length) edits.push({ prop: 'overrides', value: own.length ? own as unknown as PropValue : null });
   }
-  if (sound) edits.push({ prop: 'sound', value: isSoundFile(file) ? null : true });
+  /* a video file is heard alone through `sound` (a song kept as an .mp4 too, though the pane calls it a sound) */
+  if (sound) edits.push({ prop: 'sound', value: filmSrcKind(file.path) === 'video' ? true : null });
   return { edits, shortMs };
 }

@@ -140,6 +140,15 @@ test('the clip written for a dropped file: a box for a still or video of another
   assert.deepEqual(assetClipElement({ path: 'assets/a.png', kind: 'image', w: 1000, h: 1000 }, stage), { src: 'assets/a.png', time: [0, 4], box: { x: 420, y: 0, w: 1080, h: 1080 } });
   assert.deepEqual(assetClipElement({ path: 'assets/a.mp4', kind: 'video', w: 1920, h: 1080 }, stage), { src: 'assets/a.mp4' });
   assert.deepEqual(assetClipElement({ path: 'assets/a.mp3', kind: 'audio', w: 500, h: 500 }, stage), { src: 'assets/a.mp3' });
+  /* a video file the pane calls a sound (a song kept as an .mp4): its sound alone, never a <video> that draws nothing */
+  assert.deepEqual(assetClipElement({ path: 'assets/song.mp4', kind: 'audio' }, stage), { src: 'assets/song.mp4', sound: true });
+  assert.equal(assetClipKindOf({ path: 'assets/song.mp4', kind: 'audio' }), 'audio');
+  /* dragged onto the main video track (V1): a sound track of its own, as any sound pointed at a picture */
+  const song = { path: 'assets/song.mp4', kind: 'audio', durationMs: 30_000 };
+  const spot = assetDropSpot(song, tracks, { lane: 1, band: 'body' }, 2000);
+  assert.deepEqual(assetDropInsert(song, tracks, assetDropTargetOf(spot), 2000, stage), {
+    element: { src: 'assets/song.mp4', sound: true }, kind: 'audio', at: 2, track: { insert: 1 },
+  });
   assert.deepEqual(assetClipElement({ path: 'scenes/a.html', kind: 'mg', w: 500, h: 500 }, stage), { src: 'scenes/a.html' });
   /* the drop and a run of files from the computer carry it through */
   const plan = assetDropInsert({ path: 'assets/a.png', kind: 'image', w: 1000, h: 1000 }, tracks, { lane: null, insertTrackAt: 0 }, 0, stage);

@@ -10,7 +10,7 @@
  * whatever is there: an insert pushes it on, an overwrite cuts it out (lib/timeline-edit planRoom), and only the empty
  * space above or below the tracks opens a new one. Without one, a taken spot opens a new track, shown by a line.
  */
-import { filmAudioRoleOf, filmSrcIsPage, filmSrcIsStill, type FilmBox } from './film.ts';
+import { filmAudioRoleOf, filmSrcIsPage, filmSrcIsStill, filmSrcKind, type FilmBox } from './film.ts';
 
 import type { ResourceDragItem } from './resource-drag';
 import { exactRate, frameMs, timecodeFps } from './timecode.ts';
@@ -96,6 +96,8 @@ export function assetPageFit(
  * The file as a film.html clip: `src` (its kind is the track it lands on, see assetDropInsert); a still, or a page
  * without a duration, also gets `time`, which is its length, not a trim. A video or still of another shape than the
  * canvas gets a box in its own shape (assetFitBox), a page without a size of its own its size and box (assetPageFit).
+ * A video file the pane calls a sound (a song kept as an .mp4: workspace-resources resourceKindOf) is the sound alone,
+ * `sound: true`, an <audio> of the file: written as a <video>, it would be a picture that never draws.
  */
 export function assetClipElement(
   file: Pick<ResourceDragItem, 'path' | 'kind' | 'endless' | 'reflows' | 'range'> & { w?: number | undefined; h?: number | undefined },
@@ -108,6 +110,7 @@ export function assetClipElement(
   const page = kind === 'mg' ? assetPageFit(file, stage) : null;
   return {
     src,
+    ...(kind === 'audio' && filmSrcKind(src) === 'video' ? { sound: true } : {}),
     ...(isEndless(file) ? { time: [0, STILL_DROP_MS / 1000] } : {}),
     ...(file.range && file.range.outMs > file.range.inMs && !isEndless(file) ? { time: [file.range.inMs / 1000, file.range.outMs / 1000] } : {}),
     ...(box ? { box } : {}),

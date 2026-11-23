@@ -108,6 +108,8 @@ export declare function srcHref(src: string): string;
 export declare function soundRole(src: string): 'voice' | 'music' | 'sfx';
 export declare function clipKind(src: unknown): FilmClipKind | null;
 export declare function hasPicture(src: unknown): boolean;
+/** A video file that probing found to be a sound alone (a song kept as an .mp4): placed and shown as a sound. */
+export declare function soundOnly(src: unknown, facts: { width?: unknown; w?: unknown; audio?: unknown } | null | undefined): boolean;
 /** What a clip is: its file's kind, but a video's sound alone (`sound: true`) is a sound. */
 export declare function kindOf(clip: { src?: unknown; sound?: unknown } | null | undefined): FilmClipKind | null;
 export declare function clipIdFor(src: string | undefined, used: Iterable<string>): string;

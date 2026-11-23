@@ -559,6 +559,21 @@ test('files over the API: import a body of any size, list, move with film.html f
   }
 });
 
+test('a song kept as an .mp4 (a sound, no picture) is imported as the sound it is: read, and listed as a sound', { skip: !hasFfprobe && 'no ffprobe' }, async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Song') } })).json();
+  const made = mkdtempSync(join(tmpdir(), 'of-song-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=1', '-c:a', 'aac', join(made, 'song.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x36:rate=25:duration=1', '-pix_fmt', 'yuv420p', join(made, 'shot.mp4')]);
+  const put = async (name) => (await fetch(`${studio.origin}/api/projects/${project.id}/files?path=assets/${name}`, {
+    method: 'PUT', headers: { 'x-studio-key': studio.key }, body: readFileSync(join(made, name)),
+  })).json();
+  assert.deepEqual(await put('song.mp4'), { path: 'assets/song.mp4' }, 'no "there is no picture in it"');
+  assert.deepEqual(await put('shot.mp4'), { path: 'assets/shot.mp4' });
+  const listing = await (await api(`/api/projects/${project.id}/files`)).json();
+  assert.deepEqual(listing.files.map((f) => [f.path, f.kind]), [['assets/shot.mp4', 'video'], ['assets/song.mp4', 'audio']]);
+  rmSync(made, { recursive: true, force: true });
+});
+
 test('history: the person commits versions; checking one out makes none and tells every page; a copy is a new project', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'History') } })).json();
   const history = (path = '', body, method = body ? 'POST' : 'GET') => api(`/api/projects/${project.id}/history${path}`, { method, ...(body ? { body } : {}) });

@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MediaError, frame, loudness, loudnessOf, mixLoudness, peakCounter, poster, probe, soundOf, strip, stripPicture, waveform } from './derived.mjs';
+import { MediaError, frame, loudness, loudnessOf, mixLoudness, peakCounter, poster, probe, probedBefore, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
+import { soundOnly } from '../../src/film-doc.mjs';
 
 let root;
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -28,6 +29,31 @@ test('probe: length, picture size, frame rate and sound of a video; a sound has 
   const sound = await probe(root, 'assets/tone.wav');
   assert.equal(sound.width, undefined);
   assert.ok(Math.abs(sound.duration - 2) < 0.05);
+});
+
+test('probe: a song kept as an .mp4 is a sound alone (its cover picture no picture); listed as a sound once probed', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  const at = (name) => join(root, 'assets', name);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2', '-c:a', 'aac', at('song.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x64', '-frames:v', '1', at('cover.png')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-i', at('song.mp4'), '-i', at('cover.png'), '-map', '0', '-map', '1', '-c:a', 'copy', '-c:v', 'png', '-disposition:v:0', 'attached_pic', at('covered.mp4')]);
+  const song = await probe(root, 'assets/song.mp4');
+  assert.deepEqual([song.width, song.height, song.audio], [undefined, undefined, true]);
+  assert.ok(Math.abs(song.duration - 2) < 0.1);
+  assert.equal(soundOnly('assets/song.mp4', song), true);
+  /* its waveform, as a sound file's: what the media pane and the timeline draw it with */
+  const wave = await waveform(root, 'assets/song.mp4');
+  assert.ok(Array.isArray(wave.peaks ?? wave) && (wave.peaks ?? wave).length > 0, 'peaks to draw');
+  assert.equal(soundOnly('assets/covered.mp4', await probe(root, 'assets/covered.mp4')), true, 'a cover picture is no picture');
+  assert.equal(soundOnly('assets/clip.mp4', await probe(root, 'assets/clip.mp4')), false, 'a video with its sound');
+  assert.equal(soundOnly('assets/tone.wav', await probe(root, 'assets/tone.wav')), false, 'a sound file is a sound already');
+  /* a listing tells what was probed before, and runs nothing: a file not probed yet, or changed since, is as its ending says */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=550:duration=1', '-c:a', 'aac', at('unprobed.mp4')]);
+  const listed = (name) => { const info = statSync(at(name)); return { path: `assets/${name}`, kind: 'video', size: info.size, mtime: Math.round(info.mtimeMs) }; };
+  const listing = { files: ['song.mp4', 'covered.mp4', 'clip.mp4', 'unprobed.mp4'].map(listed), folders: [] };
+  assert.deepEqual(soundsOfVideoFiles(root, listing).files.map((f) => f.kind), ['audio', 'audio', 'video', 'video']);
+  assert.equal(probedBefore(root, 'assets/unprobed.mp4', listing.files[3].size, listing.files[3].mtime), null);
+  assert.deepEqual(soundsOfVideoFiles(root, { files: [{ ...listing.files[0], mtime: listing.files[0].mtime + 5000 }] }).files[0].kind, 'video', 'changed since');
+  assert.equal(listing.files[0].kind, 'video', 'the listing given is left as it was');
 });
 
 test('probe: a still\'s size, and a video turned a quarter (a phone\'s portrait video) as it is shown', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {

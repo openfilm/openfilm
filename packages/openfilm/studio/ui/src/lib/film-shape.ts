@@ -6,7 +6,7 @@
  */
 import { compoundFolder } from '../../../server/compound.mjs';
 import type { ClipLook } from './clip-look.ts';
-import { fileStem, filmAudioRoleOf, filmClipKind, filmDocLoc, filmSrcIsLibrary, filmSrcIsStill, filmTrackKind, type FilmDoc, type FilmTrack } from './film.ts';
+import { fileStem, filmAudioRoleOf, filmClipKind, filmDocLoc, filmSrcIsLibrary, filmSrcIsStill, filmSrcKind, filmTrackKind, type FilmClip, type FilmDoc, type FilmTrack } from './film.ts';
 import type { TimelineFilm, TimelineBlock } from './timeline-layout.ts';
 
 /** Where the preview says a clip is: seconds on the film, and its source's own length (none for a still) and size. */
@@ -25,8 +25,11 @@ export const spanShows = (span: Pick<ClipSpan, 'at' | 'end'>, timeMs: number): b
   timeMs >= span.at * 1000 - 5 && timeMs < span.end * 1000 + 5
 );
 
-/** What probing a media file told: whether a video carries sound, and the file's own length (s). */
-export type MediaFacts = ReadonlyMap<string, { audio?: boolean; duration?: number }>;
+/**
+ * What probing a media file told: whether a video carries sound, the file's own length (s), and whether a video file is
+ * a sound alone (`soundOnly`: a song kept as an .mp4, film-doc soundOnly).
+ */
+export type MediaFacts = ReadonlyMap<string, { audio?: boolean; duration?: number; soundOnly?: boolean }>;
 
 type Track = TimelineFilm['scenes'][number]['track'];
 
@@ -70,12 +73,17 @@ export function filmShape(
   const sounds: TimelineFilm['sounds'][number][] = [];
   /* videos whose file was not probed (yet): whether they carry sound is not known */
   let unprobed = 0;
+  /* a <video> of a sound alone (a song kept as an .mp4) is shown as the sound it is: a sound's block with its
+     waveform, on a track of sounds when that is all its track holds. film.html is left as it is: it plays as it should
+     (the film waits on no picture from it), and the file may yet be replaced by one with a picture */
+  const heard = (clip: FilmClip): FilmClip => (clip.sound !== true && filmSrcKind(clip.src) === 'video' && media.get(clip.src)?.soundOnly ? { ...clip, sound: true } : clip);
+  const trackKindOf = (track: FilmTrack) => filmTrackKind({ clips: track.clips.map(heard) });
 
   doc.tracks.forEach((track: FilmTrack, ti: number) => {
     const ref: NonNullable<Track> = {
       index: ti,
-      name: filmTrackKind(track),
-      kind: filmTrackKind(track),
+      name: trackKindOf(track),
+      kind: trackKindOf(track),
       ...(track.hidden ? { hidden: true } : {}),
       ...(track.muted ? { muted: true } : {}),
       ...(track.locked ? { locked: true } : {}),
@@ -99,7 +107,7 @@ export function filmShape(
       if (!span || !(span.end > span.at)) return;
       const raw = clip as unknown as Record<string, unknown>;
       const loc = filmDocLoc(ti, ci);
-      const kind = filmClipKind(clip);
+      const kind = filmClipKind(heard(clip));
       const startMs = ms(span.at);
       const durMs = ms(span.end - span.at);
       const { from, speed } = trimOf(raw);
@@ -176,5 +184,5 @@ export function filmShape(
   });
 
   /* the timeline also draws tracks with nothing on them (somewhere to drop), named by their kind */
-  return { scenes, videos, sounds, captions: [], ...(unprobed ? { unprobed } : {}), doc: { ...doc, tracks: doc.tracks.map((t) => ({ ...t, kind: filmTrackKind(t) })) } };
+  return { scenes, videos, sounds, captions: [], ...(unprobed ? { unprobed } : {}), doc: { ...doc, tracks: doc.tracks.map((t) => ({ ...t, kind: trackKindOf(t) })) } };
 }

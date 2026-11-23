@@ -114,6 +114,18 @@ export function hasPicture(src) {
   return kind != null && kind !== 'sound';
 }
 
+/**
+ * A video file that is a sound alone: a song kept as an .mp4 (a download that is AAC and nothing else). Its ending says
+ * video; probing it found a sound and no picture (a cover picture kept in the file is not one). It is put in a film as
+ * what it is, a sound (`sound: true`, an <audio> of the file), and a <video> of it is shown as one: it never draws.
+ * `facts`: what probing found, Studio's (`width`) or the host's (`w`), and whether there is a sound (`audio`).
+ * @param {unknown} src @param {{ width?: unknown, w?: unknown, audio?: unknown } | null | undefined} facts
+ */
+export function soundOnly(src, facts) {
+  if (clipKind(src) !== 'video' || facts?.audio !== true) return false;
+  return !(Number(facts.width ?? facts.w) > 0);
+}
+
 /* ── reading ─────────────────────────────────────────────────────────────── */
 
 const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);

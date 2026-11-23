@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipFade, clipIdFor, clipKind, clipSpan, fadeGain, filmHtml, kindOf, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundRole, sourceAt, srcHref } from './film-doc.mjs';
+import { clipFade, clipIdFor, clipKind, clipSpan, fadeGain, filmHtml, kindOf, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
 
 const film = (clip) => ({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [clip] }] });
 const problems = (value) => readFilm(value).problems.join('\n');
@@ -443,4 +443,16 @@ test('each problem names the line it is on, however far into a long film', () =>
   assert.ok(performance.now() - start < 2000, 'read in a moment, not counted from the start for each clip');
   assert.match(found.find((p) => p.includes('<p> in a track')) ?? '', new RegExp(`^film\\.html:${line('<p>a stray')}: `));
   assert.match(found.find((p) => p.includes('holds nothing')) ?? '', new RegExp(`^film\\.html:${line('<source')}: `));
+});
+
+test('soundOnly: a video file probing found a sound and no picture in (a song kept as an .mp4); not a sound file, nor a video not probed', () => {
+  assert.equal(soundOnly('assets/song.mp4', { duration: 30, audio: true }), true, "Studio's probe: no width");
+  assert.equal(soundOnly('assets/song.mp4', { duration: 30, w: 0, h: 0, audio: true }), true, "the host's: a size of 0");
+  assert.equal(soundOnly('assets/shot.mp4', { width: 1920, height: 1080, audio: true }), false);
+  assert.equal(soundOnly('assets/shot.mp4', { w: 1920, h: 1080, audio: true }), false);
+  assert.equal(soundOnly('assets/silent.mp4', { duration: 3, audio: false }), false, 'nothing to hear: not a sound either');
+  assert.equal(soundOnly('assets/song.mp4', null), false, 'not probed');
+  assert.equal(soundOnly('assets/song.mp4', { duration: 30 }), false, 'whether it has a sound not said');
+  assert.equal(soundOnly('assets/bed.mp3', { duration: 30, audio: true }), false, 'a sound file is a sound already');
+  assert.equal(soundOnly('assets/a.png', { audio: true }), false);
 });

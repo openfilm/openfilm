@@ -57,3 +57,30 @@ test('a video not probed yet may carry sound: the film is not known to be silent
   assert.equal(both.unprobed, undefined);
   assert.deepEqual(both.sounds.map((x) => x.src), ['assets/b.mp4']);
 });
+
+test('a <video> of a song kept as an .mp4 (a sound, no picture) is drawn as a sound, on a track of sounds when it is all its track holds', () => {
+  const film = { stage: { w: 1920, h: 1080 }, tracks: [
+    { clips: [{ src: 'assets/shot.mp4', id: 'shot', time: [0, 4] }] },
+    { clips: [{ src: 'assets/song.mp4', id: 'song', time: [0, 30] }] },
+  ] } as unknown as FilmDoc;
+  const spans: ClipSpan[] = [
+    { id: 'shot', src: 'assets/shot.mp4', at: 0, end: 4, native: 10, w: 1920, h: 1080 },
+    { id: 'song', src: 'assets/song.mp4', at: 0, end: 30, native: 200 },
+  ];
+  const rows = (media: Map<string, { audio?: boolean; duration?: number; soundOnly?: boolean }>) => layoutTracks(filmShape(film, spans, media))
+    .map((row) => [row.badge, row.role, ...row.blocks.map((b) => `${b.clipId}:${b.kind}`)]);
+  /* not probed yet: as film.html says, two video tracks */
+  assert.deepEqual(rows(new Map()), [['V2', 'video', 'shot:video'], ['V1', 'video', 'song:video']]);
+  const media = new Map([['assets/shot.mp4', { audio: true, duration: 10 }], ['assets/song.mp4', { audio: true, duration: 200, soundOnly: true }]]);
+  assert.deepEqual(rows(media), [['V1', 'video', 'shot:video'], ['A1', 'audio', 'song:music']]);
+  const shape = filmShape(film, spans, media);
+  /* a sound of its own (the shot's sound is the shot's), trimmed within its file */
+  assert.deepEqual(shape.sounds.filter((s) => s.clipId === 'song').map((s) => [s.src, s.sourceDurMs]), [['assets/song.mp4', 200_000]]);
+  assert.deepEqual(shape.videos.map((v) => v.clipId), ['shot'], 'no picture of it to draw');
+  /* film.html is left as it is: a <video> still */
+  assert.equal(shape.doc.tracks[1]!.clips[0]!.sound, undefined);
+  /* beside a picture on one track, it is the track's sound block; the track is a picture track */
+  const mixed = { ...film, tracks: [{ clips: [{ src: 'assets/shot.mp4', id: 'shot', time: [0, 4] }, { src: 'assets/song.mp4', id: 'song', at: 4, time: [0, 30] }] }] } as unknown as FilmDoc;
+  const both = layoutTracks(filmShape(mixed, [spans[0]!, { ...spans[1]!, at: 4, end: 34 }], media));
+  assert.deepEqual(both.map((row) => [row.role, ...row.blocks.map((b) => `${b.clipId}:${b.kind}`)]), [['video', 'shot:video', 'song:music']]);
+});

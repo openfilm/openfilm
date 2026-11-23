@@ -302,11 +302,13 @@ export function frameDuration(file) {
   return /** @type {Promise<number | null>} */ (frameDurations.get(key));
 }
 
-/** @type {Map<string, Promise<{ duration: number, w: number, h: number } | null>>} */
+/** @typedef {{ duration: number, w: number, h: number, audio?: boolean }} MediaFacts */
+/** @type {Map<string, Promise<MediaFacts | null>>} */
 const mediaFactsOf = new Map();
 /**
- * A video's or sound's length (s) and picture size (0 for a sound), as ffprobe reads them, once per version of the file;
- * null when it cannot tell.
+ * A video's or sound's length (s), picture size (0 for a sound) and whether it has a sound (`audio`), as ffprobe reads
+ * them, once per version of the file; null when it cannot tell. A cover picture kept in a song is no picture: the
+ * browser shows none (a song kept as an .mp4 with its cover is a sound, film-doc soundOnly).
  * @param {string} file
  */
 export function mediaFacts(file) {
@@ -314,21 +316,22 @@ export function mediaFacts(file) {
   try { const stat = statSync(file); key = `${file}\0${stat.size}\0${stat.mtimeMs}`; } catch { return Promise.resolve(null); }
   if (!mediaFactsOf.has(key)) {
     mediaFactsOf.set(key, new Promise((done) => {
-      execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', file],
+      execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height:stream_disposition=attached_pic', '-of', 'json', file],
         { timeout: 20_000, windowsHide: true }, (error, stdout) => {
           if (error) { mediaFactsOf.delete(key); done(null); return; }
           let said;
           try { said = JSON.parse(String(stdout)); } catch { /* nothing to read */ }
           const duration = Number(said?.format?.duration);
-          const video = said?.streams?.find((s) => s.codec_type === 'video');
+          const video = said?.streams?.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+          const audio = Boolean(said?.streams?.some((s) => s.codec_type === 'audio'));
           /* a file ffprobe reads the picture's size of but no length of (some containers): its size is still its size,
              and it is the size a clip placed with a width but no height takes its height from (#501) */
           const size = video?.width > 0 && video?.height > 0 ? { w: video.width, h: video.height } : null;
-          done(duration > 0 ? { duration, ...(size ?? { w: 0, h: 0 }) } : size);
+          done(duration > 0 ? { duration, ...(size ?? { w: 0, h: 0 }), audio } : size);
         });
     }));
   }
-  return /** @type {Promise<{ duration: number, w: number, h: number } | null>} */ (mediaFactsOf.get(key));
+  return /** @type {Promise<MediaFacts | null>} */ (mediaFactsOf.get(key));
 }
 
 /* the ports browsers refuse to open (the Fetch standard's bad ports, ERR_UNSAFE_PORT) that an OS may hand out */
