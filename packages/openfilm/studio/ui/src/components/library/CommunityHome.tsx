@@ -14,7 +14,7 @@ import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, type Tutorial } from '@/lib/community-tutorials';
 import { makerName, byOpenFilm } from '@/lib/library';
 import type { Example } from '@/lib/project-sources';
-import { shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
@@ -697,7 +697,7 @@ export function ProfileStart({ signedIn, failed = null, avatar, shownName, sugge
           ) : signedIn ? (
             <div className={styles.makerEditor} data-profile-start>
               <label className={styles.makerField}><span>{t('assetDrawer.shareDisplayName')}</span><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={60} /></label>
-              <label className={styles.makerField}><span>{t('communityHome.handle')}</span><span className={styles.makerAt}>@<input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} maxLength={30} spellCheck={false} /></span></label>
+              <label className={styles.makerField}><span>{t('communityHome.handle')}</span><span className={styles.makerAt}>@<input value={name} onChange={(e) => setName(nameTyped(e.target.value))} maxLength={30} spellCheck={false} /></span></label>
               {problem ? <p role="alert" className={styles.makerSaid}>{problem}</p> : null}
               <div className={styles.makerEditorActions}>
                 <button type="button" className={styles.makerFollow} disabled={busy || !name.trim()} onClick={make}>{t('communityHome.makeProfile')}</button>
@@ -721,7 +721,7 @@ function ProfileEditor({ profile, saving, onSave, onCancel }: { profile: MakerPr
   });
   /* the band: the one shown now (chosen, or the one the name picks) is the one picked until another is */
   const [banner, setBanner] = React.useState<Banner>(bannerOf(profile.name, profile.banner));
-  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setW({ ...w, [k]: k === 'name' ? e.target.value.toLowerCase() : e.target.value });
+  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value });
   const field = (k: keyof typeof w, label: string, max: number, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className={styles.makerField}><span>{label}</span><input value={w[k]} onChange={set(k)} maxLength={max} {...more} /></label>
   );

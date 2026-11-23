@@ -244,7 +244,7 @@ function linkFolder(base, skills) {
     if (!/^[\w.-]+$/.test(skill.as)) continue;
     try { renamedSkill(skill, join(dir, 'skills', skill.as), link); } catch { /* one that cannot be linked is left out */ }
     const [owner, name] = skill.uid.split('/');
-    if (!/^[a-z0-9-]+$/.test(owner ?? '') || !/^[a-z0-9-]+$/.test(name ?? '')) continue;
+    if (!/^[a-z0-9_-]+$/.test(owner ?? '') || !/^[a-z0-9-]+$/.test(name ?? '')) continue;
     const plugin = join(dir, 'plugins', owner);
     try {
       if (!subdirs(plugin).length) {

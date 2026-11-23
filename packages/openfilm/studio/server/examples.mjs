@@ -103,7 +103,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
     if (entry.via === 'openfilm') {
       const { owner, name } = entry;
       const manifest = entry.hosted?.manifest;
-      if (typeof owner !== 'string' || !/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(owner) || typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40
+      if (typeof owner !== 'string' || !/^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/.test(owner) || typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40
         || typeof manifest !== 'string' || !/^[a-f0-9]{64}$/.test(manifest)) continue;
       /* its poster as the copy that came with OpenFilm has it (by its content: never another version's), else the service's */
       const poster = typeof entry.poster?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(entry.poster.sha256) && bundled(`hosted/${entry.poster.sha256}.jpg`)
@@ -240,7 +240,7 @@ export function readFeatured(raw) {
     if (items.length) out.shelves.push({ id: shelf.id, title, text: words(shelf.text, 140) ?? {}, items });
   }
   for (const maker of Array.isArray(index.featured.makers) ? index.featured.makers.slice(0, 12) : []) {
-    if (typeof maker === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(maker) && !out.makers.includes(maker)) out.makers.push(maker);
+    if (typeof maker === 'string' && /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/.test(maker) && !out.makers.includes(maker)) out.makers.push(maker);
   }
   return out;
 }

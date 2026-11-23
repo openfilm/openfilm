@@ -20,7 +20,8 @@ import { FetchError } from './fetch-error.mjs';
 import { serviceUrl } from './providers/common.mjs';
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const OWNER = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+/* a maker: a name in the Community (underscores), or one from before it (dashes) */
+const OWNER = /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const BOARD = /^\.film\/(?:subtitles\.json|settings\.json|canvas\.json|canvases\/[\w-]{1,64}\.json)$/;
 const MAX_FILES = 1500;

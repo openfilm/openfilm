@@ -124,3 +124,6 @@ export function useAskedShare(): [AskedShare | null, () => void] {
   const paths = React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => asked, () => asked);
   return [paths, React.useCallback(() => { asked = null; tell(); }, [])];
 }
+
+/** A name in the Community as it is typed: lowercase (any case is the same name), a space or dash typed as the underscore that joins words. */
+export const nameTyped = (typed: string): string => typed.toLowerCase().replace(/[\s-]/g, '_');

@@ -427,6 +427,9 @@ test("a skill's uid, owner/name: whose it is read from where it came from, never
   assert.equal(skillUid('mine', 'look'), 'local/look', 'made here');
   assert.equal(skillUid('mine', 'x', { from: 'link', address: 'not an address' }), 'local/x');
   assert.equal(skillUid('project', 'brand'), 'project/brand');
+  /* one shared from OpenFilm is its maker's in the Community, underscores and all */
+  assert.equal(skillUid('official', 'beat-cut', { from: 'link', address: 'https://openfilm.dev/@river_chen' }), 'river_chen/beat-cut');
+  assert.ok(SKILL_UID.test('river_chen/beat-cut'));
   assert.ok(SKILL_UID.test('openfilm/edit') && !SKILL_UID.test('openfilm') && !SKILL_UID.test('a/b/c'));
 });
 

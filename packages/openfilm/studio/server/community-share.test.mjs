@@ -111,6 +111,8 @@ test('anyone\'s page is read with no key, by name, and kept a while; a name with
   const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor }, 'GET /v1/community/profiles/2': { profile: noor } });
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1000 }))?.displayName, 'Noor');
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 2000 }))?.displayName, 'Noor');
+  /* any case is the same name, kept with it */
+  assert.equal((await publicProfile('@Noor', { fetch: cloud.get, now: 2500 }))?.displayName, 'Noor');
   assert.equal(await publicProfile('riverisbuilding', { fetch: cloud.get, now: 1000 }), null);
   assert.equal(await publicProfile('Not A Name', { fetch: cloud.get }), null);
   /* who someone is, is their @name: the account's number finds no one */

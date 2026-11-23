@@ -17,12 +17,14 @@ import { useLanguage, useT } from '@/i18n';
 import {
   keepFilmName, namesFor, shareApi, sharedFilmName, wordsOf,
   type CommunityProfile, type FilmPart, type FilmProblem, type FilmShareable, type ShareJob, type ShareProblem, type ShareSource, type Shareable, type Submission, type SubmissionState,
+  nameTyped,
 } from '@/lib/community-share';
 import { SourceError } from '@/lib/project-sources';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 
-const NAME = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+/* a name in the Community: 3 to 30 lowercase letters and digits, words joined by single underscores, a letter at least */
+const NAME = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const FIELD = 'h-9 min-w-0 rounded-[8px] border border-[var(--border)] bg-transparent px-3 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
 const AREA = 'min-h-[72px] w-full resize-y rounded-[8px] border border-[var(--border)] bg-transparent px-3 py-2 text-[14px] leading-relaxed text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
 const PROBLEM: Record<ShareProblem, string> = {
@@ -110,7 +112,7 @@ function YouStep({ state }: { state: ReturnType<typeof useWho> }) {
         <>
           <p>{t('assetDrawer.shareNameNote')}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder={t('assetDrawer.shareNamePlaceholder')} aria-label={t('assetDrawer.shareNamePlaceholder')} maxLength={30} spellCheck={false}
+            <input value={name} onChange={(e) => setName(nameTyped(e.target.value))} placeholder={t('assetDrawer.shareNamePlaceholder')} aria-label={t('assetDrawer.shareNamePlaceholder')} maxLength={30} spellCheck={false}
               className={`${FIELD} w-[200px] font-mono text-[13px]`} />
             <input value={shown} onChange={(e) => setShown(e.target.value)} placeholder={t('assetDrawer.shareDisplayName')} aria-label={t('assetDrawer.shareDisplayName')} maxLength={60} className={`${FIELD} w-[200px]`} />
             <SettingsButton disabled={!NAME.test(name) || taking} onClick={takeName}>{taking ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}{t('assetDrawer.shareNameTake')}</SettingsButton>

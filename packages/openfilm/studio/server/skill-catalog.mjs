@@ -122,7 +122,7 @@ export function manifestFiles(value) {
 const KNOWN_KINDS = new Set(['skill', 'workbench']);
 /* a folder of a repository: names joined by slashes, none of them `.` or `..`; or the repository's top */
 const REPO_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
-const ACCOUNT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+const ACCOUNT = /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/;
 
 /**
  * A skill shared from OpenFilm stands at the digest of its files, as one from GitHub stands at a commit: the SHA-256 of

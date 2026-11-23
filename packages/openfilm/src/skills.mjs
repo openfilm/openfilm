@@ -193,7 +193,7 @@ export const SOURCE_FILE = '.source.json';
  * @param {string} owner
  */
 export const hostedRepo = (owner) => `https://openfilm.dev/@${owner}`;
-const HOSTED_REPO = /^https:\/\/openfilm\.dev\/@([a-z0-9][a-z0-9-]{1,38}[a-z0-9])$/;
+const HOSTED_REPO = /^https:\/\/openfilm\.dev\/@([a-z0-9][a-z0-9_-]{1,38}[a-z0-9])$/;
 /**
  * Where an installed skill (or one in the catalog) came from, or null. @param {string} folder
  * @returns {{ repo: string, path: string, commit: string, version: string | null, via?: 'openfilm', owner?: string } | null}
@@ -281,7 +281,7 @@ export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
  * GitHub account one of the person's was added from (`gitlab-<group>` on GitLab), `local` for one made here or added
  * from a folder, `project` for a project's own.
  */
-export const SKILL_UID = /^[a-z0-9][a-z0-9-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/;
+export const SKILL_UID = /^[a-z0-9][a-z0-9_-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/;
 
 /**
  * Namespaces that are never a GitHub account's: `openfilm` (OpenFilm's own, github.com/openfilm), `local` (the
@@ -293,6 +293,8 @@ const accountSpace = (/** @type {string} */ account) => (RESERVED_NAMESPACES.inc
 
 /** A name as a uid holds it: lowercase letters, digits and dashes. @param {string} name */
 const uidPart = (name) => name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'skill';
+/** A maker's account as a uid holds it: as uidPart, keeping the underscores of a name in the Community (a GitHub account has none). @param {string} name */
+const ownerPart = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 64) || 'skill';
 
 /**
  * Whose a skill is, for its uid (SKILL_UID). @param {SkillSource} source @param {SkillOrigin} [origin] where one of
@@ -303,7 +305,7 @@ export function skillOwner(source, origin) {
   if (source === 'official') {
     /* a GitHub account's, or for one shared from OpenFilm, its account's in the Community (the two never share a name: the Community keeps it so) */
     const account = origin?.address ? /^https:\/\/github\.com\/([\w.-]+)\//.exec(`${origin.address}/`)?.[1] ?? HOSTED_REPO.exec(origin.address)?.[1] : null;
-    return account ? accountSpace(uidPart(account)) : 'openfilm';
+    return account ? accountSpace(ownerPart(account)) : 'openfilm';
   }
   if (source === 'project') return 'project';
   if (origin?.from === 'link') {

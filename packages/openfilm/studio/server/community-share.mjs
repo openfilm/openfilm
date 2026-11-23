@@ -45,6 +45,12 @@ import { listProviders } from './providers/index.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
 
 const MIB = 1024 * 1024;
+
+/** A maker's name as the Community has it, in any case the same (`@Mika` is mika); one from before it (a GitHub
+ * author's) may have dashes. */
+const MAKER = /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/;
+/** @param {unknown} asked */
+const makerName = (asked) => String(asked ?? '').trim().replace(/^@/, '').toLowerCase();
 /** What the Community takes as media (its assets/CONTRIBUTING.md): the kinds, their files, sizes and lengths. */
 export const SHARE_MEDIA = /** @type {const} */ ({
   video: { exts: ['mp4', 'mov', 'webm'], maxBytes: 50 * MIB, maxMs: 60_000, codecs: ['h264', 'hevc', 'vp9', 'av1'], maxWidth: 3840, maxHeight: 2160 },
@@ -158,10 +164,11 @@ const PROFILE_MAX_AGE_MS = 60_000;
 /**
  * Anyone's page in the Community, or null when no account has that name (a GitHub author's name has none). Kept a
  * minute; a service that cannot be reached answers null and is asked again.
- * @param {string} name @param {Options & { now?: number }} [o] @returns {Promise<Profile | null>}
+ * @param {string} asked its name, in any case @param {Options & { now?: number }} [o] @returns {Promise<Profile | null>}
  */
-export async function publicProfile(name, { fetch: get, now = Date.now() } = {}) {
-  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) return null;
+export async function publicProfile(asked, { fetch: get, now = Date.now() } = {}) {
+  const name = makerName(asked);
+  if (!MAKER.test(name)) return null;
   const kept = publicProfiles.get(name);
   if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return kept.profile;
   try {
@@ -178,11 +185,12 @@ export async function publicProfile(name, { fetch: get, now = Date.now() } = {})
  * Who follows someone in the Community (`followers`), or whom they follow (`following`): the latest first, 50 at a time,
  * read on from `before` (the last answer's `next`). Signed in, each says whether the person follows them, and which is
  * the person themselves.
- * @param {string} name @param {'followers' | 'following'} which @param {string | null} before @param {Options} [o]
+ * @param {string} asked their name, in any case @param {'followers' | 'following'} which @param {string | null} before @param {Options} [o]
  * @returns {Promise<{ people: Array<{ name: string, displayName: string, avatar: string | null, headline: string | null, following?: boolean, self?: boolean }>, next: string | null, signedIn: boolean }>}
  */
-export async function people(name, which, before = null, { fetch: get } = {}) {
-  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
+export async function people(asked, which, before = null, { fetch: get } = {}) {
+  const name = makerName(asked);
+  if (!MAKER.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
   const at = typeof before === 'string' && Number.isFinite(Date.parse(before)) ? `?before=${encodeURIComponent(before)}` : '';
   const { people: list, next } = await ask('GET', `/v1/community/profiles/${name}/${which}${at}`, { fetch: get, timeoutMs: 10_000 });
   const shown = Array.isArray(list) ? list : [];
@@ -203,11 +211,12 @@ export async function people(name, which, before = null, { fetch: get } = {}) {
 /**
  * Whether the person follows someone in the Community, and how many do (GET); following them or not (`on`, PUT/DELETE).
  * Not signed in: `{ signedIn: false }`, and following asks them to sign in first.
- * @param {string} name @param {boolean | null} on null: only ask @param {Options} [o]
+ * @param {string} asked their name, in any case @param {boolean | null} on null: only ask @param {Options} [o]
  * @returns {Promise<{ signedIn: boolean, following?: boolean, followers?: number }>}
  */
-export async function follow(name, on = null, { fetch: get } = {}) {
-  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
+export async function follow(asked, on = null, { fetch: get } = {}) {
+  const name = makerName(asked);
+  if (!MAKER.test(name)) throw new HttpError(404, 'No one has that name in the Community.');
   const key = await accountKey();
   if (!key) { if (on === null) return { signedIn: false }; throw signInFirst(); }
   const { following, followers } = await ask(on === null ? 'GET' : on ? 'PUT' : 'DELETE', `/v1/community/follows/${name}`, { key, fetch: get, timeoutMs: 10_000 });
