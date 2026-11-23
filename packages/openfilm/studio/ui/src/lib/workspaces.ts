@@ -246,8 +246,11 @@ export function readWorkspaceProfiles(storage: Pick<Storage, 'getItem'>): Worksp
 }
 export const serializeProfiles = (profiles: WorkspaceProfiles) => JSON.stringify({ version: 3, arrangements: profiles });
 
-/** the desktop title bar: 10px, the 14px window controls, 10px, and its 1px line under them */
-export const DESKTOP_TITLEBAR_HEIGHT = 36;
+/**
+ * The desktop title bar: on macOS the window's own 1px outline over its top, 36px for what is in it (the 14px window
+ * controls 11px from the outline and 11px from the line, everything else on the same middle), and its 1px line.
+ */
+export const DESKTOP_TITLEBAR_HEIGHT = 38;
 /** Coordinates are relative to the window, including any chrome reserved on its top and left. */
 export interface WorkspaceViewport { width: number; height: number; left?: number; top?: number }
 

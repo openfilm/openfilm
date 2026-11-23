@@ -58,7 +58,7 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** Windows' window buttons over the top bar: the board's color, and the text's */
-const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 36 });
+const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 38 });
 
 /* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
    launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
@@ -817,8 +817,8 @@ async function start() {
     show: false,
     title: PRODUCT_NAME,
     backgroundColor: BACKGROUND[theme],
-    /* 11 px from the 36 px bar's top, bottom and left (Studio's DESKTOP_TITLEBAR_HEIGHT): macOS draws the 14 px buttons a
-       px up and left of the position asked */
+    /* the 14 px buttons 11 px below the window's 1 px outline and 11 px above the bar's line (Studio's
+       DESKTOP_TITLEBAR_HEIGHT, 38), 11 px in from the outline at the left */
     ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 12 } } : {}),
     /* Windows: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
     ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),

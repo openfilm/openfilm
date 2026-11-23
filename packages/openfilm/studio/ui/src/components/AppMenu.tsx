@@ -9,7 +9,7 @@
  * is the Community's (its Saved).
  */
 import React from 'react';
-import { ChevronRight, ChevronsUpDown, CircleUserRound, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
@@ -185,7 +185,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     </button>}>
     <div ref={panel} id={id} data-app-menu role="menu" tabIndex={-1} aria-label={menuLabel}
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
-      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} row={row} /> : null}
+      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} /> : null}
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
@@ -224,10 +224,11 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
 type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => React.ReactNode;
 
 /**
- * Who the person is, at the account menu's top: signed in, their picture and name, their @name in the Community, and
- * the way to their profile there; signed out, the way to sign in. Read as the menu opens.
+ * Who the person is, at the account menu's top, one line that is also the way on: signed in, their picture, their name
+ * and their @name in the Community, and pressed, their profile there (made there when they have none); signed out (the
+ * app is used without an account too), the way to sign in and what it is for. Read as the menu opens.
  */
-function AccountHead({ onPick, row }: { onPick: () => void; row: Row }) {
+function AccountHead({ onPick }: { onPick: () => void }) {
   const t = useT();
   const { own } = useOpenFilmAccount();
   const providers = useProviders();
@@ -242,28 +243,27 @@ function AccountHead({ onPick, row }: { onPick: () => void; row: Row }) {
   }, [signedIn]);
   if (!signedIn) {
     return (
-      <div className={styles.accountHead} data-account-head="signed-out">
-        <p className={styles.accountNote}>{t('appMenu.signedOutNote')}</p>
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.accountButton} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
-          <LogIn size={14} aria-hidden />{t('appMenu.signIn')}
+      <>
+        <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head="signed-out" onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
+          <span className={styles.whoMark}><LogIn size={15} aria-hidden /></span>
+          <span className={styles.whoWords}><b>{t('appMenu.signIn')}</b><small>{t('appMenu.signInNote')}</small></span>
         </button>
-      </div>
+        <div className="of-menu-sep" role="separator" />
+      </>
     );
   }
   const profile = community?.profile ?? null;
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
   return (
     <>
-      <div className={styles.accountHead} data-account-head={profile?.name ?? 'no-page'}>
-        <div className={styles.accountWho}>
-          <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={36} />
-          <div className={styles.accountNames}>
-            <b>{name}</b>
-            {profile ? <span className={styles.accountHandle} data-account-handle>@{profile.name}</span> : null}
-          </div>
-        </div>
-      </div>
-      {row('profile', <CircleUserRound />, t('appMenu.viewProfile'), () => openPlugins({ line: 'me' }))}
+      <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head={profile?.name ?? 'no-page'} onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
+        <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={32} />
+        <span className={styles.whoWords}>
+          <b>{name}</b>
+          <small data-account-handle={profile?.name}>{profile ? `@${profile.name}` : t('appMenu.profileNone')}</small>
+        </span>
+        <ChevronRight className={styles.whoGo} aria-hidden />
+      </button>
       <div className="of-menu-sep" role="separator" />
     </>
   );

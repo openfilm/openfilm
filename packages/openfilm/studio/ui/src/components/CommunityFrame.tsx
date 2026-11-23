@@ -12,7 +12,6 @@ import * as React from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Search, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
 import { InSidePage, SidePageActions, SidePageLead, useSidePageActions } from './SidePage';
-import { NotificationBell } from './library/NotificationBell';
 import styles from './CommunityFrame.module.css';
 
 /** A line of a chip's menu: a sub-level to go to, a group's quiet name over the lines after it, or a rule. */
@@ -68,7 +67,6 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
           <input ref={search.inputRef} type="search" value={search.value} placeholder={search.placeholder} aria-label={search.placeholder}
             onChange={event => search.onChange(event.target.value)} />
         </label>
-        <NotificationBell />
         <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
           <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
         </button>

@@ -17,7 +17,7 @@
 .strip [role='tablist'] > * { border-right-color: var(--frame-line); }
 .strip [aria-selected='true'] svg { color: var(--text-muted); }
 .strip [role='tab']:disabled, .strip button:not([role='tab']):disabled svg { opacity: .5; }
-/* The strip reaches over the bar's 1px line (35px); 1px less below puts the tabs' contents on the bar's middle, 17px. */
+/* The strip reaches over the bar's 1px line; 1px less below puts the tabs' contents on the bar's middle. */
 .strip [role='tablist'] button, .strip > button { padding-bottom: 1px; }
 /* a tab dragged to another place: a line where it would land */
 .strip [data-dragging] { opacity: .55; }

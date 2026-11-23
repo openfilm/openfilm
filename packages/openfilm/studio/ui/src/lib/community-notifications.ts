@@ -1,9 +1,19 @@
 /**
- * What the person is told about in the Community (someone followed them, commented on what they shared, answered their
- * comment), through Studio (community-share.mjs). No messages, nothing live: how many are unread is asked every two
- * minutes and when the window comes back to the front; the list when it is opened.
+ * What the person is told about, in two kinds:
+ *
+ *   · activity: people and their own work in the Community. Someone followed them, commented on what they shared,
+ *     answered their comment (told by the Community, through Studio: community-share.mjs); and what became of what they
+ *     shared, listed or not (read from their submissions here: a review whose outcome they have not seen yet).
+ *   · updates: OpenFilm's own. Its news (the Community's, as the home page's banner has it) and a new version of the app
+ *     downloaded and waiting for a restart.
+ *
+ * No messages, nothing live: how many are unread is asked every two minutes and when the window comes back to the front;
+ * the lists when they are opened. What was read of the Community's is kept there; of the rest, on this computer.
  */
 import * as React from 'react';
+import { shareApi, type Submission } from './community-share';
+import { studioHost, type HostUpdate } from './host';
+import { sourcesApi, type News } from './project-sources';
 
 export interface CommunityNotification {
   id: string;
@@ -14,8 +24,20 @@ export interface CommunityNotification {
   entry?: { id: string; title: string; hosted: boolean };
   comment?: { id: string; excerpt: string };
 }
+/** A review of something the person shared, its outcome told once. */
+export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'failed'; title: string; note?: string }
+export interface NewsNotice { id: string; kind: 'news'; createdAt: string; read: boolean; news: News }
+export interface UpdateNotice { id: string; kind: 'update'; createdAt: string; read: boolean; update: HostUpdate }
+export type Notice = CommunityNotification | ReviewNotice | NewsNotice | UpdateNotice;
+export const isActivity = (n: Notice): boolean => n.kind !== 'news' && n.kind !== 'update';
 
 const EVERY_MS = 120_000;
+/* news this recent is told as new the first time this computer reads the news; older, as read */
+const NEWS_NEW_MS = 14 * 86_400_000;
+const REVIEWS_KEY = 'openfilm.notices.reviews';
+const NEWS_KEY = 'openfilm.notices.news';
+const UPDATE_KEY = 'openfilm.notices.update';
+const TOLD: readonly Submission['state'][] = ['approved', 'declined', 'failed'];
 
 async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
   const res = await fetch(`/api/community/${path}`, { method, ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }) });
@@ -24,45 +46,110 @@ async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T>
   return body as T;
 }
 
-const store = { unread: 0, signedIn: false, list: null as CommunityNotification[] | null };
+function kept<T>(key: string): T | null {
+  try { const raw = localStorage.getItem(key); return raw === null ? null : JSON.parse(raw) as T; } catch { return null; }
+}
+function keep(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* read here, this time */ } }
+
+const store = {
+  /** the Community's unread, and whether the person is signed in to it */
+  unread: 0,
+  signedIn: false,
+  /** the Community's latest (null: not read yet) */
+  list: null as CommunityNotification[] | null,
+  reviews: [] as ReviewNotice[],
+  news: [] as NewsNotice[],
+  update: null as UpdateNotice | null,
+};
 let version = 0;
 const listeners = new Set<() => void>();
 const changed = () => { version += 1; for (const l of listeners) l(); };
 let polling = false;
 
-/** Asks how many are unread now. */
+/* the outcomes of the person's submissions not seen yet: the first time this computer reads them, all as seen */
+async function readReviews(): Promise<void> {
+  if (!store.signedIn) { if (store.reviews.length) { store.reviews = []; changed(); } return; }
+  let submissions: Submission[];
+  try { submissions = (await shareApi.submissions()).submissions; } catch { return; }
+  const told = submissions.filter((s) => TOLD.includes(s.state));
+  let seen = kept<Record<string, string>>(REVIEWS_KEY);
+  if (!seen) { seen = Object.fromEntries(told.map((s) => [s.id, s.state])); keep(REVIEWS_KEY, seen); }
+  store.reviews = told.map((s): ReviewNotice => ({
+    id: `review:${s.id}`, kind: 'review', createdAt: s.updatedAt || s.createdAt, read: seen![s.id] === s.state,
+    state: s.state as ReviewNotice['state'], title: s.film?.title ?? s.pack?.title ?? s.title, ...(s.note ? { note: s.note } : {}),
+  }));
+  changed();
+}
+
+/* OpenFilm's news running now: the first time this computer reads them, the last two weeks' as new */
+async function readNews(): Promise<void> {
+  const list = await sourcesApi.news();
+  const now = Date.now();
+  const running = list.filter((n) => (!n.until || Date.parse(n.until) > now));
+  let seen = kept<string[]>(NEWS_KEY);
+  if (!seen) { seen = running.filter((n) => now - Date.parse(n.from) > NEWS_NEW_MS).map((n) => n.id); keep(NEWS_KEY, seen); }
+  store.news = running.map((n) => ({ id: `news:${n.id}`, kind: 'news', createdAt: n.from, read: seen!.includes(n.id), news: n }));
+  changed();
+}
+
+/** Asks how many are unread now (the Community's, and what became of the person's submissions, and the news). */
 export async function checkNotifications(): Promise<void> {
   try {
     const r = await call<{ signedIn: boolean; unread: number }>('notifications/unread');
     if (r.unread !== store.unread || r.signedIn !== store.signedIn) { store.unread = r.unread; store.signedIn = r.signedIn; changed(); }
   } catch { /* asked again later */ }
+  await Promise.all([readReviews(), readNews()]);
 }
 
-/** Reads the latest. */
+/** Reads the latest of everything. */
 export async function loadNotifications(): Promise<void> {
   try {
     const r = await call<{ signedIn: boolean; notifications: CommunityNotification[]; unread: number }>('notifications');
     store.list = r.notifications; store.unread = r.unread; store.signedIn = r.signedIn;
   } catch { store.list = store.list ?? []; }
   changed();
+  await Promise.all([readReviews(), readNews()]);
 }
 
 /** Marks these (none: all) read. */
 export async function markNotificationsRead(ids?: string[]): Promise<void> {
+  const has = (id: string) => !ids || ids.includes(id);
+  /* this computer's: the reviews' outcomes, the news, the update */
+  const reviews = kept<Record<string, string>>(REVIEWS_KEY) ?? {};
+  for (const r of store.reviews) if (has(r.id)) { reviews[r.id.slice('review:'.length)] = r.state; r.read = true; }
+  keep(REVIEWS_KEY, reviews);
+  const news = new Set(kept<string[]>(NEWS_KEY) ?? []);
+  for (const n of store.news) if (has(n.id)) { news.add(n.news.id); n.read = true; }
+  keep(NEWS_KEY, [...news]);
+  if (store.update && has(store.update.id)) { keep(UPDATE_KEY, store.update.update.version); store.update = { ...store.update, read: true }; }
+  /* the Community's */
+  const community = ids?.filter((id) => !id.startsWith('review:') && !id.startsWith('news:') && id !== 'update');
+  if (ids && !community?.length) { changed(); return; }
   const before = store.list;
-  if (store.list) { store.list = store.list.map((n) => (!ids || ids.includes(n.id) ? { ...n, read: true } : n)); }
-  store.unread = ids ? Math.max(0, store.unread - (before ?? []).filter((n) => ids.includes(n.id) && !n.read).length) : 0;
+  if (store.list) store.list = store.list.map((n) => (has(n.id) ? { ...n, read: true } : n));
+  store.unread = community ? Math.max(0, store.unread - (before ?? []).filter((n) => community.includes(n.id) && !n.read).length) : 0;
   changed();
-  try { const r = await call<{ unread: number }>('notifications/read', 'POST', ids ? { ids } : {}); store.unread = r.unread; changed(); } catch { /* shown read here; told again next time if not */ }
+  try { const r = await call<{ unread: number }>('notifications/read', 'POST', community ? { ids: community } : {}); store.unread = r.unread; changed(); } catch { /* shown read here; told again next time if not */ }
 }
 
-/* asked every two minutes while Studio is open, and as its window comes to the front */
+/* asked every two minutes while Studio is open, and as its window comes to the front; the app's update as it says */
 function poll() {
   if (polling || typeof window === 'undefined') return;
   polling = true;
   void checkNotifications();
   window.setInterval(() => { if (document.visibilityState === 'visible') void checkNotifications(); }, EVERY_MS);
   window.addEventListener('focus', () => { void checkNotifications(); });
+  studioHost?.update?.onChange((update) => {
+    store.update = update ? { id: 'update', kind: 'update', createdAt: new Date().toISOString(), read: kept<string>(UPDATE_KEY) === update.version, update } : null;
+    changed();
+  });
+}
+
+/** Everything told, newest first, and how many of it are unread. */
+export function noticesOf(s: typeof store): { all: Notice[]; unread: number } {
+  const all: Notice[] = [...(s.update ? [s.update] : []), ...[...(s.list ?? []), ...s.reviews, ...s.news].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))];
+  const unread = s.unread + s.reviews.filter((n) => !n.read).length + s.news.filter((n) => !n.read).length + (s.update && !s.update.read ? 1 : 0);
+  return { all, unread };
 }
 
 /** The person's notifications as they are now; the component draws again when they change. */
