@@ -411,15 +411,16 @@ function framesIn(file) {
  * decoded on the graphics chip when it decodes here, and again on the processor when that fails. A file that does
  * not come to the plan's frames exactly is an error, as any other: the part is then drawn in the browser.
  * @param {Plan} plan @param {string} file
- * @param {{ size: { w: number, h: number }, rate: Rate, ground: string | null, format: { video: string[], pix: string }, pictures?: Map<string, string>, signal?: AbortSignal }} how
+ * `onFrames`: told how many frames are written, as they are.
+ * @param {{ size: { w: number, h: number }, rate: Rate, ground: string | null, format: { video: string[], pix: string }, pictures?: Map<string, string>, signal?: AbortSignal, onFrames?: (n: number) => void }} how
  */
-export async function straight(plan, file, { size, rate, ground, format, pictures, signal }) {
+export async function straight(plan, file, { size, rate, ground, format, pictures, signal, onFrames }) {
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = straightGraph(plan, { size, rate, ground, decoding, pictures });
-    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg' });
+    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
     const stop = () => run.proc.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
     try {

@@ -109,7 +109,13 @@ test('a film of footage in boxes, a still and a title composed by ffmpeg is the 
     ] }));
     const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
     const quiet = { silent: true, onProgress() {}, workers: 1, fps: 30, format: LOSSLESS };
-    const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4') });
+    /** @type {number[]} */
+    const told = [];
+    const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4'), onProgress: (/** @type {number} */ done) => told.push(done) });
+    /* its frames told as ffmpeg writes them, not a part at a time, and never going back */
+    assert.ok(told.some((n) => n > 0 && n < 60), `progress on the way: ${told.join(',')}`);
+    assert.deepEqual(told, [...told].sort((a, b) => a - b));
+    assert.equal(told.at(-1), 60);
     const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), compose: false });
     assert.equal(drawn.composed, undefined);
     assert.equal(made.composed, 60, made.lines.join('\n'));

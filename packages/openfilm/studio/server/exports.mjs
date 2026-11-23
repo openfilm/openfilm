@@ -732,6 +732,12 @@ async function sourceClipFilm(root, picture, native, doc, timeline) {
 }
 
 
+/** Where the work before the first frame ends on an export's bar. */
+const PREPARED = 0.03;
+/** How long frames are drawn before the time left is said. */
+const ETA_SETTLE_MS = 12_000;
+/** The window the rate of frames is measured over. */
+const RATE_WINDOW_MS = 8000;
 const H264_CRF = { standard: 23, high: 18, master: 14 };
 const X265_CRF = { standard: 28, high: 23, master: 14 };
 const VP9_CRF = { standard: 36, high: 30, master: 20 };
@@ -1050,8 +1056,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     burned(root, ask, (root) => captions(root, { timeline }), transparent, timeline);
 
   /**
-   * render's frame count as the job's progress, its rate and what is left: `share` is the part of the whole job the
-   * frames are (an encode or a zip after them takes the rest).
+   * render's frame count as the job's progress, its rate and what is left: `share` is where the frames end in the whole
+   * job (an encode or a zip after them takes the rest), and they begin after the work before the first frame
+   * (PREPARED). One bar from the export's start to its end, never going back.
    * @param {ExportJob} job @param {number} share
    */
   const frames = (job, share = 0.96) => {
@@ -1061,20 +1068,29 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     let from = -1;
     let drawing = false;
     let told = 0;
+    /** @type {[number, number][]} the frames done at moments of the last RATE_WINDOW_MS */
+    let recent = [];
     return (/** @type {number} */ done, /** @type {number} */ total) => {
       const now = Date.now();
-      if (from < 0 || done < from) { from = done; first = now; drawing = false; }
+      if (from < 0 || done < from) { from = done; first = now; drawing = false; recent = []; }
       else if (!drawing && done > from) { from = done; first = now; drawing = true; }
       const drawingFrames = done < total;
-      const rate = drawingFrames && done > from ? (done - from) / Math.max(0.001, (now - first) / 1000) : 0;
+      /* the rate of the last few seconds, not since the start: a slow start (encoders and footage starting, a check
+         beside the first frames) would hold the time left high long after the frames come quicker */
+      recent.push([now, done]);
+      while (recent.length > 2 && now - recent[1][0] > RATE_WINDOW_MS) recent.shift();
+      const [since, then] = recent[0][0] < first ? [first, from] : recent[0];
+      const rate = drawingFrames && done > then ? (done - then) / Math.max(0.001, (now - since) / 1000) : 0;
       if (now - told < 200 && done < total) return;
       told = now;
       update(job, {
         phase: drawingFrames ? 'rendering' : 'encoding',
         phaseProgress: drawingFrames ? done / total : null,
         framesDone: done, framesTotal: total, rate,
-        etaMs: rate > 0 ? Math.round(((total - done) / rate) * 1000) : null,
-        progress: Math.floor((done / total) * share * 100) / 100,
+        /* what is left once the rate has had a few seconds to settle (the first frames come slower: a part's first
+           frames wait for its encoder and its footage to start), so the time said does not run down from twice it */
+        etaMs: rate > 0 && now - first >= ETA_SETTLE_MS ? Math.round(((total - done) / rate) * 1000) : null,
+        progress: Math.floor((PREPARED + (done / total) * (share - PREPARED)) * 1000) / 1000,
       });
     };
   };
@@ -1083,6 +1099,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   const renderTo = (job, target, out, opts, signal, share = 0.96) => {
     const range = job.ask.range ? [`${num(job.ask.range[0])}-${num(job.ask.range[1])}`] : [];
     return render([target, ...range], { ...opts, ...(job.ask.workers != null ? { workers: renderWorkerLimit(job.ask.workers) } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), out, signal, onProgress: frames(job, share),
+      /* the work before the first frame (opening the film, looking at how to make it): the start of the bar */
+      onPrepare: (/** @type {number} */ k) => { if (!job.framesDone) update(job, { phase: 'preparing', phaseProgress: k, progress: Math.max(job.progress, Math.floor(PREPARED * k * 1000) / 1000) }); },
       onEncoder: (/** @type {string} */ encoder) => update(job, { encoder, rate: 0, etaMs: null }),
       onPhase: (/** @type {ExportPhase} */ step) => phase(job, step),
       onAudioPhase: (/** @type {AudioPhase | null} */ audioPhase) => update(job, { audioPhase }),
@@ -1128,7 +1146,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @param {string | null} chip */
       const how = (chip) => {
         const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have) : encoding(codec, quality, size, fps ?? 30, have, chip, held);
-        const pixOf = (/** @type {{ pix?: string }} */ f) => `${place.vf},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
+        const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => `${place.vf},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
         /* master on the chip: x264's or x265's master beside it, for a film whose picture the chip would not keep (a
            grain or a dither changing by a level from frame to frame, which the chip's encoder holds still: render's
            `keepsChange` tells, and encodes with this one instead) */
@@ -2207,7 +2225,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
  * @param {string[]} args @param {Record<string, any>} opts @returns {Promise<{ out: string, encoder: string, lines: string[], ranges?: [number, number][] }>}
  */
 function render(args, opts) {
-  const { signal, onProgress, onSoftware, onEncoder, onPhase, onAudioPhase, ...rest } = opts;
+  const { signal, onProgress, onPrepare, onSoftware, onEncoder, onPhase, onAudioPhase, ...rest } = opts;
   return new Promise((done, fail) => {
     if (signal?.aborted) return fail(new Error('cancelled'));
     const child = fork(fileURLToPath(new URL('./render-worker.mjs', import.meta.url)), [], { stdio: ['ignore', 'inherit', 'pipe', 'ipc'] });
@@ -2226,6 +2244,7 @@ function render(args, opts) {
     signal?.addEventListener('abort', cancel, { once: true });
     child.on('message', (/** @type {any} */ m) => {
       if (m?.type === 'progress') onProgress?.(m.done, m.total);
+      else if (m?.type === 'prepare') onPrepare?.(m.k);
       else if (m?.type === 'software') onSoftware?.();
       else if (m?.type === 'encoder') onEncoder?.(m.encoder);
       else if (m?.type === 'phase') onPhase?.(m.phase);
@@ -2254,7 +2273,7 @@ function drawer() {
   below(child);
   let said = '';
   child.stderr?.on('data', (d) => { said = (said + d).slice(-4000); process.stderr.write(d); });
-  /** @type {Map<string, { onProgress?: (done: number, total: number) => void, onEncoder?: (encoder: string) => void, done: (r: any) => void, fail: (e: Error) => void, signal?: AbortSignal }>} */
+  /** @type {Map<string, { onProgress?: (done: number, total: number) => void, onPrepare?: (k: number) => void, onEncoder?: (encoder: string) => void, done: (r: any) => void, fail: (e: Error) => void, signal?: AbortSignal }>} */
   const jobs = new Map();
   /** @type {Error | null} */
   let gone = null;
@@ -2263,6 +2282,7 @@ function drawer() {
     const job = jobs.get(m?.id);
     if (!job) return;
     if (m.type === 'progress') job.onProgress?.(m.done, m.total);
+    else if (m.type === 'prepare') job.onPrepare?.(m.k);
     else if (m.type === 'encoder') job.onEncoder?.(m.encoder);
     else if (m.type === 'done' || m.type === 'failed') {
       jobs.delete(m.id);
@@ -2282,7 +2302,7 @@ function drawer() {
   return {
     /** @param {string[]} args @param {Record<string, any>} opts @returns {Promise<{ out: string, encoder: string, clear?: boolean, heldFrames?: number, dependencies?: string[], dependencySignatures?: [string, string][], cacheable?: boolean, lines: string[] }>} */
     render(args, opts) {
-      const { signal, onProgress, onEncoder, ...rest } = opts;
+      const { signal, onProgress, onPrepare, onEncoder, ...rest } = opts;
       return new Promise((done, fail) => {
         if (signal?.aborted) return fail(new Error('cancelled'));
         if (gone) return fail(gone);
@@ -2290,7 +2310,7 @@ function drawer() {
         const cancel = () => { if (child.connected) child.send({ type: 'cancel', id }); };
         signal?.addEventListener('abort', cancel, { once: true });
         const off = () => signal?.removeEventListener('abort', cancel);
-        jobs.set(id, { onProgress, onEncoder, signal, done: (r) => { off(); done(r); }, fail: (e) => { off(); fail(e); } });
+        jobs.set(id, { onProgress, onPrepare, onEncoder, signal, done: (r) => { off(); done(r); }, fail: (e) => { off(); fail(e); } });
         child.send({ type: 'render', id, args, opts: rest });
       });
     },

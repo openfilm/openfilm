@@ -31,7 +31,7 @@ import { ffmpegRate } from './rate.mjs';
 import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
 
 /**
- * @typedef {import('./rate.mjs').Rate} Rate
+ * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
  * @typedef {import('./browser-color.mjs').Kind} Kind
  * @typedef {{ kind: 'pct' | 'px', v: number }} Offset one of object-position's two
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
@@ -444,15 +444,17 @@ function framesIn(file) {
  * footage decoded on the graphics chip where it decodes here, and again on the processor when that fails. A file
  * that does not come to the plan's frames exactly is an error, as any other: the part is then drawn in the browser.
  * @param {Plan} plan @param {Film} film @param {string} file
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal?: AbortSignal }} how
+ * `onFrames`: told how many of the plan's frames are written, as they are (a try on the processor after the chip's
+ * failed counts from 0 again).
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal?: AbortSignal, onFrames?: (n: number) => void }} how
  */
-export async function compose(plan, film, file, { size, scale, rate, format, pictures, signal }) {
+export async function compose(plan, film, file, { size, scale, rate, format, pictures, signal, onFrames }) {
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
-    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir() });
+    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
     const stop = () => run.proc.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
     try {
@@ -652,4 +654,38 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     await close();
     throw e;
   }
+}
+
+/**
+ * A plan's frames as ffmpeg composes them, raw (8-bit planar RGB, `size`), as keeps-change.mjs reads a moment: its
+ * input options and the bytes. Decoded on the graphics chip where it decodes here, else on the processor.
+ * @param {Plan} plan @param {Film} film
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string> }} how
+ * @returns {Promise<{ input: string[], data: Buffer }>}
+ */
+export async function composeFrames(plan, film, { size, scale, rate, pictures }) {
+  const chip = await hardwareDecoding();
+  /** @type {unknown} */
+  let failure = null;
+  for (const decoding of chip.length ? [chip, []] : [[]]) {
+    const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
+    try {
+      const data = await new Promise((done, fail) => {
+        const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...inputs, '-filter_complex', `${graph};[film]format=gbrp[out]`, '-map', '[out]',
+          '-frames:v', String(plan.frames), '-f', 'rawvideo', '-pix_fmt', 'gbrp', 'pipe:1'], { cwd: looksDir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+        /** @type {Buffer[]} */
+        const out = [];
+        let err = '';
+        proc.stdout.on('data', (d) => out.push(d));
+        proc.stderr.on('data', (d) => { err += d; });
+        proc.on('error', fail);
+        proc.on('close', (code) => (code === 0 ? done(Buffer.concat(out)) : fail(new Error(`ffmpeg: ${err.trim() || `exit ${code}`}`))));
+      });
+      if (/** @type {Buffer} */ (data).length !== size.w * size.h * 3 * plan.frames) throw new Error('ffmpeg: not every frame composed');
+      return { input: ['-f', 'rawvideo', '-pix_fmt', 'gbrp', '-s', `${size.w}x${size.h}`, '-framerate', '30', '-i', 'pipe:0'], data: /** @type {Buffer} */ (data) };
+    } catch (e) {
+      failure = e;
+    }
+  }
+  throw failure;
 }

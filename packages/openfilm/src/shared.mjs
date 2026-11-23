@@ -170,10 +170,23 @@ export function kill(proc) {
 }
 
 /** Run ffmpeg; `timeoutMs`: stop it and fail with `what` when it has not finished by then. `cwd`: the folder it runs
-    in, which a file named in a filter is read from. */
-export function ffmpeg(args, { input = false, timeoutMs = 0, what = 'ffmpeg', cwd = undefined, signal = undefined } = {}) {
+    in, which a file named in a filter is read from. `onFrames`: told how many frames it has written so far, as it
+    goes (its `-progress` report, about twice a second). */
+export function ffmpeg(args, { input = false, timeoutMs = 0, what = 'ffmpeg', cwd = undefined, signal = undefined, onFrames = undefined } = {}) {
   /* -nostdin: ffmpeg never reads keys from a terminal it was started in (an agent's shell is one) */
-  const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...args], { stdio: [input ? 'pipe' : 'ignore', 'inherit', 'pipe'], windowsHide: true, cwd });
+  const progress = onFrames ? ['-progress', 'pipe:1', '-stats_period', '0.25'] : [];
+  const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...progress, ...args], { stdio: [input ? 'pipe' : 'ignore', onFrames ? 'pipe' : 'inherit', 'pipe'], windowsHide: true, cwd });
+  if (onFrames && proc.stdout) {
+    let rest = '';
+    proc.stdout.on('data', (d) => {
+      const lines = (rest + d).split('\n');
+      rest = lines.pop() ?? '';
+      for (const line of lines) {
+        const m = /^frame=(\d+)/.exec(line);
+        if (m) onFrames(Number(m[1]));
+      }
+    });
+  }
   let err = '';
   proc.stderr.on('data', (d) => { err += d; });
   let late = false;

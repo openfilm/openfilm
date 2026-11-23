@@ -120,6 +120,17 @@ window.film={duration:1,width:${w},height:${h},frame(t){g.putImageData(new Image
     const kept = await exported(exports, { id: 'grainy', name: 'Grainy', path: grainy }, { kind: 'video', codec: 'hevc', quality: 'master', fps, audio: false });
     assert.equal(kept.status, 'done', kept.error);
     assert.equal(kept.encoder, 'libx265', 'the grain is x265\'s to keep');
+    /* the same grain as footage, which is composed (not drawn): encoded on the chip while it is checked, then again
+       with x265 once the check finds the chip holds it still */
+    const footage = join(scratch, 'footage');
+    mkdirSync(join(footage, 'assets'), { recursive: true });
+    const raw = Buffer.concat(Array.from({ length: fps }, (_, f) => Buffer.from(pixels(f, w, h).buffer)));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-r', String(fps), '-i', 'pipe:0', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+      '-c:v', 'libx264', '-profile:v', 'high', '-crf', '1', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', join(footage, 'assets', 'grain.mp4')], { input: raw });
+    writeFileSync(join(footage, 'film.html'), filmHtml({ stage: { w, h }, tracks: [{ clips: [{ id: 'g', src: 'assets/grain.mp4', volume: 0 }] }] }));
+    const swapped = await exported(exports, { id: 'footage', name: 'Footage', path: footage }, { kind: 'video', codec: 'hevc', quality: 'master', fps, audio: false });
+    assert.equal(swapped.status, 'done', swapped.error);
+    assert.equal(swapped.encoder, 'libx265', 'grain in footage is x265\'s to keep too');
     assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', kept.out], { encoding: 'utf8' }).trim(), 'hevc,yuv420p10le');
   } finally {
     for (const [key, value] of [['OPENFILM_EXPORTS', saved.exports], ['OPENFILM_HOME', saved.home]]) {

@@ -1,7 +1,7 @@
 // film render: the deliverable. Frames are rendered in parallel page instances, averaged
 // over the shutter for motion blur, encoded with tagged BT.709 color, and muxed with the mix of the film's sounds.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
@@ -17,8 +17,8 @@ import { renderSelection, selectionClips, selectionFrame } from './render-ranges
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
 import { alike, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
-import { compose, composeFilm, composePlan } from './compose.mjs';
-import { keepsChange, momentsOf } from './keeps-change.mjs';
+import { compose, composeFilm, composeFrames, composePlan } from './compose.mjs';
+import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 const TAG_709 = ['-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
@@ -87,6 +87,8 @@ export function outOfMemory(e, workers) {
 
 export async function render(args, opts = {}) {
   const started = Date.now();
+  /* how far the work before the first frame has got, 0 to 1, for a host to show (Studio's export) */
+  const prepared = (/** @type {number} */ k) => opts.onPrepare?.(k);
   const { film: target, at, range } = parseTarget(args);
   if (range && opts.ranges) throw new UsageError('choose a range or ranges, not both');
   if (opts.loudness != null && !isLoudness(opts.loudness)) throw new UsageError(`--loudness is a target from ${LOUDNESS_RANGE[0]} to ${LOUDNESS_RANGE[1]} LUFS, e.g. --loudness=-14 for online video`);
@@ -158,6 +160,7 @@ export async function render(args, opts = {}) {
     throw e;
   }
   const { entry, site, browser, isFilm, root } = probe;
+  prepared(0.2);
   /* a burned-in render names the project it is for, not the page drawn for it */
   const dir = opts.nameAs?.dir ?? probe.dir;
   const name = opts.nameAs?.name ?? probe.name;
@@ -305,11 +308,16 @@ export async function render(args, opts = {}) {
         return copy ? { file: copy, from: range?.from ?? 0 } : null;
       } }).catch(() => null)
     : null;
+  prepared(0.5);
   const inChunks = (/** @type {{ a: number, b: number }} */ run) => Array.from({ length: Math.ceil((run.b - run.a) / (CHUNK_SECONDS * second)) }, (_, i) => ({ a: run.a + i * CHUNK_SECONDS * second, b: Math.min(run.b, run.a + (i + 1) * CHUNK_SECONDS * second) }));
   /** @type {Set<{ a: number, b: number }>} the chunks composed here */
   const composedChunks = new Set();
+  /* the film's first composed second a part of its own: it needs the pictures of its first moments alone, and the
+     export shows frames coming within seconds of its start, not once ten seconds' pictures are drawn */
+  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (run.a === f0 && run.b - run.a > 2 * second
+    ? [{ a: run.a, b: run.a + second }, ...inChunks({ a: run.a + second, b: run.b })] : inChunks(run));
   const chunks = composing
-    ? composing.runs.flatMap((run) => { if (!run.composed) return chunksOf(run.a, run.b, fps, opts.partSeconds); const made = inChunks(run); for (const c of made) composedChunks.add(c); return made; })
+    ? composing.runs.flatMap((run) => { if (!run.composed) return chunksOf(run.a, run.b, fps, opts.partSeconds); const made = composedIn(run); for (const c of made) composedChunks.add(c); return made; })
     : footage
       ? straightRuns(footage, f0, f1, fps, end, { grid: second, least: second }).flatMap((run) => (run.straight ? inChunks(run) : chunksOf(run.a, run.b, fps, opts.partSeconds)))
       : chunksOf(f0, f1, fps, opts.partSeconds);
@@ -353,6 +361,7 @@ export async function render(args, opts = {}) {
     }
   }
   uncopied.push(...ungraded);
+  prepared(0.6);
 
   if (!process.stderr.isTTY && !opts.onProgress) process.stderr.write(`  rendering ${total} frames with ${workers} browser${workers > 1 ? 's' : ''}…\n`);
   /* the film in chunks, kept when the render stops: the next render of `out` (or of `resumeAs`, a host writing a
@@ -393,6 +402,12 @@ export async function render(args, opts = {}) {
       const left = ((Date.now() - t0) / Math.max(1, drawn - 1)) * (total - done) / 1000;
       process.stderr.write(`  ${done}/${total} frames · about ${Math.ceil(left)} s left\n`);
     }
+  };
+  /* frames told done that were not: a part ffmpeg failed at, drawn in the browser after all */
+  const unprogress = (/** @type {number} */ n) => {
+    done = Math.max(0, done - n);
+    drawn = Math.max(0, drawn - n);
+    opts.onProgress?.(done, total);
   };
   const problems = [];
   /** @type {Awaited<ReturnType<typeof toLoudness>> | null} */
@@ -460,21 +475,56 @@ export async function render(args, opts = {}) {
     for (const b of [browser, ...more]) watch(b);
     const opening = [browser, ...more].map((b) => FilmPage.open(b, site.url, entry, { scale, transparent: alpha }).then((p) => { tabs.push(p); return p; }));
     const pages = await unlessCancelled(Promise.all(opening));
+    prepared(0.75);
     /* a film paints its stage behind its clips (black, or its own background): with alpha, only what the clips draw is kept */
     if (alpha && isFilm) await Promise.all(pages.map((p) => p.page.addStyleTag({ content: 'html, body { background: transparent !important; }' })));
     /* master on the graphics chip (a host's `keepsChange`: the processor's master format beside it): the chip's
        encoder holds still a change of a level or two where the picture is flat (a grain, a dither), and a film that
        has one would not be the picture its preview shows. A few moments of it, encoded and compared, tell: such a
        film is encoded by the processor's encoder instead (keeps-change.mjs) */
+    /** @type {{ check: Promise<{ kept: boolean }>, abort: AbortController, format: typeof format } | null} a chip master drawn while its check runs */
+    let swap = null;
     if (opts.keepsChange && !clearFormat) {
-      const check = await unlessCancelled(keepsChange(pages[0], { moments: momentsOf(f0, f1, fps, end), format }).catch(() => ({ kept: false, alike: null })));
-      if (!check.kept) {
+      const moments = momentsOf(f0, f1);
+      /* a film checked before, as it is now (its film, its files, the same encoder): not checked again */
+      const book = join(outDir(dir, 'render'), 'keeps-change.json');
+      const key = hash(Buffer.from(JSON.stringify([opts.timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8'), [...used].sort(),
+        (composing?.film.layers ?? []).flatMap((l) => (l.file ? [[l.file, signature(l.file)]] : [])), format.video, format.pix, size, fps, moments])));
+      /** @type {Record<string, { kept: boolean, alike: number | null, at: number }>} */
+      let known = {};
+      try { known = JSON.parse(readFileSync(book, 'utf8')); } catch { known = {}; }
+      /* each moment made as the export makes it: composed by ffmpeg where the film is, else drawn by a tab */
+      const composedAt = (/** @type {number} */ f) => [...composedPlans.keys()].some((c) => f >= c.a && f < c.b);
+      const framesOf = async (/** @type {number[]} */ run) => {
+        if (composing && run.every(composedAt)) {
+          const plan = composePlan(composing.film, composing.states, f0, run[0], run[0] + run.length, fps, end);
+          /** @type {Map<number, string>} */
+          const over = new Map();
+          for (const pic of plan.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
+          return composeFrames(plan, composing.film, { size, scale, rate, pictures: over });
+        }
+        return drawnFrames(pages[0], run, fps, end);
+      };
+      const checking = known[key] ? Promise.resolve(known[key]) : keepsChange(moments, framesOf, { format }).catch(() => ({ kept: false, alike: null })).then((check) => {
+        const kept = Object.fromEntries([...Object.entries(known).sort((x, y) => y[1].at - x[1].at).slice(0, 19), [key, { ...check, at: Date.now() }]]);
+        try { writeFileSync(book, JSON.stringify(kept)); } catch { /* checked again next time */ }
+        return check;
+      });
+      checking.catch(() => {});
+      /* a film composed at every moment looked at is checked beside its first frames, on the chip (it is all but
+         always kept: the frames go on); one drawn by the tabs is checked first, its moments drawn by the tab that
+         would be drawing */
+      if (!known[key] && composing && moments.every((run) => run.every(composedAt))) {
+        swap = { check: checking, abort: new AbortController(), format: { ...container, ...opts.keepsChange } };
+        void checking.then((c) => { if (!c.kept) swap?.abort.abort(); });
+      } else if (!(await unlessCancelled(checking)).kept) {
         format = { ...container, ...opts.keepsChange };
         encoder = encoderOf(format.video);
         onChip = false;
         opts.onEncoder?.(encoder);
       }
     }
+    prepared(1);
     /**
      * The chunks not there yet, encoded with `f`, each tab taking the next in turn: one that fails stops the others
      * before its error is told. Those drawn with `f` before (a render that stopped) are counted done.
@@ -494,6 +544,9 @@ export async function render(args, opts = {}) {
       const stop = new AbortController();
       const quit = () => stop.abort();
       opts.signal?.addEventListener('abort', quit, { once: true });
+      /* a chip master whose check found it would not keep the film: stopped, to be drawn again on the processor */
+      const swapped = swap?.abort.signal;
+      swapped?.addEventListener('abort', quit, { once: true });
       /* the chunks that are footage alone are read straight from their files, one after another, while the browsers
          draw the others. One ffmpeg fails at is drawn in a browser after all, with the rest */
       const read = left.filter((c) => plans.has(c) || composedPlans.has(c));
@@ -541,22 +594,28 @@ export async function render(args, opts = {}) {
         for (let c = readQueue.shift(); c; c = readQueue.shift()) {
           if (stop.signal.aborted) return;
           const made = composedPlans.get(c);
+          /* its frames counted as ffmpeg writes them, so the export's progress moves with them (not a part at a time);
+             taken back when the part is drawn in the browser after all */
+          let told = 0;
+          const tell = (/** @type {number} */ n) => { for (const upTo = Math.min(n, c.b - c.a); told < upTo; told++) progress(); };
+          const untell = () => { if (told) unprogress(told); told = 0; };
           if (made && composing) {
             /* composed here: the pages' pictures over it, each drawn once, alone, the first time it is on */
             try {
               /** @type {Map<number, string>} */
               const over = new Map();
               for (const pic of made.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
-              await compose(made, composing.film, store.drawing(c), { size, scale, rate, format: f, pictures: over, signal: stop.signal });
+              await compose(made, composing.film, store.drawing(c), { size, scale, rate, format: f, pictures: over, signal: stop.signal, onFrames: tell });
             } catch (e) {
               if (stop.signal.aborted) throw e;
+              untell();
               refused.push(c);
               continue;
             }
             for (const l of made.pieces) if (l.layer.file && !used.has(l.layer.file)) used.set(l.layer.file, signature(l.layer.file));
             store.finished(c, used);
             composedFrames += c.b - c.a;
-            for (let n = c.a; n < c.b; n++) progress();
+            tell(c.b - c.a);
             continue;
           }
           const plan = /** @type {import('./direct.mjs').Plan} */ (plans.get(c));
@@ -570,16 +629,17 @@ export async function render(args, opts = {}) {
               writeFileSync(picture, await alone.capture({ format: 'png' }));
               pictures.set(over.key, picture);
             }
-            await straight(plan, store.drawing(c), { size, rate, ground: /** @type {import('./direct.mjs').Layers} */ (footage).ground, format: f, pictures, signal: stop.signal });
+            await straight(plan, store.drawing(c), { size, rate, ground: /** @type {import('./direct.mjs').Layers} */ (footage).ground, format: f, pictures, signal: stop.signal, onFrames: tell });
           } catch (e) {
             if (stop.signal.aborted) throw e;
+            untell();
             refused.push(c);
             continue;
           }
           for (const file of plan.files) if (!used.has(file)) used.set(file, signature(file));
           store.finished(c, used);
           straightFrames += c.b - c.a;
-          for (let n = c.a; n < c.b; n++) progress();
+          tell(c.b - c.a);
         }
       };
       const reading = Promise.all(Array.from({ length: Math.min(together, Math.max(1, readQueue.length)) }, readOne)).then(() => {});
@@ -604,6 +664,7 @@ export async function render(args, opts = {}) {
         throw e === gone ? e : outOfMemory(e, pages.length);
       } finally {
         opts.signal?.removeEventListener('abort', quit);
+        swapped?.removeEventListener('abort', quit);
       }
     };
     /** The frames with `f`, watched for a pixel that shows through while the page may be opaque. @param {typeof format} f */
@@ -622,8 +683,26 @@ export async function render(args, opts = {}) {
         await encodeAll(format, false);
       }
     };
-    try {
+    /* drawn on the chip beside its check: kept, it stands; not kept (stopped partway, or found after the last frame),
+       drawn again with the processor's master */
+    const drawChecked = async () => {
+      if (!swap) return drawAll(format);
+      const pending = swap;
+      try {
+        await drawAll(format);
+      } catch (e) {
+        if (!pending.abort.signal.aborted || opts.signal?.aborted) throw e;
+      }
+      if ((await unlessCancelled(pending.check)).kept) return;
+      swap = null;
+      format = pending.format;
+      encoder = encoderOf(format.video);
+      onChip = false;
+      opts.onEncoder?.(encoder);
       await drawAll(format);
+    };
+    try {
+      await drawChecked();
     } catch (e) {
       /* the chip's encoder gave up partway (a driver, a size it does not take): the frames again without it, and the
          rest of this launch does without it. One held to a quality is first given its bitrate, as it was before it

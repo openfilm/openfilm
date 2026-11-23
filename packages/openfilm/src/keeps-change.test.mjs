@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { changeAlike, momentsOf } from './keeps-change.mjs';
 
 test('moments looked at: runs of four frames spread over the part, none past its end', () => {
-  const moments = momentsOf(0, 300, 30, 10);
+  const moments = momentsOf(0, 300);
   assert.equal(moments.length, 5);
-  assert.deepEqual(moments[0], [30, 31, 32, 33].map((f) => f / 30));
-  assert.ok(moments.every((run) => run.length === 4 && run.every((t) => t < 10)));
-  assert.deepEqual(momentsOf(0, 3, 30, 0.1), []);
+  assert.deepEqual(moments[0], [30, 31, 32, 33]);
+  assert.ok(moments.every((run) => run.length === 4 && run.every((f) => f < 300)));
+  assert.deepEqual(momentsOf(0, 3), []);
 });
 
 test('changes kept where the picture is flat: a grain held still is not, one that moves with the frames is', () => {

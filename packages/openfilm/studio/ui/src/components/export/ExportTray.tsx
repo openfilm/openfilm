@@ -66,7 +66,8 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const running = jobs.filter(jobIsActive);
   const share = running.length ? Math.floor((running.reduce((sum, j) => sum + (j.progress ?? 0), 0) / running.length) * 100) / 100 : null;
   const current = running.find((job) => job.status === 'running' && !cancelling(job));
-  const pct = current ? phasePercent(current) : null;
+  /* the export's one bar, from its start to its end (not a step's own) */
+  const pct = current ? overallPercent(current) : null;
   const currentPhase = current ? phaseLabel(current, t) : '';
   const exportStage = pct == null && running.length
     ? currentPhase || t(running.some(cancelling) ? 'exportTray.cancelling' : 'exportTray.queued') : null;
@@ -231,19 +232,66 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
 
 const phaseLabel = (job: ExportJob, t: (key: string) => string) => t(`exportTray.phase.${job.phase ?? 'preparing'}`);
 
-function phasePercent(job: ExportJob) {
-  const value = job.phaseProgress;
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1 ? Math.floor(value * 100) : null;
+/** The whole export's progress, 0 to 99 while it runs (100 is done). */
+function overallPercent(job: ExportJob) {
+  const value = job.progress;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(99, Math.floor(value * 100))) : 0;
 }
 
-function PhaseElapsed({ at, t }: { at: number; t: (key: string) => string }) {
+/** How long the progress may stand still before the person is told the export is still working. */
+const STALLED_MS = 30_000;
+
+/** A clock for a running export: the time since it began, and whether its progress has stood still a long while. */
+function useRunningClock(job: ExportJob) {
   const [now, setNow] = React.useState(Date.now);
+  const moved = React.useRef({ progress: job.progress, at: Date.now() });
+  if (job.progress !== moved.current.progress) moved.current = { progress: job.progress, at: Date.now() };
   React.useEffect(() => {
-    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [at]);
-  return <span className="shrink-0 text-[var(--text-faint)]">{t('exportTray.stageElapsed').replace('{time}', formatDuration(Math.max(0, now - at)))}</span>;
+  }, []);
+  return { elapsed: Math.max(0, now - (job.startedAt ?? job.at)), stalled: now - moved.current.at > STALLED_MS };
+}
+
+/**
+ * A running export as an editor shows one (CapCut, Premiere): how far the whole of it has got, on one bar that moves
+ * on steadily (each step it is told glides to it in the time to the next), and what is left; the steps it goes
+ * through are said in a word, and its details (frames, rate, encoder) are there to point at.
+ */
+function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
+  const { elapsed, stalled } = useRunningClock(job);
+  const pct = overallPercent(job);
+  const drawing = job.framesTotal > 0 && job.framesDone > 0 && job.framesDone < job.framesTotal;
+  const preparing = !job.framesDone && (job.phase == null || job.phase === 'preparing');
+  const finishing = job.framesTotal > 0 && job.framesDone >= job.framesTotal;
+  const status = stalled ? t('exportTray.stalled')
+    : preparing ? phaseLabel(job, t)
+      : finishing ? t('exportTray.almostDone')
+        : t('exportTray.exporting');
+  const left = drawing ? (job.etaMs != null ? t('exportTray.remaining').replace('{time}', formatDuration(job.etaMs)) : t('exportTray.estimating')) : '';
+  const details = [
+    job.framesTotal ? `${job.framesDone}/${job.framesTotal}` : '',
+    job.rate ? `${job.rate.toFixed(job.rate < 10 ? 1 : 0)} fps` : '',
+    job.encoder ?? '',
+    job.phase ? phaseLabel(job, t) : '',
+  ].filter(Boolean).join(' · ');
+  return (
+    <div className="mt-2" title={details || undefined}>
+      {job.software ? <p className="mb-1.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('exportTray.software')}</p> : null}
+      <div className="flex items-baseline justify-between gap-2 tabular-nums">
+        <span className="text-[20px] font-semibold leading-none text-[var(--text)]">{pct}%</span>
+        <span className="text-[11.5px] text-[var(--text-muted)]">{left}</span>
+      </div>
+      <div role="progressbar" aria-label={status} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+        className="mt-2 h-[4px] overflow-hidden rounded-full bg-[var(--bg-field)]">
+        <div className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[600ms] ease-linear motion-reduce:transition-none" style={{ width: `${Math.max(pct, 1)}%` }} />
+      </div>
+      <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
+        <span role="status" data-export-phase={job.phase ?? 'preparing'} className={stalled ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}>{status}</span>
+        <span className="shrink-0 text-[var(--text-faint)]">{t('exportTray.elapsed').replace('{time}', formatDuration(elapsed))}</span>
+      </div>
+    </div>
+  );
 }
 
 function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; t: (k: string) => string }) {
@@ -254,41 +302,7 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
   if (job.status === 'waiting') {
     return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('exportTray.queued')}</p>;
   }
-  if (job.status === 'running') {
-    const pct = phasePercent(job);
-    const drawing = job.phase === 'rendering';
-    const parts = [
-      drawing && job.framesTotal ? `${job.framesDone}/${job.framesTotal}` : '',
-      drawing && job.rate ? `${job.rate.toFixed(job.rate < 10 ? 1 : 0)} fps` : '',
-      drawing && job.renderWorkers ? t('exportTray.workers').replace('{n}', String(job.renderWorkers)) : '',
-    ].filter(Boolean);
-    const left = drawing && job.etaMs != null ? t('exportTray.stageEta').replace('{time}', formatDuration(job.etaMs)) : '';
-    const label = phaseLabel(job, t);
-    const audioLabel = job.audioPhase && job.audioPhase !== job.phase ? t(`exportTray.phase.${job.audioPhase}`) : '';
-    return (
-      <div className="mt-1.5">
-        {job.software ? <p className="mb-1.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('exportTray.software')}</p> : null}
-        <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[11.5px] tabular-nums text-[var(--text)]">
-          <span role="status" data-export-phase={job.phase ?? 'preparing'}>
-            {label}{audioLabel && <span className="block text-[var(--text-muted)]">{audioLabel}</span>}
-          </span>
-          <PhaseElapsed at={job.phaseAt ?? job.startedAt ?? job.at} t={t} />
-        </div>
-        <div role="progressbar" aria-label={label} aria-valuenow={pct ?? undefined} className="h-[3px] overflow-hidden rounded-full bg-[var(--bg-field)]">
-          {pct == null ? <div className="h-full w-full rounded-full bg-[var(--accent)]/40 animate-pulse motion-reduce:animate-none" />
-            : <div className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-500" style={{ width: `${pct}%` }} />}
-        </div>
-        {(parts.length > 0 || left || job.encoder || pct != null) ? (
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums text-[var(--text-faint)]">
-            {parts.length > 0 ? <span>{parts.join(' · ')}</span> : null}
-            {left ? <span>{left}</span> : null}
-            {job.encoder ? <span className="rounded bg-[var(--bg-field)] px-1 py-px font-mono text-[10px]">{job.encoder}</span> : null}
-            {pct != null ? <span className="ml-auto">{pct}%</span> : null}
-          </p>
-        ) : null}
-      </div>
-    );
-  }
+  if (job.status === 'running') return <RunningLine job={job} t={t} />;
   if (job.status === 'done') {
     const took = job.startedAt && job.finishedAt ? formatDuration(job.finishedAt - job.startedAt) : '';
     /* a transparent export with nothing see-through: the file is fine, the element paints its own background */
