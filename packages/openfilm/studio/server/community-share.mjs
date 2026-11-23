@@ -639,7 +639,7 @@ function readCodeRequest(raw) {
   let from;
   if (r.from?.kind === 'github') {
     const repo = typeof r.from.repo === 'string' ? r.from.repo.trim() : '';
-    const path = typeof r.from.path === 'string' ? r.from.path.trim().replace(/^\/+|\/+$/g, '') : '';
+    const path = typeof r.from.path === 'string' ? /** @type {string} */ (r.from.path).trim().replace(/^\/+|\/+$/g, '') : '';
     const ref = typeof r.from.ref === 'string' && r.from.ref.trim() ? r.from.ref.trim() : undefined;
     if (!GITHUB_REPO.test(repo)) throw wrong('repo: the address of a public repository on GitHub');
     if (!REPO_PATH.test(path) || path.split('/').some((p) => p === '.' || p === '..')) throw wrong('path: a folder in the repository');
