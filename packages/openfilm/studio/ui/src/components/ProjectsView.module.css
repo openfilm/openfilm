@@ -651,17 +651,6 @@
 /* In the desktop sidebar's projects page (components/SidePage): its head and toolbar, then the list in the page's
    column under them. Each project is its cover, with its name and when it was last opened under it, as a design
    tool's file browser lists files: no box round it, the cover's edge lit when pointed at, the accent when picked. */
-/* the order, in words */
-.pageSort { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 11px; border-radius: 9px; color: var(--text); font-size: 13px; }
-.pageSort svg { flex: none; color: var(--text-muted); }
-.pageSort:hover, .pageSort[aria-expanded='true'] { background: var(--bg-hover); }
-.pageSort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* covers or a list: two buttons in one well, the one shown raised */
-.pageViews { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 34px; margin: 0 6px 0 4px; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }
-.pageViews button { display: grid; place-items: center; width: 34px; height: 30px; border-radius: 8px; color: var(--text-muted); }
-.pageViews button:hover { color: var(--text); }
-.pageViews button[aria-checked='true'] { background: color-mix(in srgb, var(--text) 13%, var(--bg-panel)); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
-.pageViews button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* a project whose folder is gone */
 .missingCover { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-faint); }
 :global([data-side-page-frame='projects']) .surface { scrollbar-gutter: auto; }

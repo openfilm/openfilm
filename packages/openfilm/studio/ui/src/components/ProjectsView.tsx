@@ -6,7 +6,6 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   FolderX,
-  List as ListIcon,
   ArrowRight,
   Check,
   ChevronDown,
@@ -52,7 +51,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { SidePageBar, SidePageHead, SidePageSearch, SidePageSteps, SidePageToolbar, useInSidePage } from './SidePage';
+import { nextTileSize, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
 
 /**
@@ -166,12 +165,12 @@ export function ProjectsView({
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [moving, setMoving] = React.useState<string[] | null>(null);
   const [context, setContext] = React.useState<{ x: number; y: number; keys: string[] } | null>(null);
-  /* the page's toolbar menus (the order; More), under the button pressed */
-  const [pageMenu, setPageMenu] = React.useState<{ kind: 'sort' | 'more'; x: number; y: number } | null>(null);
   /* the icons' size the grid goes back to from the list */
   const [gridSize, setGridSize] = React.useState<Exclude<ResourceView, 'list'>>(display === 'list' ? 'medium' : display);
   React.useEffect(() => { if (display !== 'list') setGridSize(display); }, [display]);
   const surface = React.useRef<HTMLDivElement>(null);
+  /* ⌘ (Ctrl) + the wheel, or a pinch, over the covers: a size bigger or smaller */
+  useWheelZoom(surface, (bigger) => { if (display !== 'list') onDisplay(nextTileSize(display, bigger)); }, inPage);
   const search = React.useRef<HTMLInputElement>(null);
   const dragging = React.useRef<string[]>([]);
   const [dropTarget, setDropTarget] = React.useState<string | null | undefined>(undefined);
@@ -421,6 +420,8 @@ export function ProjectsView({
     { id: 'github', icon: <Github size={14} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
     /* the desktop's page: an example film to start from, in the Community */
     ...(inPage ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
+    ...(inPage && display !== 'list' ? [{ id: 'sep-size', separator: true } as const, { id: 'size', icon: <LayoutGrid size={14} />, label: t('resourceCenter.view'),
+      submenu: TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) }] : []),
     { id: 'sep', separator: true },
     { id: 'all', label: t('library.selectAll'), disabled: !keys.length, onSelect: () => setSelected(new Set(keys)) },
   ];
@@ -721,7 +722,6 @@ export function ProjectsView({
           title={<span>{query ? t('projectBrowser.results') : trail.at(-1)?.name ?? t('projects.sideProjects')}</span>}
           note={!folderId && !query ? t('desktopNavigation.projectsNote') : undefined}
           actions={<>
-            {onBin ? <button type="button" className="side-page-quiet" data-open-recycle-bin="" onClick={onBin}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.title')}</button> : null}
             {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
           </>} />
         {/* the search at the left, the tools for the projects at the right */}
@@ -729,25 +729,15 @@ export function ProjectsView({
           <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
           <span className="side-page-fill" {...dropProps(folderId)} />
-          {/* the order, said in words: what it is now, the others in a menu */}
-          <button type="button" className={styles.pageSort} data-projects-sort={sort} aria-haspopup="menu" aria-expanded={pageMenu?.kind === 'sort'}
-            onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setPageMenu(pageMenu?.kind === 'sort' ? null : { kind: 'sort', x: box.right, y: box.bottom + 6 }); }}>
-            <ArrowUpDown size={15} strokeWidth={1.8} aria-hidden /><span>{t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}</span><ChevronDown size={14} strokeWidth={2} aria-hidden />
-          </button>
-          {/* how they are shown: covers or a list, side by side */}
-          <div className={styles.pageViews} role="radiogroup" aria-label={t('resourceCenter.view')}>
-            <Tooltip label={t(`resourceCenter.view_${gridSize}`)} side="bottom">
-              <button type="button" role="radio" aria-checked={display !== 'list'} aria-label={t(`resourceCenter.view_${gridSize}`)} onClick={() => onDisplay(gridSize)}><LayoutGrid size={16} strokeWidth={1.8} /></button>
-            </Tooltip>
-            <Tooltip label={t('resourceCenter.view_list')} side="bottom">
-              <button type="button" role="radio" aria-checked={display === 'list'} aria-label={t('resourceCenter.view_list')} onClick={() => onDisplay('list')}><ListIcon size={16} strokeWidth={1.8} /></button>
-            </Tooltip>
-          </div>
-          {/* the rest: a folder of the list, a project from elsewhere, the icons' size, the recycle bin */}
-          <Tooltip label={t('projectMenu.more')} side="bottom">
-            <button type="button" className="side-page-icon" aria-label={t('projectMenu.more')} aria-haspopup="menu" aria-expanded={pageMenu?.kind === 'more'} data-projects-more=""
-              onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setPageMenu(pageMenu?.kind === 'more' ? null : { kind: 'more', x: box.right, y: box.bottom + 6 }); }}><MoreHorizontal size={18} /></button>
-          </Tooltip>
+          {/* the order in words, covers or a list, the recycle bin: the same tools as the library's and the bin's */}
+          <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}
+            data={{ 'data-projects-sort': sort }}
+            items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
+          <SidePageViewSwitch list={display === 'list'} onGrid={() => onDisplay(gridSize)} onList={() => onDisplay('list')}
+            gridLabel={`${t(`resourceCenter.view_${gridSize}`)} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`} listLabel={t('resourceCenter.view_list')} />
+          {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
+            <button type="button" className="side-page-icon" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
+          </Tooltip> : null}
         </SidePageToolbar>
       </> : null}
       <div className={styles.body}>
@@ -958,18 +948,6 @@ export function ProjectsView({
           </footer>}
         </main>
       </div>
-      {pageMenu ? (
-        <ContextMenu x={pageMenu.x} y={pageMenu.y} align="end" onClose={() => setPageMenu(null)}
-          items={pageMenu.kind === 'sort'
-            ? SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))
-            : [
-              { id: 'folder', icon: <FolderPlus size={15} />, label: t('projects.newFolder'), onSelect: () => void newFolder() },
-              { id: 'open', icon: <FolderOpen size={15} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
-              { id: 'github', icon: <Github size={15} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
-              { id: 'sep-size', separator: true },
-              { id: 'size', icon: <LayoutGrid size={15} />, label: t('resourceCenter.view'), submenu: (['large', 'medium', 'small'] as const).map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) },
-            ]} />
-      ) : null}
       {context ? (
         <ContextMenu
           x={context.x}

@@ -99,6 +99,11 @@ type Filter = 'all' | 'video' | 'image' | 'audio' | 'page' | 'other';
 type SortKey = 'name' | 'time' | 'duration' | 'type';
 const FILTERS: readonly Filter[] = ['all', 'video', 'image', 'audio', 'page', 'other'];
 const SORTS: readonly SortKey[] = ['name', 'time', 'duration', 'type'];
+/** The kinds and the orders a page round the pane picks from its own toolbar (`browser.control`). */
+export const MEDIA_FILTERS = FILTERS;
+export const MEDIA_SORTS = SORTS;
+export type MediaFilter = Filter;
+export type MediaSort = SortKey;
 /** Tiles dragged inside the pane, to be moved into a folder: their paths, a line each (a name has no line break). */
 const FOLDER_DRAG = 'application/x-openfilm-media';
 const COPY_DRAG = 'application/x-openfilm-media-copy';
@@ -254,6 +259,9 @@ export interface MediaPoolProps {
     tileMin?: number;
     /** set by the pane: its own commands, for buttons drawn outside it */
     commands?: React.RefObject<MediaPoolCommands | null>;
+    /** the order, the kind shown and the search, picked on a toolbar of the page round the pane (the desktop's library
+        page): followed by the pane, whose own bar is then not drawn */
+    control?: { sort: SortKey; filter: Filter; query: string };
     display?: { value: ResourceView; onChange: (view: ResourceView) => void };
     empty?: { title: string; body?: string; canImport?: boolean };
     onOpen?: (file: WorkspaceResource) => void;
@@ -328,6 +336,10 @@ export function MediaPool({
     setFolderHistory(old => ({ ...old, index })); OPEN_FOLDER.set(projectId, rel); setAtState(rel); browser?.onFolder?.(rel); setQuery(''); setPicked([]);
   };
   const [query, setQuery] = React.useState('');
+  /* picked on the page's own toolbar (browser.control) */
+  const control = browser?.control;
+  React.useEffect(() => { if (control) setView((v) => (v.sort === control.sort && v.filter === control.filter ? v : { ...v, sort: control.sort, filter: control.filter })); }, [control?.sort, control?.filter]);
+  React.useEffect(() => { if (control) setQuery(control.query); }, [control?.query]);
   /** What is picked: files and folders by their project-relative path (lib/media-selection). */
   const [picked, setPicked] = React.useState<string[]>(() => (selectedPath ? [selectedPath] : []));
   /** The one clicked last: where a ⇧-click's run starts. */

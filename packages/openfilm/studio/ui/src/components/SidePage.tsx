@@ -15,7 +15,8 @@
  * bar says it (`useInSidePage`).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, LayoutGrid, List, Search, X } from 'lucide-react';
+import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { useT } from '@/i18n';
 import { useSideHistory } from '@/lib/side-history';
 import './SidePage.css';
@@ -108,3 +109,69 @@ export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDo
     </label>
   );
 }
+
+/**
+ * A toolbar's choice in words: what it is now (the order, the kind shown) and a chevron; pressed, the others in a menu,
+ * the one shown ticked. The same on every page's toolbar.
+ */
+export function SidePageMenuButton({ icon, label, items, data }: {
+  icon: React.ReactNode; label: string; items: readonly ContextMenuEntry[]; data?: Record<string, string>;
+}) {
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  return <>
+    <button ref={trigger} type="button" className="side-page-menu-button" aria-haspopup="menu" aria-expanded={Boolean(menu)} {...data}
+      onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: box.right, y: box.bottom + 6 }); }}>
+      {icon}<span>{label}</span><ChevronDown size={14} strokeWidth={2} aria-hidden />
+    </button>
+    {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" trigger={trigger} items={items} onClose={() => setMenu(null)} /> : null}
+  </>;
+}
+
+/** Covers (or tiles) or a list: two buttons in one well, the one shown raised. The same on every page's toolbar. */
+export function SidePageViewSwitch({ list, onGrid, onList, gridLabel, listLabel }: {
+  list: boolean; onGrid: () => void; onList: () => void; gridLabel: string; listLabel: string;
+}) {
+  return (
+    <div className="side-page-views" role="radiogroup">
+      <button type="button" role="radio" aria-checked={!list} aria-label={gridLabel} title={gridLabel} onClick={onGrid}><LayoutGrid size={16} strokeWidth={1.8} /></button>
+      <button type="button" role="radio" aria-checked={list} aria-label={listLabel} title={listLabel} onClick={onList}><List size={16} strokeWidth={1.8} /></button>
+    </div>
+  );
+}
+
+/** The sizes a grid's tiles step through, smallest first. */
+export const TILE_SIZES = ['small', 'medium', 'large'] as const;
+export type TileSize = (typeof TILE_SIZES)[number];
+/** The next size from `size`, bigger or smaller (the same at either end). */
+export const nextTileSize = (size: TileSize, bigger: boolean): TileSize =>
+  TILE_SIZES[Math.max(0, Math.min(TILE_SIZES.length - 1, TILE_SIZES.indexOf(size) + (bigger ? 1 : -1)))]!;
+
+/**
+ * ⌘ (Ctrl) and the scroll wheel, or a pinch on a trackpad, over `target`: the tiles a size bigger or smaller, a step
+ * for each bit of scrolling (not the window zoomed).
+ */
+export function useWheelZoom(target: React.RefObject<HTMLElement | null>, onStep: (bigger: boolean) => void, on = true) {
+  const latest = React.useRef(onStep);
+  latest.current = onStep;
+  React.useEffect(() => {
+    const el = target.current;
+    if (!el || !on) return undefined;
+    let sum = 0;
+    let last = 0;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const now = performance.now();
+      if (now - last > 350) sum = 0;
+      last = now;
+      sum += event.deltaY;
+      if (Math.abs(sum) >= 50) { latest.current(sum < 0); sum = 0; }
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [target, on]);
+}
+
+/** The key the wheel is zoomed with, as the system writes it. */
+export const ZOOM_KEY = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘' : 'Ctrl';

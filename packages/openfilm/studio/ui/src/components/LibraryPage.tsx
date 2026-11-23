@@ -10,7 +10,7 @@
  * page is where it is kept in order. OpenFilm's own things and the Community's are on the Community's page.
  */
 import * as React from 'react';
-import { AudioLines, ChevronDown, ChevronRight, FileQuestion, FolderOpen, Shapes, Upload, X } from 'lucide-react';
+import { ArrowUpDown, AudioLines, ChevronDown, ChevronRight, FileQuestion, FolderOpen, ListFilter, Shapes, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
@@ -18,12 +18,13 @@ import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, savedActions, savedSources, useSavedListing } from '@/lib/saved';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
-import { MediaPool, type ImportProgress, type MediaPoolCommands } from './MediaPool';
+import { MEDIA_FILTERS, MEDIA_SORTS, MediaPool, type ImportProgress, type MediaFilter, type MediaPoolCommands, type MediaSort } from './MediaPool';
 import { ContextMenu } from './ContextMenu';
-import { SidePageBar, SidePageFrame, SidePageHead, SidePageSteps } from './SidePage';
+import { nextTileSize, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
 import { sideHistory } from '@/lib/side-history';
 
 const PLACE_KEY = 'openfilm.library-page.place';
+const TOOLS_KEY = 'openfilm.library-page.tools';
 
 async function pick(title: string, folder: boolean): Promise<string[] | 'no-dialog'> {
   if (folder && studioHost?.folders?.pick) { const path = await studioHost.folders.pick({ title }); return path ? [path] : []; }
@@ -50,6 +51,21 @@ export function LibraryPage() {
   const [at, setAt] = React.useState('');
   const [query, setQuery] = React.useState('');
   const [display, setDisplay] = React.useState<ResourceView>(readResourceView);
+  /* the toolbar's choices, kept on this computer: the kind shown, the order (the same tools as the projects') */
+  const [tools, setTools] = React.useState<{ filter: MediaFilter; sort: MediaSort }>(() => {
+    try {
+      const kept = JSON.parse(localStorage.getItem(TOOLS_KEY) ?? 'null') as { filter?: MediaFilter; sort?: MediaSort } | null;
+      return { filter: kept?.filter && MEDIA_FILTERS.includes(kept.filter) ? kept.filter : 'all', sort: kept?.sort && MEDIA_SORTS.includes(kept.sort) ? kept.sort : 'time' };
+    } catch { return { filter: 'all', sort: 'time' }; }
+  });
+  const pickTools = (next: Partial<typeof tools>) => setTools((was) => {
+    const now = { ...was, ...next };
+    try { localStorage.setItem(TOOLS_KEY, JSON.stringify(now)); } catch { /* private window */ }
+    return now;
+  });
+  const [gridSize, setGridSize] = React.useState<TileSize>(display === 'list' ? 'medium' : display);
+  React.useEffect(() => { if (display !== 'list') setGridSize(display); }, [display]);
+  const files = React.useRef<HTMLDivElement>(null);
   const [picked, setPicked] = React.useState<WorkspaceResource | null>(null);
   const commands = React.useRef<MediaPoolCommands | null>(null);
   const listing = useSavedListing(Boolean(current), true, { base: current ? relOf(current.path) : '', at, query });
@@ -61,6 +77,8 @@ export function LibraryPage() {
     try { localStorage.setItem(PLACE_KEY, path); } catch { /* private window */ }
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
+  /* ⌘ (Ctrl) + the wheel, or a pinch, over the files: their tiles a size bigger or smaller */
+  useWheelZoom(files, (bigger) => { if (display !== 'list') show(nextTileSize(display, bigger)); }, Boolean(current));
   /* the file picked is shown while it is still there (deleted or moved: the panel closes) */
   const inHand = picked && listing.ready && listing.files.some(file => file.path === picked.path) ? picked : null;
   const go = (path: string) => setGoTo(old => ({ path, seq: (old?.seq ?? 0) + 1 }));
@@ -114,9 +132,20 @@ export function LibraryPage() {
       <SidePageHead title={title} note={crumbs.length ? undefined : t('desktopNavigation.libraryNote')} actions={actions} />
       {placesMenu ? <ContextMenu x={placesMenu.x} y={placesMenu.y} trigger={placesButton} onClose={() => setPlacesMenu(null)}
         items={folders.map(folder => ({ id: folder.path, label: folder.name, checked: folder.path === current?.path, onSelect: () => choose(folder.path) }))} /> : null}
-      {current ? (
+      {current ? <>
+        {/* the search at the left; the kind shown, the order, tiles or a list at the right: the projects' tools */}
+        <SidePageToolbar>
+          <SidePageSearch value={query} onChange={setQuery} placeholder={t('resourceCenter.searchIn').replace('{name}', current.name)} />
+          <span className="side-page-fill" />
+          <SidePageMenuButton icon={<ListFilter size={15} strokeWidth={1.8} aria-hidden />} label={t(`media.filter_${tools.filter}`)} data={{ 'data-library-kind': tools.filter }}
+            items={MEDIA_FILTERS.map((filter) => ({ id: filter, label: t(`media.filter_${filter}`), checked: tools.filter === filter, onSelect: () => pickTools({ filter }) }))} />
+          <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={t(`media.sort_${tools.sort}`)}
+            items={MEDIA_SORTS.map((sort) => ({ id: sort, label: t(`media.sort_${sort}`), checked: tools.sort === sort, onSelect: () => pickTools({ sort }) }))} />
+          <SidePageViewSwitch list={display === 'list'} onGrid={() => show(gridSize)} onList={() => show('list')}
+            gridLabel={`${t(`resourceCenter.view_${gridSize}`)} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`} listLabel={t('resourceCenter.view_list')} />
+        </SidePageToolbar>
         <div className="flex min-h-0 min-w-0 flex-1">
-          <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
+          <div ref={files} className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
             <MediaPool
               key={current.path}
               projectId={current.path}
@@ -139,6 +168,7 @@ export function LibraryPage() {
                 explorer: { title: current.name, onUp: () => {}, canUp: at !== '' },
                 ...(goTo ? { folder: goTo } : {}),
                 display: { value: display, onChange: show },
+                control: { sort: tools.sort, filter: tools.filter, query },
                 transfer: savedActions.transfer,
                 commands,
               }}
@@ -146,7 +176,7 @@ export function LibraryPage() {
           </div>
           {inHand ? <Details file={inHand} onClose={() => setPicked(null)} /> : null}
         </div>
-      ) : (
+      </> : (
         <p role="status" className="px-[var(--page-x)] py-10 text-[13px] text-[var(--text-muted)]">{ready ? t('desktopNavigation.libraryEmpty') : ''}</p>
       )}
     </SidePageFrame>
