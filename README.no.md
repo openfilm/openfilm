@@ -86,7 +86,7 @@ Fellesskapet er en åpen standard for alt du kan legge til i OpenFilm, og hvem s
 - **Ressurser** er musikk, lydeffekter, overganger, effekter, tekststiler, klistremerker og maler.
 - **Eksempler** er komplette prosjekter du kan lære av og remikse.
 
-Hver av dem er en vanlig mappe. Legg til en fra Fellesskap-vinduet i OpenFilm, eller lag din egen: [lag en plugin](packages/openfilm/plugins/README.md), [skriv en ferdighet](https://github.com/openfilm/community/blob/main/SPEC.md), [del ressurser](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), eller del en ferdig film som eksempel, og før den så opp i [openfilm/community](https://github.com/openfilm/community).
+Hver av dem er en vanlig mappe. Legg til en fra Fellesskap-vinduet i OpenFilm, eller lag din egen: [lag en plugin](packages/openfilm/plugins/README.md), [skriv en ferdighet](https://openfilm.dev/docs/community/skills/), [del ressurser](https://openfilm.dev/docs/community/), eller del en ferdig film som eksempel, og før den så opp i [OpenFilm-fellesskapet](https://openfilm.dev/community/).
 
 ### Slik fungerer det
 

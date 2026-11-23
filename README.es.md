@@ -86,7 +86,7 @@ La Comunidad es un estándar abierto para todo lo que puedes añadir a OpenFilm,
 - **Los recursos** son música, efectos de sonido, transiciones, efectos, estilos de texto, stickers y plantillas.
 - **Los ejemplos** son proyectos completos para aprender de ellos y remezclarlos.
 
-Cada uno es una carpeta normal. Añade uno desde la ventana Comunidad de OpenFilm o crea el tuyo: [crea un plugin](packages/openfilm/plugins/README.md), [escribe una habilidad](https://github.com/openfilm/community/blob/main/SPEC.md), [comparte recursos](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) o comparte un vídeo terminado como ejemplo, y luego regístralo en [openfilm/community](https://github.com/openfilm/community).
+Cada uno es una carpeta normal. Añade uno desde la ventana Comunidad de OpenFilm o crea el tuyo: [crea un plugin](packages/openfilm/plugins/README.md), [escribe una habilidad](https://openfilm.dev/docs/community/skills/), [comparte recursos](https://openfilm.dev/docs/community/) o comparte un vídeo terminado como ejemplo, y luego regístralo en [la Comunidad de OpenFilm](https://openfilm.dev/community/).
 
 ### Cómo funciona
 

@@ -1,25 +1,27 @@
 // @ts-check
 /**
- * `openfilm publish [folder]`: a workbench or a skill read as the community's review will read it, before it is
- * published, and what to do next. It only reads: nothing in the folder is run.
+ * `openfilm publish [folder] [--share] [--kind skill|workbench|connector]`: a workbench or a skill read as the
+ * Community's checks will read it, before it is shared, and what to do next. Reading never runs anything in the folder.
  *
  * What it says: what the item is (a workbench when it has a page, a program or an element; else a skill), what it
- * declares it may do, what it is missing to be listed (a SKILL.md with a name and a description, an openfilm.json with
- * a title and a summary, a version, a licence file), and what the community's scan finds (src/community-scan.mjs, the
- * same scan as the review's). Ready when nothing high is found and nothing required is missing; then the steps to list
- * it: a public repository, a tag, and a pull request to the community's index, which an AI review reads in full.
+ * declares it may do, what it is missing (a SKILL.md with a name and a description, an openfilm.json with a title and a
+ * summary, a version), and what the Community's scan finds (src/community-scan.mjs, the same scan the service runs).
+ * Ready when nothing high is found and nothing required is missing.
+ *
+ * `--share`: once ready, its files go to OpenFilm's service under the account signed in here, for the Community's
+ * reviewers (studio/server/community-share.mjs shareCodeNow). It is shared under the licence its files give, MIT when
+ * they give none. With no `--share`, the way to share it is said.
  */
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { isPlugin, readSkill } from './skills.mjs';
 import { scanFolder } from './community-scan.mjs';
 
-/** Where the community's index and its rules are. */
-export const COMMUNITY_REPO = 'https://github.com/openfilm/community';
+/** Where the Community's rules for skills are. */
+export const COMMUNITY_GUIDE = 'https://openfilm.dev/docs/community/';
 
 /**
- * A workbench or a skill read as the community's review will read it: what it is and may do, what it lacks to be
- * listed, what the scan finds, and whether it is ready (nothing high, nothing missing). Nothing in it is run.
+ * A workbench or a skill read as the Community's checks will read it: what it is and may do, what it lacks, what the
+ * scan finds, and whether it is ready (nothing high, nothing missing). Nothing in it is run.
  * @param {string} folder
  */
 export function publishCheck(folder) {
@@ -30,10 +32,10 @@ export function publishCheck(folder) {
   if (!skill.description) missing.push('description');
   if (!skill.shown?.title?.en || !skill.shown?.summary?.en) missing.push('title');
   if (!skill.version) missing.push('version');
-  if (!['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(folder, f)) || existsSync(join(folder, '..', '..', f)))) missing.push('license');
   const findings = scanFolder(folder);
   return {
     name: skill.name, kind: isPlugin(skill) ? /** @type {const} */ ('workbench') : /** @type {const} */ ('skill'), version: skill.version ?? null,
+    title: skill.shown?.title?.en ?? null, summary: skill.shown?.summary?.en ?? null, description: skill.description,
     network: skill.network?.domains ?? [], scripts: skill.scripts.length, program: Boolean(skill.program), element: Boolean(skill.element),
     missing, findings, ready: !missing.length && !findings.some((f) => f.severity === 'high'),
   };
@@ -43,18 +45,24 @@ const SAID = /** @type {Record<string, string>} */ ({
   description: 'SKILL.md has no description: say when an agent uses it.',
   title: 'openfilm.json needs a title and a summary, in English at least (five languages are best).',
   version: 'openfilm.json needs a version (1.0.0).',
-  license: 'No licence file: the community lists open-source items only (an OSI licence).',
 });
 
-/** @param {string[]} args @param {string} run how `openfilm` is typed here @returns {Promise<{ ok: boolean, lines: string[], usage?: boolean }>} */
-export async function publishCommand(args, run) {
-  const folder = resolve(args.find((a) => !a.startsWith('-')) ?? '.');
+/**
+ * @param {string[]} args @param {string} run how `openfilm` is typed here
+ * @param {{ share?: typeof import('../studio/server/community-share.mjs').shareCodeNow }} [o] the share (the tests' own)
+ * @returns {Promise<{ ok: boolean, lines: string[], usage?: boolean }>}
+ */
+export async function publishCommand(args, run, { share } = {}) {
+  const value = (/** @type {string} */ flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const kindAsked = value('--kind');
+  const folder = resolve(args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--kind') ?? '.');
   const check = publishCheck(folder);
   if (!check) return { ok: false, usage: true, lines: [`${run} publish: ${folder} has no SKILL.md. Name the folder of a workbench or a skill.`] };
+  if (kindAsked !== undefined && !['skill', 'workbench', 'connector'].includes(kindAsked)) return { ok: false, usage: true, lines: [`${run} publish: --kind is skill, workbench or connector.`] };
   const { findings, missing } = check;
   const high = findings.filter((f) => f.severity === 'high');
   const lines = [
-    `${check.name}: a ${check.kind}${check.version ? `, ${check.version}` : ''}.`,
+    `${check.name}: a ${kindAsked ?? check.kind}${check.version ? `, ${check.version}` : ''}.`,
     `May reach: ${check.network.length ? check.network.join(', ') : 'no network address'}.${check.scripts ? ` Brings ${check.scripts} script${check.scripts === 1 ? '' : 's'}, run with the agent's access.` : ''}${check.program ? ' Runs a program of its own.' : ''}${check.element ? ' Runs inside the editor (reviewed by a person).' : ''}`,
   ];
   if (missing.length) lines.push('', 'Missing:', ...missing.map((m) => `  - ${SAID[m]}`));
@@ -62,8 +70,32 @@ export async function publishCommand(args, run) {
     lines.push('', `The scan found ${findings.length} (${high.length} high):`);
     for (const f of [...high, ...findings.filter((f) => f.severity !== 'high')]) lines.push(`  ${f.severity.padEnd(6)} ${f.rule}  ${f.file}${f.line ? `:${f.line}` : ''}  ${f.quote}`);
   }
-  lines.push('', check.ready
-    ? `Ready. Next: push it to a public GitHub repository, tag ${check.version}, then list it in the community: ${COMMUNITY_REPO} (README, "Publish"). OpenFilm's Community window (Publish) does the listing for you. An AI review reads every version in full; a person decides for a new publisher, more permissions or anything high.`
-    : 'Not ready: fix what is above, then run this again. The review would ask for the same.');
-  return { ok: check.ready, lines };
+  if (!check.ready) {
+    lines.push('', 'Not ready: fix what is above, then run this again. The Community\'s checks would ask for the same.');
+    return { ok: false, lines };
+  }
+  if (!args.includes('--share')) {
+    lines.push('', `Ready. Share it for review: ${run} publish ${args.filter((a) => a !== '--share').join(' ')}${args.length ? ' ' : ''}--share (signed in to OpenFilm), or from OpenFilm's Community (Publish). Shared under the licence its files give, MIT when they give none; the Community's reviewers read it before it is listed. ${COMMUNITY_GUIDE}`);
+    return { ok: true, lines };
+  }
+  const about = (check.summary ?? check.description ?? '').trim().slice(0, 300);
+  if (about.length < 10) {
+    lines.push('', 'Not shared: openfilm.json\'s summary (or SKILL.md\'s description) is what people read about it; make it 10 characters at least.');
+    return { ok: false, lines };
+  }
+  const shareNow = share ?? (await import('../studio/server/community-share.mjs')).shareCodeNow;
+  try {
+    const submission = await shareNow({
+      language: 'en', agreed: true, kind: kindAsked ?? check.kind, name: check.name, title: (check.title ?? check.name).slice(0, 80), about,
+      from: { kind: 'folder', folder },
+    });
+    const state = submission?.state;
+    lines.push('', state === 'reviewing'
+      ? 'Shared: the Community\'s reviewers answer within 48 hours. See how it goes in OpenFilm\'s Community (Publish, Your submissions).'
+      : `Not taken: ${submission?.note ?? state ?? 'the service did not say why'}`);
+    return { ok: state === 'reviewing', lines };
+  } catch (e) {
+    lines.push('', `Not shared: ${e instanceof Error ? e.message : String(e)}`);
+    return { ok: false, lines };
+  }
 }

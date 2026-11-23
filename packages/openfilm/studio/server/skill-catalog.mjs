@@ -23,14 +23,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
-import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, discoverDir, discoverFolder, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn } from '../../src/skills.mjs';
+import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn } from '../../src/skills.mjs';
+import { communityService, fetchCommunityIndex } from './community-index.mjs';
 import { downloadFiles, listFiles } from './fetch-github.mjs';
 import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
 
-/** The index Discover reads. */
-/* the community's repository, renamed from openfilm/skills (its old address still answers, through GitHub's redirect,
-   for the OpenFilm that read it there) */
+/**
+ * OpenFilm's own index, the one Discover reads: from OpenFilm's service, or the Community's repository on GitHub when
+ * the service cannot be reached (community-index.mjs). Its address on GitHub stands for it, as other indexes are named
+ * by theirs.
+ */
 export const INDEX_URL = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
 /** How long what the index said is fresh enough not to read it again when Discover opens. */
 export const FRESH_MS = 10 * 60 * 1000;
@@ -39,8 +42,10 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export const REFRESH_TIMEOUT_MS = 15_000;
 
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
-/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string }} IndexEntry
- *  `from`: the address of the other community index it came from (none: OpenFilm's own, openfilm/community) */
+/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string }} IndexEntry
+ *  `from`: the address of the other community index it came from (none: OpenFilm's own, openfilm/community). `via`: shared
+ *  from OpenFilm, its files OpenFilm's service serves; `owner` its account in the Community, `repo` that account's page,
+ *  `commit` the digest of its files (hostedCommit) */
 /** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[] }} Catalog usable entries, the current index, and failed downloads */
 
 export const catalogDir = discoverDir;
@@ -115,20 +120,63 @@ export function manifestFiles(value) {
 }
 
 const KNOWN_KINDS = new Set(['skill', 'workbench']);
+/* a folder of a repository: names joined by slashes, none of them `.` or `..`; or the repository's top */
+const REPO_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
+const ACCOUNT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
 /**
- * The entries of an index that are well formed (as openfilm/community checks them); the rest are left out.
+ * A skill shared from OpenFilm stands at the digest of its files, as one from GitHub stands at a commit: the SHA-256 of
+ * the JSON of `[path, size, sha256]` for each file in the order of their paths, its first 40 hex digits.
+ * @param {CatalogFile[]} files
+ */
+export function hostedCommit(files) {
+  const rows = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((f) => [f.path, f.size, f.sha256]);
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 40);
+}
+
+/**
+ * The entries of an index that are well formed (as openfilm/community checks them); the rest are left out. A skill
+ * shared from OpenFilm (`via: openfilm`: its account, its version and every file) is one too.
  * @param {unknown} index @returns {IndexEntry[]}
  */
 export function indexEntries(index) {
   const skills = /** @type {any} */ (index)?.version === 1 && Array.isArray(/** @type {any} */ (index).skills) ? /** @type {any[]} */ (/** @type {any} */ (index).skills) : [];
   /* the kinds this app adds (a workbench is a skill with a page); a kind listed later (a connector…) waits for an app that knows it */
-  return skills.filter((e) => (e?.kind === undefined || KNOWN_KINDS.has(e.kind)) && typeof e?.name === 'string' && SKILL_NAME.test(e.name)
-    && typeof e.repo === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(e.repo)
-    && e.path === `skills/${e.name}` && typeof e.version === 'string' && /^\d+\.\d+\.\d+$/.test(e.version)
-    && typeof e.commit === 'string' && /^[0-9a-f]{40}$/.test(e.commit) && (e.files === undefined || manifestFiles(e.files)))
-    .map((e) => ({ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}),
-      ...(typeof e.from === 'string' && SOURCE_ADDRESS.test(e.from) ? { from: e.from } : {}) }));
+  const known = (/** @type {any} */ e) => (e?.kind === undefined || KNOWN_KINDS.has(e.kind)) && typeof e?.name === 'string' && SKILL_NAME.test(e.name)
+    && typeof e.version === 'string' && /^\d+\.\d+\.\d+$/.test(e.version);
+  const from = (/** @type {any} */ e) => (typeof e.from === 'string' && SOURCE_ADDRESS.test(e.from) ? { from: e.from } : {});
+  return skills.flatMap((e) => {
+    if (!known(e)) return [];
+    if (e.via === 'openfilm') {
+      const files = typeof e.owner === 'string' && ACCOUNT.test(e.owner) ? manifestFiles(e.files) : null;
+      return files ? [{ name: e.name, repo: hostedRepo(e.owner), path: '', version: e.version, commit: hostedCommit(files), files, via: /** @type {const} */ ('openfilm'), owner: e.owner, ...from(e) }] : [];
+    }
+    if (typeof e.repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(e.repo) || typeof e.path !== 'string' || !REPO_PATH.test(e.path)
+      || e.path.split('/').some((/** @type {string} */ p) => p === '.' || p === '..') || typeof e.commit !== 'string' || !/^[0-9a-f]{40}$/.test(e.commit)
+      || (e.files !== undefined && !manifestFiles(e.files))) return [];
+    return [{ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}), ...from(e) }];
+  });
+}
+
+/**
+ * A skill shared from OpenFilm, its files fetched from OpenFilm's service into `dir`, each the size and SHA-256 its
+ * entry says. @param {IndexEntry} e @param {string} dir @param {{ signal: AbortSignal, get: typeof fetch }} options
+ */
+async function downloadHosted(e, dir, { signal, get }) {
+  const res = await get(`${communityService()}/v1/community/skills/${e.owner}/${e.name}`, { signal, headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`OpenFilm's service answered ${res.status} for ${e.owner}/${e.name}.`);
+  const served = /** @type {{ skill?: { files?: Array<{ path: string, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
+  for (const file of e.files ?? []) {
+    const at = served.find((f) => f.path === file.path && f.sha256 === file.sha256)?.url;
+    if (typeof at !== 'string' || !/^https?:\/\//.test(at)) throw new Error(`${file.path} is not served.`);
+    const got = await get(at, { signal });
+    if (!got.ok) throw new Error(`${file.path}: ${got.status}`);
+    const bytes = Buffer.from(await got.arrayBuffer());
+    if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
+    const parts = file.path.split('/');
+    await mkdir(join(dir, ...parts.slice(0, -1)), { recursive: true });
+    await writeFile(join(dir, ...parts), bytes);
+  }
 }
 
 /**
@@ -188,6 +236,8 @@ async function refresh({ signal, hosts, get }) {
   const from = process.env.OPENFILM_SKILLS_INDEX || INDEX_URL;
   /** @param {string} at */
   const readIndex = async (at) => {
+    /* OpenFilm's own: its service first, the repository on GitHub after it */
+    if (at === INDEX_URL) return (await fetchCommunityIndex(get, { signal })).raw;
     let read;
     if (/^https:\/\//.test(at)) {
       /* asked past any cache between (GitHub's raw files are cached for minutes): what the index says now */
@@ -226,11 +276,17 @@ async function refresh({ signal, hosts, get }) {
     const at = repoOf(e.repo);
     const work = `${folder}.fetching-${process.pid}-${randomUUID()}`;
     try {
-      const files = e.files ?? await listFiles(at, e.commit, e.path.split('/'), { signal, hosts });
-      if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
-      await mkdir(work, { recursive: true });
-      await downloadFiles(at, e.commit, e.path.split('/'), files, { dir: work, signal, hosts });
-      await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+      if (e.via === 'openfilm') {
+        await mkdir(work, { recursive: true });
+        await downloadHosted(e, work, { signal, get });
+        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ via: 'openfilm', owner: e.owner, commit: e.commit, version: e.version }, null, 2)}\n`);
+      } else {
+        const files = e.files ?? await listFiles(at, e.commit, e.path ? e.path.split('/') : [], { signal, hosts });
+        if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
+        await mkdir(work, { recursive: true });
+        await downloadFiles(at, e.commit, e.path ? e.path.split('/') : [], files, { dir: work, signal, hosts });
+        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+      }
       if (!complete(e, work)) throw new Error('The skill download is incomplete.');
       await rm(folder, { recursive: true, force: true });
       await rename(work, folder);

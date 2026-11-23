@@ -58,21 +58,23 @@ test('a listing without a path: the top of its own repository', () => {
   assert.equal(one.poster, `https://raw.githubusercontent.com/ana/dot-lab/${commit}/look.jpg`);
 });
 
-test('news: those of today, newest first, English always there; a link is https or a line of the Community', () => {
+test('news: those of today, newest first, English always there; a link is https or a line of the Community, a picture https', () => {
   const news = readNews({
     news: [
       { id: 'old', title: { en: 'Old' }, from: '2026-10-01', until: '2026-10-31' },
       { id: 'later', title: { en: 'Later' }, from: '2026-12-01' },
-      { id: 'a', title: { en: 'A', 'zh-CN': '甲' }, text: { en: 'Line' }, from: '2026-11-01', link: 'openfilm://community/examples', image: 'news/a.jpg' },
+      { id: 'a', title: { en: 'A', 'zh-CN': '甲' }, text: { en: 'Line' }, from: '2026-11-01', link: 'openfilm://community/examples', image: 'https://openfilm.dev/library/community/v1/blobs/a.jpg' },
+      { id: 'c', title: { en: 'C' }, from: '2026-11-02', image: 'news/c.jpg' },
       { id: 'b', title: { en: 'B' }, from: '2026-11-10', until: '2026-11-30', link: 'javascript:alert(1)' },
       { id: 'no-english', title: { 'zh-CN': '无' }, from: '2026-11-01' },
     ],
   }, '2026-11-17');
-  assert.deepEqual(news.map((n) => n.id), ['b', 'a']);
+  assert.deepEqual(news.map((n) => n.id), ['b', 'c', 'a']);
+  assert.equal(news[1].image, null, 'a path in a repository is no picture');
   assert.equal(news[0].link, null, 'only https or openfilm://community/<line>');
-  assert.deepEqual(news[1], {
+  assert.deepEqual(news[2], {
     id: 'a', title: { en: 'A', 'zh-CN': '甲' }, text: { en: 'Line' }, from: '2026-11-01', until: null, link: 'openfilm://community/examples',
-    image: 'https://raw.githubusercontent.com/openfilm/community/main/news/a.jpg',
+    image: 'https://openfilm.dev/library/community/v1/blobs/a.jpg',
   });
   assert.deepEqual(readNews(null), []);
 });

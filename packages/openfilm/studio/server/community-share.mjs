@@ -133,7 +133,8 @@ const PROFILE_MAX_AGE_MS = 5 * 60_000;
  * @param {string} name @param {Options & { now?: number }} [o] @returns {Promise<Profile | null>}
  */
 export async function publicProfile(name, { fetch: get, now = Date.now() } = {}) {
-  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) return null;
+  /* a name in the Community, or a UID (a number from 1) */
+  if (!/^[1-9][0-9]{0,14}$|^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(name)) return null;
   const kept = publicProfiles.get(name);
   if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return kept.profile;
   try {
@@ -584,4 +585,150 @@ export async function withdrawSubmission(id, { fetch: get } = {}) {
   if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'which submission?');
   const { submission } = await ask('POST', `/v1/community/submissions/${id}/withdraw`, { key, fetch: get, timeoutMs: 60_000 });
   return { submission: /** @type {Submission} */ (submission) };
+}
+
+/* ── a skill, workbench or connector ──────────────────────────────────────── */
+
+/** What the Community takes as a skill, workbench or connector (its service's own limits). */
+export const CODE_LIMITS = { files: 300, bytes: 30 * MIB, fileBytes: 10 * MIB };
+const CODE_KINDS = /** @type {const} */ (['skill', 'workbench', 'connector']);
+const GITHUB_REPO = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(?:\.git)?\/?$/;
+/* a folder of a repository, or its top */
+const REPO_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
+
+/**
+ * Every file of a folder that goes with a shared skill, by its path inside it, with its size and SHA-256: dotfiles,
+ * `.git` and `node_modules` left out, an empty file left out (nothing to share); a link to somewhere else refused.
+ * @param {string} folder @returns {Promise<Array<{ path: string, bytes: number, sha256: string, abs: string }>>}
+ */
+export async function codeFiles(folder) {
+  /** @type {Array<{ path: string, bytes: number, sha256: string, abs: string }>} */
+  const out = [];
+  let total = 0;
+  /** @param {string} dir @param {string} rel */
+  const walk = async (dir, rel) => {
+    for (const entry of (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const abs = join(dir, entry.name), path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isSymbolicLink()) throw wrong(`${path} is a link to somewhere else: a shared skill holds its own files.`);
+      if (entry.isDirectory()) { await walk(abs, path); continue; }
+      if (!entry.isFile()) continue;
+      const { size } = await stat(abs);
+      if (!size) continue;
+      if (size > CODE_LIMITS.fileBytes) throw wrong(`${path} is over ${CODE_LIMITS.fileBytes / MIB} MiB.`);
+      total += size;
+      if (out.length >= CODE_LIMITS.files) throw wrong(`It holds more than ${CODE_LIMITS.files} files.`);
+      if (total > CODE_LIMITS.bytes) throw wrong(`It is over ${CODE_LIMITS.bytes / MIB} MiB.`);
+      out.push({ path, bytes: size, sha256: await sha256OfFile(abs), abs });
+    }
+  };
+  await walk(folder, '');
+  return out;
+}
+
+/** What the editor asked to share, read strictly. @param {unknown} raw */
+function readCodeRequest(raw) {
+  const r = /** @type {Record<string, any>} */ (raw && typeof raw === 'object' ? raw : {});
+  if (r.agreed !== true) throw wrong('Say first that this work is yours to share.');
+  if (!LANGUAGES.includes(r.language)) throw wrong('language: the language the words are written in');
+  if (!CODE_KINDS.includes(r.kind)) throw wrong('kind: a skill, a workbench or a connector');
+  if (typeof r.name !== 'string' || !SLUG.test(r.name) || r.name.length > 40) throw wrong('It needs a short name of lowercase letters, digits and dashes.');
+  const title = text(r.title, 1, 80), about = text(r.about, 10, 300);
+  if (!title) throw wrong('It needs a title of at most 80 characters.');
+  if (!about) throw wrong('It needs a description of 10 to 300 characters.');
+  let from;
+  if (r.from?.kind === 'github') {
+    const repo = typeof r.from.repo === 'string' ? r.from.repo.trim() : '';
+    const path = typeof r.from.path === 'string' ? r.from.path.trim().replace(/^\/+|\/+$/g, '') : '';
+    const ref = typeof r.from.ref === 'string' && r.from.ref.trim() ? r.from.ref.trim() : undefined;
+    if (!GITHUB_REPO.test(repo)) throw wrong('repo: the address of a public repository on GitHub');
+    if (!REPO_PATH.test(path) || path.split('/').some((p) => p === '.' || p === '..')) throw wrong('path: a folder in the repository');
+    if (ref !== undefined && !/^[\w./-]{1,100}$/.test(ref)) throw wrong('ref: a branch, a tag or a commit');
+    from = { kind: /** @type {const} */ ('github'), repo, path, ...(ref ? { ref } : {}) };
+  } else if (r.from?.kind === 'folder' && typeof r.from.folder === 'string') from = { kind: /** @type {const} */ ('folder'), folder: r.from.folder };
+  else throw wrong('from: a folder of yours, or a repository on GitHub');
+  return { language: /** @type {string} */ (r.language), kind: /** @type {typeof CODE_KINDS[number]} */ (r.kind), name: r.name, title, about, from };
+}
+
+/**
+ * Shares a skill, workbench or connector, in the background, as startShare does: its folder's files uploaded (those
+ * OpenFilm's service lacks), or read by the service from a public GitHub repository at a commit. `from.folder` is a
+ * folder on this computer (the server resolves one of the person's own skills to it).
+ * @param {unknown} raw @param {Options} [o] @returns {Promise<{ job: string }>}
+ */
+export async function startCodeShare(raw, { fetch: get = fetch } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const asked = readCodeRequest(raw);
+  const now = Date.now();
+  for (const [id, job] of jobs) if (now - job.at > JOB_KEPT_MS) jobs.delete(id);
+  const id = randomUUID();
+  /** @type {ShareJob & { at: number }} */
+  const job = { state: 'preparing', sent: 0, total: 0, at: now };
+  jobs.set(id, job);
+  void runCodeShare(asked, key, get, job).catch((e) => failed(job, e));
+  return { job: id };
+}
+
+/**
+ * Shares a skill, workbench or connector and waits for it (`openfilm publish --share`): the submission as the service
+ * answered it once it is in review (or refused). Throws as startCodeShare's job would fail.
+ * @param {unknown} raw @param {Options & { onProgress?: (job: ShareJob) => void }} [o] @returns {Promise<Submission | undefined>}
+ */
+export async function shareCodeNow(raw, { fetch: get = fetch, onProgress } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  /** @type {ShareJob & { at: number }} */
+  const job = { state: 'preparing', sent: 0, total: 0, at: Date.now() };
+  await runCodeShare(readCodeRequest(raw), key, get, job, onProgress);
+  return job.submission;
+}
+
+/** A job that failed, saying why. @param {ShareJob} job @param {unknown} e */
+function failed(job, e) {
+  job.state = 'failed';
+  job.error = e instanceof Error ? e.message : String(e);
+  const extra = e instanceof HttpError ? /** @type {Record<string, unknown> | undefined} */ (e.extra) : undefined;
+  if (typeof extra?.code === 'string') job.code = extra.code;
+  if (extra?.submission && typeof extra.submission === 'object') job.submission = /** @type {Submission} */ (extra.submission);
+}
+
+/**
+ * A skill's share, start to end. @param {ReturnType<typeof readCodeRequest>} asked @param {string} key
+ * @param {typeof fetch} get @param {ShareJob} job @param {(job: ShareJob) => void} [onProgress]
+ */
+async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
+  {
+    const words = { language: asked.language, agreed: true, kind: asked.kind, name: asked.name, title: asked.title, about: asked.about };
+    if (asked.from.kind === 'github') {
+      job.state = 'handing';
+      onProgress(job);
+      const made = await ask('POST', '/v1/community/code', { key, body: { ...words, from: asked.from }, fetch: get, timeoutMs: 120_000 });
+      job.submission = made.submission;
+      job.state = 'done';
+      onProgress(job);
+      return;
+    }
+    const files = await codeFiles(asked.from.folder);
+    const local = new Map(files.map((f) => [f.sha256, f]));
+    const made = await ask('POST', '/v1/community/code', { key, body: { ...words, from: { kind: 'upload', files: files.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })) } }, fetch: get, timeoutMs: 60_000 });
+    job.submission = made.submission;
+    /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
+    const uploads = Array.isArray(made.uploads) ? made.uploads : [];
+    job.state = 'uploading';
+    job.total = uploads.reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
+    const pending = [...uploads];
+    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
+      for (let to = pending.shift(); to; to = pending.shift()) {
+        const file = local.get(to.sha256);
+        if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this share.', { code: 'failed' });
+        await put(to, { abs: file.abs }, get, (n) => { job.sent += n; onProgress(job); });
+      }
+    }));
+    job.state = 'handing';
+    onProgress(job);
+    job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 120_000 })).submission;
+    job.state = 'done';
+    onProgress(job);
+  }
 }

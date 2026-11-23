@@ -317,7 +317,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       {/* the quiet end: reporting one from the community */}
       {ownerOf(skill) !== 'openfilm' && skill.source !== 'mine' && skill.source !== 'project' ? (
         <div className="mt-6">
-          <a href={`https://github.com/openfilm/community/issues/new?template=report.yml&title=${encodeURIComponent(`Report ${skill.uid}`)}`} target="_blank" rel="noreferrer"
+          <a href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report ${skill.uid}`)}`} target="_blank" rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
             <Flag size={13} aria-hidden />{t('gallery.report')}
           </a>

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { revokedNow, findSkill, listSkills, offeredSkills, usableSkills } from '../../src/skills.mjs';
-import { communitySources, entrySources, indexEntries, setCommunitySources, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { communitySources, entrySources, hostedCommit, indexEntries, setCommunitySources, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
@@ -226,4 +226,62 @@ test('an index entry of a kind this app does not add yet is left out; one with n
   const at = (name, kind) => ({ name, ...(kind ? { kind } : {}), repo: 'https://github.com/someone/thing', path: `skills/${name}`, version: '1.0.0', commit: 'a'.repeat(40) });
   const names = indexEntries({ version: 1, skills: [at('plain'), at('brief', 'skill'), at('desk', 'workbench'), at('link', 'connector'), at('odd', 7)] }).map((e) => e.name);
   assert.deepEqual(names, ['plain', 'brief', 'desk']);
+});
+
+test('a skill shared from OpenFilm is an entry: its account, its version, every file; it stands at the digest of its files', () => {
+  const files = [{ path: 'SKILL.md', size: 3, sha256: 'a'.repeat(64) }, { path: 'scripts/cut.mjs', size: 9, sha256: 'b'.repeat(64) }];
+  const [hosted, deeper, root] = indexEntries({ version: 1, skills: [
+    { name: 'beat', kind: 'skill', owner: 'mika', via: 'openfilm', version: '1.2.0', files },
+    /* from GitHub, in a folder of its own choosing, or at the repository's top */
+    { name: 'deep', repo: 'https://github.com/someone/thing', path: 'tools/film/deep', version: '1.0.0', commit: 'c'.repeat(40) },
+    { name: 'top', repo: 'https://github.com/someone/top', path: '', version: '1.0.0', commit: 'd'.repeat(40) },
+    /* no account, no files, a path out of its repository: left out */
+    { name: 'nobody', via: 'openfilm', version: '1.0.0', files },
+    { name: 'empty', owner: 'mika', via: 'openfilm', version: '1.0.0' },
+    { name: 'out', repo: 'https://github.com/someone/thing', path: 'skills/../..', version: '1.0.0', commit: 'c'.repeat(40) },
+  ] });
+  assert.deepEqual(hosted, { name: 'beat', repo: 'https://openfilm.dev/@mika', path: '', version: '1.2.0', commit: hostedCommit(files), files, via: 'openfilm', owner: 'mika' });
+  assert.equal(hostedCommit(files), createHash('sha256').update(JSON.stringify([['SKILL.md', 3, 'a'.repeat(64)], ['scripts/cut.mjs', 9, 'b'.repeat(64)]])).digest('hex').slice(0, 40));
+  assert.equal(hostedCommit([...files].reverse()), hostedCommit(files));
+  assert.deepEqual([deeper?.name, deeper?.path, root?.name, root?.path], ['deep', 'tools/film/deep', 'top', '']);
+});
+
+test('Discover fetches a skill shared from OpenFilm from its service, each file checked, and installs it as its account\'s', async (t) => {
+  const root = isolated(t);
+  const brief = '---\nname: beat\ndescription: Cuts on the beat\n---\n\nFind the beats.\n';
+  const script = 'export const beats = () => 4;\n';
+  const files = [{ path: 'SKILL.md', size: Buffer.byteLength(brief), sha256: createHash('sha256').update(brief).digest('hex') }, { path: 'scripts/beats.mjs', size: Buffer.byteLength(script), sha256: createHash('sha256').update(script).digest('hex') }];
+  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ name: 'beat', kind: 'skill', owner: 'mika', via: 'openfilm', version: '1.2.0', files }], revoked: [] }));
+  let served = { 'SKILL.md': brief, 'scripts/beats.mjs': script };
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    if (url.pathname === '/v1/community/skills/mika/beat') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ skill: { owner: 'mika', name: 'beat', kind: 'skill', version: '1.2.0', files: files.map((f) => ({ ...f, bytes: f.size, url: `${at}/file/${f.path}` })) } }));
+      return;
+    }
+    const text = url.pathname.startsWith('/file/') ? served[decodeURIComponent(url.pathname.slice('/file/'.length))] : undefined;
+    if (text === undefined) { res.writeHead(404).end(); return; }
+    res.writeHead(200).end(text);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(null)));
+  const at = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
+  t.after(() => server.close());
+  const was = process.env.OPENFILM_COMMUNITY_URL;
+  process.env.OPENFILM_COMMUNITY_URL = at;
+  t.after(() => { if (was === undefined) delete process.env.OPENFILM_COMMUNITY_URL; else process.env.OPENFILM_COMMUNITY_URL = was; });
+  /* a file that is not what the entry says: not taken */
+  served = { ...served, 'scripts/beats.mjs': 'export const beats = () => 5;\n' };
+  const damaged = await refreshCatalog();
+  assert.deepEqual([damaged.entries.length, damaged.incomplete], [0, ['mika/beat']]);
+  served = { ...served, 'scripts/beats.mjs': script };
+  const read = await refreshCatalog();
+  assert.deepEqual(read.entries.map((e) => [e.name, e.owner, e.via]), [['beat', 'mika', 'openfilm']]);
+  const [shown] = catalogSkills(read);
+  assert.equal(shown?.uid, 'mika/beat');
+  const installed = await installSkill('mika/beat');
+  assert.equal(installed.uid, 'mika/beat');
+  assert.equal(readFileSync(join(installed.folder, 'scripts', 'beats.mjs'), 'utf8'), script);
+  assert.deepEqual(JSON.parse(readFileSync(join(installed.folder, '.source.json'), 'utf8')), { via: 'openfilm', owner: 'mika', commit: hostedCommit(files), version: '1.2.0' });
+  /* standing: what is listed is what is installed */
+  assert.equal(installedStanding(read).get('mika/beat'), undefined);
 });

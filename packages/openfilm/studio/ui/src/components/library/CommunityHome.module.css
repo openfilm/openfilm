@@ -175,3 +175,42 @@
 .publishText { display: flex; flex: 1 1 320px; flex-direction: column; gap: 3px; }
 .publishText b { color: var(--text); font-size: 14px; font-weight: 600; }
 .publishText small { color: var(--text-muted); font-size: 12.5px; }
+
+/* a maker's page */
+.profile { position: relative; margin-top: 18px; padding-bottom: 22px; border-bottom: 1px solid var(--frame-line); }
+.profileBanner { display: block; height: 132px; border-radius: 18px; background: linear-gradient(115deg, oklch(0.5 0.13 var(--hue)), oklch(0.36 0.11 calc(var(--hue) + 50)) 70%, oklch(0.3 0.08 calc(var(--hue) + 90))); }
+.profileRow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 22px; margin-top: -48px; padding: 0 22px; }
+.profileMark { display: grid; place-items: center; width: 100px; height: 100px; overflow: hidden; border: 5px solid var(--bg-panel); border-radius: 50%; background: var(--bg-panel); }
+.profileMark img { width: 100%; height: 100%; object-fit: cover; }
+.profileText { flex: 1 1 320px; min-width: 0; padding-top: 52px; }
+.profileText h1 { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text); font-size: 28px; font-weight: 650; letter-spacing: -.02em; }
+.officialMark { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); font-size: 12px; font-weight: 600; line-height: 22px; letter-spacing: 0; }
+.officialMark svg { color: var(--accent); }
+.profileHandle { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0 0; color: var(--text-muted); font-size: 13.5px; }
+.profileHandle a { color: inherit; }
+.profileHandle a:hover, .profileHandle button:hover { color: var(--text); }
+.profileHandle button { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 6px; color: var(--text-muted); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; line-height: 20px; }
+.profileBio { max-width: 620px; margin: 10px 0 0; color: var(--text); font-size: 14.5px; line-height: 1.55; }
+.profileStats { display: flex; gap: 0; margin: 14px 0 0; }
+.profileStats > div { padding: 0 18px; border-left: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
+.profileStats > div:first-child { padding-left: 0; border-left: 0; }
+.profileStats dt { color: var(--text-faint); font-size: 12px; }
+.profileStats dd { margin: 2px 0 0; color: var(--text); font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.profileActions { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 4px; }
+.profileActions .ghost, .profileEdit .ghost { width: auto; margin: 0; }
+.solid { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 8px; background: var(--text); color: var(--bg-panel); font-size: 13px; font-weight: 600; }
+.solid:disabled { opacity: .5; }
+.profileEdit { display: flex; flex-direction: column; gap: 8px; max-width: 520px; margin: 16px 22px 0; }
+.profileEdit input, .profileEdit textarea { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 14px; outline: none; }
+.profileEdit textarea { min-height: 72px; resize: vertical; }
+.profileEdit input:focus, .profileEdit textarea:focus { border-color: color-mix(in srgb, var(--text) 36%, transparent); }
+.profileEdit > div { display: flex; gap: 8px; }
+.profileSaid { margin: 10px 22px 0; color: var(--text-muted); font-size: 13px; }
+.profileTabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.profileTabs button { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 8px; color: var(--text); font-size: 13px; }
+.profileTabs button span { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.profileTabs button[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.profileEmpty { margin: 36px 0; color: var(--text-muted); font-size: 14px; }
+.profileHandleEdit { display: flex; align-items: center; gap: 2px; padding-left: 10px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 8px; color: var(--text-muted); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 13px; }
+.profileEdit .profileHandleEdit input { flex: 1; border: 0; padding-left: 2px; font-family: inherit; font-size: 13px; }
+.profileRenameNote { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }

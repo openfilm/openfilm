@@ -9,7 +9,7 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, ChevronRight, Clapperboard, Film, Pause, Play, Rocket, SquareTerminal, Upload, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, ChevronRight, Clapperboard, Film, Pause, PenLine, Play, Rocket, Share2, SquareTerminal, Upload, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, type Tutorial } from '@/lib/community-tutorials';
 import { makerName, byOpenFilm } from '@/lib/library';
@@ -138,7 +138,7 @@ export function FilmCard({ film, kind, onOpen }: { film: Example; kind: string; 
 
 /** A tutorial: its picture (its number and a sketch of the app, in its colour), its name, how far in it goes. */
 /* each tutorial's mark on its picture */
-const TUTORIAL_ICON: Record<Tutorial['id'], LucideIcon> = { quickstart: Rocket, intro: Clapperboard, studio: Film, manual: Bot, cli: SquareTerminal };
+const TUTORIAL_ICON: Record<Tutorial['id'], LucideIcon> = { quickstart: Rocket, intro: Clapperboard, studio: Film, manual: Bot, cli: SquareTerminal, sharing: Share2, skills: PenLine };
 
 /** A tutorial: its picture (its mark on a stage of its colour), its title, how far along it is. */
 export function TutorialCard({ tutorial }: { tutorial: Tutorial }) {
@@ -321,6 +321,104 @@ export function CreatorsPage({ makers, onMaker }: { makers: ReadonlyArray<{ name
       <div className={styles.column}>
         <CommunityPageHead title={t('communityHome.creators')} note={t('communityHome.creatorsNote')} />
         <div className={styles.gridCreators}>{makers.map(m => <CreatorCard key={m.name} name={m.name} count={m.count} onOpen={() => onMaker(m.name)} />)}</div>
+      </div>
+    </div>
+  );
+}
+
+/** What a maker has here, by kind: each a shelf of cards made by the page that knows them (PluginsPane). */
+export interface CreatorWorks { films: React.ReactNode[]; skills: React.ReactNode[]; plugins: React.ReactNode[]; things: React.ReactNode[] }
+
+/**
+ * A maker's page: their banner and mark, their name, `@name · UID` (copied with a click) and their words, when they
+ * share from OpenFilm (`profile`); OpenFilm's own with its tick; a GitHub author by their GitHub name. How many things
+ * of theirs are here and how many times people added them; then the things, all of them or one kind at a time. One's
+ * own page has Edit (their shown name and words) and the way to their submissions.
+ */
+export function CreatorPage({ name, works, installs, profile, own, onEdit, onSubmissions }: {
+  name: string; works: CreatorWorks; installs: number;
+  profile: { id?: number; name: string; displayName: string; bio: string; avatar: string | null; since: string } | null;
+  own: boolean; onEdit: (words: { name?: string; displayName: string; bio: string }) => Promise<void>; onSubmissions: () => void;
+}) {
+  const t = useT();
+  const language = useLanguage();
+  const kinds = (['films', 'skills', 'plugins', 'things'] as const).filter((k) => works[k].length);
+  const [kind, setKind] = React.useState<(typeof kinds)[number] | 'all'>('all');
+  const [editing, setEditing] = React.useState(false);
+  const [shown, setShown] = React.useState(profile?.displayName ?? '');
+  const [handle, setHandle] = React.useState(profile?.name ?? name);
+  const [bio, setBio] = React.useState(profile?.bio ?? '');
+  const [saving, setSaving] = React.useState(false);
+  const [said, setSaid] = React.useState<string | null>(null);
+  React.useEffect(() => { setShown(profile?.displayName ?? ''); setBio(profile?.bio ?? ''); setHandle(profile?.name ?? name); }, [profile, name]);
+  const official = byOpenFilm(name);
+  const uid = official ? 1 : profile?.id;
+  const count = works.films.length + works.skills.length + works.plugins.length + works.things.length;
+  const joined = profile ? new Date(profile.since) : null;
+  const copy = async (text: string, done: string) => { try { await navigator.clipboard.writeText(text); setSaid(done); window.setTimeout(() => setSaid(null), 1800); } catch { /* not copied */ } };
+  const save = () => {
+    setSaving(true);
+    const renamed = handle !== (profile?.name ?? name) ? { name: handle } : {};
+    void onEdit({ ...renamed, displayName: shown.trim() || name, bio: bio.trim() }).then(() => setEditing(false), (e) => setSaid(e instanceof Error ? e.message : String(e))).finally(() => setSaving(false));
+  };
+  const label = (k: (typeof kinds)[number]) => t(`communityHome.creatorKind_${k}`);
+  return (
+    <div className={styles.page} data-community-scroll="" data-creator-page={name}>
+      <div className={styles.column}>
+        <div className={styles.profile} style={{ '--hue': hueOf(name) } as React.CSSProperties}>
+          <span className={styles.profileBanner} aria-hidden />
+          <div className={styles.profileRow}>
+            <span className={styles.profileMark}>
+              {profile?.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={name} size={88} />}
+            </span>
+            <div className={styles.profileText}>
+              <h1>{official ? 'OpenFilm' : profile?.displayName || makerName(name)}{official ? <span className={styles.officialMark}><BadgeCheck size={14} strokeWidth={2} aria-hidden />{t('communityHome.official')}</span> : null}</h1>
+              <p className={styles.profileHandle}>
+                {profile || official ? <span>@{name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
+                {uid ? <button type="button" onClick={() => void copy(String(uid), t('appMenu.uidCopied').replace('{id}', String(uid)))} title={t('appMenu.copyUid')} data-creator-uid={uid}>{t('assetDrawer.uid').replace('{id}', String(uid))}</button> : null}
+                {joined && Number.isFinite(joined.getTime()) ? <span>{t('communityHome.creatorSince').replace('{date}', joined.toLocaleDateString(language, { year: 'numeric', month: 'long' }))}</span> : null}
+              </p>
+              {editing ? null : profile?.bio ? <p className={styles.profileBio}>{profile.bio}</p> : official ? <p className={styles.profileBio}>{t('communityHome.officialBio')}</p> : null}
+              <dl className={styles.profileStats}>
+                <div><dt>{t('communityHome.creatorWorksLabel')}</dt><dd>{count.toLocaleString(language)}</dd></div>
+                <div><dt>{t('communityHome.creatorInstalls')}</dt><dd>{installs.toLocaleString(language)}</dd></div>
+              </dl>
+            </div>
+            <div className={styles.profileActions}>
+              {profile ? <button type="button" className={styles.ghost} onClick={() => void copy(`https://openfilm.dev/@${name}`, t('communityHome.profileLinkCopied'))}>{t('communityHome.shareProfile')}</button> : null}
+              {own && profile && !editing ? <button type="button" className={styles.ghost} onClick={() => setEditing(true)} data-creator-edit>{t('communityHome.editProfile')}</button> : null}
+              {own ? <button type="button" className={styles.ghost} onClick={onSubmissions}><Upload size={14} aria-hidden />{t('appMenu.mySubmissions')}</button> : null}
+            </div>
+          </div>
+          {editing ? (
+            <div className={styles.profileEdit}>
+              <input value={shown} onChange={(e) => setShown(e.target.value)} maxLength={60} placeholder={t('assetDrawer.shareDisplayName')} aria-label={t('assetDrawer.shareDisplayName')} />
+              <label className={styles.profileHandleEdit}>@<input value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} maxLength={30} spellCheck={false} aria-label={t('assetDrawer.shareNamePlaceholder')} /></label>
+              {handle !== (profile?.name ?? name) ? <p className={styles.profileRenameNote}>{t('communityHome.renameNote')}</p> : null}
+              <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={160} placeholder={t('communityHome.bioPlaceholder')} aria-label={t('communityHome.bioPlaceholder')} />
+              <div>
+                <button type="button" className={styles.solid} disabled={saving} onClick={save}>{t('communityHome.saveProfile')}</button>
+                <button type="button" className={styles.ghost} disabled={saving} onClick={() => setEditing(false)}>{t('communityHome.cancel')}</button>
+              </div>
+            </div>
+          ) : null}
+          {said ? <p role="status" className={styles.profileSaid}>{said}</p> : null}
+        </div>
+        {kinds.length > 1 ? (
+          <div className={styles.profileTabs} role="tablist" aria-label={t('communityHome.creatorWorksLabel')}>
+            {(['all', ...kinds] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>
+                {k === 'all' ? t('communityHome.creatorAll') : label(k)}<span>{(k === 'all' ? count : works[k].length).toLocaleString(language)}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {!count ? <p className={styles.profileEmpty}>{own ? t('communityHome.creatorEmptyOwn') : t('communityHome.creatorEmpty')}</p> : null}
+        {kinds.filter((k) => kind === 'all' || kind === k).map((k) => (
+          <Shelf key={k} title={label(k)}>
+            <div className={k === 'films' ? styles.gridFilms : k === 'things' ? styles.gridCards : styles.gridRows}>{works[k]}</div>
+          </Shelf>
+        ))}
       </div>
     </div>
   );

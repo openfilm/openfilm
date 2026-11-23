@@ -19,7 +19,7 @@
  */
 import React from 'react';
 import {
-  ArrowLeft, ArrowUpRight, AudioLines, BadgeCheck, Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Github, Globe, BookOpenText, Loader2, Music, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, Unplug, Plug, Upload, X, type LucideIcon,
+  ArrowUpRight, AudioLines, BadgeCheck, Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Github, Globe, BookOpenText, Loader2, Music, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, Unplug, Plug, Upload, X, type LucideIcon,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
@@ -28,7 +28,7 @@ import { MAC, useKeyHint } from '@/lib/keymap-store';
 import type { ActionId } from '@/lib/keymap';
 import { openExample, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
-import { communityOf, fetchErrorKey, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type PublishVerify, type SkillEntry } from '@/lib/project-sources';
+import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
 import { makersShown, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
@@ -46,7 +46,7 @@ import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { CommunityHome, CreatorsPage, Shelf as HomeShelf, TutorialsPage } from './CommunityHome';
+import { CommunityHome, CreatorPage, CreatorsPage, Shelf as HomeShelf, TutorialsPage, type CreatorWorks } from './CommunityHome';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -60,8 +60,8 @@ import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
-import { AuthorHead, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
-import { askShareFilm, useAskedShare } from '@/lib/community-share';
+import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
+import { askShareFilm, shareApi, useAskedShare, type CommunityProfile } from '@/lib/community-share';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
@@ -321,7 +321,7 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
 
   /* Publish: library files a menu asked to share are shared here, with the person's OpenFilm account (ShareFlow);
      else what they shared so far with how each review went, then one's own plugins and skills published from here
-     (PublishFlow) and the other ways. The community's other indexes are under Sources (from Added's foot) */
+     (SkillShare) and the other ways. The community's other indexes are under Sources (from Added's foot) */
   if (line === 'publish') {
     return (
       <PluginsPage title={t('assetDrawer.publishTitle')} note={t('assetDrawer.note_publish')} badge={t('assetDrawer.communityEarly')}>
@@ -487,6 +487,24 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
     const theirThings = (library?.items ?? []).filter((it) => it.by?.toLowerCase() === who && matches(nameOf(it.name, lang), ...(it.tags ?? [])));
     /* the films they shared as examples */
     const theirFilms = examples.filter((e) => e.owner?.toLowerCase() === who && matches(e.title, e.description));
+    /* in the desktop's Community page: their page, as a community's makers have (CommunityHome CreatorPage) */
+    if (inPage) {
+      const mine = found.filter((k) => ownerOf(k) === who);
+      const theirPacks = (library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone && matches(nameOf(p.name, lang), p.by));
+      const works = {
+        films: theirFilms.map((e) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />),
+        skills: mine.filter((k) => !isPlugin(k)).map(catalogCard),
+        plugins: mine.filter((k) => isPlugin(k)).map(catalogCard),
+        things: [...theirPacks.map(packTile), ...theirThings.map(assetTile)],
+      };
+      return (
+        <>
+          {consent.dialog}
+          <CreatorView key={line} name={who} works={works} installs={mine.reduce((n, k) => n + (stats[k.uid]?.installs ?? 0), 0)} />
+          {lightbox}
+        </>
+      );
+    }
     return (
       <PluginsPage key={line} title={who} note={t('assetDrawer.note_author').replace('{n}', String(theirs.length + theirFilms.length + theirThings.length))}>
         {consent.dialog}
@@ -1400,17 +1418,40 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 
 
 
-/** What the publish check says is missing, as a person reads it. */
-const MISSING_WORDS = { description: 'publishMissingDescription', title: 'publishMissingTitle', version: 'publishMissingVersion', license: 'publishMissingLicense' } as const;
+/** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
+function CreatorView({ name, works, installs }: { name: string; works: CreatorWorks; installs: number }) {
+  const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
+  const [own, setOwn] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    void shareApi.author(name).then((p) => { if (live) setProfile(p); });
+    void shareApi.profile().then((r) => { if (live) setOwn(r.profile?.name === name); }, () => {});
+    return () => { live = false; };
+  }, [name]);
+  const t = useT();
+  const onEdit = async (words: { name?: string; displayName: string; bio: string }) => {
+    let saved;
+    try { saved = await shareApi.saveProfile(words); } catch (e) {
+      /* in the editor's words when it knows why */
+      const code = e instanceof SourceError ? e.code : null;
+      throw code === 'too_soon' ? new Error(t('communityHome.renameTooSoon')) : code === 'name_taken' ? new Error(t('assetDrawer.shareError_name_taken')) : e;
+    }
+    setProfile(saved.profile);
+    /* a new name: its page is under it now */
+    if (words.name && saved.profile.name !== name) showPluginsLine(`author:${saved.profile.name}`);
+  };
+  return <CreatorPage name={name} works={works} installs={installs} profile={profile} own={own} onEdit={onEdit} onSubmissions={() => showPluginsLine('publish')} />;
+}
 
 /**
- * Publish: one's own workbenches and skills, each with Publish (PublishFlow); then the other ways (the command, the
- * community's guide; media through its repository for now).
+ * Publish: one's own workbenches and skills, each shared from here (SkillShare: uploaded, or from its repository on
+ * GitHub); one only on GitHub, shared by its address; then the command, and how media is shared (from the library).
  */
 function PublishPanel({ skills, words }: { skills: SkillEntry[]; words: ReturnType<typeof useSkillWords> }) {
   const t = useT();
-  const [picked, setPicked] = React.useState<SkillEntry | null>(null);
-  if (picked) return <PublishFlow skill={picked} title={words(picked).title} onBack={() => setPicked(null)} />;
+  const [picked, setPicked] = React.useState<SkillEntry | 'github' | null>(null);
+  if (picked === 'github') return <CodeShareFlow onDone={() => setPicked(null)} />;
+  if (picked) return <SkillShare skill={picked} title={words(picked).title} about={words(picked).summary} onDone={() => setPicked(null)} />;
   return (
     <>
       <SettingsGroup title={t('assetDrawer.publishMineTitle')}>
@@ -1420,122 +1461,25 @@ function PublishPanel({ skills, words }: { skills: SkillEntry[]; words: ReturnTy
         )) : <p className="py-3 text-[14px] leading-relaxed text-[var(--text-faint)]">{t('assetDrawer.publishMineNone')}</p>}
       </SettingsGroup>
       <SettingsGroup title={t('assetDrawer.publishOther')}>
-        <PluginRow mark={<KindMark kind="plugins" icon={SquareTerminal} />} title={t('assetDrawer.publishCli')} summary={t('assetDrawer.publishCliNote')}
-          control={<code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12.5px] text-[var(--text)]">openfilm publish</code>} />
         <PluginRow mark={<KindMark kind="plugins" icon={Github} />} title={t('assetDrawer.publishGithub')} summary={t('assetDrawer.publishGithubNote')}
-          control={<a href="https://github.com/openfilm/community#readme" target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--border)] px-3.5 text-[14px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)]">{t('assetDrawer.publishGuide')}<ArrowUpRight size={14} aria-hidden /></a>} />
-        <PluginRow mark={<KindMark kind="sound" />} title={t('assetDrawer.publishAssets')} summary={t('assetDrawer.publishAssetsNote')}
-          control={<a href="https://github.com/openfilm/community/tree/main/assets#readme" target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--border)] px-3.5 text-[14px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)]">{t('assetDrawer.publishGuide')}<ArrowUpRight size={14} aria-hidden /></a>} />
+          control={<SettingsButton onClick={() => setPicked('github')}><Upload size={14} aria-hidden />{t('assetDrawer.publishStart')}</SettingsButton>} />
+        <PluginRow mark={<KindMark kind="plugins" icon={SquareTerminal} />} title={t('assetDrawer.publishCli')} summary={t('assetDrawer.publishCliNote')}
+          control={<code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12.5px] text-[var(--text)]">openfilm publish --share</code>} />
+        <PluginRow mark={<KindMark kind="sound" />} title={t('assetDrawer.publishAssets')} summary={t('assetDrawer.publishAssetsNote')} control={null} />
       </SettingsGroup>
     </>
   );
 }
 
-/** One step of publishing: its number lit once done, its title, what it says. */
-function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: React.ReactNode }) {
+/** One of the person's own, read as the Community's checks will (its findings said before it goes), then shared. */
+function SkillShare({ skill, title, about, onDone }: { skill: SkillEntry; title: string; about: string; onDone: () => void }) {
+  const [check, setCheck] = React.useState<PublishCheck | null | 'failed'>(null);
+  React.useEffect(() => { void sourcesApi.publishCheck(skill.uid).then(setCheck, () => setCheck('failed')); }, [skill.uid]);
+  if (check === null) return <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
+  const found = check === 'failed' ? null : check;
   return (
-    <section className="flex gap-4 border-t border-[var(--border)] py-5 first:border-t-0">
-      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold ${done ? 'bg-[var(--ok)] text-black' : 'bg-[var(--bg-field)] text-[var(--text-muted)]'}`}>
-        {done ? <Check size={15} aria-hidden /> : n}
-      </span>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-[15.5px] font-semibold text-[var(--text)]">{title}</h3>
-        <div className="mt-1.5 text-[14px] leading-relaxed text-[var(--text-muted)]">{children}</div>
-      </div>
-    </section>
-  );
-}
-
-/**
- * Publishing one's own, step by step, with no GitHub sign-in in OpenFilm: (1) read as the community's review will;
- * (2) put in a public repository of theirs at skills/<name>/, its address given, read there and compared with this
- * one; (3) its listing proposed on GitHub's page for a new file, prefilled (GitHub makes the pull request). The
- * address is kept for next time.
- */
-function PublishFlow({ skill, title, onBack }: { skill: SkillEntry; title: string; onBack: () => void }) {
-  const t = useT();
-  const [check, setCheck] = React.useState<PublishCheck | null>(null);
-  const [checking, setChecking] = React.useState(false);
-  const kept = `openfilm.publish.repo.${skill.uid}`;
-  const [repo, setRepo] = React.useState(() => { try { return localStorage.getItem(kept) ?? ''; } catch { return ''; } });
-  const [verify, setVerify] = React.useState<PublishVerify | null>(null);
-  const [verifying, setVerifying] = React.useState(false);
-  /* what went wrong, shown in the step it went wrong in */
-  const [error, setError] = React.useState<{ step: 1 | 2; message: string } | null>(null);
-  const failed = (step: 1 | 2) => (e: unknown) => {
-    const code = e instanceof SourceError ? e.code : null;
-    const key = code === 'not-github' ? 'assetDrawer.publishGitHubOnly' : code === 'access' ? 'assetDrawer.publishNotFound' : fetchErrorKey(code);
-    setError({ step, message: key ? t(key) : e instanceof Error ? e.message : String(e) });
-  };
-  const runCheck = () => { setChecking(true); setVerify(null); setError(null); void sourcesApi.publishCheck(skill.uid).then(setCheck, failed(1)).finally(() => setChecking(false)); };
-  React.useEffect(runCheck, [skill.uid]);
-  const runVerify = () => {
-    setVerifying(true); setError(null);
-    try { localStorage.setItem(kept, repo.trim()); } catch { /* not kept */ }
-    void sourcesApi.publishVerify(skill.uid, repo.trim()).then(setVerify, (e) => { setVerify(null); failed(2)(e); }).finally(() => setVerifying(false));
-  };
-  const young = verify?.ageDays != null && verify.ageDays < 7;
-  const high = check?.findings.filter((f) => f.severity === 'high') ?? [];
-  return (
-    <div>
-      <button type="button" onClick={onBack} className="-ml-1 mb-4 flex h-8 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-[14px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-        <ArrowLeft size={14} />{t('gallery.back')}
-      </button>
-      <h3 className="mb-2 text-[18px] font-semibold text-[var(--text)]">{t('assetDrawer.publishOne').replace('{name}', title)}</h3>
-      <Step n={1} title={t('assetDrawer.publishStep1')} done={Boolean(check?.ready)}>
-        {error?.step === 1 ? <p role="alert" className="mb-2 text-[var(--warn)]">{error.message}</p> : null}
-        {!check ? error?.step === 1 ? null : <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" aria-hidden />{t('assetDrawer.publishChecking')}</span> : (
-          <>
-            <p>{check.ready ? t('assetDrawer.publishReady') : t('assetDrawer.publishNotReady')}</p>
-            {check.missing.length ? <ul className="mt-2 list-disc pl-5">{check.missing.map((m) => <li key={m}>{t(`assetDrawer.${MISSING_WORDS[m]}`)}</li>)}</ul> : null}
-            {check.findings.length ? (
-              <ul className="mt-2 flex flex-col gap-1">
-                {[...high, ...check.findings.filter((f) => f.severity !== 'high')].map((f, i) => (
-                  <li key={i} className="flex min-w-0 items-baseline gap-2 font-mono text-[12.5px]">
-                    <span className={`shrink-0 rounded px-1.5 font-sans text-[11.5px] ${f.severity === 'high' ? 'bg-[color-mix(in_srgb,var(--err)_20%,transparent)] text-[var(--err)]' : 'bg-[var(--bg-field)]'}`}>{t(`assetDrawer.severity_${f.severity}`)}</span>
-                    <span className="min-w-0 truncate" title={f.quote}>{f.file}{f.line ? `:${f.line}` : ''}  {f.quote}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <SettingsButton className="mt-3" disabled={checking} onClick={runCheck}>{t('assetDrawer.publishCheckAgain')}</SettingsButton>
-          </>
-        )}
-      </Step>
-      <Step n={2} title={t('assetDrawer.publishStep2')} done={Boolean(verify?.same) && !young}>
-        <p>{t('assetDrawer.publishStep2Note').replace('{path}', `skills/${skill.name}/`)}</p>
-        <div className="mt-3 flex gap-2">
-          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/your-repo" disabled={!check?.ready}
-            className="h-9 min-w-0 flex-1 rounded-[8px] border border-[var(--border)] bg-transparent px-3 font-mono text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50" />
-          <SettingsButton disabled={!check?.ready || !repo.trim() || verifying} onClick={runVerify}>
-            {verifying ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}{t('assetDrawer.publishVerify')}
-          </SettingsButton>
-        </div>
-        {error?.step === 2 ? <p role="alert" className="mt-3 text-[var(--warn)]">{error.message}</p> : null}
-        {verify ? (
-          <div className="mt-3">
-            {verify.same ? <p className="text-[var(--ok)]">{t('assetDrawer.publishSame').replace('{commit}', verify.commit.slice(0, 7))}</p> : (
-              <>
-                <p className="text-[var(--warn)]">{t('assetDrawer.publishDiffer')}</p>
-                {[...verify.differ.map((p) => [p, 'publishFileDiffers']), ...verify.onlyHere.map((p) => [p, 'publishFileNotPushed']), ...verify.onlyThere.map((p) => [p, 'publishFileOnlyThere'])].map(([p, why]) => (
-                  <p key={`${p}${why}`} className="font-mono text-[12.5px]">{p} <span className="font-sans text-[var(--text-faint)]">· {t(`assetDrawer.${why}`)}</span></p>
-                ))}
-              </>
-            )}
-            {young ? <p className="mt-1 text-[var(--warn)]">{t('assetDrawer.publishYoung').replace('{n}', String(verify.ageDays))}</p> : null}
-          </div>
-        ) : null}
-      </Step>
-      <Step n={3} title={t('assetDrawer.publishStep3')} done={false}>
-        <p>{t('assetDrawer.publishStep3Note')}</p>
-        {verify?.same && !young ? (
-          <a href={verify.proposeUrl} target="_blank" rel="noreferrer"
-            className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-[var(--primary)] px-4 text-[14.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
-            <Github size={15} aria-hidden />{t('assetDrawer.publishSubmit')}
-          </a>
-        ) : <p className="mt-2 text-[var(--text-faint)]">{t('assetDrawer.publishSubmitWait')}</p>}
-      </Step>
-    </div>
+    <CodeShareFlow skill={{ uid: skill.uid, name: skill.name, title, about: about || skill.description || '', kind: found?.kind ?? 'skill' }}
+      findings={found?.findings ?? []} onDone={onDone} />
   );
 }
 
@@ -1549,7 +1493,13 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
   const [draft, setDraft] = React.useState('');
   const [asking, setAsking] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [region, setRegion] = React.useState<'auto' | 'global' | 'cn' | null>(null);
   React.useEffect(() => { void sourcesApi.communitySources().then(setSources, () => setSources([])); }, []);
+  React.useEffect(() => { void sourcesApi.communityRegion().then((r) => setRegion(r.region), () => setRegion('auto')); }, []);
+  const pickRegion = (next: 'auto' | 'global' | 'cn') => {
+    setRegion(next);
+    void sourcesApi.setCommunityRegion(next).then((r) => { setRegion(r.region); onChanged(); }, (e) => setError(e instanceof Error ? e.message : String(e)));
+  };
   const save = (next: string[]) => {
     setError(null);
     void sourcesApi.setCommunitySources(next).then((kept) => { setSources(kept); setDraft(''); onChanged(); }, (e) => setError(e instanceof Error ? e.message : String(e)));
@@ -1557,7 +1507,18 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
   return (
     <>
       <SettingsGroup title={t('assetDrawer.sourcesOfficial')}>
-        <PluginRow mark={<KindMark kind="plugins" icon={COMMUNITY_ICON} />} title="openfilm/community" note={t('gallery.trustReviewed')} summary={t('assetDrawer.sourcesOfficialNote')} control={null} />
+        <PluginRow mark={<KindMark kind="plugins" icon={COMMUNITY_ICON} />} title={t('assetDrawer.sourcesOfficial')} note={t('gallery.trustReviewed')} summary={t('assetDrawer.sourcesOfficialNote')} control={null} />
+        <PluginRow mark={<KindMark kind="plugins" icon={Globe} />} title={t('assetDrawer.regionTitle')} summary={t('assetDrawer.regionNote')}
+          control={(
+            <div role="radiogroup" aria-label={t('assetDrawer.regionTitle')} className="flex shrink-0 rounded-[8px] border border-[var(--border)] p-0.5" data-community-region={region ?? undefined}>
+              {(['auto', 'global', 'cn'] as const).map((r) => (
+                <button key={r} type="button" role="radio" aria-checked={region === r} disabled={!region} onClick={() => pickRegion(r)}
+                  className={`h-7 rounded-[6px] px-2.5 text-[12.5px] transition ${region === r ? 'bg-[var(--bg-pressed)] font-medium text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
+                  {t(`assetDrawer.region_${r}`)}
+                </button>
+              ))}
+            </div>
+          )} />
       </SettingsGroup>
       <SettingsGroup title={t('assetDrawer.sourcesAdded')} footnote={t('assetDrawer.sourcesWarning')}>
         {(sources ?? []).map((address) => (

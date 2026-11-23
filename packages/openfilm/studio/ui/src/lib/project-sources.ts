@@ -56,11 +56,6 @@ export type PublishCheck = {
   findings: Array<{ severity: 'high' | 'medium' | 'low'; rule: string; file: string; line?: number; quote: string }>;
   ready: boolean;
 };
-/** It read in the person's repository and compared with theirs here, and its listing (studio/server/community-publish.mjs). */
-export type PublishVerify = {
-  owner: string; repo: string; commit: string; ageDays: number | null; same: boolean; differ: string[]; onlyHere: string[]; onlyThere: string[];
-  registryPath: string; proposeUrl: string;
-};
 
 /** a skill a project can be made with (openfilm/src/skills.mjs): the project's own, the person's, or official */
 export type SkillEntry = {
@@ -264,13 +259,15 @@ export const sourcesApi = {
   /** one of Discover's installed (downloaded, at the version it shows) or uninstalled; whoever lists skills reads them again */
   /** the other community indexes the person added, read after OpenFilm's own (Discover is read again after a change) */
   communitySources: () => call<{ sources: string[] }>('community/sources').then((r) => r.sources),
+  /** Where the Community is read from: auto (by this computer's time zone), global, or mainland China's nearer address. */
+  communityRegion: () => call<{ region: 'auto' | 'global' | 'cn'; services: string[] }>('community/region'),
+  setCommunityRegion: (region: 'auto' | 'global' | 'cn') => call<{ region: 'auto' | 'global' | 'cn'; services: string[] }>('community/region', 'PUT', { region }),
   setCommunitySources: (sources: string[]) => call<{ sources: string[] }>('community/sources', 'PUT', { sources }).then((r) => r.sources),
   /** how many use each community item, by uid (none when unknown) */
   communityStats: () => call<{ stats: Record<string, { installs: number }> }>('community/stats').then((r) => r.stats, () => ({} as Record<string, { installs: number }>)),
   /** one of the person's own read as the community's review will */
   publishCheck: (uid: string) => call<PublishCheck>(`skills/${encodeURIComponent(uid)}/publish`, 'POST', {}),
   /** it read in their repository, compared with theirs here, and its listing made */
-  publishVerify: (uid: string, repo: string) => call<PublishVerify>(`skills/${encodeURIComponent(uid)}/publish/verify`, 'POST', { repo }),
   /** a skill as a person reviews it before letting it in: its SKILL.md whole and its files */
   skillText: (uid: string, projectId?: string | null) =>
     call<{ text: string; files: Array<{ path: string; size: number }>; more: number }>(`skills/${encodeURIComponent(uid)}/text${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`),

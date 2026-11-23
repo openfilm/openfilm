@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **แอสเซ็ต** คือเพลง เสียงเอฟเฟกต์ ทรานซิชัน เอฟเฟกต์ สไตล์ข้อความ สติกเกอร์ และเทมเพลต
 - **ตัวอย่าง** คือโปรเจกต์ที่เสร็จสมบูรณ์ ไว้ศึกษาและนำไปรีมิกซ์
 
-แต่ละอย่างเป็นแค่โฟลเดอร์ธรรมดา เพิ่มได้จากหน้าต่าง Community ใน OpenFilm หรือสร้างเอง: [ทำปลั๊กอิน](packages/openfilm/plugins/README.md) [เขียนสกิล](https://github.com/openfilm/community/blob/main/SPEC.md) [แชร์แอสเซ็ต](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) หรือแชร์วิดีโอที่เสร็จแล้วเป็นตัวอย่าง จากนั้นลงรายการไว้ใน [openfilm/community](https://github.com/openfilm/community)
+แต่ละอย่างเป็นแค่โฟลเดอร์ธรรมดา เพิ่มได้จากหน้าต่าง Community ใน OpenFilm หรือสร้างเอง: [ทำปลั๊กอิน](packages/openfilm/plugins/README.md) [เขียนสกิล](https://openfilm.dev/docs/community/skills/) [แชร์แอสเซ็ต](https://openfilm.dev/docs/community/) หรือแชร์วิดีโอที่เสร็จแล้วเป็นตัวอย่าง จากนั้นลงรายการไว้ใน [OpenFilm Community](https://openfilm.dev/community/)
 
 ### หลักการทำงาน
 

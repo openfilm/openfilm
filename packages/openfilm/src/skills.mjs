@@ -188,12 +188,25 @@ export const officialSkillsDir = () => process.env.OPENFILM_OFFICIAL_SKILLS || j
 /** Where an installed skill came from, kept beside its files: its repository, its folder there, the commit and version. */
 export const SOURCE_FILE = '.source.json';
 /**
+ * A skill shared from OpenFilm (`via: openfilm`) has no repository: it is named by its account in the Community, whose
+ * page this is, and stands at the digest of its files (hostedCommit) as one from GitHub stands at a commit.
+ * @param {string} owner
+ */
+export const hostedRepo = (owner) => `https://openfilm.dev/@${owner}`;
+const HOSTED_REPO = /^https:\/\/openfilm\.dev\/@([a-z0-9][a-z0-9-]{1,38}[a-z0-9])$/;
+/**
  * Where an installed skill (or one in the catalog) came from, or null. @param {string} folder
- * @returns {{ repo: string, path: string, commit: string, version: string | null } | null}
+ * @returns {{ repo: string, path: string, commit: string, version: string | null, via?: 'openfilm', owner?: string } | null}
  */
 export function skillSource(folder) {
   try {
     const raw = JSON.parse(readFileSync(join(folder, SOURCE_FILE), 'utf8'));
+    /* shared from OpenFilm: its account's, at the digest of its files */
+    if (raw?.via === 'openfilm') {
+      const repo = typeof raw.owner === 'string' ? hostedRepo(raw.owner) : '';
+      if (!HOSTED_REPO.test(repo) || typeof raw.commit !== 'string' || !/^[0-9a-f]{40}$/.test(raw.commit)) return null;
+      return { repo, path: '', commit: raw.commit, version: typeof raw.version === 'string' ? raw.version : null, via: 'openfilm', owner: raw.owner };
+    }
     if (typeof raw?.repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(raw.repo)) return null;
     if (typeof raw.commit !== 'string' || !/^[0-9a-f]{40}$/.test(raw.commit) || typeof raw.path !== 'string') return null;
     return { repo: raw.repo, path: raw.path, commit: raw.commit, version: typeof raw.version === 'string' ? raw.version : null };
@@ -202,7 +215,7 @@ export function skillSource(folder) {
 /** Where Discover keeps the skills the openfilm/community index names, each at its commit (studio/server/skill-catalog.mjs). */
 export const discoverDir = () => join(sharedHome(), 'skill-catalog');
 /** Where Discover keeps one skill of the index. @param {{ name: string, repo: string, commit: string }} entry */
-export const discoverFolder = (entry) => join(discoverDir(), (/github\.com\/([\w.-]+)\//.exec(`${entry.repo}/`)?.[1] ?? 'unknown').toLowerCase(), `${entry.name}@${entry.commit}`);
+export const discoverFolder = (entry) => join(discoverDir(), (/github\.com\/([\w.-]+)\//.exec(`${entry.repo}/`)?.[1] ?? HOSTED_REPO.exec(entry.repo)?.[1] ?? 'unknown').toLowerCase(), `${entry.name}@${entry.commit}`);
 /**
  * Discover's skills as last read, installed or not: a person may try one in a conversation before installing it.
  * @returns {Skill[]}
@@ -288,7 +301,8 @@ const uidPart = (name) => name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replac
 export function skillOwner(source, origin) {
   /* an installed one is its repository's account's (OpenFilm's own, openfilm); OpenFilm's own skills, openfilm */
   if (source === 'official') {
-    const account = origin?.address ? /^https:\/\/github\.com\/([\w.-]+)\//.exec(`${origin.address}/`)?.[1] : null;
+    /* a GitHub account's, or for one shared from OpenFilm, its account's in the Community (the two never share a name: the Community keeps it so) */
+    const account = origin?.address ? /^https:\/\/github\.com\/([\w.-]+)\//.exec(`${origin.address}/`)?.[1] ?? HOSTED_REPO.exec(origin.address)?.[1] : null;
     return account ? accountSpace(uidPart(account)) : 'openfilm';
   }
   if (source === 'project') return 'project';

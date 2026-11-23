@@ -83,11 +83,11 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { verifyPublished } from './community-publish.mjs';
-import { communityProfile, filmShareable, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareables, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
+import { communityProfile, filmShareable, mySubmissions, publicProfile, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { communityRegion, communityServices, setCommunityRegion } from './community-index.mjs';
 import { freshProviders, providersRoute } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
@@ -1065,24 +1065,37 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       return json(res, 200, { sources: communitySources() });
     }
-    /* one of the person's own, read as the community's review will (POST: src/publish-cli.mjs publishCheck); and, once it
-       is in a repository of theirs, read there and compared, with its listing (POST `publish/verify` { repo }:
-       community-publish.mjs) */
-    if (parts[0] === 'skills' && (parts.length === 3 || (parts.length === 4 && parts[3] === 'verify')) && parts[2] === 'publish' && req.method === 'POST') {
+    /* where the Community is read from (GET: { region, services }; PUT { region }: auto, global or cn), community-index.mjs */
+    if (parts[0] === 'community' && parts[1] === 'region' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
+      if (req.method === 'PUT') {
+        try { setCommunityRegion(String((await readJson(req))?.region ?? '')); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+      }
+      return json(res, 200, { region: communityRegion(), services: communityServices() });
+    }
+    /* one of the person's own shared with the Community (POST { language, agreed, kind, title, about, from: { kind: 'upload' }
+       or { kind: 'github', repo, path, ref? } }): its folder's files uploaded, or read from the repository; answers with a
+       job, as a share of media does (community-share.mjs startCodeShare) */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'share' && req.method === 'POST') {
+      const skill = await skillAt(decodeURIComponent(parts[1]));
+      if (!skill || skill.source !== 'mine') throw new HttpError(404, 'Only one of your own is shared.');
+      const asked = /** @type {Record<string, any>} */ ((await readJson(req)) ?? {});
+      const from = asked.from?.kind === 'github' ? asked.from : { kind: 'folder', folder: skill.folder };
+      return json(res, 200, await startCodeShare({ ...asked, name: skill.name, from }));
+    }
+    /* a skill, workbench or connector shared from a public GitHub repository, with none of it here (POST { language,
+       agreed, kind, name, title, about, from: { kind: 'github', repo, path, ref? } }) */
+    if (parts[0] === 'community' && parts[1] === 'code' && parts.length === 2 && req.method === 'POST') {
+      const asked = /** @type {Record<string, any>} */ ((await readJson(req)) ?? {});
+      if (asked.from?.kind !== 'github') throw new HttpError(400, 'from: a repository on GitHub');
+      return json(res, 200, await startCodeShare(asked));
+    }
+    /* one of the person's own, read as the Community's checks will (POST: src/publish-cli.mjs publishCheck) */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'publish' && req.method === 'POST') {
       const skill = await skillAt(decodeURIComponent(parts[1]));
       if (!skill || skill.source !== 'mine') throw new HttpError(404, 'Only one of your own is published.');
       const check = publishCheck(skill.folder);
       if (!check) throw new HttpError(404, 'no such skill');
-      if (parts.length === 3) return json(res, 200, check);
-      const repo = (await readJson(req))?.repo;
-      if (typeof repo !== 'string') throw new HttpError(400, 'repo: the address of your repository');
-      try {
-        return json(res, 200, await verifyPublished({ name: skill.name, folder: skill.folder, version: check.version, kind: check.kind }, repo));
-      } catch (e) {
-        /* its code, for the app's own words: the API not listing it is a repository missing or private here */
-        const code = /** @type {any} */ (e).code === 'use-git' ? 'access' : /** @type {any} */ (e).code;
-        throw new HttpError(/** @type {any} */ (e).status ?? 502, e instanceof Error ? e.message : String(e), typeof code === 'string' ? { code } : undefined);
-      }
+      return json(res, 200, check);
     }
     /* a skill as a person reviews it before letting it in: its SKILL.md whole and its files (GET ?project=) */
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'text' && req.method === 'GET') {

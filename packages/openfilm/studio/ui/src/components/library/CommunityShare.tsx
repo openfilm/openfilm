@@ -412,6 +412,94 @@ const STATE_TONE: Record<SubmissionState, string> = {
 /** What can still be taken back: one waiting for its review, and one listed. */
 const TAKEN_BACK: readonly SubmissionState[] = ['uploading', 'reviewing', 'approved'];
 
+/**
+ * Sharing a skill, workbench or connector: one of the person's own (`skill`: its folder uploaded, or its repository on
+ * GitHub named instead), or one only on GitHub (no `skill`: its repository, folder and name). The same three steps:
+ * who they are; what it is and where its files come from; their word and the button. What the checks here found
+ * (`findings`, src/community-scan.mjs) is said before it goes; the service checks again and reviewers read it.
+ */
+export function CodeShareFlow({ skill, findings = [], onDone }: {
+  skill?: { uid: string; name: string; title: string; about: string; kind: CodeKind };
+  findings?: Array<{ severity: 'high' | 'medium' | 'low'; rule: string; file: string; line?: number; quote: string }>;
+  onDone: () => void;
+}) {
+  const t = useT();
+  const language = useLanguage();
+  const said = useSaid();
+  const you = useWho();
+  const sharing = useSharing(said);
+  const [name, setName] = React.useState(skill?.name ?? '');
+  const [title, setTitle] = React.useState(skill?.title ?? '');
+  const [about, setAbout] = React.useState(skill?.about.slice(0, 300) ?? '');
+  const [kind, setKind] = React.useState<CodeKind>(skill?.kind ?? 'skill');
+  const [source, setSource] = React.useState<'upload' | 'github'>(skill ? 'upload' : 'github');
+  const [repo, setRepo] = React.useState('');
+  const [path, setPath] = React.useState(skill ? `skills/${skill.name}` : '');
+  const [ref, setRef] = React.useState('');
+  const high = findings.filter((f) => f.severity === 'high');
+  const fromGithub = source === 'github';
+  const repoOk = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(?:\.git)?\/?$/.test(repo.trim());
+  const written = SLUG_NAME.test(name) && title.trim().length > 0 && title.trim().length <= 80 && about.trim().length >= 10 && about.trim().length <= 300 && (!fromGithub || repoOk);
+  const share = () => {
+    const from = fromGithub ? { kind: 'github' as const, repo: repo.trim(), path: path.trim(), ...(ref.trim() ? { ref: ref.trim() } : {}) } : { kind: 'upload' as const };
+    const asked = { language, agreed: true as const, kind, title: title.trim(), about: about.trim(), from };
+    sharing.start(skill ? shareApi.shareSkill(skill.uid, asked) : shareApi.shareCode({ ...asked, name }));
+  };
+  return (
+    <div data-code-share={skill?.uid ?? 'github'}>
+      <Back onClick={onDone} />
+      <h3 className="mb-2 text-[18px] font-semibold text-[var(--text)]">{skill ? t('assetDrawer.publishOne').replace('{name}', skill.title) : t('assetDrawer.codeShareGithubTitle')}</h3>
+      <YouStep state={you} />
+      <Step n={2} title={t('assetDrawer.codeShareWhat')} done={written}>
+        {high.length ? (
+          <div className="mb-3 rounded-[8px] bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-3 py-2 text-[13.5px] text-[var(--text)]">
+            <p>{t('assetDrawer.codeShareHigh').replace('{n}', String(high.length))}</p>
+            <ul className="mt-1 flex flex-col gap-0.5 font-mono text-[12.5px]">{high.slice(0, 5).map((f, i) => <li key={i} className="truncate" title={f.quote}>{f.file}{f.line ? `:${f.line}` : ''}  {f.rule}</li>)}</ul>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-2.5">
+          {!skill ? (
+            <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder={t('assetDrawer.codeShareName')} aria-label={t('assetDrawer.codeShareName')} maxLength={40} spellCheck={false} className={`${FIELD} w-[260px] font-mono text-[13px]`} />
+          ) : null}
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('assetDrawer.codeShareTitle')} aria-label={t('assetDrawer.codeShareTitle')} maxLength={80} className={`${FIELD} w-full`} />
+          <textarea value={about} onChange={(e) => setAbout(e.target.value)} placeholder={t('assetDrawer.codeShareAbout')} aria-label={t('assetDrawer.codeShareAbout')} maxLength={300} className={AREA} />
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t('assetDrawer.codeShareKind')}>
+            <span className="text-[13px] text-[var(--text-faint)]">{t('assetDrawer.codeShareKind')}</span>
+            {(['skill', 'workbench', 'connector'] as const).map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+                className={`h-8 rounded-full px-3 text-[13px] ring-1 ring-inset transition ${kind === k ? 'bg-[var(--text)] text-[var(--dialog-main)] ring-transparent' : 'text-[var(--text-muted)] ring-[var(--border)] hover:text-[var(--text)]'}`}>{t(`assetDrawer.codeKind_${k}`)}</button>
+            ))}
+          </div>
+          <div className="mt-1 flex flex-col gap-2" role="radiogroup" aria-label={t('assetDrawer.codeShareFrom')}>
+            {skill ? (
+              <label className="flex items-start gap-2 text-[var(--text)]">
+                <input type="radio" className="mt-1" checked={source === 'upload'} onChange={() => setSource('upload')} />
+                <span>{t('assetDrawer.codeShareUpload')}<span className="block text-[13px] text-[var(--text-faint)]">{t('assetDrawer.codeShareUploadNote')}</span></span>
+              </label>
+            ) : null}
+            <label className="flex items-start gap-2 text-[var(--text)]">
+              <input type="radio" className="mt-1" checked={source === 'github'} onChange={() => setSource('github')} />
+              <span>{t('assetDrawer.codeShareGithub')}<span className="block text-[13px] text-[var(--text-faint)]">{t('assetDrawer.codeShareGithubNote')}</span></span>
+            </label>
+            {fromGithub ? (
+              <div className="ml-6 flex flex-wrap gap-2">
+                <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/your-repo" aria-label={t('assetDrawer.codeShareRepo')} spellCheck={false} className={`${FIELD} min-w-[280px] flex-1 font-mono text-[13px]`} />
+                <input value={path} onChange={(e) => setPath(e.target.value)} placeholder={t('assetDrawer.codeSharePath')} aria-label={t('assetDrawer.codeSharePath')} spellCheck={false} className={`${FIELD} w-[200px] font-mono text-[13px]`} />
+                <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder={t('assetDrawer.codeShareRef')} aria-label={t('assetDrawer.codeShareRef')} spellCheck={false} className={`${FIELD} w-[140px] font-mono text-[13px]`} />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </Step>
+      <SendStep agree={t('assetDrawer.codeShareAgree')} license={{ name: 'MIT', href: 'https://opensource.org/license/mit' }} ready={Boolean(you.who?.profile) && written}
+        sharing={sharing} doneText={t('assetDrawer.codeShareDone')} onShare={share} onDone={onDone} />
+    </div>
+  );
+}
+
+type CodeKind = 'skill' | 'workbench' | 'connector';
+const SLUG_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 /** Who the person is in the Community, once they took a name, with the way to their own page; nothing before that. */
 export function MyProfileRow({ stamp = 0, onOpen }: { stamp?: number; onOpen: (name: string) => void }) {
   const t = useT();

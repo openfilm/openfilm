@@ -22,8 +22,9 @@
  * An index read from a file on this computer (trying a new one) has its posters and previews served by Studio from
  * the folder it is in (`/api/examples/file/<path>`), so they show before the repository has them.
  *
- * GitHub's index shows at once: OpenFilm comes with a copy of the examples and their posters (examples-index,
- * `pnpm examples:sync`), and the last index read is kept in Studio's home. Those are shown while GitHub is asked in the
+ * OpenFilm's index shows at once: OpenFilm comes with a copy of its examples and their posters (examples-index,
+ * `pnpm examples:sync`, read from OpenFilm's service; a film shared from OpenFilm has its poster there by its SHA-256),
+ * and the last index read is kept in Studio's home. Those are shown while GitHub is asked in the
  * background (Studio asks as it starts), and a poster the copy has is served from it, so a slow or blocked GitHub costs
  * no wait; one that cannot be read, or has no examples yet, leaves them shown.
  *
@@ -37,6 +38,7 @@ import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { studioHomeDir } from '../../src/locations.mjs';
+import { fetchCommunityIndex } from './community-index.mjs';
 
 export const EXAMPLES_INDEX = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
 const DEFAULT_REPO = { owner: 'openfilm', repo: 'examples', branch: 'main' };
@@ -103,11 +105,14 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
       const manifest = entry.hosted?.manifest;
       if (typeof owner !== 'string' || !/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(owner) || typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40
         || typeof manifest !== 'string' || !/^[a-f0-9]{64}$/.test(manifest)) continue;
+      /* its poster as the copy that came with OpenFilm has it (by its content: never another version's), else the service's */
+      const poster = typeof entry.poster?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(entry.poster.sha256) && bundled(`hosted/${entry.poster.sha256}.jpg`)
+        ? `/api/examples/file/hosted/${entry.poster.sha256}.jpg` : `${hostedAddress(owner, name)}/poster`;
       out.push({
         id: `${owner}.${name}`,
         title: entry.title.trim().slice(0, 80),
         description: typeof entry.description === 'string' ? entry.description.trim().slice(0, 300) : '',
-        poster: `${hostedAddress(owner, name)}/poster`,
+        poster,
         video: null,
         duration: exampleSeconds(entry.duration),
         url: hostedAddress(owner, name, manifest),
@@ -178,7 +183,7 @@ const words = (v, max) => {
 
 /**
  * The news an index lists, newest first, those whose days are now (`today`, YYYY-MM-DD, by this computer's clock): a
- * title, a line, a picture (an address, or a path in the Community's repository) and where it leads (an https address,
+ * title, a line, a picture (an https address) and where it leads (an https address,
  * or `openfilm://community/<line>`). Entries that are not well formed are left out.
  * @param {unknown} raw @param {string} [today]
  * @returns {News[]}
@@ -193,8 +198,7 @@ export function readNews(raw, today = new Date().toLocaleDateString('sv')) {
     if (!title || typeof entry.id !== 'string' || !NAME.test(entry.id) || !DAY_RE.test(String(entry.from))) continue;
     const until = DAY_RE.test(String(entry.until)) ? String(entry.until) : null;
     if (entry.from > today || (until && until < today)) continue;
-    const image = typeof entry.image === 'string' && /^https:\/\//.test(entry.image) ? entry.image
-      : repoPath(entry.image) ? `https://raw.githubusercontent.com/openfilm/community/main/${entry.image}` : null;
+    const image = typeof entry.image === 'string' && /^https:\/\/\S+$/.test(entry.image) ? entry.image : null;
     const link = typeof entry.link === 'string' && (/^https:\/\/\S+$/.test(entry.link) || /^openfilm:\/\/community\/[a-z]+$/.test(entry.link)) ? entry.link : null;
     out.push({ id: entry.id, title, text: words(entry.text, 140) ?? {}, image, link, from: entry.from, until });
   }
@@ -318,9 +322,10 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
   let read = { examples: [], news: null, featured: NO_SHELVES() };
   let ok = false;
   try {
-    const raw = /^https?:\/\//.test(source)
-      ? await fetchImpl(source, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? res.json() : null))
-      : JSON.parse(await readFile(source, 'utf8'));
+    /* OpenFilm's own index: from its service, or the Community's repository on GitHub when the service cannot be reached */
+    const raw = source === EXAMPLES_INDEX ? (await fetchCommunityIndex(fetchImpl, { accept: (v) => Boolean(v) && typeof v === 'object' })).raw
+      : /^https?:\/\//.test(source) ? await fetchImpl(source, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? res.json() : null))
+        : JSON.parse(await readFile(source, 'utf8'));
     read = { examples: readExamples(raw, source), news: raw?.news ?? null, featured: readFeatured(raw) };
     ok = raw != null;
     if (ok && source === EXAMPLES_INDEX && read.examples.length) {

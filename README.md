@@ -104,9 +104,9 @@ The Community is an open standard for everything you can add to OpenFilm, and an
 - **Examples** are complete projects to learn from and remix.
 
 Each is a plain folder. Add one from the Community window in OpenFilm, or build your own:
-[make a plugin](packages/openfilm/plugins/README.md), [write a skill](https://github.com/openfilm/community/blob/main/SPEC.md),
-[share assets](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), or share a finished film as an
-example, then list it in [openfilm/community](https://github.com/openfilm/community).
+[make a plugin](packages/openfilm/plugins/README.md) or [write a skill](https://openfilm.dev/docs/community/skills/), then
+share it, your assets or a finished film from OpenFilm's Community page; OpenFilm's reviewers read it before it is
+listed ([how sharing works](https://openfilm.dev/docs/community/)).
 
 ### How it works
 

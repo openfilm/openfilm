@@ -2,9 +2,13 @@
  * The app menu opens on click: Settings; the Community window, in Studio in a browser only (the app opens it from the
  * chat's button); where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
  * feedback; a star.
+ *
+ * As the account's menu (the sidebar's foot, the account button), it opens on who the person is: their picture and
+ * name, their name in the Community and UID (copied with a click), and the way to their page there, or to make one;
+ * then what they shared (how many are in review) and what they saved; then the rest, and signing in or out.
  */
 import React from 'react';
-import { ChevronRight, ChevronsUpDown, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
+import { Bookmark, ChevronRight, ChevronsUpDown, Copy, LogIn, LogOut, MessageSquare, Settings2, Star, Upload, UserRound, Users } from 'lucide-react';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
@@ -12,7 +16,8 @@ import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
 import { communityChannels, CREATOR_CHANNELS, CREATOR_HANDLE, PRODUCT_LINKS } from '@/lib/product-links';
-import { useOpenFilmAccount } from '@/lib/providers';
+import { shareApi, type CommunityProfile } from '@/lib/community-share';
+import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { BrandLogo } from './BrandLogo';
 import { Popover } from './Popover';
 import { SocialLogo, type SocialPlatform } from './SocialLogo';
@@ -161,6 +166,11 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
 
   const showsAccount = sidebar || account;
   const menuLabel = t(showsAccount ? 'settings.account.group' : 'project.appMenu');
+  const row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => (
+    <button key={key} type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={key} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); run(); }}>
+      <span className={styles.icon} aria-hidden>{icon}</span><span className={styles.label}>{label}</span>{end}
+    </button>
+  );
   return <><Popover block={sidebar} placement={sidebar ? 'top' : account ? 'bottom' : 'auto'} clampToViewport={showsAccount} open={popup.open} onOpenChange={(next) => { if (next) popup.setOpen(true); else dismiss(focused.current); }} layer={10060}
     onEscapeKeyDown={(event) => { event.stopPropagation(); if (community) closeCommunity(focused.current); else dismiss(focused.current); }}
     trigger={<button ref={trigger} data-account-trigger={showsAccount || undefined} data-sidebar-account={sidebar || undefined} type="button" aria-label={menuLabel} title={showsAccount ? menuLabel : undefined} aria-haspopup="menu" aria-expanded={popup.open} aria-controls={popup.open ? id : undefined}
@@ -173,7 +183,8 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       {showsAccount ? <AccountMark sidebar={sidebar} /> : <BrandLogo size={15} />}
     </button>}>
     <div ref={panel} id={id} data-app-menu role="menu" tabIndex={-1} aria-label={menuLabel}
-      onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={styles.menu}>
+      onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
+      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} onCopied={(text) => toast.show(text)} row={row} /> : null}
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
         <Settings2 size={15} className={styles.icon} aria-hidden /><span className={styles.label}>{t('settings.title')}</span>
       </button>
@@ -191,6 +202,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       </button>
       {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare size={15} />)}
       {link('appMenu.star', PRODUCT_LINKS.github, <Star size={15} />)}
+      {showsAccount ? <AccountFoot row={row} /> : null}
     </div>
     {community ? <div ref={flyout} id={`${id}-community`} data-community-menu role="menu" tabIndex={-1} aria-label={t('appMenu.community')}
       className={styles.flyout} style={{ left: position?.left ?? `calc(100% + ${SIDE_GAP}px)`, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
@@ -206,4 +218,86 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       </div>
     </div> : null}
   </Popover><Toast toast={toast.current} /></>;
+}
+
+type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => React.ReactNode;
+
+/**
+ * Who the person is, at the account menu's top: signed in, their picture and name, their name in the Community and
+ * UID, the way to their page there (or to make one, on Publish), what they shared and what they saved; signed out, the
+ * way to sign in. Read as the menu opens.
+ */
+function AccountHead({ onPick, onCopied, row }: { onPick: () => void; onCopied: (text: string) => void; row: Row }) {
+  const t = useT();
+  const { own } = useOpenFilmAccount();
+  const providers = useProviders();
+  /* signed in, or a key from the environment (accountState) */
+  const signedIn = Boolean(own?.source);
+  const [community, setCommunity] = React.useState<{ profile: CommunityProfile | null; id?: number } | null>(null);
+  const [waiting, setWaiting] = React.useState(0);
+  React.useEffect(() => {
+    if (!signedIn) return;
+    let live = true;
+    void shareApi.profile().then((r) => { if (live) setCommunity({ profile: r.profile, ...(r.id ? { id: r.id } : {}) }); }, () => {});
+    void shareApi.submissions().then((r) => { if (live) setWaiting(r.submissions.filter((s) => s.state === 'reviewing').length); }, () => {});
+    return () => { live = false; };
+  }, [signedIn]);
+  if (!signedIn) {
+    return (
+      <div className={styles.accountHead} data-account-head="signed-out">
+        <p className={styles.accountNote}>{t('appMenu.signedOutNote')}</p>
+        <button type="button" role="menuitem" tabIndex={-1} className={styles.accountButton} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
+          <LogIn size={14} aria-hidden />{t('appMenu.signIn')}
+        </button>
+      </div>
+    );
+  }
+  const profile = community?.profile ?? null;
+  const uid = profile?.id ?? community?.id;
+  const name = profile?.displayName || own?.profile?.name || own?.account || '';
+  const copyUid = async () => {
+    if (!uid) return;
+    try { await navigator.clipboard.writeText(String(uid)); onCopied(t('appMenu.uidCopied').replace('{id}', String(uid))); } catch { /* not copied */ }
+  };
+  return (
+    <>
+      <div className={styles.accountHead} data-account-head={profile?.name ?? 'no-page'}>
+        <div className={styles.accountWho}>
+          <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={36} />
+          <div className={styles.accountNames}>
+            <b>{name}</b>
+            {profile || uid ? (
+              <button type="button" role="menuitem" tabIndex={-1} className={styles.accountUid} title={t('appMenu.copyUid')} onClick={() => void copyUid()} data-account-uid={uid}>
+                <span>{profile ? `@${profile.name}` : ''}{profile && uid ? ' · ' : ''}{uid ? t('assetDrawer.uid').replace('{id}', String(uid)) : ''}</span>
+                {uid ? <Copy size={11} aria-hidden /> : null}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <button type="button" role="menuitem" tabIndex={-1} className={styles.accountButton} data-account-page
+          onClick={() => { onPick(); openPlugins({ line: profile ? `author:${profile.name}` : 'publish' }); }}>
+          {profile ? t('appMenu.myPage') : t('appMenu.makePage')}
+        </button>
+      </div>
+      {row('submissions', <Upload size={15} />, t('appMenu.mySubmissions'), () => openPlugins({ line: 'publish' }),
+        waiting ? <span className={styles.count}>{t('appMenu.inReview').replace('{n}', String(waiting))}</span> : undefined)}
+      {row('saved', <Bookmark size={15} />, t('appMenu.saved'), () => openPlugins({ line: 'mine' }))}
+      <div className={styles.rule} role="separator" />
+    </>
+  );
+}
+
+/** The account menu's foot: signing out, when signed in. */
+function AccountFoot({ row }: { row: Row }) {
+  const t = useT();
+  const { own } = useOpenFilmAccount();
+  const providers = useProviders();
+  /* a key from the environment is not signed out of here */
+  if (own?.source !== 'file') return null;
+  return (
+    <>
+      <div className={styles.rule} role="separator" />
+      {row('sign-out', <LogOut size={15} />, t('settings.account.signOut'), () => void providers.removeKey('openfilm'))}
+    </>
+  );
 }

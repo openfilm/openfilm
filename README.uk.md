@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **Ресурси** — це музика, звукові ефекти, переходи, ефекти, стилі тексту, стікери й шаблони.
 - **Приклади** — це завершені проєкти, на яких можна вчитися і з яких можна робити ремікси.
 
-Кожен із них — звичайна папка. Додайте його у вікні Спільноти в OpenFilm або створіть власний: [зробіть плагін](packages/openfilm/plugins/README.md), [напишіть навичку](https://github.com/openfilm/community/blob/main/SPEC.md), [поділіться ресурсами](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) або поділіться готовим фільмом як прикладом, а тоді додайте його до списку в [openfilm/community](https://github.com/openfilm/community).
+Кожен із них — звичайна папка. Додайте його у вікні Спільноти в OpenFilm або створіть власний: [зробіть плагін](packages/openfilm/plugins/README.md), [напишіть навичку](https://openfilm.dev/docs/community/skills/), [поділіться ресурсами](https://openfilm.dev/docs/community/) або поділіться готовим фільмом як прикладом, а тоді додайте його до списку в [Спільноти OpenFilm](https://openfilm.dev/community/).
 
 ### Як це працює
 

@@ -86,7 +86,7 @@ Die Community ist ein offener Standard für alles, was du OpenFilm hinzufügen k
 - **Assets** sind Musik, Soundeffekte, Übergänge, Effekte, Textstile, Sticker und Vorlagen.
 - **Beispiele** sind vollständige Projekte zum Lernen und Remixen.
 
-Jedes davon ist ein einfacher Ordner. Füge eins über das Community-Fenster in OpenFilm hinzu oder bau dein eigenes: [ein Plugin erstellen](packages/openfilm/plugins/README.md), [einen Skill schreiben](https://github.com/openfilm/community/blob/main/SPEC.md), [Assets teilen](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) oder einen fertigen Film als Beispiel teilen, und trag es dann in [openfilm/community](https://github.com/openfilm/community) ein.
+Jedes davon ist ein einfacher Ordner. Füge eins über das Community-Fenster in OpenFilm hinzu oder bau dein eigenes: [ein Plugin erstellen](packages/openfilm/plugins/README.md), [einen Skill schreiben](https://openfilm.dev/docs/community/skills/), [Assets teilen](https://openfilm.dev/docs/community/) oder einen fertigen Film als Beispiel teilen, und trag es dann in [die OpenFilm-Community](https://openfilm.dev/community/) ein.
 
 ### So funktioniert es
 

@@ -6,7 +6,7 @@
 import type { Language } from '@/i18n';
 
 export interface Tutorial {
-  id: 'quickstart' | 'intro' | 'studio' | 'manual' | 'cli';
+  id: 'quickstart' | 'intro' | 'studio' | 'manual' | 'cli' | 'sharing' | 'skills';
   /** its page under the site's docs ('' is the docs' first page) */
   path: string;
   level: 'start' | 'advanced';
@@ -20,6 +20,8 @@ export const TUTORIALS: readonly Tutorial[] = [
   { id: 'studio', path: 'studio/', level: 'start', accent: '#ff7a45' },
   { id: 'manual', path: 'manual/', level: 'advanced', accent: '#f5b700' },
   { id: 'cli', path: 'cli/', level: 'advanced', accent: '#34d399' },
+  { id: 'sharing', path: 'community/', level: 'start', accent: '#ff5fa2' },
+  { id: 'skills', path: 'community/skills/', level: 'advanced', accent: '#5b8cff' },
 ];
 
 /* the languages the site is written in besides English, by its own folder names */

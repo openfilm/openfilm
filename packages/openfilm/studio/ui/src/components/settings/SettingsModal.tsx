@@ -39,7 +39,7 @@ const navNow = (): Array<{ group: 'settings' | 'help'; sections: SettingsSection
 /** where OpenFilm lives, linked at the foot of the nav */
 const LINKS = [
   { label: 'settings.links.github', href: 'https://github.com/openfilm/openfilm' },
-  { label: 'settings.links.examples', href: 'https://github.com/openfilm/examples' },
+  { label: 'settings.links.examples', href: 'https://openfilm.dev/community/films/' },
   { label: 'settings.links.site', href: 'https://openfilm.dev' },
 ];
 

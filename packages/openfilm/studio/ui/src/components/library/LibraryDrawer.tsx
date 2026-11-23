@@ -68,7 +68,7 @@ const RECORD = 'record';
 const kindsOf = (cat: Category): readonly ResourceKind[] | null =>
   cat === 'media' ? null : cat === 'music' || cat === 'sound' ? ['audio'] : cat === 'sticker' ? ['image'] : ['mg'];
 /** Where the Community says how to make a thing of the library and send it in. */
-const MAKING_GUIDE = 'https://github.com/openfilm/community/tree/main/assets#readme';
+const MAKING_GUIDE = 'https://openfilm.dev/docs/community/';
 
 /** A line of the side bar: a new line of words, this project, the person's text looks, one of their folders, a pack. */
 type Line = { key: string; kind: 'new' | 'project' | 'presets' | 'folder' | 'pack'; name: string; group?: string; link?: MediaLink; official?: boolean };

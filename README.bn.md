@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **অ্যাসেট** হলো মিউজিক, সাউন্ড ইফেক্ট, ট্রানজিশন, ইফেক্ট, টেক্সট স্টাইল, স্টিকার আর টেমপ্লেট।
 - **উদাহরণ** হলো সম্পূর্ণ প্রজেক্ট, যা থেকে শেখা যায় এবং রিমিক্স করা যায়।
 
-প্রতিটিই একটি সাধারণ ফোল্ডার। OpenFilm-এর Community উইন্ডো থেকে যোগ করুন, অথবা নিজেই বানান: [প্লাগইন বানান](packages/openfilm/plugins/README.md), [স্কিল লিখুন](https://github.com/openfilm/community/blob/main/SPEC.md), [অ্যাসেট শেয়ার করুন](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), কিংবা শেষ করা ভিডিও উদাহরণ হিসেবে শেয়ার করুন, তারপর [openfilm/community](https://github.com/openfilm/community)-তে তালিকাভুক্ত করুন।
+প্রতিটিই একটি সাধারণ ফোল্ডার। OpenFilm-এর Community উইন্ডো থেকে যোগ করুন, অথবা নিজেই বানান: [প্লাগইন বানান](packages/openfilm/plugins/README.md), [স্কিল লিখুন](https://openfilm.dev/docs/community/skills/), [অ্যাসেট শেয়ার করুন](https://openfilm.dev/docs/community/), কিংবা শেষ করা ভিডিও উদাহরণ হিসেবে শেয়ার করুন, তারপর [OpenFilm Community](https://openfilm.dev/community/)-তে তালিকাভুক্ত করুন।
 
 ### যেভাবে কাজ করে
 

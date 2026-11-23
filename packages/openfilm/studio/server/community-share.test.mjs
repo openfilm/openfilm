@@ -105,14 +105,18 @@ test('the person\'s page in the Community: none when signed out; a name is taken
   await assert.rejects(communityProfile({ fetch: async () => { throw new Error('offline'); } }), (e) => e.status === 502 && e.extra.code === 'network');
 });
 
-test('anyone\'s page is read with no key and kept a while; a name with no account has none', async (t) => {
+test('anyone\'s page is read with no key, by name or UID, and kept a while; a name with no account has none', async (t) => {
   fixture(t);
-  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: { name: 'noor', displayName: 'Noor', bio: 'Trains.', avatar: null, since: '2026-11-01T00:00:00.000Z' } } });
+  const noor = { id: 2, name: 'noor', displayName: 'Noor', bio: 'Trains.', avatar: null, since: '2026-11-01T00:00:00.000Z' };
+  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor }, 'GET /v1/community/profiles/2': { profile: noor } });
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1000 }))?.displayName, 'Noor');
   assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 2000 }))?.displayName, 'Noor');
   assert.equal(await publicProfile('riverisbuilding', { fetch: cloud.get, now: 1000 }), null);
   assert.equal(await publicProfile('Not A Name', { fetch: cloud.get }), null);
-  assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null]]);
+  /* by UID, as small as it is */
+  assert.equal((await publicProfile('2', { fetch: cloud.get, now: 1000 }))?.name, 'noor');
+  assert.equal(await publicProfile('02', { fetch: cloud.get }), null);
+  assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null], ['GET /v1/community/profiles/2', null]]);
 });
 
 test('sharing: each file is checked and hashed here, a video gets a poster, only what the service lacks is uploaded, then it is handed over', async (t) => {
@@ -201,4 +205,41 @@ test('publishing under the person\'s name is the person\'s to say: an agent read
   assert.equal(personsSay(['community', 'profile'], 'GET'), false);
   assert.equal(personsSay(['community', 'submissions'], 'GET'), false);
   assert.equal(personsSay(['community', 'stats'], 'GET'), false);
+});
+
+test('a skill shared from its folder: every file but dotfiles listed, those the service lacks uploaded, then in review; from GitHub, named', async (t) => {
+  fixture(t);
+  const { codeFiles, startCodeShare, shareCodeNow } = await import('./community-share.mjs');
+  const folder = mkdtempSync(join(tmpdir(), 'of-code-share-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const brief = '---\nname: beat\ndescription: Cuts on the beat\n---\n\nFind the beats.\n';
+  const script = 'export const beats = () => 4;\n';
+  mkdirSync(join(folder, 'scripts'));
+  writeFileSync(join(folder, 'SKILL.md'), brief);
+  writeFileSync(join(folder, 'scripts', 'beats.mjs'), script);
+  writeFileSync(join(folder, '.DS_Store'), 'a computer\'s own');
+  writeFileSync(join(folder, 'empty.txt'), '');
+  assert.deepEqual((await codeFiles(folder)).map((f) => [f.path, f.bytes, f.sha256]), [['SKILL.md', brief.length, sha(brief)], ['scripts/beats.mjs', script.length, sha(script)]]);
+  const words = { language: 'en', agreed: true, kind: 'skill', name: 'beat', title: 'Beat Cut', about: 'Cuts a film on the beat of its music.' };
+  const cloud = service({
+    'POST /v1/community/code': (call) => (call.body.from.kind === 'github'
+      ? { submission: { id: 'g1', state: 'reviewing' } }
+      : { submission: { id: 'u1', state: 'uploading' }, uploads: [{ sha256: sha(script), url: 'https://storage.test/script', headers: { 'content-length': String(script.length) } }] }),
+    'POST /v1/community/submissions/u1/commit': { submission: { id: 'u1', state: 'reviewing' } },
+  });
+  const { job } = await startCodeShare({ ...words, from: { kind: 'folder', folder } }, { fetch: cloud.get });
+  const ended = await done(job);
+  assert.deepEqual([ended.state, ended.submission?.state], ['done', 'reviewing']);
+  assert.deepEqual(cloud.calls[0].body, { ...words, from: { kind: 'upload', files: [{ path: 'SKILL.md', bytes: brief.length, sha256: sha(brief) }, { path: 'scripts/beats.mjs', bytes: script.length, sha256: sha(script) }] } });
+  /* only what the service lacked went up */
+  assert.deepEqual([...cloud.puts.keys()], ['https://storage.test/script']);
+  assert.equal(cloud.puts.get('https://storage.test/script').bytes.toString(), script);
+  /* from GitHub: the repository named, nothing uploaded */
+  const shared = await shareCodeNow({ ...words, from: { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: '/skills/beat/', ref: 'v1' } }, { fetch: cloud.get });
+  assert.equal(shared?.state, 'reviewing');
+  assert.deepEqual(cloud.calls.at(-1)?.body.from, { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: 'skills/beat', ref: 'v1' });
+  /* not as it should be: said before anything is sent */
+  await assert.rejects(startCodeShare({ ...words, kind: 'film', from: { kind: 'folder', folder } }), /a skill, a workbench or a connector/);
+  await assert.rejects(startCodeShare({ ...words, from: { kind: 'github', repo: 'https://gitlab.com/x/y', path: '' } }), /public repository on GitHub/);
+  await assert.rejects(startCodeShare({ ...words, from: { kind: 'github', repo: 'https://github.com/x/y', path: '../..' } }), /a folder in the repository/);
 });

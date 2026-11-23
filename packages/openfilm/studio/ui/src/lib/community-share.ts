@@ -55,6 +55,10 @@ export const shareApi = {
   check: (paths: string[]) => call<{ items: Shareable[]; folder?: string }>('community/share/check', 'POST', { paths }),
   share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),
   job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`),
+  /** One of the person's own skills shared: its folder uploaded, or read from a public GitHub repository. */
+  shareSkill: (uid: string, request: CodeShareRequest) => call<{ job: string }>(`skills/${encodeURIComponent(uid)}/share`, 'POST', request),
+  /** A skill, workbench or connector shared from a public GitHub repository, with none of it here. */
+  shareCode: (request: CodeShareRequest & { name: string }) => call<{ job: string }>('community/code', 'POST', request),
   submissions: () => call<{ signedIn: boolean; submissions: Submission[] }>('community/submissions'),
   /** Take back one of them: in review, it is no longer reviewed; listed, it is no longer listed. */
   withdraw: (id: string) => call<{ submission: Submission }>(`community/submissions/${encodeURIComponent(id)}/withdraw`, 'POST'),
@@ -63,6 +67,12 @@ export const shareApi = {
 };
 
 export { namesFor, slugOf, wordsOf } from './community-share-names.ts';
+
+/** A skill, workbench or connector to share: its words, and where its files come from. */
+export interface CodeShareRequest {
+  language: string; agreed: true; kind: 'skill' | 'workbench' | 'connector'; title: string; about: string;
+  from: { kind: 'upload' } | { kind: 'github'; repo: string; path: string; ref?: string };
+}
 
 /** What a menu asked to share: files of the library, or a project as a film. */
 export type AskedShare = { paths: string[] } | { film: string };

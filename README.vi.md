@@ -86,7 +86,7 @@ Cộng đồng là một tiêu chuẩn mở cho mọi thứ bạn có thể thê
 - **Tài nguyên** gồm nhạc, hiệu ứng âm thanh, chuyển cảnh, hiệu ứng, kiểu chữ, sticker và mẫu.
 - **Ví dụ** là các dự án hoàn chỉnh để học theo và remix.
 
-Mỗi thứ là một thư mục bình thường. Thêm từ cửa sổ Community trong OpenFilm, hoặc tự làm: [làm plugin](packages/openfilm/plugins/README.md), [viết skill](https://github.com/openfilm/community/blob/main/SPEC.md), [chia sẻ tài nguyên](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), hoặc chia sẻ một video đã hoàn thành làm ví dụ, rồi đưa nó vào danh sách ở [openfilm/community](https://github.com/openfilm/community).
+Mỗi thứ là một thư mục bình thường. Thêm từ cửa sổ Community trong OpenFilm, hoặc tự làm: [làm plugin](packages/openfilm/plugins/README.md), [viết skill](https://openfilm.dev/docs/community/skills/), [chia sẻ tài nguyên](https://openfilm.dev/docs/community/), hoặc chia sẻ một video đã hoàn thành làm ví dụ, rồi đưa nó vào danh sách ở [Cộng đồng OpenFilm](https://openfilm.dev/community/).
 
 ### Cách hoạt động
 

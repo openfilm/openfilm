@@ -86,7 +86,7 @@ Topluluk, OpenFilm'e ekleyebileceğiniz her şey için açık bir standarttır v
 - **Varlıklar** müzik, ses efektleri, geçişler, efektler, metin stilleri, çıkartmalar ve şablonlardır.
 - **Örnekler**, inceleyip öğrenebileceğiniz ve remiksleyebileceğiniz eksiksiz projelerdir.
 
-Her biri sıradan bir klasördür. OpenFilm'deki Topluluk penceresinden ekleyin ya da kendinizinkini yapın: [eklenti yapın](packages/openfilm/plugins/README.md), [beceri yazın](https://github.com/openfilm/community/blob/main/SPEC.md), [varlık paylaşın](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) ya da bitmiş bir filmi örnek olarak paylaşın, ardından [openfilm/community](https://github.com/openfilm/community) içinde listeleyin.
+Her biri sıradan bir klasördür. OpenFilm'deki Topluluk penceresinden ekleyin ya da kendinizinkini yapın: [eklenti yapın](packages/openfilm/plugins/README.md), [beceri yazın](https://openfilm.dev/docs/community/skills/), [varlık paylaşın](https://openfilm.dev/docs/community/) ya da bitmiş bir filmi örnek olarak paylaşın, ardından [OpenFilm Topluluğu](https://openfilm.dev/community/) içinde listeleyin.
 
 ### Nasıl çalışır
 
