@@ -1954,7 +1954,7 @@ export const es: Words = {
     source_community: 'Comunidad',
     source_mine: 'Míos',
     slots: '{n} clips',
-    mediaProject: "Importar",
+    mediaProject: "Esta película",
     mine: "Biblioteca de recursos",
     favorites: 'Favoritos',
     featured: 'Destacadas',

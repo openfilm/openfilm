@@ -249,7 +249,6 @@ export const enUS = {
   },
   project: {
     assets: "Assets",
-    assetsHint: "Assets for this film: its media, templates, text, music and effects",
     backToChat: 'Back to chat',
     addAttachment: 'Add files or photos',
     addMenu: 'Add',

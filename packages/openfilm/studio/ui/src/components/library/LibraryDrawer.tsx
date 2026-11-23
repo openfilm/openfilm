@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -853,11 +853,22 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                     every film, at hand here as it is put in order on the Library's page */}
                 {libraryViews.length || movable.length ? (
                   <div className="flex flex-col" data-rail-section="mine">
-                    <button type="button" aria-expanded={!folded[`${cat}:mine`]} onClick={() => fold('mine')}
-                      className={`${RAIL_BOX} ${[...libraryViews, ...movable].some(lineOn) ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
-                      <span className="min-w-0 flex-1 truncate">{t('assetDrawer.railLibrary')}</span>
-                      <ChevronDown size={13} aria-hidden className={`shrink-0 transition-transform duration-150 ${folded[`${cat}:mine`] ? '' : 'rotate-180'}`} />
-                    </button>
+                    <div className="flex items-center">
+                      <button type="button" aria-expanded={!folded[`${cat}:mine`]} onClick={() => fold('mine')}
+                        className={`${RAIL_BOX} min-w-0 flex-1 ${[...libraryViews, ...movable].some(lineOn) ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+                        <LibraryBig size={14} strokeWidth={1.8} aria-hidden className="shrink-0 opacity-80" />
+                        <span className="min-w-0 flex-1 truncate">{t('assetDrawer.railLibrary')}</span>
+                        <ChevronDown size={13} aria-hidden className={`shrink-0 transition-transform duration-150 ${folded[`${cat}:mine`] ? '' : 'rotate-180'}`} />
+                      </button>
+                      {/* the desktop's Library page, where all of it is put in order: on the place shown here */}
+                      {studioHost?.conversations ? (
+                        <button type="button" aria-label={t('assetDrawer.manageInLibrary')} title={t('assetDrawer.manageInLibrary')} data-rail-open-library=""
+                          onClick={() => sideHistory.open({ page: 'library', place: current.kind === 'view' ? current.key.slice('library:'.length) : current.kind === 'folder' ? current.key : 'all', at: '' })}
+                          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                          <ArrowUpRight size={14} strokeWidth={1.8} />
+                        </button>
+                      ) : null}
+                    </div>
                     {folded[`${cat}:mine`] ? null : (
                       <div className={RAIL_CHILDREN}>
                         {libraryViews.map((line) => <RailLine key={line.key} look="child" line={line} on={lineOn(line)} onPick={() => pickLine(line)} />)}

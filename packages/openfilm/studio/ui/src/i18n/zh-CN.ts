@@ -1967,7 +1967,7 @@ export const zhCN: Words = {
     source_community: '社区',
     source_mine: '我的',
     slots: '{n} 段',
-    mediaProject: "导入",
+    mediaProject: "本片",
     mine: "素材库",
     favorites: '收藏',
     featured: '精选',

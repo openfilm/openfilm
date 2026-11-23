@@ -1954,7 +1954,7 @@ export const ja: Words = {
     source_community: 'コミュニティ',
     source_mine: '自分の',
     slots: '{n} 素材',
-    mediaProject: "インポート",
+    mediaProject: "この映像",
     mine: "素材ライブラリ",
     favorites: 'お気に入り',
     featured: 'おすすめ',

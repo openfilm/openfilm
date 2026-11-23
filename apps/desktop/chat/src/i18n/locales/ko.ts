@@ -244,7 +244,6 @@ export const ko: Words = {
   },
   project: {
     assets: "에셋",
-    assetsHint: "이 영상의 에셋: 미디어, 템플릿, 텍스트, 음악, 효과",
     backToChat: '채팅으로 돌아가기',
     addAttachment: '파일 또는 사진 추가',
     addMenu: '추가',

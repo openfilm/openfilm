@@ -1949,7 +1949,7 @@ export const ko: Words = {
     source_community: '커뮤니티',
     source_mine: '내 것',
     slots: '{n}개 클립',
-    mediaProject: "가져오기",
+    mediaProject: "이 영상",
     mine: "소재 라이브러리",
     favorites: '즐겨찾기',
     featured: '추천',

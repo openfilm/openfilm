@@ -248,7 +248,6 @@ export const es: Words = {
   },
   project: {
     assets: "Recursos",
-    assetsHint: "Recursos de esta película: sus medios, plantillas, textos, música y efectos",
     backToChat: 'Volver al chat',
     addAttachment: 'Añadir archivos o fotos',
     addMenu: 'Añadir',

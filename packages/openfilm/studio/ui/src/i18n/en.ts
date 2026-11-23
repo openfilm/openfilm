@@ -1968,7 +1968,7 @@ export const en = {
     source_community: 'Community',
     source_mine: 'Mine',
     slots: '{n} clips',
-    mediaProject: "Import",
+    mediaProject: "This film",
     mine: "Asset library",
     favorites: 'Favorites',
     featured: 'Featured',
