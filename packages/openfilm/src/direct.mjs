@@ -319,7 +319,38 @@ export function straightRuns(film, f0, f1, fps, duration, { grid, least }) {
 }
 
 /** A number as ffmpeg's filters read it: plain decimals, never an exponent. */
-const num = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n) : n.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''));
+export const num = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n) : n.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''));
+
+/**
+ * A file's frames on the film's clock, as a browser shows them: ffmpeg's options that open `file` a little before the
+ * moment `want` (its own second the first frame shows), and the start of a chain that takes input `n` to `frames` of
+ * the film's frames from there at `speed`, each the file's frame on screen at that moment, numbered from 0.
+ * @param {string} file @param {{ want: number, speed: number, frames: number }} s @param {Rate} rate @param {string[]} [decoding]
+ * @returns {{ input: string[], chain: (n: number) => string }}
+ */
+export function footageFrames(file, s, rate, decoding = []) {
+  const R = ffmpegRate(rate);
+  const fps = rate.fps;
+  /* the moment the first frame is wanted at, and the file opened before it. The file's frames are put on a clock
+     of microseconds that reads `lead` of the film's frames at that moment, so every frame decoded lands at or after
+     its 0 (its start filled with the first picture); a frame of the film is the last of the file's begun by its
+     tick. The ones wanted are told by their number from the clock's start: a time would be rounded to the clock */
+  const moment = s.want + 0.001;
+  /* times are kept to the microsecond, as a browser keeps them: a frame's, to the nearest; the moment asked,
+     rounded down. So a frame that begins a fraction of a microsecond after the moment is not on screen yet (at
+     29.97 fps, footage shot at 30 has such a frame every thousand) */
+  const asked = Math.floor(moment * 1e6 + 1e-3);
+  const open = Math.max(0, moment - LEAD);
+  /* a lead that is whole microseconds too (every third frame at 29.97), so nothing is rounded on the way */
+  const period = (1e6 * rate.den) / rate.num;
+  let lead = Math.ceil(((moment - open) / s.speed) * fps) + 2;
+  for (let more = 0; more < 2000; more++) if (Math.abs((lead + more) * period - Math.round((lead + more) * period)) < 1e-6) { lead += more; break; }
+  return {
+    input: [...decoding, '-ss', num(open), '-t', num(moment - open + (s.frames / fps) * s.speed + 1), '-copyts', '-i', file],
+    chain: (n) => `[${n}:v:0]settb=AVTB,setpts=(PTS-${asked})/${num(s.speed)}+${Math.round(lead * period)},fps=${R}:round=up:start_time=0,`
+      + `tpad=stop_mode=clone:stop_duration=${num(s.frames / fps + 1)},trim=start_frame=${lead}:end_frame=${lead + s.frames},setpts=PTS-STARTPTS`,
+  };
+}
 
 /**
  * ffmpeg's inputs and filters for a plan: each segment's file opened a little before the frame it starts at, its
@@ -342,27 +373,13 @@ export function straightGraph(plan, { size, rate, ground, decoding = [], picture
       chains.push(`color=c=${ground ?? '0x000000'}:s=${size.w}x${size.h}:r=${R}:d=${num(s.frames / fps)},format=yuv420p,${tagged},trim=end_frame=${s.frames}[s${i}]`);
       continue;
     }
-    /* the moment the first frame is wanted at, and the file opened before it. The file's frames are put on a clock
-       of microseconds that reads `lead` of the film's frames at that moment, so every frame decoded lands at or after
-       its 0 (its start filled with the first picture); a frame of the film is the last of the file's begun by its
-       tick. The ones wanted are told by their number from the clock's start: a time would be rounded to the clock */
-    const moment = s.want + 0.001;
-    /* times are kept to the microsecond, as a browser keeps them: a frame's, to the nearest; the moment asked,
-       rounded down. So a frame that begins a fraction of a microsecond after the moment is not on screen yet (at
-       29.97 fps, footage shot at 30 has such a frame every thousand) */
-    const asked = Math.floor(moment * 1e6 + 1e-3);
-    const open = Math.max(0, moment - LEAD);
-    /* a lead that is whole microseconds too (every third frame at 29.97), so nothing is rounded on the way */
-    const period = (1e6 * rate.den) / rate.num;
-    let lead = Math.ceil(((moment - open) / s.speed) * fps) + 2;
-    for (let more = 0; more < 2000; more++) if (Math.abs((lead + more) * period - Math.round((lead + more) * period)) < 1e-6) { lead += more; break; }
-    inputs.push(...decoding, '-ss', num(open), '-t', num(moment - open + (s.frames / fps) * s.speed + 1), '-copyts', '-i', s.file);
+    const footage = footageFrames(s.file, s, rate, decoding);
+    inputs.push(...footage.input);
     const fit = s.fit === 'cover'
       ? `scale=${size.w}:${size.h}:force_original_aspect_ratio=increase:flags=lanczos:in_color_matrix=${s.matrix}:out_color_matrix=bt709:in_range=${s.range}:out_range=tv,crop=${size.w}:${size.h}`
       : `scale=${size.w}:${size.h}:force_original_aspect_ratio=decrease:flags=lanczos:in_color_matrix=${s.matrix}:out_color_matrix=bt709:in_range=${s.range}:out_range=tv`
         + (s.bars ? `,pad=${size.w}:${size.h}:(ow-iw)/2:(oh-ih)/2:color=${ground ?? '0x000000'}` : `,scale=${size.w}:${size.h}:flags=lanczos`);
-    chains.push(`[${input++}:v:0]settb=AVTB,setpts=(PTS-${asked})/${num(s.speed)}+${Math.round(lead * period)},fps=${R}:round=up:start_time=0,`
-      + `tpad=stop_mode=clone:stop_duration=${num(s.frames / fps + 1)},trim=start_frame=${lead}:end_frame=${lead + s.frames},setpts=PTS-STARTPTS,`
+    chains.push(`${footage.chain(input++)},`
       + `${fit},${TONES[s.tone] ? `${tagged},format=gbrp,lutrgb=r='${TONES[s.tone]}':g='${TONES[s.tone]}':b='${TONES[s.tone]}',scale=out_color_matrix=bt709:out_range=tv,` : ''}format=yuv420p,setsar=1,${tagged}[s${i}]`);
   }
   const all = plan.segments.map((_, i) => `[s${i}]`).join('');

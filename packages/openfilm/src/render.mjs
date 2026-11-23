@@ -17,6 +17,7 @@ import { renderSelection, selectionClips, selectionFrame } from './render-ranges
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
 import { alike, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
+import { compose, composeFilm, composePlan } from './compose.mjs';
 
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 const TAG_709 = ['-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
@@ -162,7 +163,8 @@ export async function render(args, opts = {}) {
   const meta = probe.film.meta;
   /* drawn without a graphics chip (no driver that reaches it, a virtual machine): every frame is slow, and a host is
      told at once (`onSoftware`), to say so while it waits */
-  const software = SOFTWARE_GL.test(await probe.film.gpu().catch(() => ''));
+  const renderer = await probe.film.gpu().catch(() => '');
+  const software = SOFTWARE_GL.test(renderer);
   if (software) opts.onSoftware?.();
   /** @type {Map<number, Promise<FilmPage>>} pages of the film that draw its captions alone, by their scale (direct.mjs) */
   const captionPages = new Map();
@@ -288,16 +290,36 @@ export async function render(args, opts = {}) {
      to share. The cut depends on the film alone, so a render that stopped finds its chunks. `partSeconds` (a host
      encoding at a bitrate): each part drawn that long at least, and no more browsers than parts */
   const second = Math.max(1, Math.round(fps));
-  const chunks = footage
-    ? straightRuns(footage, f0, f1, fps, end, { grid: second, least: second }).flatMap((run) => (run.straight
-      ? Array.from({ length: Math.ceil((run.b - run.a) / (CHUNK_SECONDS * second)) }, (_, i) => ({ a: run.a + i * CHUNK_SECONDS * second, b: Math.min(run.b, run.a + (i + 1) * CHUNK_SECONDS * second) }))
-      : chunksOf(run.a, run.b, fps, opts.partSeconds)))
-    : chunksOf(f0, f1, fps, opts.partSeconds);
+  /* a film that is what an editor composes (footage and stills in boxes, pages over them) is composed by ffmpeg where
+     it can be, its pages drawn alone only when they change (compose.mjs); reading footage straight (direct.mjs) is
+     for a stage that one plain video fills, and is what is left when nothing is composed. Decided before any frame is
+     drawn, from the film and a frame of each way it composes a clip drawn both ways */
+  const composing = opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
+    ? await composeFilm({ browser, site, entry, root, dir, renderer, scale, size, rate, f0, f1, end, second,
+      workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0)),
+      graded: (file, luts, time) => {
+        const range = gradeRange(time);
+        const key = gradeKey(file, luts, !!opts.fine, range);
+        const copy = key ? graded.get(key) : null;
+        return copy ? { file: copy, from: range?.from ?? 0 } : null;
+      } }).catch(() => null)
+    : null;
+  const inChunks = (/** @type {{ a: number, b: number }} */ run) => Array.from({ length: Math.ceil((run.b - run.a) / (CHUNK_SECONDS * second)) }, (_, i) => ({ a: run.a + i * CHUNK_SECONDS * second, b: Math.min(run.b, run.a + (i + 1) * CHUNK_SECONDS * second) }));
+  /** @type {Set<{ a: number, b: number }>} the chunks composed here */
+  const composedChunks = new Set();
+  const chunks = composing
+    ? composing.runs.flatMap((run) => { if (!run.composed) return chunksOf(run.a, run.b, fps, opts.partSeconds); const made = inChunks(run); for (const c of made) composedChunks.add(c); return made; })
+    : footage
+      ? straightRuns(footage, f0, f1, fps, end, { grid: second, least: second }).flatMap((run) => (run.straight ? inChunks(run) : chunksOf(run.a, run.b, fps, opts.partSeconds)))
+      : chunksOf(f0, f1, fps, opts.partSeconds);
   /** @type {Map<{ a: number, b: number }, import('./direct.mjs').Plan>} the chunks that are footage alone, each with its plan */
   const plans = new Map();
-  if (footage) for (const c of chunks) { const plan = straightPlan(footage, c.a, c.b, fps, end); if (plan) plans.set(c, plan); }
+  if (footage && !composing) for (const c of chunks) { const plan = straightPlan(footage, c.a, c.b, fps, end); if (plan) plans.set(c, plan); }
+  /** @type {Map<{ a: number, b: number }, import('./compose.mjs').Plan>} the chunks composed here, each with its plan */
+  const composedPlans = new Map();
+  if (composing) for (const c of composedChunks) composedPlans.set(c, composePlan(composing.film, composing.states, f0, c.a, c.b, fps, end));
   /* the browsers draw the rest: as many as those frames are worth */
-  const drawnFrames = Math.max(1, chunks.reduce((n, c) => n + (plans.has(c) ? 0 : c.b - c.a), 0));
+  const drawnFrames = Math.max(1, chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0));
   const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), drawnFrames)), drawnFrames, chunks.length));
   /** @type {string[]} videos whose copy could not be made: drawn as they are, said as it happens and in the result */
   const uncopied = [];
@@ -308,8 +330,9 @@ export async function render(args, opts = {}) {
   if (opts.seekable !== false) {
     /* a video only ever graded plays its graded copy: it needs no other; a file whose every frame in this render is
        read straight needs no copy: no browser plays it */
-    const drawn = new Set(footage?.layers.filter((l) => l.file && chunks.some((c) => !plans.has(c) && l.at < c.b / fps && l.end > c.a / fps)).map((l) => l.file));
-    const straightOnly = new Set(footage?.layers.filter((l) => l.file && !drawn.has(l.file)).map((l) => l.file));
+    const read = composing?.film.layers ?? footage?.layers ?? [];
+    const drawn = new Set(read.filter((l) => l.file && chunks.some((c) => !plans.has(c) && !composedPlans.has(c) && l.at < c.b / fps && l.end > c.a / fps)).map((l) => l.file));
+    const straightOnly = new Set(read.filter((l) => l.file && !drawn.has(l.file)).map((l) => l.file));
     /* a file played only graded needs no copy as it is, though the page may have opened it before its graded copy was
        made (that copy is made first, above) */
     const plain = new Set(film ? filmVideos(root, film, { ungraded: true, ...source }) : []);
@@ -349,6 +372,8 @@ export async function render(args, opts = {}) {
   let drawn = 0;
   /** frames read straight from their footage (direct.mjs) */
   let straightFrames = 0;
+  /** frames composed here (compose.mjs) */
+  let composedFrames = 0;
   let heldFrames = 0;
   opts.onEncoder?.(encoder);
   /* a terminal gets a live counter; an agent's shell (no TTY) a line every tenth, so a long render never looks hung */
@@ -448,6 +473,7 @@ export async function render(args, opts = {}) {
       done = total - left.reduce((n, c) => n + c.b - c.a, 0);
       drawn = 0;
       straightFrames = 0;
+      composedFrames = 0;
       told = Math.floor((done / total) * 10);
       if (reused && !opts.onProgress && !process.stderr.isTTY) process.stderr.write(`  ${done} of ${total} frames were drawn by a render that stopped: drawing the rest\n`);
       if (done) opts.onProgress?.(done, total);
@@ -456,7 +482,7 @@ export async function render(args, opts = {}) {
       opts.signal?.addEventListener('abort', quit, { once: true });
       /* the chunks that are footage alone are read straight from their files, one after another, while the browsers
          draw the others. One ffmpeg fails at is drawn in a browser after all, with the rest */
-      const read = left.filter((c) => plans.has(c));
+      const read = left.filter((c) => plans.has(c) || composedPlans.has(c));
       for (const c of read) left.splice(left.indexOf(c), 1);
       /** @type {Promise<void>[]} every chunk's encoding, to be waited for when a render stops */
       const encodes = [];
@@ -489,9 +515,30 @@ export async function render(args, opts = {}) {
       const refused = [];
       /** @type {Map<string, string>} the captions' pictures made so far, by the cues in them */
       const pictures = new Map();
+      /* the pages' pictures over the composed chunks, drawn one after another from now on, while the first are composed */
+      if (composing) for (const c of read) for (const pic of composedPlans.get(c)?.pictures ?? []) composing.picture(pic.at, pic.state).catch(() => {});
       const reading = (async () => {
         for (const c of read) {
           if (stop.signal.aborted) return;
+          const made = composedPlans.get(c);
+          if (made && composing) {
+            /* composed here: the pages' pictures over it, each drawn once, alone, the first time it is on */
+            try {
+              /** @type {Map<number, string>} */
+              const over = new Map();
+              for (const pic of made.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
+              await compose(made, composing.film, store.drawing(c), { size, scale, rate, format: f, pictures: over, signal: stop.signal });
+            } catch (e) {
+              if (stop.signal.aborted) throw e;
+              refused.push(c);
+              continue;
+            }
+            for (const l of made.pieces) if (l.layer.file && !used.has(l.layer.file)) used.set(l.layer.file, signature(l.layer.file));
+            store.finished(c, used);
+            composedFrames += c.b - c.a;
+            for (let n = c.a; n < c.b; n++) progress();
+            continue;
+          }
           const plan = /** @type {import('./direct.mjs').Plan} */ (plans.get(c));
           try {
             /* the captions over it: each set of cues drawn once, alone, the first time it is on */
@@ -520,9 +567,10 @@ export async function render(args, opts = {}) {
         await unlessCancelled(Promise.all(runs));
         /* what could not be read straight: drawn now, from a copy the browser plays where it needs one */
         if (refused.length && !stop.signal.aborted) {
-          for (const c of refused) plans.delete(c);
+          for (const c of refused) { plans.delete(c); composedPlans.delete(c); }
           if (opts.seekable !== false) {
-            const late = [...new Set(refused.flatMap((c) => /** @type {import('./direct.mjs').Layers} */ (footage).layers.filter((l) => l.file && l.at < c.b / fps && l.end > c.a / fps).map((l) => /** @type {string} */ (l.file))))].filter((file) => !copies.has(file));
+            const layers = composing?.film.layers ?? /** @type {import('./direct.mjs').Layers} */ (footage).layers;
+            const late = [...new Set(refused.flatMap((c) => layers.filter((l) => l.file && l.at < c.b / fps && l.end > c.a / fps).map((l) => /** @type {string} */ (l.file))))].filter((file) => !copies.has(file));
             copies = new Map([...copies, ...await browserCopies(browser, site.url, root, late, { signal: opts.signal, slow: true, fine: !!opts.fine, failed: () => {} })]);
           }
           left.push(...refused);
@@ -623,6 +671,7 @@ export async function render(args, opts = {}) {
        GB, out of sight); one that stopped on its own (an error, a crash, the app quit) keeps those it finished for the next */
     store.close(!failed || !!opts.signal?.aborted);
     await closeCaptionPages();
+    await composing?.close();
     await Promise.allSettled(browsers.map((b) => b.close()));
     if (pool) await Promise.allSettled(tabs.map((p) => p.close()));
     await probe.close();
@@ -638,6 +687,7 @@ export async function render(args, opts = {}) {
     encoder,
     ...(software ? { software } : {}),
     ...(straightFrames ? { straight: straightFrames } : {}),
+    ...(composedFrames ? { composed: composedFrames } : {}),
     ...(heldFrames ? { heldFrames } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
@@ -648,6 +698,7 @@ export async function render(args, opts = {}) {
       `→ ${shown(out)}`,
       `  ${total} frames · ${fmt(to - from)} at ${Number(fps.toFixed(3))} fps · ${size.w}×${size.h}${samples > 1 ? ` · ${samples} samples/frame` : ''}${alpha ? ' · alpha' : ''} · ${workers} worker${workers > 1 ? 's' : ''} · ${encoder} · ${seconds.toFixed(1)} s`,
       ...(straightFrames ? [`  ${straightFrames} of them read straight from the footage`] : []),
+      ...(composedFrames && composing ? [`  ${composedFrames} of them composed by ffmpeg, the pages over them drawn ${composing.drawnPictures()} time${composing.drawnPictures() === 1 ? '' : 's'}`] : []),
       ...loudnessLines(opts.loudness, loud, opts.silent),
       ...(reused ? [`  ${reused} of ${chunks.length} chunks were drawn by a render that stopped, and used`] : []),
       ...uncopied.map((file) => `✗ copy: ${shown(file)}: could not be made, drawn as it is`),

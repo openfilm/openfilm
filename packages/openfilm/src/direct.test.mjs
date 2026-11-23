@@ -227,7 +227,8 @@ test('a film of footage, a title and captions renders to the same frames with it
       { clips: [{ id: 'a', src: 'assets/a.mp4', time: [0.5, 4], volume: 0 }, { id: 'b', src: 'assets/b.mp4', time: [1, 3], at: 3.5, speed: 2, volume: 0 }] },
     ] }));
     const quiet = { silent: true, onProgress() {}, workers: 1, fine: true, format: { ...LOSSLESS, tag: [] } };
-    const read = await render([dir], { ...quiet, out: join(dir, 'straight.mp4') });
+    /* footage read straight, not composed (compose.mjs, which this film would take first) */
+    const read = await render([dir], { ...quiet, out: join(dir, 'straight.mp4'), compose: false });
     const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), straight: false });
     assert.equal(drawn.straight, undefined);
     assert.ok(drawn.lines.every((l) => !/read straight/.test(l)));
