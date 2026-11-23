@@ -63,7 +63,8 @@ test('mouse preview starts off, its empty-space menu shows the switch and shortc
     await pictureAt(at => at < 0.1);
     await emptyMenu();
     assert.match(await toggle.textContent(), /S/);
-    assert.doesNotMatch(await toggle.textContent(), /✓/);
+    /* checked: the row ends in the menu's tick (Lucide's check icon) */
+    assert.equal(await toggle.locator('svg.lucide-check').count(), 0);
     await toggle.click();
     assert.equal(await timeline.getAttribute('data-timeline-skimming'), '1');
     await hover();
@@ -99,7 +100,7 @@ test('mouse preview starts off, its empty-space menu shows the switch and shortc
     assert.equal(await page.locator('#skimming-typing').inputValue(), 's');
     assert.equal(await timeline.getAttribute('data-timeline-skimming'), '1', 'typing does not toggle the preference');
     await emptyMenu();
-    assert.match(await toggle.textContent(), /✓/);
+    assert.equal(await toggle.locator('svg.lucide-check').count(), 1);
     assert.match(await toggle.textContent(), /S/);
     await toggle.click();
     assert.equal(await timeline.getAttribute('data-timeline-skimming'), '0');

@@ -46,7 +46,8 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     /* the menu open now, as its rows read: `id|label` (`-` a line between groups), null for none */
     const menu = () => page.evaluate(() => {
       const el = document.querySelector('[role="menu"]');
-      return el ? [...el.children].map((row) => (row.getAttribute('role') === 'menuitem' ? `${row.id.replace(/^ctxmenu-/, '')}|${row.textContent}` : '-')) : null;
+      /* a checked row ends in the menu's tick (Lucide's check icon), written here as ✓ before its words */
+      return el ? [...el.children].map((row) => (row.getAttribute('role') === 'menuitem' ? `${row.id.replace(/^ctxmenu-/, '')}|${row.querySelector('svg.lucide-check') ? '✓' : ''}${row.textContent}` : '-')) : null;
     });
     const until = async (check, what) => {
       for (let i = 0; i < 50; i += 1) { if (await check()) return; await page.waitForTimeout(100); }
