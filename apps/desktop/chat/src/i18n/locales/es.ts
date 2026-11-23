@@ -247,7 +247,8 @@ export const es: Words = {
     service: 'Servicio',
   },
   project: {
-    assets: 'Biblioteca',
+    assets: "Recursos",
+    assetsHint: "Recursos de esta película: sus medios, plantillas, textos, música y efectos",
     backToChat: 'Volver al chat',
     addAttachment: 'Añadir archivos o fotos',
     addMenu: 'Añadir',

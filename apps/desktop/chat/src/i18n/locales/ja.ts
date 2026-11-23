@@ -247,7 +247,8 @@ export const ja: Words = {
     service: 'サービス',
   },
   project: {
-    assets: '素材ライブラリ',
+    assets: "素材",
+    assetsHint: "この映像の素材：メディア、テンプレート、テキスト、音楽、エフェクト",
     backToChat: 'チャットに戻る',
     addAttachment: 'ファイルや写真を追加',
     addMenu: '追加',

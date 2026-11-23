@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, LibraryBig, Loader2, Paperclip, Play, Plus, Shapes, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Shapes, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
@@ -1329,9 +1329,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         />
         {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
             what was added (skills and connectors from Add, at the start of the line) */}
-        <Tooltip label={t('project.assets')}>
+        {/* Assets: what this film is made with, at hand beside the chat (its media, and OpenFilm's templates, text, music
+            and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
+        <Tooltip label={t('project.assetsHint')}>
           <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
-            <LibraryBig size={16} strokeWidth={1.75} />
+            <Shapes size={16} strokeWidth={1.75} />
           </button>
         </Tooltip>
       </div>

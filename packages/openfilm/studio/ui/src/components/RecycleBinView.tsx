@@ -9,7 +9,7 @@
  * toolbar; Esc goes back to the projects too.
  */
 import React from 'react';
-import { ArrowLeft, ArrowUpDown, Check, ChevronRight, File, Film, Folder, Loader2, Mic, MoreHorizontal, Puzzle, Search, Trash2, Undo2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, ChevronRight, File, Film, Folder, Loader2, Mic, MoreHorizontal, Puzzle, Search, Trash2, Undo2, UserRound, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { refreshSaved } from '@/lib/saved';
 import { formatFileSize } from '@/lib/workspace-resources';
@@ -131,7 +131,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
      the projects' tools: the search, the order in words, rows or tiles (⌘ + the wheel sizes the tiles). What was
      deleted in rows grouped by when (today, yesterday, this week, before) while it is in that order; each row or tile
      with its kind's mark, its name and the folder it came from, its size and how long ago. Picked with a click, ⌘/Ctrl
-     and ⇧ as in a file manager, its round check (to add one), or a box dragged over the empty room; ⌘A all, Esc none
+     and ⇧ as in a file manager, or a box dragged over the empty room; ⌘A all, Esc none
      (then back to the projects), Delete for good; Restore under the pointer, the rest on the toolbar and right-click. */
   if (inPage) {
     const day = 86_400_000;
@@ -159,7 +159,6 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
         return seconds < 3600 ? say.format(-Math.max(1, Math.floor(seconds / 60)), 'minute') : seconds < 86400 ? say.format(-Math.floor(seconds / 3600), 'hour') : say.format(-Math.floor(seconds / 86400), 'day');
       } catch { return when(at); }
     };
-    const toggle = (id: string) => { anchor.current = id; setPicked((old) => (old.includes(id) ? old.filter((p) => p !== id) : [...old, id])); };
     const rowMenu = (e: React.MouseEvent, item: Recycled) => {
       e.preventDefault(); e.stopPropagation();
       const ids = picked.includes(item.id) ? picked : [item.id];
@@ -170,12 +169,6 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       { id: 'deleted', label: t('recycleBin.deletedAt') }, { id: 'name', label: t('recycleBin.name') },
       { id: 'size', label: t('assetLibrary.size') }, { id: 'kind', label: t('desktopNavigation.libKind') },
     ] as const;
-    const check = (item: Recycled, on: boolean) => (
-      <button type="button" className={bin.check} data-on={on || undefined} aria-label={item.name} aria-pressed={on}
-        onClick={(e) => { e.stopPropagation(); toggle(item.id); }}>
-        {on ? <Check size={12} strokeWidth={3} aria-hidden /> : null}
-      </button>
-    );
     const restoreOne = (item: Recycled) => (
       <button type="button" className={bin.restore} disabled={busy} onClick={(e) => { e.stopPropagation(); restore([item.id]); }}><Undo2 size={14} strokeWidth={1.9} aria-hidden />{t('recycleBin.restore')}</button>
     );
@@ -183,10 +176,9 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       const Icon = ICON[item.kind] ?? File;
       const on = picked.includes(item.id);
       return (
-        <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} data-recycled-id={item.id} className={bin.row} data-picking={picked.length ? '' : undefined}
+        <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} data-recycled-id={item.id} className={bin.row}
           onClick={(e) => pick(item.id, e)} onContextMenu={(e) => rowMenu(e, item)}
           onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(item.id, e); } }}>
-          {check(item, on)}
           <span className={bin.mark} data-kind={item.kind}><Icon size={18} strokeWidth={1.6} aria-hidden /></span>
           <span className={bin.words}>
             <b title={item.name}>{item.name}</b>
@@ -208,12 +200,11 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       const Icon = ICON[item.kind] ?? File;
       const on = picked.includes(item.id);
       return (
-        <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} data-recycled-id={item.id} className={bin.tile} data-picking={picked.length ? '' : undefined}
+        <div key={item.id} role="row" tabIndex={0} aria-selected={on} data-recycled={item.name} data-recycled-id={item.id} className={bin.tile}
           onClick={(e) => pick(item.id, e)} onContextMenu={(e) => rowMenu(e, item)}
           onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(item.id, e); } }}>
           <span className={bin.face} data-kind={item.kind}>
             <Icon size={34} strokeWidth={1.3} aria-hidden />
-            {check(item, on)}
             <span className={bin.tileRestore}>{restoreOne(item)}</span>
           </span>
           <b title={item.name}>{item.name}</b>

@@ -247,7 +247,8 @@ export const zhCN: Words = {
     service: '服务',
   },
   project: {
-    assets: '素材库',
+    assets: "素材",
+    assetsHint: "素材：这部影片的媒体、模板、文字、音乐和特效",
     backToChat: '返回到对话',
     addAttachment: '添加文件或图片',
     addMenu: '添加',
