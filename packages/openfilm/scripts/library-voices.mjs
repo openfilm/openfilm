@@ -21,7 +21,8 @@
  *               come from the provider's CDN. With `--make-samples`, voices without a recording speak one sentence.
  *
  * `featured`: the service picked it (ElevenLabs' own voices and the ones its library features); `uses`: how much it is
- * used, where the service says (ElevenLabs: characters spoken in a year), to list the most used first.
+ * used, where the service says (ElevenLabs: characters spoken in a year), to list the most used first; `dialogue: false`:
+ * Doubao's podcast model refuses it (doubao-dialogue.mjs DIALOGUE_REFUSED), so it makes no pair.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,6 +30,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { doubaoVoices } from './doubao-voices.mjs';
 import { doubaoTts } from '../studio/server/providers/doubao-tts.mjs';
+import { DIALOGUE_REFUSED } from '../studio/server/providers/doubao-dialogue.mjs';
 import { tempPath, writeAtomic } from '../studio/server/atomic.mjs';
 
 const LIBRARY = fileURLToPath(new URL('../library/', import.meta.url));
@@ -39,7 +41,7 @@ const SAMPLE_SECONDS = 15;
 /**
  * @typedef {{ provider: string, id: string, name: string, description: string | null, gender: 'm' | 'f' | 'n' | null,
  *   age: 'young' | 'middle' | 'old' | null, language: string | null, accent: string | null, tags: string[], sample: string | null,
- *   featured: boolean, uses: number | null, sampleSource?: string | null }} Voice
+ *   featured: boolean, uses: number | null, sampleSource?: string | null, dialogue?: false }} Voice
  * @typedef {{ voice: Voice, fetch: () => Promise<Uint8Array | null> }} Found
  */
 
@@ -233,6 +235,8 @@ function small(raw, out) {
 /** Reuse existing AAC previews and synthesize only voices with no public recording. @param {Voice[]} previous */
 async function doubao(previous) {
   const voices = await doubaoVoices();
+  /* the ones its podcast model refuses take no part in a dialogue (a pair of two voices) */
+  for (const voice of voices) if (DIALOGUE_REFUSED.has(voice.id)) voice.dialogue = false;
   const key = MAKE_SAMPLES ? process.env.DOUBAO_SPEECH_API_KEY : undefined;
   const kept = new Map(previous.map((v) => [v.id, v.sample]));
   const official = voices.filter((v) => v.sampleSource).length;

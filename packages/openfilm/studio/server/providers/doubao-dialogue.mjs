@@ -7,7 +7,7 @@
  * The audio comes as 24 kHz PCM, so each turn's start and end are exact; they are the transcript's cues.
  */
 import { randomUUID } from 'node:crypto';
-import { call, landing, needed, list, serviceUrl, text, wav } from './common.mjs';
+import { call, landing, needed, list, serviceUrl, sleep, text, wav } from './common.mjs';
 
 /** The model, as OpenFilm names it; Doubao's resource for it. */
 export const DIALOGUE_MODEL = 'seed-podcast';
@@ -15,6 +15,45 @@ const RESOURCE = 'volc.service_type.10050';
 /** Doubao's limits: a turn, and the whole script. */
 const TURN = 300;
 const SCRIPT = 10_000;
+/** How long to wait before asking again when the account's requests a minute are used up (nothing was made yet; tests make them short). */
+export const quotaWaits = { ms: [8000, 20000, 40000] };
+/**
+ * The stock voices Doubao's podcast model refuses ("resource ID is mismatched with speaker related resource"): all 473
+ * stock voices were tried in a dialogue on 2026-11-23, and the other 442 speak in one.
+ */
+export const DIALOGUE_REFUSED = new Set([
+  'ICL_uranus_zh_female_cuishouxieshang_tob',
+  'ICL_uranus_zh_female_guwenzhuanhua_4vo_v1_tob',
+  'ICL_uranus_zh_female_kefuhuoliyingxiao_v1_tob',
+  'ICL_uranus_zh_female_kefunvshengwenhecuishou_tob',
+  'ICL_uranus_zh_female_kefuwanjun_tob',
+  'ICL_uranus_zh_female_kefuyanlicuishou_v1_tob',
+  'ICL_uranus_zh_female_yingxiaokefu_v2_tob',
+  'ICL_uranus_zh_male_cuishoutixing_dongbei_tob',
+  'ICL_uranus_zh_male_zhuanyefuwu_xiaodai_tob',
+  'en_male_ryan_uranus_bigtts',
+  'es_female_romina_uranus_bigtts',
+  'es_male_angel_uranus_bigtts',
+  'es_male_francisc_uranus_bigtts',
+  'es_male_mariano_uranus_bigtts',
+  'id_female_cesna_uranus_bigtts',
+  'id_female_prisma_uranus_bigtts',
+  'id_male_ikbal_uranus_bigtts',
+  'it_male_enzo2_uranus_bigtts',
+  'it_male_luca_uranus_bigtts',
+  'ja_male_yusuke_uranus_bigtts',
+  'ms_female_qis_uranus_bigtts',
+  'ms_male_hazeem_uranus_bigtts',
+  'mx_male_migu_uranus_bigtts',
+  'pt_male_eduardo-s_uranus_bigtts',
+  'th_female_cake_uranus_bigtts',
+  'th_female_elle_uranus_bigtts',
+  'th_male_angpao_uranus_bigtts',
+  'th_male_paran_uranus_bigtts',
+  'tl_male_jonathan-palad_uranus_bigtts',
+  'vi_female_f01507b_uranus_bigtts',
+  'zh_female_tuanzi_uranus_bigtts',
+]);
 
 /**
  * The pairs made to speak together (Doubao's own podcast voices). Doubao publishes no
@@ -75,6 +114,21 @@ export async function doubaoDialogue(args, ctx) {
   const pair = pairOf(args.voice);
   if (!pair) throw new Error('--voice: a dialogue takes two voices, as "a+b" or --voice given twice.');
   const turns = turnsOf(needed(args, 'text'));
+  const refused = pair.filter((v) => DIALOGUE_REFUSED.has(v));
+  if (refused.length) throw new Error(`--voice: Doubao's podcast model does not speak ${refused.join(' or ')} in a dialogue. Choose another Doubao voice.`);
+  /* the account's requests a minute used up is said before anything is made: wait and ask again */
+  for (let attempt = 0; ; attempt++) {
+    try { return await dialogue(pair, turns, args, ctx); }
+    catch (e) {
+      if (!(e instanceof Error && /** @type {any} */ (e).quota) || attempt >= quotaWaits.ms.length) throw e;
+      ctx.say?.(`Doubao is busy (too many requests this minute): asking again in ${Math.round(quotaWaits.ms[attempt] / 1000)} s`);
+      await sleep(quotaWaits.ms[attempt], ctx.signal);
+    }
+  }
+}
+
+/** One request for the dialogue. @param {[string, string]} pair @param {{ who: 0 | 1, text: string }[]} turns @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx */
+async function dialogue(pair, turns, args, ctx) {
   const requestId = randomUUID();
   const res = await call('Doubao', serviceUrl('DOUBAO_PODCAST', 'https://openspeech.bytedance.com/api/v3/podcast/sse'), {
     method: 'POST', redirect: 'error',
@@ -103,8 +157,8 @@ export async function doubaoDialogue(args, ctx) {
     const payload = body.payload ?? body;
     if (event === '153') {
       const reason = text(body.message) || text(payload.message) || body.code || 'the dialogue failed';
-      const hint = /resource id.*mismatch.*speaker/i.test(String(reason)) ? ' Choose a pair of Doubao Podcast voices.' : '';
-      throw new Error(`Doubao could not make it: ${reason}. Request: ${requestId}.${hint}`);
+      const hint = /resource id.*mismatch.*speaker/i.test(String(reason)) ? ' Its podcast model does not speak one of these voices: choose another Doubao voice.' : '';
+      throw Object.assign(new Error(`Doubao could not make it: ${reason}. Request: ${requestId}.${hint}`), /quota exceeded/i.test(String(reason)) && !bytes ? { quota: true } : {});
     }
     if (event === '151') throw new Error(`Doubao canceled the dialogue. Request: ${requestId}.`);
     /* a music round (intro, outro) has no speaker: its audio is kept, it is no line */
@@ -120,7 +174,8 @@ export async function doubaoDialogue(args, ctx) {
     } else if (event === '154' && payload.usage) usages.push(payload.usage);
     else if (event === '152') {
       const code = body.code ?? payload.code;
-      if (code !== undefined && code !== 20000000 && code !== '20000000') throw new Error(`Doubao could not make it (${code}). Request: ${requestId}.`);
+      /* 20000000 or 0: done (its other events say 0 for fine too) */
+      if (code !== undefined && ![0, 20000000, '0', '20000000'].includes(code)) throw new Error(`Doubao could not make it (${code}). Request: ${requestId}.`);
       finished = true;
     }
   };

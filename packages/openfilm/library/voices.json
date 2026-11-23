@@ -39525,6 +39525,7 @@
   {
    "provider": "doubao",
    "id": "zh_female_tuanzi_uranus_bigtts",
+   "dialogue": false,
    "name": "团子 2.0",
    "language": "zh",
    "gender": "f",
@@ -40566,6 +40567,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_yingxiaokefu_v2_tob",
+   "dialogue": false,
    "name": "营销小楠 2.0",
    "language": "zh",
    "gender": "f",
@@ -41039,6 +41041,7 @@
   {
    "provider": "doubao",
    "id": "es_male_angel_uranus_bigtts",
+   "dialogue": false,
    "name": "Angel",
    "language": "es",
    "gender": "m",
@@ -41064,6 +41067,7 @@
   {
    "provider": "doubao",
    "id": "th_male_angpao_uranus_bigtts",
+   "dialogue": false,
    "name": "Angpao",
    "language": "th",
    "gender": "m",
@@ -41360,6 +41364,7 @@
   {
    "provider": "doubao",
    "id": "th_female_cake_uranus_bigtts",
+   "dialogue": false,
    "name": "Cake",
    "language": "th",
    "gender": "f",
@@ -41448,6 +41453,7 @@
   {
    "provider": "doubao",
    "id": "id_female_cesna_uranus_bigtts",
+   "dialogue": false,
    "name": "Cesna",
    "language": "id",
    "gender": "f",
@@ -41845,6 +41851,7 @@
   {
    "provider": "doubao",
    "id": "pt_male_eduardo-s_uranus_bigtts",
+   "dialogue": false,
    "name": "Eduardo-S",
    "language": "pt",
    "gender": "m",
@@ -41938,6 +41945,7 @@
   {
    "provider": "doubao",
    "id": "th_female_elle_uranus_bigtts",
+   "dialogue": false,
    "name": "Elle",
    "language": "th",
    "gender": "f",
@@ -42009,6 +42017,7 @@
   {
    "provider": "doubao",
    "id": "it_male_enzo2_uranus_bigtts",
+   "dialogue": false,
    "name": "Enzo2",
    "language": "it",
    "gender": "m",
@@ -42122,6 +42131,7 @@
   {
    "provider": "doubao",
    "id": "es_male_francisc_uranus_bigtts",
+   "dialogue": false,
    "name": "Francisc",
    "language": "es",
    "gender": "m",
@@ -42372,6 +42382,7 @@
   {
    "provider": "doubao",
    "id": "vi_female_f01507b_uranus_bigtts",
+   "dialogue": false,
    "name": "Hannah",
    "language": "vi",
    "gender": "f",
@@ -42440,6 +42451,7 @@
   {
    "provider": "doubao",
    "id": "ms_male_hazeem_uranus_bigtts",
+   "dialogue": false,
    "name": "Hazeem",
    "language": "ms",
    "gender": "m",
@@ -42555,6 +42567,7 @@
   {
    "provider": "doubao",
    "id": "id_male_ikbal_uranus_bigtts",
+   "dialogue": false,
    "name": "Ikbal",
    "language": "id",
    "gender": "m",
@@ -42896,6 +42909,7 @@
   {
    "provider": "doubao",
    "id": "tl_male_jonathan-palad_uranus_bigtts",
+   "dialogue": false,
    "name": "Jonathan-Palad",
    "language": "fil",
    "gender": "m",
@@ -43325,6 +43339,7 @@
   {
    "provider": "doubao",
    "id": "it_male_luca_uranus_bigtts",
+   "dialogue": false,
    "name": "Luca",
    "language": "it",
    "gender": "m",
@@ -43533,6 +43548,7 @@
   {
    "provider": "doubao",
    "id": "es_male_mariano_uranus_bigtts",
+   "dialogue": false,
    "name": "Mariano",
    "language": "es",
    "gender": "m",
@@ -43690,6 +43706,7 @@
   {
    "provider": "doubao",
    "id": "mx_male_migu_uranus_bigtts",
+   "dialogue": false,
    "name": "Migu",
    "language": "es-MX",
    "gender": "m",
@@ -43944,6 +43961,7 @@
   {
    "provider": "doubao",
    "id": "th_male_paran_uranus_bigtts",
+   "dialogue": false,
    "name": "Paran",
    "language": "th",
    "gender": "m",
@@ -44084,6 +44102,7 @@
   {
    "provider": "doubao",
    "id": "id_female_prisma_uranus_bigtts",
+   "dialogue": false,
    "name": "Prisma",
    "language": "id",
    "gender": "f",
@@ -44109,6 +44128,7 @@
   {
    "provider": "doubao",
    "id": "ms_female_qis_uranus_bigtts",
+   "dialogue": false,
    "name": "Qis",
    "language": "ms",
    "gender": "f",
@@ -44199,6 +44219,7 @@
   {
    "provider": "doubao",
    "id": "es_female_romina_uranus_bigtts",
+   "dialogue": false,
    "name": "Romina",
    "language": "es",
    "gender": "f",
@@ -44382,6 +44403,7 @@
   {
    "provider": "doubao",
    "id": "en_male_ryan_uranus_bigtts",
+   "dialogue": false,
    "name": "Ryan",
    "language": "en",
    "gender": "m",
@@ -45028,6 +45050,7 @@
   {
    "provider": "doubao",
    "id": "ja_male_yusuke_uranus_bigtts",
+   "dialogue": false,
    "name": "Yusuke",
    "language": "ja",
    "gender": "m",
@@ -45810,6 +45833,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_kefuyanlicuishou_v1_tob",
+   "dialogue": false,
    "name": "凌厉霜霜 2.0",
    "language": "zh",
    "gender": "f",
@@ -45932,6 +45956,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_kefunvshengwenhecuishou_tob",
+   "dialogue": false,
    "name": "外呼凌凌 2.0",
    "language": "zh",
    "gender": "f",
@@ -45949,6 +45974,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_male_cuishoutixing_dongbei_tob",
+   "dialogue": false,
    "name": "外呼阿明 2.0",
    "language": "zh",
    "gender": "m",
@@ -46161,6 +46187,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_guwenzhuanhua_4vo_v1_tob",
+   "dialogue": false,
    "name": "客服书涵 2.0",
    "language": "zh",
    "gender": "f",
@@ -46178,6 +46205,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_kefuwanjun_tob",
+   "dialogue": false,
    "name": "客服婉君 2.0",
    "language": "zh",
    "gender": "f",
@@ -46195,6 +46223,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_male_zhuanyefuwu_xiaodai_tob",
+   "dialogue": false,
    "name": "客服阿诚 2.0",
    "language": "zh",
    "gender": "m",
@@ -46764,6 +46793,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_cuishouxieshang_tob",
+   "dialogue": false,
    "name": "沉稳悠悠 2.0",
    "language": "zh",
    "gender": "f",
@@ -46832,6 +46862,7 @@
   {
    "provider": "doubao",
    "id": "ICL_uranus_zh_female_kefuhuoliyingxiao_v1_tob",
+   "dialogue": false,
    "name": "活力小满 2.0",
    "language": "zh",
    "gender": "f",

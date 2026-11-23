@@ -188,7 +188,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
           </button>
         ) : null}
       </div>
-      {choosing ? <PairPicker voices={(library?.voices ?? []).filter((v) => !v.pair && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
+      {choosing ? <PairPicker voices={(library?.voices ?? []).filter((v) => !v.pair && v.dialogue !== false && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
         onClose={() => setChoosing(false)} onPick={(pair) => { setChoosing(false); player.pause(); setSpeaking(pair); }} /> : null}
       <MiniPlayer target={previewBar} player={player} name={player.item?.voice.name ?? ''} />
       {speaking && speak && accessOf(speaking) ? (

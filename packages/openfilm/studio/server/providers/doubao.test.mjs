@@ -256,7 +256,8 @@ test('Seed-Audio 1.0: sound effects and music from one prompt, a length asked sa
 });
 
 test('a dialogue of two voices: the podcast model speaks the script turn by turn; each turn timed from its audio, the tokens kept', async () => {
-  const { doubaoDialogue, turnsOf, pairOf } = await import('./doubao-dialogue.mjs');
+  const { doubaoDialogue, turnsOf, pairOf, quotaWaits, DIALOGUE_REFUSED } = await import('./doubao-dialogue.mjs');
+  quotaWaits.ms = [1, 1, 1];
   assert.deepEqual(pairOf('a+b'), ['a', 'b']); assert.deepEqual(pairOf(['a', 'b']), ['a', 'b']); assert.equal(pairOf('a'), null);
   assert.deepEqual(turnsOf('你好。\n\n2：我也好。\n1: 那就开始吧。\n好。'), [{ who: 0, text: '你好。' }, { who: 1, text: '我也好。' }, { who: 0, text: '那就开始吧。' }, { who: 1, text: '好。' }]);
   assert.throws(() => turnsOf(`1: ${'字'.repeat(301)}`), /more than 300 characters/);
@@ -291,7 +292,27 @@ test('a dialogue of two voices: the podcast model speaks the script turn by turn
     events = [['153', { code: 40000010, message: 'PodcastTTS invalid param' }]];
     await assert.rejects(doubaoDialogue({ text: 'x', voice: 'a+b' }, ctx), /could not make it: PodcastTTS invalid param/);
     events = [['153', { message: 'resource ID is mismatched with speaker related resource' }]];
-    await assert.rejects(doubaoDialogue({ text: 'x', voice: 'a+b' }, ctx), /Choose a pair of Doubao Podcast voices/);
+    await assert.rejects(doubaoDialogue({ text: 'x', voice: 'a+b' }, ctx), /does not speak one of these voices: choose another Doubao voice/);
+    /* a voice its podcast model refuses is said before anything is asked */
+    DIALOGUE_REFUSED.add('z');
+    const asked = seen.length;
+    await assert.rejects(doubaoDialogue({ text: 'x', voice: 'a+z' }, ctx), /does not speak z in a dialogue/);
+    assert.equal(seen.length, asked);
+    DIALOGUE_REFUSED.delete('z');
+    /* done said with 0, as its other events say fine */
+    events = [['360', { payload: { speaker: 'a', text: 'x' } }], ['361', { data: half }], ['362', { payload: {} }], ['152', { code: 0 }]];
+    assert.equal((await doubaoDialogue({ text: 'x', voice: 'a+b', out: 'zero' }, ctx)).index[0].dur, 0.5);
+    /* the requests a minute used up: asked again, then made */
+    let busy = 2;
+    const made = events;
+    reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      .end(sse(busy-- > 0 ? [['153', { message: 'quota exceeded for types: qpm' }]] : made));
+    const before = seen.length;
+    assert.equal((await doubaoDialogue({ text: 'x', voice: 'a+b', out: 'busy' }, ctx)).index[0].dur, 0.5);
+    assert.equal(seen.length - before, 3, 'twice refused, the third made it');
+    busy = 9;
+    await assert.rejects(doubaoDialogue({ text: 'x', voice: 'a+b' }, ctx), /quota exceeded/);
+    reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(sse(events.filter(([e]) => e !== ':')) + ':keep-alive\n\n');
     events = [['360', { payload: { speaker: 'a', text: 'x' } }], ['361', { data: half }]];
     await assert.rejects(doubaoDialogue({ text: 'x', voice: 'a+b' }, ctx), (e) => e.mediaUncertain === true);
     /* two voices take the dialogue, whatever voice-over model was named */

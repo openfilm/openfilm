@@ -30,6 +30,8 @@ export interface LibraryVoice {
   uses?: number | null;
   /** two voices that speak a dialogue together (its id is theirs, "a+b"): each line of the words is one turn */
   pair?: boolean;
+  /** false: its service's dialogue model does not speak it, so it makes no pair (Doubao's podcast model refuses a few) */
+  dialogue?: false;
   members?: { id: string; name: string; gender: 'm' | 'f' | null }[];
 }
 
