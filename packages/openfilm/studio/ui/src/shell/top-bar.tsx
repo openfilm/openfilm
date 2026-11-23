@@ -371,7 +371,7 @@ function DesktopHeader({ frame, navigation, menu, children }: {
       if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       event.preventDefault();
       showPage(null);
-    }}>{page === 'library' && <LibraryPage />}</div>;
+    }}>{page === 'library' && <LibraryPage projectId={frame.projectId} />}</div>;
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
     {createPortal(<>{pageHost}{header}</>, document.body)}

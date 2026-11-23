@@ -121,9 +121,11 @@ export async function catalogListing(at = '', view = '', query = '') {
   const rel = libraryRel(at);
   const scope = rel ? `saved/${rel}` : 'saved';
   let currentMissing = false;
-  const catalog = view ? await readCatalog() : await update(async catalog => {
+  /* `all`: every file under the place, however deep (the desktop library page's "All" and its kinds), read afresh */
+  const all = view === 'all';
+  const catalog = view && !all ? await readCatalog() : await update(async catalog => {
     const previous = catalog.snapshot ?? emptyListing();
-    const live = await listLibrary({ at, known: previous, recursive: Boolean(query.trim()) });
+    const live = await listLibrary({ at, known: previous, recursive: Boolean(query.trim()) || all });
     currentMissing = live.missing;
     const livePaths = new Set([...live.files.map(file => file.path), ...live.folders]);
     const removed = live.missing ? [] : [...previous.files.map(file => file.path), ...previous.folders].filter(path => parentOf(path) === scope && !livePaths.has(path));
@@ -147,9 +149,11 @@ export async function catalogListing(at = '', view = '', query = '') {
   const snapshot = catalog.snapshot ?? emptyListing();
   const sourceRoots = Object.keys(snapshot.links).filter(path => snapshot.folders.includes(path)).filter(path => !Object.keys(snapshot.links).some(parent => parent !== path && snapshot.folders.includes(parent) && beneath(path, parent)));
   const inScope = (/** @type {string} */ path) => query.trim() ? beneath(path, scope) : parentOf(path) === scope;
+  const named = (/** @type {string} */ path) => !query.trim() || path.split('/').at(-1)?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   let files = snapshot.files.filter(file => {
     if (view === 'computer' || view === 'recent') return true;
-    return inScope(file.path) && (!query.trim() || file.path.split('/').at(-1)?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+    if (all) return beneath(file.path, scope) && named(file.path);
+    return inScope(file.path) && named(file.path);
   });
   if (view === 'computer' || view === 'recent') files = files.sort((a, b) => b.added - a.added || b.mtime - a.mtime).slice(0, 40);
   const dirs = new Set(snapshot.folders.filter(path => parentOf(path) === 'saved' || parentOf(path) === scope));
@@ -159,7 +163,7 @@ export async function catalogListing(at = '', view = '', query = '') {
   const links = Object.fromEntries(Object.entries(snapshot.links).filter(([path]) => sourceRoots.includes(path) || visible.has(path)));
   return {
     ...snapshot, files, folders: [...dirs], made: [...dirs], links, at: scope, missing: currentMissing,
-    scanned: view ? [] : [scope],
+    scanned: view && !all ? [] : [scope],
     catalog: { items: Object.fromEntries(files.flatMap(file => catalog.items[file.path] ? [[file.path, catalog.items[file.path]]] : [])) },
   };
 }
