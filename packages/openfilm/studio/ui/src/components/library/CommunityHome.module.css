@@ -178,26 +178,26 @@
 
 /* a maker's page, as a social profile: a band, their picture over its edge and what one does there at the right, who they
    are, their counts, then tabs over their works; one column down the middle of the page */
-.profile { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 40px 72px; }
-.profileCover { height: 168px; border-radius: 14px; background: var(--bg-field); }
-.profileHead { padding: 0 8px; }
-.profileTop { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: -52px; }
-.profilePicture { display: grid; flex: none; place-items: center; width: 112px; height: 112px; overflow: hidden; border: 4px solid var(--bg-app); border-radius: 50%; background: var(--bg-field); }
+.profile { width: 100%; max-width: 1040px; margin: 0 auto; padding: 24px 40px 80px; }
+.profileCover { height: 200px; border-radius: 16px; background: var(--bg-field); }
+.profileHead { padding: 0 24px; }
+.profileTop { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: -66px; }
+.profilePicture { display: grid; flex: none; place-items: center; width: 132px; height: 132px; overflow: hidden; border: 5px solid var(--bg-panel); border-radius: 50%; background: var(--bg-field); }
 .profilePicture img { width: 100%; height: 100%; object-fit: cover; }
 .profileBlank { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-faint); }
-.makerName { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: var(--text); font-size: 24px; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; overflow-wrap: anywhere; }
+.makerName { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: var(--text); font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .makerTick { flex: none; color: var(--accent); }
-.makerHandle { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin: 3px 0 0; color: var(--text-muted); font-size: 14px; }
+.makerHandle { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin: 4px 0 0; color: var(--text-muted); font-size: 15px; }
 .makerHandle a { color: inherit; }
 .makerHandle a:hover { color: var(--text); }
 .profileHeadline { margin: 12px 0 0; color: var(--text); font-size: 14.5px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
-.makerBio { max-width: 680px; margin: 8px 0 0; color: var(--text); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
-.profileFacts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0 0; padding: 0; list-style: none; }
-.profileFacts li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); font-size: 13px; line-height: 18px; }
+.makerBio { max-width: 640px; margin: 12px 0 0; color: var(--text); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+.profileFacts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 14px 0 0; padding: 0; list-style: none; }
+.profileFacts li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); font-size: 14px; line-height: 20px; }
 .profileFacts svg { flex: none; color: var(--text-faint); }
 .profileFacts a { color: var(--accent); overflow-wrap: anywhere; }
 .profileFacts a:hover { text-decoration: underline; }
-.profileStats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 16px 0 0; }
+.profileStats { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 14px 0 0; }
 .profileStats > div { display: flex; align-items: baseline; gap: 5px; }
 .profileStats dd { order: -1; margin: 0; color: var(--text); font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .profileStats dt { color: var(--text-muted); font-size: 13.5px; }
@@ -236,26 +236,26 @@
 .person .makerFollow, .person .makerFollowing { flex: none; height: 28px; padding: 0 14px; margin-right: 4px; }
 .peopleMore { display: block; width: calc(100% - 16px); height: 34px; margin: 8px auto 0; border-radius: 9px; color: var(--text-muted); font-size: 13px; }
 .peopleMore:hover { background: var(--bg-hover); color: var(--text); }
-.makerActions { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
-.makerFollow, .makerFollowing, .makerEdit { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.makerActions { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
+.makerFollow, .makerFollowing, .makerEdit { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .makerFollow { background: #0d99ff; color: #fff; }
 .makerFollow:hover { background: #0b8ae6; }
-.makerFollowing, .makerEdit { border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); color: var(--text); }
+.makerFollowing, .makerEdit { border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); color: var(--text); }
 .makerFollowing:hover, .makerEdit:hover { background: var(--bg-hover); }
 .makerFollow:disabled, .makerFollowing:disabled, .makerEdit:disabled { opacity: .55; }
-.makerMore { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 50%; color: var(--text-muted); }
+.makerMore { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); border-radius: 50%; color: var(--text); }
 .makerMore:hover { background: var(--bg-hover); color: var(--text); }
 .makerFollow:focus-visible, .makerFollowing:focus-visible, .makerEdit:focus-visible, .makerMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .makerSaid { margin: 10px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
 /* the tabs under who they are: their works, and one's own submissions */
-.profileTabs { display: flex; gap: 26px; margin: 26px 0 0; padding: 0 8px; border-bottom: 1px solid var(--frame-line); }
-.profileTabs button { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 42px; color: var(--text-muted); font-size: 14px; font-weight: 500; }
-.profileTabs button span { color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.profileTabs button:hover { color: var(--text); }
+.profileTabs { display: flex; align-items: center; gap: 28px; margin: 28px 0 0; padding: 0 24px; border-bottom: 1px solid var(--frame-line); }
+.profileTabs button[role='tab'] { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 48px; color: var(--text-muted); font-size: 15px; font-weight: 600; }
+.profileTabs button[role='tab'] span { color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.profileTabs button[role='tab']:hover { color: var(--text); }
 .profileTabs button[aria-selected='true'] { color: var(--text); }
-.profileTabs button[aria-selected='true']::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--text); content: ''; }
+.profileTabs button[aria-selected='true']::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 3px; border-radius: 3px; background: var(--accent); content: ''; }
 .profileTabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.profileBody { padding: 20px 8px 0; }
+.profileBody { padding: 24px 24px 0; }
 .profileBody .makerKinds { margin-bottom: 18px; }
 .makerKinds { display: flex; flex-wrap: wrap; gap: 4px; }
 .makerKinds button { height: 28px; padding: 0 11px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; }
@@ -272,7 +272,13 @@
 .resourceStats { display: inline-flex; flex: none; align-items: center; gap: 10px; }
 .resourceStat { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .resourceStat[data-liked] { color: #ff5c76; }
-.profileEmpty { margin: 36px 0; color: var(--text-muted); font-size: 14px; }
+.profileEmpty { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 24px 0; padding: 48px 24px; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); border-radius: 16px; color: var(--text-muted); font-size: 14px; line-height: 1.55; text-align: center; }
+.profileEmpty p { max-width: 420px; margin: 0; }
+.profileEmptyMark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+/* one's own page: sharing something new, at the end of the tabs */
+.profilePublish { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-left: auto; padding: 0 14px; border-radius: 999px; background: #0d99ff; color: #fff; font-size: 13px; font-weight: 600; }
+.profilePublish:hover { background: #0b8ae6; }
+.profilePublish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* one's own page, written */
 .makerEditor { display: flex; flex-direction: column; gap: 12px; max-width: 520px; margin-top: 16px; }
 .makerEditor h2 { margin: 0 0 4px; color: var(--text); font-size: 15px; font-weight: 600; }

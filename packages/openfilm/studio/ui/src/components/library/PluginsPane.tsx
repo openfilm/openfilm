@@ -493,6 +493,7 @@ export function PluginsPane({ line, sub = null, query, projectId, opened, onOpen
 
   /* one's own profile (the account menu's way to it): their page as anyone's, or, with none yet, made here */
   if (line === 'me' && !me.profile) {
+    if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
     return me.read ? <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.suggested}
       onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} /> : null;
   }
@@ -1450,13 +1451,24 @@ function KindMark({ kind, icon, size = 36 }: { kind: FeatureKind; icon?: LucideI
 
 
 
+/** An @name from words (the account's name): lowercase letters, digits and dashes, 3 to 30 of them (the Community's rule). */
+const handleFrom = (words: string): string => words.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
+/** The account's own picture, the only one the Community keeps (its address on the account site). */
+export const accountPicture = (url: string | null | undefined): string | undefined => (url && /^https:\/\/img\.clerk\.com\//.test(url) ? url : undefined);
+
 /**
  * The person's own profile in the Community, read when it is asked for: signed in or not, their page (null: none yet)
  * and a free name for one; `make`, the page made with the name they chose (then read again).
+ *
+ * Signed in with no page yet, it is made at once, as a social network makes one with the account: the account's name
+ * shown, an @name from it (else the one the Community suggests; numbered when taken), the account's picture. The page
+ * is then theirs to change (Edit profile). Only when that cannot be done is the person asked (`making` false).
  */
 function useOwnProfile(wanted: boolean) {
   const t = useT();
   const { own } = useOpenFilmAccount();
+  /* the page being made on its own (null: not tried; false: it could not be) */
+  const [autoMade, setAutoMade] = React.useState<boolean | null>(null);
   const [state, setState] = React.useState({ read: false, signedIn: false, profile: null as CommunityProfile | null, suggested: '', failed: null as 'unavailable' | 'offline' | null });
   const [again, setAgain] = React.useState(0);
   /* signed in here (the account menu's own say): the Community not answering is not being signed out */
@@ -1482,12 +1494,38 @@ function useOwnProfile(wanted: boolean) {
     setAgain((n) => n + 1);
   };
   const retry = () => { void recheckCommunityService().finally(() => setAgain((n) => n + 1)); };
-  return { ...state, make, retry, avatar: own?.profile?.avatar ?? null, shownName: own?.profile?.name || own?.account || '' };
+  const shownName = own?.profile?.name || own?.account || '';
+  const picture = accountPicture(own?.profile?.avatar);
+  const missing = wanted && state.read && !state.profile && state.signedIn && !state.failed;
+  React.useEffect(() => {
+    if (!missing || autoMade !== null) return;
+    setAutoMade(true);
+    const base = handleFrom(shownName.includes('@') ? shownName.split('@')[0]! : shownName);
+    const names = [...new Set([...(base.length >= 3 ? [base] : []), ...(state.suggested ? [state.suggested] : []),
+      ...(base.length >= 3 ? [2, 3, 4].map((n) => `${base.slice(0, 27)}-${n}`) : [])])];
+    void (async () => {
+      for (const name of names) {
+        for (const avatar of picture ? [picture, undefined] : [undefined]) {
+          try {
+            await shareApi.saveProfile({ name, displayName: shownName || name, ...(avatar ? { avatar } : {}) });
+            setAgain((n) => n + 1);
+            return;
+          } catch (e) {
+            if (e instanceof SourceError && e.code === 'name_taken') break;
+          }
+        }
+      }
+      setAutoMade(false);
+    })();
+  }, [missing, autoMade, shownName, picture, state.suggested]);
+  return { ...state, make, retry, making: missing && autoMade !== false, avatar: own?.profile?.avatar ?? null, shownName };
 }
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
 function CreatorView({ name, resources }: { name: string; resources: CreatorResource[] }) {
   const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
+  const { own: account } = useOpenFilmAccount();
+  const picture = accountPicture(account?.profile?.avatar);
   const [own, setOwn] = React.useState(false);
   const [signedIn, setSignedIn] = React.useState(false);
   const [following, setFollowing] = React.useState<boolean | null>(null);
@@ -1523,7 +1561,15 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
     setFollowing(r.following ?? on);
     if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
   };
-  return <CreatorPage name={name} resources={resources} profile={profile} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
+  /* one's own page with no picture: the account's, shown at once and kept on the page */
+  const pictureAsked = React.useRef(false);
+  React.useEffect(() => {
+    if (!own || !profile || profile.avatar || !picture || pictureAsked.current) return;
+    pictureAsked.current = true;
+    void shareApi.saveProfile({ avatar: picture }).then((saved) => setProfile(saved.profile), () => {});
+  }, [own, profile, picture]);
+  const shown = own && profile && !profile.avatar && picture ? { ...profile, avatar: picture } : profile;
+  return <CreatorPage name={name} resources={resources} profile={shown} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
     onPublish={() => showPluginsLine('publish')} submissions={own ? <MySubmissions /> : undefined} onFollowsChanged={() => setAgain((n) => n + 1)} />;
 }
 

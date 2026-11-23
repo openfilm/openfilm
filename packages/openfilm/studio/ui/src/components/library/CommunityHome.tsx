@@ -483,10 +483,7 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
             </span>
             <div className={styles.makerActions}>
               {own && profile ? (
-                <>
-                  {onPublish ? <button type="button" className={styles.makerFollow} onClick={onPublish} data-creator-publish><Upload size={14} aria-hidden />{t('communityHome.publishShort')}</button> : null}
-                  <button type="button" className={styles.makerEdit} disabled={editing} onClick={() => setEditing(true)} data-creator-edit>{t('communityHome.editProfile')}</button>
-                </>
+                <button type="button" className={styles.makerEdit} disabled={editing} onClick={() => setEditing(true)} data-creator-edit>{t('communityHome.editProfile')}</button>
               ) : profile ? (
                 <button type="button" className={following ? styles.makerFollowing : styles.makerFollow} disabled={busy} onClick={follow} data-creator-follow={following ? 'on' : 'off'}>
                   {following ? <><Check size={14} aria-hidden />{t('communityHome.following')}</> : t('communityHome.follow')}
@@ -540,6 +537,8 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
               {t('communityHome.profileSubmissions')}
             </button>
           ) : null}
+          {/* one's own page: sharing something new, at the end of the tabs */}
+          {own && onPublish ? <button type="button" className={styles.profilePublish} onClick={onPublish} data-creator-publish><Upload size={14} strokeWidth={2} aria-hidden />{t('communityHome.publishShort')}</button> : null}
         </div>
         {tab === 'submissions' && own && submissions ? <div className={styles.profileBody}>{submissions}</div> : (
           <div className={styles.profileBody}>
@@ -552,8 +551,13 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
                 ))}
               </div>
             ) : null}
-            {shown.length ? <div className={styles.resources}>{shown.map((r) => <ResourceCard key={r.key} resource={r} />)}</div>
-              : <p className={styles.profileEmpty}>{own ? t('communityHome.creatorEmptyOwn') : t('communityHome.creatorEmpty')}</p>}
+            {shown.length ? <div className={styles.resources}>{shown.map((r) => <ResourceCard key={r.key} resource={r} />)}</div> : (
+              <div className={styles.profileEmpty}>
+                <span className={styles.profileEmptyMark} aria-hidden><Clapperboard size={22} strokeWidth={1.6} /></span>
+                <p>{own ? t('communityHome.creatorEmptyOwn') : t('communityHome.creatorEmpty')}</p>
+                {own && onPublish ? <button type="button" className={styles.makerFollow} onClick={onPublish}><Upload size={14} strokeWidth={2} aria-hidden />{t('communityHome.publishShort')}</button> : null}
+              </div>
+            )}
           </div>
         )}
       </div>

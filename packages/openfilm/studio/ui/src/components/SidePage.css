@@ -29,13 +29,20 @@
   gap: 2px;
   min-width: 0;
   height: 36px;
-  /* the steps' marks over the page's own edge (24 px); at the right, clear of the window's buttons where they are drawn
-     there (Windows) */
-  padding: 0 calc(20px + var(--titlebar-right-x, 0px)) 0 var(--bar-start, 18px);
+  /* at the right, clear of the window's buttons where they are drawn there (Windows) */
+  padding: 0 calc(10px + var(--titlebar-right-x, 0px)) 0 var(--bar-start, 12px);
+  /* as the chat's bar on a project's page (ProjectTabs.module.css .header): the title bar's colour, a line under it */
+  border-bottom: 1px solid var(--frame-line);
+  background: var(--bg-titlebar);
   -webkit-app-region: drag;
   app-region: drag;
 }
 :root[data-host-titlebar-inset='controls'] :is(.side-page-bar, [data-community-bar]) { padding-top: 1px; }
+/* in it, things at the chat bar's size: 26 px, as its buttons */
+.side-page-bar .side-page-search { flex-basis: 220px; height: 26px; margin-right: 4px; padding: 0 8px; border-radius: 6px; }
+.side-page-bar .side-page-search input { font-size: 12px; }
+.side-page-bar .side-page-primary { gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+.side-page-bar .side-page-way > [aria-current] { font-weight: 500; }
 .side-page-bar :is(button, label, input, nav, a) { -webkit-app-region: no-drag; app-region: no-drag; }
 /* The sidebar put away: the window's buttons and the sidebar's button are at the page's top left (the corner's
    26 px button ends 32 px after the window's buttons, shell/top-bar), the bar starts 8 px after them. */

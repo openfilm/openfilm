@@ -22,7 +22,7 @@ export interface CommunityProfile {
 /** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
 /** What a page says that its owner writes (`PUT community/profile`): '' clears one. */
-export interface CommunityProfileWords { name?: string; displayName?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[]; banner?: string }
+export interface CommunityProfileWords { name?: string; displayName?: string; avatar?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[]; banner?: string }
 export type ShareProblem = 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
 /** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
 export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem }
