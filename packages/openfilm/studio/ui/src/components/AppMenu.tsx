@@ -1,6 +1,5 @@
 /**
- * The app menu opens on click: Settings; the Community window, in Studio in a browser only (the app opens it from the
- * chat's button); where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
+ * The app menu opens on click: Settings; where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
  * feedback; a star.
  *
  * As the account's menu (the sidebar's foot, the account button), it opens on who the person is: their picture and
@@ -10,7 +9,6 @@
  */
 import React from 'react';
 import { ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
-import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
 import { studioHost } from '@/lib/host';
@@ -190,12 +188,6 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
-      {/* in the app the Community opens from the chat's Add menu (+); Studio in a browser has no chat: here */}
-      {studioHost ? null : (
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); openPlugins(); }}>
-          <span className="of-menu-icon"><Community aria-hidden /></span><span className={styles.label}>{t('assetDrawer.pluginsWindow')}</span>
-        </button>
-      )}
       <button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
         className={styles.row} data-active={community ? '' : undefined}
         onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}

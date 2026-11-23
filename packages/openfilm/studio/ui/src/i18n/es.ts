@@ -94,6 +94,7 @@ export const es: Words = {
   nav: {
     projects: 'Proyectos',
     desktop: 'Escritorio',
+    desktopGet: "Descargar la app completa",
   },
   /* the projects the app window has open (ProjectSwitcher), a new tab's launcher, and the examples (ExamplesGallery) */
   workspaceTabs: {
@@ -265,11 +266,19 @@ export const es: Words = {
   },
   desktop: {
     title: 'OpenFilm para escritorio',
-    tagline: 'Tu agente y tu película, uno al lado del otro.',
-    intro: 'Studio como app de escritorio, con tu agente en un chat junto a la película y conectado a cada parte del editor. Pide, mira cómo llega cada cambio y retoca lo que quieras a mano.',
+    tagline: "El navegador es la edición ligera. Todo OpenFilm está en la app de escritorio.",
+    intro: "Studio en el navegador solo edita y usa el lienzo, para revisar y ajustar lo que tu agente hizo en una terminal. La app de escritorio es OpenFilm completo: tu agente en un chat junto a la película, la Comunidad, tu biblioteca, todos los espacios de trabajo y todos tus proyectos en una ventana.",
     worksWith: 'Funciona con',
     orOwnKey: 'o tu propia clave de API',
+    compare: { title: "Navegador y escritorio", web: "Navegador", app: "Escritorio", rows: { edit: "Edición y lienzo", chat: "Tu agente en un chat junto a la película", community: "Comunidad: películas de ejemplo, habilidades, plugins, recursos", library: "Una biblioteca para todas tus películas", benches: "Color, movimiento y más espacios de trabajo", projects: "Proyectos en una barra lateral y pestañas", engine: "Motor de render integrado, exportación por hardware", setup: "Sin terminal, actualizaciones automáticas" } },
+    uniqueTitle: "Solo en la app de escritorio",
+    newBadge: "Nuevo",
+    webLimited: "El navegador solo edita y usa el lienzo. La Comunidad, el chat con tu agente y la biblioteca están en la app de escritorio.",
     features: {
+      community: { title: "La Comunidad", body: "Películas de ejemplo para empezar, y habilidades, plugins y recursos que comparte la gente, con me gusta, guardados y comentarios. Publica lo tuyo." },
+      projects: { title: "Un hogar para tus proyectos", body: "Cada película y sus chats en la barra lateral, abiertas lado a lado en pestañas, con portadas para distinguirlas." },
+      library: { title: "Tu biblioteca", body: "Las carpetas que usas en todas tus películas, en este ordenador o en un NAS, ordenadas en una sola página." },
+      workbenches: { title: "Todos los espacios de trabajo", body: "Etalonaje, movimiento y los espacios que traen los plugins, junto a la edición y el lienzo." },
       sync: { title: 'Conectado al editor en ambos sentidos', body: 'Pon un clip, una capa, una zona de la imagen o un archivo en tu mensaje, y haz clic en cualquier clip que nombre tu agente para ir a él en Studio.' },
       live: { title: 'Cambios en directo', body: 'Cada edición aparece en la imagen y en la línea de tiempo en cuanto se escribe. Ajústala a mano o vuelve atrás en el historial de versiones.' },
       drop: { title: 'Suelta tus medios', body: 'Arrastra metraje, imágenes o sonido al chat: van directos a la carpeta de la película, listos para usar.' },

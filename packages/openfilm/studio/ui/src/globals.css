@@ -344,6 +344,16 @@ body {
 .openfilm-desktop-pulse {
   animation: openfilm-desktop-pulse 2.4s ease-in-out infinite;
 }
+/* the desktop app's dialog (components/DesktopDialog): as tall as the window lets it be, its words scrolling under the
+   download, which stays in sight */
+@media (min-width: 768px) {
+  .openfilm-desktop-dialog { height: min(820px, calc(100vh - 32px)); grid-template-rows: minmax(0, 1fr); }
+}
+/* the browser's way to the desktop app, in the brand's colours (shell/top-bar, components/ProjectsSidebar) */
+.openfilm-brand-button { transition: filter 120ms ease; }
+.openfilm-brand-button:hover { filter: brightness(1.1); }
+.openfilm-brand-button:active { filter: brightness(.95); }
+.openfilm-brand-button:focus-visible { outline: 2px solid var(--brand-wind-mid); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .openfilm-desktop-playhead { animation: none; left: 46%; }
   .openfilm-desktop-pulse { animation: none; }

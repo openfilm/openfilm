@@ -22,7 +22,7 @@ import { readCanvasDoc } from '@/lib/canvas';
 import { HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
-import { closePlugins, openPlugins, setExampleCanvas, usePluginsWindow } from '@/lib/plugins-window';
+import { closePlugins, openPlugins, setDesktopOffer, setExampleCanvas, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
@@ -31,7 +31,7 @@ import { LibraryPage } from '@/components/LibraryPage';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
-import { DesktopDialog } from '@/components/DesktopDialog';
+import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { useWorkbenchGuide, WorkbenchGuide } from '@/components/WorkbenchGuide';
@@ -67,6 +67,12 @@ export function usePageWindows(loaded: ProjectFilm | null) {
   const [projectsOpen, setProjectsOpen] = React.useState<boolean | { example?: string }>(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
   const [desktopOpen, setDesktopOpen] = React.useState(false);
+  /* Studio in a browser has no Community: every way into it says what the desktop app adds (lib/plugins-window) */
+  React.useEffect(() => {
+    if (studioHost) return undefined;
+    setDesktopOffer(() => setDesktopOpen(true));
+    return () => setDesktopOffer(null);
+  }, []);
   return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, desktopOpen, setDesktopOpen };
 }
 
@@ -169,15 +175,18 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       <div className={desktopTabs ? tabStyles.system : 'pointer-events-auto relative flex min-w-0 items-center'}>{appButton}</div>
       {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} onCoverCurrent={coverFromFrame} />}
       <div className="pointer-events-auto relative flex min-w-0 items-center gap-1">
-        <UpdateButton />
-        <WebUpdateButton />
-        {!studioHost && <Tooltip label={t('desktop.title')} side="bottom">
-          <button type="button" aria-haspopup="dialog" onClick={() => setDesktopOpen(true)}
-            className={`flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${desktopOpen ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
-            <MonitorDown size={14} />
-            {t('nav.desktop')}
+        {/* Studio in a browser is the lite edition (the edit and the canvas): the desktop app, first and in the brand's
+            colours, beside OpenFilm's mark; what it adds is said in its dialog */}
+        {!studioHost && <Tooltip label={t('desktop.webLimited')} side="bottom" wrap>
+          <button type="button" aria-haspopup="dialog" aria-expanded={desktopOpen} data-desktop-offer="" onClick={() => setDesktopOpen(true)}
+            className="openfilm-brand-button ml-1 flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold"
+            style={{ ...BRAND_FILL, boxShadow: '0 2px 10px -3px var(--brand-wind-mid)' }}>
+            <MonitorDown size={14} strokeWidth={2.1} aria-hidden />
+            {t('nav.desktopGet')}
           </button>
         </Tooltip>}
+        <UpdateButton />
+        <WebUpdateButton />
       </div>
       <div className="min-w-0 flex-1" />
       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">

@@ -20,7 +20,7 @@ import { afterPaintIdle } from '@/lib/after-paint-idle';
 import { keyAction } from '@/lib/keymap-store';
 import { useStudioPlugins } from '@/lib/plugins';
 import { usePluginsOf } from '@/lib/project-plugins';
-import { useWorkModes } from '@/lib/work-modes';
+import { useWorkModes, workbenchHere } from '@/lib/work-modes';
 import { arrangementOf, arrangementSpecs } from '@/lib/blocks';
 import { CanvasLoading } from '@/components/canvas/CanvasLoading';
 import { LoadBoundary } from '@/components/canvas/LoadBoundary';
@@ -89,7 +89,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   const away = noBench || surface != null;
   /* the workbenches to pick from on the top bar; the edit and the canvas
      alone are one button that goes from one to the other */
-  const benchPlugins = React.useMemo(() => plugins.filter((p) => p.on && p.workbench), [plugins]);
+  const benchPlugins = React.useMemo(() => plugins.filter((p) => p.on && p.workbench && workbenchHere(p.workbench)), [plugins]);
   const pickBench = benchPlugins.length > 1 && benchPlugins.some((p) => p.workbench !== 'edit' && p.workbench !== 'canvas');
   const canToggleCanvas = workModes.includes('canvas') && workModes.length > 1;
   /* the workbench shown, told to the wiring (shell/frame): what the shell reaches is that workbench's first */

@@ -89,6 +89,7 @@ export const ko: Words = {
   nav: {
     projects: '프로젝트',
     desktop: '데스크톱',
+    desktopGet: "전체 기능 데스크톱 앱",
   },
   /* the projects the app window has open (ProjectSwitcher), a new tab's launcher, and the examples (ExamplesGallery) */
   workspaceTabs: {
@@ -260,11 +261,19 @@ export const ko: Words = {
   },
   desktop: {
     title: '데스크톱용 OpenFilm',
-    tagline: '에이전트와 영상을 나란히.',
-    intro: 'Studio를 데스크톱 앱으로. 에이전트와의 대화가 영상 옆에 있고 편집기의 모든 부분과 연결됩니다. 요청하고, 변경을 지켜보고, 직접 고칠 수도 있습니다.',
+    tagline: "브라우저는 라이트 버전입니다. OpenFilm의 모든 기능은 데스크톱 앱에 있습니다.",
+    intro: "브라우저의 Studio는 편집과 캔버스만 됩니다. 터미널의 에이전트가 만든 영상을 확인하고 다듬는 용도예요. 데스크톱 앱이 완전한 OpenFilm입니다: 영상 옆의 에이전트 채팅, 커뮤니티, 라이브러리, 모든 워크벤치, 모든 프로젝트가 한 창에.",
     worksWith: '지원',
     orOwnKey: '또는 내 API 키',
+    compare: { title: "브라우저와 데스크톱", web: "브라우저", app: "데스크톱", rows: { edit: "편집과 캔버스", chat: "영상 옆의 에이전트 채팅", community: "커뮤니티: 예제 영상, 스킬, 플러그인, 소재", library: "모든 영상이 함께 쓰는 라이브러리", benches: "컬러, 모션 등 더 많은 워크벤치", projects: "사이드바와 탭으로 프로젝트 관리", engine: "내장 렌더러, 하드웨어 내보내기", setup: "터미널 없이, 자동 업데이트" } },
+    uniqueTitle: "데스크톱 앱에만",
+    newBadge: "새 기능",
+    webLimited: "브라우저는 편집과 캔버스만 됩니다. 커뮤니티, 에이전트 채팅, 라이브러리는 데스크톱 앱에 있어요.",
     features: {
+      community: { title: "커뮤니티", body: "바로 시작할 수 있는 예제 영상, 사람들이 공유한 스킬·플러그인·소재. 좋아요, 저장, 댓글, 내 작품 게시까지." },
+      projects: { title: "프로젝트의 집", body: "사이드바에 모든 영상과 대화가 있고, 여러 프로젝트를 탭으로 나란히 열며 커버로 구분합니다." },
+      library: { title: "라이브러리", body: "이 컴퓨터나 NAS에 있는, 모든 영상에 쓰는 폴더를 한 페이지에서 보고 정리합니다." },
+      workbenches: { title: "모든 워크벤치", body: "컬러 그레이딩, 모션, 플러그인이 가져오는 워크벤치를 편집·캔버스와 나란히." },
       sync: { title: '편집기와 양방향 연결', body: '클립, 레이어, 화면 영역, 미디어 파일을 메시지에 넣으세요. 에이전트가 언급한 클립은 클릭 한 번으로 Studio의 해당 위치로 이동합니다.' },
       live: { title: '변경 사항 실시간 반영', body: '모든 편집이 작성되는 즉시 화면과 타임라인에 나타납니다. 직접 다듬거나 버전 기록에서 되돌릴 수 있습니다.' },
       drop: { title: '미디어는 끌어다 놓기만', body: '영상, 이미지, 사운드를 채팅에 끌어다 놓으면 바로 영상 폴더에 들어가 쓸 수 있습니다.' },

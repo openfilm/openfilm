@@ -45,7 +45,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   }, [open, line, page, sub]);
   /* what needs the Community's service is not offered where there is none */
   const service = useCommunityService();
-  if (!open) return null;
+  /* Studio in a browser has no Community (lib/plugins-window: its ways in say what the desktop app adds) */
+  if (!open || !studioHost) return null;
   const importAny = studioHost?.skills?.add;
   const place = (to: PluginsLine, icon: React.ReactNode, name: string, active = line === to) => (
     <LargeDialogPlace key={to} icon={icon} active={active} onClick={() => showPluginsLine(to)}>{name}</LargeDialogPlace>

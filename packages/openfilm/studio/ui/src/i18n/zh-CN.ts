@@ -99,6 +99,7 @@ export const zhCN: Words = {
   nav: {
     projects: '项目',
     desktop: '桌面版',
+    desktopGet: "下载完整桌面版",
   },
   /* the projects the app window has open (ProjectSwitcher), a new tab's launcher, and the examples (ExamplesGallery) */
   workspaceTabs: {
@@ -271,11 +272,19 @@ export const zhCN: Words = {
   },
   desktop: {
     title: 'OpenFilm 桌面版',
-    tagline: '智能体与影片，并排在一起。',
-    intro: '把 Studio 做成桌面应用，智能体的对话就在影片旁边，并和编辑器的每个部分打通。提出要求，看着改动落地，也可以随手亲自修改。',
+    tagline: "网页版只是精简版，完整的 OpenFilm 在桌面版。",
+    intro: "浏览器里的 Studio 只有剪辑和画布，用来查看和微调智能体在终端里做好的影片。桌面版才是完整的 OpenFilm：智能体对话就在影片旁边，还有社区、素材库、全部工作台，所有项目都在一个窗口里。",
     worksWith: '支持',
     orOwnKey: '或你自己的 API key',
+    compare: { title: "网页版与桌面版", web: "网页版", app: "桌面版", rows: { edit: "剪辑和画布", chat: "智能体对话就在影片旁边", community: "社区：示例影片、技能、插件、素材", library: "所有影片共用的素材库", benches: "调色、动效等更多工作台", projects: "侧栏管理项目，多标签并排", engine: "内置渲染引擎，硬件加速导出", setup: "无需终端，自动更新" } },
+    uniqueTitle: "桌面版独有",
+    newBadge: "新",
+    webLimited: "网页版只能剪辑和画布。社区、智能体对话、素材库都在桌面版。",
     features: {
+      community: { title: "社区", body: "可以直接套用的示例影片，大家分享的技能、插件和素材，点赞、收藏、评论，也能发布你自己的作品。" },
+      projects: { title: "项目的家", body: "侧栏里是每部影片和它的对话，多个项目用标签并排打开，封面一眼认出。" },
+      library: { title: "素材库", body: "所有影片都能用的文件夹，本机或 NAS 上的都行，在一个页面里浏览和整理。" },
+      workbenches: { title: "全部工作台", body: "调色、动效，以及插件带来的工作台，和剪辑、画布并列。" },
       sync: { title: '与编辑器双向联动', body: '把片段、图层、画面区域或素材文件放进消息；智能体提到的任何片段，点一下就跳到 Studio 里对应的位置。' },
       live: { title: '改动实时呈现', body: '每处修改写下时就出现在画面和时间线上。可以亲手微调，也可以在版本历史里退回。' },
       drop: { title: '素材直接拖进来', body: '把视频、图片或声音拖进对话，直接进入影片的文件夹，马上能用。' },

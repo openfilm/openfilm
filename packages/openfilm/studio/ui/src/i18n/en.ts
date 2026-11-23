@@ -99,6 +99,7 @@ export const en = {
   nav: {
     projects: 'Projects',
     desktop: 'Desktop',
+    desktopGet: "Get the full desktop app",
   },
   /* the projects the app window has open (ProjectSwitcher), a new tab's launcher, and the examples (ExamplesGallery) */
   workspaceTabs: {
@@ -272,11 +273,19 @@ export const en = {
   },
   desktop: {
     title: 'OpenFilm for desktop',
-    tagline: 'Your agent and your film, side by side.',
-    intro: 'Studio as a desktop app, with your agent in a chat beside the film and wired into every part of it. Ask, watch each change land, and fix anything by hand.',
+    tagline: "The browser is the lite edition. All of OpenFilm is in the desktop app.",
+    intro: "Studio in a browser only edits and lays out the canvas, to look over and adjust what your agent made in a terminal. The desktop app is the whole of OpenFilm: your agent in a chat beside the film, the Community, your library, every workbench, and all your projects in one window.",
     worksWith: 'Works with',
     orOwnKey: 'or your own API key',
+    compare: { title: "Browser and desktop", web: "Browser", app: "Desktop", rows: { edit: "Edit and canvas", chat: "Your agent in a chat beside the film", community: "Community: example films, skills, plugins, assets", library: "A library shared by every film", benches: "Color, motion and more workbenches", projects: "Projects in a sidebar and tabs", engine: "Built-in renderer, hardware export", setup: "No terminal, automatic updates" } },
+    uniqueTitle: "Only in the desktop app",
+    newBadge: "New",
+    webLimited: "The browser only edits and lays out the canvas. The Community, the chat with your agent and the library are in the desktop app.",
     features: {
+      community: { title: "The Community", body: "Example films to start from, and skills, plugins and assets people share, to like, save and talk about. Publish your own." },
+      projects: { title: "A home for your projects", body: "Every film and its chats in the sidebar, open side by side in tabs, with covers to tell them apart." },
+      library: { title: "Your library", body: "The folders you keep for every film, on this computer or a NAS, browsed and put in order on one page." },
+      workbenches: { title: "Every workbench", body: "Color grading, motion and the workbenches plugins bring, beside the edit and the canvas." },
       sync: { title: 'Two-way with the editor', body: 'Put a clip, a layer, a region of the picture or a media file in your message, and click any clip your agent names to jump to it in Studio.' },
       live: { title: 'Changes land live', body: 'Every edit shows on the picture and the timeline as it’s written. Adjust it by hand, or step back in Version history.' },
       drop: { title: 'Drop in your media', body: 'Drag footage, pictures or sound into the chat: they go straight into the film’s folder, ready to use.' },
