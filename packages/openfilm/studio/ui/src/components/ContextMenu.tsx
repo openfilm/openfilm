@@ -24,6 +24,7 @@ import { Check, ChevronRight } from 'lucide-react';
 
 import { MENU_EDGE, menuPosition, menuStep } from '@/lib/menu-position';
 import { tidySeparators } from '@/lib/menu-separators';
+import { keyedLine } from '@/lib/menu-keys';
 
 export interface ContextMenuItem {
   id: string;
@@ -137,9 +138,13 @@ export function ContextMenu({
       flipTo,
     });
     setPos({ left: at.left, top: at.top });
-    /* Pull focus in so arrow keys drive this menu rather than the timeline underneath. */
-    el.focus({ preventScroll: true });
   }, [x, y, items, align, flipTo]);
+  /* Pull focus in so arrow keys and the lines' letters drive this menu rather than the timeline underneath: once it is
+     shown, for an element still hidden (until measured, above) cannot take focus. */
+  const shown = pos !== null;
+  React.useLayoutEffect(() => {
+    if (shown) ref.current?.focus({ preventScroll: true });
+  }, [shown]);
 
   React.useLayoutEffect(() => {
     if (!openSub || !subRef.current) {
@@ -214,6 +219,9 @@ export function ContextMenu({
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
     if (!usable.length) return;
+    /* the letter written at a line's right runs it (lib/menu-keys) */
+    const keyed = keyedLine(usable.filter((item) => !item.submenu), { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, isComposing: e.nativeEvent.isComposing });
+    if (keyed) { e.preventDefault(); e.stopPropagation(); run(keyed); return; }
     const step = (d: number): void => {
       e.preventDefault();
       setActive((i) => {
@@ -291,7 +299,7 @@ export function ContextMenu({
         {...(activeId ? { 'aria-activedescendant': activeId } : {})}
         onKeyDown={onKeyDown}
         /* above every dialog it can be opened in (the Projects window is z-10050); taller than the window, it scrolls */
-        className={`of-menu fixed z-[10060] overflow-y-auto overflow-x-hidden outline-none ${dense ? 'min-w-[136px]' : 'min-w-[184px]'}`}
+        className={`of-menu fixed z-[10060] overflow-y-auto overflow-x-hidden outline-none ${dense ? 'min-w-[136px]' : 'min-w-[165px]'}`}
         style={{
           left: pos?.left ?? x,
           top: pos?.top ?? y,
@@ -364,7 +372,7 @@ export function ContextMenu({
           aria-orientation="vertical"
           {...(subActiveId ? { 'aria-activedescendant': subActiveId } : {})}
           onKeyDown={onSubKeyDown}
-          className="of-menu fixed z-[10061] min-w-[168px] overflow-hidden outline-none"
+          className="of-menu fixed z-[10061] min-w-[165px] overflow-hidden outline-none"
           style={{
             left: subPos?.left ?? 0,
             top: subPos?.top ?? 0,

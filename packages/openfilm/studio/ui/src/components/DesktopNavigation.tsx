@@ -14,6 +14,7 @@ import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
+import { useOpenProjects } from '@/lib/sidebar-state';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useHostTabs } from './ProjectCard';
@@ -23,7 +24,8 @@ import styles from './DesktopNavigation.module.css';
 type OpenChat = (project: string, session: string | null) => void;
 /** A page the sidebar shows right of it, in place of the chat and the editor. */
 export type SidePage = 'projects' | 'community' | 'library';
-type Menu = { x: number; y: number; items: ContextMenuEntry[] };
+/* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
+type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** the search's key, as the system writes it */
 export const SEARCH_KEY = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
@@ -53,13 +55,13 @@ function InlineName({ value, label, onDone, onCancel }: { value: string; label: 
     }} />;
 }
 
-const menuAt = (button: HTMLElement, items: ContextMenuEntry[]): Menu => {
+const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): Menu => {
   const box = button.getBoundingClientRect();
-  return { x: box.right, y: box.bottom + 4, items };
+  return { x: box.right, y: box.bottom + 4, items, owner };
 };
 
-function ProjectConversations({ projectId, currentProject, onOpen, onMenu, onError }: {
-  projectId: string; currentProject: boolean; onOpen: OpenChat; onMenu: (menu: Menu) => void; onError: (message: string) => void;
+function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuOwner, onError }: {
+  projectId: string; currentProject: boolean; onOpen: OpenChat; onMenu: (menu: Menu) => void; menuOwner?: string; onError: (message: string) => void;
 }) {
   const t = useT();
   const bridge = studioHost?.conversations;
@@ -104,14 +106,17 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, onErr
     const pin = () => void change(session.id, { pinned: !session.pinned });
     const archive = () => void change(session.id, { archived: true });
     const items: ContextMenuEntry[] = [
-      { id: 'pin', label: t(session.pinned ? 'desktopNavigation.unpin' : 'desktopNavigation.pin'), onSelect: pin },
-      { id: 'rename', label: t('desktopNavigation.rename'), onSelect: () => setRenaming(session.id) },
+      /* each with its letter at its right, which runs it while the menu is open (lib/menu-keys) */
+      { id: 'pin', label: t(session.pinned ? 'desktopNavigation.unpin' : 'desktopNavigation.pin'), shortcut: 'P', onSelect: pin },
+      { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(session.id) },
       { id: 'sep', separator: true },
-      { id: 'archive', label: t('desktopNavigation.archive'), onSelect: archive },
+      { id: 'archive', label: t('desktopNavigation.archive'), shortcut: 'A', onSelect: archive },
     ];
+    const owner = `session:${session.id}`;
     return <div key={session.id} className={styles.sessionRow} data-renaming={renaming === session.id || undefined}
+      data-menu-open={menuOwner === owner || undefined}
       aria-current={currentProject && session.id === chats?.current ? 'page' : undefined}
-      onContextMenu={canEdit ? event => { event.preventDefault(); onMenu({ x: event.clientX, y: event.clientY, items }); } : undefined}>
+      onContextMenu={canEdit ? event => { event.preventDefault(); onMenu({ x: event.clientX, y: event.clientY, items, owner }); } : undefined}>
       {renaming === session.id
         ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
             onDone={name => { setRenaming(null); void change(session.id, { title: name }); }} />
@@ -120,8 +125,9 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, onErr
             <span>{title}</span>{session.pinned && <Pin size={12} aria-hidden className={styles.pinned} />}
           </button>}
       {canEdit && renaming !== session.id && <span className={styles.rowActions}>
-        <button type="button" className={styles.rowAction} data-session-more={session.id} aria-haspopup="menu" aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
-          onClick={event => onMenu(menuAt(event.currentTarget, items))}><MoreHorizontal size={14} aria-hidden /></button>
+        <button type="button" className={styles.rowAction} data-session-more={session.id} aria-haspopup="menu" aria-expanded={menuOwner === owner}
+          aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
+          onClick={event => onMenu(menuAt(event.currentTarget, items, owner))}><MoreHorizontal size={14} aria-hidden /></button>
       </span>}
     </div>;
   });
@@ -147,8 +153,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
   const [creating, setCreating] = React.useState(false);
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
-  /* the current project starts open, its conversations under it */
-  const [expanded, setExpanded] = React.useState(() => new Set<string>([projectId]));
+  /* the projects open in the tree, the same in every tab: coming to a project opens it and folds none of the others
+     (lib/sidebar-state) */
+  const [expanded, setOpen] = useOpenProjects(projectId);
   const treeId = React.useId();
   const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.missing || project.missingReason === 'film')), []);
   React.useEffect(() => {
@@ -162,11 +169,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
     return () => clearTimeout(timer);
   }, [error]);
   const leave = () => onPage(null);
-  const toggle = (id: string) => setExpanded(previous => {
-    const next = new Set(previous);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+  const toggle = (id: string) => setOpen(id, !expanded.has(id));
   const openChat: OpenChat = async (project, session) => {
     try {
       const opened = await studioHost?.conversations?.open(project, session);
@@ -258,17 +261,17 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
         const childrenId = `${treeId}-${encodeURIComponent(id)}`;
         const FolderIcon = isExpanded ? FolderOpen : Folder;
         const items: ContextMenuEntry[] = [
-          { id: 'rename', label: t('desktopNavigation.rename'), onSelect: () => setRenaming(id) },
-          { id: 'reveal', label: t('exportTray.reveal'), onSelect: () => { void api.revealProject(id).catch(() => {}); } },
-          ...(tab ? [{ id: 'close', label: t('desktopNavigation.closeTab'), onSelect: () => { if (tab.id === self) onDismiss(); studioHost?.tabs?.close(tab.id); } }] : []),
+          { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(id) },
+          { id: 'reveal', label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
+          ...(tab ? [{ id: 'close', label: t('desktopNavigation.closeTab'), shortcut: 'W', onSelect: () => { if (tab.id === self) onDismiss(); studioHost?.tabs?.close(tab.id); } }] : []),
           { id: 'sep', separator: true },
-          { id: 'unlist', label: t('desktopNavigation.removeFromList'), danger: true, disabled: current,
+          { id: 'unlist', label: t('desktopNavigation.removeFromList'), shortcut: 'D', danger: true, disabled: current,
             hint: current ? t('desktopNavigation.currentStays') : undefined, onSelect: () => void unlist(id, tab) },
         ];
         return <div key={id}>
           <div className={styles.projectRow} data-project-tab={tab?.id} data-with-location={location ? true : undefined}
-            data-expanded={isExpanded || undefined} data-renaming={renaming === id || undefined}
-            onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items }); }}>
+            data-expanded={isExpanded || undefined} data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
+            onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>
             <button type="button" className={styles.disclosure} aria-expanded={isExpanded} aria-controls={isExpanded ? childrenId : undefined} data-navigation-disclosure={id}
               aria-label={t(isExpanded ? 'projectBrowser.collapse' : 'projectBrowser.expand').replace('{name}', accessibleName)}
               onClick={() => toggle(id)}>
@@ -280,21 +283,22 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
               : <button type="button" className={styles.projectName} data-navigation-project={id} aria-current={current && !page ? 'page' : undefined}
                   title={path || name} onClick={() => {
                     leave();
-                    setExpanded(previous => new Set(previous).add(id));
+                    setOpen(id, true);
                     if (tab) studioHost?.tabs?.show(tab.id); else if (!current) openProject(id);
                   }}>
                   <span className={styles.projectLabel}><span>{name}</span>{location && <small>{location}</small>}</span>
                 </button>}
             {renaming !== id && <span className={styles.rowActions}>
-              <button type="button" className={styles.rowAction} data-project-more={id} aria-haspopup="menu" aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
-                onClick={event => setMenu(menuAt(event.currentTarget, items))}><MoreHorizontal size={14} aria-hidden /></button>
+              <button type="button" className={styles.rowAction} data-project-more={id} aria-haspopup="menu" aria-expanded={menu?.owner === `project:${id}`}
+                aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
+                onClick={event => setMenu(menuAt(event.currentTarget, items, `project:${id}`))}><MoreHorizontal size={14} aria-hidden /></button>
               <button type="button" className={styles.rowAction} data-project-new-chat={id} aria-label={t('desktopNavigation.newChat')} title={t('desktopNavigation.newChat')}
                 onClick={() => openChat(id, null)}><MessageSquarePlus size={14} aria-hidden /></button>
             </span>}
           </div>
           {isExpanded && <div id={childrenId}>
             <ProjectConversations projectId={id} currentProject={current && !page}
-              onOpen={openChat} onMenu={setMenu} onError={setError} />
+              onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onError={setError} />
           </div>}
         </div>;
       })}

@@ -8,6 +8,7 @@ import { Tooltip } from './Tooltip';
 import { useT } from '@/i18n';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
 import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
+import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
 import menu from 'openfilm/studio-ui/components/WorkspaceMenu.module.css';
 
 /** What a conversation's menus do: rename, pin, archive. */
@@ -78,6 +79,23 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
   const menuId = React.useId();
   const placeholder = t('project.untitledSession');
   const act = (fn: () => void) => () => { more.dismiss(); fn(); };
+  /* opened, it takes the keys (its letters, Esc): the button keeps no focus of its own when pressed */
+  const menuRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!more.open) return;
+    const frame = requestAnimationFrame(() => menuRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [more.open]);
+  /* what is done with this conversation: a new one, its name, its place in the list, its files, put away; each with
+     the letter that runs it while the menu is open */
+  const lines: { id: string; icon: React.ReactNode; label: string; shortcut: string; run: () => void; before?: boolean; disabled?: boolean; title?: string }[] = [
+    ...(onNew ? [{ id: 'new', icon: <SquarePen aria-hidden />, label: t('projectMenu.newSession'), shortcut: 'N', run: onNew }] : []),
+    { id: 'rename', icon: <Pencil aria-hidden />, label: t('projectMenu.rename'), shortcut: 'R', run: () => setEditing(true) },
+    ...(onPin ? [{ id: 'pin', icon: pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />, label: t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin'), shortcut: 'P', run: () => onPin(sessionId, !pinned) }] : []),
+    ...(onReveal ? [{ id: 'reveal', icon: <FolderOpen aria-hidden />, label: t('projectMenu.revealChat'), shortcut: 'O', run: onReveal, before: true }] : []),
+    ...(onArchive ? [{ id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
+      disabled: running, title: running ? t('projectMenu.archiveBusy') : undefined }] : []),
+  ];
   return (
     <div data-conversation-bar data-studio-host-panel className="flex min-w-0 flex-1 items-center gap-2">
       <div data-conversation-title={sessionId} className="relative inline-flex min-w-0 max-w-full">
@@ -109,35 +127,24 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
           </button>}>
           {/* what is done with this conversation: a new one, its name, its place in the list, its files, put away;
               the popup menu (globals.css .of-menu) */}
-          <div id={menuId} role="menu" aria-label={t('projectMenu.more')} className={menu.chatMenu}
+          <div id={menuId} ref={menuRef} role="menu" tabIndex={-1} aria-label={t('projectMenu.more')} className={menu.chatMenu}
             onKeyDown={event => {
               if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                 event.preventDefault(); event.stopPropagation(); more.dismiss(); moreButton.current?.focus();
+                return;
               }
+              /* the letter at a line's right runs it (lib/menu-keys) */
+              const keyed = keyedLine(lines, { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, isComposing: event.nativeEvent.isComposing });
+              if (keyed) { event.preventDefault(); event.stopPropagation(); act(keyed.run)(); }
             }}>
-            {onNew && <button type="button" role="menuitem" className="of-menu-item" data-conversation-new onClick={act(onNew)}>
-              <span className="of-menu-icon"><SquarePen aria-hidden /></span><span className={LABEL}>{t('projectMenu.newSession')}</span>
-            </button>}
-            <button type="button" role="menuitem" className="of-menu-item" onClick={act(() => setEditing(true))}>
-              <span className="of-menu-icon"><Pencil aria-hidden /></span><span className={LABEL}>{t('projectMenu.rename')}</span>
-            </button>
-            {onPin && <button type="button" role="menuitem" className="of-menu-item" onClick={act(() => onPin(sessionId, !pinned))}>
-              <span className="of-menu-icon">{pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}</span>
-              <span className={LABEL}>{t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin')}</span>
-            </button>}
-            {onReveal && <>
-              <div role="separator" className="of-menu-sep" />
-              <button type="button" role="menuitem" className="of-menu-item" onClick={act(onReveal)}>
-                <span className="of-menu-icon"><FolderOpen aria-hidden /></span><span className={LABEL}>{t('projectMenu.revealChat')}</span>
+            {lines.map(line => <React.Fragment key={line.id}>
+              {line.before ? <div role="separator" className="of-menu-sep" /> : null}
+              <button type="button" role="menuitem" className="of-menu-item" disabled={line.disabled} title={line.title}
+                data-conversation-new={line.id === 'new' || undefined} onClick={act(line.run)}>
+                <span className="of-menu-icon">{line.icon}</span><span className={LABEL}>{line.label}</span>
+                <span className="of-menu-hint">{line.shortcut}</span>
               </button>
-            </>}
-            {onArchive && <>
-              <div role="separator" className="of-menu-sep" />
-              <button type="button" role="menuitem" className="of-menu-item" disabled={running} title={running ? t('projectMenu.archiveBusy') : undefined}
-                onClick={act(() => onArchive(sessionId, true))}>
-                <span className="of-menu-icon"><Archive aria-hidden /></span><span className={LABEL}>{t('projectMenu.archive')}</span>
-              </button>
-            </>}
+            </React.Fragment>)}
           </div>
         </Popover>
       </div>

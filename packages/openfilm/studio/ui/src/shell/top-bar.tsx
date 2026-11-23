@@ -28,6 +28,7 @@ import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryPage } from '@/components/LibraryPage';
 import { SearchPalette } from '@/components/SearchPalette';
+import { SidebarEdge } from '@/components/SidebarEdge';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
 import { DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS } from '@/components/library/PluginsPane';
@@ -330,6 +331,8 @@ function DesktopHeader({ frame, navigation, menu, children }: {
         footer={<AppMenu sidebar onSettings={frame.setSettingsOpen} />} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
+      {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
+      {docked && <SidebarEdge width={workspaceLeft} top={DESKTOP_TITLEBAR_HEIGHT} />}
     </aside>}
     {/* Every strip above inherits the header's drag, and Electron applies regions in DOM order: the chat strip (under
         the corner while the chat is on the left) and the sidebar's top would cover the corner's no-drag again, so this

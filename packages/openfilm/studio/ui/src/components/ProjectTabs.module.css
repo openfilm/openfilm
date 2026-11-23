@@ -107,6 +107,10 @@
 /* dark: the sidebar in the bar's colour, its edge the window's one line colour (every line of the window's frame) */
 :global([data-theme='dark']) .sidebar { background: #202020; border-right-color: var(--frame-line); }
 .sidebar[data-docked] { box-shadow: none; }
+/* the docked sidebar's edge (components/SidebarEdge): 7 px to catch, a line in the accent while held or pointed at */
+.sidebarEdge { position: absolute; right: -4px; bottom: 0; z-index: 3; width: 7px; cursor: col-resize; outline: none; touch-action: none; }
+.sidebarEdge::after { content: ''; position: absolute; inset: 0 3px 0 2px; background: transparent; transition: background-color 120ms ease 80ms; }
+.sidebarEdge:is(:hover, :focus-visible, [data-dragging])::after { background: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .sidebar:not([data-docked]) { animation: revealSidebar 120ms ease-out; }
   @keyframes revealSidebar { from { opacity: .7; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }

@@ -273,7 +273,7 @@ export const zhCN: Words = {
     untitledSession: '新对话',
   },
   projectMenu: {
-    revealChat: '打开对话记录文件夹',
+    revealChat: '显示对话文件',
     archiveBusy: '对话进行中，无法归档',
     more: '更多',
     manageSessions: '管理对话',

@@ -123,6 +123,11 @@
   --menu-switch-off: rgba(16, 16, 24, 0.2);
   /* the chosen one of a row of choices in a menu (the playback speeds): lifted off the row */
   --menu-segment: #ffffff;
+  /* the desktop sidebar's lines: pointed at, the one shown, the one shown pointed at; the … on a line while pressed */
+  --nav-hover: rgba(16, 16, 24, 0.05);
+  --nav-selected: rgba(16, 16, 24, 0.09);
+  --nav-selected-hover: rgba(16, 16, 24, 0.13);
+  --nav-action: rgba(16, 16, 24, 0.1);
 
   --clip-video: #54789d;
   --clip-image: #497c93;
@@ -222,6 +227,11 @@
   --menu-badge: #3b3b3b;
   --menu-switch-off: #595959;
   --menu-segment: #4b4b4b;
+  /* as the Claude app's sidebar draws them (rgb 49 51 52, 66 67 68, 79 81 82; its … pressed 105 106 107) */
+  --nav-hover: rgb(49, 51, 52);
+  --nav-selected: rgb(66, 67, 68);
+  --nav-selected-hover: rgb(79, 81, 82);
+  --nav-action: rgba(255, 255, 255, 0.15);
 
   --clip-video: #354f6a;
   --clip-image: #2e5363;

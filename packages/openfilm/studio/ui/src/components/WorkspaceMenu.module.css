@@ -50,7 +50,7 @@
 
 /* the chat's More (apps/desktop chat ConversationTitle): the popup menu (globals.css .of-menu); its lines are
    .of-menu-item */
-.chatMenu { composes: of-menu from global; display: flex; flex-direction: column; min-width: 200px; max-width: calc(100vw - 24px); }
+.chatMenu { composes: of-menu from global; display: flex; flex-direction: column; min-width: 165px; max-width: calc(100vw - 24px); outline: none; }
 /* the chat's conversations (ConversationManager): the popup menu's card, the search and the list padding themselves;
    the list's lines as the menu's */
 .historyMenu { composes: of-menu from global; display: flex; flex-direction: column; width: 300px; max-width: calc(100vw - 24px); max-height: var(--popover-max-h,80vh); overflow: hidden; padding: 0; }

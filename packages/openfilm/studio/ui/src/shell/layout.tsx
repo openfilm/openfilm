@@ -14,7 +14,7 @@
 import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import { blockTitle } from '@/lib/blocks';
-import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
+import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { HOST_PANEL_WIDTH, studioHost, useHostPanel, workspaceOrigin } from '@/lib/host';
 import { useStudioPlugins } from '@/lib/plugins';
 import { useWorkspaceDraft, useWorkspaceLayouts } from '@/lib/use-workspaces';
@@ -64,8 +64,9 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   const specOf = React.useCallback((name: string) => specs.get(name) ?? unknownSpec(name), [specs]);
   const shownSpec = specOf(workspaceMode), amongSpec = specOf(among), canvasSpec = specOf('canvas');
   const { layout: storedWorkspace, layoutOf, update: commitWorkspace, nativeWidth, viewport: windowSize, storageFailed: workspaceStorageFailed } = useWorkspaceLayouts(workspaceMode, specs);
-  // Give narrow windows back some room while keeping the normal width on full-size windows.
-  const workspaceLeft = dockSidebar ? Math.min(PROJECT_SIDEBAR_WIDTH, Math.floor(windowSize.width / 5)) : 0;
+  /* the docked sidebar's width: 224 until its edge is dragged, less in a narrow window (lib/sidebar-state) */
+  const draggedSidebar = useSidebarWidth();
+  const workspaceLeft = dockSidebar ? dockedSidebarWidth(draggedSidebar, windowSize.width) : 0;
   const viewport = React.useMemo(() => ({ ...windowSize, ...workspaceOrigin(), left: workspaceLeft }), [windowSize, workspaceLeft]);
   const workspaceViewport = React.useMemo(() => ({ width: windowSize.width - workspaceLeft, height: windowSize.height }), [windowSize, workspaceLeft]);
   const layoutDraft = useWorkspaceDraft();
