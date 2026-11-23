@@ -1248,7 +1248,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           attachFiles(filesFromTransfer(event.dataTransfer), { x: event.clientX, y: event.clientY });
         }}
         data-prompt-shell=""
-        className={`rounded-[14px] border bg-[var(--bg-raised)] transition-colors duration-150 dark:bg-[#303030] ${
+        className={`rounded-[14px] border bg-[var(--bg-raised)] transition-colors duration-150 dark:bg-[#2b2b2b] ${
           dropping ? 'border-[var(--accent)]' : 'border-[var(--border)] focus-within:border-[var(--border-strong)]'
         }`}
       >

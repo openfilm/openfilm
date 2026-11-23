@@ -28,6 +28,7 @@ import type { MediaListing, MediaSources, WorkspaceResource } from '@/lib/worksp
 import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
 import { PluginsWindow } from '@/components/PluginsWindow';
+import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
@@ -289,7 +290,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
             onAddSaved={canvasOpen ? (file) => { void requestCanvasFiles(file.path, true); } : library ? (file) => library.add(file, true) : undefined} />
       </WorkspaceLibraryPane>
       {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
-      <PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn} />
+      <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn} /></CommunityBoundary>
     </>
   );
 }

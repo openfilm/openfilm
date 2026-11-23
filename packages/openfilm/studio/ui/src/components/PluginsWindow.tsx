@@ -59,6 +59,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, [open, host]);
+  /* the field the quick results hang under (a hook: before anything returns early) */
+  const searchAnchor = React.useCallback(() => search.current?.closest('label') ?? null, []);
   /* what needs the Community's service is not offered where there is none */
   const service = useCommunityService();
   /* Studio in a browser has no Community (lib/plugins-window: its ways in say what the desktop app adds) */
@@ -93,7 +95,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     /* Esc: the quick results put away first, then (the field's own) what is typed */
     else if (event.key === 'Escape' && menuOpen) { event.preventDefault(); setMenuOpen(false); }
   };
-  const searchAnchor = React.useCallback(() => search.current?.closest('label') ?? null, []);
+
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way, the search and
      Publish in a bar at the top; the places as chips, what the person saved first, then the tutorials, the films, the
      skills, the plugins, the model leaderboard, the templates, the library's things, music and the makers */
