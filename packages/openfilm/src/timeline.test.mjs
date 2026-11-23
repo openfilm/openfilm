@@ -919,6 +919,39 @@ test('a film of many pages keeps only a few open: one far from the playhead is c
   }
 });
 
+test('drawn at 4K for an export, a film keeps a quarter of its pages in 3D open (two at least), loaded and drawn: each holds four times as much', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-pages-4k-'));
+  const clips = [];
+  for (let i = 0; i < 6; i++) {
+    writeFileSync(join(dir, `p${i}.html`), `<!doctype html><body style="margin:0"><canvas width="4" height="4"></canvas><p id="w"></p>
+<script>window.film={duration:1,frame(t){document.getElementById('w').textContent='p${i} '+t.toFixed(2)}}</script></body>`);
+    clips.push({ id: `p${i}`, src: `p${i}.html`, at: i });
+  }
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [{ clips }] }));
+  const opened = (s) => s.film.page.evaluate(() => [...document.querySelectorAll('iframe')].map((f) => (f.contentWindow?.film ? f.contentDocument.getElementById('w').textContent || 'open' : null)));
+  try {
+    /* One Prompt's eight such pages, all open as loaded, took over 4 GB of the browser's GPU process at 4K: stopped */
+    const big = await open(dir, { scale: 2 });
+    try {
+      assert.ok((await opened(big)).filter(Boolean).length <= 2, `loaded: ${await opened(big)}`);
+      for (let i = 0; i < 6; i++) {
+        await big.film.seek(i + 0.5);
+        const pages = await opened(big);
+        assert.equal(pages[i], `p${i} 0.50`);
+        assert.ok(pages.filter(Boolean).length <= 2, `at ${i + 0.5}: ${pages}`);
+      }
+    } finally { await big.close(); }
+    /* at 1080p as before: all of them */
+    const small = await open(dir);
+    try {
+      await small.film.seek(5.5);
+      assert.equal((await opened(small)).filter(Boolean).length, 6);
+    } finally { await small.close(); }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('pages of words and pictures alone are light: many more of them stay open, so a jump back to one draws at once', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-light-pages-'));
   const clips = [];

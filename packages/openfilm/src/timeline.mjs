@@ -1186,16 +1186,30 @@ function pageWeight(c) {
   c.weighedAt = now;
   return c.weight = Math.min(2 * PAGE_HEAVY, weight);
 }
-/** Whether `n` pages of `weight` in all are more than may stay open: PAGES_AWAKE always may, more only while light. */
-const pagesTooMany = (n, weight) => n > PAGES_AWAKE && (weight > PAGES_ROOM || n > PAGES_MOST);
+/**
+ * A host that draws exact frames in a browser of its own (render, look: host.mjs FilmPage sets `__filmExact`) draws them
+ * at its size: past 1080p a page holds as many times more (its canvas, its render targets, at that many pixels), so as
+ * many times fewer pages stay open, and open at once. One Prompt's eight pages in 3D, all open as loaded, took 1.6 GB in
+ * the browser's GPU process at 1080p and over 4 GB at 4K, past what one process may hold: its 4K export was stopped.
+ * An editor's preview is no such host: it keeps its pages as it always did.
+ */
+const EXACT_HOST = Boolean(/** @type {any} */ (window).__filmExact);
+const pixelsOver1080 = () => (EXACT_HOST ? Math.max(1, (innerWidth * innerHeight * (devicePixelRatio || 1) ** 2) / (1920 * 1080)) : 1);
+/** Whether `n` pages of `weight` in all are more than may stay open: PAGES_AWAKE always may (two at least, at a size
+    past 1080p as many times fewer), more only while light. */
+const pagesTooMany = (n, weight) => {
+  const k = pixelsOver1080();
+  return n > Math.max(2, Math.floor(PAGES_AWAKE / k)) && (weight > PAGES_ROOM / k || n > PAGES_MOST);
+};
 /** Whether more pages are open than may stay. */
 function pagesOver() {
   let weight = 0, n = 0;
   for (const c of pagesAwake) if (c.child) { weight += pageWeight(c); n++; }
   return pagesTooMany(n, weight);
 }
-/* pages opening at once: with PAGES_AWAKE open, no more WebGL contexts than a browser keeps */
-const pageLimited = gate(4);
+/* pages opening at once: with PAGES_AWAKE open, no more WebGL contexts than a browser keeps (past 1080p for an exact
+   host, as many times fewer: each holds its share of memory while it opens) */
+const pageLimited = gate(Math.max(1, Math.floor(4 / pixelsOver1080())));
 /** the pages open now (or opening) */
 const pagesAwake = new Set();
 

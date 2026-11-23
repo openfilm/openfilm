@@ -469,6 +469,38 @@ window.film = {
   }
 });
 
+test('a film drawn at twice its size stays there after its first picture: what it draws later is drawn at that pixel ratio, on a screen of its size', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-scale-'));
+  /* a canvas sized as pages size theirs, by the pixel ratio at the frame */
+  writeFileSync(join(dir, 'page.html'), `<!doctype html><body style="margin:0"><canvas id="c" style="width:320px;height:180px"></canvas>
+<script>
+const c = document.getElementById('c');
+window.film = {
+  duration: 1, width: 320, height: 180,
+  frame() { c.width = Math.round(320 * devicePixelRatio); c.height = Math.round(180 * devicePixelRatio); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); },
+};
+</script></body>`);
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    const film = await FilmPage.open(browser, site.url, 'page.html', { scale: 2 });
+    const size = (/** @type {Buffer} */ png) => [png.readUInt32BE(16), png.readUInt32BE(20)];
+    for (const t of [0, 0.5]) {
+      await film.seek(t);
+      assert.deepEqual(size(await film.capture()), [640, 360]);
+    }
+    /* before, the first picture put the page back at 1×, its screen 800 × 600: what it drew after was drawn at 1080p
+       in a 4K export, and scaled up */
+    assert.deepEqual(await film.page.evaluate(() => [devicePixelRatio, screen.width, screen.height, document.getElementById('c').width]), [2, 320, 180, 640]);
+    assert.deepEqual(size(await film.capture({ width: 160 })), [160, 90], 'a smaller picture, as asked');
+    await film.close();
+  } finally {
+    await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A FilmPage whose CDP session fails `fails` times with `error`, then gives a picture. */
 const flakyCapture = (fails, error) => {
   const page = Object.create(FilmPage.prototype);

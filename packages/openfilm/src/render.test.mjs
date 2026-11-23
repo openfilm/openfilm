@@ -9,7 +9,7 @@ import { BrowserPool } from './browser-pool.mjs';
 import { encoders, hardwareEncoder } from './encoders.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { launch } from './host.mjs';
-import { defaultWorkers, machine, outOfMemory, render, renderWorkerLimit } from './render.mjs';
+import { defaultWorkers, machine, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
 import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -273,6 +273,14 @@ test('automatic browser count fits the CPU, free memory and number of frames', (
   assert.equal(defaultWorkers({ cores: 2, available: 16 * GB }), 1, 'two cores: one left for the person');
   assert.equal(defaultWorkers({ cores: 8, available: 32 * GB }, 100), 1, 'a short render: one browser, its start not worth more');
   assert.equal(defaultWorkers({ cores: 8, available: 32 * GB }, 240), 4);
+  /* past 1080p each takes more, its encoder's most: a 4K master in x264 took five browsers on a 16 GB Mac, whose
+     encoders alone held 14 GB, and the render failed once it swapped */
+  const m5 = { cores: 4, efficiencyCores: 6, available: 12 * GB };
+  assert.equal(workerMemory({ w: 1920, h: 1080 }), workerMemory({ w: 1920, h: 1080 }, false), 'at 1080p as before');
+  assert.equal(defaultWorkers(m5, Infinity, workerMemory({ w: 1920, h: 1080 })), 5);
+  assert.equal(defaultWorkers(m5, Infinity, workerMemory({ w: 3840, h: 2160 })), 2, '4K in x264');
+  assert.equal(defaultWorkers({ ...m5, available: 10 * GB }, Infinity, workerMemory({ w: 2160, h: 3840 })), 1, 'upright, the same');
+  assert.ok(workerMemory({ w: 3840, h: 2160 }, false) < workerMemory({ w: 3840, h: 2160 }), 'the chip\'s encoder holds less');
   const { cores, available } = machine();
   assert.ok(cores >= 1 && available > 0 && available <= totalmem(), `this machine: ${cores} cores, ${available} bytes free`);
 });

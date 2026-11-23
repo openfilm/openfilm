@@ -712,6 +712,9 @@ export class FilmPage {
       const url = r.url();
       if (!url.startsWith(origin + '/') && !/^(data|blob):/.test(url)) film.externalRequests.add(url);
     });
+    /* a host that draws exact frames, at its own size (timeline.mjs EXACT_HOST): the film keeps open as few pages as
+       that size allows, where an editor's preview keeps them as it always did */
+    await film.context.addInitScript(() => { Object.defineProperty(window, '__filmExact', { value: true }); });
     film.page = await film.context.newPage();
     const problems = film.problems;
     film.page.on('pageerror', (e) => problems.push({ kind: 'error', message: e.message }));
@@ -798,6 +801,13 @@ export class FilmPage {
     });
     if (film.meta.width > 0 && film.meta.height > 0) await film.page.setViewportSize({ width: film.meta.width, height: film.meta.height });
     film.cdp = await film.context.newCDPSession(film.page);
+    /* the page's size and pixel ratio held by this session too: a capture with a clip (see capture) sets its own for
+       the moment and then puts back this session's, which were none. The page was 1× from its first picture on, its
+       screen 800 × 600: a 4K export drew every page opened after that at 1080p, scaled up */
+    {
+      const width = film.meta.width > 0 ? film.meta.width : laid.width, height = film.meta.height > 0 ? film.meta.height : laid.height;
+      await film.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false, screenWidth: width, screenHeight: height });
+    }
     // What a page does not paint is white by the browser's default: transparent for alpha exports, black where the
     // picture stands for the film (a moment with nothing below is black).
     if (transparent || black) await film.cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: transparent ? 0 : 1 } });
@@ -944,8 +954,9 @@ export class FilmPage {
    * (a smaller picture of a page kept open at a larger scale, without opening it again at that one).
    */
   async capture({ format = 'png', quality, width } = {}) {
-    // Without a clip, headless Chromium returns CSS pixels; a clip at the device pixel ratio returns real pixels.
-    const clip = { x: 0, y: 0, width: this.meta.width, height: this.meta.height, scale: width > 0 ? width / this.meta.width : this.scale };
+    // Without a clip, headless Chromium returns CSS pixels; a clip returns the page's real pixels (its pixel ratio is
+    // `scale`, held by this session: see open), times the clip's scale.
+    const clip = { x: 0, y: 0, width: this.meta.width, height: this.meta.height, scale: width > 0 ? width / (this.meta.width * this.scale) : 1 };
     // Fast compression, for a PNG too: the same pixels in a larger file, two to four times sooner (a 4K frame of
     // footage: 240 ms instead of a second).
     for (let tries = 1; ; tries++) {

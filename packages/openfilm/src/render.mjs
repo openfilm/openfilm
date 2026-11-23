@@ -288,6 +288,9 @@ export async function render(args, opts = {}) {
   let format = chip ? { ...own, ...chip.format } : own;
   let encoder = chip?.encoder ?? encoderOf(own.video);
   let onChip = !!chip;
+  /* what each browser takes with its encoders, at this size: one that looks ahead (x264, x265) holds far more than the
+     chip's, and a master on the chip may be swapped to one (see keepsChange) */
+  const each = workerMemory(size, !onChip || !!opts.keepsChange || /^lib(x26[45]|vpx|aom|svtav1)/.test(encoder));
   /* the film in chunks (render-resume.mjs). A film with footage read straight is cut where that footage begins and
      ends being its whole picture, on whole seconds from its first frame as any chunk is: each stretch of it in chunks
      as long as they come (one ffmpeg reads them, one after another), each stretch drawn in chunks for the browsers
@@ -300,7 +303,7 @@ export async function render(args, opts = {}) {
      drawn, from the film and a frame of each way it composes a clip drawn both ways */
   const composing = opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
     ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: film === FILM_FILE ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
-      workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0)),
+      workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)),
       graded: (file, luts, time) => {
         const range = gradeRange(time);
         const key = gradeKey(file, luts, !!opts.fine, range);
@@ -329,7 +332,7 @@ export async function render(args, opts = {}) {
   if (composing) for (const c of composedChunks) composedPlans.set(c, composePlan(composing.film, composing.states, f0, c.a, c.b, fps, end));
   /* the browsers draw the rest: as many as those frames are worth */
   const drawnFrames = Math.max(1, chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0));
-  const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), drawnFrames)), drawnFrames, chunks.length));
+  const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), drawnFrames, each)), drawnFrames, chunks.length));
   /** @type {string[]} videos whose copy could not be made: drawn as they are, said as it happens and in the result */
   const uncopied = [];
   /* the videos get copies this browser plays: those it does not decode here (ProRes; HEVC without a chip for it), and
@@ -822,6 +825,20 @@ function loudnessLines(lufs, loud, silent) {
 
 /** The memory a browser drawing a film takes, with its share of the encoding (a 1080p film's page measured 1.1 GB). */
 const WORKER_MEMORY = 1.5 * 2 ** 30;
+
+/**
+ * What one browser drawing a film of `size` takes with its encoders: WORKER_MEMORY (at 1080p) grown with the pixels
+ * as its parts grow (measured on an M5, 2026-11-23): an encoder that looks ahead (x264, x265) holds 0.75 GB at 1080p
+ * and 2.85 GB at 4K, the chip's 0.1 and 0.4 GB, and two run at once (one finishes behind the next chunk drawn, see
+ * encode); the browser's own, a page in 3D, 2.1 GB at 1080p and 2.6 GB at 4K (fewer of its pages kept open there,
+ * timeline.mjs). Taken as at 1080p, a 4K master was drawn by five browsers: their encoders alone held 14 GB, and a
+ * 16 GB Mac swapped until a picture took more than 30 s and the render failed.
+ * @param {{ w: number, h: number }} size @param {boolean} [lookahead] whether its encoder looks ahead (one in software)
+ */
+export function workerMemory(size, lookahead = true) {
+  const part = (/** @type {number} */ k) => 1.1 + 0.4 * (k - 1) + 2 * (lookahead ? 0.72 : 0.1) * k;
+  return WORKER_MEMORY * (part(Math.max(1, (size.w * size.h) / (1920 * 1080))) / part(1));
+}
 /** Memory left free for the person's own apps. */
 const RESERVE = 2 * 2 ** 30;
 /** Frames worth a browser of their own: for fewer, starting one costs more than it saves. */
@@ -851,13 +868,13 @@ export function machine() {
 
 /**
  * How many browsers draw a render. A hybrid Mac with plentiful cores can put more work on its media pipeline,
- * provided every worker fits in the free memory budget and has enough frames to draw.
- * @param {{ cores: number, available: number, efficiencyCores?: number }} [budget] @param {number} [frames]
+ * provided every worker fits in the free memory budget (`each` takes, see workerMemory) and has enough frames to draw.
+ * @param {{ cores: number, available: number, efficiencyCores?: number }} [budget] @param {number} [frames] @param {number} [each]
  */
-export function defaultWorkers({ cores, available, efficiencyCores = 0 } = machine(), frames = Infinity) {
+export function defaultWorkers({ cores, available, efficiencyCores = 0 } = machine(), frames = Infinity, each = WORKER_MEMORY) {
   const hybrid = cores >= 4 && efficiencyCores >= 4;
   const cpu = hybrid ? Math.min(5, cores + 1) : Math.min(MAX_WORKERS, cores - 1);
-  return Math.max(1, Math.min(cpu, Math.floor((available - RESERVE) / WORKER_MEMORY), Math.floor(frames / FRAMES_PER_WORKER)));
+  return Math.max(1, Math.min(cpu, Math.floor((available - RESERVE) / each), Math.floor(frames / FRAMES_PER_WORKER)));
 }
 
 /** A manual Studio limit overrides Auto's hardware recommendation, while short pages still earn their browsers.
@@ -915,9 +932,14 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
      with. Since ffmpeg 9.1 every other filter refuses such a frame ("Frame size or format changed without filter
      graph reinitialization"), and the export ended with nothing written. */
   const oneGraph = alpha && samples > 1;
+  /* when the encoder last wrote a frame out: a wait for it (a frame taken in, its last frames written out) runs out
+     only once it has written none for encoderTimeoutMs (see encoderWait) */
+  const alive = { at: Date.now() };
+  let written = 0;
   const enc = ffmpeg(['-f', 'image2pipe', '-framerate', ffmpegRate(rate, samples), '-c:v', still === 'png' ? 'png' : 'mjpeg',
     ...(oneGraph ? ['-reinit_filter', '0'] : []), '-i', '-',
-    '-vf', (oneGraph ? 'scale,' : '') + even + (oneGraph ? `${alphaCompositeFilter(blur.slice(0, -1))},` : blur) + format.pix, '-r', ffmpegRate(rate), ...format.video, file], { input: true });
+    '-vf', (oneGraph ? 'scale,' : '') + even + (oneGraph ? `${alphaCompositeFilter(blur.slice(0, -1))},` : blur) + format.pix, '-r', ffmpegRate(rate), ...format.video, file],
+  { input: true, onFrames: (n) => { if (n > written) { written = n; alive.at = Date.now(); } } });
   /* a page drawn opaque: its alpha read beside the encoder, every frame */
   const watch = opaque ? alphaWatch() : null;
   /* a cancelled render stops its encoder at once: the frames ffmpeg still holds are thrown away, not encoded (a 4K
@@ -934,7 +956,7 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   ended.catch(() => {});
   signal?.addEventListener('abort', stop, { once: true });
   let previous = null, held = 0;
-  const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs });
+  const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs, alive });
   try {
     /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
        two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
