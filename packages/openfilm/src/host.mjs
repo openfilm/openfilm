@@ -20,11 +20,15 @@ export const SEEK_INSIDE_FRAME = `(()=>{const d=Object.getOwnPropertyDescriptor(
 // (loading may wait on timers and clocks); from then on, everything a page can read time from says the frame's t:
 // `performance.now()` and requestAnimationFrame's timestamp are t in ms, `Date` is t after a fixed epoch, CSS and
 // Web Animations the page left running stand at t (a CSS transition, whose progress is history, is finished), and
-// `Math.random` restarts from a seed of t (and runs from a fixed seed while loading). So a page drawn with CSS
+// `Math.random` restarts from a seed of t and the sample (SPEC §2: the picture of a frame may be the average of
+// several; sample 0 is seeded by t alone), and runs from a fixed seed while loading. So a page drawn with CSS
 // keyframes, a requestAnimationFrame loop or random particles still draws the same picture for the same t, whatever
-// was drawn before. The host calls `filmHost.time(t)` before `film.frame(t)` and `filmHost.settle(t)` after it;
-// `filmHost.now()` is the real clock, for the host's own waiting.
-export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;const P=performance,now=P.now.bind(P),D=Date,raf=window.requestAnimationFrame.bind(window),EPOCH=D.UTC(2026,0,1);let v=null,seed=0x2545f491;H.now=now;P.now=()=>v==null?now():v;function FilmDate(...a){const d=a.length||v==null?new D(...a):new D(EPOCH+v);return new.target?d:d.toString()}FilmDate.prototype=D.prototype;FilmDate.now=()=>v==null?D.now():EPOCH+v;FilmDate.parse=D.parse;FilmDate.UTC=D.UTC;window.Date=FilmDate;window.requestAnimationFrame=(cb)=>raf((ts)=>cb(v==null?ts:v));Math.random=()=>{seed=seed+0x6d2b79f5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};const mine=new WeakSet();H.time=(t)=>{v=t*1000;seed=(Math.round(t*1e6)^0x2545f491)|0};H.settle=(t)=>{for(const a of document.getAnimations?.()??[]){if(typeof CSSTransition!=='undefined'&&a instanceof CSSTransition){a.finish();continue}if(!mine.has(a)){if(a.playState==='paused'||a.playState==='idle')continue;mine.add(a)}a.pause();a.currentTime=t*1000}}})();`;
+// was drawn before. The host calls `filmHost.time(t, sample)` before `film.frame(t, { sample, samples, preview })`
+// and `filmHost.settle(t)` after it; `filmHost.now()` is the real clock, for the host's own waiting.
+// `filmHost.progress()` is a page saying it got further in a long `ready` or frame: the host waits for it as long as
+// it keeps saying so (whileMoving). The count starts again at each `filmHost.time`, and is said to the page this one
+// is in as well (a page clip's, for the film that holds it; a parent of another origin is not reached).
+export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;const P=performance,now=P.now.bind(P),D=Date,raf=window.requestAnimationFrame.bind(window),EPOCH=D.UTC(2026,0,1);let v=null,seed=0x2545f491,said=0;H.now=now;P.now=()=>v==null?now():v;function FilmDate(...a){const d=a.length||v==null?new D(...a):new D(EPOCH+v);return new.target?d:d.toString()}FilmDate.prototype=D.prototype;FilmDate.now=()=>v==null?D.now():EPOCH+v;FilmDate.parse=D.parse;FilmDate.UTC=D.UTC;window.Date=FilmDate;window.requestAnimationFrame=(cb)=>raf((ts)=>cb(v==null?ts:v));Math.random=()=>{seed=seed+0x6d2b79f5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};const mine=new WeakSet();H.time=(t,sample=0)=>{v=t*1000;seed=(Math.round(t*1e6)^0x2545f491^Math.imul(sample|0,0x9e3779b9))|0;said=0};H.progress=()=>{said++;try{if(parent!==window)parent.filmHost?.progress?.()}catch{}};H.progressed=()=>said;H.settle=(t)=>{for(const a of document.getAnimations?.()??[]){if(typeof CSSTransition!=='undefined'&&a instanceof CSSTransition){a.finish();continue}if(!mine.has(a)){if(a.playState==='paused'||a.playState==='idle')continue;mine.add(a)}a.pause();a.currentTime=t*1000}}})();`;
 // Canvas text at sizes that never share a font. Chromium sets text at the font size floored to 0.01 px and finds the
 // font for it by `unsigned(size * 100)`, which is the same for some neighbouring steps (9.72 and 9.73 px: 9.73f * 100
 // is 972.99994). The size used first then decides how both are laid out and measured, until the cached font is let
@@ -637,12 +641,26 @@ function inTime(work, ms, why) {
 }
 
 /**
- * `work` in `page`, or a FrameError saying `why` once `ms` pass without it getting further: a page that says how far
- * it is (`window.__filmProgress()`, a number that grows) has `ms` again each time it grows; one that does not has `ms`.
+ * How far a page is in loading, as it says (null: it says nothing): the clips the built-in timeline has loaded
+ * (`__filmProgress`) and the times the page said `filmHost.progress()`.
+ */
+const loadingProgress = () => {
+  const loaded = /** @type {any} */ (window).__filmProgress?.();
+  const said = /** @type {any} */ (window).filmHost?.progressed?.() ?? 0;
+  return loaded == null && !said ? null : (loaded ?? 0) + said;
+};
+/** How far a page is in the frame it draws: the times it said `filmHost.progress()` since the frame began (null: none). */
+const drawingProgress = () => /** @type {any} */ (window).filmHost?.progressed?.() || null;
+
+/**
+ * `work` in `page`, or a FrameError once `ms` pass without it getting further: a page that says how far it is
+ * (`progress`, run in the page: a number that grows, null while it says nothing) has `ms` again each time it grows;
+ * one that does not has `ms`. It fails saying `why`, or `stopped` once it had got further.
  * @template T @param {import('playwright-core').Page} page @param {Promise<T>} work @param {number} ms @param {string} why
+ * @param {{ progress?: () => number | null, stopped?: string }} [said]
  * @returns {Promise<T>}
  */
-async function whileMoving(page, work, ms, why) {
+async function whileMoving(page, work, ms, why, { progress = loadingProgress, stopped = `film.ready stopped: nothing more loaded in ${ms / 1000} s` } = {}) {
   work.catch(() => {});
   let since = Date.now();
   let last = null;
@@ -653,9 +671,9 @@ async function whileMoving(page, work, ms, why) {
     clearTimeout(timer);
     if (finished) return work;
     /* a page whose code never yields does not answer either: that is no progress */
-    const now = await inTime(page.evaluate(() => /** @type {any} */ (window).__filmProgress?.() ?? null), 1000, '').catch(() => null);
+    const now = await inTime(page.evaluate(progress), 1000, '').catch(() => null);
     if (now != null && now !== last) { last = now; since = Date.now(); }
-    if (Date.now() - since >= ms) throw new FrameError(last == null ? why : `film.ready stopped: nothing more loaded in ${ms / 1000} s`);
+    if (Date.now() - since >= ms) throw new FrameError(last == null ? why : stopped);
   }
 }
 
@@ -774,12 +792,19 @@ export class FilmPage {
     return film;
   }
 
-  /** Draw t and wait until the picture is complete; a frame that never finishes fails after `timeoutMs`. */
-  async seek(t, { timeoutMs = 60_000 } = {}) {
-    const drawn = this.page.evaluate(async (t) => {
+  /**
+   * Draw t and wait until the picture is complete; a frame that stops getting further fails after `timeoutMs` (one
+   * that says nothing of how far it is, `timeoutMs` after it began; see whileMoving). The page is told which picture
+   * of the frame this is (SPEC §2): `sample` of `samples` the host averages (motion blur), and whether it is a
+   * `preview` (a quick look: Studio's, `look`'s) rather than the film's own picture.
+   */
+  async seek(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false } = {}) {
+    /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
+    const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
+    const drawn = this.page.evaluate(async ([t, sampling]) => {
       if (!window.film || typeof window.film.frame !== 'function') throw new Error('window.film.frame is gone (the page reloaded or replaced it)');
-      window.filmHost?.time?.(t);
-      await window.film.frame(t);
+      window.filmHost?.time?.(t, sampling.sample);
+      await window.film.frame(t, sampling);
       window.filmHost?.settle?.(t);
       // media the page moved but did not wait for: until the new frame is decoded, then until it is on screen
       // (`seeked` comes before the compositor shows the frame; captured then, it is still the previous one). One not
@@ -873,18 +898,22 @@ export class FilmPage {
         follow(v, seen);
       }
       return window.__filmVideos?.() ?? null;
-    }, t).catch((e) => {
+    }, [t, { sample, samples, preview }]).catch((e) => {
       const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
       /* files that failed, by their path in the folder, once, and not the ones the reason names already */
       const origin = new URL(this.page.url()).origin;
       const failed = [...new Set(this.problems.filter((p) => p.kind === 'request').map((p) => p.message.replace(`${origin}/`, '')))]
         .filter((m) => !/^net::ERR_ABORTED /.test(m) && !why.includes(m.slice(m.indexOf(' ') + 1)));
       /* the built-in timeline names the clip and its time itself */
-      const said = /^clip "/.test(why) ? why : `frame(${Number(t.toFixed(3))}) threw: ${why}`;
+      const said = /^clip "/.test(why) ? why : `${frame} threw: ${why}`;
       throw new FrameError(`${said}${failed.length ? ` (failed to load: ${failed.join(', ')})` : ''}`);
     });
-    const why = `frame(${Number(t.toFixed(3))}) did not finish within ${timeoutMs / 1000} s`;
-    const videos = await inTime(drawn, timeoutMs, why).catch(async (e) => { throw e.message === why ? new FrameError(`${why}${await stuck(this.page)}`) : e; });
+    const why = `${frame} did not finish within ${timeoutMs / 1000} s`;
+    /* still a browser that failed (browser-pool.mjs): the render is drawn again in new ones, unless the page itself
+       does not answer (stuck) */
+    const stopped = `${why} of its last filmHost.progress()`;
+    const videos = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
+      .catch(async (e) => { throw e.message === why || e.message === stopped ? new FrameError(`${e.message}${await stuck(this.page)}`) : e; });
     /* every seek waited out (five seconds a frame) and the picture black: when browsers can show video another way,
        the film is drawn again in those; with none, it fails before it is all drawn black */
     if (videos && videos.shown === 0 && videos.unshown >= UNSEEN_VIDEO) {

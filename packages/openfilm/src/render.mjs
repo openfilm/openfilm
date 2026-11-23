@@ -759,9 +759,11 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   try {
     /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
        two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
-       first part), so a frame is the same however many browsers share the render */
+       first part), so a frame is the same however many browsers share the render. They warm the tab, not the
+       picture: each is drawn as a preview (SPEC §2), so a page that takes many samples of its own takes one. Drawn
+       whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2 */
     for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
-      await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4));
+      await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
       await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
     }
     for (let f = a; f < b; f++) {
@@ -777,7 +779,9 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
         const t = (sourceFrame(f) + (samples > 1 ? (k / samples - 0.5) * shutter : 0)) / fps;
         let frame = previous;
         if (!frame || !frameHolds || frameHolds.has(sourceFrame(f))) {
-          await film.seek(Math.min(Math.max(0, t), duration - 1e-4));
+          /* the page is told which of the frame's pictures this is: one with noise of its own seeds it by the sample,
+             so the pictures averaged differ even where they are at one t (`--shutter 0`) */
+          await film.seek(Math.min(Math.max(0, t), duration - 1e-4), { sample: k, samples });
           frame = await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
           previous = frame;
         } else held++;

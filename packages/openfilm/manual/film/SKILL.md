@@ -76,7 +76,8 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
 - Without `width` and `height`, a page is the size of the stage: lay it out for it. With them (a chart in a corner), it is that size, and its clip's style puts it in place.
 - A page's t is its own time, starting at 0. Where it sits in the film, and for how long, is film.html's.
 - The host calls `frame(t)`; a page never animates by itself (no animation loop, no autoplay).
-- The picture is captured once `frame` returns, or once the Promise it returns resolves. Create a WebGL context with `preserveDrawingBuffer: true`.
+- The picture is captured once `frame` returns, or once the Promise it returns resolves. Create a WebGL context with `preserveDrawingBuffer: true`. Wait for the graphics chip before it resolves (WebGL: `gl.readPixels` of one pixel; WebGPU: `await device.queue.onSubmittedWorkDone()`).
+- A heavy picture (a path tracer) takes its samples inside `frame(t, { sample, samples, preview })`, each seeded by its number: few when `preview` is true (Studio, `look`), all of them otherwise; a long frame calls `window.filmHost?.progress?.()` as it goes (SPEC.md §3).
 - A page has no sound: every sound is a clip in film.html. A shot's sound effect goes at the film second it plays: the page clip's `at`, plus the page's t, less the clip's in point (a hit at t = 2 in a clip at 5 goes at 7). When you move the page clip, move its sounds with it.
 
 The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself; never draw subtitles in a page.

@@ -37,7 +37,12 @@ export declare class FilmPage {
   page: Page;
   meta: FilmMeta;
   problems: Array<{ kind: string; message: string }>;
-  seek(t: number, opts?: { timeoutMs?: number }): Promise<void>;
+  /**
+   * Draw t (SPEC §2 `frame(t, { sample, samples, preview })`): `sample` of the `samples` pictures the host averages
+   * into the frame (0 of 1), `preview` for a quick look rather than the film's own picture. A frame that stops getting
+   * further (`filmHost.progress()`) fails after `timeoutMs`.
+   */
+  seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean }): Promise<void>;
   capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number }): Promise<Buffer>;
   /** What the page leaves unpainted from now on: clear (a capture keeps it transparent), else black. */
   ground(clear: boolean): Promise<void>;
