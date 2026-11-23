@@ -103,7 +103,7 @@ export const commentsApi = {
 
 /* each kind of thing as the Community names it */
 export const skillEntry = (uid: string) => `skill:${uid.toLowerCase()}`;
-export const exampleEntry = (e: Pick<Example, 'id' | 'owner'> & { shared?: true }) => {
+export const exampleEntry = (e: Pick<Example, 'id'> & { owner: string; shared?: true }) => {
   const owner = e.owner.toLowerCase();
   return `example:${owner}/${e.shared ? e.id.slice(e.owner.length + 1) : e.id}`;
 };

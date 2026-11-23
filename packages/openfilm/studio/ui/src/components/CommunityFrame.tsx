@@ -1,6 +1,7 @@
 /**
  * The Community as the desktop sidebar's page (lib/side-page), laid out as a community of makers' work is browsed: a
- * bar at the window's top with where one is (back, forward, the way back to its first page), the search and Publish;
+ * bar at the window's top with where one is (back, forward, the way back to its first page), the search, the bell of
+ * what the person is told about, and Publish;
  * then the first page (library/CommunityHome): its banner, its places as a row of chips under it (what the person saved
  * first, then each kind; a kind with sub-levels opens a menu of them). A place is a page of its own: its name large, what
  * it is in a line, its own sub-levels as chips under them (`CommunityPageHead`), no row of places over it.
@@ -11,6 +12,7 @@ import * as React from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Search, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
 import { InSidePage, SidePageActions, SidePageLead, useSidePageActions } from './SidePage';
+import { NotificationBell } from './library/NotificationBell';
 import styles from './CommunityFrame.module.css';
 
 /** A line of a chip's menu: a sub-level to go to, a group's quiet name over the lines after it, or a rule. */
@@ -66,6 +68,7 @@ export function CommunityFrame({ home, onHome, crumbs, back, forward, search, on
           <input ref={search.inputRef} type="search" value={search.value} placeholder={search.placeholder} aria-label={search.placeholder}
             onChange={event => search.onChange(event.target.value)} />
         </label>
+        <NotificationBell />
         <button type="button" className={styles.publish} data-community-publish onClick={onPublish}>
           <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
         </button>

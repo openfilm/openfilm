@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, entryComments, follow, mySubmissions, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
+import { addComment, communityProfile, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -162,6 +162,30 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   for (const bad of ['../x', 'skill:', 'film:a/b']) await assert.rejects(setLike(bad, true, { fetch: cloud.get }), (e) => e.status === 400);
   /* the comments are read with no key */
   assert.equal(cloud.calls.find((c) => c.what.startsWith('GET /v1/community/comments'))?.authorization, null);
+});
+
+test('notifications: read with the person\'s key, how many unread, read one or all; signed out, none', async (t) => {
+  fixture(t);
+  const note = { id: 'n1', kind: 'follow', createdAt: '2026-11-23T12:00:00.000Z', read: false, actor: { name: 'noor', displayName: 'Noor', avatar: null } };
+  const cloud = service({
+    'GET /v1/community/notifications': { notifications: [note], unread: 1 },
+    'GET /v1/community/notifications/unread': { unread: 1 },
+    'POST /v1/community/notifications/read': (call) => ({ unread: call.body.ids ? 0 : 0 }),
+  });
+  assert.deepEqual(await notifications({ fetch: cloud.get }), { signedIn: true, notifications: [note], unread: 1 });
+  assert.deepEqual(await unreadNotifications({ fetch: cloud.get }), { signedIn: true, unread: 1 });
+  assert.deepEqual(await readNotifications({ ids: ['n1', 7] }, { fetch: cloud.get }), { unread: 0 });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/notifications/read', authorization: 'Bearer ofk_test_key', body: { ids: ['n1'] } });
+  /* the service not reached: none unread, not an error (asked every few minutes) */
+  assert.deepEqual(await unreadNotifications({ fetch: async () => { throw new Error('offline'); } }), { signedIn: true, unread: 0 });
+});
+
+test('notifications signed out: none, and nothing asked', async (t) => {
+  fixture(t, { signedIn: false });
+  const cloud = service({});
+  assert.deepEqual(await notifications({ fetch: cloud.get }), { signedIn: false, notifications: [], unread: 0 });
+  assert.deepEqual(await unreadNotifications({ fetch: cloud.get }), { signedIn: false, unread: 0 });
+  assert.deepEqual(cloud.calls, []);
 });
 
 test('sharing: each file is checked and hashed here, a video gets a poster, only what the service lacks is uploaded, then it is handed over', async (t) => {

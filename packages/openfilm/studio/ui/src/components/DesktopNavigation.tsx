@@ -12,6 +12,7 @@ import * as React from 'react';
 import { Folder, FolderOpen, Folders, LibraryBig, MessageCirclePlus, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
+import { useNotifications } from '@/lib/community-notifications';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
@@ -168,6 +169,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
   footer: React.ReactNode;
 }) {
   const t = useT();
+  const told = useNotifications();
   const { tabs, self } = useHostTabs();
   const [projects, setProjects] = React.useState<Project[]>([]);
   const [failed, setFailed] = React.useState(false);
@@ -248,9 +250,12 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
     if (group) group.push(parts);
     else locations.set(row.name, [parts]);
   }
-  const place = (id: SidePage, icon: React.ReactNode, label: string) => (
+  const place = (id: SidePage, icon: React.ReactNode, label: string, unread = 0) => (
     <button type="button" className={styles.place} data-navigation-page={id} aria-current={page === id ? 'page' : undefined}
-      onClick={() => onPage(page === id ? null : id)}>{icon}{label}</button>
+      onClick={() => onPage(page === id ? null : id)}>{icon}{label}
+      {/* what the person is told about in the Community, unread: a dot, as a mail app's */}
+      {unread ? <span className="ml-auto h-2 w-2 flex-none rounded-full bg-[#ff3b5c]" aria-label={t('notifications.titleUnread').replace('{n}', String(unread))} data-navigation-unread={unread} /> : null}
+    </button>
   );
   return <section className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
     <button type="button" className={styles.search} data-navigation-search aria-haspopup="dialog" aria-keyshortcuts="Meta+K" onClick={onSearch}>
@@ -258,7 +263,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
     </button>
     <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
       {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
-      {place('community', <Community size={16} aria-hidden />, t('assetDrawer.pluginsWindow'))}
+      {place('community', <Community size={16} aria-hidden />, t('assetDrawer.pluginsWindow'), told.unread)}
       {place('library', <LibraryBig size={16} aria-hidden />, t('desktopNavigation.library'))}
     </nav>
     <div className={styles.heading}>

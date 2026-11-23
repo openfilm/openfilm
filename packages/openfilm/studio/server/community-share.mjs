@@ -256,6 +256,37 @@ export async function removeComment(comment, { fetch: get } = {}) {
   return ask('DELETE', `/v1/community/comments/${comment}`, { key, fetch: get, timeoutMs: 10_000 });
 }
 
+/**
+ * What the person is told about in the Community (someone followed them, commented on what they shared, answered their
+ * comment), the newest first, and how many are unread. Not signed in: none.
+ * @param {Options} [o] @returns {Promise<{ signedIn: boolean, notifications: unknown[], unread: number }>}
+ */
+export async function notifications({ fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) return { signedIn: false, notifications: [], unread: 0 };
+  const { notifications: list, unread } = await ask('GET', '/v1/community/notifications', { key, fetch: get, timeoutMs: 10_000 });
+  return { signedIn: true, notifications: Array.isArray(list) ? list : [], unread: Number(unread) || 0 };
+}
+
+/** How many of the person's notifications are unread (none: not signed in, or the service not reached). @param {Options} [o] */
+export async function unreadNotifications({ fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) return { signedIn: false, unread: 0 };
+  try {
+    const { unread } = await ask('GET', '/v1/community/notifications/unread', { key, fetch: get, timeoutMs: 8000 });
+    return { signedIn: true, unread: Number(unread) || 0 };
+  } catch { return { signedIn: true, unread: 0 }; }
+}
+
+/** Marks the person's notifications read: these (`ids`), or all. @param {unknown} body @param {Options} [o] */
+export async function readNotifications(body, { fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const ids = Array.isArray(/** @type {any} */ (body)?.ids) ? /** @type {any} */ (body).ids.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 200) : undefined;
+  const { unread } = await ask('POST', '/v1/community/notifications/read', { key, fetch: get, body: ids ? { ids } : {}, timeoutMs: 8000 });
+  return { unread: Number(unread) || 0 };
+}
+
 /** A name for an item from its file's: what of it is Latin letters and digits, as a slug; '' when none of it is. */
 export function slugOf(/** @type {string} */ words) {
   return words.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
