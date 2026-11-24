@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown,
+  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -38,7 +38,8 @@ import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/Librar
 import { openInAssets } from './library/LibraryKind';
 import { PluginsPane } from './library/PluginsPane';
 import { useLibraryArrangement } from './library/arrangement';
-import { arrangedCategories } from '@/lib/library-categories';
+import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
+import { api } from '@/api';
 import { CategoryIcon } from './library/icons';
 import {
   nextTileSize, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch,
@@ -422,7 +423,90 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf }: {
   const t = useT();
   const arranged = useLibraryArrangement();
   /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
-  const kinds = arrangedCategories(CATEGORIES, arranged).filter((c) => c.on && c.id !== 'captions' && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
+  const arrangedAll = arrangedCategories(CATEGORIES, arranged);
+  /* a kind held and moved: its order is the chat's Assets' too (the media first, never moved). While one is held the
+     captions are shown among them, so they are put in order as well; let go, they are not a kind of the Library's */
+  const [kindDrag, setKindDrag] = React.useState<{ id: string; dy: number; to: number } | null>(null);
+  const kinds = arrangedAll.filter((c) => c.on && (c.id !== 'captions' || kindDrag) && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
+  const kindsBox = React.useRef<HTMLDivElement>(null);
+  const kindDragged = React.useRef(false);
+  const holdKind = (e: React.PointerEvent<HTMLElement>, id: string) => {
+    if (e.button !== 0 || id === FIRST_CATEGORY) return;
+    const y0 = e.clientY;
+    let lastY = y0;
+    let started = false;
+    let measured: { ids: string[]; mids: number[]; from: number; size: number; y: number } | null = null;
+    let to = -1;
+    /* the lines as they are once the captions are among them: where each is, the one held among them */
+    const measure = () => {
+      const rows = [...(kindsBox.current?.querySelectorAll<HTMLElement>('[data-kind-row]') ?? [])].filter((r) => r.dataset.kindRow !== FIRST_CATEGORY);
+      const ids = rows.map((r) => r.dataset.kindRow!);
+      const boxes = rows.map((r) => r.getBoundingClientRect());
+      const from = ids.indexOf(id);
+      if (from < 0) return;
+      measured = { ids, mids: boxes.map((b) => b.top + b.height / 2), from, size: boxes[from]!.height + 1, y: lastY };
+      to = from;
+      setKindDrag({ id, dy: 0, to });
+    };
+    const move = (ev: PointerEvent) => {
+      lastY = ev.clientY;
+      if (!started) {
+        if (Math.abs(ev.clientY - y0) < 4) return;
+        started = true;
+        document.body.style.cursor = 'grabbing';
+        setKindDrag({ id, dy: 0, to: -1 });
+        requestAnimationFrame(measure);
+        return;
+      }
+      if (!measured) return;
+      const dy = ev.clientY - measured.y;
+      const middle = measured.mids[measured.from]! + dy;
+      to = measured.mids.filter((m, i) => i !== measured!.from && m < middle).length;
+      setKindDrag({ id, dy, to });
+    };
+    const end = (commit: boolean) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', escape, true);
+      if (!started) return;
+      document.body.style.cursor = '';
+      kindDragged.current = true;
+      window.setTimeout(() => { kindDragged.current = false; });
+      if (commit && measured && to >= 0 && to !== measured.from) {
+        const moved = measured.ids.filter((k) => k !== id);
+        moved.splice(to, 0, id);
+        /* every kind the arrangement holds, the moved ones in their new order, the others after the one before them */
+        const before = [...new Set([...(arranged?.order ?? []), ...arrangedAll.map((c) => c.id)])].filter((k) => k !== FIRST_CATEGORY);
+        const order = [...moved];
+        for (const k of before) {
+          if (order.includes(k)) continue;
+          const prior = before.slice(0, before.indexOf(k)).reverse().find((b) => order.includes(b));
+          order.splice(prior ? order.indexOf(prior) + 1 : 0, 0, k);
+        }
+        void api.setPrefs({ libraryCategories: { order, off: arranged?.off ?? arrangedAll.filter((c) => !c.on).map((c) => c.id) } });
+      }
+      setKindDrag(null);
+    };
+    const up = () => end(true);
+    const cancel = () => end(false);
+    const escape = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && started) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', escape, true);
+  };
+  /* where a kind is drawn while one is held: the one held lifted under the pointer, those it passed a line over */
+  const kindShift = (id: string): React.CSSProperties | undefined => {
+    if (!kindDrag || kindDrag.to < 0 || id === FIRST_CATEGORY) return undefined;
+    const ids: string[] = kinds.filter((k) => k !== FIRST_CATEGORY);
+    const i = ids.indexOf(id);
+    const from = ids.indexOf(kindDrag.id);
+    const size = 33;
+    if (id === kindDrag.id) return { transform: `translateY(${kindDrag.dy}px) scale(1.02)`, position: 'relative', zIndex: 10, boxShadow: '0 8px 22px rgba(0,0,0,0.3)', borderRadius: 8, background: 'var(--bg-panel)' };
+    const by = from < kindDrag.to && i > from && i <= kindDrag.to ? -size : from > kindDrag.to && i >= kindDrag.to && i < from ? size : 0;
+    return { transform: `translateY(${by}px)`, transition: 'transform 160ms cubic-bezier(.2,.8,.2,1)' };
+  };
   const [allTags, setAllTags] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const mark = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
@@ -471,10 +555,18 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf }: {
       ))}
       {/* 素材: the same kinds as the chat's Assets, in the person's order there; then the packs saved */}
       {section('assets', t('desktopNavigation.libAssets'), (
-        <div className="library-nav-group">
-          {/* each kind with the mark the chat's Assets gives it */}
-          {kinds.map((id) => item(`cat:${id}`, <CategoryIcon id={id} on={false} size={16} />, t(`assetDrawer.cat_${id}`),
-            { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn) }))}
+        <div className="library-nav-group" ref={kindsBox}>
+          {/* each kind with the mark the chat's Assets gives it; held and moved but the first (a grip on hover) */}
+          {kinds.map((id) => (
+            <div key={id} data-kind-row={id} data-kind-held={kindDrag?.id === id ? '' : undefined} data-kind-only-sorting={id === 'captions' ? '' : undefined}
+              className={id === FIRST_CATEGORY ? 'library-kind-row' : 'library-kind-row library-kind-movable'} style={kindShift(id)}
+              onPointerDown={id === FIRST_CATEGORY ? undefined : (e) => holdKind(e, id)}
+              onClickCapture={(e) => { if (kindDragged.current) { e.preventDefault(); e.stopPropagation(); } }}
+              title={id === FIRST_CATEGORY ? undefined : t('assetDrawer.dragToSortPack')}>
+              {item(`cat:${id}`, <CategoryIcon id={id} on={false} size={16} />, t(`assetDrawer.cat_${id}`),
+                { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn), extra: id === FIRST_CATEGORY ? undefined : <GripVertical size={14} aria-hidden className="library-kind-grip" /> })}
+            </div>
+          ))}
         </div>
       ))}
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}

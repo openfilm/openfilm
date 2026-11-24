@@ -960,9 +960,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {/* the voice-over's, the captions' and every category's but the media's: namespaces, as boxes; one that holds
                 others opens to them, each a line of its words (the media's are its folders, below) */}
             {ownLines ? <div className="flex flex-col gap-2" data-rail-top="">{nodes.map(railNode)}</div> : <>
-              <div className="flex flex-col gap-2" data-rail-top="">{railTop.map(railNode)}</div>
-              {packRail.length ? <div aria-hidden className="mx-1 my-1.5 h-px shrink-0 bg-[var(--border)]" /> : null}
               <div className="flex flex-col gap-2" data-rail-packs="">
+                {railTop.map(railNode)}
                 {packRail.map((node, i) => {
                   const key = packOrder(packLines[i]!);
                   const pack = ownOf(packLines[i]!);
@@ -984,7 +983,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ? <div className="mt-2"><RailName value={t('assetDrawer.newPackName')} onDone={ownMade} onCancel={() => setNaming(null)} /></div>
                 : (
                   <button type="button" data-rail-new-pack="" onClick={() => setNaming({ what: 'new' })}
-                    className="mt-2 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-left text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                    className="mt-2 flex h-[26px] shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-left text-[11.5px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)]">
                     <Plus size={13} aria-hidden className="shrink-0" /><span className="truncate">{t('assetDrawer.newPack')}</span>
                   </button>
                 )) : null}
@@ -1136,12 +1135,12 @@ function StarButton({ item, kept, className }: { item: LibraryItem; kept: boolea
 }
 
 /** A namespace of the side bar, as a box (one that opens, its heading); a line under one that opened. */
-/* the line shown: a soft ground, as the app's side shows its page; the others quieter */
-const RAIL_ON = 'bg-[var(--bg-pressed)] text-[var(--text)]';
-const RAIL_OFF = 'text-[var(--text-muted)] hover:text-[var(--text)]';
-const RAIL_BOX = 'flex h-7 w-full shrink-0 select-none items-center gap-1 rounded-md px-2.5 text-left text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]';
+/* the line shown: in the accent */
+const RAIL_ON = 'text-[var(--accent)]';
+const RAIL_OFF = 'text-[var(--text)]';
+const RAIL_BOX = 'flex h-[26px] w-full shrink-0 select-none items-center gap-1 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-left text-[11.5px] font-semibold hover:bg-[var(--bg-pressed)]';
 const RAIL_CHILDREN = 'mt-2 flex flex-col gap-2';
-const RAIL_CHILD = 'flex h-6 w-full shrink-0 select-none items-center rounded-md pl-5 pr-2.5 text-left text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]';
+const RAIL_CHILD = 'flex h-6 w-full shrink-0 select-none items-center rounded-[4px] px-2.5 text-left text-[11.5px] font-semibold hover:bg-[var(--bg-pressed)] focus-visible:bg-[var(--bg-pressed)]';
 
 /** The sections of the side bars folded, by category and section, kept on this computer. */
 const FOLDED_KEY = 'openfilm.library.folded';
