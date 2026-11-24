@@ -17,10 +17,10 @@ const thing = (/** @type {string} */ id, /** @type {Record<string, unknown>} */ 
 });
 
 /** The Community's v2 catalog and its shards, from packs of things: what a server or a seed holds. */
-function published(/** @type {Array<{ id: string, items: object[], license?: string }>} */ packs, /** @type {string[]} */ starter) {
+function published(/** @type {Array<{ id: string, items: object[], license?: string, sections?: object[] }>} */ packs, /** @type {string[]} */ starter) {
   /** @type {Map<string, string>} */ const shards = new Map();
   const summary = packs.map((p) => {
-    const body = `${JSON.stringify({ version: 2, pack: p.id, items: p.items })}\n`;
+    const body = `${JSON.stringify({ version: 2, pack: p.id, items: p.items, ...(p.sections ? { sections: p.sections } : {}) })}\n`;
     shards.set(hex(body), body);
     return { id: p.id, by: p.id.split('/')[0], name: names(p.id), about: `The ${p.id} pack.`, license: p.license ?? 'CC0-1.0', version: 1, revision: hex(p.id), count: p.items.length, cats: [], shard: { sha256: hex(body), bytes: Buffer.byteLength(body) } };
   });
@@ -92,6 +92,36 @@ function environment(/** @type {import('node:test').TestContext} */ t, /** @type
   t.after(() => { for (const [k, v] of Object.entries(before)) { if (v == null) delete process.env[k]; else process.env[k] = v; } });
 }
 
+test('v2: a pack\'s parts, each its things by their places here, as the side bar shows them under it', async () => {
+  const { decodeV2ForTest } = await import('./community-library.mjs');
+  const items = [
+    thing('transition/glitch', { src: 'glitch.html', place: 'cut' }, PAGE),
+    thing('transition/tear', { src: 'glitch.html', place: 'cut' }, PAGE),
+    thing('transition/push-left', { place: 'cut', motion: { in: { name: 'motion-cut-in-push-left', body: 'from { translate: 100vw 0 }', secs: 0.6, ease: 'ease' } } }, { 'poster.jpg': 'p2' }),
+    thing('hologram/orb', {}, { 'orb.glb': 'glb' }),
+  ];
+  const sections = [
+    { id: 'glitch', name: names('Glitch'), items: ['transition/glitch', 'transition/tear', 'transition/gone'] },
+    { id: 'camera', name: names('Camera moves'), items: ['transition/push-left'] },
+    /* a part of a kind this OpenFilm does not read: nothing of it here, left out */
+    { id: 'holograms', name: names('Holograms'), items: ['hologram/orb'] },
+  ];
+  const at = (/** @type {object[]} */ secs) => {
+    const { catalog, shards } = published([{ id: 'openfilm/transitions', items, sections: secs }], []);
+    return decodeV2ForTest(JSON.parse(catalog), (/** @type {string} */ sha) => JSON.parse(/** @type {string} */ (shards.get(sha))));
+  };
+  const read = at(sections);
+  const place = (/** @type {string} */ cid) => read.items.find((/** @type {any} */ i) => i.cid === cid)?.id;
+  assert.deepEqual(read.packs[0].sections, [
+    { id: 'glitch', name: names('Glitch'), items: [place('transition/glitch'), place('transition/tear')] },
+    { id: 'camera', name: names('Camera moves'), items: [place('transition/push-left')] },
+  ]);
+  /* one part left is the pack itself; parts not read (a name missing) are left out */
+  assert.equal(at([sections[0], sections[2]]).packs[0].sections, undefined);
+  assert.equal(at([sections[0], { ...sections[1], name: { en: 'Camera' } }]).packs[0].sections, undefined);
+  assert.equal(at([]).packs[0].sections, undefined);
+});
+
 test('v2 read, kept on disk and read from there offline; without it, from the seed OpenFilm came with', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -137,21 +167,24 @@ test('the starter packs go in once, but those the person took out; one started l
   const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const moved = JSON.parse(readFileSync(new URL('../../library/moved.json', import.meta.url), 'utf8'));
-  /* OpenFilm's glitch transition, its camera group and its light effects, as the Community has them now */
+  /* OpenFilm's glitch transition and its transitions and effects, each a pack of the Community's now, the groups its parts */
   const glitchId = moved.items['transitions/glitch'];
-  const camera = moved.packs['openfilm/transition/camera'];
-  const light = moved.packs['openfilm/effect/light'];
-  assert.ok(glitchId && camera && light, 'library/moved.json names them');
+  const transitions = moved.packs['openfilm/transition/camera'];
+  const effects = moved.packs['openfilm/effect/light'];
+  assert.ok(glitchId && transitions && effects, 'library/moved.json names them');
+  const effectGroups = Object.keys(moved.packs).filter((was) => was.startsWith('openfilm/') && moved.packs[was] === effects).map((was) => `pack:${was}`);
+  assert.ok(effectGroups.length > 1);
   const packs = [
-    { id: camera, items: [thing(glitchId, { src: 'glitch.html', place: 'cut' }, PAGE)] },
-    { id: light, items: [thing('effect/sun', { src: 'sun.html' }, { 'saved.json': '{}', 'files/sun.html': '<p>', 'poster.jpg': 'sun' })] },
+    { id: transitions, items: [thing(glitchId, { src: 'glitch.html', place: 'cut' }, PAGE)] },
+    { id: effects, items: [thing('effect/sun', { src: 'sun.html' }, { 'saved.json': '{}', 'files/sun.html': '<p>', 'poster.jpg': 'sun' })] },
     { id: 'openfilm/later', items: [thing('effect/later', { src: 'later.html' }, { 'saved.json': '{}', 'files/later.html': '<p>', 'poster.jpg': 'later' })] },
   ];
-  const state = { pub: published(packs.slice(0, 2), [camera, light]), files: {}, down: false };
+  const state = { pub: published(packs.slice(0, 2), [transitions, effects]), files: {}, down: false };
   const url = await serving(t, state);
   mkdirSync(join(home, 'saved'), { recursive: true });
-  /* the person had taken OpenFilm's camera transitions out, and starred its glitch and its light pack */
-  writeFileSync(join(home, 'saved', '.openfilm-shelf.json'), JSON.stringify({ version: 1, shelf: [], hidden: ['pack:openfilm/transition/camera'] }));
+  /* the person had taken OpenFilm's camera transitions out, and every group of its effects; and starred its glitch and
+     its light effects */
+  writeFileSync(join(home, 'saved', '.openfilm-shelf.json'), JSON.stringify({ version: 1, shelf: [], hidden: ['pack:openfilm/transition/camera', ...effectGroups] }));
   mkdirSync(join(home, 'shared'), { recursive: true });
   /* and had added a pack of the Community's this catalog does not have (read offline, from a seed): it is kept */
   writeFileSync(join(home, 'shared', 'prefs.json'), JSON.stringify({ libraryFavorites: ['transitions/glitch', 'pack:openfilm/effect/light'], libraryAdded: ['someone/elsewhere'] }));
@@ -161,9 +194,10 @@ test('the starter packs go in once, but those the person took out; one started l
   const lib = await import('./library.mjs');
   const places = await import('./library-places.mjs');
   /* before the Community has OpenFilm's packs, a group taken out is named as it was (the drawer still has it) */
-  assert.deepEqual(places.readHidden(), ['pack:openfilm/transition/camera']);
+  assert.deepEqual(places.readHidden(), ['pack:openfilm/transition/camera', ...effectGroups]);
   await lib.refreshCommunity();
-  assert.deepEqual(places.readHidden(), [`pack:${camera}`]);
+  /* the effects, every group of them out, are out; the transitions, one group of them out, are in (that group a part) */
+  assert.deepEqual(places.readHidden(), [`pack:${effects}`]);
   /* OpenFilm's glitch is the Community's now, not twice */
   const index = /** @type {any} */ (lib.libraryIndex());
   assert.ok(!index.items.some((/** @type {any} */ i) => i.id === 'transitions/glitch'));
@@ -172,15 +206,15 @@ test('the starter packs go in once, but those the person took out; one started l
   assert.ok(index.items.some((/** @type {any} */ i) => i.id === 'transitions/dissolve'), 'the editor\'s own fades stay');
   assert.equal(lib.resolveLibraryId('transitions/glitch'), glitch.id);
   assert.equal(lib.resolveLibraryId(glitchId), glitch.id);
-  /* in: the light effects; the camera transitions, taken out before, not */
-  assert.deepEqual(lib.libraryAdded(), [light]);
-  assert.deepEqual(lib.libraryFavorites(), [glitch.id, `pack:${light}`]);
-  /* the person takes the light effects out: they stay out; the pack this catalog does not know is still kept */
+  /* in: the transitions; the effects, taken out before, not */
+  assert.deepEqual(lib.libraryAdded(), [transitions]);
+  assert.deepEqual(lib.libraryFavorites(), [glitch.id, `pack:${effects}`]);
+  /* the person takes the transitions out: they stay out; the pack this catalog does not know is still kept */
   lib.setLibraryAdded([]);
   assert.deepEqual(lib.libraryAdded(), []);
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'shared', 'prefs.json'), 'utf8')).libraryInstalled, ['someone/elsewhere']);
   /* a pack the Community starts later is offered, not put in */
-  state.pub = published(packs, [camera, light, 'openfilm/later']);
+  state.pub = published(packs, [transitions, effects, 'openfilm/later']);
   now += 61_000;
   await lib.refreshCommunity();
   assert.deepEqual(lib.libraryAdded(), []);

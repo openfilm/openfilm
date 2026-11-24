@@ -37,8 +37,6 @@ export const EMOJI_SOURCE = { kind: 'third-party', name: 'Microsoft Fluent Emoji
 /** OpenFilm's sounds and music: its own. */
 export const OWN_SOURCE = { kind: 'own' };
 export const EMOJI_CREDIT = 'Fluent Emoji © Microsoft Corporation, MIT License';
-/** The categories' words in a pack's about. */
-const PLURAL = { transition: 'transitions', effect: 'effects', text: 'text styles and titles', sticker: 'stickers', filter: 'filters', template: 'templates', sound: 'sound effects', music: 'music tracks' };
 
 /** @typedef {{ id: string, cat: string, group: string, kind: string, name: Record<string, string>, about?: string, tags?: string[], durationMs?: number, [k: string]: unknown }} Built */
 
@@ -69,12 +67,36 @@ export function communityId(it) {
   return `${it.cat}/${last}`;
 }
 
+/** A name in each language. @param {string} en @param {string} zh @param {string} ja @param {string} ko @param {string} es */
+const said = (en, zh, ja, ko, es) => ({ en, 'zh-CN': zh, ja, ko, es });
+const isEmoji = (/** @type {Built} */ it) => it.id.startsWith('stickers/emoji/');
+
+/**
+ * OpenFilm's packs in the Community: one for each kind of thing, a line of that kind's side bar (its first level), the
+ * library's groups its parts (`sections`, the second level). The emoji, Microsoft's under MIT, are a pack of their own,
+ * and so are the text's looks (word art) apart from its templates, as the text's side bar has them apart.
+ * @type {Array<{ slug: string, of: (it: Built) => boolean, name: Record<string, string>, word: string, license?: string }>}
+ */
+export const PACKS = [
+  { slug: 'transitions', of: (it) => it.cat === 'transition', word: 'transitions', name: said('OpenFilm Transitions', 'OpenFilm 转场', 'OpenFilm トランジション', 'OpenFilm 트랜지션', 'Transiciones de OpenFilm') },
+  { slug: 'effects', of: (it) => it.cat === 'effect', word: 'effects', name: said('OpenFilm Effects', 'OpenFilm 特效', 'OpenFilm エフェクト', 'OpenFilm 효과', 'Efectos de OpenFilm') },
+  { slug: 'text-templates', of: (it) => it.cat === 'text' && it.kind === 'page', word: 'text templates', name: said('OpenFilm Text Templates', 'OpenFilm 文字模板', 'OpenFilm テキストテンプレート', 'OpenFilm 텍스트 템플릿', 'Plantillas de texto de OpenFilm') },
+  { slug: 'word-art', of: (it) => it.cat === 'text' && it.kind === 'textstyle', word: 'text looks', name: said('OpenFilm Word Art', 'OpenFilm 花字', 'OpenFilm 文字スタイル', 'OpenFilm 텍스트 스타일', 'Estilos de texto de OpenFilm') },
+  { slug: 'stickers', of: (it) => it.cat === 'sticker' && !isEmoji(it), word: 'animated stickers', name: said('OpenFilm Stickers', 'OpenFilm 贴纸', 'OpenFilm ステッカー', 'OpenFilm 스티커', 'Stickers de OpenFilm') },
+  { slug: 'emoji', of: isEmoji, word: 'emoji', license: 'MIT', name: said('Fluent Emoji', 'Fluent Emoji 表情', 'Fluent Emoji 絵文字', 'Fluent Emoji 이모지', 'Emoji Fluent') },
+  { slug: 'filters', of: (it) => it.cat === 'filter', word: 'filters', name: said('OpenFilm Filters', 'OpenFilm 滤镜', 'OpenFilm フィルター', 'OpenFilm 필터', 'Filtros de OpenFilm') },
+  { slug: 'sounds', of: (it) => it.cat === 'sound', word: 'sound effects', name: said('OpenFilm Sound Effects', 'OpenFilm 音效', 'OpenFilm 効果音', 'OpenFilm 효과음', 'Efectos de sonido de OpenFilm') },
+  { slug: 'music', of: (it) => it.cat === 'music', word: 'music tracks', name: said('OpenFilm Music', 'OpenFilm 音乐', 'OpenFilm ミュージック', 'OpenFilm 음악', 'Música de OpenFilm') },
+  { slug: 'templates', of: (it) => it.cat === 'template', word: 'templates', name: said('OpenFilm Templates', 'OpenFilm 模板', 'OpenFilm テンプレート', 'OpenFilm 템플릿', 'Plantillas de OpenFilm') },
+];
+
 /**
  * Every thing's id in the Community and every pack's, OpenFilm's own named apart from what is there already (`taken`,
- * the Community's ids: a second of a name is `-2`).
- * @param {Built[]} items @param {Set<string>} taken
+ * the Community's ids: a second of a name is `-2`). Each pack's parts are the library's groups it holds, in the order
+ * the library has them (`order`, `<category>/<group>`), each its things in theirs.
+ * @param {Built[]} items @param {Set<string>} taken @param {string[]} [order]
  */
-export function plan(items, taken) {
+export function plan(items, taken, order = []) {
   /** @type {Map<string, string>} */ const ids = new Map();
   const used = new Set(taken);
   for (const it of [...items].sort((a, b) => (a.id < b.id ? -1 : 1))) {
@@ -85,15 +107,24 @@ export function plan(items, taken) {
     used.add(id);
     ids.set(it.id, id);
   }
-  /** @type {Map<string, { slug: string, cat: string, group: string, items: Built[] }>} */ const packs = new Map();
-  for (const it of items) {
-    if (!ids.has(it.id)) continue;
-    const key = `${it.cat}/${it.group}`;
-    const pack = packs.get(key) ?? { slug: `${it.cat}-${it.group}`, cat: it.cat, group: it.group, items: [] };
-    pack.items.push(it);
-    packs.set(key, pack);
+  const rank = (/** @type {Built} */ it) => { const at = order.indexOf(`${it.cat}/${it.group}`); return at < 0 ? order.length : at; };
+  /** @type {Array<{ slug: string, name: Record<string, string>, word: string, license: string, items: Built[], sections: Array<{ cat: string, group: string, items: Built[] }> }>} */
+  const packs = [];
+  for (const kind of PACKS) {
+    const mine = items.filter((it) => ids.has(it.id) && kind.of(it));
+    if (!mine.length) continue;
+    /** @type {Map<string, { cat: string, group: string, items: Built[] }>} */ const parts = new Map();
+    for (const it of [...mine].sort((a, b) => rank(a) - rank(b))) {
+      const key = `${it.cat}/${it.group}`;
+      const part = parts.get(key) ?? { cat: it.cat, group: it.group, items: [] };
+      part.items.push(it);
+      parts.set(key, part);
+    }
+    const sections = [...parts.values()];
+    packs.push({ slug: kind.slug, name: kind.name, word: kind.word, license: kind.license ?? 'CC0-1.0', items: sections.flatMap((p) => p.items), sections });
   }
-  return { ids, packs: [...packs.values()].sort((a, b) => (a.slug < b.slug ? -1 : 1)) };
+  if (packs.flatMap((p) => p.items).length !== ids.size) throw new Error('library-export: a thing in no pack (PACKS names every kind)');
+  return { ids, packs };
 }
 
 /** Lowercase words and dashes, at most 12, as the Community's tags are. @param {unknown} tags */
@@ -180,7 +211,7 @@ async function main() {
   const catalog = catalogAt ? JSON.parse(readFileSync(catalogAt, 'utf8'))
     : await fetch('https://openfilm.dev/library/community/v1/catalog.json', { signal: AbortSignal.timeout(30_000) }).then((r) => { if (!r.ok) throw new Error(`the Community's catalog: ${r.status}`); return r.json(); });
   const { items, groups } = builtIn();
-  const { ids, packs } = plan(items, takenIds(catalog));
+  const { ids, packs } = plan(items, takenIds(catalog), [...groups.keys()]);
   const { fetchLibrary, libraryCache } = await import('../studio/server/library.mjs');
   if (args.includes('--fetch')) {
     /* the published parts: each emoji's bundle, each sound's and piece of music's file and waveform, the music's covers */
@@ -206,8 +237,6 @@ async function main() {
   for (const pack of packs) {
     const why = HELD(pack.items[0]);
     if (why) { for (const it of pack.items) held.push({ id: /** @type {string} */ (ids.get(it.id)), why }); continue; }
-    const groupName = groups.get(`${pack.cat}/${pack.group}`) ?? Object.fromEntries(LANGS.map((l) => [l, pack.group]));
-    const emoji = pack.items.every((it) => it.id.startsWith('stickers/emoji/'));
     for (const it of pack.items) {
       const id = /** @type {string} */ (ids.get(it.id));
       const { item, files } = thingOf(it, id, where);
@@ -225,12 +254,17 @@ async function main() {
       writeFileSync(join(dir, 'item.json'), `${JSON.stringify({ ...item, files: listed }, null, 2)}\n`);
       things += 1;
     }
-    const name = Object.fromEntries(LANGS.map((l) => [l, String(groupName[l] ?? groupName.en ?? pack.group).slice(0, 60)]));
-    const word = /** @type {Record<string, string>} */ (PLURAL)[pack.cat] ?? pack.cat;
+    /* its parts: the library's groups, each named as the library names it (one group alone is the pack, no parts) */
+    const sections = pack.sections.length > 1 ? pack.sections.map((sec) => {
+      const named = groups.get(`${sec.cat}/${sec.group}`) ?? {};
+      return { id: sec.group, name: Object.fromEntries(LANGS.map((l) => [l, String(named[l] ?? named.en ?? sec.group).slice(0, 60)])), items: sec.items.map((it) => ids.get(it.id)) };
+    }) : undefined;
+    const emoji = pack.slug === 'emoji';
+    const count = `${pack.items.length.toLocaleString('en')} of them${sections ? ` in ${sections.length} kinds` : ''}`;
     writeFileSync(join(root, 'packs', `${pack.slug}.json`), `${JSON.stringify({
-      id: pack.slug, version: 1, name,
-      about: emoji ? `${name.en} emoji from Microsoft's Fluent Emoji, ${pack.items.length} of them, as stickers for any film.` : `OpenFilm's ${name.en.toLowerCase()} ${word}: ${pack.items.length} of them, free for any film.`,
-      license: emoji ? 'MIT' : 'CC0-1.0', items: pack.items.map((it) => ids.get(it.id)),
+      id: pack.slug, version: 1, name: pack.name,
+      about: emoji ? `Microsoft's Fluent Emoji as stickers for any film: ${count}.` : `OpenFilm's own ${pack.word}: ${count}, free for any film.`,
+      license: pack.license, items: pack.items.map((it) => ids.get(it.id)), ...(sections ? { sections } : {}),
     }, null, 2)}\n`);
     starter.push(pack.slug);
   }
@@ -241,7 +275,7 @@ async function main() {
     version: 1,
     items: Object.fromEntries([...ids].sort((a, b) => (a[0] < b[0] ? -1 : 1))),
     packs: Object.fromEntries([
-      ...packs.map((p) => [`openfilm/${p.cat}/${p.group}`, `openfilm/${p.slug}`]),
+      ...packs.flatMap((p) => p.sections.map((sec) => [`openfilm/${sec.cat}/${sec.group}`, `openfilm/${p.slug}`])),
       ...(also ? (/** @type {{ packs?: { id: string, by: string }[] }} */ (catalog).packs ?? []).filter((p) => p.by.toLowerCase() === also).map((p) => [`${also}/${p.id}`, `openfilm/${p.id}`]) : []),
     ]),
   };

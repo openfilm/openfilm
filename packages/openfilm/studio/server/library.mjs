@@ -299,6 +299,24 @@ export function packNow(id) {
 }
 
 /**
+ * OpenFilm's groups the person took out (`openfilm/<category>/<group>`), as packs now (`to`: packNow, or movedPack for
+ * the Community's names before it has them). Its groups are parts of one pack of each kind there, so a pack is out
+ * only when every group of it was taken out: one of several taken out leaves the pack in, that group a part of it.
+ * Anything else is as it was.
+ * @param {string[]} ids @param {(id: string) => string} [to]
+ */
+export function packsOut(ids, to = packNow) {
+  const out = new Set(ids);
+  /** @type {Map<string, string[]>} */
+  const groupsOf = new Map();
+  for (const [was, now] of movedOf().packs) if (was.startsWith('openfilm/')) groupsOf.set(now, [...(groupsOf.get(now) ?? []), was]);
+  return [...new Set(ids.flatMap((id) => {
+    const now = to(id);
+    return now === id || (groupsOf.get(now) ?? []).every((was) => out.has(was)) ? [now] : [];
+  }))];
+}
+
+/**
  * A thing of the library by any name it had: its id now; an id of OpenFilm's own it had before (`transitions/glitch`),
  * or its name in the Community (`transition/glitch`), the Community's thing it is; null when it is none of them.
  * @param {unknown} id @returns {string | null}
@@ -340,7 +358,7 @@ const OFFERED = 'libraryOffered';
 function hiddenOfficial() {
   try {
     const raw = JSON.parse(readFileSync(join(savedRoot(), '.openfilm-shelf.json'), 'utf8'))?.hidden;
-    return Array.isArray(raw) ? raw.filter((k) => typeof k === 'string' && k.startsWith('pack:')).map((k) => movedPack(k.slice(5))) : [];
+    return Array.isArray(raw) ? packsOut(raw.filter((k) => typeof k === 'string' && k.startsWith('pack:')).map((k) => k.slice(5)), movedPack) : [];
   } catch { return []; }
 }
 

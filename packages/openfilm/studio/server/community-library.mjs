@@ -65,8 +65,9 @@ export function useCommunityCache(cache) { cacheRoot = cache; }
 /**
  * A pack: things of one maker's put together (a music pack of forty pieces), or one thing listed alone, as a pack of
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
- * each category it has things in.
- * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, count?: number }} Pack
+ * each category it has things in. It may name its parts (`sections`, each its things by their places here): the side
+ * bar shows them under it.
+ * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[] }} Pack
  */
 /** @typedef {{ items: Item[], groups: Record<string, { id: string, name: Record<string,string>, by: string }[]>, packs: Pack[], files: Map<string, Blob>, bundles: Map<string,string[]>, starter: string[], version: 1 | 2 }} Catalog */
 const empty = () => /** @type {Catalog} */ ({ items: [], groups: {}, packs: [], files: new Map(), bundles: new Map(), starter: [], version: 1 });
@@ -311,9 +312,22 @@ function decodeV2(json, shardOf) {
       pack.cover = `${PREFIX}/packs/${id.split('/')[1]}-v${version}-${revision}/cover.jpg`;
       result.files.set(pack.cover, { sha256: cover.sha256, bytes: cover.bytes });
     }
+    /** @type {Map<string, string>} */
+    const placeOf = new Map();
     for (const record of body.items) {
       const place = decodeThing(record, pack, result, seen);
-      if (place) pack.items.push(place);
+      if (place) { pack.items.push(place); placeOf.set(record.id, place); }
+    }
+    /* its parts (the side bar's second level), each the things of it here by their places; a part not read is left out */
+    if (Array.isArray(body.sections) && body.sections.length <= 40) {
+      /** @type {NonNullable<Pack['sections']>} */
+      const sections = body.sections.flatMap((/** @type {any} */ sec) => {
+        if (!isObject(sec) || typeof sec.id !== 'string' || !SLUG.test(sec.id) || sec.id.length > 40 || !Array.isArray(sec.items) || !isObject(sec.name) ||
+            !languages.every((lang) => typeof sec.name[lang] === 'string' && sec.name[lang].trim() && sec.name[lang].length <= 60)) return [];
+        const items = [...new Set(sec.items.map((/** @type {unknown} */ i) => placeOf.get(String(i))).filter((/** @type {string | undefined} */ i) => i !== undefined))];
+        return items.length ? [{ id: sec.id, name: sec.name, items }] : [];
+      });
+      if (sections.length > 1 && new Set(sections.map((sec) => sec.id)).size === sections.length) pack.sections = sections;
     }
     if (pack.items.length) result.packs.push(pack);
   }

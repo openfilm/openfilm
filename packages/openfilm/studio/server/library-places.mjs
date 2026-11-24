@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { cleanName, inside } from './files.mjs';
 import { LIBRARY, libraryPath, libraryRoot } from './saved.mjs';
-import { packNow } from './library.mjs';
+import { packNow, packsOut } from './library.mjs';
 
 const SHELF_FILE = '.openfilm-shelf.json';
 /** The first place's name when no window has said the person's word for it yet. */
@@ -38,10 +38,13 @@ export function readShelf() {
   return Array.isArray(raw) ? [...new Set(raw.filter(valid).map(now))] : null;
 }
 
-/** OpenFilm's own packs taken out of the library (`pack:<group>`), by their Community names now. @returns {string[]} */
+/**
+ * OpenFilm's own packs taken out of the library (`pack:<group>`), by their Community names now: its pack of a kind once
+ * every group of it was taken out (library.mjs packsOut). @returns {string[]}
+ */
 export function readHidden() {
   const raw = readFile()?.hidden;
-  return Array.isArray(raw) ? [...new Set(raw.filter((e) => typeof e === 'string' && PACK.test(e)).map(now))] : [];
+  return Array.isArray(raw) ? packsOut(raw.filter((e) => typeof e === 'string' && PACK.test(e)).map((e) => e.slice(5))).map((id) => `pack:${id}`) : [];
 }
 
 /** @param {unknown} entries @param {unknown} [hidden] kept as it is when not given */
