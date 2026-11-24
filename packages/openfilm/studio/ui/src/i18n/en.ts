@@ -1428,7 +1428,7 @@ export const en = {
     fromColor: "Colors",
     fromAi: "Made by AI",
   },
-  assetDrawer: { manageShort: "Manage", openInCommunity: "Open in Community", gotToLibrary: "Saved to your Library", communityMoreNone: "Nothing more of {kind} in the Community yet.", railLibrary: "Library", manageInLibrary: "Manage in the Library",
+  assetDrawer: { dragToSortPack: "Hold and drag to reorder", manageShort: "Manage", openInCommunity: "Open in Community", gotToLibrary: "Saved to your Library", communityMoreNone: "Nothing more of {kind} in the Community yet.", railLibrary: "Library", manageInLibrary: "Manage in the Library",
     codeShareDone: "Shared. The Community's reviewers answer within 48 hours; anything with code in it is read file by file. How it goes shows under Your submissions.",
     codeShareAgree: "I made it, or may share it, under the licence its files give; when they give none, under",
     codeShareRef: "branch or tag",

@@ -21,7 +21,7 @@ import * as React from 'react';
 import {
   ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown,
 } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
@@ -69,7 +69,6 @@ const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toU
 
 export function LibraryPage({ projectId }: { projectId: string | null }) {
   const t = useT();
-  const lang = useLanguage();
   const { ready, folders } = useLibraryPlaces();
   const shelf = useLibraryShelf(true);
   const starred = useStarredSaved();
@@ -271,7 +270,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
       <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav></SidePageBar>
       <div className="library-body">
-        <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} lang={lang} />
+        <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} />
         <div className="library-main">
           <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
             actions={kindSpot || spot === 'packs' ? (
@@ -283,9 +282,6 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
             ) : <>
-              <button type="button" className="side-page-quiet" data-library-community onClick={() => openPlugins({ line: 'assets' })}>
-                <Compass size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libraryGet')}
-              </button>
               <button type="button" className="side-page-quiet" data-library-link onClick={() => void linkFolder()}>
                 <Link2 size={15} strokeWidth={1.8} aria-hidden />{t('assetLibrary.connectFolder')}
               </button>
@@ -301,10 +297,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
             </div>
           ) : paneSpot ? (
-            /* the person's plugins and skills: managed as the Community's pane does */
-            <div className="library-pane" data-library-pane={paneSpot}>
-              <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} />
-            </div>
+            /* the person's plugins and skills: managed as the Community's pane does, in the Library's margins */
+            <>
+              <SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>
+              <div className="library-pane" data-library-pane={paneSpot}>
+                <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare />
+              </div>
+            </>
           ) : empty ? (
             /* nothing kept yet: the ways to start one's library */
             <div className="library-start" data-library-start="">
@@ -413,8 +412,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
  * The Library's own places, down its left (see the page's head comment); each with its right-click (a folder: show
  * it, reconnect it, rename it; a collection: rename it, take it away).
  */
-function LibraryNav({ spot, onChoose, mediaOn, shelf, lang }: {
-  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; lang: ReturnType<typeof useLanguage>;
+function LibraryNav({ spot, onChoose, mediaOn, shelf }: {
+  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>;
 }) {
   const t = useT();
   const arranged = useLibraryArrangement();
@@ -474,7 +473,6 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, lang }: {
             { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn) }))}
         </div>
       ))}
-      {shelf ? <p className="library-nav-total">{t('desktopNavigation.libTotal').replace('{n}', shelf.total.files.toLocaleString(lang)).replace('{size}', sizeOf(shelf.total.bytes))}</p> : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
     </nav>
   );

@@ -1409,7 +1409,7 @@ export const ko: Words = {
     fromColor: "색",
     fromAi: "AI 생성",
   },
-  assetDrawer: { manageShort: "관리", openInCommunity: "커뮤니티에서 열기", gotToLibrary: "라이브러리에 저장했습니다", communityMoreNone: "커뮤니티에 아직 다른 {kind}이(가) 없습니다.", railLibrary: "라이브러리", manageInLibrary: "라이브러리에서 관리",
+  assetDrawer: { dragToSortPack: "길게 눌러 끌면 순서를 바꿉니다", manageShort: "관리", openInCommunity: "커뮤니티에서 열기", gotToLibrary: "라이브러리에 저장했습니다", communityMoreNone: "커뮤니티에 아직 다른 {kind}이(가) 없습니다.", railLibrary: "라이브러리", manageInLibrary: "라이브러리에서 관리",
     codeShareDone: "공유했습니다. 커뮤니티 검토자가 48시간 안에 답합니다. 코드가 있는 것은 파일마다 읽습니다. 진행 상황은 '내 투고'에서 볼 수 있어요.",
     codeShareAgree: "제가 만들었거나 공유해도 되는 것이며, 파일에 적힌 라이선스로 공유합니다. 라이선스가 없으면",
     codeShareRef: "브랜치나 태그",

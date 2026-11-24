@@ -15,18 +15,18 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, GripVertical, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
-import { pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing } from '@/lib/saved';
+import { refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing } from '@/lib/saved';
 import { safeName, type MediaLink, type WorkspaceResource } from '@/lib/workspace-resources';
 import {
   BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, setAdded, templateExamplePath, templatePreviewUrl,
   answerDefaults, byOpenFilm, inLibrary, makerName, savePack, useDefaultsOffer, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
 } from '@/lib/library';
 import { openPlugins } from '@/lib/plugins-window';
-import { useLibraryShelf } from '@/lib/library-meta';
+import { libraryMeta, useLibraryShelf } from '@/lib/library-meta';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
 import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
@@ -72,7 +72,6 @@ const RECORD = 'record';
 const kindsOf = (cat: Category): readonly ResourceKind[] | null =>
   cat === 'media' ? null : cat === 'music' || cat === 'sound' ? ['audio'] : cat === 'sticker' ? ['image'] : ['mg'];
 /** Where the Community says how to make a thing of the library and send it in. */
-const MAKING_GUIDE = 'https://openfilm.dev/docs/community/';
 
 /* no line at all (a kind with nothing in it yet) */
 const NO_LINE = { key: '', kind: 'pack', name: '' } as const;
@@ -556,7 +555,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     if (line.kind === 'project' || line.kind === 'folder' || line.kind === 'view') { onMediaScope(line.key); if (cat === 'media') pickGroup(''); }
     else pickGroup(line.kind === 'new' ? NEW_TEXT : line.kind === 'presets' ? PRESETS : line.group ?? '');
   };  /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
-  type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[] };
+  type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean };
   const railPick = (id: string): RailNode => ({ key: id || 'all', name: '', on: group === id && !(q && id !== RECORD), onPick: () => pickGroup(id) });
   const generationCategory = !browse && actions.generation && GENERATABLE.find((value) => value === cat);
   const generationNode = { ...railPick(GENERATE), name: t('assetGeneration.title') };
@@ -619,7 +618,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   };
   /* a line's menu: a folder of the person's renamed, shown in the file manager, taken away (a linked one: its link
      only), sent to the Community; a pack taken out of the library (the Community's go back to it) */
-  const lineMenu = (line: Line): ContextMenuItem[] => line.kind === 'folder' ? [
+  const lineMenu = (line: Line): ContextMenuItem[] => line.kind === 'view' && minePacks.some((l) => l.key === line.key) ? [
+    { id: 'delete', label: t('desktopNavigation.libPackDelete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void libraryMeta.collection('delete', { id: line.key.slice(line.key.lastIndexOf(':') + 1) }) },
+  ] : line.kind === 'folder' ? [
     ...(studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryBig size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: line.key, at: '' }) }] : []),
     { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(line.key) },
     { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(line.key, Boolean(line.link)) },
@@ -638,38 +639,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* where "Upload files…" puts them: the folder or the project shown, else the project */
   const uploadInto = ownShown && current.kind !== 'view' ? current.key : 'project';
   const kindName = categoryName(cat);
-  /* the media's "+ Add": folders made or linked, more from the Community, how to make media and contributing them (a
-     folder's own upload is in its pane) */
-  const addMenu = (): ContextMenuItem[] => [
-    /* the desktop app's Library: where all of it is looked after (tags, collections, duplicates), on the folder shown */
-    ...(studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryBig size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: ownShown ? current.key : 'all', at: '' }) }] : []),
-    { id: 'folder', label: t('assets.newFolder'), icon: <FolderPlus size={14} />, onSelect: () => setMaking(true) },
-    { id: 'link', label: t('assetDrawer.linkFolder'), note: t('resourceCenter.networkHint'), icon: <Link2 size={14} />, onSelect: () => void linkFolder() },
-    { id: 'community', label: t('assetDrawer.getMore'), icon: <Community size={14} />, onSelect: () => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {}) },
-    { id: 'how', label: t('assetDrawer.howToMake').replace('{kind}', kindName), icon: <CircleHelp size={14} />, onSelect: () => { window.open(MAKING_GUIDE, '_blank', 'noreferrer'); } },
-    { id: 'publish', label: t('assetDrawer.contribute'), icon: <Upload size={14} />, onSelect: () => openPlugins({ line: 'publish' }) },
-  ];
-  /* OpenFilm's own packs taken out of this category: the menu that puts them back */
-  const hiddenBack = (): ContextMenuItem[] => hidden.some((key) => packs.some((p) => p.key === key && p.official))
-    ? [{ id: 'hidden', label: t('assetDrawer.removedPacks'), icon: <Package size={14} />,
-      submenu: packs.filter((p) => p.official && hidden.includes(p.key)).map((p) => ({ id: p.key, label: p.name, onSelect: () => void shelfActions.hide(p.key, false) })) }]
-    : [];
-  /* "+ Add" of a category's side bar: more of it from the Community, how to make it, sending one, and OpenFilm's packs
-     taken out, put back */
-  const kindMenu = (): ContextMenuItem[] => [
-    ...(!browse && studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryBig size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: libraryPlace(), at: '' }) }] : []),
-    { id: 'community', label: t('assetDrawer.getMore'), icon: <Community size={14} />, onSelect: () => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {}) },
-    { id: 'how', label: t('assetDrawer.howToMake').replace('{kind}', kindName), icon: <CircleHelp size={14} />, onSelect: () => { window.open(MAKING_GUIDE, '_blank', 'noreferrer'); } },
-    { id: 'publish', label: t('assetDrawer.contribute'), icon: <Upload size={14} />, onSelect: () => openPlugins({ line: 'publish' }) },
-    ...hiddenBack(),
-  ];
-  const linkFolder = async () => {
-    const picked = await pickFromComputer(t('assetLibrary.connectFolder'), true);
-    if (picked === 'no-dialog') { setNotice(t('media.noDialog')); return; }
-    if (!picked.length) return;
-    const [landed] = await savedActions.bring(picked, SAVED, 'link');
-    if (landed) pickLine({ key: landed, kind: 'folder', name: landed.split('/').at(-1) ?? landed });
-  };
   const [notice, setNotice] = React.useState('');
   /* square cards for the looks (and the person's), wide ones for the templates */
   const textSquare = cat === 'text' && (sectionOf(group) === ART || group === PRESETS || group === NEW_TEXT);
@@ -748,24 +717,79 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ] } : {}),
     };
   };
-  const packRail: RailNode[] = [
+  /* above the packs: the kind's own (本片, the new line), the starred, making some */
+  const railTop: RailNode[] = [
     ...head.filter((l) => l.kind === 'project' || l.kind === 'new').map(ofLine),
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
     ...(generationCategory ? [generationNode] : []),
-    /* OpenFilm's packs, others', then the person's own */
-    ...packsShown.filter((l) => l.official || l.mark).map((l) => packNode(l)),
-    ...packsShown.filter((l) => !l.official && !l.mark).map((l) => packNode(l)),
-    ...minePacks.map(ofLine),
-    ...(presetsLine ? [ofLine(presetsLine)] : []),
-    { key: 'community', name: t('assetDrawer.railCommunity'), on: getting && !q, onPick: () => pickGroup(GET) },
   ];
+  /* the packs, every one a line however it came (OpenFilm's, others' from the Community, the person's own), in the
+     order the person dragged them to (OpenFilm's, others', their own until then); kept by a key the shelf keeps */
+  const packOrder = (line: Line) => (line.kind === 'pack' ? line.key : line.kind === 'presets' ? 'pack:mine/presets' : `pack:mine/${line.key.slice(line.key.lastIndexOf(':') + 1)}`);
+  const packLines = inOrder([
+    ...packsShown.filter((l) => l.official || l.mark), ...packsShown.filter((l) => !l.official && !l.mark),
+    ...minePacks, ...(presetsLine ? [presetsLine] : []),
+  ], packOrder, order);
+  const packRail: RailNode[] = packLines.map((l) => ({ ...(l.kind === 'pack' ? packNode(l) : ofLine(l)), grip: packLines.length > 1 }));
+  /* a pack held and moved up or down the side: it is lifted and follows the pointer, the others make room for it;
+     let go, it takes its place (Esc: back where it was) */
+  const [packDrag, setPackDrag] = React.useState<{ key: string; dy: number; from: number; to: number; size: number } | null>(null);
+  const packDragged = React.useRef(false);
+  const holdPack = (e: React.PointerEvent<HTMLElement>, key: string) => {
+    if (e.button !== 0 || packLines.length < 2) return;
+    const keys = packLines.map(packOrder);
+    const boxes = keys.map((k) => railNav.current?.querySelector<HTMLElement>(`[data-rail-pack="${CSS.escape(k)}"]`)?.getBoundingClientRect());
+    const from = keys.indexOf(key);
+    if (from < 0 || boxes.some((b) => !b)) return;
+    const mids = boxes.map((b) => b!.top + b!.height / 2);
+    const size = boxes[from]!.height + 8;
+    const y = e.clientY;
+    let to = from, started = false;
+    const move = (ev: PointerEvent) => {
+      const dy = ev.clientY - y;
+      if (!started && Math.abs(dy) < 4) return;
+      if (!started) { started = true; document.body.style.cursor = 'grabbing'; }
+      const middle = mids[from]! + dy;
+      to = mids.filter((m, i) => i !== from && m < middle).length;
+      setPackDrag({ key, dy, from, to, size });
+    };
+    const end = (commit: boolean) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', escape, true);
+      if (!started) return;
+      document.body.style.cursor = '';
+      packDragged.current = true;
+      window.setTimeout(() => { packDragged.current = false; });
+      if (commit && to !== from) {
+        const next = keys.filter((k) => k !== key);
+        next.splice(to, 0, key);
+        void shelfActions.arrange(next);
+      }
+      setPackDrag(null);
+    };
+    const up = () => end(true);
+    const cancel = () => end(false);
+    const escape = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && started) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', escape, true);
+  };
+  /* where a pack is drawn while one is held: the one held under the pointer, lifted; those it passed, a place over */
+  const packShift = (i: number, key: string): React.CSSProperties | undefined => {
+    if (!packDrag) return undefined;
+    const { from, to, size, dy } = packDrag;
+    if (key === packDrag.key) return { transform: `translateY(${dy}px) scale(1.02)`, position: 'relative', zIndex: 10, boxShadow: '0 8px 22px rgba(0,0,0,0.32)', borderRadius: 6, opacity: 0.96 };
+    const by = from < to && i > from && i <= to ? -size : from > to && i >= to && i < from ? size : 0;
+    return { transform: `translateY(${by}px)`, transition: 'transform 160ms cubic-bezier(.2,.8,.2,1)' };
+  };
   const chipOn = (on: boolean) => `flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-[11px] transition ${on ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text)]'}`;
   const groupChip = (id: string, label: string, onPick: () => void) => (
     <button key={id} type="button" aria-pressed={group === id && !q} onClick={onPick} className={chipOn(group === id && !q)}>{label}</button>
   );
   const morePack = getting && group !== GET && group !== BOOKMARKED ? group.slice(GET.length + 1) : null;
-  /* the Library page of this kind (components/LibraryPage) */
-  const libraryPlace = (): string => `cat:${cat}`;
   /* the Community's: its packs of this kind not got yet, as chips over what they hold */
   const chipRow = place === 'community' ? (
     <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips="community">
@@ -789,10 +813,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const railNode = (node: RailNode): React.ReactNode => {
     if (!node.children) {
       return (
-        <button key={node.key} type="button" onClick={node.onPick} aria-pressed={node.on} title={node.name}
+        <button key={node.key} type="button" onClick={node.onPick} aria-pressed={node.on} title={node.grip ? `${node.name}\n${t('assetDrawer.dragToSortPack')}` : node.name}
           data-rail-line={node.line?.key} data-rail-kind={node.line?.kind}
-          className={`${RAIL_BOX} ${node.on ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+          onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
+          className={`group ${RAIL_BOX} ${node.on ? 'text-[var(--accent)]' : 'text-[var(--text)]'} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
+          {node.grip ? <GripVertical size={13} aria-hidden className="-mr-1 shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
         </button>
       );
     }
@@ -810,8 +836,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             const first = node.children[0];
             if (!first?.on) first?.onPick?.();
           }}
-          className={`${RAIL_BOX} ${lit ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+          onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
+          className={`group ${RAIL_BOX} ${lit ? 'text-[var(--accent)]' : 'text-[var(--text)]'} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
+          {node.grip ? <GripVertical size={13} aria-hidden className="shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
           {node.children.length ? (
             <span data-rail-fold="" className="-mr-1 grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-[var(--bg-hover)]">
               <ChevronDown size={13} aria-hidden className={`transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
@@ -900,7 +928,21 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 what of this category the line picked holds */}
             {/* the voice-over's, the captions' and every category's but the media's: namespaces, as boxes; one that holds
                 others opens to them, each a line of its words (the media's are its folders, below) */}
-            <div className="flex flex-col gap-2" data-rail-packs={ownLines ? undefined : ''}>{(ownLines ? nodes : packRail).map(railNode)}</div>
+            {ownLines ? <div className="flex flex-col gap-2">{nodes.map(railNode)}</div> : <>
+              <div className="flex flex-col gap-2">{railTop.map(railNode)}</div>
+              {packRail.length ? <div aria-hidden className="mx-1 my-1.5 h-px shrink-0 bg-[var(--border)]" /> : null}
+              <div className="flex flex-col gap-2" data-rail-packs="">
+                {packRail.map((node, i) => {
+                  const key = packOrder(packLines[i]!);
+                  return (
+                    <div key={node.key} data-rail-pack={key} style={packShift(i, key)} onPointerDown={(e) => holdPack(e, key)}
+                      onClickCapture={(e) => { if (packDragged.current) { e.preventDefault(); e.stopPropagation(); } }}>
+                      {railNode(node)}
+                    </div>
+                  );
+                })}
+              </div>
+            </>}
             {making ? <RailName value={t('assets.newFolder')} onDone={(name) => { setMaking(false); void makeFolder(name); }} onCancel={() => setMaking(false)} /> : null}
             {railMenu ? <ContextMenu x={railMenu.x} y={railMenu.y} flipTo={railMenu.flipTo} items={railMenu.items} onClose={() => setRailMenu(null)} /> : null}
             {notice ? <div role="status" className="rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]" onClick={() => setNotice('')}>{notice}</div> : null}
@@ -921,22 +963,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               onConfirm={() => { const line = gone; setGone(null); if (line) void savedActions.remove(line.key).then((result) => { if (result === 'ok' && current.key === line.key) pickLine(head.find((l) => l.kind === 'project')!); }); }} />
             {/* at the side bar's foot: adding to the library (files, a folder, a linked one, more from the Community) */}
             <input ref={uploadRef} type="file" multiple className="hidden" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; if (files.length) onUpload(files, uploadInto); }} />
-            {/* a category's: more of it from the Community; the media's: "+ Add", said beside its sign */}
-            {!ownLines ? (
-              <button type="button" data-rail-add=""
-                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRailMenu({ x: r.left, y: r.bottom, flipTo: r.top - 4, items: kindMenu() }); }}
-                className="mt-auto flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent)]">
-                <Plus size={14} aria-hidden className="shrink-0" />
-                <span className="truncate">{t('assetDrawer.addMenu')}</span>
-              </button>
-            ) : ownLines ? null : (
-              <button type="button" data-rail-add=""
-                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRailMenu({ x: r.left, y: r.bottom, flipTo: r.top - 4, items: addMenu() }); }}
-                className="mt-auto flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent)]">
-                <Plus size={14} aria-hidden className="shrink-0" />
-                <span className="truncate">{t('assetDrawer.addMenu')}</span>
-              </button>
-            )}
           </nav>
         </div>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>

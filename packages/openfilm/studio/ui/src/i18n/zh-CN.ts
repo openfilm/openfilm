@@ -1427,7 +1427,7 @@ export const zhCN: Words = {
     fromColor: "纯色 / 渐变",
     fromAi: "AI 生成",
   },
-  assetDrawer: { manageShort: "管理", openInCommunity: "在社区打开", gotToLibrary: "已保存到资源库", communityMoreNone: "社区里暂时没有更多{kind}。", railLibrary: "资源库", manageInLibrary: "在资源库中管理",
+  assetDrawer: { dragToSortPack: "按住拖动，调整顺序", manageShort: "管理", openInCommunity: "在社区打开", gotToLibrary: "已保存到资源库", communityMoreNone: "社区里暂时没有更多{kind}。", railLibrary: "资源库", manageInLibrary: "在资源库中管理",
     codeShareDone: "已分享。社区审核会在 48 小时内答复；含代码的会逐个文件看。进展在「我的投稿」里看。",
     codeShareAgree: "这是我做的，或者我有权分享，按文件里写的许可分享；没写许可的，按",
     codeShareRef: "分支或标签",

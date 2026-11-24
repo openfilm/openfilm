@@ -115,7 +115,7 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn }: {
+export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false }: {
   line: PluginsLine;
   /** the place's sub-level asked for (a kind of plugin, a category of skill), from the desktop page's chip menus */
   sub?: string | null;
@@ -128,6 +128,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   onOpen: (key: string | null) => void;
   /** a plugin with a workbench was turned on here */
   onWorkbenchOn?: (plugin: Plugin) => void;
+  /** drawn as a page of the Library (its head and search are the page's): its things only, in the Library's margins */
+  bare?: boolean;
 }) {
   const t = useT();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
@@ -569,6 +571,9 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const showEditors = tools && (!sort || sort === 'editors');
     const showConnectors = tools && (!sort || sort === 'connectors');
     const showSkills = tools && (!sort || sort === 'skills');
+    const group = (title: string, note: string | undefined, children: React.ReactNode) => sort && bare
+      ? <div className="library-pane-group">{note ? <p className="library-pane-hint">{note}</p> : null}{children}</div>
+      : <Shelf title={title} note={note}>{children}</Shelf>;
     const theirBenches = listed.filter((k) => isPlugin(k));
     const skillOf = new Map(theirBenches.map((k) => [k.uid, k]));
     /* the workbenches, in the order the top right shows them; the connectors apart, with the agents' own (no place up there) */
@@ -650,7 +655,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       : !(showEditors && benchItems.length) && !(showConnectors && (connectorRows.length || connectors.length)) && !(showSkills && (skillRows.length || agentsOwn.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
-      <PluginsPage key={`${line}:${sort ?? ''}`} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
+      <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
         : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools || sort ? undefined : count}>
         {consent.dialog}
         {status}
@@ -674,12 +679,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           </Shelf>
         ) : null}
         {showEditors && benchItems.length ? (
-          <Shelf title={t('assetDrawer.tab_plugins')} note={benchItems.length > 1 ? t('assetDrawer.dragToSort') : undefined}>
+          group(t('assetDrawer.tab_plugins'), benchItems.length > 1 ? t('assetDrawer.dragToSort') : undefined, <>
             <BenchGrid items={benchItems} onOrder={(ids) => { void setWorkbenchOrder(ids); }} />
-          </Shelf>
+          </>)
         ) : null}
         {showSkills && (skillRows.length || agentsOwn.length) ? (
-          <Shelf title={t('assetDrawer.tab_skills')} note={t('assetDrawer.note_mineSkills')}>
+          group(t('assetDrawer.tab_skills'), t('assetDrawer.note_mineSkills'), <>
             {skillRows.length ? <GroupList items={skillRows} /> : null}
             {agentsOwn.map((g) => (
               <FoldedGroup key={`skills:${g.id}`} icon={BookOpenText} title={t('assetDrawer.agentSkillsTitle').replace('{name}', g.name)}
@@ -691,7 +696,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
                 ))}
               </FoldedGroup>
             ))}
-          </Shelf>
+          </>)
         ) : null}
         {line === 'packs' && packRows.length ? (
           <Shelf title={t('assetDrawer.minePacks')} note={t('assetDrawer.note_minePacks')}>
@@ -699,7 +704,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           </Shelf>
         ) : null}
         {showConnectors && (connectorRows.length || connectors.length) ? (
-          <Shelf title={t('assetDrawer.connectors')} note={t('assetDrawer.note_connectors')}>
+          group(t('assetDrawer.connectors'), t('assetDrawer.note_connectors'), <>
             {connectorRows.length ? <GroupList items={connectorRows} /> : null}
             {connectors.map((g) => (
               <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
@@ -711,7 +716,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
                 ))}
               </FoldedGroup>
             ))}
-          </Shelf>
+          </>)
         ) : null}
         {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
           : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
@@ -1223,7 +1228,9 @@ function Empty({ text, action }: { text: string; action?: { label: string; run: 
 }
 
 /** A list's page: its title, what the list is in one line, then the list, in the middle of the room the window gives. */
-function PluginsPage({ title, note, badge, children }: { title: string; note?: string; badge?: string; children: React.ReactNode }) {
+function PluginsPage({ title, note, badge, bare = false, children }: { title: string; note?: string; badge?: string; bare?: boolean; children: React.ReactNode }) {
+  /* a page of the Library's: its head is the page's */
+  if (bare) return <div className="library-pane-body" data-library-pane-body="">{children}</div>;
   /* in the desktop's Community page: a place of its own, its name large over it (no row of places: those are the first
      page's, components/CommunityFrame), its own sub-levels the list's first chips */
   if (useInSidePage()) return (

@@ -1414,7 +1414,7 @@ export const es: Words = {
     fromColor: "Colores",
     fromAi: "Hecha por IA",
   },
-  assetDrawer: { manageShort: "Gestionar", openInCommunity: "Abrir en la Comunidad", gotToLibrary: "Guardado en tu biblioteca", communityMoreNone: "Aún no hay más {kind} en la Comunidad.", railLibrary: "Biblioteca", manageInLibrary: "Gestionar en la Biblioteca",
+  assetDrawer: { dragToSortPack: "Mantén pulsado y arrastra para reordenar", manageShort: "Gestionar", openInCommunity: "Abrir en la Comunidad", gotToLibrary: "Guardado en tu biblioteca", communityMoreNone: "Aún no hay más {kind} en la Comunidad.", railLibrary: "Biblioteca", manageInLibrary: "Gestionar en la Biblioteca",
     codeShareDone: "Compartido. Los revisores de la Comunidad responden en 48 horas; lo que lleva código se lee archivo por archivo. Cómo va se ve en Tus envíos.",
     codeShareAgree: "Lo hice yo, o puedo compartirlo, con la licencia que dan sus archivos; si no dan ninguna, con",
     codeShareRef: "rama o etiqueta",

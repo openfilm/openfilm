@@ -1414,7 +1414,7 @@ export const ja: Words = {
     fromColor: "色",
     fromAi: "AI 生成",
   },
-  assetDrawer: { manageShort: "管理", openInCommunity: "コミュニティで開く", gotToLibrary: "ライブラリに保存しました", communityMoreNone: "コミュニティにはまだほかの{kind}がありません。", railLibrary: "ライブラリ", manageInLibrary: "ライブラリで管理",
+  assetDrawer: { dragToSortPack: "押したままドラッグで並べ替え", manageShort: "管理", openInCommunity: "コミュニティで開く", gotToLibrary: "ライブラリに保存しました", communityMoreNone: "コミュニティにはまだほかの{kind}がありません。", railLibrary: "ライブラリ", manageInLibrary: "ライブラリで管理",
     codeShareDone: "共有しました。コミュニティのレビュー担当が 48 時間以内にお答えします。コードを含むものはファイルごとに読みます。経過は「あなたの投稿」に表示されます。",
     codeShareAgree: "自分で作ったか共有してよいもので、ファイルにあるライセンスで共有します。ライセンスがなければ",
     codeShareRef: "ブランチかタグ",

@@ -316,3 +316,7 @@
 .library-levels .library-places { padding: 0 0 2px; }
 /* 素材 › a kind: the chat's Assets' own side and list for it, the whole of the page under its head */
 .library-drawer { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; margin-top: 12px; border-top: 1px solid var(--frame-line); }
+/* 插件和技能 as the Library's pages: the pane's things in the page's margins, under its head and search */
+.library-pane-body { padding: 0 var(--page-x, 32px) 40px; }
+.library-pane-group + .library-pane-group { margin-top: 28px; }
+.library-pane-hint { margin: 0 0 12px; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
