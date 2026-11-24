@@ -409,3 +409,12 @@
 .files-commandbar .side-page-search { flex: 0 1 240px; min-width: 140px; height: 32px; }
 .files-details-toggle { width: 34px; padding: 0; justify-content: center; }
 .library-main .side-page-split { height: 32px; }
+
+/* Every page's toolbar (the projects', the Library's files): what narrows and orders what is shown at its left (the
+   search, then the filter, the order and the view, each its mark only), what is done at its right after a rule (a new
+   folder, the page's own), a rule under it */
+.side-page-menu-icon { justify-content: center; width: 34px; padding: 0; }
+.side-page-menu-icon svg { color: var(--text); }
+.side-page-menu-icon[data-active] svg { color: var(--accent); }
+.side-page-tool-sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--frame-line); }
+.side-page-toolbar-ruled { padding-bottom: 12px; border-bottom: 1px solid var(--frame-line); }

@@ -54,6 +54,8 @@ export function useOwnPacks(kind?: string): OwnPack[] {
 export const packTitle = (pack: OwnPack, lang: string) => pack.name[lang] || pack.name.en || pack.id;
 /** Whether a place of the library is a pack of one's own, or in one. */
 export const inOwnPacks = (path: string) => path === OWN_PACKS || path.startsWith(`${OWN_PACKS}/`);
+/** The same, by a path from the library's top (as a listing names its folders: no `saved/`). */
+export const inOwnPacksRel = (rel: string) => inOwnPacks(`${SAVED}/${rel}`);
 
 async function send(body: unknown) {
   const response = await fetch('/api/saved/packs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

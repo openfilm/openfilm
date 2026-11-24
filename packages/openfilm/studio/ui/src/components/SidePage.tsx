@@ -114,17 +114,22 @@ export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDo
  * A toolbar's choice in words: what it is now (the order, the kind shown) and a chevron; pressed, the others in a menu,
  * the one shown ticked. The same on every page's toolbar.
  */
-export function SidePageMenuButton({ icon, label, items, data }: {
+export function SidePageMenuButton({ icon, label, items, data, iconOnly = false, align = 'end' }: {
   icon: React.ReactNode; label: string; items: readonly ContextMenuEntry[]; data?: Record<string, string>;
+  /** its mark only, its words its tip (the toolbar's filter, order and view) */
+  iconOnly?: boolean;
+  /** where its menu opens from: its right (`end`) or its left */
+  align?: 'start' | 'end';
 }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   return <>
-    <button ref={trigger} type="button" className="side-page-menu-button" aria-haspopup="menu" aria-expanded={Boolean(menu)} {...data}
-      onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: box.right, y: box.bottom + 6 }); }}>
-      {icon}<span>{label}</span><ChevronDown size={14} strokeWidth={2} aria-hidden />
+    <button ref={trigger} type="button" className={iconOnly ? 'side-page-menu-button side-page-menu-icon' : 'side-page-menu-button'} aria-haspopup="menu" aria-expanded={Boolean(menu)}
+      {...(iconOnly ? { 'aria-label': label, title: label } : {})} {...data}
+      onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: align === 'end' ? box.right : box.left, y: box.bottom + 6 }); }}>
+      {icon}{iconOnly ? null : <><span>{label}</span><ChevronDown size={14} strokeWidth={2} aria-hidden /></>}
     </button>
-    {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" trigger={trigger} items={items} onClose={() => setMenu(null)} /> : null}
+    {menu ? <ContextMenu x={menu.x} y={menu.y} align={align} trigger={trigger} items={items} onClose={() => setMenu(null)} /> : null}
   </>;
 }
 

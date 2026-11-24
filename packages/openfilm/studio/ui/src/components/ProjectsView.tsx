@@ -25,6 +25,7 @@ import {
   Trash2,
   Video,
   X,
+  List,
 } from 'lucide-react';
 import type { Example } from '@/lib/project-sources';
 import { askShareFilm } from '@/lib/community-share';
@@ -51,7 +52,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { nextTileSize, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
+import { nextTileSize, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
 
 /**
@@ -165,9 +166,6 @@ export function ProjectsView({
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [moving, setMoving] = React.useState<string[] | null>(null);
   const [context, setContext] = React.useState<{ x: number; y: number; keys: string[] } | null>(null);
-  /* the icons' size the grid goes back to from the list */
-  const [gridSize, setGridSize] = React.useState<Exclude<ResourceView, 'list'>>(display === 'list' ? 'medium' : display);
-  React.useEffect(() => { if (display !== 'list') setGridSize(display); }, [display]);
   const surface = React.useRef<HTMLDivElement>(null);
   /* ⌘ (Ctrl) + the wheel, or a pinch, over the covers: a size bigger or smaller */
   useWheelZoom(surface, (bigger) => { if (display !== 'list') onDisplay(nextTileSize(display, bigger)); }, inPage);
@@ -724,17 +722,24 @@ export function ProjectsView({
           actions={<>
             {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
           </>} />
-        {/* the search at the left, the tools for the projects at the right */}
-        <SidePageToolbar className={styles.pageTools}>
+        {/* as every page's toolbar (the Library's files'): the search, the order and the view (marks only) at the left; a
+            rule, then what is done here at the right (a new folder, the recycle bin); a rule under it */}
+        <SidePageToolbar className={`${styles.pageTools} side-page-toolbar-ruled`}>
           <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
-          <span className="side-page-fill" {...dropProps(folderId)} />
-          {/* the order in words, covers or a list, the recycle bin: the same tools as the library's and the bin's */}
-          <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}
+          <SidePageMenuButton iconOnly align="start" icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
+            label={`${t('desktopNavigation.libSortLabel')} · ${t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}`}
             data={{ 'data-projects-sort': sort }}
             items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
-          <SidePageViewSwitch list={display === 'list'} onGrid={() => onDisplay(gridSize)} onList={() => onDisplay('list')}
-            gridLabel={`${t(`resourceCenter.view_${gridSize}`)} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`} listLabel={t('resourceCenter.view_list')} />
+          <SidePageMenuButton iconOnly align="start" icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
+            label={`${t('desktopNavigation.libView')} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`}
+            items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })),
+              { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => onDisplay('list') }]} />
+          <span className="side-page-fill" {...dropProps(folderId)} />
+          <span className="side-page-tool-sep" aria-hidden />
+          <Tooltip label={t('projects.newFolder')} side="bottom">
+            <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
+          </Tooltip>
           {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
             <button type="button" className="side-page-icon" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
           </Tooltip> : null}

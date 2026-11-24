@@ -19,13 +19,13 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, Pencil, FolderOpen, List, PanelRight, FolderPlus, HardDrive,
+  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, HardDrive,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
-import { inOwnPacks, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
+import { inOwnPacks, inOwnPacksRel, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
@@ -136,7 +136,6 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, 232);
   const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
   const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[]; end?: boolean } | null>(null);
-  const barMenuAt = (from: HTMLElement, items: ContextMenuEntry[]) => { const r = from.getBoundingClientRect(); setBarMenu({ x: r.left, y: r.bottom + 4, items }); };
   const command = (id: string, icon: React.ReactNode, label: string, off: boolean, run: (from: HTMLElement) => void) => (
     <button key={id} type="button" className="files-command" data-files-command={id} aria-label={label} title={label} disabled={off} onClick={(e) => run(e.currentTarget)}>{icon}</button>
   );
@@ -196,7 +195,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       && (spot !== 'film' || film.inFilm.has(file.path))
       && (browsing || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
     /* the person's own packs' folder is 素材's */
-    return { ...listing, files: keep, dirs: listing.dirs.filter((d) => !inOwnPacks(d)) };
+    return { ...listing, files: keep, dirs: listing.dirs.filter((d) => !inOwnPacksRel(d)), made: (listing.made ?? []).filter((d) => !inOwnPacksRel(d)) };
   }, [listing, JSON.stringify(rule), starred, words, browsing, spot, film]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (next: string) => {
@@ -209,6 +208,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const listed = new Set((shown?.files ?? []).map((f) => f.path));
   const chosen = selection.length > 1 ? selection.filter((f) => listed.has(f.path)) : picked && listed.has(picked.path) ? [picked] : [];
   const crumbs = browsing && at ? at.split('/') : [];
+  /* a place under the packs' folder (kept from before): the top of 文件 instead */
+  React.useEffect(() => { if (spot === 'all' && at && inOwnPacksRel(at)) setAt(''); }, [spot, at]);
   React.useEffect(() => { sideHistory.here({ page: 'library', place: spot, at: folder ? at : '' }); }, [spot, at, folder]);
   const chooseRef = React.useRef<(next: string) => void>(() => {});
   chooseRef.current = (next: string) => { if (next !== spot) choose(next); };
@@ -288,7 +289,6 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       </React.Fragment>;
     })}
   </>;
-  const chosenStarred = chosen.length > 0 && chosen.every((f) => starred.has(f.path));
   const empty = ready && listing.ready && !listing.files.length && !listing.dirs.length && spot === 'all' && !query.trim();
 
   /* the filters: a menu of them; each one on, a chip to take off; all of them kept as a smart collection */
@@ -385,35 +385,25 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
             {/* the command bar (Windows 11's File Explorer's): what comes in; what is done to the files picked; the order,
                 the view, the filters, tidying up; at its end the switch of the details pane */}
             <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
-              {command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), !browsing, () => commands.current?.newFolder())}
-              <span className="files-sep" aria-hidden />
-              {command('rename', <Pencil size={16} strokeWidth={1.7} />, t('assets.rename'), chosen.length !== 1, () => commands.current?.rename(chosen[0]!.path))}
-              {command('star', <Star size={16} strokeWidth={1.7} fill={chosenStarred ? 'currentColor' : 'none'} />, t(chosenStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), !chosen.length,
-                () => { for (const f of chosen) void starSaved(f.path, !chosenStarred); })}
-              {command('asset', <Package size={16} strokeWidth={1.7} />, t('desktopNavigation.libAddToAssets'), !chosen.length,
-                (el) => barMenuAt(el, assetPackItems(ownAll, chosen.map((f) => f.path), t('desktopNavigation.libNewPackName'), language, (pack) => choose(`cat:${pack.kind}`))))}
-              {command('reveal', <FolderOpen size={16} strokeWidth={1.7} />, t('exportTray.reveal'), chosen.length !== 1, () => savedActions.reveal(chosen[0]!.path))}
-              {command('delete', <Trash2 size={16} strokeWidth={1.7} />, t('assets.delete'), !chosen.length, () => { for (const f of chosen) void savedActions.remove(f.path); setPicked(null); setSelection([]); })}
-              <span className="side-page-fill" />
               <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
+              {/* the filters (and the two ways to tidy up: the unused, the duplicates), the order, the view: marks only */}
+              <SidePageMenuButton iconOnly align="start" icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
+                label={chips.length ? `${t('desktopNavigation.libFilter')} · ${chips.length}` : t('desktopNavigation.libFilter')}
+                data={chips.length || spot === 'unused' || spot === 'duplicates' ? { 'data-active': '', 'data-library-filter': String(chips.length) } : { 'data-library-filter': '0' }}
+                items={[...(spot === 'duplicates' ? [] : filterItems), { id: 'sep-tidy', separator: true },
+                  { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose(spot === 'unused' ? 'all' : 'unused') },
+                  { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose(spot === 'duplicates' ? 'all' : 'duplicates') }]} />
               {spot === 'duplicates' ? null : <>
-                <SidePageMenuButton icon={<ListFilter size={15} strokeWidth={1.8} aria-hidden />} label={chips.length ? `${t('desktopNavigation.libFilter')} · ${chips.length}` : t('desktopNavigation.libFilter')}
-                  data={{ 'data-library-filter': String(chips.length) }} items={filterItems} />
-              </>}
-              {/* 整理: what no film took, the same bytes kept twice */}
-              <SidePageMenuButton icon={<Sparkles size={15} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libMaintain')}
-                items={[
-                  { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose('unused') },
-                  { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose('duplicates') },
-                ]} />
-              {spot === 'duplicates' ? null : <>
-                <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={t(`media.sort_${sort}`)}
+                <SidePageMenuButton iconOnly align="start" icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${t(`media.sort_${sort}`)}`}
                   items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
-                <SidePageMenuButton icon={display === 'list' ? <List size={15} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={15} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
+                <SidePageMenuButton iconOnly align="start" icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
                   items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => show(size) })),
                     { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => show('list') }]} />
               </>}
-              <span className="files-sep" aria-hidden />
+              <span className="side-page-fill" />
+              <span className="side-page-tool-sep" aria-hidden />
+              {/* what is done here: a new folder (全部文件's); the details pane's switch */}
+              {command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), !browsing, () => commands.current?.newFolder())}
               <button type="button" className="files-details-toggle" aria-pressed={detailsOn} aria-label={t('desktopNavigation.libDetailsPane')} title={t('desktopNavigation.libDetailsPane')} onClick={() => keepDetails(!detailsOn)}>
                 <PanelRight size={16} strokeWidth={1.7} aria-hidden />
               </button>
