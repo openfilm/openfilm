@@ -151,6 +151,11 @@ export type TileSize = (typeof TILE_SIZES)[number];
 /** The next size from `size`, bigger or smaller (the same at either end). */
 export const nextTileSize = (size: TileSize, bigger: boolean): TileSize =>
   TILE_SIZES[Math.max(0, Math.min(TILE_SIZES.length - 1, TILE_SIZES.indexOf(size) + (bigger ? 1 : -1)))]!;
+/** The four steps ⌘ and the scroll (a pinch) go through: the list the smallest, then the tiles' sizes. */
+export const VIEW_STEPS = ['list', ...TILE_SIZES] as const;
+export type ViewStep = (typeof VIEW_STEPS)[number];
+export const nextView = (view: ViewStep, bigger: boolean): ViewStep =>
+  VIEW_STEPS[Math.max(0, Math.min(VIEW_STEPS.length - 1, VIEW_STEPS.indexOf(view) + (bigger ? 1 : -1)))]!;
 
 /**
  * ⌘ (Ctrl) and the scroll wheel, or a pinch on a trackpad, over `target`: the tiles a size bigger or smaller, a step

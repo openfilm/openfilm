@@ -157,7 +157,9 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     /* folders as the pane names them: from the top shown */
     const within = (paths: Iterable<string>) => (base ? [...paths].flatMap(path => (path.startsWith(`${base}/`) ? [path.slice(base.length + 1)] : [])) : [...paths]);
     return { ...listing, meta: body.catalog?.items ?? {}, dupes: body.dupes ?? {}, dirs: within(dirs), made: within(dirs), scannedDirs: [...within(scanned.current), ...(base && scanned.current.has(base) ? [''] : [])], loading: !same || loaded?.revision !== seen,
-      ready: Boolean(same && loaded?.revision === seen && !failed), error: failed };
+      /* read again (the window focused, a file changed): what it had stays shown until the new reading is in, so the
+         files never blink out and back */
+      ready: Boolean(same && !failed), error: failed };
   }, [raw, loaded, key, facts, failed, seen, at, base]);
 }
 

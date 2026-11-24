@@ -995,7 +995,7 @@ html .of-menu { border-color: var(--menu-border); }
   position: absolute; inset: 0; pointer-events: none;
 }
 .folder-art > span { position: absolute; }
-.folder-art-back { left: 17%; right: 17%; top: 15%; bottom: 7%; border-radius: 3px 8px 8px 8px; background: var(--folder-back); }
+.folder-art-back { left: 17%; right: 17%; top: 15%; bottom: 7%; border-radius: 0 8px 8px 8px; background: var(--folder-back); }
 .folder-art-back::before { content: ''; position: absolute; left: 0; bottom: 100%; width: 38%; height: 9%; min-height: 6px; border-radius: 6px 8px 0 0; background: inherit; }
 .folder-art-sheet { left: 22%; right: 22%; top: 21%; bottom: 26%; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--text) 30%, var(--bg-panel)); box-shadow: 0 1px 4px rgba(0, 0, 0, .28); }
 .folder-art-sheet[data-under] { transform: translate(6%, -7%) rotate(5deg); opacity: .85; }
@@ -1008,3 +1008,8 @@ html .of-menu { border-color: var(--menu-border); }
 }
 .folder-art[data-open] .folder-art-front { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 55%, var(--folder-front-top)), color-mix(in srgb, var(--accent) 45%, var(--folder-front))); }
 .folder-art-count { position: absolute; right: 8px; bottom: 6px; display: flex; align-items: center; gap: 3px; color: var(--text-muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* the folder small, as a list's row's icon (its box: .folder-row-icon, in the row's pictures' column) */
+.folder-row-icon { position: absolute; top: 50%; left: 50%; width: 26px; height: 21px; transform: translate(-50%, -50%); }
+.folder-art[data-mini] .folder-art-back { left: 0; right: 0; top: 14%; bottom: 0; border-radius: 0 3px 3px 3px; }
+.folder-art[data-mini] .folder-art-back::before { width: 42%; height: 16%; min-height: 0; border-radius: 2px 3px 0 0; }
+.folder-art[data-mini] .folder-art-front { left: 0; right: 0; top: 34%; bottom: 0; border-radius: 3px; box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent); }

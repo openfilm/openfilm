@@ -42,7 +42,7 @@ import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
 import { api } from '@/api';
 import { CategoryIcon } from './library/icons';
 import {
-  nextTileSize, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch,
+  nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch,
   useWheelZoom, ZOOM_KEY, type TileSize,
 } from './SidePage';
 
@@ -208,7 +208,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     try { localStorage.setItem(PLACE_KEY, next); } catch { /* private window */ }
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
-  useWheelZoom(files, (bigger) => { if (display !== 'list') show(nextTileSize(display, bigger)); }, ready);
+  /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
+  useWheelZoom(files, (bigger) => show(nextView(display, bigger)), ready);
   /* the files picked, while they are still listed */
   const listed = new Set((shown?.files ?? []).map((f) => f.path));
   const chosen = selection.length > 1 ? selection.filter((f) => listed.has(f.path)) : picked && listed.has(picked.path) ? [picked] : [];

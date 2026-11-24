@@ -44,6 +44,7 @@ import {
 } from '@/lib/project-folders';
 import { posterRetryDelay, posterTry } from '@/lib/projects-page';
 import { ContextMenu } from './ContextMenu';
+import { FolderArt } from './FolderArt';
 import { projectMenuItems } from './ProjectMenu';
 import type { ContextMenuEntry } from './ContextMenu';
 import { browserSelectionRoots, selectBrowserItems } from '@/lib/project-browser';
@@ -52,7 +53,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { nextTileSize, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
+import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
 
 /**
@@ -168,7 +169,8 @@ export function ProjectsView({
   const [context, setContext] = React.useState<{ x: number; y: number; keys: string[] } | null>(null);
   const surface = React.useRef<HTMLDivElement>(null);
   /* ⌘ (Ctrl) + the wheel, or a pinch, over the covers: a size bigger or smaller */
-  useWheelZoom(surface, (bigger) => { if (display !== 'list') onDisplay(nextTileSize(display, bigger)); }, inPage);
+  /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
+  useWheelZoom(surface, (bigger) => onDisplay(nextView(display, bigger)), inPage);
   const search = React.useRef<HTMLInputElement>(null);
   const dragging = React.useRef<string[]>([]);
   const [dropTarget, setDropTarget] = React.useState<string | null | undefined>(undefined);
@@ -648,9 +650,7 @@ export function ProjectsView({
           <>
             <div className={`${styles.cover} ${folder ? styles.folderCover : ''}`}>
               {folder ? (
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <FolderGlyph className="h-[78%] w-[78%]" />
-                </div>
+                <FolderArt open={dropTarget === folder.id} />
               ) : inPage && project?.missing ? (
                 <div className={styles.missingCover}><FolderX size={26} strokeWidth={1.5} aria-hidden /></div>
               ) : (
@@ -676,7 +676,7 @@ export function ProjectsView({
           <>
             <div className={styles.name}>
               {folder ? (
-                <Folder size={23} className="mr-2" />
+                <span className={`${styles.thumbnail} ${styles.rowFolder}`}><span className="folder-row-icon"><FolderArt mini /></span></span>
               ) : (
                 <div className={styles.thumbnail}>
                   <PosterMedia project={project!} />
@@ -997,26 +997,6 @@ function readPreference<T extends string>(key: string, fallback: T, allowed: rea
   } catch {
     return fallback;
   }
-}
-
-function FolderGlyph({ className }: { className?: string }) {
-  const id = React.useId();
-  return (
-    <svg viewBox="0 0 72 56" aria-hidden className={className}>
-      <defs>
-        <linearGradient id={`${id}-front`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--folder-front-hi)" />
-          <stop offset="0.18" stopColor="var(--folder-front)" />
-          <stop offset="1" stopColor="var(--folder-front)" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M2 12c0-3.3 2.7-6 6-6h16.6c1.6 0 3.1.6 4.2 1.8l3.4 3.4c.8.8 1.9 1.2 3 1.2H64c3.3 0 6 2.7 6 6V48c0 3.3-2.7 6-6 6H8c-3.3 0-6-2.7-6-6Z"
-        fill="var(--folder-back)"
-      />
-      <rect x="2" y="20" width="68" height="34" rx="6" fill={`url(#${id}-front)`} />
-    </svg>
-  );
 }
 
 function InlineNameInput({

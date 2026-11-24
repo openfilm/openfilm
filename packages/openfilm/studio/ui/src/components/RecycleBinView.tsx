@@ -16,7 +16,7 @@ import { formatFileSize } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import shared from './ProjectsView.module.css';
-import { nextTileSize, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
+import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
 import bin from './RecycleBin.module.css';
 
 interface Recycled { id: string; name: string; from: string; at: string; kind: 'file' | 'folder' | 'project' | 'skill' | 'voice' | 'subject'; size: number }
@@ -41,7 +41,13 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
   const [tileSize, setTileSize] = React.useState<TileSize>('medium');
   const [marquee, setMarquee] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const area = React.useRef<HTMLDivElement>(null);
-  useWheelZoom(area, (bigger) => { if (layout === 'grid') setTileSize((size) => nextTileSize(size, bigger)); }, inPage);
+  /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
+  useWheelZoom(area, (bigger) => {
+    const next = nextView(layout === 'list' ? 'list' : tileSize, bigger);
+    if (next === 'list') { if (layout !== 'list') setLayout('list'); return; }
+    if (layout === 'list') setLayout('grid');
+    setTileSize(next);
+  }, inPage);
   const [items, setItems] = React.useState<Recycled[] | null>(null);
   const [picked, setPicked] = React.useState<string[]>([]);
   const anchor = React.useRef<string | null>(null);

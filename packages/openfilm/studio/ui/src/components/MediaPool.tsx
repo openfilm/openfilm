@@ -37,7 +37,6 @@ import {
   Copy,
   Scissors,
   ClipboardPaste,
-  Folder,
   ExternalLink,
   FolderInput,
   FolderSymlink,
@@ -84,6 +83,7 @@ import {
   type MediaLink,
 } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FolderArt } from './FolderArt';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { CLEAR, KIND_ICON, MediaPreview, useNearViewport } from './MediaPreview';
 import { useMediaImage } from '@/lib/media-queue';
@@ -1341,8 +1341,8 @@ export function MediaPool({
             ? `repeat(auto-fill, minmax(min(100%, ${RESOURCE_TILE_SIZE[browser.display.value]}px), ${RESOURCE_TILE_SIZE[browser.display.value]}px))`
             : `repeat(auto-fill, minmax(min(100%, ${browser?.display && browser.display.value !== 'list' ? RESOURCE_TILE_SIZE[browser.display.value] : browser?.tileMin ?? 104}px), 1fr))` }}>
             {rows ? (
-              <div className="flex h-6 shrink-0 select-none items-center gap-2 px-1.5 text-[11px] text-[var(--text-faint)]">
-                <span className="w-[46px] shrink-0" />
+              <div className="mb-1 flex h-7 shrink-0 select-none items-center gap-3 border-b border-[var(--frame-line,var(--border))] px-2 text-[11px] font-medium text-[var(--text-muted)]">
+                <span className="w-[40px] shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{t('media.sort_name')}</span>
                 <span className={COL_TYPE}>{t('assets.propType')}</span>
                 <span className={COL_DIMS}>{t('assets.propDimensions')}</span>
@@ -1484,11 +1484,13 @@ function NameInput({ value, onDone, onCancel }: { value: string; onDone: (name: 
 
 const TILE_BOX = 'relative aspect-video overflow-hidden rounded-md ring-2 transition';
 /** A row of the list view, and its small picture. */
-const ROW = 'group flex h-9 min-w-0 cursor-default select-none items-center gap-2 rounded-md px-1.5';
-const ROW_THUMB = 'relative aspect-video h-[26px] shrink-0 overflow-hidden rounded-[4px] bg-[var(--bg-hover)] ring-1 ring-[var(--border)]';
+const ROW = 'group flex h-9 min-w-0 cursor-default select-none items-center gap-3 rounded-md px-2';
+const ROW_THUMB = 'relative h-[26px] w-[40px] shrink-0 overflow-hidden rounded-[4px] bg-[var(--bg-hover)]';
+/** a row's icon (a folder, a file with no picture): in the pictures' column, unboxed */
+const ROW_ICON = 'relative h-[26px] w-[40px] shrink-0';
 /* the list's columns of facts, right of the name, as many as the pane is wide for (a container query on the list):
    the length always (a folder's count there), the size, the kind and the picture's size as it widens */
-const COL = 'shrink-0 truncate text-right text-[11px] tabular-nums text-[var(--text-faint)]';
+const COL = 'shrink-0 truncate text-right text-[11.5px] tabular-nums text-[var(--text-muted)]';
 const COL_TYPE = `${COL} hidden w-11 @min-[340px]:block`;
 const COL_DIMS = `${COL} hidden w-[76px] @min-[240px]:block`;
 const COL_SIZE = `${COL} hidden w-14 @min-[410px]:block`;
@@ -1500,31 +1502,6 @@ const extOf = (name: string) => /\.([^./\s]{1,8})$/.exec(name)?.[1] ?? '';
 const canAdd = (file: WorkspaceResource) => file.kind === 'video' || file.kind === 'image' || file.kind === 'audio' || file.kind === 'mg';
 /** A name as it is on disk: two spaces stay two (HTML would show one), so what the search is typed from is the name. */
 const KEEP_SPACES: React.CSSProperties = { whiteSpace: 'pre' };
-
-/**
- * A folder drawn as one: its back with its tab, what it holds (its first pictures, as sheets peeking out), its front
- * over them. Never a drag's target (pointer-events none), and drawn the same while a drag is over it: an element
- * swapped under the pointer mid-drag makes the browser leave and re-enter the tile on every move, so the highlight
- * flickers and the drop is lost. The look: globals.css .folder-art.
- */
-function FolderArt({ covers = [], sources, open = false, mark = null, count = 0 }: {
-  covers?: readonly WorkspaceResource[]; sources?: MediaSources; open?: boolean; mark?: React.ReactNode; count?: number;
-}) {
-  const sheets = sources ? covers.slice(0, 2) : [];
-  return (
-    <span className="folder-art" data-open={open || undefined} aria-hidden>
-      <span className="folder-art-back" />
-      {sheets.slice().reverse().map((file, i) => (
-        <span key={file.path} className="folder-art-sheet" data-under={sheets.length === 2 && i === 0 ? '' : undefined}>
-          {file.kind === 'mg' ? <PagePoster file={file} sources={sources!} /> : <MediaPreview file={file} sources={sources!} />}
-        </span>
-      ))}
-      <span className="folder-art-front">
-        {mark || count ? <span className="folder-art-count">{mark}{count ? <span>{count}</span> : null}</span> : null}
-      </span>
-    </span>
-  );
-}
 
 /**
  * A folder as a folder (FolderArt): its first pictures peeking out of it, so it reads as what it holds at a glance; an
@@ -1554,15 +1531,14 @@ function FolderTile(p: {
       <div className={`${ROW} ${on ? 'bg-[var(--bg-pressed)]' : 'hover:bg-[var(--bg-hover)]'} ${p.target ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
         data-media-folder="" data-offline={p.offline ? "" : undefined} title={p.offline} data-cut={p.cut || undefined} data-selected={p.selected || undefined} data-media-key={p.pickKey} draggable={!p.renaming} onDragStart={p.onDragStart}
         onClick={p.onPress} onDoubleClick={p.onOpen} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onMenu(e); }} {...p.drop}>
-        <span className={ROW_THUMB}>
-          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            {p.target ? <FolderOpen size={15} className="text-[var(--accent)]" /> : p.offline ? <Unplug size={15} className="text-[var(--text-faint)]" /> : p.linked ? <FolderSymlink size={15} className="text-[var(--text-muted)]" /> : <Folder size={15} className="text-[var(--text-muted)]" />}
-          </span>
+        <span className={ROW_ICON}>
+          <span className="folder-row-icon"><FolderArt mini open={p.target} /></span>
+          {p.offline || p.linked ? <span className="absolute bottom-0 right-0.5 text-[var(--text-muted)]">{p.offline ? <Unplug size={10} /> : <FolderSymlink size={10} />}</span> : null}
           {p.progress != null ? <UploadBar ratio={p.progress} /> : null}
         </span>
         <span className="min-w-0 flex-1">
           {p.renaming ? <NameInput value={p.name} onDone={p.onRename} onCancel={p.onCancelRename} />
-            : <span className={`block truncate text-[12.5px] font-medium ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.name}</span>}
+            : <span className="block truncate text-[12.5px] text-[var(--text)]" style={KEEP_SPACES}>{p.name}</span>}
         </span>
         <span className={COL_TYPE} />
         <span className={COL_DIMS} />
@@ -1577,13 +1553,13 @@ function FolderTile(p: {
       onClick={p.onPress} onDoubleClick={p.onOpen} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onMenu(e); }} {...p.drop}>
       <div className="pt-[7px]">
         <div className={`${TILE_BOX} folder-tile ${on ? 'ring-[var(--accent)]' : 'ring-transparent'}`} data-on={on || undefined}>
-          <FolderArt covers={p.covers} sources={p.sources} open={p.target} mark={mark} count={p.count} />
+          <FolderArt sheets={p.covers.slice(0, 2).map((file) => (file.kind === 'mg' ? <PagePoster key={file.path} file={file} sources={p.sources} /> : <MediaPreview key={file.path} file={file} sources={p.sources} />))} open={p.target} mark={mark} count={p.count} />
           {p.progress != null ? <UploadBar ratio={p.progress} /> : null}
         </div>
       </div>
-      <div data-card-caption="" className="mt-1 min-w-0 px-0.5">
+      <div data-card-caption="" className="mt-1 min-w-0 px-0.5 text-center">
         {p.renaming ? <NameInput value={p.name} onDone={p.onRename} onCancel={p.onCancelRename} />
-          : <div className={`truncate text-[12px] font-medium ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.name}</div>}
+          : <div className="truncate text-[12px] font-medium text-[var(--text)]" style={KEEP_SPACES}>{p.name}</div>}
       </div>
     </div>
   );
@@ -1594,9 +1570,7 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
   if (row) {
     return (
       <div className={`${ROW} bg-[var(--bg-hover)]`} data-media-new-folder="">
-        <span className={`${ROW_THUMB} ring-[var(--accent)]`}>
-          <span className="pointer-events-none absolute inset-0 flex items-center justify-center"><Folder size={15} className="text-[var(--text-muted)]" /></span>
-        </span>
+        <span className={ROW_ICON}><span className="folder-row-icon"><FolderArt mini /></span></span>
         <span className="min-w-0 flex-1">
           {onDone ? <NameInput value={label} onDone={onDone} onCancel={onCancel ?? (() => {})} />
             : <span className="block truncate text-[12.5px] font-medium text-[var(--text)]" style={KEEP_SPACES}>{label}</span>}
@@ -1609,7 +1583,7 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
       <div className="pt-[7px]">
         <div className={`${TILE_BOX} folder-tile ring-[var(--accent)]`} data-on=""><FolderArt /></div>
       </div>
-      <div className="mt-1 min-w-0 px-0.5">
+      <div className="mt-1 min-w-0 px-0.5 text-center">
         {onDone ? <NameInput value={label} onDone={onDone} onCancel={onCancel ?? (() => {})} />
           : <div className="truncate text-[12px] font-medium text-[var(--text)]" style={KEEP_SPACES}>{label}</div>}
       </div>
@@ -1653,6 +1627,8 @@ function FileTile(p: {
   const bundle = p.file.bundle;
   const lit = p.lit || p.revealed;
   const FileIcon = KIND_ICON[p.file.kind];
+  /* a row's picture: the file's own where it has one (a picture, a video, a page), else its kind's icon */
+  const pictured = !p.deferPreview && !p.file.link?.missing && (p.file.kind === 'image' || p.file.kind === 'video' || p.file.kind === 'mg');
   const name = p.where ? p.file.path : p.file.name;
   const addedBadge = p.addedLabel ? (
     <span data-media-added="" className="truncate rounded bg-black/65 px-1 text-[9.5px] font-semibold leading-[15px] text-white/90">{p.addedLabel}</span>
@@ -1691,8 +1667,8 @@ function FileTile(p: {
     >
       {p.row ? (
         <>
-          <span className={`${ROW_THUMB} pointer-events-none`}>
-            {p.deferPreview || p.file.link?.missing ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]"><FileIcon size={20} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}
+          <span className={`${pictured ? ROW_THUMB : ROW_ICON} pointer-events-none`}>
+            {!pictured ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-muted)]"><FileIcon size={17} strokeWidth={1.6} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}
             {addedBadge ? <span className="absolute inset-x-0.5 top-0.5 z-10 flex">{addedBadge}</span> : null}
             {p.file.proxy && p.file.proxy.state !== 'ready' && p.file.proxy.state !== 'failed' ? <UploadBar ratio={p.file.proxy.state === 'making' ? p.file.proxy.ratio ?? 0 : -1} /> : null}
           </span>
@@ -1701,7 +1677,7 @@ function FileTile(p: {
               : (
                 <span className="flex min-w-0 items-center gap-1" title={p.linkLabel}>
                   {p.file.link ? (p.file.link.missing ? <Unlink size={12} className="shrink-0 text-[var(--err)]" /> : <Link2 size={12} className="shrink-0 text-[var(--text-faint)]" />) : null}
-                  <span className={`block truncate text-[12.5px] ${p.file.link?.missing ? 'text-[var(--text-faint)]' : p.selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.file.name}</span>
+                  <span className={`block truncate text-[12.5px] ${p.file.link?.missing ? 'text-[var(--text-faint)]' : 'text-[var(--text)]'}`} style={KEEP_SPACES}>{p.file.name}</span>
                 </span>
               )}
             {p.where ? <span className="block truncate text-left text-[11px] text-[var(--text-faint)]" dir="rtl"><bdi>{p.where}</bdi></span> : null}
@@ -1748,7 +1724,7 @@ function FileTile(p: {
       </div>
       <div data-card-caption="" className="mt-1 min-w-0 px-0.5">
         {p.renaming ? <NameInput value={p.file.name} onDone={p.onRename} onCancel={p.onCancelRename} />
-          : <div className={`truncate text-[12px] ${p.selected ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} style={KEEP_SPACES}>{p.file.name}</div>}
+          : <div className="truncate text-[12px] text-[var(--text)]" style={KEEP_SPACES}>{p.file.name}</div>}
         {p.refined ? (() => {
           const size = p.file.w && p.file.h ? `${p.file.w} × ${p.file.h}` : p.file.size ? formatFileSize(p.file.size) : '';
           return <div data-card-meta="" className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-[var(--text-faint)]"><span className="shrink-0">{p.typeText}</span>{size ? <><span aria-hidden>·</span><span className="truncate tabular-nums">{size}</span></> : null}</div>;
