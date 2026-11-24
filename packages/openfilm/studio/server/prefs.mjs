@@ -15,12 +15,14 @@
  *   libraryCategories  the library drawer's categories as the person arranged them (Settings › Advanced): their order and
  *                 the ones turned off, by name (null: OpenFilm's order, all on); the media always first and on
  *   packNames     the names the person gave packs that are not theirs (as a contact's note: theirs alone, the pack's
- *                 own name kept), by the pack's id (null: none)
+ *                 own name kept), by the pack's id (null: none); a pack of before that moved is read by its id now
+ *                 (library.mjs packNamesNow)
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
 import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
+import { packNamesNow } from './library.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
@@ -116,7 +118,8 @@ const file = () => join(studioHome(), 'prefs.json');
 export function readPrefs() {
   let own = null;
   try { own = JSON.parse(readFileSync(file(), 'utf8')); } catch { /* none yet */ }
-  return { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
+  const prefs = prefsOf(own);
+  return { ...prefs, packNames: packNamesNow(prefs.packNames), projectsFolder: chosenFolder('projectsFolder') };
 }
 
 /**

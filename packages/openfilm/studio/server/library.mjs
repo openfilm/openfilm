@@ -318,6 +318,21 @@ export function packsNow(id) {
 }
 
 /**
+ * The names the person gave packs (prefs.mjs packNames), each on the pack it is now: a pack of before that went into
+ * one pack, that pack's (a name is one pack's, so one that went into several keeps its old id, which names nothing);
+ * a name already given the pack now stays.
+ * @param {Record<string, string> | null} names @returns {Record<string, string> | null}
+ */
+export function packNamesNow(names) {
+  if (!names) return names;
+  const out = /** @type {Record<string, string>} */ ({});
+  const moved = Object.entries(names).map(([id, name]) => { const now = packsNow(id); return /** @type {[string, string, string]} */ ([id, now.length === 1 ? now[0] : id, name]); });
+  for (const [id, to, name] of moved) if (id === to) out[id] = name;
+  for (const [id, to, name] of moved) if (id !== to && !(to in out)) out[to] = name;
+  return out;
+}
+
+/**
  * OpenFilm's groups the person took out (`openfilm/<category>/<group>`), as packs now (`to`: packsNow, or movedPacks
  * for the Community's names before it has them). A pack now holds the things of one or more groups of before, so it is
  * out only when every one of those was taken out: one of several taken out leaves it in. (A maker's pack the person had

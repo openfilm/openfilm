@@ -241,6 +241,10 @@ test('the starter packs go in once, but those the person took out; one started l
   /* in: the mood effects, and the style effects all the same, since someone's pack the person had added went into them */
   assert.deepEqual(lib.libraryAdded(), ['openfilm/effects-style', 'openfilm/effects-mood']);
   assert.deepEqual(lib.libraryFavorites(), [glitch.id, 'pack:openfilm/effects-mood', 'pack:openfilm/effects-style'], 'a star on a group of before is on each pack it went into');
+  /* the names given packs: one of before that went into one pack is that pack's; one that went into several, none's;
+     one given the pack now stays */
+  assert.deepEqual(lib.packNamesNow({ 'someone/glows': 'Glows', 'openfilm/effect/weather': 'Weather', 'openfilm/effects-mood': 'My mood', 'openfilm/effect/light': 'Light' }),
+    { 'openfilm/effect/light': 'Light', 'openfilm/effects-mood': 'My mood', 'openfilm/effects-style': 'Glows' });
   /* the person takes them out: they stay out; the pack this catalog does not know is still kept */
   lib.setLibraryAdded([]);
   assert.deepEqual(lib.libraryAdded(), []);
