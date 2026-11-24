@@ -260,3 +260,21 @@
 .library-ask { flex: none; padding: 0 var(--page-x) 10px; margin-top: -4px; }
 .library-ask button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); border-radius: 14px; color: var(--text-muted); font-size: 12.5px; }
 .library-ask button:hover { border-color: color-mix(in srgb, var(--text) 40%, transparent); color: var(--text); }
+
+/* The Library's places of what is shown, as chips over it (as the chat's Assets has them under 资源库): the media's
+   files and packs, a kind's all, starred and packs (components/LibraryPage, library/LibraryKind) */
+.library-places { display: flex; flex: none; align-items: center; gap: 6px; overflow-x: auto; padding: 2px var(--page-x, 32px) 10px; scrollbar-width: none; }
+.library-place { display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-muted); font-size: 12px; white-space: nowrap; transition: color 120ms, border-color 120ms; }
+.library-place:hover { color: var(--text); }
+.library-place[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.library-places-gap { flex: none; width: 1px; height: 14px; margin: 0 2px; background: var(--border-strong); }
+/* a kind's things: cards as the Assets draws them, larger; the sounds a list */
+.library-kind { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; padding: 4px var(--page-x, 32px) 32px; }
+.library-kind-grid { display: grid; gap: 16px 12px; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); align-content: start; }
+.library-kind-grid[data-wide] { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.library-kind-rows { display: flex; flex-direction: column; gap: 2px; }
+.library-kind-empty { margin: 48px 0; color: var(--text-muted); font-size: 13px; text-align: center; }
+.library-kind-more { align-self: center; margin-top: 20px; }
+.library-details-out { align-self: flex-start; margin-top: 16px; color: var(--text-muted); }
+/* the Tools and the packs: the Community's pane, as the page's own */
+.library-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }

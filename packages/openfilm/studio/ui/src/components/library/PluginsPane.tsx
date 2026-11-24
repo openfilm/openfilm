@@ -23,10 +23,11 @@ import {
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
+import { sideHistory } from '@/lib/side-history';
 import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useKeyHint } from '@/lib/keymap-store';
 import type { ActionId } from '@/lib/keymap';
-import { EXAMPLE_PAGE, openExample, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
+import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
 import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
@@ -135,6 +136,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const words = useSkillWords();
   const pluginWords = usePluginWords();
   const own = usePlugins();
+  /* what the person bookmarked in the Community (its 已收藏) */
+  const social = useSocial();
   /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
      submissions is read again after each) */
   const [sharing, endSharing] = useAskedShare();
@@ -557,7 +560,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* Mine: what the person has, managed as Settings lists things. What can be updated first; their plugins in their
      order (dragged to change it: the top right's menu and its keys follow), each on its switch; their skills, each on
      its switch; what an agent brings of its own and what it connects to, folded into a line each */
-  if (line === 'mine') {
+  /* the Community's 已收藏 (`mine`) is what was bookmarked there only; what the person has is the Library's: its Tools
+     (`tools`: plugins, skills, connectors, their updates) and its packs (`packs`: the Community's saved) */
+  if (line === 'mine' || line === 'tools' || line === 'packs') {
+    const tools = line === 'tools';
     const theirBenches = listed.filter((k) => isPlugin(k));
     const skillOf = new Map(theirBenches.map((k) => [k.uid, k]));
     /* the workbenches, in the order the top right shows them; the connectors apart, with the agents' own (no place up there) */
@@ -635,22 +641,23 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           ) };
       }),
     ];
-    const nothing = !benchItems.length && !connectorRows.length && !connectors.length && !skillRows.length && !agentsOwn.length && !packRows.length;
+    const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
+      : !benchItems.length && !connectorRows.length && !connectors.length && !skillRows.length && !agentsOwn.length;
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
-      <PluginsPage key={line} title={inPage ? t('communityHome.saved') : t('assetDrawer.place_mine')} note={nothing ? undefined : count}>
+      <PluginsPage key={line} title={line === 'tools' ? t('desktopNavigation.libTools') : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools ? undefined : count}>
         {consent.dialog}
         {status}
-        {/* what the person saved in the Community to come back to, the newest first */}
-        <SavedShelf card={shelfCard} find={(entry) => {
+        {/* what the person bookmarked in the Community to come back to, the newest first */}
+        {line === 'mine' ? <SavedShelf card={shelfCard} find={(entry) => {
           const skill = listed.find((k) => skillEntry(k.uid) === entry);
           if (skill) return { kind: 'skill', key: entry, skill };
           const example = examples.find((e) => e.owner && exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) === entry);
           if (example) return { kind: 'example', key: entry, example };
           const pack = (library?.packs ?? []).find((p) => packEntry(p) === entry);
           return pack ? { kind: 'pack', key: entry, pack } : null;
-        }} />
-        {updates.length ? (
+        }} /> : null}
+        {tools && updates.length ? (
           <Shelf title={t('assetDrawer.updates')}>
             <GroupList items={updates.map((k): GroupItem => ({
               key: `update:${k.uid}`, icon: <SkillMark skill={k} size={36} />, title: words(k).title, onOpen: () => open(k.uid),
@@ -660,12 +667,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             }))} />
           </Shelf>
         ) : null}
-        {benchItems.length ? (
+        {tools && benchItems.length ? (
           <Shelf title={t('assetDrawer.tab_plugins')} note={benchItems.length > 1 ? t('assetDrawer.dragToSort') : undefined}>
             <BenchGrid items={benchItems} onOrder={(ids) => { void setWorkbenchOrder(ids); }} />
           </Shelf>
         ) : null}
-        {skillRows.length || agentsOwn.length ? (
+        {tools && (skillRows.length || agentsOwn.length) ? (
           <Shelf title={t('assetDrawer.tab_skills')} note={t('assetDrawer.note_mineSkills')}>
             {skillRows.length ? <GroupList items={skillRows} /> : null}
             {agentsOwn.map((g) => (
@@ -680,12 +687,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             ))}
           </Shelf>
         ) : null}
-        {packRows.length ? (
+        {line === 'packs' && packRows.length ? (
           <Shelf title={t('assetDrawer.minePacks')} note={t('assetDrawer.note_minePacks')}>
             <GroupList items={packRows} />
           </Shelf>
         ) : null}
-        {connectorRows.length || connectors.length ? (
+        {tools && (connectorRows.length || connectors.length) ? (
           <Shelf title={t('assetDrawer.connectors')} note={t('assetDrawer.note_connectors')}>
             {connectorRows.length ? <GroupList items={connectorRows} /> : null}
             {connectors.map((g) => (
@@ -700,7 +707,9 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             ))}
           </Shelf>
         ) : null}
-        {nothing ? <Empty text={t(q ? 'assetDrawer.noSkillsFound' : 'assetDrawer.mineNone')} action={q ? undefined : { label: t('assetDrawer.tab_plugins'), run: () => showPluginsLine('plugins') }} /> : null}
+        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
+          : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
+          : <Empty text={t(q ? 'assetDrawer.noSkillsFound' : 'assetDrawer.mineNone')} action={q ? undefined : { label: t('assetDrawer.tab_plugins'), run: () => openPlugins({ line: 'plugins' }) }} />) : null}
       </PluginsPage>
     );
   }
@@ -1338,6 +1347,9 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
   const actions = !here ? <PageButton kind="main" onClick={onAdd}>{t('assetDrawer.get')}</PageButton> : (
     <>
       {newer ? <PageButton kind="main" onClick={onUpdate}><RefreshCw size={13} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</PageButton> : null}
+      {/* saved: where it is now, the Library (on its first kind) */}
+      {studioHost?.conversations && pack.cats[0] ? <PageButton kind="main" onClick={() => { closePlugins(); sideHistory.open({ page: 'library', place: (pack.cats[0] as string) === 'media' ? `cat:media:${pack.group}` : `cat:${pack.cats[0]}:${pack.group}`, at: '' }); }}>
+        <ArrowUpRight size={13} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</PageButton> : null}
       <PageButton kind="danger" onClick={onRemove}><Trash2 size={13} aria-hidden />{t('assetDrawer.packRemove')}</PageButton>
       <span className="ml-1 inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
     </>

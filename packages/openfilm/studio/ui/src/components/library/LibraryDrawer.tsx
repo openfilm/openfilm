@@ -53,6 +53,8 @@ import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
 import { CoversPane, type CoversActions, type CoversLine } from './CoversPane';
 import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
 import { GenerationPane } from './GenerationPane';
+import { KIND_STARRED } from './LibraryKind';
+import { packEntry, useSocial } from '@/lib/community-social';
 
 type OwnCategory = 'media' | 'voice' | 'captions' | 'cover' | 'coverPicture' | LibraryCategory;
 /** One of OpenFilm's own categories, or a plugin's tab (by its plugin's id). */
@@ -99,6 +101,8 @@ const GENERATE = '@generate';
    of it that they have not got yet (`@get`, or one of its packs: `@get:<pack>`) */
 const HAVE = '@have';
 const GET = '@get';
+/* 社区's packs the person bookmarked there (not saved: a bookmark is not the Library's) */
+const BOOKMARKED = `${GET}:@bookmarked`;
 const PRESETS = 'presets';
 const ART = 'art';
 const TEMPLATES = 'tpl';
@@ -320,6 +324,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     return new Set([...seen].filter((g) => !other.has(g)));
   }, [index, cat]);
   const getting = group === GET || group.startsWith(`${GET}:`);
+  /* the groups of the packs bookmarked in the Community */
+  const social = useSocial();
+  const bookmarked = React.useMemo(() => new Set((index?.packs ?? []).filter((p) => { const entry = packEntry(p); return entry !== null && social.saved.includes(entry); }).map((p) => p.group)),
+    [index, social.saved]);
   const shown = React.useMemo(() => {
     const [section, of] = group.split(':');
     const named = (item: LibraryItem) => Object.values(item.name).some((n) => n?.toLowerCase().includes(q)) || item.tags?.some((tag) => tag.toLowerCase().includes(q));
@@ -330,7 +338,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       if (getting ? !item.by || got : !got) return false;
       const text = cat === 'text' ? textKind(item) : null;
       if (cat === 'text' && !text) return false;
-      if (getting) return (cat !== 'text' || text === ART || text === TEMPLATES) && (group === GET || item.group === group.slice(GET.length + 1)) && (!q || named(item));
+      if (getting) return (cat !== 'text' || text === ART || text === TEMPLATES)
+        && (group === GET || (group === BOOKMARKED ? bookmarked.has(item.group) : item.group === group.slice(GET.length + 1))) && (!q || named(item));
       if (q) return named(item);
       if (group === HAVE) return cat !== 'text' || text === ART || text === TEMPLATES;
       /* the starred of this category, whatever their groups */
@@ -341,7 +350,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       if (cat === 'text') return text === section && (of ? item.group === of : !item.by);
       return item.group === group;
     }).sort((a, b) => Number(Boolean(a.still)) - Number(Boolean(b.still)));
-  }, [index, cat, q, group, added, hidden, favorites, getting]);
+  }, [index, cat, q, group, added, hidden, favorites, getting, bookmarked]);
   /* the person's own files starred: under the media's 收藏, beside the library's things starred */
   const mineStarred = cat === 'media' && group === STARRED;
   const starredListing = useSavedListing(mineStarred && isShown, true, { view: 'starred' });
@@ -777,19 +786,34 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
     ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
   ];
-  const morePack = getting && group !== GET ? group.slice(GET.length + 1) : null;
+  const morePack = getting && group !== GET && group !== BOOKMARKED ? group.slice(GET.length + 1) : null;
+  /* the Library page's place that is the one shown here (components/LibraryPage): the media's files or one of its
+     packs; a kind (cat:<kind>), its starred or one of its packs after */
+  const libraryPlace = (): string => {
+    if (cat === 'media') {
+      if (current.kind === 'view') return current.key.slice('library:'.length);
+      if (current.kind === 'folder') return current.key;
+      return group === STARRED ? 'starred' : group && group !== HAVE ? `cat:media:${group}` : 'all';
+    }
+    const pack = group.includes(':') ? group.slice(group.indexOf(':') + 1) : group;
+    if (group === STARRED) return `cat:${cat}:${KIND_STARRED}`;
+    if (!group || group === HAVE || group === ART || group === TEMPLATES || group === PRESETS || group === NEW_TEXT) return `cat:${cat}`;
+    return `cat:${cat}:${pack}`;
+  };
   const chipRow = place === 'library' || place === 'community' ? (
     <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips={place}>
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
         {place === 'library' ? libraryChips : [
           groupChip(GET, t('assetDrawer.all'), () => pickGroup(GET)),
+          /* what was bookmarked in the Community, at hand where it is used (saved as it is put in the film) */
+          groupChip(BOOKMARKED, t('social.saved'), () => pickGroup(BOOKMARKED)),
           ...morePacks.map((p) => groupChip(`${GET}:${p.id}`, p.name, () => pickGroup(`${GET}:${p.id}`))),
         ]}
       </div>
       {/* the whole page of it: the Library's (the media's, on the place shown), the Community's (this kind) */}
-      {place === 'library' && cat === 'media' && studioHost?.conversations ? (
+      {place === 'library' && studioHost?.conversations ? (
         <button type="button" title={t('assetDrawer.manageInLibrary')} data-drawer-manage=""
-          onClick={() => sideHistory.open({ page: 'library', place: current.kind === 'view' ? current.key.slice('library:'.length) : current.kind === 'folder' ? current.key : group === STARRED ? 'starred' : 'all', at: '' })}
+          onClick={() => sideHistory.open({ page: 'library', place: libraryPlace(), at: '' })}
           className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
           {t('assetDrawer.manageShort')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
         </button>
@@ -1011,6 +1035,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ) : !items.length && !mineItems.length ? (
                   q ? <Empty icon="search" text={t('assetDrawer.nothing').replace('{q}', query.trim())} />
                     : group === STARRED ? <Empty icon="star" text={t('assetDrawer.noFavorites')} />
+                    : group === BOOKMARKED ? <Empty icon="community" text={t('social.savedNone')} />
                     : getting ? <Empty icon="community" text={t('assetDrawer.communityMoreNone').replace('{kind}', kindName)}
                         action={t('assetDrawer.openInCommunity')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
                     /* nothing got from the Community yet: the way to get some, its kind's page there */
@@ -1312,7 +1337,7 @@ function useSideways() {
    own picture where they can be */
 const ON_FILM = new Set<Category>(['filter', 'effect', 'transition', 'template']);
 
-function Card({ item, lang, picked, kept, square, here, hover, previewing, onPick, onAdd, mark = false }: {
+export function Card({ item, lang, picked, kept, square, here, hover, previewing, onPick, onAdd, mark = false }: {
   item: LibraryItem; lang: ReturnType<typeof useLanguage>; picked: boolean; kept: boolean; square: boolean; here: HereState; hover: LibraryHover; previewing: boolean;
   onPick: () => void; onAdd: () => void;
   /** its source on its corner (官方, 社区 · who made it): in 收藏, where things of every source are side by side */

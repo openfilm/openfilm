@@ -5,7 +5,7 @@
  */
 import { useCommunityService } from '@/lib/community-service';
 import * as React from 'react';
-import { Bookmark, BookmarkCheck, Flag, Heart, MessageCircle, Trash2, Reply } from 'lucide-react';
+import { Bookmark, Flag, Heart, MessageCircle, Trash2, Reply } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { shareApi } from '@/lib/community-share';
 import { commentsApi, setLiked, setSaved, SocialError, useSocial, type CommunityComment } from '@/lib/community-social';
@@ -37,15 +37,18 @@ export function SocialActions({ entry, comments = true }: { entry: string; comme
   if (service === 'unavailable') return null;
   return (
     <div className="flex flex-wrap items-center gap-2" data-social={entry}>
-      <button type="button" aria-pressed={liked} onClick={() => act(() => setLiked(entry, !liked))} data-social-like={liked ? 'on' : 'off'}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition ${liked ? 'border-transparent bg-[color-mix(in_srgb,#ff3b5c_16%,transparent)] text-[#ff5c76]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
-        <Heart size={14} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
-        {t(liked ? 'social.liked' : 'social.like')}{counts?.likes ? <span className="tabular-nums opacity-80">{counts.likes.toLocaleString()}</span> : null}
-      </button>
+      {/* as a maker's page shows them (Figma's): the bookmark and the heart beside the main button, the heart with how
+          many like it; Save (into the Library) is the page's own main button, not here */}
       <button type="button" aria-pressed={saved} onClick={() => act(() => setSaved(entry, !saved))} data-social-save={saved ? 'on' : 'off'}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition ${saved ? 'border-transparent bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
-        {saved ? <BookmarkCheck size={14} strokeWidth={2} aria-hidden /> : <Bookmark size={14} strokeWidth={2} aria-hidden />}
-        {t(saved ? 'social.saved' : 'social.save')}
+        aria-label={t(saved ? 'social.saved' : 'social.save')} title={t(saved ? 'social.saved' : 'social.save')}
+        className={`grid h-8 w-8 place-items-center rounded-lg border transition ${saved ? 'border-transparent bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
+        <Bookmark size={15} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} aria-hidden />
+      </button>
+      <button type="button" aria-pressed={liked} onClick={() => act(() => setLiked(entry, !liked))} data-social-like={liked ? 'on' : 'off'}
+        aria-label={t(liked ? 'social.liked' : 'social.like')} title={t(liked ? 'social.liked' : 'social.like')}
+        className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition ${liked ? 'border-transparent bg-[color-mix(in_srgb,#ff3b5c_16%,transparent)] text-[#ff5c76]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
+        <Heart size={15} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
+        {counts?.likes ? <span className="tabular-nums">{counts.likes.toLocaleString()}</span> : null}
       </button>
       {comments ? (
         <a href={`#comments-${entry}`} onClick={(e) => { e.preventDefault(); document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}

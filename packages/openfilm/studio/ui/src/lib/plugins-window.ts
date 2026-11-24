@@ -15,7 +15,9 @@ import { studioHost } from './host';
  * (`assets`, or one kind of them, `kind:<kind>`); its examples (whole projects, made to start from); Publish; the
  * Community's sources; an author.
  */
-export type PluginsLine = 'mine' | 'featured' | 'plugins' | 'skills' | 'assets' | 'examples' | `kind:${FeatureKind}` | 'publish' | 'sources' | `author:${string}`
+export type PluginsLine = 'mine' | 'featured' |
+  /* the Library page's own, drawn by the Community's pane: its Tools (plugins, skills, connectors) and its saved packs */
+  'tools' | 'packs' | 'plugins' | 'skills' | 'assets' | 'examples' | `kind:${FeatureKind}` | 'publish' | 'sources' | `author:${string}`
   /* the person's own profile (made there when they have none) */
   | 'me'
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers (library/CommunityHome) */

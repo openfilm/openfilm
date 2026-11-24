@@ -9,7 +9,7 @@
 import { useCommunityService } from '@/lib/community-service';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, CircleUserRound, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -167,9 +167,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       side={(
         <>
           <LargeDialogSearch ref={search} value={query} placeholder={t('assetDrawer.featuresSearch')} onChange={onSearch} />
-          {/* what the person has: their plugins and skills */}
+          {/* what the person bookmarked here (what they have is the Library's) */}
           <LargeDialogGroup>
-            {place('mine', <CircleUserRound {...ICON} />, t('assetDrawer.place_mine'))}
+            {place('mine', <Bookmark {...ICON} />, t('communityHome.saved'))}
           </LargeDialogGroup>
           {/* the Community: what it puts forward, then its plugins, its skills, its things for the library (a kind each on that page) */}
           <LargeDialogGroup title={t('assetDrawer.pluginsWindow')}>
