@@ -15,11 +15,13 @@ import React from 'react';
 import { ArrowLeft, ArrowUpRight, Check, Flag, Loader2, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import {
-  keepFilmName, namesFor, shareApi, sharedFilmName, wordsOf,
+  askShareFilm, askShareTutorial, filmProject, keepFilmName, namesFor, shareApi, sharedFilmName, wordsOf,
   type CommunityProfile, type FilmPart, type FilmProblem, type FilmShareable, type ShareJob, type ShareProblem, type ShareSource, type Shareable, type Submission, type SubmissionState,
   nameTyped,
 } from '@/lib/community-share';
 import { SourceError } from '@/lib/project-sources';
+import { tutorialAgain, tutorialsApi, type TutorialDraft } from '@/lib/community-tutorials';
+import { Markdown } from './Markdown';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 
@@ -584,6 +586,15 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
       (e) => setProblem({ id, text: said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)) })).finally(() => setTaking(null));
   };
   const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { month: 'short', day: 'numeric' }); };
+  /* its next version: a film from the project it was shared from here; a tutorial from what is listed, made a draft again */
+  const [again, setAgain] = React.useState<string | null>(null);
+  const shareAgain = (s: Submission) => {
+    if (s.film) { const project = filmProject(s.film.id.split('/').pop() ?? ''); if (project) askShareFilm(project); return; }
+    if (!s.tutorial) return;
+    const [, owner = '', name = ''] = s.tutorial.id.split('/');
+    setAgain(s.id); setProblem(null);
+    void tutorialAgain(owner, name).then((draft) => askShareTutorial(draft), (e) => setProblem({ id: s.id, text: e instanceof Error ? e.message : String(e) })).finally(() => setAgain(null));
+  };
   return (
     <SettingsGroup title={t('assetDrawer.submissionsTitle')}>
       {!list ? <p className="py-3"><Loader2 size={14} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>
@@ -593,13 +604,19 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-medium text-[var(--text)]">{s.title}</p>
                 <p className="mt-0.5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
-                  {[s.film ? t('assetDrawer.submissionFilm') : s.items.length > 1 ? t('assetDrawer.submissionItems').replace('{n}', String(s.items.length)) : null, day(s.createdAt)].filter(Boolean).join(' · ')}
+                  {[s.film ? t('assetDrawer.submissionFilm') : s.tutorial ? t('tutorial.kind') : s.code ? t(`assetDrawer.codeKind_${s.code.kind}`) : s.items.length > 1 ? t('assetDrawer.submissionItems').replace('{n}', String(s.items.length)) : null, day(s.createdAt)].filter(Boolean).join(' · ')}
                   {s.state === 'approved' && !s.film ? ` · ${t('assetDrawer.submissionApprovedNote')}` : s.state === 'withdrawing' ? ` · ${t('assetDrawer.submissionWithdrawingNote')}` : ''}
                 </p>
                 {s.note && (s.state === 'declined' || s.state === 'failed' || s.state === 'approved') ? <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text)]">{s.note}</p> : null}
                 {problem?.id === s.id ? <p role="alert" className="mt-1 text-[13.5px] text-[var(--warn)]">{problem.text}</p> : null}
               </div>
               <div className="flex shrink-0 items-center gap-3">
+                {s.state === 'approved' && (s.tutorial || (s.film && filmProject(s.film.id.split('/').pop() ?? ''))) ? (
+                  <button type="button" disabled={again === s.id} onClick={() => shareAgain(s)} data-submission-again={s.id}
+                    className="text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)] disabled:opacity-50">
+                    {again === s.id ? <Loader2 size={13} className="animate-spin" aria-hidden /> : t('assetDrawer.submissionAgain')}
+                  </button>
+                ) : null}
                 {TAKEN_BACK.includes(s.state) ? (
                   <button type="button" disabled={taking === s.id} onClick={() => takeBack(s.id)} onBlur={() => setAsking((now) => (now === s.id ? null : now))} data-submission-withdraw={s.id}
                     className={`text-[13px] transition disabled:opacity-50 ${asking === s.id ? 'font-medium text-[var(--warn)]' : 'text-[var(--text-faint)] hover:text-[var(--text)]'}`}>
@@ -646,6 +663,112 @@ export function AuthorHead({ name }: { name: string }) {
         </>
       ) : <div className="flex-1" />}
       <a href={reportHref(`@${name}`)} className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]"><Flag size={13} aria-hidden />{t('gallery.report')}</a>
+    </div>
+  );
+}
+
+/**
+ * A tutorial written and shared: its title and what it teaches, its Markdown (pictures put in at the cursor, each kept
+ * here as a JPEG and named `pictures/<name>.jpg`; a preview shows it as the Community will), its cover, the film of the
+ * Community it goes with, tags and licence, then shared. What is written is kept as a draft until it is shared.
+ */
+export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDraft | null; onDone: () => void }) {
+  const t = useT();
+  const language = useLanguage();
+  const said = useSaid();
+  const you = useWho();
+  const sharing = useSharing(said);
+  type Draft = TutorialDraft;
+  /* a new one's draft, or the listed one's own (its next version: the same name) */
+  const draft = useDraft<Draft>(start ? `tutorial:${start.name}` : 'tutorial');
+  const [w, setW] = React.useState<Draft>(() => draft.kept ?? start ?? { title: '', about: '', body: '', tags: '', license: 'CC0-1.0', cover: null, pictures: [], film: '', notes: '', name: '' });
+  const set = (patch: Partial<Draft>) => setW((now) => ({ ...now, ...patch }));
+  React.useEffect(() => { draft.keep(w); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (sharing.done) draft.clear(); }, [sharing.done]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [preview, setPreview] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const area = React.useRef<HTMLTextAreaElement>(null);
+  const pictureInput = React.useRef<HTMLInputElement>(null);
+  const coverInput = React.useRef<HTMLInputElement>(null);
+  const keep = async (files: FileList | null, then: (kept: { id: string; file: File }) => void) => {
+    if (!files?.length) return;
+    setBusy(true); setProblem(null);
+    try { for (const file of [...files]) then({ id: (await tutorialsApi.keepPicture(file)).id, file }); }
+    catch (e) { setProblem(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  /* a picture put in where the cursor is: its name from its file's, never one it has already */
+  const putPicture = ({ id, file }: { id: string; file: File }) => setW((now) => {
+    const base = file.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'picture';
+    let as = `pictures/${base}.jpg`, n = 2;
+    while (now.pictures.some((p) => p.as === as && p.id !== id)) as = `pictures/${base}-${n++}.jpg`;
+    const at = area.current?.selectionStart ?? now.body.length;
+    const line = `\n![${file.name.replace(/\.[^.]+$/, '')}](${as})\n`;
+    return { ...now, body: `${now.body.slice(0, at)}${line}${now.body.slice(at)}`, pictures: [...now.pictures.filter((p) => p.as !== as), { id, as }] };
+  });
+  const shown = new Map(w.pictures.map((p) => [p.as.toLowerCase(), tutorialsApi.pictureUrl(p.id)]));
+  const used = w.pictures.filter((p) => w.body.toLowerCase().includes(`(${p.as.toLowerCase()})`));
+  const film = /^@?([a-z0-9][\w.-]*)\/([a-z0-9][\w.-]*)$/i.exec(w.film.trim());
+  const written = w.title.trim().length > 0 && w.title.trim().length <= 80 && w.about.trim().length >= 10 && w.about.trim().length <= 300
+    && w.body.trim().length >= 50 && Boolean(w.cover) && (!w.film.trim() || Boolean(film));
+  const share = () => {
+    if (!written || !w.cover || !you.who?.profile) return;
+    const name = w.name || namesFor([{ title: w.title, media: 'tutorial' }])[0] || `tutorial-${Date.now().toString(36)}`;
+    if (!w.name) set({ name });
+    sharing.start(tutorialsApi.share({
+      language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body: w.body.trim(), tags: wordsOf(w.tags), license: w.license,
+      cover: w.cover, pictures: used, ...(film ? { film: `example:${film[1]!.toLowerCase()}/${film[2]!.toLowerCase()}` } : {}), ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
+    }));
+  };
+  return (
+    <div data-tutorial-share="">
+      <Back onClick={onDone} />
+      <h3 className="mb-1 text-[18px] font-semibold text-[var(--text)]">{t('tutorial.shareTitle')}</h3>
+      <p className="mb-2 text-[14px] leading-relaxed text-[var(--text-muted)]">{t('tutorial.shareNote')}</p>
+      <YouStep state={you} />
+      <Step n={2} title={t('tutorial.write')} done={written}>
+        <fieldset disabled={sharing.busy || sharing.done} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <input value={w.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder={t('tutorial.title')} aria-label={t('tutorial.title')} className={`${FIELD} w-full`} />
+          <textarea value={w.about} onChange={(e) => set({ about: e.target.value })} maxLength={300} rows={2} placeholder={t('tutorial.about')} aria-label={t('tutorial.about')} className={`${FIELD} h-auto w-full resize-y py-2`} />
+          <div className="mt-2 flex items-center gap-2">
+            <button type="button" onClick={() => setPreview(false)} aria-pressed={!preview} className={`rounded-md px-2.5 py-1 text-[13px] ${!preview ? 'bg-[var(--bg-field)] text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{t('tutorial.edit')}</button>
+            <button type="button" onClick={() => setPreview(true)} aria-pressed={preview} className={`rounded-md px-2.5 py-1 text-[13px] ${preview ? 'bg-[var(--bg-field)] text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{t('tutorial.preview')}</button>
+            <span className="flex-1" />
+            <button type="button" onClick={() => pictureInput.current?.click()} disabled={busy || preview} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-field)] hover:text-[var(--text)] disabled:opacity-50">
+              {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : null}{busy ? t('tutorial.uploading') : t('tutorial.insertPicture')}
+            </button>
+            <input ref={pictureInput} type="file" accept="image/*" multiple hidden onChange={(e) => { const files = e.currentTarget.files; void keep(files, putPicture); e.currentTarget.value = ''; }} />
+          </div>
+          {preview ? (
+            <div className="min-h-[240px] rounded-[8px] border border-[var(--border)] px-4 py-2"><Markdown text={w.body} picture={(path) => shown.get(path.toLowerCase()) ?? null} /></div>
+          ) : (
+            <textarea ref={area} value={w.body} onChange={(e) => set({ body: e.target.value })} maxLength={50_000} rows={14} placeholder={t('tutorial.body')} aria-label={t('tutorial.body')}
+              className={`${FIELD} h-auto w-full resize-y py-2 font-mono text-[13px] leading-[20px]`} />
+          )}
+          <p className="text-[13px] text-[var(--text-faint)]">{t('tutorial.chars').replace('{n}', w.body.trim().length.toLocaleString())} · {t('tutorial.pictures').replace('{n}', String(used.length))}</p>
+          <div className="mt-2 flex items-center gap-3">
+            {w.cover ? <img src={tutorialsApi.pictureUrl(w.cover)} alt="" className="h-[54px] w-[96px] rounded-[6px] object-cover" /> : <span className="h-[54px] w-[96px] rounded-[6px] bg-[var(--bg-field)]" />}
+            <button type="button" onClick={() => coverInput.current?.click()} disabled={busy} className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[13px] text-[var(--text)] hover:bg-[var(--bg-field)] disabled:opacity-50">{t('tutorial.pickCover')}</button>
+            <input ref={coverInput} type="file" accept="image/*" hidden onChange={(e) => { const files = e.currentTarget.files; void keep(files, ({ id }) => set({ cover: id })); e.currentTarget.value = ''; }} />
+          </div>
+          <input value={w.film} onChange={(e) => set({ film: e.target.value })} placeholder={t('tutorial.film')} aria-label={t('tutorial.film')} spellCheck={false} className={`${FIELD} mt-2 w-full`} />
+          <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('tutorial.tags')} aria-label={t('tutorial.tags')} className={`${FIELD} w-full`} />
+          <label className="mt-1 flex items-center gap-2 text-[14px] text-[var(--text)]">
+            {t('tutorial.license')}
+            <select value={w.license} onChange={(e) => set({ license: e.target.value as Draft['license'] })} className={`${FIELD} h-8`}>
+              <option value="CC0-1.0">CC0 1.0</option>
+              <option value="CC-BY-4.0">CC BY 4.0</option>
+            </select>
+          </label>
+          <textarea value={w.notes} onChange={(e) => set({ notes: e.target.value })} maxLength={500} rows={2} placeholder={t('assetDrawer.shareNotes')} aria-label={t('assetDrawer.shareNotes')} className={`${FIELD} h-auto w-full resize-y py-2`} />
+          <p className="text-[13px] text-[var(--text-faint)]">{t('assetDrawer.shareDraft')}</p>
+          {problem ? <p role="alert" className="text-[13px] text-[var(--warn)]">{problem}</p> : null}
+        </fieldset>
+      </Step>
+      <SendStep agree={t('tutorial.agree')}
+        license={w.license === 'CC-BY-4.0' ? { name: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' } : { name: 'CC0 1.0', href: 'https://creativecommons.org/publicdomain/zero/1.0/' }}
+        ready={Boolean(you.who?.profile) && written} sharing={sharing} doneText={t('tutorial.done')} onShare={share} onDone={onDone} />
     </div>
   );
 }

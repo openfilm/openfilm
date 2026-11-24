@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, startTutorialShare, tutorialPictureFile } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -367,4 +367,28 @@ test('a pack of one\'s own shared whole: each folder in it a part (a tab over wh
   }, { fetch: cloud.get });
   await done(job);
   assert.deepEqual([asked.pack.sections, asked.notes, asked.items.some((it) => 'part' in it)], [[{ id: 'night', title: 'Night', items: ['puddle-night'] }], 'A night part.', false]);
+});
+
+test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 with its Markdown; one refused before anything is sent', async (t) => {
+  const { lib } = fixture(t);
+  const png = readFileSync(join(lib, 'Rain', '水洼.png'));
+  const cover = await keepTutorialPicture(png);
+  const kept = readFileSync(tutorialPictureFile(cover.id));
+  assert.deepEqual([kept[0], kept[1], sha(kept)], [0xff, 0xd8, cover.id]);
+  let asked;
+  const cloud = service({
+    'POST /v1/community/tutorials': (call) => { asked = call.body; return { submission: { id: 'sub-t', state: 'uploading', title: 'Beats', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' }, uploads: [{ sha256: cover.id, url: `https://storage.test/staging/${cover.id}`, headers: {} }] }; },
+    'POST /v1/community/submissions/sub-t/commit': { submission: { id: 'sub-t', state: 'approved', title: 'Beats', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' } },
+  });
+  const body = '# Cutting on the beat\n\nFind the drums first, then cut where they hit.\n\n![x](pictures/puddle.jpg)\n';
+  const request = { language: 'en', agreed: true, name: 'beat-cuts', title: 'Cutting on the beat', about: 'How to cut a film where the drums hit.', body, tags: ['editing'], license: 'CC-BY-4.0', cover: cover.id, pictures: [{ id: cover.id, as: 'pictures/puddle.jpg' }], film: 'example:mika/rain-night', notes: 'First.' };
+  const { job } = await startTutorialShare(request, { fetch: cloud.get });
+  const ended = await done(job);
+  assert.deepEqual([ended.state, ended.submission.state], ['done', 'approved']);
+  assert.deepEqual([asked.cover, asked.pictures, asked.license, asked.film, asked.notes, 'id' in asked.cover], [{ bytes: kept.length, sha256: cover.id }, [{ path: 'pictures/puddle.jpg', bytes: kept.length, sha256: cover.id }], 'CC-BY-4.0', 'example:mika/rain-night', 'First.', false]);
+  assert.ok(cloud.puts.get(`https://storage.test/staging/${cover.id}`).bytes.equals(kept));
+  /* not well formed: refused here, nothing sent */
+  const never = { fetch: async () => { throw new Error('nothing is sent'); } };
+  await assert.rejects(startTutorialShare({ ...request, body: 'too short' }, never), (e) => e.status === 400);
+  await assert.rejects(startTutorialShare({ ...request, pictures: [{ id: cover.id, as: '../escape.jpg' }] }, never), (e) => e.status === 400);
 });

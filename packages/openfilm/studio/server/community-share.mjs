@@ -29,7 +29,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { clipKind } from '../../src/film-doc.mjs';
@@ -43,6 +43,7 @@ import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
 import { listProviders } from './providers/index.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
+import { sharedHome } from '../../src/locations.mjs';
 
 const MIB = 1024 * 1024;
 
@@ -962,4 +963,133 @@ async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
     job.state = 'done';
     onProgress(job);
   }
+}
+
+// ──────────────────────────────────────────────────────────────
+//  Tutorials: Markdown, its cover and pictures (kept here as drafts until shared), maybe a film of the Community's
+// ──────────────────────────────────────────────────────────────
+
+/** Where the pictures of tutorials being written are kept, each a JPEG by its SHA-256, until they are shared. */
+const tutorialDrafts = () => join(sharedHome(), 'drafts', 'tutorial-pictures');
+const DRAFT_ID = /^[a-f0-9]{64}$/;
+
+/**
+ * A picture for a tutorial being written: any picture, kept here as a JPEG small enough for the Community (as a
+ * poster is). → its id (its SHA-256) and size. @param {Uint8Array} bytes
+ */
+export async function keepTutorialPicture(bytes) {
+  if (!bytes.length || bytes.length > 40 * MIB) throw new HttpError(400, 'A picture of at most 40 MB.', { code: 'invalid' });
+  const dir = tutorialDrafts();
+  await mkdir(dir, { recursive: true });
+  const raw = join(dir, `.incoming-${randomUUID()}`);
+  await writeFile(raw, bytes);
+  try {
+    const jpeg = await pictureOf(raw, 'image', 0);
+    const id = sha256Of(jpeg);
+    await writeFile(join(dir, `${id}.jpg`), jpeg);
+    return { id, bytes: jpeg.length };
+  } finally { await rm(raw, { force: true }); }
+}
+
+/** A kept picture's file, or null. @param {string} id */
+export function tutorialPictureFile(id) {
+  return DRAFT_ID.test(id) ? join(tutorialDrafts(), `${id}.jpg`) : null;
+}
+
+/** What the editor asked to share as a tutorial, read strictly. @param {unknown} raw */
+function readTutorialRequest(raw) {
+  const r = /** @type {Record<string, any>} */ (raw && typeof raw === 'object' ? raw : {});
+  if (r.agreed !== true) throw wrong('Say first that this tutorial is yours to share.');
+  if (!LANGUAGES.includes(r.language)) throw wrong('language: the language it is written in');
+  if (typeof r.name !== 'string' || !SLUG.test(r.name) || r.name.length > 40) throw wrong('It needs a short name of lowercase letters, digits and dashes.');
+  const title = text(r.title, 1, 80), about = text(r.about, 10, 300), body = text(r.body, 50, 50_000);
+  if (!title) throw wrong('It needs a title of at most 80 characters.');
+  if (!about) throw wrong('It needs a description of 10 to 300 characters.');
+  if (!body) throw wrong('Write the tutorial: 50 to 50,000 characters of Markdown.');
+  if (typeof r.cover !== 'string' || !DRAFT_ID.test(r.cover)) throw wrong('cover: a picture for it');
+  const pictures = Array.isArray(r.pictures) ? r.pictures.map((/** @type {any} */ p) => {
+    if (!p || typeof p.id !== 'string' || !DRAFT_ID.test(p.id) || typeof p.as !== 'string' || !/^pictures\/[\w.-]{1,80}\.jpg$/.test(p.as)) throw wrong('pictures: each kept, and named pictures/<name>.jpg');
+    return { id: /** @type {string} */ (p.id), as: /** @type {string} */ (p.as) };
+  }) : [];
+  const tags = Array.isArray(r.tags) ? r.tags.filter((/** @type {unknown} */ t) => typeof t === 'string' && t.trim()).map((/** @type {string} */ t) => t.trim().slice(0, 24)).slice(0, 8) : [];
+  const license = r.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0';
+  const film = typeof r.film === 'string' && /^example:[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/.test(r.film) ? r.film : null;
+  const notes = text(r.notes, 1, 500);
+  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, body, tags, license, cover: /** @type {string} */ (r.cover), pictures, ...(film ? { film } : {}), ...(notes ? { notes } : {}) };
+}
+
+/**
+ * Shares a tutorial, in the background, as startShare does (`shareJob(id)` says how far it is): its pictures kept here,
+ * those the service lacks uploaded, then handed over. @param {unknown} raw @param {Options} [o] @returns {Promise<{ job: string }>}
+ */
+export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  const asked = readTutorialRequest(raw);
+  const now = Date.now();
+  for (const [id, job] of jobs) if (now - job.at > JOB_KEPT_MS) jobs.delete(id);
+  const id = randomUUID();
+  /** @type {ShareJob & { at: number }} */
+  const job = { state: 'preparing', sent: 0, total: 0, at: now };
+  jobs.set(id, job);
+  void (async () => {
+    /** @type {Map<string, { abs: string, bytes: number }>} */
+    const local = new Map();
+    const fileOf = async (/** @type {string} */ draft) => {
+      const abs = /** @type {string} */ (tutorialPictureFile(draft));
+      const info = await stat(abs).catch(() => null);
+      if (!info?.isFile()) throw new HttpError(422, 'A picture of the tutorial is no longer here: put it in again.', { code: 'picture' });
+      local.set(draft, { abs, bytes: info.size });
+      return { bytes: info.size, sha256: draft };
+    };
+    const cover = await fileOf(asked.cover);
+    const pictures = [];
+    for (const p of asked.pictures) pictures.push({ path: p.as, ...(await fileOf(p.id)) });
+    const { cover: _cover, pictures: _pictures, ...words } = asked;
+    const made = await ask('POST', '/v1/community/tutorials', { key, body: { ...words, agreed: true, cover, pictures }, fetch: get, timeoutMs: 60_000 });
+    job.submission = made.submission;
+    /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
+    const uploads = Array.isArray(made.uploads) ? made.uploads : [];
+    job.state = 'uploading';
+    job.total = uploads.reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
+    for (const to of uploads) {
+      const file = local.get(to.sha256);
+      if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this tutorial.', { code: 'failed' });
+      await put(to, { abs: file.abs }, get, (n) => { job.sent += n; });
+    }
+    job.state = 'handing';
+    job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 120_000 })).submission;
+    job.state = 'done';
+  })().catch((e) => failed(job, e));
+  return { job: id };
+}
+
+/** A tutorial the Community lists, its Markdown and where to fetch its pictures for a while; null when it lists none such. */
+export async function communityTutorial(/** @type {string} */ owner, /** @type {string} */ name, { fetch: get } = /** @type {Options} */ ({})) {
+  if (!MAKER.test(makerName(owner)) || !SLUG.test(name) || name.length > 40) return null;
+  try { return (await ask('GET', `/v1/community/tutorials/${makerName(owner)}/${name}`, { fetch: get, timeoutMs: 15_000 })).tutorial ?? null; }
+  catch (e) { if (e instanceof HttpError && e.status === 404) return null; throw e; }
+}
+
+/**
+ * A listed tutorial of the person's, made a draft again to share its next version: its words and Markdown as listed,
+ * its cover and pictures fetched (from the addresses OpenFilm's service answered with) and kept here as a new
+ * tutorial's are. Null when it is not listed. @param {string} owner @param {string} name @param {Options} [o]
+ */
+export async function tutorialAgain(owner, name, { fetch: get = fetch } = {}) {
+  const t = await communityTutorial(owner, name, { fetch: get });
+  if (!t) return null;
+  const keepFrom = async (/** @type {string} */ url) => {
+    const res = await get(url, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new HttpError(502, 'A picture of the tutorial could not be fetched. Try again.', { code: 'network' });
+    return (await keepTutorialPicture(new Uint8Array(await res.arrayBuffer()))).id;
+  };
+  const cover = await keepFrom(t.cover);
+  const pictures = [];
+  for (const p of t.pictures) pictures.push({ id: await keepFrom(p.url), as: String(p.path).replace(/\.(png|webp|jpe?g)$/i, '.jpg') });
+  /* a picture kept as a JPEG under another name than it had: the Markdown names it so too */
+  let body = String(t.body);
+  for (const p of t.pictures) body = body.split(`(${p.path})`).join(`(${String(p.path).replace(/\.(png|webp|jpe?g)$/i, '.jpg')})`);
+  return { name: t.name, title: t.title, about: t.about, body, tags: (t.tags ?? []).join(', '), license: t.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0', cover, pictures,
+    film: t.film ? `@${String(t.film).replace(/^example:/, '')}` : '', notes: '' };
 }

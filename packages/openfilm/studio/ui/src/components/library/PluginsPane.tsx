@@ -18,9 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import {
-  ArrowUpRight, BadgeCheck, Check, ChevronRight, Clapperboard, Flag, Github, Globe, BookOpenText, Loader2, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, Unplug, Plug, Upload, type LucideIcon,
-} from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, BookOpenText, Check, ChevronRight, Clapperboard, Flag, Github, Globe, Loader2, PenLine, Plug, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -62,8 +60,8 @@ import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
-import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow } from './CommunityShare';
-import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow, TutorialShareFlow } from './CommunityShare';
+import { askShareFilm, askShareTutorial, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
@@ -367,6 +365,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     return (
       <PluginsPage title={t('assetDrawer.publishTitle')} note={t('assetDrawer.note_publish')} badge={t('assetDrawer.communityEarly')}>
         {sharing && 'film' in sharing ? <FilmShareFlow key={sharing.film} projectId={sharing.film} onDone={() => { endSharing(); setShared((n) => n + 1); }} />
+          : sharing && 'tutorial' in sharing ? <TutorialShareFlow key={sharing.tutorial?.name ?? 'new'} start={sharing.tutorial} onDone={() => { endSharing(); setShared((n) => n + 1); }} />
           : sharing ? <ShareFlow key={sharing.paths.join('\n')} paths={sharing.paths} onDone={() => { endSharing(); setShared((n) => n + 1); }} /> : (
           <>
             <p className="mb-8 rounded-[10px] bg-[var(--bg-field)] px-4 py-3 text-[14px] leading-relaxed text-[var(--text-muted)]">{t('assetDrawer.publishEarly')}</p>
@@ -1666,6 +1665,8 @@ function PublishPanel({ skills, words }: { skills: SkillEntry[]; words: ReturnTy
         <PluginRow mark={<KindMark kind="plugins" icon={SquareTerminal} />} title={t('assetDrawer.publishCli')} summary={t('assetDrawer.publishCliNote')}
           control={<code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12.5px] text-[var(--text)]">openfilm publish --share</code>} />
         <PluginRow mark={<KindMark kind="sound" />} title={t('assetDrawer.publishAssets')} summary={t('assetDrawer.publishAssetsNote')} control={null} />
+        <PluginRow mark={<KindMark kind="plugins" icon={PenLine} />} title={t('tutorial.write')} summary={t('tutorial.writeNote')}
+          control={<SettingsButton onClick={() => askShareTutorial(null)}><Upload size={14} aria-hidden />{t('assetDrawer.publishStart')}</SettingsButton>} />
       </SettingsGroup>
     </>
   );

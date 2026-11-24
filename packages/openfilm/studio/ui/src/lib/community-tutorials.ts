@@ -32,3 +32,48 @@ export function tutorialUrl(tutorial: Tutorial, language: Language): string {
   const folder = SITE[language];
   return `https://openfilm.dev/${folder ? `${folder}/` : ''}docs/${tutorial.path}`;
 }
+
+/**
+ * A tutorial the Community lists, as its index gives it (studio/server/examples.mjs readTutorials): its words, licence,
+ * length and pictures, the film it goes with (`example:<owner>/<name>`). Its cover is `/api/community/tutorials/<owner>/<name>/cover`.
+ */
+export interface CommunityTutorial {
+  owner: string; name: string; title: string; description: string; language: string; tags: string[]; license: string;
+  version: number; length: number; pictures: number; film?: string;
+}
+/** A tutorial opened: its Markdown, and where its cover and pictures are fetched for a while. */
+export interface CommunityTutorialRead {
+  owner: string; name: string; version: number; title: string; about: string; language: string; tags: string[]; license: string;
+  body: string; cover: string; pictures: Array<{ path: string; url: string }>; film?: string; at: string;
+}
+/** A tutorial to share: its Markdown names its pictures `pictures/<name>.jpg`, each kept here first (`keepPicture`). */
+export interface TutorialRequest {
+  language: string; agreed: true; name: string; title: string; about: string; body: string; tags: string[]; license: 'CC0-1.0' | 'CC-BY-4.0';
+  cover: string; pictures: Array<{ id: string; as: string }>; film?: string; notes?: string;
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`/api/${path}`, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(String((body as { error?: unknown }).error ?? `Studio answered ${res.status}`));
+  return body as T;
+}
+
+export const tutorialsApi = {
+  list: () => call<{ tutorials: CommunityTutorial[] }>('community/tutorials').then((r) => r.tutorials),
+  read: (owner: string, name: string) => call<{ tutorial: CommunityTutorialRead }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`).then((r) => r.tutorial),
+  cover: (t: { owner: string; name: string }) => `/api/community/tutorials/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.name)}/cover`,
+  /** any picture, kept here as a JPEG until the tutorial is shared: → its id, and where to see it */
+  keepPicture: (file: Blob) => call<{ id: string; bytes: number }>('community/tutorial-pictures', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } })
+    .then((r) => ({ id: r.id, url: `/api/community/tutorial-pictures/${r.id}` })),
+  pictureUrl: (id: string) => `/api/community/tutorial-pictures/${id}`,
+  share: (request: TutorialRequest) => call<{ job: string }>('community/tutorials', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }),
+};
+
+/** A tutorial being written, as its form keeps it: its pictures kept here by id, each named in its Markdown. */
+export interface TutorialDraft {
+  name: string; title: string; about: string; body: string; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
+  cover: string | null; pictures: Array<{ id: string; as: string }>; film: string; notes: string;
+}
+/** One of the person's listed tutorials made a draft again (its pictures fetched and kept here), to share its next version. */
+export const tutorialAgain = (owner: string, name: string) => call<{ draft: TutorialDraft }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/again`, { method: 'POST' }).then((r) => r.draft);

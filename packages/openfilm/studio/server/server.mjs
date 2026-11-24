@@ -50,7 +50,7 @@ import { sealKeysWith, sealPlainKeys } from './keys.mjs';
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
-import { exampleFile, exampleFolder, listExamples, listFeatured, listNews } from './examples.mjs';
+import { exampleFile, exampleFolder, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { ensurePlayback, ensureProxies, playChecks, readyProxy } from './proxies.mjs';
@@ -84,7 +84,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
@@ -1167,6 +1167,36 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     /* a skill, workbench or connector shared from a public GitHub repository, with none of it here (POST { language,
        agreed, kind, name, title, about, from: { kind: 'github', repo, path, ref? } }) */
+    /* tutorials: those the Community lists (GET), one with its Markdown (GET …/:owner/:name), its cover (…/cover: 302);
+       a picture for one being written kept here (PUT tutorial-pictures: any picture → { id }, GET …/:id its JPEG);
+       one shared (POST: in the background, as media is: → { job }) */
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'GET') return json(res, 200, { tutorials: await listTutorials() });
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'cover')) && req.method === 'GET') {
+      const tutorial = await communityTutorial(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
+      if (!tutorial) throw new HttpError(404, 'No such tutorial is listed in the Community.');
+      if (parts.length === 5) { res.writeHead(302, { location: tutorial.cover, 'cache-control': 'private, max-age=600' }); res.end(); return; }
+      return json(res, 200, { tutorial });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'POST') return json(res, 200, await startTutorialShare(await readJson(req, 1 << 20)));
+    /* one of the person's listed tutorials made a draft again, its pictures kept here: to share its next version */
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 5 && parts[4] === 'again' && req.method === 'POST') {
+      const draft = await tutorialAgain(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
+      if (!draft) throw new HttpError(404, 'No such tutorial is listed in the Community.');
+      return json(res, 200, { draft });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts.length === 2 && req.method === 'PUT') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) { size += chunk.length; if (size > 40 << 20) throw new HttpError(413, 'A picture of at most 40 MB.'); chunks.push(chunk); }
+      return json(res, 200, await keepTutorialPicture(Buffer.concat(chunks)));
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts.length === 3 && req.method === 'GET') {
+      const file = tutorialPictureFile(parts[2]);
+      if (!file || !existsSync(file)) throw new HttpError(404, 'No such picture is kept.');
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' });
+      createReadStream(file).pipe(res);
+      return;
+    }
     if (parts[0] === 'community' && parts[1] === 'code' && parts.length === 2 && req.method === 'POST') {
       const asked = /** @type {Record<string, any>} */ ((await readJson(req)) ?? {});
       if (asked.from?.kind !== 'github') throw new HttpError(400, 'from: a repository on GitHub');

@@ -245,7 +245,37 @@ export function readFeatured(raw) {
   return out;
 }
 
-/** What an index gives: its examples, its news and its shelves. @typedef {{ examples: Example[], news: unknown, featured: Featured }} Read */
+/** What an index gives: its examples, its news, its shelves and its tutorials. @typedef {{ examples: Example[], news: unknown, featured: Featured, tutorials?: Tutorial[] }} Read */
+
+/**
+ * A tutorial the Community lists (its index's `tutorials`): its words, licence, how long it is and how many pictures
+ * it holds, the film it goes with; its Markdown and pictures are fetched when it is opened (community-share.mjs).
+ * @typedef {{ owner: string, name: string, title: string, description: string, language: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string }} Tutorial
+ */
+
+/** The tutorials an index lists, those well formed. @param {any} raw @returns {Tutorial[]} */
+export function readTutorials(raw) {
+  const list = Array.isArray(raw?.tutorials) ? raw.tutorials : [];
+  return list.flatMap((/** @type {any} */ t) => {
+    if (t?.kind !== 'tutorial' || typeof t.owner !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,38}$/.test(t.owner) || typeof t.name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(t.name)
+      || typeof t.title !== 'string' || !t.title.trim()) return [];
+    return [{
+      owner: t.owner, name: t.name, title: t.title.slice(0, 80), description: typeof t.description === 'string' ? t.description.slice(0, 300) : '',
+      language: typeof t.language === 'string' ? t.language : 'en', tags: Array.isArray(t.tags) ? t.tags.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [],
+      license: typeof t.license === 'string' ? t.license : 'CC0-1.0', version: Number.isInteger(t.version) ? t.version : 1,
+      length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
+      ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),
+    }];
+  });
+}
+
+/**
+ * The Community's tutorials, read from the same index. Never fails: none when it lists none or cannot be read.
+ * @param {{ source?: string, fetchImpl?: typeof fetch, home?: string }} [options]
+ */
+export async function listTutorials(options = {}) {
+  return (await listed(options)).tutorials ?? [];
+}
 
 /** @type {Map<string, { at: number, ok: boolean, read: Read }>} */
 const cache = new Map();
@@ -258,7 +288,7 @@ function indexAt(file) {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8'));
     const examples = readExamples(raw, EXAMPLES_INDEX);
-    return examples.length ? { examples, news: raw?.news ?? null, featured: readFeatured(raw) } : null;
+    return examples.length ? { examples, news: raw?.news ?? null, featured: readFeatured(raw), tutorials: readTutorials(raw) } : null;
   } catch { return null; }
 }
 
@@ -326,7 +356,7 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
     const raw = source === EXAMPLES_INDEX ? (await fetchCommunityIndex(fetchImpl, { accept: (v) => Boolean(v) && typeof v === 'object' })).raw
       : /^https?:\/\//.test(source) ? await fetchImpl(source, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? res.json() : null))
         : JSON.parse(await readFile(source, 'utf8'));
-    read = { examples: readExamples(raw, source), news: raw?.news ?? null, featured: readFeatured(raw) };
+    read = { examples: readExamples(raw, source), news: raw?.news ?? null, featured: readFeatured(raw), tutorials: readTutorials(raw) };
     ok = raw != null;
     if (ok && source === EXAMPLES_INDEX && read.examples.length) {
       try { mkdirSync(dirname(savedIndex(home)), { recursive: true }); writeFileSync(savedIndex(home), JSON.stringify(raw)); } catch { /* kept here only */ }
@@ -336,7 +366,7 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
      its shelves, when it was read) */
   if (source === EXAMPLES_INDEX && !read.examples.length) {
     const before = cache.get(source)?.read ?? keptIndex(home);
-    if (before) read = { examples: before.examples, news: read.news ?? before.news, featured: ok ? read.featured : before.featured };
+    if (before) read = { examples: before.examples, news: read.news ?? before.news, featured: ok ? read.featured : before.featured, tutorials: ok ? read.tutorials : before.tutorials };
   }
   /* a failed read keeps the last good one */
   const kept = cache.get(source);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exampleSeconds, listExamples, listFeatured, listNews, readExamples, readFeatured, readNews } from './examples.mjs';
+import { exampleSeconds, listExamples, listFeatured, listNews, readExamples, readFeatured, readNews, readTutorials } from './examples.mjs';
 
 test('an index\'s examples: each with the address that fetches its folder, its poster from the repository', () => {
   const examples = readExamples({
@@ -210,4 +210,14 @@ test('GitHub\'s index with no examples yet (or unreadable): the examples shown s
   assert.ok(examples.length > 0);
   await new Promise((done) => setTimeout(done, 20));
   assert.ok((await listExamples({ source: EXAMPLES_INDEX, fetchImpl, home })).length > 0, 'still there after GitHub answered');
+});
+
+test('the tutorials an index lists: those well formed, their words, licence, length and film', () => {
+  const raw = { tutorials: [
+    { kind: 'tutorial', owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', tags: ['editing', 3], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night' },
+    { kind: 'tutorial', owner: 'Not A Name', name: 'x', title: 'Bad owner' },
+    { kind: 'example', owner: 'mika', name: 'other', title: 'Not a tutorial' },
+  ] };
+  assert.deepEqual(readTutorials(raw), [{ owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', tags: ['editing'], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night' }]);
+  assert.deepEqual(readTutorials({}), []);
 });

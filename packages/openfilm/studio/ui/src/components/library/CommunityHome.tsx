@@ -11,11 +11,12 @@
 import * as React from 'react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Check, ChevronRight, Clapperboard, EllipsisVertical, Film, Flag, Github, Heart, Globe, Instagram, Link2, Linkedin, MapPin, Pause, PenLine, Play, Rocket, Share2, SquareTerminal, Twitter, Upload, UserRound, Youtube, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { TUTORIALS, tutorialUrl, type Tutorial } from '@/lib/community-tutorials';
+import { TUTORIALS, tutorialUrl, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
+import { Markdown } from './Markdown';
 import { makerName, byOpenFilm } from '@/lib/library';
 import type { Example } from '@/lib/project-sources';
 import { nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
-import { showPluginsLine } from '@/lib/plugins-window';
+import { openExample, showPluginsLine } from '@/lib/plugins-window';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { ContextMenu } from '../ContextMenu';
@@ -305,14 +306,70 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
   );
 }
 
-/** The Tutorials place: every tutorial, larger. */
+/** The Tutorials place: OpenFilm's guides, then those the Community wrote, each opened here. */
 export function TutorialsPage() {
   const t = useT();
+  const [mine, setMine] = React.useState<CommunityTutorial[] | null>(null);
+  const [open, setOpen] = React.useState<CommunityTutorial | null>(null);
+  React.useEffect(() => { let live = true; void tutorialsApi.list().then((list) => { if (live) setMine(list); }, () => { if (live) setMine([]); }); return () => { live = false; }; }, []);
+  if (open) return <TutorialReader tutorial={open} onBack={() => setOpen(null)} />;
   return (
     <div className={styles.page} data-community-scroll="" data-community-tutorials="">
       <div className={styles.column}>
         <CommunityPageHead title={t('communityHome.tutorials')} note={t('communityHome.tutorialsNote')} />
+        <h3 className="mb-3 text-[15px] font-semibold text-[var(--text)]">{t('tutorial.fromOpenFilm')}</h3>
         <div className={styles.gridTutorialsWide}>{TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
+        <h3 className="mb-3 mt-10 text-[15px] font-semibold text-[var(--text)]">{t('tutorial.fromCommunity')}</h3>
+        {mine === null ? null : mine.length ? (
+          <div className={styles.gridTutorialsWide}>{mine.map((tutorial) => <CommunityTutorialCard key={`${tutorial.owner}/${tutorial.name}`} tutorial={tutorial} onOpen={() => setOpen(tutorial)} />)}</div>
+        ) : <p className="text-[14px] text-[var(--text-faint)]">{t('tutorial.none')}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** A tutorial the Community wrote: its cover, its title, whose it is and how long. */
+function CommunityTutorialCard({ tutorial, onOpen }: { tutorial: CommunityTutorial; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <button type="button" className={styles.tutorial} onClick={onOpen} data-community-tutorial={`${tutorial.owner}/${tutorial.name}`}>
+      <span className={styles.tutorialFrame}>
+        <img src={tutorialsApi.cover(tutorial)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+      </span>
+      <span className={styles.caption}>
+        <span className={styles.title}>{tutorial.title}</span>
+        <span className={styles.meta}>
+          <span>@{tutorial.owner}</span>{byOpenFilm(tutorial.owner) ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} /> : null}
+          <span aria-hidden>·</span><span>{t('tutorial.chars').replace('{n}', tutorial.length.toLocaleString())}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** A tutorial opened: its cover, title, whose it is, its Markdown with its own pictures, and the film it goes with. */
+function TutorialReader({ tutorial, onBack }: { tutorial: CommunityTutorial; onBack: () => void }) {
+  const t = useT();
+  const [read, setRead] = React.useState<CommunityTutorialRead | null | 'failed'>(null);
+  React.useEffect(() => { let live = true; void tutorialsApi.read(tutorial.owner, tutorial.name).then((r) => { if (live) setRead(r); }, () => { if (live) setRead('failed'); }); return () => { live = false; }; }, [tutorial.owner, tutorial.name]);
+  const pictures = React.useMemo(() => new Map((read && read !== 'failed' ? read.pictures : []).map((p) => [p.path.toLowerCase(), p.url])), [read]);
+  const film = tutorial.film?.replace(/^example:/, '');
+  return (
+    <div className={styles.page} data-community-scroll="" data-community-tutorial-read={`${tutorial.owner}/${tutorial.name}`}>
+      <div className={`${styles.column} max-w-[760px]`}>
+        <button type="button" onClick={onBack} className="mb-4 inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-muted)] hover:text-[var(--text)]"><ArrowLeft size={15} aria-hidden />{t('tutorial.back')}</button>
+        <img src={tutorialsApi.cover(tutorial)} alt="" className="mb-5 aspect-video w-full rounded-[12px] object-cover" />
+        <h2 className="text-[28px] font-semibold leading-tight text-[var(--text)]">{tutorial.title}</h2>
+        <p className="mt-2 text-[14px] text-[var(--text-muted)]">{tutorial.description}</p>
+        <p className="mt-2 flex items-center gap-1.5 text-[13px] text-[var(--text-faint)]">
+          <button type="button" onClick={() => showPluginsLine(`author:${tutorial.owner}`)} className="hover:text-[var(--text)]">@{tutorial.owner}</button>
+          <span aria-hidden>·</span><span>{tutorial.license === 'CC-BY-4.0' ? 'CC BY 4.0' : 'CC0'}</span>
+          {film ? <><span aria-hidden>·</span><button type="button" onClick={() => openExample(film)} className="text-[var(--accent)] hover:underline">{t('tutorial.openFilm')}</button></> : null}
+        </p>
+        <div className="mt-6">
+          {read === null ? <p className="text-[var(--text-faint)]">…</p> : read === 'failed' ? <p role="alert" className="text-[var(--warn)]">{t('tutorial.readFailed')}</p>
+            : <Markdown text={read.body} picture={(path) => pictures.get(path.toLowerCase()) ?? null} />}
+        </div>
       </div>
     </div>
   );

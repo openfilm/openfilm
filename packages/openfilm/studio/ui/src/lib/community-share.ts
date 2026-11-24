@@ -40,6 +40,7 @@ export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined
 export interface Submission {
   id: string; state: SubmissionState; title: string; items: { id: string; title: string; version: number }[];
   pack?: { id: string; title: string }; film?: { id: string; title: string; version: number }; review?: string; note?: string; createdAt: string; updatedAt: string;
+  code?: { id: string; kind: 'skill' | 'workbench' | 'connector'; title: string; version: number }; tutorial?: { id: string; title: string; version: number };
 }
 /** What of a project a shared film can hold: its edit always; its canvas and the rest of its media when chosen. */
 export type FilmPart = 'edit' | 'canvas' | 'media';
@@ -99,8 +100,8 @@ export interface CodeShareRequest {
   minOpenFilm?: string;
 }
 
-/** What a menu asked to share: files of the library, or a project as a film. */
-export type AskedShare = { paths: string[] } | { film: string };
+/** What a menu asked to share: files of the library, a project as a film, or a tutorial (a draft to start from: its next version). */
+export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null };
 
 /* taken up by the Publish page */
 let asked: AskedShare | null = null;
@@ -119,6 +120,24 @@ export function askShareFilm(projectId: string) {
   asked = { film: projectId };
   tell();
   openPlugins({ line: 'publish' });
+}
+
+/** Write a tutorial (from a draft: one listed, its next version): opens the Community window's Publish page on it. */
+export function askShareTutorial(start: import('./community-tutorials').TutorialDraft | null = null) {
+  asked = { tutorial: start };
+  tell();
+  openPlugins({ line: 'publish' });
+}
+
+/** The project a film was shared from on this computer, by the name it was shared under; null when none here. */
+export function filmProject(name: string): string | null {
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith('openfilm.share.film.') && localStorage.getItem(key) === name) return key.slice('openfilm.share.film.'.length);
+    }
+  } catch { /* storage off */ }
+  return null;
 }
 
 /** The name a project was shared under last, kept on this computer so that sharing it again is its next version. */
