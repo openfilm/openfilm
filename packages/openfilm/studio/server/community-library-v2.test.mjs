@@ -228,6 +228,43 @@ test('the starter packs go in once, the first time they are known; one taken out
   assert.deepEqual(lib.libraryAdded(), [starter[1], 'openfilm/later']);
 });
 
+test('a pack the Community takes down stays, retired, for whom has it in their library, its things as they were; for no one else', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const files = { 'saved.json': '{}', 'files/x.html': '<p>rain</p>', 'poster.jpg': 'rain' };
+  const rain = { id: 'mika/rain', items: [thing('effect/rain', { src: 'x.html', by: 'mika' }, files)] };
+  const snow = { id: 'mika/snow', items: [thing('effect/snow', { src: 'x.html', by: 'mika' }, { ...files, 'files/x.html': '<p>snow</p>' })] };
+  const state = { pub: published([rain, snow], []), files, down: false };
+  const url = await serving(t, state);
+  mkdirSync(join(home, 'shared'), { recursive: true });
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url, OPENFILM_LIBRARY_CACHE: join(home, 'cache'), OPENFILM_SHARED_HOME: join(home, 'shared'), OPENFILM_SAVED: join(home, 'saved') });
+  let now = Date.UTC(2032, 3, 1);
+  t.mock.method(Date, 'now', () => now);
+  const lib = await import('./library.mjs');
+  await lib.refreshCommunity();
+  lib.setLibraryAdded(['mika/rain']);
+  const place = /** @type {string} */ (lib.resolveLibraryId('effect/rain'));
+  /* the Community takes both down: the one in the library stays, marked, its thing still put in */
+  state.pub = published([], []);
+  now += 61_000;
+  await lib.refreshCommunity();
+  const index = /** @type {any} */ (lib.libraryIndex());
+  assert.deepEqual(index.packs.map((/** @type {any} */ p) => [p.id, p.retired]), [['mika/rain', true]]);
+  assert.equal(lib.resolveLibraryId('effect/rain'), place, 'its things as they were');
+  assert.equal(lib.resolveLibraryId('effect/snow'), null, 'one not in the library is gone');
+  assert.equal(await lib.fetchItem(place), true, 'its files still fetched');
+  assert.deepEqual(lib.libraryAdded(), ['mika/rain']);
+  /* read again offline, from what was kept: the same */
+  state.down = true;
+  now += 61_000;
+  await lib.refreshCommunity();
+  assert.deepEqual((/** @type {any} */ (lib.libraryIndex())).packs.map((/** @type {any} */ p) => p.id), ['mika/rain']);
+  /* taken out of the library: gone */
+  lib.setLibraryAdded([]);
+  assert.deepEqual((/** @type {any} */ (lib.libraryIndex())).packs, []);
+  assert.equal(lib.resolveLibraryId('effect/rain'), null);
+});
+
 test('a cover\'s looks are the cover styles of the packs in the library, and nothing else', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

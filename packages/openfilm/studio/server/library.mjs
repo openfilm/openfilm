@@ -234,19 +234,24 @@ let merged = null;
 
 /**
  * The library's index: the editor's own (library/index.json) and the Community's things, its packs (the Community's
- * every one, each a group of every category it has things in) and its starter packs.
+ * every one, each a group of every category it has things in) and its starter packs. A pack the Community no longer
+ * lists (`retired`) is there for whom has it in their library, its things as they were; for anyone else not at all.
  */
 export function libraryIndex() {
   const own = /** @type {{ version: number, groups?: Record<string, unknown[]>, items: unknown[] }} */ (read('index.json', { version: 1, groups: {}, items: [] }));
   const community = communityCatalog();
-  const parts = [own, community];
+  /* the person's library read only when a pack is retired (the prefs are a file read each time) */
+  const retired = community.packs.filter((p) => p.retired);
+  const installed = new Set(retired.length ? installedStored() : []);
+  const out = new Set(retired.filter((p) => !installed.has(p.id)).map((p) => p.id));
+  const parts = [own, community, [...out].join('\n')];
   if (merged && merged.parts.every((p, i) => p === parts[i])) return merged.index;
   /* an animation of the editor's own ("none") says its moment as the Community's do (`slot`: its group here) */
   const slotted = (/** @type {any} */ it) => (it.kind === 'textmotion' && !it.slot ? { ...it, slot: it.group } : it);
-  const items = [...own.items.map(slotted), ...community.items];
+  const items = [...own.items.map(slotted), ...community.items.filter((it) => !out.has(it.group))];
   const groups = { ...(own.groups ?? {}) };
-  for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list];
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(items), starter: community.starter } };
+  for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter } };
   return merged.index;
 }
 
@@ -264,12 +269,13 @@ export function resolveLibraryId(id) {
 
 /**
  * The Community's packs, each a group of every category it has things in, there once the person adds them
- * (libraryAdded). The editor's own is no pack.
- * @param {unknown[]} items
+ * (libraryAdded), but those retired that the person does not have (`out`). The editor's own is no pack.
+ * @param {unknown[]} items @param {Set<string>} out
  */
-function packsOf(items) {
+function packsOf(items, out) {
   const byId = new Map(/** @type {{ id: string, cat: string }[]} */ (items).map((it) => [it.id, it.cat]));
-  return communityCatalog().packs.map((p) => ({ ...p, group: p.id, cats: [...new Set(p.items.map((id) => byId.get(id)).filter(Boolean))], count: p.items.length }));
+  return communityCatalog().packs.filter((p) => !out.has(p.id))
+    .map((p) => ({ ...p, group: p.id, cats: [...new Set(p.items.map((id) => byId.get(id)).filter(Boolean))], count: p.items.length }));
 }
 
 /** The packs and things in the person's library, kept in the shared prefs.json; the starter packs given to it once. */

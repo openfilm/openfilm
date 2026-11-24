@@ -75,7 +75,7 @@ export function useCommunityCache(cache) { cacheRoot = cache; }
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
  * each category it has things in. It may name its parts (`sections`, each its things by their places here): the side
  * bar shows them under it.
- * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[] }} Pack
+ * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, retired?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[] }} Pack
  */
 /** @typedef {{ items: Item[], groups: Record<string, { id: string, name: Record<string,string>, by: string }[]>, packs: Pack[], files: Map<string, Blob>, bundles: Map<string,string[]>, starter: string[], version: 1 | 2 }} Catalog */
 const empty = () => /** @type {Catalog} */ ({ items: [], groups: {}, packs: [], files: new Map(), bundles: new Map(), starter: [], version: 1 });
@@ -318,50 +318,27 @@ function decodeThing(record, pack, result, seen) {
 /**
  * The v2 catalog as the library reads it, its packs' things from their shards (`shardOf`: a shard's JSON by its
  * SHA-256, or null when it is not here: its pack waits). A pack of a licence this OpenFilm does not know is left out.
- * @param {any} json @param {(sha: string) => any} shardOf
+ * `gone`: packs of catalogs read before that this one no longer lists, read from their shards kept here, each
+ * `retired` (the library shows one only to whom has it: library.mjs); one that does not read is left out.
+ * @param {any} json @param {(sha: string) => any} shardOf @param {any[]} [gone]
  */
-function decodeV2(json, shardOf) {
+function decodeV2(json, shardOf, gone = []) {
   if (json?.version !== 2 || !Array.isArray(json.packs) || json.packs.length > 20_000) throw new Error('Invalid community catalog');
   const result = empty();
   result.version = 2;
   const seen = new Set();
   const ids = new Set();
   for (const entry of json.packs) {
-    const { id, by, name, about, license, version, revision, cover, lone, shard } = entry ?? {};
-    if (typeof id !== 'string' || id.length > 100 || typeof by !== 'string' || !NAME2.test(by) || id.split('/')[0] !== by.toLowerCase() || !SLUG2.test(id.split('/')[1] ?? '') ||
-        ids.has(id) || !Number.isSafeInteger(version) || version < 1 || !HEX.test(revision) || typeof about !== 'string' || about.length > 300 ||
-        !name || !languages.every((lang) => typeof name[lang] === 'string' && name[lang].trim() && name[lang].length <= 60) ||
-        !isObject(shard) || !HEX.test(shard.sha256) || !Number.isInteger(shard.bytes)) throw new Error('Invalid community pack');
-    ids.add(id);
-    if (license !== undefined && !LICENSES.includes(license)) continue;
-    const body = shardOf(shard.sha256);
-    if (!body) continue;
-    if (body.version !== 2 || body.pack !== id || !Array.isArray(body.items)) throw new Error('Invalid community shard');
-    const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}) });
-    if (isObject(cover) && HEX.test(cover.sha256) && Number.isInteger(cover.bytes) && cover.bytes <= MAX_FILE) {
-      pack.cover = `${PREFIX}/packs/${id.split('/')[1]}-v${version}-${revision}/cover.jpg`;
-      result.files.set(pack.cover, { sha256: cover.sha256, bytes: cover.bytes });
-    }
-    /** @type {Map<string, string>} */
-    const placeOf = new Map();
-    for (const record of body.items) {
-      const place = decodeThing(record, pack, result, seen);
-      if (place) { pack.items.push(place); placeOf.set(record.id, place); }
-    }
-    /* its parts (the side bar's second level), each the things of it here by their places; a part not read is left out */
-    if (Array.isArray(body.sections) && body.sections.length <= 40) {
-      /** @type {NonNullable<Pack['sections']>} */
-      const sections = body.sections.flatMap((/** @type {any} */ sec) => {
-        if (!isObject(sec) || typeof sec.id !== 'string' || !SLUG.test(sec.id) || sec.id.length > 40 || !Array.isArray(sec.items) || !isObject(sec.name) ||
-            !languages.every((lang) => typeof sec.name[lang] === 'string' && sec.name[lang].trim() && sec.name[lang].length <= 60)) return [];
-        const items = [...new Set(sec.items.map((/** @type {unknown} */ i) => placeOf.get(String(i))).filter((/** @type {string | undefined} */ i) => i !== undefined))];
-        return items.length ? [{ id: sec.id, name: sec.name, items }] : [];
-      });
-      if (sections.length > 1 && new Set(sections.map((sec) => sec.id)).size === sections.length) pack.sections = sections;
-    }
-    if (pack.items.length) result.packs.push(pack);
+    const pack = decodePack(entry, shardOf, result, seen, ids);
+    if (pack?.items.length) result.packs.push(pack);
   }
-  result.starter = Array.isArray(json.starter) ? json.starter.filter((/** @type {unknown} */ s) => typeof s === 'string' && result.packs.some((p) => p.id === s)) : [];
+  for (const entry of gone) {
+    try {
+      const pack = decodePack(entry, shardHere, result, seen, ids);
+      if (pack?.items.length) result.packs.push({ ...pack, retired: true });
+    } catch { /* a pack of before that does not read: left out */ }
+  }
+  result.starter = Array.isArray(json.starter) ? json.starter.filter((/** @type {unknown} */ s) => typeof s === 'string' && result.packs.some((p) => p.id === s && !p.retired)) : [];
   /* a template's music: the piece of music it names, by its place here (fetched with it, put in with it) */
   const byName = new Map(result.items.map((it) => [it.cid, it]));
   for (const item of result.items) {
@@ -369,6 +346,48 @@ function decodeV2(json, shardOf) {
     if (tune) item.music = tune.id;
   }
   return result;
+}
+
+/**
+ * One pack of a v2 catalog, its things read into `result`: the pack, or null when it is not read (a licence not
+ * known, its shard not here). What does not hold throws.
+ * @param {any} entry @param {(sha: string) => any} shardOf @param {Catalog} result @param {Set<string>} seen @param {Set<string>} ids
+ * @returns {Pack | null}
+ */
+function decodePack(entry, shardOf, result, seen, ids) {
+  const { id, by, name, about, license, version, revision, cover, lone, shard } = entry ?? {};
+  if (typeof id !== 'string' || id.length > 100 || typeof by !== 'string' || !NAME2.test(by) || id.split('/')[0] !== by.toLowerCase() || !SLUG2.test(id.split('/')[1] ?? '') ||
+      ids.has(id) || !Number.isSafeInteger(version) || version < 1 || !HEX.test(revision) || typeof about !== 'string' || about.length > 300 ||
+      !name || !languages.every((lang) => typeof name[lang] === 'string' && name[lang].trim() && name[lang].length <= 60) ||
+      !isObject(shard) || !HEX.test(shard.sha256) || !Number.isInteger(shard.bytes)) throw new Error('Invalid community pack');
+  ids.add(id);
+  if (license !== undefined && !LICENSES.includes(license)) return null;
+  const body = shardOf(shard.sha256);
+  if (!body) return null;
+  if (body.version !== 2 || body.pack !== id || !Array.isArray(body.items)) throw new Error('Invalid community shard');
+  const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}) });
+  if (isObject(cover) && HEX.test(cover.sha256) && Number.isInteger(cover.bytes) && cover.bytes <= MAX_FILE) {
+    pack.cover = `${PREFIX}/packs/${id.split('/')[1]}-v${version}-${revision}/cover.jpg`;
+    result.files.set(pack.cover, { sha256: cover.sha256, bytes: cover.bytes });
+  }
+  /** @type {Map<string, string>} */
+  const placeOf = new Map();
+  for (const record of body.items) {
+    const place = decodeThing(record, pack, result, seen);
+    if (place) { pack.items.push(place); placeOf.set(record.id, place); }
+  }
+  /* its parts (the side bar's second level), each the things of it here by their places; a part not read is left out */
+  if (Array.isArray(body.sections) && body.sections.length <= 40) {
+    /** @type {NonNullable<Pack['sections']>} */
+    const sections = body.sections.flatMap((/** @type {any} */ sec) => {
+      if (!isObject(sec) || typeof sec.id !== 'string' || !SLUG.test(sec.id) || sec.id.length > 40 || !Array.isArray(sec.items) || !isObject(sec.name) ||
+          !languages.every((lang) => typeof sec.name[lang] === 'string' && sec.name[lang].trim() && sec.name[lang].length <= 60)) return [];
+      const items = [...new Set(sec.items.map((/** @type {unknown} */ i) => placeOf.get(String(i))).filter((/** @type {string | undefined} */ i) => i !== undefined))];
+      return items.length ? [{ id: sec.id, name: sec.name, items }] : [];
+    });
+    if (sections.length > 1 && new Set(sections.map((sec) => sec.id)).size === sections.length) pack.sections = sections;
+  }
+  return pack;
 }
 
 export const communityCatalog = () => catalog;
@@ -400,6 +419,32 @@ function keep(at, data) {
   } catch { /* the next refresh keeps it */ }
 }
 
+/**
+ * Every pack the catalogs read here listed, by its id: its entry as last listed (`community/v2/seen.json` in the cache).
+ * A pack the Community no longer lists is read from it, retired, while its shard is kept here.
+ * @returns {Record<string, any>}
+ */
+function packsSeen() {
+  const root = cacheRoot();
+  if (!root) return {};
+  try {
+    const json = JSON.parse(readFileSync(join(v2Dir(root), 'seen.json'), 'utf8'));
+    return isObject(json?.packs) ? json.packs : {};
+  } catch { return {}; }
+}
+
+/** The packs seen before that `json` (a v2 catalog) does not list, and those it does kept as seen. @param {any} json @param {boolean} [store] */
+function goneFrom(json, store = false) {
+  const listed = new Set((Array.isArray(json?.packs) ? json.packs : []).map((/** @type {any} */ p) => p?.id));
+  const seen = packsSeen();
+  const gone = Object.entries(seen).filter(([id]) => !listed.has(id)).map(([, entry]) => entry);
+  if (store && cacheRoot()) {
+    for (const entry of Array.isArray(json?.packs) ? json.packs : []) if (typeof entry?.id === 'string') seen[entry.id] = entry;
+    keep(join(v2Dir(cacheRoot()), 'seen.json'), `${JSON.stringify({ version: 1, packs: seen })}\n`);
+  }
+  return gone;
+}
+
 /** The v2 catalog from the Community, its shards fetched as needed: true when it was read, false when there is none. */
 async function readV2Live() {
   const res = await fetch(`${endpointV2()}/catalog.json`, { signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
@@ -423,7 +468,7 @@ async function readV2Live() {
       shards.set(s.sha256, JSON.parse(data.toString('utf8')));
     }));
   }
-  catalog = decodeV2(json, (sha) => shards.get(sha) ?? null);
+  catalog = decodeV2(json, (sha) => shards.get(sha) ?? null, goneFrom(json, true));
   last = digest;
   if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'catalog.json'), bytes);
   return true;
@@ -436,7 +481,7 @@ function readV2Kept() {
   try {
     const bytes = readFileSync(join(v2Dir(root), 'catalog.json'));
     const digest = sha256(bytes);
-    if (digest !== last) catalog = decodeV2(JSON.parse(bytes.toString('utf8')), (sha) => shardHere(sha));
+    if (digest !== last) { const json = JSON.parse(bytes.toString('utf8')); catalog = decodeV2(json, (sha) => shardHere(sha), goneFrom(json)); }
     last = digest;
     return true;
   } catch { /* none here, or not whole */ }
