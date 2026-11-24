@@ -17,6 +17,7 @@
 import * as React from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LayoutGrid, List, Search, X } from 'lucide-react';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { Tooltip } from './Tooltip';
 import { useT } from '@/i18n';
 import { useSideHistory } from '@/lib/side-history';
 import './SidePage.css';
@@ -123,12 +124,16 @@ export function SidePageMenuButton({ icon, label, items, data, iconOnly = false,
 }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
-  return <>
+  const button = (
     <button ref={trigger} type="button" className={iconOnly ? 'side-page-menu-button side-page-menu-icon' : 'side-page-menu-button'} aria-haspopup="menu" aria-expanded={Boolean(menu)}
-      {...(iconOnly ? { 'aria-label': label, title: label } : {})} {...data}
+      {...(iconOnly ? { 'aria-label': label } : {})} {...data}
       onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: align === 'end' ? box.right : box.left, y: box.bottom + 6 }); }}>
       {icon}{iconOnly ? null : <><span>{label}</span><ChevronDown size={14} strokeWidth={2} aria-hidden /></>}
     </button>
+  );
+  return <>
+    {/* its mark only: its name in the app's tip after a moment (as the chat's buttons), none while its menu is open */}
+    {iconOnly ? <Tooltip label={menu ? '' : label} side="bottom">{button}</Tooltip> : button}
     {menu ? <ContextMenu x={menu.x} y={menu.y} align={align} trigger={trigger} items={items} onClose={() => setMenu(null)} /> : null}
   </>;
 }
@@ -139,8 +144,8 @@ export function SidePageViewSwitch({ list, onGrid, onList, gridLabel, listLabel 
 }) {
   return (
     <div className="side-page-views" role="radiogroup">
-      <button type="button" role="radio" aria-checked={!list} aria-label={gridLabel} title={gridLabel} onClick={onGrid}><LayoutGrid size={16} strokeWidth={1.8} /></button>
-      <button type="button" role="radio" aria-checked={list} aria-label={listLabel} title={listLabel} onClick={onList}><List size={16} strokeWidth={1.8} /></button>
+      <Tooltip label={gridLabel}><button type="button" role="radio" aria-checked={!list} aria-label={gridLabel} onClick={onGrid}><LayoutGrid size={16} strokeWidth={1.8} /></button></Tooltip>
+      <Tooltip label={listLabel}><button type="button" role="radio" aria-checked={list} aria-label={listLabel} onClick={onList}><List size={16} strokeWidth={1.8} /></button></Tooltip>
     </div>
   );
 }

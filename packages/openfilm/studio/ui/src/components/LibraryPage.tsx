@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, HardDrive,
+  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, FolderSymlink,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -32,6 +32,7 @@ import { importIntoSaved, pickFromComputer, SAVED, savedActions, savedSources, s
 import { sideHistory } from '@/lib/side-history';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { Tooltip } from './Tooltip';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
 import { assetPackItems, LibraryInspector, takeIntoFilm } from './library/LibraryInspector';
 import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
@@ -142,7 +143,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
   const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[]; end?: boolean } | null>(null);
   const command = (id: string, icon: React.ReactNode, label: string, off: boolean, run: (from: HTMLElement) => void) => (
-    <button key={id} type="button" className="files-command" data-files-command={id} aria-label={label} title={label} disabled={off} onClick={(e) => run(e.currentTarget)}>{icon}</button>
+    <Tooltip key={id} label={label} side="bottom"><button type="button" className="files-command" data-files-command={id} aria-label={label} disabled={off} onClick={(e) => run(e.currentTarget)}>{icon}</button></Tooltip>
   );
   const ownAll = useOwnPacks();
   const language = useLanguage();
@@ -236,7 +237,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   };
   const importFiles = async (_from?: HTMLElement) => bringIn('files', 'auto');
   const linkFolder = async () => {
-    const paths = await pickFromComputer(t('assetLibrary.connectFolder'), true);
+    const paths = await pickFromComputer(t('desktopNavigation.libConnectDrive'), true);
     if (paths === 'no-dialog' || !paths.length) return;
     const [landed] = await savedActions.bring(paths, SAVED, 'link').catch(() => [] as string[]);
     if (landed) choose(landed);
@@ -349,16 +350,15 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               /* Import, and every other way in under its arrow (as the projects' New project) */
               <span className="side-page-split" data-library-import="">
                 <button type="button" onClick={() => void bringIn('files', 'auto')}><Upload size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}</button>
-                <button type="button" aria-haspopup="menu" aria-expanded={Boolean(barMenu)} aria-label={t('desktopNavigation.libImportWays')} title={t('desktopNavigation.libImportWays')}
+                <Tooltip label={barMenu ? '' : t('desktopNavigation.libImportWays')} side="bottom"><button type="button" aria-haspopup="menu" aria-expanded={Boolean(barMenu)} aria-label={t('desktopNavigation.libImportWays')}
                   onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setBarMenu(barMenu ? null : { x: r.right, y: r.bottom + 6, end: true, items: [
                     { id: 'files', icon: <Upload size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libImportFiles'), onSelect: () => void bringIn('files', 'auto') },
                     { id: 'folder', icon: <FolderPlus size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libImportFolder'), onSelect: () => void bringIn('folder', 'auto') },
                     { id: 'link-files', icon: <Link2 size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libLinkFiles'), onSelect: () => void bringIn('files', 'link') },
-                    { id: 'sep', separator: true },
-                    { id: 'connect', icon: <HardDrive size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libConnectDrive'), onSelect: () => void linkFolder() },
+                    { id: 'connect', icon: <FolderSymlink size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libConnectDrive'), onSelect: () => void linkFolder() },
                   ] }); }}>
                   <ChevronDown size={14} strokeWidth={2} aria-hidden />
-                </button>
+                </button></Tooltip>
               </span>
             )} />
           {kindSpot ? (
@@ -383,7 +383,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <p>{t('desktopNavigation.libEmptyNote')}</p>
               <div>
                 <button type="button" onClick={(event) => void importFiles(event.currentTarget)}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
-                <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('assetLibrary.connectFolder')}</span></button>
+                <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
                 <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Compass size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
               </div>
             </div>
@@ -410,11 +410,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                     { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => show('list') }]} />
               )}
               <span className="side-page-tool-sep" aria-hidden />
-              {/* what is done here: a new folder (全部文件's); the details pane's switch */}
-              {command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), !browsing, () => commands.current?.newFolder())}
-              <button type="button" className="files-details-toggle" aria-pressed={detailsOn} aria-label={t('desktopNavigation.libDetailsPane')} title={t('desktopNavigation.libDetailsPane')} onClick={() => keepDetails(!detailsOn)}>
-                <PanelRight size={16} strokeWidth={1.7} aria-hidden />
-              </button>
+              {/* what is done here: a new folder (only where folders are: 全部文件, a folder); the details pane's switch */}
+              {browsing ? command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), false, () => commands.current?.newFolder()) : null}
+              <Tooltip label={t('desktopNavigation.libDetailsPane')} side="bottom">
+                <button type="button" className="files-details-toggle" aria-pressed={detailsOn} aria-label={t('desktopNavigation.libDetailsPane')} onClick={() => keepDetails(!detailsOn)}>
+                  <PanelRight size={16} strokeWidth={1.7} aria-hidden />
+                </button>
+              </Tooltip>
             </div>
             <div className="files-body" style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}>
               <div className="files-content">
@@ -458,7 +460,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       onBring={(paths, into, mode) => savedActions.bring(paths, into, mode)}
                       browser={{
                         explorer: { title: placeName, onUp: () => {}, canUp: at !== '' },
-                        ...(browsing ? {} : { flat: true }),
+                        /* a place that only gathers (最近添加, 星标…): nothing made in it, so no menu on its blank */
+                        ...(browsing ? {} : { flat: true, noBlankMenu: true }),
                         ...(view === 'recent' ? { recent: true } : {}),
                         display: { value: display, onChange: show },
                         control: { sort, filter: 'all', query: browsing ? query : '' },

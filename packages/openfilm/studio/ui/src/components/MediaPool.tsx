@@ -257,6 +257,8 @@ export interface MediaPoolProps {
     browseFolders?: (path: string) => Promise<string[]>;
     transfer?: (paths: string[], into: string, mode: 'copy' | 'link') => Promise<string[]>;
     flat?: boolean;
+    /** no menu on the blank (a place that only gathers what is elsewhere: nothing is made in it) */
+    noBlankMenu?: boolean;
     recent?: boolean;
     tileMin?: number;
     /** set by the pane: its own commands, for buttons drawn outside it */
@@ -1315,7 +1317,8 @@ export function MediaPool({
         }}
         onContextMenu={(e) => {
           if ((e.target as Element).closest('[data-media-path], [data-media-folder], [data-media-new-folder], [data-media-upload], button, input, textarea')) return;
-          e.preventDefault(); openMenuAt(e, blankMenu);
+          e.preventDefault();
+          if (!browser?.noBlankMenu) openMenuAt(e, blankMenu);
         }}
       >
         {!query.trim() ? browser?.explorer?.leading : null}
