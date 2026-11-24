@@ -301,3 +301,6 @@
 .library-pack-name { overflow: hidden; margin-top: 8px; color: var(--text); font-size: 13px; font-weight: 500; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .library-pack-meta { overflow: hidden; margin-top: 2px; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .library-pack-rename { margin-top: 6px; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: transparent; color: var(--text); font-size: 13px; outline: none; }
+/* a kind's mark as the chat's Assets draws it, the size of the side's other marks */
+.library-nav-mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--text-muted); }
+.library-nav-item[aria-current='page'] > .library-nav-mark { color: var(--text); }

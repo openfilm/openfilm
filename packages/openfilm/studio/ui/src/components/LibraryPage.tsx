@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, Copy, FileQuestion, Folder, FolderPlus, HardDrive, Hash, Layers, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, Wand2, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, Film, Mic, LayoutTemplate, AudioLines, Music, Type, Sticker, Blend, ArrowLeftRight, ArrowUpRight, type LucideIcon,
+  ArrowUpDown, ChevronRight, Compass, Copy, FileQuestion, Folder, FolderPlus, HardDrive, Hash, Layers, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, Wand2, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, ArrowUpRight,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -40,16 +40,13 @@ import { LibraryPacks, usePacks, type PackCard } from './library/LibraryPacks';
 import { PluginsPane } from './library/PluginsPane';
 import { useLibraryArrangement } from './library/arrangement';
 import { arrangedCategories } from '@/lib/library-categories';
+import { CategoryIcon } from './library/icons';
 import {
   nextTileSize, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch,
   useWheelZoom, ZOOM_KEY, type TileSize,
 } from './SidePage';
 
 const PLACE_KEY = 'openfilm.library-page.spot';
-/* 素材's kinds, each its mark (drawn as the side's other lines are) */
-const KIND_MARK: Partial<Record<string, LucideIcon>> = {
-  media: Film, voice: Mic, template: LayoutTemplate, sound: AudioLines, music: Music, text: Type, sticker: Sticker, filter: Blend, effect: Sparkles, transition: ArrowLeftRight,
-};
 /* the nav's three sections folded or not, kept on this computer */
 const FOLD_KEY = 'openfilm.library-page.folded';
 const TOOLS_KEY = 'openfilm.library-page.tools';
@@ -107,6 +104,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   React.useEffect(() => {
     if (ready && spot.startsWith(`${SAVED}/`) && !folder) setSpot('all');
     if (spot === 'film') setSpot('all');
+    if (spot === 'packs') setSpot('cat:media');
     if (shelf && (spot.startsWith('collection:') || spot.startsWith('smart:')) && !collection) setSpot('all');
   }, [ready, shelf, spot, folder, collection]);
   const [at, setAt] = React.useState('');
@@ -588,9 +586,9 @@ function LibraryNav({ spot, onChoose, mediaOn, folders, shelf, naming, onNaming,
       {/* 素材: the same kinds as the chat's Assets, in the person's order there; then the packs saved */}
       {section('assets', t('desktopNavigation.libAssets'), (
         <div className="library-nav-group">
-          {item('packs', <Package {...mark} />, t('desktopNavigation.libAllPacks'))}
-          {kinds.map((id) => { const Icon = KIND_MARK[id] ?? Package; return item(`cat:${id}`, <Icon {...mark} />, t(`assetDrawer.cat_${id}`),
-            { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn) }); })}
+          {/* each kind with the mark the chat's Assets gives it */}
+          {kinds.map((id) => item(`cat:${id}`, <span className="library-nav-mark"><CategoryIcon id={id} on={false} size={16} /></span>, t(`assetDrawer.cat_${id}`),
+            { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn) }))}
         </div>
       ))}
       {shelf ? <p className="library-nav-total">{t('desktopNavigation.libTotal').replace('{n}', shelf.total.files.toLocaleString(lang)).replace('{size}', sizeOf(shelf.total.bytes))}</p> : null}
