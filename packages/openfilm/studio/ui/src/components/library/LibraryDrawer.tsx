@@ -791,9 +791,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
      packs; a kind (cat:<kind>), its starred or one of its packs after */
   const libraryPlace = (): string => {
     if (cat === 'media') {
-      if (current.kind === 'view') return current.key.slice('library:'.length);
+      /* 素材 › 媒体 and its chips; a collection or a folder: 文件's */
+      if (current.kind === 'view') { const v = current.key.slice('library:'.length); return v === 'all' ? 'cat:media' : v === 'recent' ? 'cat:media:@recent' : v; }
       if (current.kind === 'folder') return current.key;
-      return group === STARRED ? 'starred' : group && group !== HAVE ? `cat:media:${group}` : 'all';
+      return group === STARRED ? `cat:media:${KIND_STARRED}` : group && group !== HAVE ? `cat:media:${group}` : 'cat:media';
     }
     const pack = group.includes(':') ? group.slice(group.indexOf(':') + 1) : group;
     if (group === STARRED) return `cat:${cat}:${KIND_STARRED}`;
