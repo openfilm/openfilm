@@ -27,8 +27,7 @@
       "transition/dip-white",
       "transition/move-blur-dissolve",
       "transition/move-flash-dissolve",
-      "transition/cut-blur",
-      "transition/dip-to-black"
+      "transition/cut-blur"
      ]
     },
     {
@@ -49,8 +48,7 @@
       "transition/move-slide-right",
       "transition/move-slide-up",
       "transition/move-slide-down",
-      "transition/move-reveal-left",
-      "transition/panel-swipe"
+      "transition/move-reveal-left"
      ]
     },
     {
@@ -68,8 +66,7 @@
       "transition/move-wipe-down",
       "transition/move-wipe-up",
       "transition/move-soft-wipe",
-      "transition/wipe",
-      "transition/diagonal-slash"
+      "transition/wipe"
      ]
     },
     {
@@ -89,8 +86,7 @@
       "transition/iris",
       "transition/circle-zoom",
       "transition/doors",
-      "transition/clock",
-      "transition/iris-shutter"
+      "transition/clock"
      ]
     },
     {
@@ -119,9 +115,7 @@
       "transition/cut-spin-back",
       "transition/move-spin",
       "transition/move-flip",
-      "transition/move-squeeze",
-      "transition/whip-pan",
-      "transition/zoom-punch"
+      "transition/move-squeeze"
      ]
     }
    ]
@@ -154,14 +148,7 @@
       "transition/flare-whip",
       "transition/prism",
       "transition/sun-rays",
-      "transition/sparkle",
-      "transition/bokeh-fade",
-      "transition/flare-sweep",
-      "transition/glow-wipe",
-      "transition/golden-bloom",
-      "transition/spectral-sweep",
-      "transition/strobe",
-      "transition/white-flash"
+      "transition/sparkle"
      ]
     },
     {
@@ -183,9 +170,7 @@
       "transition/vhs",
       "transition/crt-off",
       "transition/static",
-      "transition/page-turn",
-      "transition/film-burn",
-      "transition/warm-leak"
+      "transition/page-turn"
      ]
     },
     {
@@ -203,8 +188,7 @@
       "transition/datamosh",
       "transition/scan-tear",
       "transition/pixels",
-      "transition/hex-tiles",
-      "transition/glitch-slice"
+      "transition/hex-tiles"
      ]
     },
     {
@@ -230,9 +214,7 @@
       "transition/blob",
       "transition/circles-burst",
       "transition/liquid",
-      "transition/dots",
-      "transition/blinds",
-      "transition/shape-stack"
+      "transition/dots"
      ]
     },
     {
@@ -270,8 +252,7 @@
       "transition/ink-drop",
       "transition/ripple",
       "transition/clouds",
-      "transition/ink",
-      "transition/ink-reveal"
+      "transition/ink"
      ]
     }
    ]
@@ -308,8 +289,7 @@
       "effect/bloom",
       "effect/dust-beam",
       "effect/caustics",
-      "effect/aurora",
-      "effect/light-leak-drift"
+      "effect/aurora"
      ]
     },
     {
@@ -331,10 +311,7 @@
       "effect/autumn-leaves",
       "effect/fireflies-2",
       "effect/smoke-haze",
-      "effect/embers",
-      "effect/falling-ash",
-      "effect/rain-streaks",
-      "effect/snowfall"
+      "effect/embers"
      ]
     },
     {
@@ -355,11 +332,7 @@
       "effect/glitter",
       "effect/pastel-wash",
       "effect/cloud-float",
-      "effect/sparkle-trails",
-      "effect/bokeh-drift",
-      "effect/dust-motes",
-      "effect/fireflies",
-      "effect/rising-embers"
+      "effect/sparkle-trails"
      ]
     },
     {
@@ -377,9 +350,7 @@
       "effect/fireworks",
       "effect/balloons",
       "effect/disco-ball",
-      "effect/streamers",
-      "effect/confetti",
-      "effect/gold-glitter"
+      "effect/streamers"
      ]
     }
    ]
@@ -414,13 +385,7 @@
       "effect/tv-static",
       "effect/sepia-paper",
       "effect/dv-camcorder",
-      "effect/halftone",
-      "effect/dust-and-hair",
-      "effect/faded-print",
-      "effect/film-grain",
-      "effect/film-scratches",
-      "effect/projector-flicker",
-      "effect/vhs-tape"
+      "effect/halftone"
      ]
     },
     {
@@ -444,8 +409,7 @@
       "effect/doodle-border",
       "effect/comic-panel",
       "effect/gold-frame",
-      "effect/story-bars",
-      "effect/super8-gate"
+      "effect/story-bars"
      ]
     },
     {
@@ -463,8 +427,7 @@
       "effect/glitch",
       "effect/speed-lines",
       "effect/focus-lines",
-      "effect/shock-burst",
-      "effect/pulsing-vignette"
+      "effect/shock-burst"
      ]
     },
     {
@@ -513,8 +476,7 @@
       "filter/soft-skin",
       "filter/peach",
       "filter/clear",
-      "filter/cream",
-      "filter/peach-skin"
+      "filter/cream"
      ]
     },
     {
@@ -534,11 +496,7 @@
       "filter/muted",
       "filter/soft-gray",
       "filter/sunlit",
-      "filter/dream",
-      "filter/airy-light",
-      "filter/clean-bright",
-      "filter/mint-fresh",
-      "filter/pastel-dream"
+      "filter/dream"
      ]
     },
     {
@@ -557,10 +515,7 @@
       "filter/sunset",
       "filter/autumn",
       "filter/ocean",
-      "filter/winter",
-      "filter/golden-hour",
-      "filter/sunset-glow",
-      "filter/vivid-punch"
+      "filter/winter"
      ]
     },
     {
@@ -577,8 +532,7 @@
       "filter/crisp",
       "filter/rich",
       "filter/bakery",
-      "filter/greens",
-      "filter/tasty-food"
+      "filter/greens"
      ]
     }
    ]
@@ -611,9 +565,7 @@
       "filter/golden",
       "filter/kodak-gold",
       "filter/cinestill",
-      "filter/expired",
-      "filter/matte-fade",
-      "filter/vintage-film"
+      "filter/expired"
      ]
     },
     {
@@ -631,8 +583,7 @@
       "filter/eighties",
       "filter/polaroid",
       "filter/vhs-color",
-      "filter/sepia",
-      "filter/retro-polaroid"
+      "filter/sepia"
      ]
     },
     {
@@ -656,9 +607,7 @@
       "filter/moody",
       "filter/cold",
       "filter/dark",
-      "filter/storm",
-      "filter/bleach-bypass",
-      "filter/teal-orange"
+      "filter/storm"
      ]
     },
     {
@@ -677,8 +626,7 @@
       "filter/hong-kong",
       "filter/tokyo",
       "filter/urban",
-      "filter/dusk",
-      "filter/cool-night"
+      "filter/dusk"
      ]
     },
     {
@@ -696,8 +644,7 @@
       "filter/bw-soft",
       "filter/silver",
       "filter/red-filter",
-      "filter/selenium",
-      "filter/noir"
+      "filter/selenium"
      ]
     }
    ]
@@ -727,8 +674,7 @@
       "text/style-subtitle",
       "text/style-body",
       "text/style-note",
-      "text/style-lower",
-      "text/sticker-label"
+      "text/style-lower"
      ]
     },
     {
@@ -749,13 +695,7 @@
       "text/style-mint",
       "text/style-bubble",
       "text/style-double-edge",
-      "text/style-stamp",
-      "text/bubble-mint",
-      "text/candy-pop",
-      "text/comic-red",
-      "text/ice-blue",
-      "text/shout-yellow",
-      "text/whisper-soft"
+      "text/style-stamp"
      ]
     },
     {
@@ -778,11 +718,7 @@
       "text/style-solid-red",
       "text/style-solid-blue",
       "text/style-long-shadow",
-      "text/style-retro",
-      "text/fire-glow",
-      "text/gold-award",
-      "text/golden-epic",
-      "text/horror-red"
+      "text/style-retro"
      ]
     },
     {
@@ -799,8 +735,7 @@
       "text/style-neon-cyan",
       "text/style-neon-yellow",
       "text/style-vapor",
-      "text/style-glitch",
-      "text/neon-pink"
+      "text/style-glitch"
      ]
     },
     {
@@ -818,10 +753,7 @@
       "text/style-label-yellow",
       "text/style-label-red",
       "text/style-highlighter",
-      "text/style-soft-shadow",
-      "text/doc-lower",
-      "text/subtitle-box",
-      "text/subtitle-outline"
+      "text/style-soft-shadow"
      ]
     },
     {
@@ -838,10 +770,7 @@
       "text/style-elegant",
       "text/style-thin",
       "text/style-outline",
-      "text/style-handwriting",
-      "text/film-serif",
-      "text/noir-italic",
-      "text/romance-script"
+      "text/style-handwriting"
      ]
     }
    ]
@@ -1125,9 +1054,7 @@
       "sticker/swipe-up",
       "sticker/look-here",
       "sticker/tap",
-      "sticker/pin",
-      "sticker/arrow-curve",
-      "sticker/arrow-down"
+      "sticker/pin"
      ]
     },
     {
@@ -1149,10 +1076,7 @@
       "sticker/strike",
       "sticker/wavy-underline",
       "sticker/focus-corners",
-      "sticker/tick-list",
-      "sticker/circle-scribble",
-      "sticker/focus-lines",
-      "sticker/underline"
+      "sticker/tick-list"
      ]
     },
     {
@@ -1173,8 +1097,7 @@
       "sticker/bell",
       "sticker/thumbs-up-2",
       "sticker/rec",
-      "sticker/live",
-      "sticker/thumbs-up"
+      "sticker/live"
      ]
     },
     {
@@ -1214,14 +1137,7 @@
       "sticker/question-2",
       "sticker/surprise-marks",
       "sticker/check-2",
-      "sticker/cross-2",
-      "sticker/check",
-      "sticker/cross",
-      "sticker/exclamation",
-      "sticker/fire",
-      "sticker/laughing",
-      "sticker/question",
-      "sticker/speech-bubble"
+      "sticker/cross-2"
      ]
     },
     {
@@ -1244,16 +1160,7 @@
       "sticker/sparkle-cluster",
       "sticker/shine",
       "sticker/heart-2",
-      "sticker/star-2",
-      "sticker/crown",
-      "sticker/happy-coffee",
-      "sticker/heart",
-      "sticker/heart-doodle",
-      "sticker/rainbow",
-      "sticker/sparkles",
-      "sticker/star",
-      "sticker/star-doodle",
-      "sticker/winking-cat"
+      "sticker/star-2"
      ]
     },
     {
@@ -2998,11 +2905,7 @@
       "template/old-days",
       "template/love-story",
       "template/birthday",
-      "template/new-year",
-      "template/birthday-party",
-      "template/food-review",
-      "template/travel-diary",
-      "template/weekend-recap"
+      "template/new-year"
      ]
     },
     {
@@ -3018,8 +2921,7 @@
       "template/cinema-open",
       "template/brand-intro",
       "template/beat-cut",
-      "template/comic-cuts",
-      "template/daily-vlog-opener"
+      "template/comic-cuts"
      ]
     },
     {
@@ -3035,12 +2937,7 @@
       "template/product-promo",
       "template/flash-sale",
       "template/how-to",
-      "template/news-flash",
-      "template/event-announcement",
-      "template/product-launch",
-      "template/quote-card",
-      "template/top-3-countdown",
-      "template/tutorial-steps"
+      "template/news-flash"
      ]
     }
    ]
@@ -3438,11 +3335,7 @@
       "sound/slowing-sub-whoosh-6da210",
       "sound/submerged-pressure-whoosh-ea85bf",
       "sound/tight-whoosh-with-sub-hit-f3a5c3",
-      "sound/triple-whoosh-with-bass-drop-13ee1c",
-      "sound/whoosh-light",
-      "sound/whoosh-long",
-      "sound/whoosh-short",
-      "sound/whoosh-swing"
+      "sound/triple-whoosh-with-bass-drop-13ee1c"
      ]
     },
     {
@@ -3628,9 +3521,7 @@
       "sound/white-noise-riser-7c6644",
       "sound/white-noise-riser-stop-1f96ac",
       "sound/window-opening-swell-0fd5e7",
-      "sound/wooden-ratchet-zip-up-7875af",
-      "sound/riser-doppler",
-      "sound/riser-noise"
+      "sound/wooden-ratchet-zip-up-7875af"
      ]
     },
     {
@@ -3923,9 +3814,7 @@
       "sound/soft-felt-drum-tap-4e39b0",
       "sound/taiko-drum-strike-38dc6c",
       "sound/taiko-drum-hit-847e82",
-      "sound/taiko-drum-wave-crash-5135f7",
-      "sound/boom-metal",
-      "sound/boom-trailer"
+      "sound/taiko-drum-wave-crash-5135f7"
      ]
     },
     {
@@ -4310,11 +4199,7 @@
       "sound/two-dry-ticks-3ce533",
       "sound/ui-counter-settle-click-555195",
       "sound/whiteboard-marker-ticks-751f83",
-      "sound/wooden-timer-tick-15707b",
-      "sound/click",
-      "sound/clock-tick",
-      "sound/keyboard-typing",
-      "sound/switch"
+      "sound/wooden-timer-tick-15707b"
      ]
     },
     {
@@ -4562,14 +4447,7 @@
       "sound/muted-error-blip-5cb5c4",
       "sound/muted-error-buzzer-82de42",
       "sound/retro-error-ding-721a44",
-      "sound/soft-warning-blip-71285b",
-      "sound/confirm",
-      "sound/drop",
-      "sound/error",
-      "sound/expand",
-      "sound/message",
-      "sound/question",
-      "sound/register-beep"
+      "sound/soft-warning-blip-71285b"
      ]
     },
     {
@@ -4840,11 +4718,7 @@
       "sound/warm-harp-brand-chime-f61117",
       "sound/warm-higher-ding-reveal-3818c7",
       "sound/warm-product-chime-e5abb4",
-      "sound/whoosh-into-cash-ding-5652ff",
-      "sound/bell-ding",
-      "sound/ding-ding",
-      "sound/glass-tap",
-      "sound/idea"
+      "sound/whoosh-into-cash-ding-5652ff"
      ]
     },
     {
@@ -5159,8 +5033,7 @@
       "sound/small-win-chime-4c72a3",
       "sound/soft-triumphant-chord-773b24",
       "sound/triumphant-warm-swell-1dab86",
-      "sound/warm-bell-reveal-60c785",
-      "sound/pluck"
+      "sound/warm-bell-reveal-60c785"
      ]
     },
     {
@@ -5645,11 +5518,7 @@
       "sound/pixel-static-dissolve-fe252d",
       "sound/radio-static-tones-92056f",
       "sound/underwater-digital-glitch-a7bda8",
-      "sound/walkie-talkie-squelch-aa4c95",
-      "sound/camera-shutter",
-      "sound/glitch-growl",
-      "sound/glitch-short",
-      "sound/glitch-ui"
+      "sound/walkie-talkie-squelch-aa4c95"
      ]
     },
     {
@@ -5738,11 +5607,7 @@
       "sound/springy-landing-bounce-78231d",
       "sound/springy-nameplate-flip-41d8bb",
       "sound/woodblock-pop-boing-721a95",
-      "sound/wooden-catapult-boing-f16d62",
-      "sound/boing",
-      "sound/ruler-boing",
-      "sound/sad-trombone",
-      "sound/sad-trumpet"
+      "sound/wooden-catapult-boing-f16d62"
      ]
     }
    ]
@@ -6201,8 +6066,7 @@
       "sound/wood-knock-paper-flutter-d9d284",
       "sound/wooden-block-press-thud-d6fd34",
       "sound/wooden-number-plates-flipping-2a7861",
-      "sound/wooden-sign-creak-1be97a",
-      "sound/page-turn"
+      "sound/wooden-sign-creak-1be97a"
      ]
     },
     {
@@ -7025,8 +6889,7 @@
       "sound/wooden-pieces-snap-together-f97b75",
       "sound/workshop-tool-clink-7c657d",
       "sound/wrench-clacking-on-bolt-28dc34",
-      "sound/wrench-turning-rusted-bolt-ffdeb6",
-      "sound/champagne-cork"
+      "sound/wrench-turning-rusted-bolt-ffdeb6"
      ]
     },
     {
@@ -7219,8 +7082,7 @@
       "sound/wooden-shutter-snap-3f0fa2",
       "sound/wooden-shutters-opening-051501",
       "sound/wooden-throne-creak-dc83bd",
-      "sound/wooden-tiles-set-down-9047d5",
-      "sound/door-open"
+      "sound/wooden-tiles-set-down-9047d5"
      ]
     },
     {
@@ -7807,9 +7669,7 @@
       "sound/muffled-stomach-gurgle-a7ce41",
       "sound/soft-phone-chuckle-529657",
       "sound/warm-body-hum-47eb48",
-      "sound/wet-stomach-gurgle-ca259f",
-      "sound/applause",
-      "sound/heartbeat"
+      "sound/wet-stomach-gurgle-ca259f"
      ]
     }
    ]
@@ -8205,9 +8065,7 @@
       "sound/thunderclap-with-storm-rain-97a177",
       "sound/tin-sheet-thunder-de4230",
       "sound/tin-thunder-sheet-rumble-571151",
-      "sound/violent-sea-squall-4b7061",
-      "sound/rain-thunder",
-      "sound/thunder"
+      "sound/violent-sea-squall-4b7061"
      ]
     },
     {
@@ -8368,8 +8226,7 @@
       "sound/tree-settling-into-leaves-65cc2e",
       "sound/vine-creak-stretch-bd1cac",
       "sound/wet-branch-falling-d249d9",
-      "sound/wheat-stalk-bending-creak-29e28d",
-      "sound/birds-morning"
+      "sound/wheat-stalk-bending-creak-29e28d"
      ]
     },
     {
@@ -8583,8 +8440,7 @@
       "sound/warm-room-tone-rise-5d4f3b",
       "sound/wooden-booth-room-tone-645f5a",
       "sound/wooden-booth-room-tone-c8c45e",
-      "sound/wooden-booth-room-tone-f6d013",
-      "sound/coffee-shop"
+      "sound/wooden-booth-room-tone-f6d013"
      ]
     },
     {
@@ -8701,8 +8557,7 @@
       "sound/press-hall-murmur-744245",
       "sound/quiet-japanese-restaurant-room-abf348",
       "sound/sparse-gym-ambience-e6a376",
-      "sound/stadium-crowd-hush-2f5dab",
-      "sound/paris-street"
+      "sound/stadium-crowd-hush-2f5dab"
      ]
     },
     {
@@ -9301,11 +9156,7 @@
       "music/chiptune-victory-jingle-0b59b1",
       "music/shamisen-and-taiko-finale-55123d",
       "music/tang-banquet-pipa-88468c",
-      "music/tang-banquet-pipa-cbe7eb",
-      "music/adding-the-sun",
-      "music/barroom-ballet",
-      "music/busybody",
-      "music/downtown-boogie"
+      "music/tang-banquet-pipa-cbe7eb"
      ]
     },
     {
@@ -9527,8 +9378,7 @@
       "music/pastoral-dawn-harp-flute-2f056b",
       "music/predawn-nylon-guitar-3bb66b",
       "music/quiet-museum-harpsichord-29faa1",
-      "music/solo-nylon-guitar-harmonics-e8f538",
-      "music/nostalgic-piano"
+      "music/solo-nylon-guitar-harmonics-e8f538"
      ]
     },
     {
@@ -9583,9 +9433,7 @@
       "music/morning-jazz-trio-766bea",
       "music/smoky-late-night-jazz-198460",
       "music/upright-bass-groove-6454e4",
-      "music/vintage-airport-lounge-jazz-baf044",
-      "music/comfort-games",
-      "music/martini-sunset"
+      "music/vintage-airport-lounge-jazz-baf044"
      ]
     },
     {
@@ -9693,8 +9541,7 @@
       "music/financial-analysis-piano-b9f13d",
       "music/market-pulse-ticking-d16b6b",
       "music/newsroom-pulse-breakout-53231a",
-      "music/steady-desk-triumph-0c1533",
-      "music/energizing"
+      "music/steady-desk-triumph-0c1533"
      ]
     }
    ]
@@ -9840,11 +9687,7 @@
       "music/evolution-orchestral-score-a41048",
       "music/nocturnal-museum-overture-2c8f09",
       "music/orchestral-cultural-ambient-38369c",
-      "music/underwater-reef-documentary-e0d079",
-      "music/action-strike",
-      "music/adventure",
-      "music/beethoven-5-scherzo",
-      "music/emotional-blockbuster"
+      "music/underwater-reef-documentary-e0d079"
      ]
     },
     {
@@ -10025,8 +9868,7 @@
       "music/uneasy-minimal-piano-132e57",
       "music/uneasy-piano-dissonance-ae36e1",
       "music/uneasy-piano-with-tape-hiss-6c3196",
-      "music/unresolved-piano-drone-f79ce3",
-      "music/city-run"
+      "music/unresolved-piano-drone-f79ce3"
      ]
     },
     {
@@ -10134,8 +9976,7 @@
       "music/tender-daylight-finale-cc7f82",
       "music/tender-school-memory-7ba6fe",
       "music/tender-sunrise-documentary-243e03",
-      "music/viola-grief-in-small-room-01a4d1",
-      "music/lovely-piano"
+      "music/viola-grief-in-small-room-01a4d1"
      ]
     },
     {
@@ -10271,9 +10112,7 @@
       "music/minimal-plucked-synth-loop-2fb160",
       "music/minimal-techno-groove-d0efe4",
       "music/rising-minimal-electronica-8c6c6f",
-      "music/science-debate-synth-bed-a867a0",
-      "music/backbeat",
-      "music/flying"
+      "music/science-debate-synth-bed-a867a0"
      ]
     }
    ]
@@ -10374,99 +10213,6 @@
     "cover/versus",
     "cover/knowledge",
     "cover/poster"
-   ]
-  },
-  {
-   "slug": "footage",
-   "name": {
-    "en": "Footage",
-    "zh-CN": "实拍素材",
-    "ja": "実写素材",
-    "ko": "실사 영상",
-    "es": "Imágenes reales"
-   },
-   "about": "Real footage and photos, CC0 from Wikimedia Commons and others: cities, the Earth and space, nature and landscapes.",
-   "starter": false,
-   "sections": [
-    {
-     "id": "city",
-     "name": {
-      "en": "City",
-      "zh-CN": "城市",
-      "ja": "都市",
-      "ko": "도시",
-      "es": "Ciudad"
-     },
-     "items": [
-      "media/candy-texture",
-      "media/chain-bridge-night",
-      "media/city-lights-night",
-      "media/city-sunrise-timelapse",
-      "media/escalators-underground",
-      "media/espresso-from-above",
-      "media/harbour-lights-night",
-      "media/marble-texture",
-      "media/old-brick-wall",
-      "media/rusty-chain",
-      "media/skyline-day-to-night",
-      "media/skyscrapers-sky",
-      "media/spiral-staircase",
-      "media/weathered-wood"
-     ]
-    },
-    {
-     "id": "space",
-     "name": {
-      "en": "Earth and space",
-      "zh-CN": "地球与太空",
-      "ja": "地球と宇宙",
-      "ko": "지구와 우주",
-      "es": "Tierra y espacio"
-     },
-     "items": [
-      "media/artemis-launch",
-      "media/aurora-from-orbit",
-      "media/blue-marble",
-      "media/earth-night-globe",
-      "media/earthrise",
-      "media/hubble-deep-field",
-      "media/iss-desert-limb",
-      "media/iss-into-night",
-      "media/iss-ocean-clouds",
-      "media/iss-red-sea",
-      "media/iss-sahara-curve",
-      "media/moon-phases",
-      "media/sun-flare"
-     ]
-    },
-    {
-     "id": "nature",
-     "name": {
-      "en": "Nature and landscapes",
-      "zh-CN": "自然风光",
-      "ja": "自然の風景",
-      "ko": "자연 풍경",
-      "es": "Naturaleza y paisajes"
-     },
-     "items": [
-      "media/canyon-arch-sunrise",
-      "media/canyon-river",
-      "media/denali-peak",
-      "media/foggy-meadow-sunrise",
-      "media/geyser-basin-steam",
-      "media/geyser-steam",
-      "media/grand-canyon-panorama",
-      "media/hot-spring-timelapse",
-      "media/joshua-tree-timelapse",
-      "media/lava-fountain",
-      "media/lava-night",
-      "media/lava-river-aerial",
-      "media/lightning-storm",
-      "media/moose-frosty-morning",
-      "media/ocean-waves",
-      "media/waterfall-cliff"
-     ]
-    }
    ]
   }
  ]

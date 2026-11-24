@@ -10,7 +10,7 @@ test('the library\'s things named for the Community: by moved.json once named, e
   const { items } = builtIn();
   const planned = packsPlanned();
   const named = moved().items;
-  /* riverisbuilding's, which library/packs.json names too, come from --with */
+  /* what library/packs.json names that is not of this library comes from --with (none now: OpenFilm's own only) */
   const ours = new Set(Object.values(named));
   const theirs = new Set(planned.flatMap(thingsOf).filter((id) => !ours.has(id)));
   const { ids, from } = plan(items, new Set(), planned, named, theirs);
@@ -36,7 +36,9 @@ test('the library\'s things named for the Community: by moved.json once named, e
   assert.equal(plan(more, new Set(['effect/new-glow']), placed, named, theirs).ids.get('effects/new-glow'), 'effect/new-glow-2');
   /* the packs: every thing once; the emoji MIT; parts where a pack is large */
   assert.throws(() => plan(items, new Set(), [...planned, { slug: 'x', name: {}, about: '', items: ['transition/dissolve'] }], named, theirs), /in two packs/);
-  assert.throws(() => plan(items, new Set(), planned, named), /neither the library nor --with has/);
+  const elsewhere = [...planned, { slug: 'x', name: {}, about: '', items: ['effect/nowhere'] }];
+  assert.throws(() => plan(items, new Set(), elsewhere, named, theirs), /names effect\/nowhere, which neither the library nor --with has/);
+  assert.equal(plan(items, new Set(), elsewhere, named, new Set([...theirs, 'effect/nowhere'])).from.has('effect/nowhere'), false, 'one of --with\'s');
   assert.equal(planned.find((p) => p.slug === 'emoji')?.license, 'MIT');
   assert.deepEqual(planned.find((p) => p.slug === 'text-motions')?.sections?.map((sec) => sec.id), ['in', 'loop', 'out']);
   assert.equal(planned.find((p) => p.slug === 'covers')?.sections, undefined);
