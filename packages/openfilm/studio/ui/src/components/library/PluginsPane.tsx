@@ -31,7 +31,7 @@ import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, showPluginsLine, 
 import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
-import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
+import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
 import { makersShown, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
@@ -308,6 +308,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const [installing, setInstalling] = React.useState<string | null>(null);
   /* one made by someone else that brings scripts: asked before it is installed (SkillPage useScriptsConsent) */
   const consent = useScriptsConsent();
+  /* the Library's 插件和技能: what updated by itself since the person last looked, said once (知道了 lets it go) */
+  const [selfUpdates, setSelfUpdates] = React.useState<SelfUpdate[]>([]);
+  const [selfSeen, setSelfSeen] = React.useState(() => { try { return localStorage.getItem(SELF_SEEN_KEY) ?? ''; } catch { return ''; } });
+  React.useEffect(() => { if (line === 'tools') void sourcesApi.selfUpdates().then(setSelfUpdates, () => {}); }, [line]);
   const install = (skill: SkillEntry) => {
     setInstalling(skill.uid);
     setError(null);
@@ -345,6 +349,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const inOrder = <T,>(list: T[], categoryOf: (item: T) => Category) => list
     .map((item, i) => ({ item, i, c: CATEGORIES.indexOf(categoryOf(item)) })).sort((x, y) => x.c - y.c || x.i - y.i).map((x) => x.item);
   /* a skill installed (or a workbench someone made, turned as the skill it is), on its switch */
+  /* a line's words after its name: where it comes from; retired by its maker (it still works, no longer updates) */
+  const rowBadges = (k: SkillEntry) => (fromOf(k) || k.retired ? <>
+    {fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : null}
+    {k.retired ? <span data-retired="" title={t('gallery.retired')} className="shrink-0 rounded-full bg-[var(--bg-pressed)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.retiredMark')}</span> : null}
+  </> : undefined);
   const fromOf = (skill: SkillEntry) => (communityOf(skill) ? makerOf(skill)
     : skill.source === 'mine' ? t('assetDrawer.source_mine') : skill.source === 'project' ? t('assetDrawer.skillProject') : undefined);
   /* a workbench is what shows outside the conversation: OpenFilm's with a workbench or a tab of the library, anyone's with a page */
@@ -604,7 +613,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       if (k) {
         const title = words(k).title;
         return { plugin: p, title, summary: words(k).summary, keyHint, onOpen: () => open(k.uid),
-          badges: fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : undefined,
+          badges: rowBadges(k),
           control: <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', title)}
             items={manageItems({ on: !k.off, title, onTurn: (on) => turnSkill(k, on), onRemove: () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} /> };
       }
@@ -629,7 +638,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       ...mineSkills.map((k): GroupItem => ({
         key: k.uid, icon: <SkillMark skill={k} size={36} />, title: words(k).title, dim: Boolean(k.off), onOpen: () => open(k.uid),
         summary: k.revoked ? t('gallery.revokedNote').replace('{reason}', t(`gallery.revoked_${k.revoked.reason}`)) : k.waits ? t('assetDrawer.waitsNote') : words(k).summary,
-        badges: fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : undefined,
+        badges: rowBadges(k),
         control: k.revoked ? <span className="text-[13px] font-medium text-[var(--err)]">{t('gallery.revokedShort')}</span>
           : k.waits ? <AddButton label={t('assetDrawer.reviewAndAllow')} text={t('assetDrawer.reviewAndAllow')} onClick={() => open(k.uid)} />
           : <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', words(k).title)}
@@ -672,6 +681,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       let i = 0;
       return benchItems.map((it) => (shownIds.has(it.plugin.id) ? ids[i++]! : it.plugin.id));
     };
+    const selfFresh = selfUpdates.filter((u) => u.at > selfSeen);
     const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
       : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length)) && !(showSkills && (skillShown.length || agentSkills.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
@@ -689,12 +699,27 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           const pack = (library?.packs ?? []).find((p) => packEntry(p) === entry);
           return pack ? { kind: 'pack', key: entry, pack } : null;
         }} /> : null}
+        {/* what updated by itself since the person last looked: said once */}
+        {tools && selfFresh.length ? (
+          <div role="status" data-self-updates="" className="mb-6 flex items-start gap-3 rounded-[12px] bg-[var(--bg-field)] px-4 py-3">
+            <RefreshCw size={15} strokeWidth={1.8} aria-hidden className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+            <ul className="m-0 min-w-0 flex-1 list-none p-0 text-[13px] leading-[19px] text-[var(--text-muted)]">
+              {selfFresh.slice(0, 5).map((u) => {
+                const k = listed.find((s) => s.uid === u.uid);
+                return <li key={`${u.uid}@${u.version}`}><span className="font-medium text-[var(--text)]">{k ? words(k).title : u.uid}</span>{' '}
+                  {(u.notes ? t('gallery.verSelf').replace('{notes}', u.notes) : t('gallery.verSelfPlain')).replace('{version}', u.version)}</li>;
+              })}
+            </ul>
+            <button type="button" onClick={() => { const at = selfFresh[0]!.at; setSelfSeen(at); try { localStorage.setItem(SELF_SEEN_KEY, at); } catch { /* private window */ } }}
+              className="shrink-0 rounded-md px-2 py-1 text-[12.5px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('gallery.verSeen')}</button>
+          </div>
+        ) : null}
         {tools && updates.length ? (
           <Shelf title={t('assetDrawer.updates')}>
             <GroupList items={updates.map((k): GroupItem => ({
               key: `update:${k.uid}`, icon: <SkillMark skill={k} size={36} />, title: words(k).title, onOpen: () => open(k.uid),
-              summary: t('gallery.updateOut').replace('{version}', k.update!.version),
-              control: <AddButton label={t('assetDrawer.update')} text={t('assetDrawer.update')} busy={installing === k.uid}
+              summary: k.update!.notes ? t('gallery.verNotes').replace('{version}', k.update!.version).replace('{notes}', k.update!.notes) : t('gallery.updateOut').replace('{version}', k.update!.version),
+              control: k.update!.needsOpenFilm ? <span className="text-[12.5px] text-[var(--text-faint)]">{t('gallery.verNeeds').replace('{version}', k.update!.needsOpenFilm)}</span> : <AddButton label={t('assetDrawer.update')} text={t('assetDrawer.update')} busy={installing === k.uid}
                 onClick={() => { setInstalling(k.uid); void sourcesApi.updateSkill(k.uid).then(() => sourcesApi.skills(projectId).then(setSkills), (e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setInstalling(null)); }} />,
             }))} />
           </Shelf>
@@ -1339,6 +1364,8 @@ function useAgentExtras(shown: boolean) {
 
 
 /** The page of one of the library's things: `asset:` and its id. */
+/** the last of what updated by itself the person has seen (its `at`): newer ones said in the Library's 插件和技能 */
+const SELF_SEEN_KEY = 'openfilm.library.self-updates-seen';
 const ASSET_PAGE = 'asset:';
 /** The page of a pack: `pack:` and its id. */
 const PACK_PAGE = 'pack:';

@@ -594,6 +594,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
   type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean;
     /** whose, said after its name (only when another pack of the side has the same name) */ by?: string;
+    /** its maker took it out of the Community: said on its line (it still works, no longer updates) */ retired?: boolean;
     /** said under the pointer after a moment (its name, whose, how many) */ tip?: string };
   const railPick = (id: string): RailNode => ({ key: id || 'all', name: '', on: group === id && !(q && id !== RECORD), onPick: () => pickGroup(id) });
   const generationCategory = !browse && actions.generation && GENERATABLE.find((value) => value === cat);
@@ -781,7 +782,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const packNames = usePackNames();
   type PackFacts = { id: string; mine: boolean; by: string; count: number; version?: number | undefined; license?: string | undefined;
     source: 'official' | 'community' | 'mine'; original: string; shown: string; renamed: boolean;
-    /** its things the person took out (right-click › 删除), put back from its details */ removed?: string[] };
+    /** its things the person took out (right-click › 删除), put back from its details */ removed?: string[];
+    /** got from the Community, which no longer has it (its maker took it out): it still works, no longer updates */ retired?: boolean };
   const factsOf = (line: Line): PackFacts | null => {
     const mine = ownOf(line);
     if (mine) {
@@ -796,7 +798,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const given = packNames[id];
     const removed = (index?.items ?? []).filter((it) => it.cat === cat && it.group === id && removedItems.includes(it.id)).map((it) => it.id);
     return { id, mine: false, by, count, version: pack?.version, license: pack?.license, source: line.official || byOpenFilm(by) ? 'official' : 'community',
-      original: line.name, shown: given ?? line.name, renamed: Boolean(given), removed };
+      original: line.name, shown: given ?? line.name, renamed: Boolean(given), removed,
+      retired: !line.official && added.includes(id) && Boolean(index?.packs?.length) && !(index?.packs ?? []).some((p) => p.group === id) };
   };
   const [details, setDetails] = React.useState<PackFacts | null>(null);
   React.useEffect(() => {
@@ -829,6 +832,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {row(t('assetDrawer.packSource'), t(details.source === 'official' ? 'assetDrawer.source_official' : details.source === 'mine' ? 'assetDrawer.source_mine' : 'assetDrawer.source_community'))}
             {details.renamed ? row(t('assetDrawer.packOriginal'), `${details.original}${details.by ? ` · @${details.by}` : ''}`) : null}
           </dl>
+          {details.retired ? <p data-pack-retired="" className="m-0 mt-3 text-[12.5px] leading-[18px] text-[var(--text-muted)]">{t('gallery.retired')}</p> : null}
           {details.renamed || details.removed?.length ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {details.renamed ? (
@@ -865,7 +869,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const facts = factsBy.get(l.key);
     const node = l.kind === 'pack' ? packNode(l, facts?.shown) : ownOf(l) ? ownNode(l) : ofLine(l);
     const by = facts?.by ? `@${facts.by}` : facts?.mine ? t('assetDrawer.source_mine') : '';
-    return { ...node, grip: packLines.length > 1,
+    return { ...node, grip: packLines.length > 1, ...(facts?.retired ? { retired: true } : {}),
       ...(facts && (alike.get(facts.shown.toLocaleLowerCase()) ?? 0) > 1 && by ? { by } : {}),
       ...(facts ? { tip: [facts.shown, by, t('assetDrawer.countItems').replace('{n}', facts.count.toLocaleString())].filter(Boolean).join(' · ') } : {}) };
   });
@@ -993,6 +997,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           <span className="min-w-[2em] shrink truncate">{node.name}</span>
           {node.by ? <span data-rail-by="" className="min-w-0 shrink-[4] truncate font-normal text-[var(--text-faint)]">{node.by}</span> : null}
           {node.line?.mark ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} className="shrink-0 text-[var(--text-faint)]" /> : null}
+          {node.retired ? <span data-retired="" className="shrink-0 rounded-full bg-[var(--bg-pressed)] px-1.5 py-[1px] text-[10px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.retiredMark')}</span> : null}
           <span className="flex-1" />
           {node.grip ? <GripVertical size={13} aria-hidden className="-mr-1 shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
         </button>

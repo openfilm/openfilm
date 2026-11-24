@@ -17,7 +17,7 @@ import {
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
 import { isPlugin } from '@/lib/project-plugins';
-import { communityOf, makerOf, ownerOf, sourcesApi, type SkillEntry } from '@/lib/project-sources';
+import { communityOf, makerOf, ownerOf, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
 import { categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProfileStrip } from './library/PluginProfile';
@@ -175,10 +175,13 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     <>
       {onTry ? <PageButton kind="main" onClick={() => consent.ask(skill, () => onTry(skill))} disabled={tryOff} title={skill.off ? t('gallery.tryOff') : undefined}>
         <MessageSquarePlus size={14} strokeWidth={1.8} />{t('gallery.tryNow')}</PageButton> : null}
-      {skill.update ? (
+      {skill.update ? (skill.update.needsOpenFilm ? (
+        /* it needs a newer OpenFilm: said where the update would be, nothing to press */
+        <PageButton disabled onClick={() => {}}>{t('gallery.verNeeds').replace('{version}', skill.update.needsOpenFilm)}</PageButton>
+      ) : (
         <PageButton busy={working === 'updating'} onClick={() => (skill.update?.adds ? setGrowing(true) : update())} disabled={working !== null}>
           <RefreshCw size={13} strokeWidth={1.8} />{working === 'updating' ? t('gallery.updating') : t('gallery.update').replace('{version}', skill.update.version)}</PageButton>
-      ) : null}
+      )) : null}
       {/* on, an agent takes it up whenever it fits; turned off, never, until turned on again */}
       {!skill.waits && !skill.revoked ? <PageButton onClick={() => turn(Boolean(skill.off))}>{t(skill.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff')}</PageButton> : null}
       {remover ? <PageButton kind="danger" onClick={remover}><Trash2 size={13} aria-hidden />{t(skill.source === 'official' ? 'assetDrawer.manageRemove' : 'gallery.remove')}</PageButton> : null}
@@ -206,6 +209,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     <>
       {skill.off ? <p className="mt-4 text-[13.5px] text-[var(--text-muted)]">{skill.plugin ? t('gallery.skillOffPlugin').replace('{plugin}', inLanguage(plugins.find((p) => p.id === skill.plugin)?.title, lang) ?? skill.plugin) : t('gallery.skillOff')}</p> : null}
       {skill.retired ? <p className="mt-2 text-[13.5px] text-[var(--text-muted)]">{t('gallery.retired')}</p> : null}
+      {/* a newer version: what changed, in its maker's words */}
+      {skill.update?.notes ? <p className="mt-2 text-[13.5px] text-[var(--text-muted)]">{t('gallery.verNotes').replace('{version}', skill.update.version).replace('{notes}', skill.update.notes)}</p> : null}
       {error ? <p role="alert" className="mt-3 text-[13.5px] text-[var(--warn)]">{error}</p> : null}
       {/* withdrawn by OpenFilm: said first, with why and where to read more */}
       {skill.revoked ? (
@@ -317,6 +322,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
           ) : null}
         </DocSection>
       ) : null}
+
+      {/* every version the Community keeps, what changed in each; whether it updates by itself; going back to one */}
+      {installed && !skill.core && (skill.source === 'official' || communityOf(skill)) ? <VersionsSection skill={skill} onChanged={reload} /> : null}
 
       {/* the quiet end: reporting one from the community */}
       {ownerOf(skill) !== 'openfilm' && skill.source !== 'mine' && skill.source !== 'project' ? (
@@ -516,5 +524,72 @@ export function TrustMark({ skill }: { skill: SkillEntry }) {
   return (
     <span className="inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11.5px] font-medium"
       style={{ color: tone, background: `color-mix(in srgb, ${tone} 14%, transparent)` }}>{word}</span>
+  );
+}
+
+/**
+ * An installed one's versions (GET /api/skills/:uid/versions): whether it updates by itself (on unless turned off; held
+ * at a version gone back to, said, with the way to updating again), then each version the Community keeps, the newest
+ * first: its number, when, what changed; the one here said; any other put back with a press (unless it needs a newer
+ * OpenFilm, said instead).
+ */
+function VersionsSection({ skill, onChanged }: { skill: SkillEntry; onChanged: () => void }) {
+  const t = useT();
+  const lang = useLanguage();
+  const [read, setRead] = React.useState<SkillVersions | null | 'failed'>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const load = React.useCallback(() => { void sourcesApi.skillVersions(skill.uid).then(setRead, () => setRead('failed')); }, [skill.uid]);
+  React.useEffect(() => { load(); }, [load, skill.version]);
+  const act = (key: string, run: () => Promise<void>) => {
+    setBusy(key); setError(null);
+    void run().then(() => { load(); onChanged(); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(null));
+  };
+  const when = (at: string) => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(lang, { year: 'numeric', month: 'short', day: 'numeric' }); };
+  return (
+    <DocSection title={t('gallery.verTitle')}>
+      {read === null ? <p className="text-[13.5px] text-[var(--text-faint)]">…</p>
+        : read === 'failed' ? <p className="text-[13.5px] text-[var(--text-muted)]">{t('gallery.verUnavailable')}</p> : (
+        <div data-skill-versions="">
+          <div className="rounded-[12px] bg-[var(--bg-field)] px-4 py-3">
+            <div className="flex items-center gap-3">
+              <span className="min-w-0 flex-1 text-[14px] font-medium text-[var(--text)]">{t('gallery.verAuto')}</span>
+              <SettingsSwitch checked={read.auto && !read.pinned} label={t('gallery.verAuto')} disabled={busy !== null}
+                onChange={(on) => act('auto', () => sourcesApi.setAutoUpdate(skill.uid, on))} />
+            </div>
+            <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">
+              {read.pinned ? <>{t('gallery.verPinned').replace('{version}', read.pinned)}{' '}
+                <button type="button" data-skill-resume="" disabled={busy !== null} onClick={() => act('auto', () => sourcesApi.setAutoUpdate(skill.uid, true))}
+                  className="text-[var(--text)] underline underline-offset-2 disabled:opacity-50">{t('gallery.verResume')}</button></>
+                : t(read.auto ? 'gallery.verAutoOn' : 'gallery.verAutoOff')}
+            </p>
+          </div>
+          {/* none kept by the Community yet: the one here, as the only one */}
+          {(read.versions.length ? read.versions : read.installed ? [{ version: read.installed, at: '', here: true, meets: true } as SkillVersions['versions'][number]] : []).length ? (
+            <ul className="m-0 mt-3 flex list-none flex-col p-0">
+              {(read.versions.length ? read.versions : [{ version: read.installed!, at: '', here: true, meets: true } as SkillVersions['versions'][number]]).map((v) => {
+                const current = v.version === read.installed;
+                return (
+                  <li key={v.version} data-skill-version={v.version} className="flex items-start gap-3 border-b border-[var(--border)] py-3 last:border-b-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[14px] font-medium tabular-nums text-[var(--text)]">v{v.version}</span>
+                        {current ? <span className="rounded-full bg-[var(--bg-pressed)] px-1.5 py-0.5 text-[11px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.verCurrent')}</span> : null}
+                        <span className="text-[12.5px] text-[var(--text-faint)]">{when(v.at)}</span>
+                      </div>
+                      {v.notes ? <p className="mt-1 whitespace-pre-line text-[13.5px] leading-[19px] text-[var(--text-muted)]">{v.notes}</p> : null}
+                    </div>
+                    {current ? null : v.meets ? (
+                      <PageButton busy={busy === v.version} disabled={busy !== null} onClick={() => act(v.version, () => sourcesApi.rollbackSkill(skill.uid, v.version))}>{t('gallery.verInstall')}</PageButton>
+                    ) : <span className="shrink-0 pt-1 text-[12.5px] text-[var(--text-faint)]">{t('gallery.verNeeds').replace('{version}', v.minOpenFilm ?? '')}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {error ? <p role="alert" className="mt-2 text-[13px] text-[var(--warn)]">{error}</p> : null}
+        </div>
+      )}
+    </DocSection>
   );
 }

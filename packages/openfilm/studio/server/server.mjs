@@ -102,7 +102,7 @@ import { canvasMadeRoute } from './canvas-history.mjs';
 import { charactersRoute, projectCharactersRoute } from './canvas-characters.mjs';
 import { transitionPageRoutes } from './transition-pages.mjs';
 import { createAsks, getRoute, subtitleTranscriber, subtitleTranslator } from './get.mjs';
-import { chosenFolder, locations, savedRoot } from '../../src/locations.mjs';
+import { chosenFolder, locations, savedRoot, sharedPref } from '../../src/locations.mjs';
 import { doctor } from '../../src/doctor.mjs';
 import { recentProblems } from '../../src/problems.mjs';
 import { exportDiagnostics } from './diagnostics.mjs';
@@ -997,6 +997,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const skill = await installSkill(uid);
         return json(res, 200, { version: skill.version ?? null });
       } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+    }
+    /* the plugins and skills that updated by themselves, the newest first (skill-catalog.mjs autoUpdateSkills, at most
+       twenty): → { updates: [{ uid, version, notes?, at }] } */
+    if (parts[0] === 'skills' && parts.length === 2 && parts[1] === 'updated' && req.method === 'GET') {
+      const updates = sharedPref('skillUpdatedByItself');
+      return json(res, 200, { updates: Array.isArray(updates) ? updates : [] });
     }
     /* every version of an installed one the Community keeps, newest first, what changed in each, and how it updates
        here: → { installed, auto, pinned, versions: [{ version, at, notes?, minOpenFilm?, here, meets }] } */

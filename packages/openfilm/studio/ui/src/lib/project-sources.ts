@@ -100,7 +100,9 @@ export type SkillEntry = {
   /** one of Discover's: installed to be used (the person's own and a project's are installed already) */
   installed?: boolean;
   /** an installed one of Discover's: a newer version there, or no longer there at all (it still works here) */
-  update?: { version: string; commit: string; adds?: { scripts?: number; network?: string[]; page?: true; program?: true; element?: true } }; retired?: true;
+  update?: { version: string; commit: string; adds?: { scripts?: number; network?: string[]; page?: true; program?: true; element?: true };
+    /** what changed, as its maker says; the OpenFilm it needs, when this one is older (it cannot go in until then) */
+    notes?: string; needsOpenFilm?: string }; retired?: true;
   /** turned off: offered to no agent until it is turned on again */
   off?: true;
   /** the hosts its page may reach (openfilm.json `permissions.network`), and why; none: it reaches none */
@@ -183,6 +185,19 @@ export function watchSkills(projectId: string | null | undefined, changed: (skil
   return () => { ++revision; events.removeEventListener(SKILLS_CHANGED, refresh); };
 }
 
+/** An installed one's versions the Community keeps (newest first), and how it updates here. */
+export interface SkillVersions {
+  /** the version here (null: none) */
+  installed: string | null;
+  /** whether it updates by itself */
+  auto: boolean;
+  /** the version gone back to: it stays there, not updating by itself */
+  pinned: string | null;
+  versions: Array<{ version: string; at: string; notes?: string; minOpenFilm?: string; here: boolean; meets: boolean }>;
+}
+/** One that updated by itself: to which version, what changed, when. */
+export interface SelfUpdate { uid: string; version: string; notes?: string; at: string }
+
 export const sourcesApi = {
   browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
   /** opens the folder only when it holds a film: else a SourceError with code 'no-film' (or 'not-found') */
@@ -220,6 +235,17 @@ export const sourcesApi = {
     if (r.catalog.incomplete) throw new SourceError('Some skills could not be refreshed.', 502, 'partial');
     return r.catalog.read;
   },
+  /** an installed one's versions and how it updates (502: the Community could not be read) */
+  skillVersions: (uid: string): Promise<SkillVersions> => call<SkillVersions>(`skills/${encodeURIComponent(uid)}/versions`),
+  /** an earlier version put back: it stays there, not updating by itself (409: it needs a newer OpenFilm) */
+  rollbackSkill: async (uid: string, version: string): Promise<void> => {
+    await call<object>(`skills/${encodeURIComponent(uid)}/rollback`, 'POST', { version });
+    window.dispatchEvent(new Event(SKILLS_CHANGED));
+  },
+  /** whether it updates by itself (on again: no longer held at a version gone back to) */
+  setAutoUpdate: async (uid: string, on: boolean): Promise<void> => { await call<object>(`skills/${encodeURIComponent(uid)}/auto-update`, 'PUT', { on }); },
+  /** the plugins and skills that updated by themselves, the newest first */
+  selfUpdates: async (): Promise<SelfUpdate[]> => (await call<{ updates: SelfUpdate[] }>('skills/updated')).updates,
   /** an installed skill updated to the version Discover has; whoever lists skills reads them again */
   updateSkill: async (uid: string): Promise<void> => {
     await call<object>(`skills/${encodeURIComponent(uid)}/update`, 'POST');
