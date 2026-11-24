@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { revokedNow, findSkill, listSkills, offeredSkills, usableSkills } from '../../src/skills.mjs';
-import { communitySources, entrySources, hostedCommit, indexEntries, setCommunitySources, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
@@ -163,7 +163,7 @@ test('Discover: the index read as it is now, each skill installed at its commit,
   assert.equal(readdirSync(join(root, 'home', 'skill-catalog', 'openfilm')).length, 1, 'the catalog keeps only what the index names');
   await installSkill('openfilm/demo');
   assert.match(readFileSync(join(usableSkills()[0].folder, 'SKILL.md'), 'utf8'), /Second\./);
-  assert.equal(readdirSync(join(root, 'trash')).length, 1, 'the old one in the trash');
+  assert.deepEqual(readdirSync(join(root, 'home', 'skills-previous', 'openfilm-demo')), [`1.0.0-${A.slice(0, 12)}`], 'the old one kept, to go back to');
 
   /* taken out of the index: gone from Discover, still installed and working, said to be retired */
   index([]);
@@ -180,7 +180,7 @@ test('Discover: the index read as it is now, each skill installed at its commit,
 
   assert.equal(await uninstallSkill('openfilm/demo'), true);
   assert.deepEqual(usableSkills(), []);
-  assert.equal(readdirSync(join(root, 'trash')).length, 2, 'uninstalled to the trash');
+  assert.equal(readdirSync(join(root, 'trash')).length, 1, 'uninstalled to the trash (the version before it kept aside, not trashed)');
   assert.equal(existsSync(join(root, 'home', 'skills-installed', 'openfilm-demo')), false);
 });
 
@@ -284,4 +284,62 @@ test('Discover fetches a skill shared from OpenFilm from its service, each file 
   assert.deepEqual(JSON.parse(readFileSync(join(installed.folder, '.source.json'), 'utf8')), { via: 'openfilm', owner: 'mika', commit: hostedCommit(files), version: '1.2.0' });
   /* standing: what is listed is what is installed */
   assert.equal(installedStanding(read).get('mika/beat'), undefined);
+});
+
+test('an update goes in by itself unless turned off or gone back from; earlier versions are kept and put back; one needing a newer OpenFilm waits', async (t) => {
+  const root = isolated(t);
+  const C = 'c'.repeat(40), D = 'd'.repeat(40);
+  const versions = { [A]: skill('1.0.0', 'One.'), [B]: skill('1.1.0', 'Two.'), [C]: skill('1.2.0-beta.1', 'Three.'), [D]: skill('2.0.0', 'Four.') };
+  const gh = await github(versions); t.after(gh.close);
+  const index = (commit, version, more = {}) => writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ ...entry(commit, version), files: manifest(versions[commit]), ...more }] }));
+  const read = () => refreshCatalog({ hosts: { ...gh.hosts, api: 'http://127.0.0.1:1' } });
+  const installed = () => listSkills().find((k) => k.uid === 'openfilm/demo')?.version;
+  index(A, '1.0.0');
+  await read();
+  await installSkill('openfilm/demo');
+
+  /* a newer one, with what changed: in by itself, the one before kept */
+  index(B, '1.1.0', { notes: 'Cuts tighter.' });
+  const catalog = await read();
+  assert.equal(installedStanding(catalog).get('openfilm/demo')?.update?.notes, 'Cuts tighter.');
+  assert.deepEqual((await autoUpdateSkills(catalog)).map((d) => [d.uid, d.version, d.notes]), [['openfilm/demo', '1.1.0', 'Cuts tighter.']]);
+  assert.equal(installed(), '1.1.0');
+  assert.ok(existsSync(join(root, 'home', 'skills-previous', 'openfilm-demo')));
+
+  /* gone back to the one before, from this computer: it stays there */
+  await rollbackSkill('openfilm/demo', '1.0.0');
+  assert.equal(installed(), '1.0.0');
+  assert.equal(autoUpdates('openfilm/demo'), false);
+  index(C, '1.2.0-beta.1', { notes: 'A preview.' });
+  assert.deepEqual(await autoUpdateSkills(await read()), []);
+  assert.equal(installed(), '1.0.0');
+  /* on again: the newest, a prerelease too */
+  setAutoUpdate('openfilm/demo', true);
+  await autoUpdateSkills(readCatalog());
+  assert.equal(installed(), '1.2.0-beta.1');
+
+  /* one needing a newer OpenFilm is said, never put in */
+  index(D, '2.0.0', { minOpenFilm: '99.0.0' });
+  const later = await read();
+  assert.equal(installedStanding(later).get('openfilm/demo')?.update?.needsOpenFilm, '99.0.0');
+  assert.deepEqual(await autoUpdateSkills(later), []);
+  await assert.rejects(installSkill('openfilm/demo'), (e) => e.status === 409 && /needs OpenFilm 99\.0\.0/.test(e.message));
+
+  /* turned off: an update waits for the person */
+  setAutoUpdate('openfilm/demo', false);
+  assert.equal(autoUpdates('openfilm/demo'), false);
+
+  /* the Community's list of versions, each said kept here or not, and whether this OpenFilm can have it */
+  const get = async () => new Response(JSON.stringify({ entry: 'skill:openfilm/demo', state: 'listed', versions: [
+    { n: 4, version: '2.0.0', at: '2026-11-24T00:00:00Z', minOpenFilm: '99.0.0' }, { n: 2, version: '1.1.0', at: '2026-11-22T00:00:00Z', notes: 'Cuts tighter.', commit: B },
+    { n: 1, version: '1.0.0', at: '2026-11-21T00:00:00Z', commit: A }] }));
+  const told = await skillVersions('openfilm/demo', { get });
+  assert.deepEqual([told.installed, told.auto, told.pinned], ['1.2.0-beta.1', false, null]);
+  assert.deepEqual(told.versions.map((v) => [v.version, v.here, v.meets]), [['2.0.0', false, false], ['1.1.0', true, true], ['1.0.0', true, true]]);
+});
+
+test('versions compare as numbers, a prerelease before its release', () => {
+  assert.ok(compareVersions('1.10.0', '1.9.0') > 0);
+  assert.ok(compareVersions('1.2.0', '1.2.0-beta.1') > 0);
+  assert.equal(compareVersions('1.2.0+7', '1.2.0'), 0);
 });

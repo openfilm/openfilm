@@ -87,7 +87,7 @@ import { communityStats, countInstall } from './community-stats.mjs';
 import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
-import { communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
 import { communityRegion, communityServices, setCommunityRegion } from './community-index.mjs';
 import { freshProviders, providersRoute } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
@@ -963,6 +963,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const fresh = Number((await readJson(req).catch(() => ({})))?.fresh) || 0;
       try {
         const catalog = await readDiscover({ fresh });
+        /* what updates by itself, after the answer */
+        void autoUpdateSkills(catalog).catch(() => {});
         return json(res, 200, { catalog: { read: catalog.read, incomplete: catalog.incomplete?.length ?? 0 } });
       } catch (e) {
         throw new HttpError(502, `Discover could not be read now: ${e instanceof Error ? e.message : String(e)}`);
@@ -991,8 +993,32 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'update' && req.method === 'POST') {
       const uid = decodeURIComponent(parts[1]);
       if (!installedStanding().get(uid)?.update) throw new HttpError(404, 'no newer commit of that skill in Discover');
-      const skill = await installSkill(uid);
-      return json(res, 200, { version: skill.version ?? null });
+      try {
+        const skill = await installSkill(uid);
+        return json(res, 200, { version: skill.version ?? null });
+      } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+    }
+    /* every version of an installed one the Community keeps, newest first, what changed in each, and how it updates
+       here: → { installed, auto, pinned, versions: [{ version, at, notes?, minOpenFilm?, here, meets }] } */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'versions' && req.method === 'GET') {
+      try { return json(res, 200, await skillVersions(decodeURIComponent(parts[1]))); }
+      catch (e) { throw new HttpError(502, `The versions could not be read now: ${e instanceof Error ? e.message : String(e)}`); }
+    }
+    /* an earlier version put back (POST { version }): it stays at it, not updating by itself, until that is on again */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'rollback' && req.method === 'POST') {
+      const version = (await readJson(req))?.version;
+      if (typeof version !== 'string') throw new HttpError(400, 'version: as the skill gives it, 1.2.0');
+      try {
+        const skill = await rollbackSkill(decodeURIComponent(parts[1]), version);
+        return json(res, 200, { version: skill.version ?? version });
+      } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+    }
+    /* whether it updates by itself (PUT { on }); on again, it is no longer held at a version gone back to */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'auto-update' && req.method === 'PUT') {
+      const on = (await readJson(req))?.on;
+      if (typeof on !== 'boolean') throw new HttpError(400, 'on: true or false');
+      setAutoUpdate(decodeURIComponent(parts[1]), on);
+      return json(res, 200, { on });
     }
     /* one of the person's own skills, or a project's, moved to the trash (an official one is uninstalled instead) */
     if (parts[0] === 'skills' && parts.length === 2 && req.method === 'DELETE') {
@@ -2055,7 +2081,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const pluginPrograms = startPluginPrograms({ bin: join(studioHome(), 'plugin-bin'), mayRun: (plugin, project) => pluginRuns(plugin, project) });
   if (advertise) {
     /* Discover read as Studio starts, so its skills are there when it first opens (and on an empty conversation) */
-    readDiscover({ fresh: 60_000 }).catch(() => { /* offline: what was read before, said so when Discover opens */ });
+    readDiscover({ fresh: 60_000 }).then((catalog) => autoUpdateSkills(catalog)).catch(() => { /* offline: what was read before, said so when Discover opens */ });
+    /* read again every six hours while Studio runs: what updates by itself does */
+    setInterval(() => { readDiscover({ fresh: 0 }).then((catalog) => autoUpdateSkills(catalog)).catch(() => {}); }, 6 * 3_600_000).unref();
     mkdirSync(studioHome(), { recursive: true });
     /* `supervisor`: the process that starts this one again if it ends unexpectedly (main.mjs), stopped with it */
     const supervisor = Number(process.env.OPENFILM_STUDIO_SUPERVISOR) || undefined;
