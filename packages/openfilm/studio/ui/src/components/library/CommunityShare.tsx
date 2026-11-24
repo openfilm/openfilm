@@ -359,6 +359,8 @@ export function FilmShareFlow({ projectId, onDone }: { projectId: string; onDone
   const [about, setAbout] = React.useState('');
   const [kind, setKind] = React.useState('');
   const [chosen, setChosen] = React.useState<Record<'canvas' | 'media', boolean>>({ canvas: false, media: false });
+  /* what changed, when the film is shared again */
+  const [notes, setNotes] = React.useState('');
   React.useEffect(() => {
     let live = true;
     setFilm(null); setFilmError(null);
@@ -372,7 +374,7 @@ export function FilmShareFlow({ projectId, onDone }: { projectId: string; onDone
   const share = () => {
     if (!film || !you.who?.profile) return;
     const name = sharedFilmName(projectId) ?? namesFor([{ title, media: 'film' }])[0] ?? '';
-    sharing.start(shareApi.shareFilm(projectId, { language, agreed: true, name, title: title.trim(), about: about.trim(), ...(kind ? { category: kind } : {}), parts }), () => keepFilmName(projectId, name));
+    sharing.start(shareApi.shareFilm(projectId, { language, agreed: true, name, title: title.trim(), about: about.trim(), ...(kind ? { category: kind } : {}), parts, ...(notes.trim() ? { notes: notes.trim() } : {}) }), () => keepFilmName(projectId, name));
   };
   const part = (id: FilmPart) => {
     const held = film?.parts[id];
@@ -419,6 +421,7 @@ export function FilmShareFlow({ projectId, onDone }: { projectId: string; onDone
             <p className={`mt-2 text-[13px] tabular-nums ${over ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`} data-film-total={total.files}>
               {over ? t('assetDrawer.shareFilmOver') : t('assetDrawer.shareFilmTotal').replace('{n}', total.files.toLocaleString()).replace('{size}', size(total.bytes)).replace('{max}', size(film.limits.bytes))}
             </p>
+            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder={t('assetDrawer.shareNotes')} aria-label={t('assetDrawer.shareNotes')} className={`${FIELD} mt-4 w-full resize-y`} />
             <p className="mt-1 text-[13px] text-[var(--text-faint)]">{t('assetDrawer.shareFilmNever')}{film.left.length ? ` ${t('assetDrawer.shareFilmLeft').replace('{n}', String(film.left.length))}` : ''}</p>
           </fieldset>
         )}
@@ -466,13 +469,18 @@ export function CodeShareFlow({ skill, findings = [], onDone }: {
   const [repo, setRepo] = React.useState('');
   const [path, setPath] = React.useState(skill ? `skills/${skill.name}` : '');
   const [ref, setRef] = React.useState('');
+  /* what changed (the Community asks for it from the second version on), and the oldest OpenFilm it works in */
+  const [notes, setNotes] = React.useState('');
+  const [minOpenFilm, setMinOpenFilm] = React.useState('');
   const high = findings.filter((f) => f.severity === 'high');
   const fromGithub = source === 'github';
   const repoOk = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(?:\.git)?\/?$/.test(repo.trim());
-  const written = SLUG_NAME.test(name) && title.trim().length > 0 && title.trim().length <= 80 && about.trim().length >= 10 && about.trim().length <= 300 && (!fromGithub || repoOk);
+  const written = SLUG_NAME.test(name) && title.trim().length > 0 && title.trim().length <= 80 && about.trim().length >= 10 && about.trim().length <= 300 && (!fromGithub || repoOk)
+    && (!minOpenFilm.trim() || /^\d+\.\d+\.\d+$/.test(minOpenFilm.trim()));
   const share = () => {
     const from = fromGithub ? { kind: 'github' as const, repo: repo.trim(), path: path.trim(), ...(ref.trim() ? { ref: ref.trim() } : {}) } : { kind: 'upload' as const };
-    const asked = { language, agreed: true as const, kind, title: title.trim(), about: about.trim(), from };
+    const asked = { language, agreed: true as const, kind, title: title.trim(), about: about.trim(), from,
+      ...(notes.trim() ? { notes: notes.trim() } : {}), ...(minOpenFilm.trim() ? { minOpenFilm: minOpenFilm.trim() } : {}) };
     sharing.start(skill ? shareApi.shareSkill(skill.uid, asked) : shareApi.shareCode({ ...asked, name }));
   };
   return (
@@ -519,6 +527,8 @@ export function CodeShareFlow({ skill, findings = [], onDone }: {
               </div>
             ) : null}
           </div>
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder={t('assetDrawer.shareNotes')} aria-label={t('assetDrawer.shareNotes')} className={`${FIELD} mt-4 w-full resize-y`} />
+          <input value={minOpenFilm} onChange={(e) => setMinOpenFilm(e.target.value)} placeholder={t('assetDrawer.codeShareMin')} aria-label={t('assetDrawer.codeShareMin')} spellCheck={false} className={`${FIELD} mt-2 w-full`} />
         </div>
       </Step>
       <SendStep agree={t('assetDrawer.codeShareAgree')} license={{ name: 'MIT', href: 'https://opensource.org/license/mit' }} ready={Boolean(you.who?.profile) && written}

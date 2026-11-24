@@ -1429,6 +1429,7 @@ export const ko: Words = {
     codeShareDone: "공유했습니다. 커뮤니티 검토자가 48시간 안에 답합니다. 코드가 있는 것은 파일마다 읽습니다. 진행 상황은 '내 투고'에서 볼 수 있어요.",
     codeShareAgree: "제가 만들었거나 공유해도 되는 것이며, 파일에 적힌 라이선스로 공유합니다. 라이선스가 없으면",
     codeShareRef: "브랜치나 태그",
+    codeShareMin: "작동하는 가장 오래된 OpenFilm, 예: 0.5.0(선택)",
     codeSharePath: "폴더 (skills/이름)",
     codeShareRepo: "저장소",
     codeShareGithubNote: "적은 브랜치나 태그의 최신 커밋에서 OpenFilm이 읽고, 그 사본을 보관합니다.",

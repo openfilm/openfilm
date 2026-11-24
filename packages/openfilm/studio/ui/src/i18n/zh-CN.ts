@@ -1447,6 +1447,7 @@ export const zhCN: Words = {
     codeShareDone: "已分享。社区审核会在 48 小时内答复；含代码的会逐个文件看。进展在「我的投稿」里看。",
     codeShareAgree: "这是我做的，或者我有权分享，按文件里写的许可分享；没写许可的，按",
     codeShareRef: "分支或标签",
+    codeShareMin: "需要的最低 OpenFilm 版本，例如 0.5.0（可不填）",
     codeSharePath: "文件夹（skills/名字）",
     codeShareRepo: "仓库",
     codeShareGithubNote: "OpenFilm 读取你写的分支或标签的最新 commit，并保存那一份。",

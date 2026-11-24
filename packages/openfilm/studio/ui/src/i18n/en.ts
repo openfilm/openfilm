@@ -1448,6 +1448,7 @@ export const en = {
     codeShareDone: "Shared. The Community's reviewers answer within 48 hours; anything with code in it is read file by file. How it goes shows under Your submissions.",
     codeShareAgree: "I made it, or may share it, under the licence its files give; when they give none, under",
     codeShareRef: "branch or tag",
+    codeShareMin: "The oldest OpenFilm it works in, as 0.5.0 (optional)",
     codeSharePath: "folder (skills/name)",
     codeShareRepo: "Repository",
     codeShareGithubNote: "OpenFilm reads it at the newest commit of the branch or tag you name, and keeps that copy.",

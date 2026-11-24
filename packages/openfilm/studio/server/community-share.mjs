@@ -725,7 +725,8 @@ function readFilmRequest(/** @type {unknown} */ raw) {
   if (r.category !== undefined && r.category !== null && (typeof r.category !== 'string' || !/^[\w-]{1,30}$/.test(r.category))) throw wrong('category: a short word, as music-video or launch');
   const parts = Array.isArray(r.parts) ? [...new Set(r.parts)] : [];
   if (!parts.includes('edit') || parts.some((part) => !(/** @type {readonly unknown[]} */ (FILM_PARTS)).includes(part))) throw wrong('parts: edit, and canvas or media when chosen');
-  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: FILM_PARTS.filter((part) => parts.includes(part)) };
+  const notes = text(r.notes, 1, 500);
+  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: FILM_PARTS.filter((part) => parts.includes(part)), ...(notes ? { notes } : {}) };
 }
 
 /**
@@ -872,7 +873,11 @@ function readCodeRequest(raw) {
     from = { kind: /** @type {const} */ ('github'), repo, path, ...(ref ? { ref } : {}) };
   } else if (r.from?.kind === 'folder' && typeof r.from.folder === 'string') from = { kind: /** @type {const} */ ('folder'), folder: r.from.folder };
   else throw wrong('from: a folder of yours, or a repository on GitHub');
-  return { language: /** @type {string} */ (r.language), kind: /** @type {typeof CODE_KINDS[number]} */ (r.kind), name: r.name, title, about, from };
+  /* what changed (the Community asks for it from the second version on), and the oldest OpenFilm it works in */
+  const notes = text(r.notes, 1, 500);
+  if (r.minOpenFilm !== undefined && r.minOpenFilm !== null && r.minOpenFilm !== '' && (typeof r.minOpenFilm !== 'string' || !/^\d+\.\d+\.\d+$/.test(r.minOpenFilm))) throw wrong('minOpenFilm: a version of OpenFilm, as 0.5.0');
+  const minOpenFilm = typeof r.minOpenFilm === 'string' && r.minOpenFilm ? r.minOpenFilm : null;
+  return { language: /** @type {string} */ (r.language), kind: /** @type {typeof CODE_KINDS[number]} */ (r.kind), name: r.name, title, about, from, ...(notes ? { notes } : {}), ...(minOpenFilm ? { minOpenFilm } : {}) };
 }
 
 /**
@@ -924,7 +929,8 @@ function failed(job, e) {
  */
 async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
   {
-    const words = { language: asked.language, agreed: true, kind: asked.kind, name: asked.name, title: asked.title, about: asked.about };
+    const words = { language: asked.language, agreed: true, kind: asked.kind, name: asked.name, title: asked.title, about: asked.about,
+      ...(asked.notes ? { notes: asked.notes } : {}), ...(asked.minOpenFilm ? { minOpenFilm: asked.minOpenFilm } : {}) };
     if (asked.from.kind === 'github') {
       job.state = 'handing';
       onProgress(job);

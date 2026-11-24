@@ -1434,6 +1434,7 @@ export const ja: Words = {
     codeShareDone: "共有しました。コミュニティのレビュー担当が 48 時間以内にお答えします。コードを含むものはファイルごとに読みます。経過は「あなたの投稿」に表示されます。",
     codeShareAgree: "自分で作ったか共有してよいもので、ファイルにあるライセンスで共有します。ライセンスがなければ",
     codeShareRef: "ブランチかタグ",
+    codeShareMin: "動作する最も古い OpenFilm、例：0.5.0（任意）",
     codeSharePath: "フォルダ（skills/名前）",
     codeShareRepo: "リポジトリ",
     codeShareGithubNote: "指定したブランチかタグの最新コミットで OpenFilm が読み込み、その写しを保存します。",

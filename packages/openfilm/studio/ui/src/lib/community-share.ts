@@ -53,7 +53,7 @@ export interface FilmShareable {
   left: { path: string; why: string }[];
   problem?: FilmProblem; file?: string;
 }
-export interface FilmRequest { language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[] }
+export interface FilmRequest { language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string }
 export interface ShareJob { state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string }
 
 async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
@@ -93,6 +93,10 @@ export { namesFor, slugOf, wordsOf } from './community-share-names.ts';
 export interface CodeShareRequest {
   language: string; agreed: true; kind: 'skill' | 'workbench' | 'connector'; title: string; about: string;
   from: { kind: 'upload' } | { kind: 'github'; repo: string; path: string; ref?: string };
+  /** what changed: asked from its second version on */
+  notes?: string;
+  /** the oldest OpenFilm it works in, as 0.5.0 */
+  minOpenFilm?: string;
 }
 
 /** What a menu asked to share: files of the library, or a project as a film. */

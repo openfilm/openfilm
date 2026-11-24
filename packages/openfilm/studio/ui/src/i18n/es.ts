@@ -1434,6 +1434,7 @@ export const es: Words = {
     codeShareDone: "Compartido. Los revisores de la Comunidad responden en 48 horas; lo que lleva código se lee archivo por archivo. Cómo va se ve en Tus envíos.",
     codeShareAgree: "Lo hice yo, o puedo compartirlo, con la licencia que dan sus archivos; si no dan ninguna, con",
     codeShareRef: "rama o etiqueta",
+    codeShareMin: "El OpenFilm más antiguo con que funciona, p. ej. 0.5.0 (opcional)",
     codeSharePath: "carpeta (skills/nombre)",
     codeShareRepo: "Repositorio",
     codeShareGithubNote: "OpenFilm lo lee en el último commit de la rama o etiqueta que indiques, y guarda esa copia.",
