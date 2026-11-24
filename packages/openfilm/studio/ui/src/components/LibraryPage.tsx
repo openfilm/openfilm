@@ -19,24 +19,22 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Folder, FolderPlus, HardDrive, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, ArrowUpRight,
+  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { byOpenFilm, makerName, setAdded } from '@/lib/library';
 import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
-import { packKey, relOf, shelfActions, useLibraryPlaces } from '@/lib/library-places';
+import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
-import { safeName, type WorkspaceResource } from '@/lib/workspace-resources';
+import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
 import { assetPackItems, LibraryInspector, takeIntoFilm } from './library/LibraryInspector';
-import { CATEGORIES } from './library/LibraryDrawer';
-import { KIND_STARRED, LibraryKind, openInAssets } from './library/LibraryKind';
-import { LibraryPacks, usePacks, type PackCard } from './library/LibraryPacks';
+import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
+import { openInAssets } from './library/LibraryKind';
 import { PluginsPane } from './library/PluginsPane';
 import { useLibraryArrangement } from './library/arrangement';
 import { arrangedCategories } from '@/lib/library-categories';
@@ -47,14 +45,6 @@ import {
 } from './SidePage';
 
 const PLACE_KEY = 'openfilm.library-page.spot';
-/* 素材's 一级: where a kind's packs come from */
-const SOURCES = ['all', 'star', 'official', 'creators', 'mine'] as const;
-type Source = (typeof SOURCES)[number];
-/** A place of 素材: a kind, a source of it, a pack of that (cat:<kind>[:<source>[:<pack>]]). */
-const kindAt = (cat: string, source: Source = 'all', pack = '') => `cat:${cat}${source !== 'all' || pack ? `:${source}` : ''}${pack ? `:${pack}` : ''}`;
-/** Where a pack comes from: OpenFilm's (theirs, @openfilm's in the Community), others' saved from the Community, the person's own. */
-const packSource = (p: PackCard): Source => (p.from === 'mine' ? 'mine' : !p.by || byOpenFilm(p.by) ? 'official' : 'creators');
-const packId = (p: PackCard) => (p.from === 'mine' ? p.collection.id : p.group);
 /* the nav's three sections folded or not, kept on this computer */
 const FOLD_KEY = 'openfilm.library-page.folded';
 const TOOLS_KEY = 'openfilm.library-page.tools';
@@ -76,7 +66,6 @@ async function pick(title: string, folder: boolean): Promise<string[] | 'no-dial
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toUpperCase() : '');
 
-type Naming = { what: 'folder' | 'collection' | 'smart' } | { what: 'rename-collection' | 'rename-folder'; key: string; name: string } | null;
 
 export function LibraryPage({ projectId }: { projectId: string | null }) {
   const t = useT();
@@ -92,31 +81,21 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [spot, setSpot] = React.useState<string>(() => { if (opening?.place) return opening.place; try { return localStorage.getItem(PLACE_KEY) ?? 'all'; } catch { return 'all'; } });
   const folder = spot.startsWith(`${SAVED}/`) ? folders.find((f) => f.path === spot) ?? null : null;
   const kindPlace = spot.startsWith('kind:') ? spot.slice(5) as KindPlace : null;
-  const mineOpen = spot.startsWith('cat:') && spot.split(':')[2] === 'mine' ? spot.split(':').slice(3).join(':') : '';
-  const collection = mineOpen ? shelf?.collections.find((c) => c.id === mineOpen && c.pack) ?? null
-    : spot.startsWith('collection:') || spot.startsWith('smart:') ? shelf?.collections.find((c) => c.id === spot.slice(spot.indexOf(':') + 1)) ?? null : null;
-  const ownPack = collection?.pack ? collection : null;
+  const collection = spot.startsWith('collection:') || spot.startsWith('smart:') ? shelf?.collections.find((c) => c.id === spot.slice(spot.indexOf(':') + 1)) ?? null : null;
   const tag = spot.startsWith('tag:') ? spot.slice(4) : null;
   /* a kind of the Library's things as the Assets has them (cat:<kind>, a chip of it after: the starred, a pack); the
      media's packs too (cat:media:<pack>); its Tools (plugins and skills) and its packs, drawn as the Community's pane */
-  const kindSpot = spot.startsWith('cat:') ? (() => {
-    const parts = spot.slice(4).split(':');
-    let source = parts[1] ?? 'all';
-    let pack = parts.slice(2).join(':');
-    /* an older place: its starred, or one of its packs */
-    if (source === KIND_STARRED) source = 'star';
-    else if (source && !(SOURCES as readonly string[]).includes(source)) { pack = parts.slice(1).join(':'); source = 'all'; }
-    return { cat: parts[0] ?? 'media', source: (source || 'all') as Source, pack };
-  })() : null;
+  /* 素材 › a kind (cat:<kind>): the chat's Assets' own side for it, browsed */
+  const kindSpot = spot.startsWith('cat:') ? { cat: spot.slice(4).split(':')[0] || 'media' } : null;
   /* 插件和技能 (tools, or one sort of them: tools:editors, tools:connectors, tools:skills) and the saved packs, drawn as
      the Community's pane draws them */
   const paneSpot = spot === 'tools' || spot.startsWith('tools:') ? 'tools' as const : null;
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
-  /* 素材: a kind's packs (cat:<kind>), its starred (cat:<kind>:@star), one of its packs open (cat:<kind>:<pack>); a pack
-     of the person's own is a collection marked a pack (collection:<id>), under 素材 too */
-  const packOpen = kindSpot?.pack || null;
   const view = spot;
   const [opened, setOpened] = React.useState<string | null>(null);
+  const [browseScope, setBrowseScope] = React.useState('');
+  const browseDismiss = React.useRef<() => boolean>(() => false);
+  const browseActions = React.useMemo<LibraryActions>(() => ({ add: (item) => openInAssets(item.cat, item.group, item.kind), tryOut: () => {} }), []);
   React.useEffect(() => { setOpened(null); }, [spot]);
   /* a place that is gone (a folder renamed or taken away, a collection deleted): back to All */
   React.useEffect(() => {
@@ -124,7 +103,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     if (spot === 'film') setSpot('all');
     if (spot === 'packs') setSpot('cat:media');
     /* one of the person's own packs by its older place: under 素材 › 媒体 › 我的 */
-    if (spot.startsWith('collection:') && collection?.pack) setSpot(`cat:media:mine:${collection.id}`);
+    if (spot.startsWith('collection:') && collection?.pack) setSpot('cat:media');
     if (shelf && (spot.startsWith('collection:') || spot.startsWith('smart:')) && !collection) setSpot('all');
   }, [ready, shelf, spot, folder, collection]);
   const [at, setAt] = React.useState('');
@@ -201,29 +180,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     const [landed] = await savedActions.bring(paths, SAVED, 'link').catch(() => [] as string[]);
     if (landed) choose(landed);
   };
-  const relinkFolder = async (path: string) => {
-    const picked = await pickFromComputer(t('desktopNavigation.libRelink'), true);
-    if (picked === 'no-dialog' || !picked.length) return;
-    await savedActions.relink(path, picked[0]!).catch(() => {});
-  };
-  const [naming, setNaming] = React.useState<Naming>(null);
-  const named = async (raw: string) => {
-    const now = naming;
-    setNaming(null);
-    const name = raw.trim();
-    if (!now || !name) return;
-    if (now.what === 'folder') { const safe = safeName(name); if (safe && await savedActions.newFolder(`${SAVED}/${safe}`) === 'ok') choose(`${SAVED}/${safe}`); return; }
-    if (now.what === 'collection') { const id = await libraryMeta.collection('create', { name }); if (id) choose(`collection:${id}`); return; }
-    if (now.what === 'smart') { const id = await libraryMeta.collection('create', { name, rule }); if (id) { setFilters({}); choose(`smart:${id}`); } return; }
-    if (now.what === 'rename-collection') { await libraryMeta.collection('rename', { id: now.key, name }); return; }
-    if (now.what === 'rename-folder') {
-      const safe = safeName(name);
-      const to = `${SAVED}/${safe}`;
-      if (safe && to !== now.key && await savedActions.move(now.key, to) === 'ok' && spot === now.key) choose(to);
-    }
-  };
+
   /* a collection just made from a menu: shown, its name to type */
-  const madeCollection = (id: string) => { choose(`collection:${id}`); setNaming({ what: 'rename-collection', key: id, name: t('desktopNavigation.libNewCollectionName') }); };
+  const madeCollection = (id: string) => choose(`collection:${id}`);
 
   /* right-click on files: star, stars, a collection, tags, this film; out of the collection shown */
   const fileMenu = (list: WorkspaceResource[]): ContextMenuEntry[] => {
@@ -249,29 +208,15 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     return film.inFilm.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
   };
 
-  /* the pack open: its name, whose it is, how much it holds */
-  const kindPacks = usePacks(kindSpot?.cat ?? null);
-  const packCard = packOpen ? kindPacks.find((p): p is Extract<PackCard, { from: 'library' }> => p.from === 'library' && p.group === packOpen) ?? null : null;
-  /* 二级: the packs of the source picked (所有: every one) */
-  const sourcePacks = kindSpot ? kindPacks.filter((p) => kindSpot.source === 'all' || packSource(p) === kindSpot.source) : [];
-  const openPack = (card: PackCard) => choose(kindAt(card.from === 'mine' ? 'media' : card.cat, kindSpot?.source === 'all' ? 'all' : packSource(card), packId(card)));
-  /* a pack out of the Library: OpenFilm's own hidden, the Community's unsaved; back to its kind */
-  const packOut = () => {
-    if (!packCard || !kindSpot) return;
-    if (!packCard.by) void shelfActions.hide(packKey(packCard.group), true); else setAdded(packCard.pack.id, false);
-    choose(kindAt(kindSpot.cat, kindSpot.source));
-  };
   /* the place's name, said in the bar's way and as the head's title */
-  const placeName = kindSpot ? (ownPack ? ownPack.name : packOpen ? packCard?.name ?? packOpen : t(`assetDrawer.cat_${kindSpot.cat}`))
+  const placeName = kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
     : spot === 'packs' ? t('desktopNavigation.libAllPacks')
     : paneSpot === 'tools' ? t(toolSort === 'editors' ? 'desktopNavigation.libEditors' : toolSort === 'connectors' ? 'desktopNavigation.libConnectors' : toolSort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
     : folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
     : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
-  const note = kindSpot ? (ownPack ? t('desktopNavigation.libOwnPackNote') : packOpen ? (packCard ? `${packCard.by ? makerName(packCard.by) : 'OpenFilm'} · ${t('assetDrawer.countItems').replace('{n}', packCard.count.toLocaleString(lang))}` : undefined)
-      : kindSpot.cat === 'voice' ? undefined : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
+  const note = kindSpot ? (kindSpot.cat === 'voice' ? undefined : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
     : spot === 'packs' ? t('desktopNavigation.libPacksNote')
-    : ownPack ? t('desktopNavigation.libOwnPackNote')
     : paneSpot ? t('desktopNavigation.libToolsNote')
     : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
     : collection ? t(collection.rule ? 'desktopNavigation.libSmartNote' : 'desktopNavigation.libCollectionNote')
@@ -280,8 +225,6 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const way = <>
     <button type="button" onClick={() => choose('all')}>{t('desktopNavigation.library')}</button>
     <ChevronRight size={12} aria-hidden />
-    {/* a pack open: its kind before it */}
-    {packOpen && kindSpot ? <><button type="button" onClick={() => choose(kindAt(kindSpot.cat, kindSpot.source))}>{t(`assetDrawer.cat_${kindSpot.cat}`)}</button><ChevronRight size={12} aria-hidden /></> : null}
     {crumbs.length ? <button type="button" onClick={() => go('')}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
     {crumbs.map((name, index) => {
       const path = crumbs.slice(0, index + 1).join('/');
@@ -291,31 +234,6 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       </React.Fragment>;
     })}
   </>;
-  /* 一级: where the packs come from (all, the starred things, OpenFilm's, others', the person's own); 二级: the packs of it */
-  const assetBar = kindSpot && kindSpot.cat !== 'voice' ? (
-    <div className="library-levels" data-library-levels={kindSpot.cat}>
-      <div className="library-tabs" role="tablist" aria-label={t(`assetDrawer.cat_${kindSpot.cat}`)}>
-        {SOURCES.map((source) => {
-          const n = source === 'star' ? null : kindPacks.filter((p) => source === 'all' || packSource(p) === source).length;
-          return (
-            <button key={source} type="button" role="tab" className="library-tab" aria-selected={kindSpot.source === source} onClick={() => choose(kindAt(kindSpot.cat, source))}>
-              {t(`desktopNavigation.libSource_${source}`)}{n ? <small>{n}</small> : null}
-            </button>
-          );
-        })}
-      </div>
-      {kindSpot.source !== 'star' && sourcePacks.length ? (
-        <div className="library-places" data-library-places={kindSpot.cat}>
-          <button type="button" className="library-place" aria-pressed={!packOpen} onClick={() => choose(kindAt(kindSpot.cat, kindSpot.source))}>{t('desktopNavigation.libAllPacksShort')}</button>
-          {sourcePacks.map((p) => (
-            <button key={packId(p)} type="button" className="library-place" aria-pressed={packOpen === packId(p)} onClick={() => choose(kindAt(kindSpot.cat, kindSpot.source, packId(p)))}>
-              {p.from === 'mine' ? p.collection.name : p.name}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  ) : null;
   const empty = ready && listing.ready && !listing.files.length && !listing.dirs.length && spot === 'all' && !query.trim();
 
   /* the filters: a menu of them; each one on, a chip to take off; all of them kept as a smart collection */
@@ -353,22 +271,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
       <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav></SidePageBar>
       <div className="library-body">
-        <LibraryNav spot={spot} onChoose={choose} mediaOn={Boolean(ownPack)} folders={folders} shelf={shelf} naming={naming} onNaming={setNaming} onNamed={(name) => void named(name)}
-          onLink={() => void linkFolder()} onRelink={(path) => void relinkFolder(path)} lang={lang} />
+        <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} lang={lang} />
         <div className="library-main">
           <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
-            actions={kindSpot && packOpen ? (
-              /* a pack open: used in the film (the Assets opened on it), its page in the Community, out of the Library */
-              <>
-                {packCard?.by && !byOpenFilm(packCard.by) ? (
-                  <button type="button" className="side-page-quiet" onClick={() => openPlugins({ line: 'assets', page: `pack:${packCard.pack.id}` })}>{t('assetDrawer.seeInCommunity')}</button>
-                ) : null}
-                <button type="button" className="side-page-quiet" onClick={packOut}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libPackOutShort')}</button>
-                <button type="button" className="side-page-primary" onClick={() => openInAssets(kindSpot.cat, packOpen, packCard?.first?.kind)}>
-                  <ArrowUpRight size={15} strokeWidth={2} aria-hidden />{t('desktopNavigation.libUseInAssets')}
-                </button>
-              </>
-            ) : kindSpot || spot === 'packs' ? (
+            actions={kindSpot || spot === 'packs' ? (
               <button type="button" className="side-page-quiet" onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
@@ -380,30 +286,20 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <button type="button" className="side-page-quiet" data-library-community onClick={() => openPlugins({ line: 'assets' })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libraryGet')}
               </button>
+              <button type="button" className="side-page-quiet" data-library-link onClick={() => void linkFolder()}>
+                <Link2 size={15} strokeWidth={1.8} aria-hidden />{t('assetLibrary.connectFolder')}
+              </button>
               <button type="button" className="side-page-primary" data-library-import onClick={(event) => void importFiles(event.currentTarget)}>
                 <Upload size={15} strokeWidth={2} aria-hidden />{t('desktopNavigation.libImport')}
               </button>
             </>} />
-          {assetBar}
-          {kindSpot && kindSpot.cat === 'voice' ? (
-            /* the voice-over's: the person's voices, the starred, every voice */
-            <LibraryKind cat="voice" group={kindSpot.source === 'star' ? KIND_STARRED : kindSpot.pack} query={query} chips
-              onGroup={(group) => choose(group ? `cat:voice:${group}` : 'cat:voice')}
-              toolbar={<SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>} />
-          ) : kindSpot && !packOpen && kindSpot.source !== 'star' ? (
-            /* 二级 all: the source's packs, as cards */
-            <>
-              <SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>
-              <div className="library-kind">
-                <LibraryPacks kind={kindSpot.cat} query={query} onOpen={openPack} only={(p) => kindSpot.source === 'all' || packSource(p) === kindSpot.source}
-                  empty={kindSpot.source === 'mine' ? t('desktopNavigation.libMineNone') : undefined} />
-              </div>
-            </>
-          ) : kindSpot && !ownPack ? (
-            /* the starred things of the kind, or what a pack holds */
-            <LibraryKind cat={kindSpot.cat} group={kindSpot.source === 'star' ? KIND_STARRED : kindSpot.pack} query={query} chips={false}
-              onGroup={(group) => choose(kindAt(kindSpot.cat, kindSpot.source, group))}
-              toolbar={<SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>} />
+          {kindSpot ? (
+            /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
+            <div className="library-drawer" data-library-drawer={kindSpot.cat}>
+              <LibraryDrawer only={kindSpot.cat} browse media={() => <SavedPane scope={browseScope} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
+                onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
+                dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
+            </div>
           ) : paneSpot ? (
             /* the person's plugins and skills: managed as the Community's pane does */
             <div className="library-pane" data-library-pane={paneSpot}>
@@ -425,7 +321,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
               <span className="side-page-fill" />
               {/* 整理: what no film took, the same bytes kept twice */}
-              {ownPack ? null : <SidePageMenuButton icon={<Sparkles size={15} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libMaintain')}
+              {<SidePageMenuButton icon={<Sparkles size={15} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libMaintain')}
                 items={[
                   { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose('unused') },
                   { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose('duplicates') },
@@ -490,6 +386,12 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                         menu: fileMenu,
                         onSelection: setSelection,
                         badge,
+                        /* the tiles keep their size as the side opens (a file picked) */
+                        fixed: true,
+                        empty: spot === 'starred' ? { title: t('desktopNavigation.libEmptyStarred'), body: t('desktopNavigation.libEmptyStarredNote'), canImport: false }
+                          : spot === 'unused' ? { title: t('desktopNavigation.libEmptyUnused'), canImport: false }
+                          : spot === 'recent' ? { title: t('desktopNavigation.libEmptyRecent'), body: t('desktopNavigation.libEmptyFilesNote') }
+                          : { title: t('desktopNavigation.libEmptyFiles'), body: t('desktopNavigation.libEmptyFilesNote') },
                       }}
                     />
                   ) : null}
@@ -511,10 +413,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
  * The Library's own places, down its left (see the page's head comment); each with its right-click (a folder: show
  * it, reconnect it, rename it; a collection: rename it, take it away).
  */
-function LibraryNav({ spot, onChoose, mediaOn, folders, shelf, naming, onNaming, onNamed, onLink, onRelink, lang }: {
-  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; folders: readonly { path: string; name: string; link?: { to: string; missing?: boolean } }[];
-  shelf: ReturnType<typeof useLibraryShelf>; naming: Naming; onNaming: (naming: Naming) => void; onNamed: (name: string) => void;
-  onLink: () => void; onRelink: (path: string) => void; lang: ReturnType<typeof useLanguage>;
+function LibraryNav({ spot, onChoose, mediaOn, shelf, lang }: {
+  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; lang: ReturnType<typeof useLanguage>;
 }) {
   const t = useT();
   const arranged = useLibraryArrangement();
@@ -528,19 +428,6 @@ function LibraryNav({ spot, onChoose, mediaOn, folders, shelf, naming, onNaming,
       onContextMenu={o.menu ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items: o.menu! }); } : undefined}>
       {icon}<span>{label}</span>{o.extra}
     </button>
-  );
-  /* a name typed where the line will be: a new folder or collection, or one renamed */
-  const field = (icon: React.ReactNode, initial = '') => (
-    <label className="library-nav-item library-nav-naming">
-      {icon}
-      <input autoFocus defaultValue={initial} aria-label={t('desktopNavigation.libRename')} maxLength={80} onFocus={(e) => e.currentTarget.select()}
-        onBlur={(e) => onNamed(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) onNamed(e.currentTarget.value);
-          if (e.key === 'Escape') onNaming(null);
-        }} />
-    </label>
   );
   const tags = shelf?.tags ?? [];
   /* a section of three (文件, 插件和技能, 素材): its name folds it */
@@ -563,28 +450,6 @@ function LibraryNav({ spot, onChoose, mediaOn, folders, shelf, naming, onNaming,
           {item('recent', <Clock {...mark} />, t('desktopNavigation.libRecent'))}
           {item('starred', <Star {...mark} />, t('desktopNavigation.libStarred'))}
         </div>
-        {/* 位置: the person's folders, and those linked from another disk or a NAS; ＋ makes or links one */}
-        <h3>
-          <span>{t('desktopNavigation.libPlaces')}</span>
-          <button type="button" className="library-nav-add" aria-label={t('assets.newFolder')} title={t('assets.newFolder')}
-            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4, items: [
-              { id: 'folder', icon: <FolderPlus size={14} />, label: t('assets.newFolder'), onSelect: () => onNaming({ what: 'folder' }) },
-              { id: 'link', icon: <Link2 size={14} />, label: t('assetLibrary.connectFolder'), onSelect: onLink },
-            ] }); }}><Plus size={14} strokeWidth={2} /></button>
-        </h3>
-        <div className="library-nav-group">
-          {folders.map((f) => naming?.what === 'rename-folder' && naming.key === f.path ? <React.Fragment key={f.path}>{field(<Folder {...mark} />, f.name)}</React.Fragment>
-            : item(f.path, f.link ? <HardDrive {...mark} /> : <Folder {...mark} />, f.name, {
-              title: f.link?.to,
-              extra: f.link?.missing ? <i className="library-nav-off" aria-label={t('desktopNavigation.libOffline')} title={t('desktopNavigation.libOffline')} /> : null,
-              menu: [
-                { id: 'reveal', label: t('desktopNavigation.libReveal'), onSelect: () => savedActions.reveal(f.path, Boolean(f.link)) },
-                ...(f.link ? [{ id: 'relink', icon: <Link2 size={14} />, label: t('desktopNavigation.libRelink'), onSelect: () => onRelink(f.path) }] : []),
-                { id: 'rename', label: t('desktopNavigation.libRename'), onSelect: () => onNaming({ what: 'rename-folder', key: f.path, name: f.name }) },
-              ],
-            }))}
-          {naming?.what === 'folder' ? field(<FolderPlus {...mark} />) : null}
-        </div>
         {tags.length ? <>
           <h3>{t('desktopNavigation.libTags')}</h3>
           <div className="library-nav-group">
@@ -605,7 +470,7 @@ function LibraryNav({ spot, onChoose, mediaOn, folders, shelf, naming, onNaming,
       {section('assets', t('desktopNavigation.libAssets'), (
         <div className="library-nav-group">
           {/* each kind with the mark the chat's Assets gives it */}
-          {kinds.map((id) => item(`cat:${id}`, <span className="library-nav-mark"><CategoryIcon id={id} on={false} size={16} /></span>, t(`assetDrawer.cat_${id}`),
+          {kinds.map((id) => item(`cat:${id}`, <CategoryIcon id={id} on={false} size={16} />, t(`assetDrawer.cat_${id}`),
             { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn) }))}
         </div>
       ))}
@@ -647,5 +512,22 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
         </section>
       ))}
     </div>
+  );
+}
+
+/* nothing tried in the Library page: nothing failed */
+const NO_STATUS: Partial<Record<string, 'failed'>> = {};
+
+/** A pack of the person's own in the browsed drawer (素材 › 媒体): its files, as 文件 lists them. */
+function SavedPane({ scope }: { scope: string }) {
+  const t = useT();
+  const view = scope.startsWith('library:') ? scope.slice('library:'.length) : '';
+  const listing = useSavedListing(Boolean(view), true, { view: view.startsWith('smart:') ? 'all' : view });
+  const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
+  if (!view) return null;
+  return (
+    <MediaPool key={scope} projectId={scope} scope="saved" listing={listing} sources={savedSources} selectedPath={null} onSelectFile={() => {}}
+      onImport={onImport} onMove={savedActions.move} onDelete={savedActions.remove} onNewFolder={savedActions.newFolder} onReveal={savedActions.reveal}
+      browser={{ flat: true, empty: { title: t('desktopNavigation.libKindNone'), canImport: false } }} />
   );
 }

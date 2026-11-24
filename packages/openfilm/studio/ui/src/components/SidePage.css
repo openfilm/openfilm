@@ -314,3 +314,5 @@
 .library-tab[aria-selected="true"] { border-color: var(--text); color: var(--text); font-weight: 500; }
 .library-tab small { color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .library-levels .library-places { padding: 0 0 2px; }
+/* 素材 › a kind: the chat's Assets' own side and list for it, the whole of the page under its head */
+.library-drawer { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; margin-top: 12px; border-top: 1px solid var(--frame-line); }

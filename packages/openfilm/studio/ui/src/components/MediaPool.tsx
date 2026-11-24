@@ -266,6 +266,8 @@ export interface MediaPoolProps {
     control?: { sort: SortKey; filter: Filter; query: string };
     display?: { value: ResourceView; onChange: (view: ResourceView) => void };
     empty?: { title: string; body?: string; canImport?: boolean };
+    /** tiles of one size, whatever room is left (the Library's page: its side opening does not grow them) */
+    fixed?: boolean;
     onOpen?: (file: WorkspaceResource) => void;
     folder?: { path: string; seq: number };
     onFolder?: (path: string) => void;
@@ -1334,7 +1336,9 @@ export function MediaPool({
             </div>
           )
         ) : (
-          <div data-browser-grid="" className={rows ? '@container flex flex-col gap-px' : 'grid gap-x-2 gap-y-2.5'} style={rows ? undefined : { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${browser?.display && browser.display.value !== 'list' ? RESOURCE_TILE_SIZE[browser.display.value] : browser?.tileMin ?? 104}px), 1fr))` }}>
+          <div data-browser-grid="" className={rows ? '@container flex flex-col gap-px' : 'grid gap-x-2 gap-y-2.5'} style={rows ? undefined : { gridTemplateColumns: browser?.fixed && browser.display && browser.display.value !== 'list'
+            ? `repeat(auto-fill, minmax(min(100%, ${RESOURCE_TILE_SIZE[browser.display.value]}px), ${RESOURCE_TILE_SIZE[browser.display.value]}px))`
+            : `repeat(auto-fill, minmax(min(100%, ${browser?.display && browser.display.value !== 'list' ? RESOURCE_TILE_SIZE[browser.display.value] : browser?.tileMin ?? 104}px), 1fr))` }}>
             {rows ? (
               <div className="flex h-6 shrink-0 select-none items-center gap-2 px-1.5 text-[11px] text-[var(--text-faint)]">
                 <span className="w-[46px] shrink-0" />
