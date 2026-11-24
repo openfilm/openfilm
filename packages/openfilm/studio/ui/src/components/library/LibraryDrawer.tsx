@@ -155,7 +155,9 @@ export interface LibraryActions {
  */
 export const footInset = (under: number, beside: number): number => (under > beside ? Math.round((under + beside) / 2 - 14) : beside + 10);
 
-export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false }: {
+export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef }: {
+  /** in the Library: its head's 新建素材包 starts naming a new pack of the kind shown here (none for a kind that holds no files) */
+  newPackRef?: React.MutableRefObject<(() => void) | null>;
   /** the media pane on the project's files or one of the person's folders (`mediaScope`), showing only `kinds` (null: all) */
   media: (kinds: readonly ResourceKind[] | null) => React.ReactNode;
   /** the project's own media, or a place of the person's shelf (lib/library-places), by its `saved/` path */
@@ -758,6 +760,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const packRail: RailNode[] = packLines.map((l) => ({ ...(l.kind === 'pack' ? packNode(l) : ownOf(l) ? ownNode(l) : ofLine(l)), grip: packLines.length > 1 }));
   /* a pack of one's own being named (a new one, `new`), renamed, or given a part */
   const [naming, setNaming] = React.useState<{ what: 'new' } | { what: 'rename' | 'part'; id: string } | null>(null);
+  React.useEffect(() => {
+    if (!newPackRef) return undefined;
+    newPackRef.current = (OWN_KINDS as readonly string[]).includes(cat) ? () => setNaming({ what: 'new' }) : null;
+    return () => { newPackRef.current = null; };
+  }, [newPackRef, cat]);
   const ownMade = (name: string) => {
     setNaming(null);
     void ownPacks.create(name, cat).then((made) => { if (made) pickLine({ key: `${OWN_LINE}${made.id}`, kind: 'view', name }); }, (error: unknown) => setNotice(error instanceof Error ? error.message : String(error)));
@@ -981,7 +988,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               {/* a pack of one's own made here (of the kinds that hold files): named, then filled */}
               {(OWN_KINDS as readonly string[]).includes(cat) ? (naming?.what === 'new'
                 ? <div className="mt-2"><RailName value={t('assetDrawer.newPackName')} onDone={ownMade} onCancel={() => setNaming(null)} /></div>
-                : (
+                : browse ? null : (
                   <button type="button" data-rail-new-pack="" onClick={() => setNaming({ what: 'new' })}
                     className="mt-2 flex h-[26px] shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-left text-[11.5px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)]">
                     <Plus size={13} aria-hidden className="shrink-0" /><span className="truncate">{t('assetDrawer.newPack')}</span>

@@ -257,8 +257,9 @@ export interface MediaPoolProps {
     browseFolders?: (path: string) => Promise<string[]>;
     transfer?: (paths: string[], into: string, mode: 'copy' | 'link') => Promise<string[]>;
     flat?: boolean;
-    /** no menu on the blank (a place that only gathers what is elsewhere: nothing is made in it) */
-    noBlankMenu?: boolean;
+    /** a place that only gathers what is elsewhere (the Library's 最近添加, 星标…): nothing is made or dropped in it, so
+        no menu on its blank and no files taken from the computer (as Finder's 最近使用, Explorer's 主页) */
+    gathered?: boolean;
     recent?: boolean;
     tileMin?: number;
     /** set by the pane: its own commands, for buttons drawn outside it */
@@ -1163,13 +1164,14 @@ export function MediaPool({
       }}
       /* files from the computer: a drag of this pane's own tiles is not one, whatever the browser adds to it (a picture
          dragged carries itself as a file) */
-      onDragEnter={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); setOsDrag(true); } }}
-      onDragOver={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOsDrag(true); } }}
+      onDragEnter={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); if (!browser?.gathered) setOsDrag(true); } }}
+      onDragOver={(e) => { if (fromComputer(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = browser?.gathered ? 'none' : 'copy'; if (!browser?.gathered) setOsDrag(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOsDrag(false); setDropTarget(null); } }}
       onDrop={(e) => {
         if (!fromComputer(e.dataTransfer)) return;
         const files = mediaDropFiles(e.dataTransfer);
         e.preventDefault(); e.stopPropagation(); setOsDrag(false); setDropTarget(null);
+        if (browser?.gathered) return;
         void importFiles(files);
       }}
     >
@@ -1318,7 +1320,7 @@ export function MediaPool({
         onContextMenu={(e) => {
           if ((e.target as Element).closest('[data-media-path], [data-media-folder], [data-media-new-folder], [data-media-upload], button, input, textarea')) return;
           e.preventDefault();
-          if (!browser?.noBlankMenu) openMenuAt(e, blankMenu);
+          if (!browser?.gathered) openMenuAt(e, blankMenu);
         }}
       >
         {!query.trim() ? browser?.explorer?.leading : null}

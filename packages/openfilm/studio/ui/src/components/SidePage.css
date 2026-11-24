@@ -446,3 +446,8 @@
 .library-pane-hint { margin: 0 0 10px; color: var(--text-muted); }
 /* every Library page's head: its one main thing in the same white button, as 文件's Import */
 .library-main .side-page-actions .side-page-primary { height: 32px; }
+/* 插件和技能's toolbar: no rule under it; what an agent brings folded with room, no rule either */
+.files-commandbar.files-commandbar-plain { border-bottom: 0; }
+[data-library-pane-body] [data-folded-group] { border-top: 0; }
+/* a Library head's buttons side by side, the same height */
+.library-main .side-page-actions .side-page-quiet { height: 32px; }

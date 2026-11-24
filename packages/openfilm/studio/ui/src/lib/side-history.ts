@@ -11,7 +11,7 @@ import * as React from 'react';
 
 export type SideSpot =
   | { page: 'projects'; folder: string | null; bin: boolean }
-  | { page: 'library'; place: string | null; at: string }
+  | { page: 'library'; place: string | null; at: string; item?: string | null }
   | { page: 'community'; line: string; item: string | null; sub: string | null };
 type Page = SideSpot['page'];
 

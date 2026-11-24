@@ -19,13 +19,13 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, FolderSymlink,
+  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
-import { inOwnPacks, inOwnPacksRel, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
+import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
@@ -137,6 +137,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
   const view = spot;
   const [opened, setOpened] = React.useState<string | null>(null);
+  /* the plugin's or skill's page opened: its name, after the place in the bar */
+  const [openedTitle, setOpenedTitle] = React.useState<string | null>(null);
+  /* 素材 › a kind: the head's 新建素材包 starts naming one in the side (LibraryDrawer) */
+  const newPack = React.useRef<(() => void) | null>(null);
   const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
   const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, NAV_WIDTH);
@@ -219,13 +223,14 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const crumbs = browsing && at ? at.split('/') : [];
   /* a place under the packs' folder (kept from before): the top of 文件 instead */
   React.useEffect(() => { if (spot === 'all' && at && inOwnPacksRel(at)) setAt(''); }, [spot, at]);
-  React.useEffect(() => { sideHistory.here({ page: 'library', place: spot, at: folder ? at : '' }); }, [spot, at, folder]);
+  React.useEffect(() => { sideHistory.here({ page: 'library', place: spot, at: folder ? at : '', ...(opened ? { item: opened } : {}) }); }, [spot, at, folder, opened]);
   const chooseRef = React.useRef<(next: string) => void>(() => {});
   chooseRef.current = (next: string) => { if (next !== spot) choose(next); };
   React.useEffect(() => sideHistory.register('library', (to) => {
     if (to.page !== 'library') return;
     if (to.place) chooseRef.current(to.place);
     if (to.at) go(to.at);
+    setOpened(to.item ?? null);
   }), []);
 
   /* bringing things in: into the folder shown, else the first of the person's */
@@ -252,8 +257,14 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const fileMenu = (list: WorkspaceResource[]): ContextMenuEntry[] => {
     const paths = list.map((f) => f.path);
     const allStarred = list.every((f) => starred.has(f.path));
+    const only = list.length === 1 ? list[0]! : null;
     return [
       { id: 'sep-lib', separator: true },
+      /* a place that only gathers (最近添加, 星标…): the way to the file where it is, as Finder's 在所在文件夹中显示 */
+      ...(!browsing && only ? [{ id: 'show', icon: <FolderOpen size={14} />, label: t('desktopNavigation.libShowInFolder'), onSelect: () => {
+        const rel = only.path.startsWith(`${SAVED}/`) ? only.path.slice(SAVED.length + 1) : only.path;
+        choose('all'); go(rel.split('/').slice(0, -1).join('/')); setPicked(only);
+      } }] : []),
       { id: 'star', icon: <Star size={14} />, label: t(allStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), onSelect: () => { for (const p of paths) void starSaved(p, !allStarred); } },
       { id: 'rating', icon: <Star size={14} fill="currentColor" />, label: t('desktopNavigation.libRating'),
         submenu: [5, 4, 3, 2, 1, 0].map((n) => ({ id: `r${n}`, label: n ? '★'.repeat(n) : t('desktopNavigation.libNoRating'), onSelect: () => void libraryMeta.edit(paths, { rating: n }) })) },
@@ -289,7 +300,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const way = <>
     <button type="button" onClick={() => choose('all')}>{t('desktopNavigation.library')}</button>
     <ChevronRight size={12} aria-hidden />
-    {crumbs.length ? <button type="button" onClick={() => go('')}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
+    {crumbs.length || (paneSpot && opened) ? <button type="button" onClick={() => (opened ? setOpened(null) : go(''))}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
+    {paneSpot && opened ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{openedTitle ?? '…'}</span></> : null}
     {crumbs.map((name, index) => {
       const path = crumbs.slice(0, index + 1).join('/');
       return <React.Fragment key={path}>
@@ -339,17 +351,23 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} width={navWidth} />
         <PaneEdge value={navWidth} onChange={setNavWidth} min={168} max={380} fallback={NAV_WIDTH} label={t('desktopNavigation.libResize')} />
         <div className="library-main">
-          <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
-            actions={kindSpot || spot === 'packs' ? (
-              <button type="button" className="side-page-primary" onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
-                <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
-              </button>
-            ) : paneSpot ? (
+          {paneSpot && opened ? null : <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
+            actions={kindSpot || spot === 'packs' ? (() => {
+              /* 素材's kinds that hold files: 新建素材包 the main thing, 从社区获取 beside it */
+              const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
+              return <>
+                <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
+                  <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+                </button>
+                {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
+              </>;
+            })() : paneSpot ? (
               <button type="button" className="side-page-primary" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
-            ) : (
-              /* Import, and every other way in under its arrow (as the projects' New project) */
+            ) : !browsing ? null : (
+              /* Import, and every other way in under its arrow (as the projects' New project): only where things are
+                 kept (全部文件, a folder); a place that only gathers (最近添加, 星标…) has none, as Finder's and Explorer's */
               <span className="side-page-split" data-library-import="">
                 <button type="button" onClick={() => void bringIn('files', 'auto')}><Upload size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}</button>
                 <Tooltip label={barMenu ? '' : t('desktopNavigation.libImportWays')} side="bottom"><button type="button" aria-haspopup="menu" aria-expanded={Boolean(barMenu)} aria-label={t('desktopNavigation.libImportWays')}
@@ -362,28 +380,29 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                   <ChevronDown size={14} strokeWidth={2} aria-hidden />
                 </button></Tooltip>
               </span>
-            )} />
+            )} />}
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
             <div className="library-drawer" data-library-drawer={kindSpot.cat}>
-              <LibraryDrawer only={kindSpot.cat} browse media={() => <SavedPane scope={browseScope} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
+              <LibraryDrawer only={kindSpot.cat} browse newPackRef={newPack} media={() => <SavedPane scope={browseScope} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
                 onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
                 dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
             </div>
           ) : paneSpot ? (
             /* the person's plugins and skills: managed as the Community's pane does, in the Library's margins */
             <>
-              {/* the toolbar as 文件's: the search at its left; at its right the filter (all, on, off), its mark only */}
-              <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
+              {/* the toolbar as 文件's (no rule under it): the search at its left; at its right the filter (all, on, off), its
+                  mark only; a plugin's page opened: none, the page is a step further (its name in the bar) */}
+              {opened ? null : <div className="files-commandbar files-commandbar-plain" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
                 <SidePageSearch value={query} onChange={setQuery} placeholder={paneSpot === 'tools' && !toolSort ? t('desktopNavigation.libSearchPlugins') : t('desktopNavigation.libSearchKind').replace('{name}', placeName)} />
                 <span className="side-page-fill" />
                 <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
                   label={toolState === 'all' ? t('desktopNavigation.libFilter') : `${t('desktopNavigation.libFilter')} · ${t(toolState === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff')}`}
                   data={toolState === 'all' ? { 'data-library-tool-filter': 'all' } : { 'data-active': '', 'data-library-tool-filter': toolState }}
                   items={(['all', 'on', 'off'] as const).map((id) => ({ id, label: t(id === 'all' ? 'desktopNavigation.libShowAll' : id === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff'), checked: toolState === id, onSelect: () => setToolState(id) }))} />
-              </div>
+              </div>}
               <div className="library-pane" data-library-pane={paneSpot}>
-                <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} />
+                <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
               </div>
             </>
           ) : empty ? (
@@ -471,7 +490,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       browser={{
                         explorer: { title: placeName, onUp: () => {}, canUp: at !== '' },
                         /* a place that only gathers (最近添加, 星标…): nothing made in it, so no menu on its blank */
-                        ...(browsing ? {} : { flat: true, noBlankMenu: true }),
+                        ...(browsing ? {} : { flat: true, gathered: true }),
                         ...(view === 'recent' ? { recent: true } : {}),
                         display: { value: display, onChange: show },
                         control: { sort, filter: 'all', query: browsing ? query : '' },
@@ -485,8 +504,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                         fixed: true,
                         empty: spot === 'starred' ? { title: t('desktopNavigation.libEmptyStarred'), body: t('desktopNavigation.libEmptyStarredNote'), canImport: false }
                           : spot === 'unused' ? { title: t('desktopNavigation.libEmptyUnused'), canImport: false }
-                          : spot === 'recent' ? { title: t('desktopNavigation.libEmptyRecent'), body: t('desktopNavigation.libEmptyFilesNote') }
-                          : { title: t('desktopNavigation.libEmptyFiles'), body: t('desktopNavigation.libEmptyFilesNote') },
+                          : spot === 'recent' ? { title: t('desktopNavigation.libEmptyRecent'), body: t('desktopNavigation.libEmptyRecentNote'), canImport: false }
+                          : browsing ? { title: t('desktopNavigation.libEmptyFiles'), body: t('desktopNavigation.libEmptyFilesNote') }
+                          : { title: t('desktopNavigation.libEmptyHere'), canImport: false },
                       }}
                     />
                   ) : null}

@@ -115,7 +115,7 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false, state = 'all' }: {
+export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false, state = 'all', onPageTitle }: {
   line: PluginsLine;
   /** the place's sub-level asked for (a kind of plugin, a category of skill), from the desktop page's chip menus */
   sub?: string | null;
@@ -132,6 +132,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   bare?: boolean;
   /** the person's own (`tools`), as the Library's filter shows them: all, those on, those off */
   state?: 'all' | 'on' | 'off';
+  /** the name of the page opened (a plugin's, a skill's), none: the list; the Library's bar shows it */
+  onPageTitle?: (title: string | null) => void;
 }) {
   const t = useT();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
@@ -316,6 +318,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     ).finally(() => setInstalling(null));
   };
 
+  /* the page opened, by its name (the Library's bar shows it after the place) */
+  const openedTitle = !opened || opened.startsWith(EXAMPLE_PAGE) ? null : opened.startsWith(PLUGIN_PAGE)
+    ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
+    : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
+  React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
   /* an example film's page: the Community's, where it is watched, copied into a project or pointed at */
   if (opened?.startsWith(EXAMPLE_PAGE)) return <ExamplePage id={opened.slice(EXAMPLE_PAGE.length)} projectId={projectId} onBack={() => open(null)} />;
   /* a page: one of OpenFilm's own plugins, or a skill asked for by uid or by the name agents know it by (the chat's) */
