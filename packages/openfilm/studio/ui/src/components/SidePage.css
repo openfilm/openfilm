@@ -451,3 +451,11 @@
 [data-library-pane-body] [data-folded-group] { border-top: 0; }
 /* a Library head's buttons side by side, the same height */
 .library-main .side-page-actions .side-page-quiet { height: 32px; }
+
+/* 素材: the chat's Assets for a kind beside its right-side preview (the files' details pane's look and width) */
+.library-drawer-row { flex-direction: row; }
+.library-drawer-main { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.library-drawer-row .library-details { width: var(--details-w, 300px); border-left: 0; }
+.library-drawer-row .library-edge::after { background: var(--frame-line); }
+.library-drawer-row .library-details-facts dt { color: var(--text-muted); }
+.library-drawer-toggle { height: 32px; }

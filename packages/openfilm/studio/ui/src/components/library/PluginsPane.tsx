@@ -1429,7 +1429,7 @@ function AssetLightbox({ items, at, lang, onAt, onClose, packOf: packOfItem, pac
   const t = useT();
   const list = React.useMemo(() => items.map((item): Viewed => ({ kind: 'item', item })), [items]);
   return (
-    <AssetViewer list={list} at={at} lang={lang} onAt={onAt} onClose={onClose}
+    <AssetViewer list={list} at={at} lang={lang} onAt={onAt} onClose={onClose} inPlace
       about={(v) => {
         if (v.kind !== 'item') return null;
         const item = v.item;

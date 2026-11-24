@@ -9,7 +9,7 @@
  *              taken off all; one typed added to all), stars, a star, a collection, added to this film.
  */
 import * as React from 'react';
-import { AudioLines, FileQuestion, FolderOpen, Plus, Star, X } from 'lucide-react';
+import { AudioLines, FileQuestion, FolderOpen, Plus, Star, X, MousePointerClick } from 'lucide-react';
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { assetLibrary, type AssetUse } from '@/lib/asset-library';
@@ -19,6 +19,7 @@ import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved
 import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { Tooltip } from '../Tooltip';
 
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 const lengthOf = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -99,7 +100,7 @@ export function libraryFileItems(_shelf: LibraryShelf | null, paths: string[], w
   ];
 }
 
-export function LibraryInspector({ files, meta, starred, shelf, projectId, inFilm, tagFocus, onClose, onCollectionMade, onPackMade }: {
+export function LibraryInspector({ files, meta, starred, shelf, projectId, inFilm, tagFocus, onClose, onCollectionMade, onPackMade, auto }: {
   files: WorkspaceResource[];
   meta: Readonly<Record<string, FileMeta>>;
   starred: ReadonlySet<string>;
@@ -113,6 +114,8 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   onCollectionMade: (id: string) => void;
   /** files copied into a pack of the person's own (素材): its kind, shown */
   onPackMade?: (kind: string) => void;
+  /** whether a click opens this pane (its switch in its head) */
+  auto?: { on: boolean; onToggle: () => void };
 }) {
   const t = useT();
   const language = useLanguage();
@@ -137,6 +140,7 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   const head = (title: string) => (
     <div className="library-details-head">
       <h2>{title}</h2>
+      {auto ? <AutoOpen on={auto.on} onToggle={auto.onToggle} /> : null}
       <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
     </div>
   );
@@ -305,5 +309,19 @@ function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projec
       </div>
       {menu}
     </aside>
+  );
+}
+
+/**
+ * The right-side preview's own switch: whether a click on a file or a thing opens the pane (on: the pane opens with the
+ * first click; off: it opens from its switch in the toolbar only), lit while on.
+ */
+export function AutoOpen({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  const t = useT();
+  return (
+    <Tooltip label={t(on ? 'desktopNavigation.libAutoPreviewOn' : 'desktopNavigation.libAutoPreviewOff')} side="bottom">
+      <button type="button" className="side-page-icon" data-auto-open={on ? 'on' : 'off'} aria-pressed={on} aria-label={t('desktopNavigation.libAutoPreview')} onClick={onToggle}
+        style={on ? { color: 'var(--accent)' } : undefined}><MousePointerClick size={15} strokeWidth={1.8} aria-hidden /></button>
+    </Tooltip>
   );
 }

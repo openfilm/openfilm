@@ -15,7 +15,9 @@
  *   libraryCategories  the library drawer's categories as the person arranged them (Settings › Advanced): their order and
  *                 the ones turned off, by name (null: OpenFilm's order, all on); the media always first and on
  *   packNames     the names the person gave packs that are not theirs (as a contact's note: theirs alone, the pack's
- *                 own name kept), by the pack's id (null: none); a pack of before that moved is read by its id now
+ *                 own name kept), by the pack's id (null: none)
+ *   hiddenItems   the library's things the person took out of their packs (a pack of theirs made to measure; its
+ *                 details put them back), by their ids (null: none); a pack of before that moved is read by its id now
  *                 (library.mjs packNamesNow)
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -26,10 +28,10 @@ import { packNamesNow } from './library.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
-/** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null }} Prefs */
+/** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null, hiddenItems: string[] | null }} Prefs */
 
 /** Proxies on by default, at 720p; versions saved by the person only, and only theirs listed. */
-export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, showAutoVersions: false, libraryCategories: null, packNames: null });
+export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, showAutoVersions: false, libraryCategories: null, packNames: null, hiddenItems: null });
 const VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
 export const PROXY_HEIGHTS = [540, 720, 1080];
 
@@ -92,9 +94,18 @@ export function packNamesOf(raw) {
   return Object.keys(out).length ? out : null;
 }
 
+/* a thing of the library's id (`effects/snow`, `mika/light-fx/glow`, a Community file's whole path) */
+const ITEM_ID = /^[A-Za-z0-9@._:-]{1,160}(\/[A-Za-z0-9@._:-]{1,160}){0,11}$/;
+/** The things taken out, in shape: their ids, each once, at most 5,000; null when there are none. @param {unknown} raw @returns {string[] | null} */
+export function hiddenItemsOf(raw) {
+  if (!Array.isArray(raw)) return null;
+  const ids = [...new Set(raw.filter((id) => typeof id === 'string' && id.length <= 600 && ITEM_ID.test(id)))].slice(0, 5000);
+  return ids.length ? ids : null;
+}
+
 /** What is kept, each field checked; anything missing or wrong is its default. @param {unknown} raw @returns {Prefs} */
 export function prefsOf(raw) {
-  const p = /** @type {{ proxies?: { on?: unknown, height?: unknown }, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown } | null} */ (raw && typeof raw === 'object' ? raw : null);
+  const p = /** @type {{ proxies?: { on?: unknown, height?: unknown }, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown } | null} */ (raw && typeof raw === 'object' ? raw : null);
   const folder = (/** @type {unknown} */ v) => (typeof v === 'string' && isAbsolute(v) ? resolve(v) : null);
   const height = Number(p?.proxies?.height);
   return {
@@ -109,6 +120,7 @@ export function prefsOf(raw) {
     showAutoVersions: p?.showAutoVersions === true,
     libraryCategories: libraryCategoriesOf(p?.libraryCategories),
     packNames: packNamesOf(p?.packNames),
+    hiddenItems: hiddenItemsOf(p?.hiddenItems),
   };
 }
 
@@ -129,7 +141,7 @@ export function readPrefs() {
  */
 export function writePrefs(patch) {
   const now = readPrefs();
-  const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
+  const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
   const next = prefsOf({ ...now, ...asked, proxies: { ...now.proxies, ...(asked.proxies ?? {}) } });
   const at = file();
   let kept = {};

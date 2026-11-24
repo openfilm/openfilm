@@ -39,6 +39,25 @@ export async function setPackName(id: string, name: string | null): Promise<unkn
   return api.setPrefs({ packNames: next });
 }
 
+/** The library's things the person took out of their packs (by id), read again when the prefs change. */
+export function useHiddenItems(): readonly string[] {
+  const [ids, setIds] = React.useState<readonly string[]>([]);
+  React.useEffect(() => {
+    const read = () => { void api.prefs().then((p) => setIds(p.hiddenItems ?? [])).catch(() => {}); };
+    read();
+    window.addEventListener(PREFS_EVENT, read);
+    return () => window.removeEventListener(PREFS_EVENT, read);
+  }, []);
+  return ids;
+}
+
+/** Things taken out of the person's packs, or put back. */
+export async function hideItems(ids: readonly string[], out: boolean): Promise<unknown> {
+  const now = new Set((await api.prefs()).hiddenItems ?? []);
+  for (const id of ids) { if (out) now.add(id); else now.delete(id); }
+  return api.setPrefs({ hiddenItems: [...now] });
+}
+
 /** The arrangement kept: the order of all but the media, and the ones off. */
 export function keepArrangement(list: readonly { id: string; on: boolean }[]): Promise<unknown> {
   const rest = list.filter((c) => c.id !== FIRST_CATEGORY);

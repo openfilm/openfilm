@@ -7,10 +7,14 @@
  * - one of the person's files (`file`): a picture whole, a video or a sound played with its controls, a page by its
  *   poster, anything else by its kind's mark and its ending.
  *
- * The arrows (and ← →) step through the others it was opened among; Esc, the cross or a press outside closes it. Under
- * the picture: its name, a line about it (`about`), and what the opener lets be done with it (`actions`).
+ * Laid out as Quick Look and Photos show one thing: the whole window dark, the thing as large as the window lets it be
+ * (no card around it), its name and a line about it in a bar at the top with what can be done with it and the cross;
+ * the arrows (and ← →) step through the others it was opened among; Esc, the cross or a press beside it closes it.
+ *
+ * Its stages (ItemStage, FileStage) are the Library's right-side preview too (`framed`: in a 16:10 box of the pane).
  */
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { AudioLines, ChevronLeft, ChevronRight, File as FileIcon, Music, X } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
 import { libraryUrl, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
@@ -27,90 +31,105 @@ export type Viewed =
 
 /** A thing's name, as the viewer's title says it. */
 export const viewedName = (v: Viewed, lang: Language) => (v.kind === 'item' ? nameOf(v.item.name, lang) : v.file.name);
+export const viewedKey = (v: Viewed) => (v.kind === 'item' ? v.item.id : v.file.path);
 
-const FRAME = 'relative aspect-video w-full overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--bg-field)]';
+/* in the pane: a 16:10 box; in the viewer: the thing at its own shape, as large as the room lets it be */
+const BOX = 'relative aspect-[16/10] w-full overflow-hidden rounded-[10px] bg-black';
+const FREE = 'relative flex h-full w-full items-center justify-center';
+const MEDIA_FREE = 'max-h-full max-w-full rounded-[6px] object-contain shadow-[0_20px_60px_rgba(0,0,0,0.5)]';
+const MEDIA_BOX = 'absolute inset-0 h-full w-full object-contain';
+
+/** A sound: its mark (or its cover), its player under it. */
+function SoundStage({ src, cover, music, name, framed }: { src: string; cover?: string | undefined; music: boolean; name: string; framed: boolean }) {
+  return (
+    <div className={framed ? 'flex flex-col gap-2.5' : 'flex w-[min(560px,100%)] flex-col items-center gap-5'}>
+      <div className={framed ? BOX : 'relative aspect-square w-[min(320px,60vh)] overflow-hidden rounded-[14px] bg-[var(--bg-field)] shadow-[0_20px_60px_rgba(0,0,0,0.5)]'}>
+        {cover ? <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <GradientCover hue={music ? 286 : 200} Icon={music ? Music : AudioLines} />}
+      </div>
+      <audio key={src} controls autoPlay={!framed} preload="auto" src={src} className="w-full" aria-label={name} />
+    </div>
+  );
+}
 
 /** One of the library's things large, as it is used: playing when it moves, heard when it sounds. */
-export function ItemStage({ item, lang }: { item: LibraryItem; lang: Language }) {
+export function ItemStage({ item, lang, framed = false }: { item: LibraryItem; lang: Language; framed?: boolean }) {
   const t = useT();
   const [still, setStill] = React.useState(false);
+  const name = nameOf(item.name, lang);
   if (item.kind === 'sound' || (item.kind === 'file' && item.media === 'audio')) {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className={FRAME}>
-          {item.cover ? <img src={libraryUrl(item.cover)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            : <GradientCover hue={item.cat === 'music' ? 286 : 200} Icon={item.cat === 'music' ? Music : AudioLines} />}
-        </div>
-        <audio controls autoPlay preload="auto" src={libraryUrl(item.id)} className="w-full" aria-label={nameOf(item.name, lang)} />
-      </div>
-    );
+    return <SoundStage src={libraryUrl(item.id)} cover={item.cover ? libraryUrl(item.cover) : undefined} music={item.cat === 'music'} name={name} framed={framed} />;
   }
   if (item.kind === 'look') {
     /* the picture as it was, and with the look on it */
     const src = item.sample ? libraryUrl(item.sample) : PLAIN;
     return (
-      <div className="grid grid-cols-2 gap-3">
+      <div className={framed ? 'grid grid-cols-2 gap-2' : 'grid w-[min(1100px,100%)] grid-cols-2 gap-4'}>
         {[false, true].map((on) => (
           <figure key={String(on)} className="m-0 min-w-0">
-            <div className={FRAME}><img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" style={on ? { filter: item.filter } : undefined} /></div>
-            <figcaption className="mt-1.5 text-center text-[12.5px] text-[var(--text-faint)]">{t(on ? 'assetDrawer.lookAfter' : 'assetDrawer.lookBefore')}</figcaption>
+            <div className={framed ? BOX : 'relative aspect-video w-full overflow-hidden rounded-[8px] bg-black'}><img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" style={on ? { filter: item.filter } : undefined} /></div>
+            <figcaption className={`mt-1.5 text-center text-[12px] ${framed ? 'text-[var(--text-faint)]' : 'text-white/55'}`}>{t(on ? 'assetDrawer.lookAfter' : 'assetDrawer.lookBefore')}</figcaption>
           </figure>
         ))}
       </div>
     );
   }
   if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) {
-    return <div className={FRAME}><TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} /></div>;
+    return (
+      <div className={framed ? BOX : 'relative aspect-video w-[min(960px,100%)] overflow-hidden rounded-[10px] bg-[var(--bg-field)]'}>
+        <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : {})} />
+      </div>
+    );
   }
   /* a moving one plays (a template its example, a video itself); one with no moving picture, or whose picture is not
      there, its poster */
   const video = item.kind === 'group' ? templatePreviewUrl(item) : item.kind === 'file' && item.media === 'video' ? libraryUrl(item.id) : previewUrl(item);
-  const fit = item.cat === 'sticker' ? 'object-contain p-8' : 'object-contain';
+  const picture = item.kind === 'file' && item.media === 'image';
+  const sticker = item.cat === 'sticker';
+  if (framed) {
+    return (
+      <div className={BOX}>
+        <img src={posterUrl(item)} alt="" className={`${MEDIA_BOX} ${sticker ? 'p-6' : ''}`} />
+        {still || picture ? null : <video key={video} src={video} autoPlay muted loop playsInline onError={() => setStill(true)} className={`${MEDIA_BOX} ${sticker ? 'p-6' : ''}`} />}
+      </div>
+    );
+  }
   return (
-    <div className={`${FRAME} bg-black`}>
-      <img src={posterUrl(item)} alt="" className={`absolute inset-0 h-full w-full ${fit}`} />
-      {still || (item.kind === 'file' && item.media === 'image') ? null : <video key={video} src={video} autoPlay muted loop playsInline onError={() => setStill(true)}
-        className={`absolute inset-0 h-full w-full ${fit}`} />}
+    <div className={FREE}>
+      {still || picture ? <img src={picture ? libraryUrl(item.id) : posterUrl(item)} alt="" className={`${MEDIA_FREE} ${sticker ? 'max-h-[60vh] shadow-none' : ''}`} />
+        : <video key={video} src={video} poster={posterUrl(item)} autoPlay loop playsInline controls={item.kind === 'file'} muted={item.kind !== 'file'} onError={() => setStill(true)} className={MEDIA_FREE} />}
     </div>
   );
 }
 
 /** One of the person's files large: a picture whole, a video or a sound with its controls, a page by its poster. */
-export function FileStage({ file, sources }: { file: WorkspaceResource; sources: MediaSources }) {
+export function FileStage({ file, sources, framed = false }: { file: WorkspaceResource; sources: MediaSources; framed?: boolean }) {
   const [broken, setBroken] = React.useState(false);
   const Icon = KIND_ICON[file.kind] ?? FileIcon;
   const ending = /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1]?.toUpperCase() ?? '';
   const mark = (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[var(--text-muted)]">
-      <Icon size={44} strokeWidth={1.3} aria-hidden />
-      {ending ? <span className="text-[12px] font-semibold tracking-wide text-[var(--text-faint)]">{ending}</span> : null}
+    <div className={`${framed ? 'absolute inset-0 bg-[var(--bg-field)]' : 'h-[min(320px,50vh)] w-[min(420px,80vw)] rounded-[14px] bg-white/5'} flex flex-col items-center justify-center gap-3 ${framed ? 'text-[var(--text-muted)]' : 'text-white/60'}`}>
+      <Icon size={framed ? 34 : 56} strokeWidth={1.2} aria-hidden />
+      {ending ? <span className="text-[12px] font-semibold tracking-wide opacity-70">{ending}</span> : null}
     </div>
   );
-  if (file.kind === 'audio') {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className={FRAME}><GradientCover Icon={AudioLines} /></div>
-        <audio controls autoPlay preload="auto" src={sources.file(file)} className="w-full" aria-label={file.name} />
-      </div>
-    );
-  }
+  if (file.kind === 'audio') return <SoundStage src={sources.file(file)} music={false} name={file.name} framed={framed} />;
   const picture = file.kind === 'image' ? sources.file(file) : file.kind === 'mg' ? sources.pagePoster?.(file) : undefined;
-  return (
-    <div className={`${FRAME} bg-black`}>
-      {broken ? mark
-        : file.kind === 'video' ? <video key={file.path} src={sources.file(file)} poster={sources.poster?.(file)} controls autoPlay playsInline onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-contain" />
-        : picture ? <img src={picture} alt="" onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-contain" />
-        : mark}
-    </div>
-  );
+  const media = broken ? null
+    : file.kind === 'video' ? <video key={file.path} src={sources.file(file)} poster={sources.poster?.(file)} controls autoPlay={!framed} playsInline onError={() => setBroken(true)} className={framed ? MEDIA_BOX : MEDIA_FREE} />
+    : picture ? <img src={picture} alt="" onError={() => setBroken(true)} className={framed ? MEDIA_BOX : MEDIA_FREE} />
+    : null;
+  return framed ? <div className={BOX}>{media ?? mark}</div> : <div className={FREE}>{media ?? mark}</div>;
 }
 
 /** The viewer over the window: the thing at `at` among `list`, its name and a line about it, what can be done with it. */
-export function AssetViewer({ list, at, lang, onAt, onClose, about, actions }: {
+export function AssetViewer({ list, at, lang, onAt, onClose, about, actions, inPlace = false }: {
   list: readonly Viewed[]; at: number; lang: Language; onAt: (at: number) => void; onClose: () => void;
+  /** drawn where it is opened (a page on the window's top layer, which nothing on the body shows over); else over the
+      whole window, the app's sidebar too */
+  inPlace?: boolean;
   /** a line about the thing shown (whose, its kind, its size…), the opener's own */
   about?: (v: Viewed) => React.ReactNode;
-  /** what can be done with the thing shown (got, put in a pack…), the opener's own */
+  /** what can be done with the thing shown (got, kept as a favourite…), the opener's own */
   actions?: (v: Viewed) => React.ReactNode;
 }) {
   const t = useT();
@@ -119,41 +138,41 @@ export function AssetViewer({ list, at, lang, onAt, onClose, about, actions }: {
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); }
+      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); e.stopImmediatePropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); }
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose, step]);
   if (!shown) return null;
   const name = viewedName(shown, lang);
-  const key = shown.kind === 'item' ? shown.item.id : shown.file.path;
-  const arrow = 'absolute top-1/2 z-[1] grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65';
-  /* drawn in the window itself (it is on the page's top layer: nothing put on the body shows over it) */
-  return (
+  const key = viewedKey(shown);
+  const round = 'grid place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white';
+  const viewer = (
     <div role="dialog" aria-modal="true" aria-label={name} data-asset-viewer={key} data-asset-preview={key}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-[400] flex items-center justify-center bg-black/70 p-6 backdrop-blur-[2px]">
-      <div className="relative flex max-h-full w-[min(940px,100%)] flex-col overflow-hidden rounded-[18px] bg-[var(--dialog-main,var(--bg-panel))] shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
-        <div className="relative bg-black/40 p-4">
-          <div className="mx-auto max-w-[760px]">
-            {shown.kind === 'item' ? <ItemStage key={key} item={shown.item} lang={lang} /> : <FileStage key={key} file={shown.file} sources={shown.sources} />}
-          </div>
-          {list.length > 1 ? <>
-            <button type="button" aria-label={t('assetDrawer.previous')} onClick={() => step(-1)} className={`${arrow} left-4`}><ChevronLeft size={20} /></button>
-            <button type="button" aria-label={t('assetDrawer.next')} onClick={() => step(1)} className={`${arrow} right-4`}><ChevronRight size={20} /></button>
-          </> : null}
-          <button type="button" aria-label={t('assetDrawer.closePreview')} onClick={onClose}
-            className="absolute right-3 top-3 z-[1] grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65"><X size={16} /></button>
+      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      className="fixed inset-0 z-[10050] flex flex-col bg-[rgba(10,10,12,0.94)] text-white backdrop-blur-md">
+      {/* clear of the window's own buttons at the top left (macOS) */}
+      <header className="flex h-14 shrink-0 items-center gap-4 pr-3" style={{ paddingLeft: 'max(24px, calc(var(--titlebar-logo-x, 0px) + 24px))' }} data-viewer-bar="">
+        <div className="min-w-0 flex-1">
+          <h3 className="m-0 truncate text-[14px] font-semibold leading-5">{name}</h3>
+          {about ? <div className="mt-0.5 flex min-w-0 items-center gap-x-1.5 truncate text-[12px] leading-4 text-white/55">{about(shown)}</div> : null}
         </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-5">
-          <div className="min-w-0 flex-1">
-            <h3 className="m-0 truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--text)]">{name}</h3>
-            {about ? <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-faint)]">{about(shown)}</div> : null}
-          </div>
-          {list.length > 1 ? <span className="text-[12.5px] tabular-nums text-[var(--text-faint)]">{at + 1} / {list.length}</span> : null}
-          {actions ? actions(shown) : null}
+        {list.length > 1 ? <span className="shrink-0 text-[12px] tabular-nums text-white/55">{at + 1} / {list.length}</span> : null}
+        {actions ? <div className="flex shrink-0 items-center gap-1">{actions(shown)}</div> : null}
+        <button type="button" aria-label={t('assetDrawer.closePreview')} onClick={onClose} className={`${round} h-9 w-9`}><X size={18} /></button>
+      </header>
+      {/* the thing as large as the window lets it be; a press beside it closes */}
+      <main className="relative flex min-h-0 flex-1 items-center justify-center px-20 pb-12 pt-2"
+        onMouseDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.viewerRoom != null) onClose(); }}>
+        <div data-viewer-room="" className="flex h-full w-full min-w-0 items-center justify-center">
+          {shown.kind === 'item' ? <ItemStage key={key} item={shown.item} lang={lang} /> : <FileStage key={key} file={shown.file} sources={shown.sources} />}
         </div>
-      </div>
+        {list.length > 1 ? <>
+          <button type="button" aria-label={t('assetDrawer.previous')} onClick={() => step(-1)} className={`${round} absolute left-5 top-1/2 h-11 w-11 -translate-y-1/2 bg-white/5`}><ChevronLeft size={22} /></button>
+          <button type="button" aria-label={t('assetDrawer.next')} onClick={() => step(1)} className={`${round} absolute right-5 top-1/2 h-11 w-11 -translate-y-1/2 bg-white/5`}><ChevronRight size={22} /></button>
+        </> : null}
+      </main>
     </div>
   );
+  return inPlace ? viewer : createPortal(viewer, document.body);
 }

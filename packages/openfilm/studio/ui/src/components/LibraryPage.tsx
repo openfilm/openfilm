@@ -33,9 +33,10 @@ import { sideHistory } from '@/lib/side-history';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
-import { AssetViewer, type Viewed } from './viewer/AssetViewer';
+import { AssetViewer, FileStage, ItemStage, viewedKey, viewedName, type Viewed } from './viewer/AssetViewer';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
-import { assetPackItems, LibraryInspector, takeIntoFilm } from './library/LibraryInspector';
+import { assetPackItems, AutoOpen, LibraryInspector, takeIntoFilm } from './library/LibraryInspector';
+import { byOpenFilm, makerName, nameOf, toggleFavorite, useLibraryFavorites, useLibraryIndex } from '@/lib/library';
 import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
 import { openInAssets } from './library/LibraryKind';
 import { PluginsPane } from './library/PluginsPane';
@@ -51,6 +52,8 @@ import {
 const PLACE_KEY = 'openfilm.library-page.spot';
 /* 文件's details pane switched on or off, kept on this computer */
 const DETAILS_KEY = 'openfilm.library-page.details';
+/** whether a click on a file or a thing opens the right-side preview (on unless the person turned it off) */
+const AUTO_PREVIEW_KEY = 'openfilm.library-page.preview-auto';
 /* how wide the side and the details pane were dragged */
 const NAV_WIDTH_KEY = 'openfilm.library-page.side-width-2';
 const NAV_WIDTH = 200;
@@ -150,6 +153,14 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   }, []);
   const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
+  /* a click on a file or a thing opens the right-side preview, unless switched off in its head */
+  const [autoPreview, setAutoPreview] = React.useState(() => { try { return localStorage.getItem(AUTO_PREVIEW_KEY) !== '0'; } catch { return true; } });
+  const auto = { on: autoPreview, onToggle: () => { const next = !autoPreview; setAutoPreview(next); try { localStorage.setItem(AUTO_PREVIEW_KEY, next ? '1' : '0'); } catch { /* private window */ } } };
+  const opened_ = (shown: boolean) => { if (shown && autoPreview && !detailsOn) keepDetails(true); };
+  /* 素材: the thing (or the file of a pack of the person's own) picked, previewed at the right */
+  const [assetShown, setAssetShown] = React.useState<Viewed | null>(null);
+  const libraryFavorites = useLibraryFavorites();
+  const libraryIndex = useLibraryIndex();
   const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, NAV_WIDTH);
   const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
   const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[]; end?: boolean } | null>(null);
@@ -161,7 +172,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [browseScope, setBrowseScope] = React.useState('');
   const browseDismiss = React.useRef<() => boolean>(() => false);
   const browseActions = React.useMemo<LibraryActions>(() => ({ add: (item) => openInAssets(item.cat, item.group, item.kind), tryOut: () => {} }), []);
-  React.useEffect(() => { setOpened(null); }, [spot]);
+  React.useEffect(() => { setOpened(null); setAssetShown(null); }, [spot]);
   /* a place that is gone (a folder renamed or taken away, a collection deleted): back to All */
   React.useEffect(() => {
     if (ready && spot.startsWith(`${SAVED}/`) && !folder) setSpot('all');
@@ -391,10 +402,67 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
             )} />}
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
-            <div className="library-drawer" data-library-drawer={kindSpot.cat}>
-              <LibraryDrawer only={kindSpot.cat} browse newPackRef={newPack} onView={(list, at) => setViewing({ list, at })} media={() => <SavedPane scope={browseScope} onView={viewFiles} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
-                onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
-                dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
+            <div className="library-drawer library-drawer-row" data-library-drawer={kindSpot.cat} style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}>
+              <div className="library-drawer-main">
+                <LibraryDrawer only={kindSpot.cat} browse newPackRef={newPack} onView={(list, at) => setViewing({ list, at })}
+                  onPicked={(item) => { setAssetShown({ kind: 'item', item }); opened_(true); }}
+                  searchEnd={kindSpot.cat === 'voice' ? null : (
+                    <Tooltip label={t('desktopNavigation.libDetailsPane')} side="bottom">
+                      <button type="button" className="files-details-toggle library-drawer-toggle" aria-pressed={detailsOn} aria-label={t('desktopNavigation.libDetailsPane')} onClick={() => keepDetails(!detailsOn)}>
+                        <PanelRight size={16} strokeWidth={1.7} aria-hidden />
+                      </button>
+                    </Tooltip>
+                  )}
+                  media={() => <SavedPane scope={browseScope} onView={viewFiles} onPick={(file) => { setAssetShown({ kind: 'file', file, sources: savedSources }); opened_(true); }} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
+                  onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
+                  dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
+              </div>
+              {detailsOn && kindSpot.cat !== 'voice' ? <>
+                <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} />
+                <aside className="library-details" aria-label={t('desktopNavigation.libDetailsPane')} data-asset-pane="">
+                  <div className="library-details-head">
+                    <h2>{t('desktopNavigation.libDetailsPane')}</h2>
+                    <AutoOpen on={auto.on} onToggle={auto.onToggle} />
+                    <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={() => keepDetails(false)}><X size={16} aria-hidden /></button>
+                  </div>
+                  {assetShown ? (() => {
+                    const v = assetShown;
+                    const pack = v.kind === 'item' ? (libraryIndex?.packs ?? []).find((p) => p.group === v.item.group) : undefined;
+                    const by = v.kind === 'item' ? v.item.by ?? pack?.by ?? 'openfilm' : '';
+                    const kept = v.kind === 'item' ? libraryFavorites.includes(v.item.id) : starred.has(v.file.path);
+                    const fact = (label: string, value: React.ReactNode) => (value ? <><dt>{label}</dt><dd>{value}</dd></> : null);
+                    return (
+                      <div className="library-details-scroll">
+                        <section>
+                          {v.kind === 'item' ? <ItemStage key={viewedKey(v)} item={v.item} lang={language} framed /> : <FileStage key={viewedKey(v)} file={v.file} sources={v.sources} framed />}
+                          <div className="library-details-name">
+                            <h3>{viewedName(v, language)}</h3>
+                            <button type="button" className="library-details-star" data-on={kept || undefined} aria-pressed={kept}
+                              aria-label={t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star')} title={t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star')}
+                              onClick={() => (v.kind === 'item' ? toggleFavorite(v.item.id) : void starSaved(v.file.path, !kept))}>
+                              <Star size={15} fill={kept ? 'currentColor' : 'none'} strokeWidth={kept ? 0 : 1.8} />
+                            </button>
+                          </div>
+                        </section>
+                        <section>
+                          <dl className="library-details-facts">
+                            {v.kind === 'item' ? <>
+                              {fact(t('desktopNavigation.libKind'), t(`assetDrawer.cat_${v.item.cat}`))}
+                              {fact(t('desktopNavigation.libPackLabel'), pack ? nameOf(pack.name, language) : '')}
+                              {fact(t('desktopNavigation.libMaker'), <>{makerName(by)}{byOpenFilm(by) ? ' ✓' : ''}</>)}
+                              {fact(t('assetDrawer.packLicense'), v.item.license ?? pack?.license ?? '')}
+                            </> : <>
+                              {fact(t('desktopNavigation.libKind'), extOf(v.file.name))}
+                              {fact(t('desktopNavigation.libSize'), v.file.size ? sizeOf(v.file.size) : '')}
+                              {fact(t('desktopNavigation.libDimensions'), v.file.w && v.file.h ? `${v.file.w} × ${v.file.h}` : '')}
+                            </>}
+                          </dl>
+                        </section>
+                      </div>
+                    );
+                  })() : <div className="files-details-empty"><PanelRight size={22} strokeWidth={1.4} aria-hidden /><p>{t('desktopNavigation.libPickAsset')}</p></div>}
+                </aside>
+              </> : null}
             </div>
           ) : paneSpot ? (
             /* the person's plugins and skills: managed as the Community's pane does, in the Library's margins */
@@ -485,7 +553,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       listing={shown}
                       sources={savedSources}
                       selectedPath={chosen.length === 1 ? chosen[0]!.path : null}
-                      onSelectFile={setPicked}
+                      onSelectFile={(file) => { setPicked(file); opened_(Boolean(file)); }}
                       onFolderChange={setAt}
                       onSearchChange={browsing ? setQuery : undefined}
                       onImport={onImport}
@@ -526,11 +594,12 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               {detailsOn ? <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} /> : null}
               {detailsOn ? (chosen.length ? (
                 <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
-                  onClose={() => keepDetails(false)} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} />
+                  onClose={() => keepDetails(false)} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} auto={auto} />
               ) : (
                 <aside className="library-details" aria-label={t('desktopNavigation.libDetailsPane')}>
                   <div className="library-details-head">
                     <h2>{t('desktopNavigation.libDetailsPane')}</h2>
+                    <AutoOpen on={auto.on} onToggle={auto.onToggle} />
                     <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={() => keepDetails(false)}><X size={16} aria-hidden /></button>
                   </div>
                   <div className="files-details-empty"><PanelRight size={22} strokeWidth={1.4} aria-hidden /><p>{t('desktopNavigation.libPickToSee')}</p></div>
@@ -551,6 +620,16 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} {...(barMenu.end ? { align: 'end' as const } : {})} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
       {viewing ? (
         <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)}
+          actions={(v) => {
+            const kept = v.kind === 'item' ? libraryFavorites.includes(v.item.id) : starred.has(v.file.path);
+            return (
+              <button type="button" aria-pressed={kept} aria-label={t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star')} title={t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star')}
+                onClick={() => (v.kind === 'item' ? toggleFavorite(v.item.id) : void starSaved(v.file.path, !kept))}
+                className={`grid h-9 w-9 place-items-center rounded-full transition hover:bg-white/15 ${kept ? 'text-[#ffd35a]' : 'text-white/85 hover:text-white'}`}>
+                <Star size={17} fill={kept ? 'currentColor' : 'none'} strokeWidth={kept ? 0 : 1.8} />
+              </button>
+            );
+          }}
           about={(v) => {
             if (v.kind === 'item') return <span>{t(`assetDrawer.cat_${v.item.cat}`)}</span>;
             const f = v.file;
@@ -767,14 +846,14 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
 const NO_STATUS: Partial<Record<string, 'failed'>> = {};
 
 /** A pack of the person's own in the browsed drawer (素材): its files (a part: its folder's), as 文件 lists them. */
-function SavedPane({ scope, onView }: { scope: string; onView: (list: readonly WorkspaceResource[], file: WorkspaceResource) => void }) {
+function SavedPane({ scope, onView, onPick }: { scope: string; onView: (list: readonly WorkspaceResource[], file: WorkspaceResource) => void; onPick: (file: WorkspaceResource) => void }) {
   const t = useT();
   const own = scope.startsWith('library:ownpack:') ? scope.slice('library:ownpack:'.length) : '';
   const listing = useSavedListing(Boolean(own), true, { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${own}`, view: 'all' });
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   if (!own) return null;
   return (
-    <MediaPool key={scope} projectId={scope} scope="saved" listing={listing} sources={savedSources} selectedPath={null} onSelectFile={() => {}}
+    <MediaPool key={scope} projectId={scope} scope="saved" listing={listing} sources={savedSources} selectedPath={null} onSelectFile={(file) => { if (file) onPick(file); }}
       onImport={onImport} onMove={savedActions.move} onDelete={savedActions.remove} onNewFolder={savedActions.newFolder} onReveal={savedActions.reveal}
       browser={{ flat: true, onOpen: (file: WorkspaceResource) => onView(listing.files, file), empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } }} />
   );

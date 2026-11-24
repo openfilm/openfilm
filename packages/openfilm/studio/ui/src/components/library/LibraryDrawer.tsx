@@ -44,7 +44,7 @@ import { useSavedLooks } from '../CaptionPresets';
 import { arrangedCategories } from '@/lib/library-categories';
 import { PLAIN } from './OnPicture';
 import { isClipMotion } from '@/lib/clip-presets';
-import { setPackName, useLibraryArrangement, usePackNames } from './arrangement';
+import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackNames } from './arrangement';
 import { Tooltip } from '../Tooltip';
 import { RecordPane, type Recorder } from '../RecordPane';
 import { useLibraryVoices, type SpeakVoice } from '@/lib/library-voices';
@@ -157,9 +157,13 @@ export interface LibraryActions {
  */
 export const footInset = (under: number, beside: number): number => (under > beside ? Math.round((under + beside) / 2 - 14) : beside + 10);
 
-export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView }: {
+export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView, onPicked, searchEnd }: {
   /** in the Library: a thing double-clicked opened in the asset viewer (components/viewer), among those shown with it */
   onView?: (list: Viewed[], at: number) => void;
+  /** in the Library: a thing picked (a click), for its preview at the page's right */
+  onPicked?: (item: LibraryItem) => void;
+  /** in the Library: at the end of the search's row (the right-side preview's switch) */
+  searchEnd?: React.ReactNode;
   /** in the Library: its head's 新建素材包 starts naming a new pack of the kind shown here (none for a kind that holds no files) */
   newPackRef?: React.MutableRefObject<(() => void) | null>;
   /** the media pane on the project's files or one of the person's folders (`mediaScope`), showing only `kinds` (null: all) */
@@ -351,6 +355,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const social = useSocial();
   const bookmarked = React.useMemo(() => new Set((index?.packs ?? []).filter((p) => { const entry = packEntry(p); return entry !== null && social.saved.includes(entry); }).map((p) => p.group)),
     [index, social.saved]);
+  const removedItems = useHiddenItems();
   const shown = React.useMemo(() => {
     const [section, of] = group.split(':');
     const named = (item: LibraryItem) => Object.values(item.name).some((n) => n?.toLowerCase().includes(q)) || item.tags?.some((tag) => tag.toLowerCase().includes(q));
@@ -359,6 +364,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       /* 社区: the Community's not got yet; anywhere else: what is in the library */
       const got = inLibrary(item, added);
       if (getting ? !item.by || got : !got) return false;
+      /* one the person took out of the pack (right-click › 删除): not theirs any more, the pack's details put it back */
+      if (!getting && removedItems.includes(item.id)) return false;
       const text = cat === 'text' ? textKind(item) : null;
       if (cat === 'text' && !text) return false;
       /* a part of a pack (its 二级): the things it names */
@@ -380,7 +387,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       if (cat === 'text') return text === section && (of ? item.group === of : !item.by);
       return item.group === group;
     }).sort((a, b) => Number(Boolean(a.still)) - Number(Boolean(b.still)));
-  }, [index, cat, q, group, added, hidden, favorites, getting, bookmarked]);
+  }, [index, cat, q, group, added, hidden, favorites, getting, bookmarked, removedItems]);
   /* the person's own files starred: under the media's 收藏, beside the library's things starred */
   const mineStarred = false;
   const starredListing = useSavedListing(mineStarred && isShown, true, { view: 'starred' });
@@ -404,6 +411,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     return templateStatus[item.id] ?? (example === 'missing' ? 'missing' : 'here');
   };
   const pick = (item: LibraryItem) => {
+    onPicked?.(item);
     /* a media file of the Community's: picked and fetched (it goes in with "+" or a drag), nothing tried over the picture */
     if (item.kind === 'file') {
       setPicked(item.id);
@@ -471,6 +479,16 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const thing = id?.dataset.libraryCard ?? id?.dataset.libraryAudio;
     const item = thing ? index?.items.find((it) => it.id === thing) : undefined;
     if (!item) return;
+    /* the Library: the person's library made to measure: kept as a favourite, or taken out of its pack */
+    if (browse) {
+      const kept = favorites.includes(item.id);
+      e.preventDefault();
+      setMenu({ x: e.clientX, y: e.clientY, items: [
+        { id: 'favorite', label: t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star'), icon: <Star size={14} />, onSelect: () => toggleFavorite(item.id) },
+        { id: 'remove', label: t('assetDrawer.removeItem'), icon: <Trash2 size={14} />, danger: true, onSelect: () => { void hideItems([item.id], true); setNotice(t('assetDrawer.itemRemoved')); } },
+      ] });
+      return;
+    }
     /* a media file of the Community's: kept as a file of the person's own too (a copy, theirs to change) */
     const keep = item.kind === 'file' ? saveToEntry(folders, { id: 'save', label: t('saved.add'), many: t('saved.addTo'), icon: <BookmarkPlus size={14} />,
       pick: (into) => keepInMine(`${BUILT_IN}/${item.id}`, into, nameOf(item.name, lang)) }) : [];
@@ -644,7 +662,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     return [
       { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'rename', id: pack.id }) },
       { id: 'details', label: t('assetDrawer.packDetails'), icon: <Info size={14} />, onSelect: () => { const f = factsOf(line); if (f) setDetails(f); } },
-      { id: 'part', label: t('assetDrawer.newPart'), icon: <FolderOpen size={14} />, onSelect: () => setNaming({ what: 'part', id: pack.id }) },
+      /* made in the Library only (the chat's Assets is for using) */
+      ...(browse ? [{ id: 'part', label: t('assetDrawer.newPart'), icon: <FolderOpen size={14} />, onSelect: () => setNaming({ what: 'part', id: pack.id }) }] : []),
       { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(pack.path) },
       /* shared as it is: the Community's own kind of pack */
       { id: 'share', label: t('assetDrawer.sharePackOne'), icon: <Upload size={14} />, onSelect: () => askShare([pack.path]) },
@@ -761,7 +780,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
      person may name others' packs as they like, for themselves: prefs' packNames, by the pack's id) */
   const packNames = usePackNames();
   type PackFacts = { id: string; mine: boolean; by: string; count: number; version?: number | undefined; license?: string | undefined;
-    source: 'official' | 'community' | 'mine'; original: string; shown: string; renamed: boolean };
+    source: 'official' | 'community' | 'mine'; original: string; shown: string; renamed: boolean;
+    /** its things the person took out (right-click › 删除), put back from its details */ removed?: string[] };
   const factsOf = (line: Line): PackFacts | null => {
     const mine = ownOf(line);
     if (mine) {
@@ -774,8 +794,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const by = pack?.by ?? listed.find((g) => g.id === id)?.by ?? (line.official ? 'openfilm' : '');
     const count = pack?.count ?? (index?.items ?? []).filter((it) => it.cat === cat && it.group === id).length;
     const given = packNames[id];
+    const removed = (index?.items ?? []).filter((it) => it.cat === cat && it.group === id && removedItems.includes(it.id)).map((it) => it.id);
     return { id, mine: false, by, count, version: pack?.version, license: pack?.license, source: line.official || byOpenFilm(by) ? 'official' : 'community',
-      original: line.name, shown: given ?? line.name, renamed: Boolean(given) };
+      original: line.name, shown: given ?? line.name, renamed: Boolean(given), removed };
   };
   const [details, setDetails] = React.useState<PackFacts | null>(null);
   React.useEffect(() => {
@@ -808,11 +829,21 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {row(t('assetDrawer.packSource'), t(details.source === 'official' ? 'assetDrawer.source_official' : details.source === 'mine' ? 'assetDrawer.source_mine' : 'assetDrawer.source_community'))}
             {details.renamed ? row(t('assetDrawer.packOriginal'), `${details.original}${details.by ? ` · @${details.by}` : ''}`) : null}
           </dl>
-          {details.renamed ? (
-            <button type="button" data-pack-restore="" onClick={() => { void setPackName(details.id, null); setDetails(null); }}
-              className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-3 text-[12.5px] font-medium text-[var(--text)] hover:bg-[var(--bg-hover)]">
-              <RotateCcw size={13} aria-hidden />{t('assetDrawer.packRestoreName')}
-            </button>
+          {details.renamed || details.removed?.length ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {details.renamed ? (
+                <button type="button" data-pack-restore="" onClick={() => { void setPackName(details.id, null); setDetails(null); }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-3 text-[12.5px] font-medium text-[var(--text)] hover:bg-[var(--bg-hover)]">
+                  <RotateCcw size={13} aria-hidden />{t('assetDrawer.packRestoreName')}
+                </button>
+              ) : null}
+              {details.removed?.length ? (
+                <button type="button" data-pack-restore-items="" onClick={() => { void hideItems(details.removed!, false); setDetails(null); }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-3 text-[12.5px] font-medium text-[var(--text)] hover:bg-[var(--bg-hover)]">
+                  <RotateCcw size={13} aria-hidden />{t('assetDrawer.packRestoreItems').replace('{n}', String(details.removed.length))}
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>, document.body);
@@ -1098,12 +1129,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               {/* a pack of one's own made here (of the kinds that hold files): named, then filled */}
               {(OWN_KINDS as readonly string[]).includes(cat) ? (naming?.what === 'new'
                 ? <div className="mt-2"><RailName value={t('assetDrawer.newPackName')} taken={(name) => ownNamed(name)} onDone={ownMade} onCancel={() => setNaming(null)} /></div>
-                : browse ? null : (
-                  <button type="button" data-rail-new-pack="" onClick={() => setNaming({ what: 'new' })}
-                    className="mt-2 flex h-[26px] shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-left text-[11.5px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)]">
-                    <Plus size={13} aria-hidden className="shrink-0" /><span className="truncate">{t('assetDrawer.newPack')}</span>
-                  </button>
-                )) : null}
+                : null) : null}
             </>}
             {making ? <RailName value={t('assets.newFolder')} onDone={(name) => { setMaking(false); void makeFolder(name); }} onCancel={() => setMaking(false)} /> : null}
             {railMenu ? <ContextMenu x={railMenu.x} y={railMenu.y} flipTo={railMenu.flipTo} items={railMenu.items} onClose={() => setRailMenu(null)} /> : null}
@@ -1160,6 +1186,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                     className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
                   />
                 </label>
+                {searchEnd}
               </div>
               {cat === 'voice' ? <VoicesPane group={group} query={query} favorites={favorites} onServices={onServices} onAll={() => pickGroup('')} speak={speak}
                   onMyVoices={() => pickGroup(MY_VOICES)} projectId={projectId}
@@ -1204,7 +1231,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                   <div className="flex flex-col gap-0.5">
                     {items.slice(0, drawn).map((it) => (
                       <SoundRow key={it.id} item={it} name={nameOf(it.name, lang)} group={groupName(it.group)} picked={picked === it.id} player={player} kept={favorites.includes(it.id)}
-                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={() => takeIn(it)} drag={dragProps(it)}
+                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={browse ? undefined : () => takeIn(it)} drag={dragProps(it)}
                         here={hereOf(it.id)} />
                     ))}
                   </div>
@@ -1212,7 +1239,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2">
                     {items.slice(0, drawn).map((it) => (
                       <MusicCard key={it.id} item={it} name={nameOf(it.name, lang)} group={groupName(it.group)} picked={picked === it.id} player={player} kept={favorites.includes(it.id)}
-                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={() => takeIn(it)} drag={dragProps(it)}
+                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={browse ? undefined : () => takeIn(it)} drag={dragProps(it)}
                         here={hereOf(it.id)} />
                     ))}
                   </div>
@@ -1229,7 +1256,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                         /* a template as wide as its film (16:9, two a row: its places, length and buttons side by side) */
                         square={cat === 'sticker' || textSquare || (ON_FILM.has(cat) && cat !== 'template')}
                         here={cardHere(it)} hover={hoverCard(it)} previewing={hoverVisual === it.id}
-                        onPick={() => pick(it)} onAdd={() => takeIn(it)} />
+                        onPick={() => pick(it)} onAdd={browse ? undefined : () => takeIn(it)} />
                     ))}
                   </div>
                 )}
@@ -1501,7 +1528,8 @@ const ON_FILM = new Set<Category>(['filter', 'effect', 'transition', 'template']
 
 export function Card({ item, lang, picked, kept, square, here, hover, previewing, onPick, onAdd, mark = false }: {
   item: LibraryItem; lang: ReturnType<typeof useLanguage>; picked: boolean; kept: boolean; square: boolean; here: HereState; hover: LibraryHover; previewing: boolean;
-  onPick: () => void; onAdd: () => void;
+  /** none (the Library): its favourite alone */
+  onPick: () => void; onAdd?: (() => void) | undefined;
   /** its source on its corner (官方, 社区 · who made it): in 收藏, where things of every source are side by side */
   mark?: boolean;
 }) {
@@ -1540,7 +1568,7 @@ export function Card({ item, lang, picked, kept, square, here, hover, previewing
         <span className="absolute bottom-1 right-1 flex items-center gap-1">
           {/* the download badge changes to an add button when the asset is ready */}
           <StarButton item={item} kept={kept} className={`${ROUND} bg-black/55 ${kept ? 'grid text-[#ffd35a]' : 'hidden text-white group-hover:grid'}`} />
-          <HereButton here={here} addTip={addTip(item, t)} onAdd={onAdd} onRetry={onPick} className={`${ROUND} bg-black/55 text-white`} show={picked ? 'grid' : 'hidden group-hover:grid'} />
+          {onAdd ? <HereButton here={here} addTip={addTip(item, t)} onAdd={onAdd} onRetry={onPick} className={`${ROUND} bg-black/55 text-white`} show={picked ? 'grid' : 'hidden group-hover:grid'} /> : null}
         </span>
         {item.kind === 'group' ? <TemplateBadge item={item} /> : null}
         {mark ? <SourceBadge source={sourceOf(item)} by={item.by && !byOpenFilm(item.by) ? `${t('assetDrawer.source_community')} · ${makerName(item.by)}` : undefined} always /> : null}
