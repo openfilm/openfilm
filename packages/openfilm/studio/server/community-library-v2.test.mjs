@@ -66,6 +66,34 @@ test('v2: a page with its code, an emoji under MIT, a long text style, a transit
   assert.deepEqual(decodeV2ForTest(JSON.parse(catalog), () => null).packs, []);
 });
 
+test('v2: the editor\'s own as packs: a fade, a text and a clip animation each of its moment, a cover\'s look; one that does not hold skipped', async () => {
+  const { decodeV2ForTest } = await import('./community-library.mjs');
+  const shown = { 'poster.jpg': 'p', 'preview.mp4': 'v' };
+  const items = [
+    thing('transition/dissolve', { fade: 'dissolve', place: 'cut' }, shown),
+    thing('transition/swirl', { fade: 'swirl', place: 'cut' }, shown),
+    thing('text/in-rise', { slot: 'in', vars: { '--in': 'rise', '--in-time': '0.6s' } }, shown),
+    thing('text/in-odd', { slot: 'in', vars: { '--out': 'sink' } }, shown),
+    thing('animation/loop-pulse', { motion: { loop: { name: 'motion-loop-pulse', body: '50% { scale: 1.06 }', secs: 1.2, ease: 'ease-in-out' } } }, shown),
+    thing('animation/both', { motion: { in: { name: 'a', body: 'from { opacity: 0 }', secs: 1, ease: 'ease' }, out: { name: 'b', body: 'to { opacity: 0 }', secs: 1, ease: 'ease' } } }, shown),
+    thing('cover/bold-left', { durationMs: 0, src: 'look.html', layout: 'frame', suits: ['knowledge', 'review'], props: [{ name: 'Title', type: 'text', at: '.t1' }, { name: 'Accent', type: 'var', var: '--accent' }] },
+      { 'files/look.html': '<p class="t1">', 'poster.jpg': 'cover' }),
+  ];
+  const { catalog, shards } = published([{ id: 'openfilm/own', items }], []);
+  const read = decodeV2ForTest(JSON.parse(catalog), (/** @type {string} */ sha) => JSON.parse(/** @type {string} */ (shards.get(sha))));
+  assert.deepEqual(read.items.map((/** @type {any} */ i) => [i.cid, i.kind, i.slot ?? i.fade ?? i.layout]), [
+    ['transition/dissolve', 'fade', 'dissolve'], ['text/in-rise', 'textmotion', 'in'], ['animation/loop-pulse', 'motion', 'loop'], ['cover/bold-left', 'cover', 'frame'],
+  ]);
+  const [dissolve, rise, pulse, cover] = read.items;
+  assert.equal(dissolve.place, 'cut');
+  assert.equal(dissolve.poster, `${dissolve.id}/poster.jpg`);
+  assert.deepEqual(rise.vars, { '--in': 'rise', '--in-time': '0.6s' });
+  assert.equal(pulse.place, undefined, 'a clip\'s animation is not a cut\'s');
+  assert.equal(pulse.cat, 'animation');
+  assert.deepEqual([cover.src, cover.suits, cover.props.length], ['look.html', ['knowledge', 'review'], 2]);
+  assert.deepEqual(read.bundles.get(cover.id), [`${cover.id}/files/look.html`]);
+});
+
 /** A server of the Community's library: v1 and v2 under one root, as openfilm.dev/library/community. */
 async function serving(/** @type {import('node:test').TestContext} */ t, /** @type {{ pub: ReturnType<typeof published> | null, files: Record<string, string>, down: boolean }} */ state) {
   const server = createServer((req, res) => {
@@ -153,7 +181,8 @@ test('v2 read, kept on disk and read from there offline; without it, from the se
   assert.deepEqual(fresh.communityCatalog().starter, ['openfilm/basics']);
   assert.ok(fresh.communityReady(join(home, 'empty-cache'), glitch), 'its files are here, in the seed');
   assert.equal(await fresh.fetchCommunity(join(home, 'empty-cache'), glitch), join(home, 'seed', glitch));
-  /* online again with a newer catalog: read over the seed */
+  /* online again with a newer catalog (the reading begun offline over): read over the seed */
+  await fresh.communityRead();
   state.down = false;
   state.pub = published([{ id: 'openfilm/basics', items: [thing('transition/glitch', { src: 'glitch.html', place: 'cut', version: 2, revision: hex('v2') }, PAGE)] }], ['openfilm/basics']);
   now += 61_000;
@@ -163,64 +192,105 @@ test('v2 read, kept on disk and read from there offline; without it, from the se
   assert.equal(await fresh.fetchCommunity(join(home, 'empty-cache'), newer), join(home, 'empty-cache', newer), 'a newer version is fetched, the seed\'s left');
 });
 
-test('the starter packs go in once, but those the person took out; one started later is offered; old names follow', async (t) => {
+test('the starter packs go in once, but those the person took out; one started later is offered; old names follow, into every pack their things went', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const moved = JSON.parse(readFileSync(new URL('../../library/moved.json', import.meta.url), 'utf8'));
-  /* OpenFilm's glitch transition and its transitions and effects, each a pack of the Community's now, the groups its parts */
-  const glitchId = moved.items['transitions/glitch'];
-  const transitions = moved.packs['openfilm/transition/camera'];
-  const effects = moved.packs['openfilm/effect/light'];
-  assert.ok(glitchId && transitions && effects, 'library/moved.json names them');
-  const effectGroups = Object.keys(moved.packs).filter((was) => was.startsWith('openfilm/') && moved.packs[was] === effects).map((was) => `pack:${was}`);
-  assert.ok(effectGroups.length > 1);
+  /* a library of before as moved.json says it moved: its light effects split between two packs, its weather and retro
+     effects each into one, a maker's pack whose things are OpenFilm's now */
+  mkdirSync(join(home, 'built-in'), { recursive: true });
+  writeFileSync(join(home, 'built-in', 'moved.json'), JSON.stringify({ version: 1,
+    items: { 'transitions/glitch': 'transition/glitch', 'effects/sun': 'effect/sun', 'effects/glow': 'effect/glow' },
+    packs: { 'openfilm/transition/camera': ['openfilm/transitions-basic'], 'openfilm/effect/light': ['openfilm/effects-mood', 'openfilm/effects-style'],
+      'openfilm/effect/weather': ['openfilm/effects-mood'], 'openfilm/effect/retro': ['openfilm/effects-style'], 'someone/glows': ['openfilm/effects-style'] } }));
+  const page = (/** @type {string} */ id) => thing(id, { src: 'x.html' }, { 'saved.json': '{}', 'files/x.html': `<p>${id}`, 'poster.jpg': id });
   const packs = [
-    { id: transitions, items: [thing(glitchId, { src: 'glitch.html', place: 'cut' }, PAGE)] },
-    { id: effects, items: [thing('effect/sun', { src: 'sun.html' }, { 'saved.json': '{}', 'files/sun.html': '<p>', 'poster.jpg': 'sun' })] },
-    { id: 'openfilm/later', items: [thing('effect/later', { src: 'later.html' }, { 'saved.json': '{}', 'files/later.html': '<p>', 'poster.jpg': 'later' })] },
+    { id: 'openfilm/transitions-basic', items: [thing('transition/glitch', { src: 'glitch.html', place: 'cut' }, PAGE)] },
+    { id: 'openfilm/effects-mood', items: [page('effect/sun')] },
+    { id: 'openfilm/effects-style', items: [page('effect/glow')] },
+    { id: 'openfilm/later', items: [page('effect/later')] },
   ];
-  const state = { pub: published(packs.slice(0, 2), [transitions, effects]), files: {}, down: false };
+  const starter = packs.slice(0, 3).map((p) => p.id);
+  const state = { pub: published(packs.slice(0, 3), starter), files: {}, down: false };
   const url = await serving(t, state);
   mkdirSync(join(home, 'saved'), { recursive: true });
-  /* the person had taken OpenFilm's camera transitions out, and every group of its effects; and starred its glitch and
-     its light effects */
-  writeFileSync(join(home, 'saved', '.openfilm-shelf.json'), JSON.stringify({ version: 1, shelf: [], hidden: ['pack:openfilm/transition/camera', ...effectGroups] }));
+  /* the person had taken out the camera transitions, the light and retro effects (all the style pack holds of before;
+     the mood pack holds the weather too); had the weather first on their shelf, then the light; had starred the glitch
+     and the light effects; had added someone's pack whose things are OpenFilm's now, and one this catalog does not have */
+  writeFileSync(join(home, 'saved', '.openfilm-shelf.json'), JSON.stringify({ version: 1, shelf: ['pack:openfilm/effect/weather', 'pack:openfilm/effect/light'],
+    hidden: ['pack:openfilm/transition/camera', 'pack:openfilm/effect/light', 'pack:openfilm/effect/retro'] }));
   mkdirSync(join(home, 'shared'), { recursive: true });
-  /* and had added a pack of the Community's this catalog does not have (read offline, from a seed): it is kept */
-  writeFileSync(join(home, 'shared', 'prefs.json'), JSON.stringify({ libraryFavorites: ['transitions/glitch', 'pack:openfilm/effect/light'], libraryAdded: ['someone/elsewhere'] }));
-  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url, OPENFILM_LIBRARY_CACHE: join(home, 'cache'), OPENFILM_SHARED_HOME: join(home, 'shared'), OPENFILM_SAVED: join(home, 'saved'), OPENFILM_LIBRARY_SEED: join(home, 'none') });
+  writeFileSync(join(home, 'shared', 'prefs.json'), JSON.stringify({ libraryFavorites: ['transitions/glitch', 'pack:openfilm/effect/light'], libraryAdded: ['someone/glows', 'someone/elsewhere'] }));
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url, OPENFILM_LIBRARY_CACHE: join(home, 'cache'), OPENFILM_SHARED_HOME: join(home, 'shared'), OPENFILM_SAVED: join(home, 'saved'),
+    OPENFILM_LIBRARY_SEED: join(home, 'none'), OPENFILM_BUILT_IN_LIBRARY: join(home, 'built-in') });
   let now = Date.UTC(2032, 0, 1);
   t.mock.method(Date, 'now', () => now);
   const lib = await import('./library.mjs');
   const places = await import('./library-places.mjs');
   /* before the Community has OpenFilm's packs, a group taken out is named as it was (the drawer still has it) */
-  assert.deepEqual(places.readHidden(), ['pack:openfilm/transition/camera', ...effectGroups]);
+  assert.deepEqual(places.readHidden(), ['pack:openfilm/transition/camera', 'pack:openfilm/effect/light', 'pack:openfilm/effect/retro']);
   await lib.refreshCommunity();
-  /* the effects, every group of them out, are out; the transitions, one group of them out, are in (that group a part) */
-  assert.deepEqual(places.readHidden(), [`pack:${effects}`]);
-  /* OpenFilm's glitch is the Community's now, not twice */
+  /* a pack is out once every group of OpenFilm's it holds was taken out: the basic transitions (the camera moves), the
+     style effects (light and retro); the mood effects hold the weather too, and are in */
+  assert.deepEqual(places.readHidden(), ['pack:openfilm/transitions-basic', 'pack:openfilm/effects-style']);
+  assert.deepEqual(places.readShelf(), ['pack:openfilm/effects-mood', 'pack:openfilm/effects-style'], 'the shelf\'s order, each pack where its first group was');
   const index = /** @type {any} */ (lib.libraryIndex());
-  assert.ok(!index.items.some((/** @type {any} */ i) => i.id === 'transitions/glitch'));
-  const glitch = index.items.find((/** @type {any} */ i) => i.cid === glitchId);
+  const glitch = index.items.find((/** @type {any} */ i) => i.cid === 'transition/glitch');
   assert.equal(glitch.by, 'openfilm');
-  assert.ok(index.items.some((/** @type {any} */ i) => i.id === 'transitions/dissolve'), 'the editor\'s own fades stay');
   assert.equal(lib.resolveLibraryId('transitions/glitch'), glitch.id);
-  assert.equal(lib.resolveLibraryId(glitchId), glitch.id);
-  /* in: the transitions; the effects, taken out before, not */
-  assert.deepEqual(lib.libraryAdded(), [transitions]);
-  assert.deepEqual(lib.libraryFavorites(), [glitch.id, `pack:${effects}`]);
-  /* the person takes the transitions out: they stay out; the pack this catalog does not know is still kept */
+  assert.equal(lib.resolveLibraryId('transition/glitch'), glitch.id);
+  /* in: the mood effects, and the style effects all the same, since someone's pack the person had added went into them */
+  assert.deepEqual(lib.libraryAdded(), ['openfilm/effects-style', 'openfilm/effects-mood']);
+  assert.deepEqual(lib.libraryFavorites(), [glitch.id, 'pack:openfilm/effects-mood', 'pack:openfilm/effects-style'], 'a star on a group of before is on each pack it went into');
+  /* the person takes them out: they stay out; the pack this catalog does not know is still kept */
   lib.setLibraryAdded([]);
   assert.deepEqual(lib.libraryAdded(), []);
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'shared', 'prefs.json'), 'utf8')).libraryInstalled, ['someone/elsewhere']);
   /* a pack the Community starts later is offered, not put in */
-  state.pub = published(packs, [transitions, effects, 'openfilm/later']);
+  state.pub = published(packs, [...starter, 'openfilm/later']);
   now += 61_000;
   await lib.refreshCommunity();
   assert.deepEqual(lib.libraryAdded(), []);
   assert.deepEqual(lib.newDefaults(), ['openfilm/later']);
   assert.deepEqual(lib.answerDefaults(['openfilm/later'], true), []);
   assert.deepEqual(lib.libraryAdded(), ['openfilm/later']);
+});
+
+test('a cover\'s looks are the cover styles of the packs in the library; OpenFilm\'s own of before only while the Community has them not', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const files = { 'files/look.html': '<p class="t1">The Community\'s</p>', 'poster.jpg': 'cover' };
+  const look = thing('cover/bold-left', { durationMs: 0, src: 'look.html', layout: 'frame', suits: ['knowledge'], props: [{ name: 'Title', type: 'text', at: '.t1' }] }, files);
+  /* and things put in by what they say: a text animation, a text style, a fade (their posters only show them) */
+  const said = [thing('text/in-rise', { slot: 'in', vars: { '--in': 'rise' } }, { 'poster.jpg': 'rise' }), thing('text/style-neon', { vars: { '--color': '#0ff' } }),
+    thing('transition/dissolve', { fade: 'dissolve', place: 'cut' }, { 'poster.jpg': 'dissolve' })];
+  const state = { pub: published([{ id: 'openfilm/covers', items: [look] }, { id: 'openfilm/said', items: said }], ['openfilm/covers']), files, down: false };
+  const url = await serving(t, state);
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url, OPENFILM_LIBRARY_CACHE: join(home, 'cache'), OPENFILM_SHARED_HOME: join(home, 'shared'), OPENFILM_SAVED: join(home, 'saved'), OPENFILM_LIBRARY_SEED: join(home, 'none') });
+  /* after the starter test's minute, before the next test's: the catalog is read again here */
+  t.mock.method(Date, 'now', () => Date.UTC(2032, 6, 1));
+  const lib = await import('./library.mjs');
+  const covers = await import('./covers.mjs');
+  await lib.refreshCommunity();
+  const place = /** @type {string} */ (lib.resolveLibraryId('cover/bold-left'));
+  const looks = await covers.coverLooks();
+  const bold = looks.items.filter((l) => l.id === 'bold-left');
+  assert.deepEqual(bold.map((l) => [l.src, l.poster, l.group, l.categories]), [[`${place}/files/look.html`, `${place}/poster.jpg`, 'frame', ['knowledge']]], 'the Community\'s, once');
+  /* one of OpenFilm's the Community does not have yet: as it came with OpenFilm */
+  assert.equal(looks.items.find((l) => l.id === 'cinema')?.src, 'covers/cinema/look.html');
+  assert.deepEqual(looks.groups.map((g) => g.id), ['frame', 'design']);
+  /* a cover made with it: the Community's page, fetched and copied in */
+  const project = join(home, 'film');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'film.html'), '<!doctype html><title>x</title><script type="application/json" id="film">{"stage":{"w":320,"h":180},"tracks":[]}</script>');
+  const folder = await covers.makeCover(project, { name: 'card', stage: { w: 320, h: 180 }, look: 'bold-left' });
+  assert.equal(readFileSync(join(project, folder, 'look-bold-left.html'), 'utf8'), files['files/look.html']);
+  /* nothing to fetch before one of those goes in; a look's page is */
+  const places = said.map((x) => /** @type {string} */ (lib.resolveLibraryId(x.id)));
+  assert.deepEqual(lib.notHere(places), []);
+  for (const at of places) assert.equal(await lib.fetchItem(at), true, at);
+  /* the person takes the pack out: its looks are gone, OpenFilm's of before not back in their place */
+  lib.setLibraryAdded([]);
+  assert.equal((await covers.coverLooks()).items.some((l) => l.id === 'bold-left'), false);
 });
 
 test('a thing whose licence asks for credit goes into a film with its credit in the film\'s CREDITS.md, once', async (t) => {

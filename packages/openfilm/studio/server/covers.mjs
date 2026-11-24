@@ -3,8 +3,8 @@
  * A film's covers, the pictures a platform shows before it plays: each a film of one frame in a folder of its own under
  * `covers/`, its stage the platform's size, its files named from there (`../../assets/a.jpg`), so it opens in the editor
  * as a compound clip's film does (parts.mjs). Made from a moment of the film (drawn into the cover's folder at the size
- * that fills it) and a look of the library's (`library/covers/`, copied in), or from nothing; drawn as a picture from the
- * project's folder, where its files are.
+ * that fills it) and a look of the library's (a cover style of a pack in the person's library, @openfilm's or anyone's,
+ * copied in), or from nothing; drawn as a picture from the project's folder, where its files are.
  */
 import { existsSync } from 'node:fs';
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../../src/film-doc.mjs';
 import { open } from '../../src/shared.mjs';
-import { builtInRoot } from './library.mjs';
+import { builtInRoot, fetchLibrary, libraryAdded, libraryIndex } from './library.mjs';
 import { COVERS } from './compound.mjs';
 import { recycle } from './recycle-bin.mjs';
 import { changeProjectFilm } from './film.mjs';
@@ -163,29 +163,57 @@ export async function madeCoverPictures(root) {
   return dated.sort((a, b) => b.at - a.at).slice(0, 40).map((d) => `assets/image/${d.n}`);
 }
 
-/** The looks a cover can take (library/covers/covers.json). */
+/** @typedef {{ id: string, group: string, name: Record<string, string>, src: string, poster: string, about: string, props: object[], categories: string[] }} CoverLook */
+
+/** @typedef {{ id: string, name: Record<string, string> }} Named */
+
+/**
+ * The looks a cover can take: the cover styles of the packs in the person's library, @openfilm's and anyone's, each by
+ * its name in the Community (`cover/<id>`'s id); `src` and `poster` are its page's and poster's places in the library.
+ * While the Community does not have OpenFilm's own yet, those of library/covers/ (what OpenFilm came with before).
+ * Their groups (over the picture, or a design of its own) and the kinds of film they are listed by (a look's `suits`)
+ * are library/covers/covers.json's, which keeps them once its looks are the Community's.
+ * @returns {Promise<{ version: 1, groups: Named[], categories: Named[], items: CoverLook[] }>}
+ */
 export async function coverLooks() {
-  return JSON.parse(await readFile(join(builtInRoot(), COVERS, 'covers.json'), 'utf8'));
+  const index = /** @type {{ items: import('./community-library.mjs').Item[] }} */ (libraryIndex());
+  const added = new Set(libraryAdded());
+  /** @type {CoverLook[]} */
+  const items = index.items.filter((it) => it.kind === 'cover' && it.cid && (added.has(it.group) || added.has(it.id))).map((it) => ({
+    id: String(it.cid).slice('cover/'.length), group: it.layout ?? 'frame', name: it.name, src: `${it.id}/files/${it.src}`, poster: String(it.poster), about: it.about,
+    props: it.props ?? [], categories: it.suits ?? [],
+  }));
+  const file = join(builtInRoot(), COVERS, 'covers.json');
+  const own = /** @type {{ groups?: Named[], categories?: Named[], items?: CoverLook[] }} */ (existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {});
+  /* OpenFilm's own, while the Community does not have them: those it has are its pack's, there or not as the person keeps it */
+  const theirs = new Set(index.items.filter((it) => it.kind === 'cover').map((it) => it.cid));
+  for (const look of own.items ?? []) {
+    if (theirs.has(`cover/${look.id}`) || items.some((l) => l.id === look.id)) continue;
+    items.push({ ...look, src: `${COVERS}/${look.src}`, poster: `${COVERS}/${look.poster}` });
+  }
+  return { version: 1, groups: own.groups ?? [], categories: own.categories ?? [], items };
 }
 
 /** A look of the library by its id, refused when there is none. @param {unknown} id */
 async function lookOf(id) {
   const looks = await coverLooks();
-  const look = /** @type {{ id: string, src: string, props: object[] }[]} */ (looks.items).find((l) => l.id === id);
+  const look = looks.items.find((l) => l.id === id);
   if (!look) throw new CoverFilmError(`no look ${String(id)}`, 404);
   return look;
 }
 
 /**
  * A look copied into a cover's folder (a copy of its own: the cover never changes with the library), as the clip that
- * shows it over the whole stage, its words and colors the clip's to change.
+ * shows it over the whole stage, its words and colors the clip's to change. A look of the Community's is fetched first.
  * @param {string} abs the cover's folder @param {unknown} id
  * @returns {Promise<Clip>}
  */
 async function lookClip(abs, id) {
   const look = await lookOf(id);
   const name = `look-${look.id}.html`;
-  await copyFile(join(builtInRoot(), COVERS, look.src), join(abs, name));
+  const page = await fetchLibrary(look.src);
+  if (!page) throw new CoverFilmError(`the look ${look.id} could not be fetched`, 503);
+  await copyFile(page, join(abs, name));
   return /** @type {Clip} */ ({ id: LOOK_ID, src: name, time: ONE, attrs: { 'data-props': JSON.stringify(look.props) } });
 }
 

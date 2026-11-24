@@ -15,8 +15,9 @@
  * time it was used still does (the emoji, the sounds and music of audio.json, the templates' music); their words are
  * in the seed all the same.
  *   --prune  then the things of library/ the Community has (library/moved.json) taken out of it, their folders and
- *            catalog entries: what stays is the editor's own and what is not in the Community yet. Run once the
- *            Community lists them, before the release that ships the seed.
+ *            catalog entries (the covers' looks of covers/covers.json too, its names of their groups kept): what stays
+ *            is the line of words new text is, an animation's "none", and what is not in the Community yet. Run once the Community lists them,
+ *            before the release that ships the seed.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -94,8 +95,8 @@ export async function makeSeed(from, bring, seed = SEED) {
 
 /**
  * The things of library/ the Community has taken out of it: each one moved.json names whose Community id `has`, its
- * folder and its entries in every catalog (index.json, catalogs/, stickers.json, audio.json); the keyword index is
- * made again after.
+ * folder and its entries in every catalog (index.json, catalogs/, stickers.json, audio.json, covers/covers.json); the
+ * keyword index is made again after.
  * @param {(cid: string) => boolean} has @param {string} [root]
  */
 export function prune(has, root = LIBRARY) {
@@ -114,6 +115,14 @@ export function prune(has, root = LIBRARY) {
     const used = new Set(items.map((/** @type {{ cat: string, group: string }} */ it) => `${it.cat}/${it.group}`));
     const groups = Object.fromEntries(Object.entries(json.groups ?? {}).map(([cat, list]) => [cat, /** @type {{ id: string }[]} */ (list).filter((g) => used.has(`${cat}/${g.id}`))]).filter(([, list]) => list.length));
     writeFileSync(at, `${JSON.stringify({ ...json, groups, items }, null, name === 'index.json' ? 2 : undefined)}\n`);
+  }
+  /* the covers' looks: `covers/<id>` each (the file stays: its groups and the kinds of film the looks are listed by) */
+  const covers = join(root, 'covers', 'covers.json');
+  if (existsSync(covers)) {
+    const json = JSON.parse(readFileSync(covers, 'utf8'));
+    const items = json.items.filter((/** @type {{ id: string }} */ look) => !gone.has(`covers/${look.id}`));
+    entries += json.items.length - items.length;
+    writeFileSync(covers, `${JSON.stringify({ ...json, items }, null, 1)}\n`);
   }
   let folders = 0;
   for (const id of gone) {

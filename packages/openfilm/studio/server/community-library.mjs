@@ -30,7 +30,13 @@ const MEDIA_EXT = { video: ['mp4', 'mov', 'webm'], image: ['jpg', 'jpeg', 'png',
 const REFRESH = 60_000;
 const TIMEOUT = 8000;
 const HEX = /^[a-f0-9]{64}$/;
-const ITEM = /^(sound|music|transition|effect|media|text|sticker|filter|template)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ITEM = /^(sound|music|transition|effect|media|text|sticker|filter|template|animation|cover)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** What v1 lists (an OpenFilm of before reads no more): the editor's own kinds are v2's */
+const ITEM_V1 = /^(sound|music|transition|effect|media|text|sticker|filter|template)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** OpenFilm's own fades (Studio's transitions, ui lib/transitions), a transition of which names one */
+const FADES = ['dissolve', 'dip-black', 'dip-white'];
+/** The moments an animation is of */
+const SLOTS = ['in', 'loop', 'out'];
 /** Any item id, of a kind this OpenFilm knows or of one added to the Community later (skipped, not refused) */
 const ANY_ITEM = /^[a-z][a-z0-9-]{0,31}\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** A text style's variables and a filter's grade, as the catalog carries them (the community's scripts/check.mjs) */
@@ -61,7 +67,13 @@ export const seedRoot = () => process.env.OPENFILM_LIBRARY_SEED || fileURLToPath
 export function useCommunityCache(cache) { cacheRoot = cache; }
 
 /** @typedef {{ sha256: string, bytes: number }} Blob */
-/** @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, energy?: number, bpm?: number, loop?: boolean, cover?: string, uses?: string[], music?: string }} Item */
+/**
+ * A thing as the library reads it. The editor's own kinds: a fade (`fade`, one of FADES, over a cut), a text animation
+ * (`textmotion`: its `vars` for the line of words, its `slot` in, loop or out), a clip animation (`motion` with no
+ * place: its keyframes of one `slot`), a cover's look (`cover`: its page `src` under files/, the `props` the person
+ * changes, its `layout` frame or design, the films it `suits`).
+ * @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion' | 'fade' | 'textmotion' | 'cover', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, energy?: number, bpm?: number, loop?: boolean, cover?: string, uses?: string[], music?: string, fade?: string, slot?: 'in' | 'loop' | 'out', props?: Record<string,string>[], layout?: 'frame' | 'design', suits?: string[] }} Item
+ */
 /**
  * A pack: things of one maker's put together (a music pack of forty pieces), or one thing listed alone, as a pack of
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
@@ -130,7 +142,7 @@ function decode(json) {
   }
   for (const entry of json.items) {
     const { id, version, revision, name, about, tags, by, durationMs, files, media, vars, grade, w, h, idle, slots } = entry ?? {};
-    const kind = typeof id === 'string' && id.length < 100 ? ITEM.exec(id)?.[1] : undefined;
+    const kind = typeof id === 'string' && id.length < 100 ? ITEM_V1.exec(id)?.[1] : undefined;
     /* a kind added to the Community after this OpenFilm: skipped, so the rest of the catalog still shows */
     if (!kind && typeof id === 'string' && ANY_ITEM.test(id) && !seen.has(id)) { seen.add(id); continue; }
     /* a media file: footage, a picture or a recording, one file (a poster beside footage); a picture lasts nothing */
@@ -253,6 +265,26 @@ function decodeThing(record, pack, result, seen) {
     const file = ext?.map((e) => `${basename}.${e}`).find(has);
     if (!file) return null;
     item = /** @type {Item} */ ({ ...common, id: `${base}/${file}`, kind: 'file', media: record.media, ...(record.media === 'video' && has('poster.jpg') ? { poster: `${base}/poster.jpg` } : {}) });
+  } else if (kind === 'text' && record.vars !== undefined && record.slot !== undefined) {
+    /* a text animation: the line of words' variables of its moment */
+    if (!SLOTS.includes(record.slot) || !textVars(record.vars, 1000) || !Object.keys(record.vars).every((k) => k === `--${record.slot}` || k.startsWith(`--${record.slot}-`))) return null;
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'textmotion', vars: record.vars, slot: record.slot, ...(has('poster.jpg') ? { poster: `${base}/poster.jpg` } : {}) });
+  } else if (kind === 'transition' && typeof record.fade === 'string') {
+    /* one of Studio's own fades, over a cut */
+    if (!FADES.includes(record.fade)) return null;
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'fade', fade: record.fade, place: 'cut', ...(has('poster.jpg') ? { poster: `${base}/poster.jpg` } : {}) });
+  } else if (kind === 'animation') {
+    /* a clip's animation: its keyframes of one moment */
+    const slot = isObject(record.motion) ? Object.keys(record.motion) : [];
+    if (slot.length !== 1 || !SLOTS.includes(slot[0]) || !isObject(record.motion[slot[0]])) return null;
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'motion', motion: record.motion, slot: /** @type {'in' | 'loop' | 'out'} */ (slot[0]), ...(has('poster.jpg') ? { poster: `${base}/poster.jpg` } : {}) });
+  } else if (kind === 'cover') {
+    /* a cover's look: its page and what of it the person changes */
+    const props = Array.isArray(record.props) ? record.props.filter((/** @type {any} */ p) => isObject(p) && typeof p.name === 'string' && (p.type === 'text' || p.type === 'var')) : [];
+    if (typeof record.src !== 'string' || !/^[A-Za-z0-9._-]+\.html$/.test(record.src) || !has(`files/${record.src}`) || !has('poster.jpg') || !props.length) return null;
+    bundle = Object.keys(files).filter((key) => key.startsWith('files/'));
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'cover', src: record.src, props, layout: record.layout === 'design' ? 'design' : 'frame',
+      suits: Array.isArray(record.suits) ? record.suits.filter((/** @type {unknown} */ x) => typeof x === 'string' && SLUG.test(x)).slice(0, 8) : [], poster: `${base}/poster.jpg` });
   } else if (kind === 'text' && record.vars !== undefined) {
     if (!textVars(record.vars, 1000)) return null;
     item = /** @type {Item} */ ({ ...common, id: base, kind: 'textstyle', vars: record.vars, w: Number.isInteger(record.w) ? record.w : 1600, h: Number.isInteger(record.h) ? record.h : 260,
@@ -467,6 +499,9 @@ export function refreshCommunity() {
   })();
   return first ? Promise.resolve() : refreshing;
 }
+
+/** The reading under way, if any, done (a kept catalog is read at once and the network behind it: for the tests). */
+export const communityRead = () => refreshing ?? Promise.resolve();
 
 /**
  * The catalog for a file asked for now (a picture, a sound): what was read before, read again behind it, so a slow or

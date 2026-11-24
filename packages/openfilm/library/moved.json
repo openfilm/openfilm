@@ -246,9 +246,9 @@
   "audio/music/dark-premium-electronic-pulse-203b18.mp3": "music/dark-premium-electronic-pulse-203b18",
   "audio/music/dark-pulsing-arp-build-158564.mp3": "music/dark-pulsing-arp-build-158564",
   "audio/music/dark-rising-pulse-3b1051.mp3": "music/dark-rising-pulse-3b1051",
-  "audio/music/dark-room-tone-0e6644.mp3": "music/dark-room-tone-0e6644",
+  "audio/music/dark-room-tone-0e6644.mp3": "sound/dark-room-tone-0e6644",
   "audio/music/dark-scanner-pulse-87290f.mp3": "music/dark-scanner-pulse-87290f",
-  "audio/music/dark-studio-room-tone-ae5d16.mp3": "music/dark-studio-room-tone-ae5d16",
+  "audio/music/dark-studio-room-tone-ae5d16.mp3": "sound/dark-studio-room-tone-ae5d16",
   "audio/music/dark-synth-build-99e08f.mp3": "music/dark-synth-build-99e08f",
   "audio/music/dark-synth-tension-build-529c11.mp3": "music/dark-synth-tension-build-529c11",
   "audio/music/data-visualization-tech-beat-fcdde7.mp3": "music/data-visualization-tech-beat-fcdde7",
@@ -310,7 +310,7 @@
   "audio/music/documentary-piano-night-8d7e63.mp3": "music/documentary-piano-night-8d7e63",
   "audio/music/double-bass-suspense-pulse-ec8e1d.mp3": "music/double-bass-suspense-pulse-ec8e1d",
   "audio/music/drafting-room-ambience-385b20.mp3": "music/drafting-room-ambience-385b20",
-  "audio/music/drafting-studio-room-tone-0adce4.mp3": "music/drafting-studio-room-tone-0adce4",
+  "audio/music/drafting-studio-room-tone-0adce4.mp3": "sound/drafting-studio-room-tone-0adce4",
   "audio/music/draining-drone-unease-f0fe8f.mp3": "music/draining-drone-unease-f0fe8f",
   "audio/music/dread-ritual-drums-e7ee33.mp3": "music/dread-ritual-drums-e7ee33",
   "audio/music/dreamy-80s-synthwave-b63691.mp3": "music/dreamy-80s-synthwave-b63691",
@@ -561,9 +561,9 @@
   "audio/music/late-night-piano-questions-f31232.mp3": "music/late-night-piano-questions-f31232",
   "audio/music/late-night-radio-jazz-0fb46a.mp3": "music/late-night-radio-jazz-0fb46a",
   "audio/music/late-night-radio-piano-d99d90.mp3": "music/late-night-radio-piano-d99d90",
-  "audio/music/late-night-room-tone-76d0cc.mp3": "music/late-night-room-tone-76d0cc",
-  "audio/music/late-night-room-tone-d0299d.mp3": "music/late-night-room-tone-d0299d",
-  "audio/music/late-night-room-tone-df8b7e.mp3": "music/late-night-room-tone-df8b7e",
+  "audio/music/late-night-room-tone-76d0cc.mp3": "sound/late-night-room-tone-76d0cc",
+  "audio/music/late-night-room-tone-d0299d.mp3": "sound/late-night-room-tone-d0299d",
+  "audio/music/late-night-room-tone-df8b7e.mp3": "sound/late-night-room-tone-df8b7e",
   "audio/music/late-night-sparse-piano-7d7954.mp3": "music/late-night-sparse-piano-7d7954",
   "audio/music/late-night-study-jazz-0b73ff.mp3": "music/late-night-study-jazz-0b73ff",
   "audio/music/late-night-synthwave-loop-64128e.mp3": "music/late-night-synthwave-loop-64128e",
@@ -695,7 +695,7 @@
   "audio/music/muted-strings-building-pulse-7dd3c5.mp3": "music/muted-strings-building-pulse-7dd3c5",
   "audio/music/muted-upright-piano-3a48d8.mp3": "music/muted-upright-piano-3a48d8",
   "audio/music/near-silent-pad-droplets-64d7e1.mp3": "music/near-silent-pad-droplets-64d7e1",
-  "audio/music/near-silent-room-tone-2b1508.mp3": "music/near-silent-room-tone-2b1508",
+  "audio/music/near-silent-room-tone-2b1508.mp3": "sound/near-silent-room-tone-2b1508",
   "audio/music/neo-noir-synth-heist-33b011.mp3": "music/neo-noir-synth-heist-33b011",
   "audio/music/neoclassical-hopeful-swell-b92aae.mp3": "music/neoclassical-hopeful-swell-b92aae",
   "audio/music/neon-electro-data-beat-aef7b5.mp3": "music/neon-electro-data-beat-aef7b5",
@@ -739,7 +739,7 @@
   "audio/music/nylon-guitar-spiral-577852.mp3": "music/nylon-guitar-spiral-577852",
   "audio/music/nylon-guitar-tension-to-awe-5fa176.mp3": "music/nylon-guitar-tension-to-awe-5fa176",
   "audio/music/observatory-calm-piano-103587.mp3": "music/observatory-calm-piano-103587",
-  "audio/music/office-room-tone-4f7896.mp3": "music/office-room-tone-4f7896",
+  "audio/music/office-room-tone-4f7896.mp3": "sound/office-room-tone-4f7896",
   "audio/music/office-room-tone-hum-14687c.mp3": "music/office-room-tone-hum-14687c",
   "audio/music/open-plains-wind-drone-0a41e6.mp3": "music/open-plains-wind-drone-0a41e6",
   "audio/music/open-sky-strings-97c6d7.mp3": "music/open-sky-strings-97c6d7",
@@ -828,7 +828,7 @@
   "audio/music/quiet-plain-resolve-b384b6.mp3": "music/quiet-plain-resolve-b384b6",
   "audio/music/quiet-reading-room-piano-3da746.mp3": "music/quiet-reading-room-piano-3da746",
   "audio/music/quiet-resolving-finale-7cf986.mp3": "music/quiet-resolving-finale-7cf986",
-  "audio/music/quiet-room-tone-f730d1.mp3": "music/quiet-room-tone-f730d1",
+  "audio/music/quiet-room-tone-f730d1.mp3": "sound/quiet-room-tone-f730d1",
   "audio/music/quiet-strings-and-piano-c95175.mp3": "music/quiet-strings-and-piano-c95175",
   "audio/music/quiet-study-piano-fc1ee5.mp3": "music/quiet-study-piano-fc1ee5",
   "audio/music/quiet-tender-resolution-8a35e4.mp3": "music/quiet-tender-resolution-8a35e4",
@@ -886,15 +886,15 @@
   "audio/music/riverside-night-guitar-1f2b70.mp3": "music/riverside-night-guitar-1f2b70",
   "audio/music/rolling-arpeggio-waves-d6d284.mp3": "music/rolling-arpeggio-waves-d6d284",
   "audio/music/room-air-silence-b59dd3.mp3": "music/room-air-silence-b59dd3",
-  "audio/music/room-tone-air-bed-2023f2.mp3": "music/room-tone-air-bed-2023f2",
-  "audio/music/room-tone-ambience-9faea1.mp3": "music/room-tone-ambience-9faea1",
+  "audio/music/room-tone-air-bed-2023f2.mp3": "sound/room-tone-air-bed-2023f2",
+  "audio/music/room-tone-ambience-9faea1.mp3": "sound/room-tone-ambience-9faea1",
   "audio/music/runaway-ragtime-piano-chase-fd1cbc.mp3": "music/runaway-ragtime-piano-chase-fd1cbc",
   "audio/music/sacred-bloom-swell-32db41.mp3": "music/sacred-bloom-swell-32db41",
   "audio/music/salt-pan-fading-quiet-01a9b1.mp3": "music/salt-pan-fading-quiet-01a9b1",
   "audio/music/satisfied-gentle-finale-d1c291.mp3": "music/satisfied-gentle-finale-d1c291",
   "audio/music/science-debate-synth-bed-a867a0.mp3": "music/science-debate-synth-bed-a867a0",
   "audio/music/scientific-discovery-waltz-95b354.mp3": "music/scientific-discovery-waltz-95b354",
-  "audio/music/seaside-room-tone-f0c13c.mp3": "music/seaside-room-tone-f0c13c",
+  "audio/music/seaside-room-tone-f0c13c.mp3": "sound/seaside-room-tone-f0c13c",
   "audio/music/serrated-strings-thriller-peak-5c9f28.mp3": "music/serrated-strings-thriller-peak-5c9f28",
   "audio/music/settled-brand-pad-8043e2.mp3": "music/settled-brand-pad-8043e2",
   "audio/music/settled-morning-strings-3c3c04.mp3": "music/settled-morning-strings-3c3c04",
@@ -1067,7 +1067,7 @@
   "audio/music/tense-strings-pulse-6fb6cd.mp3": "music/tense-strings-pulse-6fb6cd",
   "audio/music/tense-synth-drone-pulse-2f51d4.mp3": "music/tense-synth-drone-pulse-2f51d4",
   "audio/music/terminal-red-alert-pulse-f0929b.mp3": "music/terminal-red-alert-pulse-f0929b",
-  "audio/music/theatre-room-tone-b52e9a.mp3": "music/theatre-room-tone-b52e9a",
+  "audio/music/theatre-room-tone-b52e9a.mp3": "sound/theatre-room-tone-b52e9a",
   "audio/music/thinning-plucked-strings-74a515.mp3": "music/thinning-plucked-strings-74a515",
   "audio/music/three-act-epic-score-26c26d.mp3": "music/three-act-epic-score-26c26d",
   "audio/music/three-dry-percussion-accents-5ec8ca.mp3": "music/three-dry-percussion-accents-5ec8ca",
@@ -1192,7 +1192,7 @@
   "audio/music/warm-strings-resolve-47386c.mp3": "music/warm-strings-resolve-47386c",
   "audio/music/warm-strings-revelation-9006d0.mp3": "music/warm-strings-revelation-9006d0",
   "audio/music/warm-strings-temperature-3400e3.mp3": "music/warm-strings-temperature-3400e3",
-  "audio/music/warm-studio-room-tone-d03556.mp3": "music/warm-studio-room-tone-d03556",
+  "audio/music/warm-studio-room-tone-d03556.mp3": "sound/warm-studio-room-tone-d03556",
   "audio/music/warm-study-discovery-09e393.mp3": "music/warm-study-discovery-09e393",
   "audio/music/warm-sustained-tone-8cc612.mp3": "music/warm-sustained-tone-8cc612",
   "audio/music/warm-swell-of-relief-48a8eb.mp3": "music/warm-swell-of-relief-48a8eb",
@@ -6659,6 +6659,15 @@
   "audio/sfx/zip-and-slow-drag-d87910.mp3": "sound/zip-and-slow-drag-d87910",
   "audio/sfx/zipper-shut-distant-storm-2895ef.mp3": "sound/zipper-shut-distant-storm-2895ef",
   "audio/sfx/zoom-whoosh-into-microscale-a89f0f.mp3": "sound/zoom-whoosh-into-microscale-a89f0f",
+  "covers/bold-left": "cover/bold-left",
+  "covers/cinema": "cover/cinema",
+  "covers/knowledge": "cover/knowledge",
+  "covers/labels": "cover/labels",
+  "covers/magazine": "cover/magazine",
+  "covers/news": "cover/news",
+  "covers/poster": "cover/poster",
+  "covers/versus": "cover/versus",
+  "covers/vlog": "cover/vlog",
   "effects/anamorphic-flare": "effect/anamorphic-flare",
   "effects/aurora": "effect/aurora",
   "effects/autumn-leaves": "effect/autumn-leaves",
@@ -6795,6 +6804,11 @@
   "filters/warm-film": "filter/warm-film",
   "filters/western": "filter/western",
   "filters/winter": "filter/winter",
+  "layers/ellipse": "sticker/shape-ellipse",
+  "layers/polygon": "sticker/shape-polygon",
+  "layers/rectangle": "sticker/shape-rectangle",
+  "layers/solid": "sticker/shape-solid",
+  "layers/star": "sticker/shape-star",
   "motions/cut-blur": "transition/cut-blur",
   "motions/cut-flash-zoom": "transition/cut-flash-zoom",
   "motions/cut-pull-back": "transition/cut-pull-back",
@@ -6806,6 +6820,25 @@
   "motions/cut-whip-right": "transition/cut-whip-right",
   "motions/cut-whip-up": "transition/cut-whip-up",
   "motions/cut-zoom-through": "transition/cut-zoom-through",
+  "motions/in-blur": "animation/in-blur",
+  "motions/in-drop": "animation/in-drop",
+  "motions/in-fade": "animation/in-fade",
+  "motions/in-pop": "animation/in-pop",
+  "motions/in-rise": "animation/in-rise",
+  "motions/in-slide-left": "animation/in-slide-left",
+  "motions/in-slide-right": "animation/in-slide-right",
+  "motions/in-spin": "animation/in-spin",
+  "motions/in-swing": "animation/in-swing",
+  "motions/in-whip": "animation/in-whip",
+  "motions/in-zoom": "animation/in-zoom",
+  "motions/in-zoom-down": "animation/in-zoom-down",
+  "motions/loop-beat": "animation/loop-beat",
+  "motions/loop-flicker": "animation/loop-flicker",
+  "motions/loop-float": "animation/loop-float",
+  "motions/loop-ken-burns": "animation/loop-ken-burns",
+  "motions/loop-pulse": "animation/loop-pulse",
+  "motions/loop-shake": "animation/loop-shake",
+  "motions/loop-swing": "animation/loop-swing",
   "motions/move-blur-dissolve": "transition/move-blur-dissolve",
   "motions/move-blur-rush": "transition/move-blur-rush",
   "motions/move-diamond": "transition/move-diamond",
@@ -6832,6 +6865,14 @@
   "motions/move-wipe-up": "transition/move-wipe-up",
   "motions/move-zoom-in": "transition/move-zoom-in",
   "motions/move-zoom-out": "transition/move-zoom-out",
+  "motions/out-blur": "animation/out-blur",
+  "motions/out-fade": "animation/out-fade",
+  "motions/out-sink": "animation/out-sink",
+  "motions/out-slide-left": "animation/out-slide-left",
+  "motions/out-slide-right": "animation/out-slide-right",
+  "motions/out-spin": "animation/out-spin",
+  "motions/out-zoom": "animation/out-zoom",
+  "motions/out-zoom-up": "animation/out-zoom-up",
   "sounds/boom.m4a": "sound/boom",
   "sounds/buzz.m4a": "sound/buzz",
   "sounds/click.m4a": "sound/click-2",
@@ -8587,6 +8628,34 @@
   "text/lower-news": "text/lower-news",
   "text/lower-simple": "text/lower-simple",
   "text/lower-vlog": "text/lower-vlog",
+  "text/motions/in-blur": "text/in-blur",
+  "text/motions/in-bounce-in": "text/in-bounce-in",
+  "text/motions/in-drop": "text/in-drop",
+  "text/motions/in-fade": "text/in-fade",
+  "text/motions/in-flip-in": "text/in-flip-in",
+  "text/motions/in-pop": "text/in-pop",
+  "text/motions/in-rise": "text/in-rise",
+  "text/motions/in-slide-left": "text/in-slide-left",
+  "text/motions/in-slide-right": "text/in-slide-right",
+  "text/motions/in-spin-in": "text/in-spin-in",
+  "text/motions/in-stamp": "text/in-stamp",
+  "text/motions/in-type": "text/in-type",
+  "text/motions/in-wipe": "text/in-wipe",
+  "text/motions/in-zoom": "text/in-zoom",
+  "text/motions/loop-breathe": "text/loop-breathe",
+  "text/motions/loop-flicker": "text/loop-flicker",
+  "text/motions/loop-float": "text/loop-float",
+  "text/motions/loop-pulse": "text/loop-pulse",
+  "text/motions/loop-shake": "text/loop-shake",
+  "text/motions/loop-swing": "text/loop-swing",
+  "text/motions/loop-wiggle": "text/loop-wiggle",
+  "text/motions/out-blur-out": "text/out-blur-out",
+  "text/motions/out-fade-out": "text/out-fade-out",
+  "text/motions/out-lift": "text/out-lift",
+  "text/motions/out-shrink": "text/out-shrink",
+  "text/motions/out-sink": "text/out-sink",
+  "text/motions/out-wipe-out": "text/out-wipe-out",
+  "text/motions/out-zoom-out": "text/out-zoom-out",
   "text/news-breaking": "text/news-breaking",
   "text/news-headline": "text/news-headline",
   "text/news-ticker": "text/news-ticker",
@@ -8640,6 +8709,9 @@
   "transitions/cue-dot": "transition/cue-dot",
   "transitions/datamosh": "transition/datamosh",
   "transitions/diamond": "transition/diamond",
+  "transitions/dip-black": "transition/dip-black",
+  "transitions/dip-white": "transition/dip-white",
+  "transitions/dissolve": "transition/dissolve",
   "transitions/doors": "transition/doors",
   "transitions/dots": "transition/dots",
   "transitions/exposure": "transition/exposure",
@@ -8685,121 +8757,400 @@
   "transitions/zigzag": "transition/zigzag"
  },
  "packs": {
-  "openfilm/transition/camera": "openfilm/transitions",
-  "openfilm/transition/slide": "openfilm/transitions",
-  "openfilm/transition/mask": "openfilm/transitions",
-  "openfilm/transition/blur": "openfilm/transitions",
-  "openfilm/transition/light": "openfilm/transitions",
-  "openfilm/transition/cover": "openfilm/transitions",
-  "openfilm/transition/shape": "openfilm/transitions",
-  "openfilm/transition/glitch": "openfilm/transitions",
-  "openfilm/transition/mg": "openfilm/transitions",
-  "openfilm/transition/film": "openfilm/transitions",
-  "openfilm/transition/nature": "openfilm/transitions",
-  "openfilm/transition/social": "openfilm/transitions",
-  "openfilm/effect/texture": "openfilm/effects",
-  "openfilm/effect/light": "openfilm/effects",
-  "openfilm/effect/ambience": "openfilm/effects",
-  "openfilm/effect/rhythm": "openfilm/effects",
-  "openfilm/effect/frame": "openfilm/effects",
-  "openfilm/effect/retro": "openfilm/effects",
-  "openfilm/effect/variety": "openfilm/effects",
-  "openfilm/effect/dreamy": "openfilm/effects",
-  "openfilm/effect/party": "openfilm/effects",
-  "openfilm/text/title": "openfilm/text-templates",
-  "openfilm/text/lower": "openfilm/text-templates",
-  "openfilm/text/badge": "openfilm/text-templates",
-  "openfilm/text/data": "openfilm/text-templates",
-  "openfilm/text/caption": "openfilm/text-templates",
-  "openfilm/text/callout": "openfilm/text-templates",
-  "openfilm/text/social": "openfilm/text-templates",
-  "openfilm/text/commerce": "openfilm/text-templates",
-  "openfilm/text/info": "openfilm/text-templates",
-  "openfilm/text/chapter": "openfilm/text-templates",
-  "openfilm/text/ending": "openfilm/text-templates",
-  "openfilm/text/variety": "openfilm/text-templates",
-  "openfilm/text/bubble": "openfilm/text-templates",
-  "openfilm/text/news": "openfilm/text-templates",
-  "openfilm/text/location": "openfilm/text-templates",
-  "openfilm/text/festival": "openfilm/text-templates",
-  "openfilm/text/basic": "openfilm/word-art",
-  "openfilm/text/wordart": "openfilm/word-art",
-  "openfilm/sticker/animated": "openfilm/stickers",
-  "openfilm/sticker/arrows": "openfilm/stickers",
-  "openfilm/sticker/marks": "openfilm/stickers",
-  "openfilm/sticker/emphasis": "openfilm/stickers",
-  "openfilm/sticker/social": "openfilm/stickers",
-  "openfilm/sticker/badges": "openfilm/stickers",
-  "openfilm/sticker/deco": "openfilm/stickers",
-  "openfilm/sticker/faces": "openfilm/emoji",
-  "openfilm/sticker/people": "openfilm/emoji",
-  "openfilm/sticker/nature": "openfilm/emoji",
-  "openfilm/sticker/food": "openfilm/emoji",
-  "openfilm/sticker/activities": "openfilm/emoji",
-  "openfilm/sticker/travel": "openfilm/emoji",
-  "openfilm/sticker/objects": "openfilm/emoji",
-  "openfilm/sticker/symbols": "openfilm/emoji",
-  "openfilm/filter/film": "openfilm/filters",
-  "openfilm/filter/cinema": "openfilm/filters",
-  "openfilm/filter/portrait": "openfilm/filters",
-  "openfilm/filter/food": "openfilm/filters",
-  "openfilm/filter/scenery": "openfilm/filters",
-  "openfilm/filter/city": "openfilm/filters",
-  "openfilm/filter/fresh": "openfilm/filters",
-  "openfilm/filter/vintage": "openfilm/filters",
-  "openfilm/filter/mono": "openfilm/filters",
-  "openfilm/filter/mood": "openfilm/filters",
-  "openfilm/sound/transition": "openfilm/sounds",
-  "openfilm/sound/ui": "openfilm/sounds",
-  "openfilm/sound/impact": "openfilm/sounds",
-  "openfilm/sound/ambience": "openfilm/sounds",
-  "openfilm/sound/foley": "openfilm/sounds",
-  "openfilm/sound/nature": "openfilm/sounds",
-  "openfilm/sound/animals": "openfilm/sounds",
-  "openfilm/sound/people": "openfilm/sounds",
-  "openfilm/sound/tech": "openfilm/sounds",
-  "openfilm/sound/cartoon": "openfilm/sounds",
-  "openfilm/sound/stings": "openfilm/sounds",
-  "openfilm/sound/vehicles": "openfilm/sounds",
-  "openfilm/music/upbeat": "openfilm/music",
-  "openfilm/music/warm": "openfilm/music",
-  "openfilm/music/emotional": "openfilm/music",
-  "openfilm/music/calm": "openfilm/music",
-  "openfilm/music/cinematic": "openfilm/music",
-  "openfilm/music/tense": "openfilm/music",
-  "openfilm/music/electronic": "openfilm/music",
-  "openfilm/music/lofi": "openfilm/music",
-  "openfilm/music/playful": "openfilm/music",
-  "openfilm/music/corporate": "openfilm/music",
-  "openfilm/music/festive": "openfilm/music",
-  "openfilm/template/vlog": "openfilm/templates",
-  "openfilm/template/intro": "openfilm/templates",
-  "openfilm/template/beat": "openfilm/templates",
-  "openfilm/template/promo": "openfilm/templates",
-  "openfilm/template/memory": "openfilm/templates",
-  "openfilm/template/holiday": "openfilm/templates",
-  "openfilm/template/knowledge": "openfilm/templates",
-  "riverisbuilding/ambience": "openfilm/ambience",
-  "riverisbuilding/ambient-particles": "openfilm/ambient-particles",
-  "riverisbuilding/cinema-looks": "openfilm/cinema-looks",
-  "riverisbuilding/cinema-titles": "openfilm/cinema-titles",
-  "riverisbuilding/city-textures": "openfilm/city-textures",
-  "riverisbuilding/clicks-alerts": "openfilm/clicks-alerts",
-  "riverisbuilding/cute-stickers": "openfilm/cute-stickers",
-  "riverisbuilding/earth-space": "openfilm/earth-space",
-  "riverisbuilding/epic-tension": "openfilm/epic-tension",
-  "riverisbuilding/everyday-comedy": "openfilm/everyday-comedy",
-  "riverisbuilding/film-texture": "openfilm/film-texture",
-  "riverisbuilding/fresh-everyday": "openfilm/fresh-everyday",
-  "riverisbuilding/hand-marks": "openfilm/hand-marks",
-  "riverisbuilding/knowledge-promo-templates": "openfilm/knowledge-promo-templates",
-  "riverisbuilding/life-vlog-templates": "openfilm/life-vlog-templates",
-  "riverisbuilding/light-transitions": "openfilm/light-transitions",
-  "riverisbuilding/motion-transitions": "openfilm/motion-transitions",
-  "riverisbuilding/nature-landscapes": "openfilm/nature-landscapes",
-  "riverisbuilding/piano-classical": "openfilm/piano-classical",
-  "riverisbuilding/upbeat-comedy": "openfilm/upbeat-comedy",
-  "riverisbuilding/variety-words": "openfilm/variety-words",
-  "riverisbuilding/whooshes-hits": "openfilm/whooshes-hits"
+  "openfilm/cover/design": [
+   "openfilm/covers"
+  ],
+  "openfilm/cover/frame": [
+   "openfilm/covers"
+  ],
+  "openfilm/effect/ambience": [
+   "openfilm/effects-mood"
+  ],
+  "openfilm/effect/clip-in": [
+   "openfilm/clip-motions"
+  ],
+  "openfilm/effect/clip-loop": [
+   "openfilm/clip-motions"
+  ],
+  "openfilm/effect/clip-out": [
+   "openfilm/clip-motions"
+  ],
+  "openfilm/effect/dreamy": [
+   "openfilm/effects-mood"
+  ],
+  "openfilm/effect/frame": [
+   "openfilm/effects-style"
+  ],
+  "openfilm/effect/light": [
+   "openfilm/effects-mood"
+  ],
+  "openfilm/effect/party": [
+   "openfilm/effects-mood"
+  ],
+  "openfilm/effect/retro": [
+   "openfilm/effects-style"
+  ],
+  "openfilm/effect/rhythm": [
+   "openfilm/effects-style"
+  ],
+  "openfilm/effect/texture": [
+   "openfilm/effects-style"
+  ],
+  "openfilm/effect/variety": [
+   "openfilm/effects-style"
+  ],
+  "openfilm/filter/cinema": [
+   "openfilm/filters-style"
+  ],
+  "openfilm/filter/city": [
+   "openfilm/filters-style"
+  ],
+  "openfilm/filter/film": [
+   "openfilm/filters-style"
+  ],
+  "openfilm/filter/food": [
+   "openfilm/filters-basic"
+  ],
+  "openfilm/filter/fresh": [
+   "openfilm/filters-basic"
+  ],
+  "openfilm/filter/mono": [
+   "openfilm/filters-style"
+  ],
+  "openfilm/filter/mood": [
+   "openfilm/filters-basic",
+   "openfilm/filters-style"
+  ],
+  "openfilm/filter/portrait": [
+   "openfilm/filters-basic"
+  ],
+  "openfilm/filter/scenery": [
+   "openfilm/filters-basic"
+  ],
+  "openfilm/filter/vintage": [
+   "openfilm/filters-style"
+  ],
+  "openfilm/layer/basic": [
+   "openfilm/stickers"
+  ],
+  "openfilm/music/calm": [
+   "openfilm/music-everyday",
+   "openfilm/sounds-nature"
+  ],
+  "openfilm/music/cinematic": [
+   "openfilm/music-film"
+  ],
+  "openfilm/music/corporate": [
+   "openfilm/music-everyday"
+  ],
+  "openfilm/music/electronic": [
+   "openfilm/music-film"
+  ],
+  "openfilm/music/emotional": [
+   "openfilm/music-film"
+  ],
+  "openfilm/music/festive": [
+   "openfilm/music-everyday"
+  ],
+  "openfilm/music/lofi": [
+   "openfilm/music-everyday"
+  ],
+  "openfilm/music/playful": [
+   "openfilm/music-everyday"
+  ],
+  "openfilm/music/tense": [
+   "openfilm/music-film"
+  ],
+  "openfilm/music/upbeat": [
+   "openfilm/music-everyday"
+  ],
+  "openfilm/music/warm": [
+   "openfilm/music-everyday"
+  ],
+  "openfilm/sound/ambience": [
+   "openfilm/sounds-foley",
+   "openfilm/sounds-nature"
+  ],
+  "openfilm/sound/animals": [
+   "openfilm/sounds-nature"
+  ],
+  "openfilm/sound/cartoon": [
+   "openfilm/sounds-editing"
+  ],
+  "openfilm/sound/foley": [
+   "openfilm/sounds-foley"
+  ],
+  "openfilm/sound/impact": [
+   "openfilm/sounds-editing",
+   "openfilm/sounds-foley"
+  ],
+  "openfilm/sound/nature": [
+   "openfilm/sounds-nature"
+  ],
+  "openfilm/sound/people": [
+   "openfilm/sounds-foley"
+  ],
+  "openfilm/sound/stings": [
+   "openfilm/sounds-editing",
+   "openfilm/sounds-foley"
+  ],
+  "openfilm/sound/tech": [
+   "openfilm/sounds-editing",
+   "openfilm/sounds-foley"
+  ],
+  "openfilm/sound/transition": [
+   "openfilm/sounds-editing",
+   "openfilm/sounds-foley"
+  ],
+  "openfilm/sound/ui": [
+   "openfilm/sounds-editing"
+  ],
+  "openfilm/sound/vehicles": [
+   "openfilm/sounds-nature"
+  ],
+  "openfilm/sticker/activities": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/animated": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/arrows": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/badges": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/deco": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/emphasis": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/faces": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/food": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/marks": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/nature": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/objects": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/people": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/social": [
+   "openfilm/stickers"
+  ],
+  "openfilm/sticker/symbols": [
+   "openfilm/emoji"
+  ],
+  "openfilm/sticker/travel": [
+   "openfilm/emoji"
+  ],
+  "openfilm/template/beat": [
+   "openfilm/templates"
+  ],
+  "openfilm/template/holiday": [
+   "openfilm/templates"
+  ],
+  "openfilm/template/intro": [
+   "openfilm/templates"
+  ],
+  "openfilm/template/knowledge": [
+   "openfilm/templates"
+  ],
+  "openfilm/template/memory": [
+   "openfilm/templates"
+  ],
+  "openfilm/template/promo": [
+   "openfilm/templates"
+  ],
+  "openfilm/template/vlog": [
+   "openfilm/templates"
+  ],
+  "openfilm/text/badge": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/basic": [
+   "openfilm/word-art"
+  ],
+  "openfilm/text/bubble": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/callout": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/caption": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/chapter": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/commerce": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/data": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/ending": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/festival": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/in": [
+   "openfilm/text-motions"
+  ],
+  "openfilm/text/info": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/location": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/loop": [
+   "openfilm/text-motions"
+  ],
+  "openfilm/text/lower": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/news": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/out": [
+   "openfilm/text-motions"
+  ],
+  "openfilm/text/social": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/title": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/variety": [
+   "openfilm/text-templates"
+  ],
+  "openfilm/text/wordart": [
+   "openfilm/word-art"
+  ],
+  "openfilm/transition/blur": [
+   "openfilm/transitions-basic"
+  ],
+  "openfilm/transition/camera": [
+   "openfilm/transitions-basic"
+  ],
+  "openfilm/transition/cover": [
+   "openfilm/transitions-basic",
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/fade": [
+   "openfilm/transitions-basic"
+  ],
+  "openfilm/transition/film": [
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/glitch": [
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/light": [
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/mask": [
+   "openfilm/transitions-basic"
+  ],
+  "openfilm/transition/mg": [
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/nature": [
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/shape": [
+   "openfilm/transitions-basic",
+   "openfilm/transitions-style"
+  ],
+  "openfilm/transition/slide": [
+   "openfilm/transitions-basic"
+  ],
+  "openfilm/transition/social": [
+   "openfilm/transitions-style"
+  ],
+  "riverisbuilding/ambience": [
+   "openfilm/sounds-nature"
+  ],
+  "riverisbuilding/ambient-particles": [
+   "openfilm/effects-mood"
+  ],
+  "riverisbuilding/cinema-looks": [
+   "openfilm/filters-basic",
+   "openfilm/filters-style"
+  ],
+  "riverisbuilding/cinema-titles": [
+   "openfilm/word-art"
+  ],
+  "riverisbuilding/city-textures": [
+   "openfilm/footage"
+  ],
+  "riverisbuilding/clicks-alerts": [
+   "openfilm/sounds-editing"
+  ],
+  "riverisbuilding/cute-stickers": [
+   "openfilm/stickers"
+  ],
+  "riverisbuilding/earth-space": [
+   "openfilm/footage"
+  ],
+  "riverisbuilding/epic-tension": [
+   "openfilm/music-film"
+  ],
+  "riverisbuilding/everyday-comedy": [
+   "openfilm/sounds-editing",
+   "openfilm/sounds-foley"
+  ],
+  "riverisbuilding/film-texture": [
+   "openfilm/effects-mood",
+   "openfilm/effects-style"
+  ],
+  "riverisbuilding/fresh-everyday": [
+   "openfilm/filters-basic",
+   "openfilm/filters-style"
+  ],
+  "riverisbuilding/hand-marks": [
+   "openfilm/stickers"
+  ],
+  "riverisbuilding/knowledge-promo-templates": [
+   "openfilm/templates"
+  ],
+  "riverisbuilding/life-vlog-templates": [
+   "openfilm/templates"
+  ],
+  "riverisbuilding/light-transitions": [
+   "openfilm/transitions-basic",
+   "openfilm/transitions-style"
+  ],
+  "riverisbuilding/motion-transitions": [
+   "openfilm/transitions-basic",
+   "openfilm/transitions-style"
+  ],
+  "riverisbuilding/nature-landscapes": [
+   "openfilm/footage"
+  ],
+  "riverisbuilding/piano-classical": [
+   "openfilm/music-everyday",
+   "openfilm/music-film"
+  ],
+  "riverisbuilding/upbeat-comedy": [
+   "openfilm/music-everyday",
+   "openfilm/music-film"
+  ],
+  "riverisbuilding/variety-words": [
+   "openfilm/word-art"
+  ],
+  "riverisbuilding/whooshes-hits": [
+   "openfilm/sounds-editing"
+  ]
  }
 }

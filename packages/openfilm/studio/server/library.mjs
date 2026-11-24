@@ -24,13 +24,14 @@
  * this computer shows the same ones.
  *
  * OpenFilm's own things are moving into the Community, as @openfilm's packs (community-library.mjs):
- * library/moved.json says what each is called there (`items`, its id → `<category>/<slug>`; `packs`, a group's pack →
- * the Community's). A thing of this folder the Community has is shown as the Community's, not twice; what this folder
- * still has (the editor's own: its fades, its line of words and the animations its inspectors list) stays. The packs in
- * the person's library (`libraryInstalled`) start as what they had: the Community's they added (`libraryAdded`, which
- * older OpenFilms keep reading), and the starter packs (OpenFilm's, what a new OpenFilm has) but the groups of
- * OpenFilm's they took out. Each starter pack is given once (`libraryOffered`): one taken out never comes back, and one
- * the Community starts after that is offered (newDefaults), not put in.
+ * library/moved.json says what each is called there (`items`, its id → `<category>/<slug>`; `packs`, a group or pack of
+ * before → the Community's packs its things are in now, one or more). A thing of this folder the Community has is shown
+ * as the Community's, not twice; nothing of it is the app's own once the Community has it (the editor's fades, text and
+ * clip animations, shapes and covers' looks are @openfilm's packs too); only the line of words new text is stays. The
+ * packs in the person's library (`libraryInstalled`) start as what they had: the Community's they added
+ * (`libraryAdded`, which older OpenFilms keep reading), and the starter packs (OpenFilm's, what a new OpenFilm has) but
+ * those of which they had taken out everything before. Each starter pack is given once (`libraryOffered`): one taken out
+ * never comes back, and one the Community starts after that is offered (newDefaults), not put in.
  *
  * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `openfilm/<id>`: copied,
  * a bundle's files to `saved/openfilm/<id as one name>/` there (`effects-snow`), a file into assets/. Nothing here is
@@ -190,18 +191,26 @@ export function fetchLibrary(/** @type {unknown} */ rel) {
 }
 
 /**
+ * The kinds of the Community's things put in by what they say, not by files: a text style's or text animation's
+ * variables, keyframes, a fade's name, a filter's grade. Their files (a poster, a sample) only show them.
+ */
+const SAID_ONLY = new Set(['textstyle', 'textmotion', 'motion', 'fade', 'look']);
+
+/**
  * What of the library a thing needs here before it can be put in: its own file or bundle when that is a published part
- * (a sound, a piece of music, an emoji), and a template's music. None for what comes with the package.
- * @param {{ id: string, music?: string }} item
+ * (a sound, a piece of music, an emoji, a page of the Community's), and a template's music. None for what comes with
+ * the package, nor for a thing of what it says alone (SAID_ONLY).
+ * @param {{ id: string, kind?: string, music?: string }} item
  */
 export function partsOf(item) {
-  return [...((isCommunity(item.id) || PUBLISHED.some((part) => item.id.startsWith(part))) ? [item.id] : []), ...(typeof item.music === 'string' ? [item.music] : [])];
+  const own = (isCommunity(item.id) && !SAID_ONLY.has(String(item.kind))) || PUBLISHED.some((part) => item.id.startsWith(part));
+  return [...(own ? [item.id] : []), ...(typeof item.music === 'string' ? [item.music] : [])];
 }
 
 /** Of the things `ids`, those not all here yet (to be fetched before they are put in). @param {unknown} ids */
 export function notHere(ids) {
   if (!Array.isArray(ids)) return [];
-  const byId = new Map((/** @type {{ items: { id: string, music?: string }[] }} */ (libraryIndex())).items.map((i) => [i.id, i]));
+  const byId = new Map((/** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex())).items.map((i) => [i.id, i]));
   return ids.filter((id) => {
     if (typeof id !== 'string') return false;
     const item = byId.get(id);
@@ -266,54 +275,61 @@ export function libraryIndex() {
   const theirs = new Set(community.items.map((it) => it.cid).filter(Boolean));
   const to = movedItems();
   const kept = (/** @type {unknown} */ it) => !theirs.has(to.get(/** @type {{ id: string }} */ (it).id) ?? '');
+  /* an animation of this folder says its moment as the Community's do (`slot`: in, loop, out; its group here) */
+  const slotted = (/** @type {any} */ it) => (it.kind === 'textmotion' || (it.kind === 'motion' && it.place !== 'cut')) && !it.slot
+    ? { ...it, slot: String(it.group).replace(/^clip-/, '') } : it;
   const groups = { ...own.groups };
-  const items = own.items.filter(kept);
+  const items = own.items.filter(kept).map(slotted);
   for (const catalog of [...more, community]) {
     if (!catalog) continue;
     for (const [cat, list] of Object.entries(catalog.groups ?? {})) {
       const have = new Set((/** @type {{ id: string }[]} */ (groups[cat] ?? [])).map((g) => g.id));
       groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !have.has(g.id))];
     }
-    items.push(...(catalog === community ? catalog.items ?? [] : (catalog.items ?? []).filter(kept)));
+    items.push(...(catalog === community ? catalog.items ?? [] : (catalog.items ?? []).filter(kept).map(slotted)));
   }
   merged = { parts, index: { ...own, groups, items, packs: packsOf(groups, items), starter: community.starter } };
   return merged.index;
 }
 
 /** library/moved.json: what each thing and pack of this folder is called in the Community. */
-const moved = () => /** @type {{ items?: Record<string, string>, packs?: Record<string, string> }} */ (read('moved.json', { items: {}, packs: {} }));
-/** @type {{ of: unknown, items: Map<string, string>, packs: Map<string, string> } | null} */
+const moved = () => /** @type {{ items?: Record<string, string>, packs?: Record<string, string | string[]> }} */ (read('moved.json', { items: {}, packs: {} }));
+/** @type {{ of: unknown, items: Map<string, string>, packs: Map<string, string[]> } | null} */
 let movedMaps = null;
 function movedOf() {
   const m = moved();
-  if (movedMaps?.of !== m) movedMaps = { of: m, items: new Map(Object.entries(m.items ?? {})), packs: new Map(Object.entries(m.packs ?? {})) };
+  if (movedMaps?.of !== m) {
+    movedMaps = { of: m, items: new Map(Object.entries(m.items ?? {})),
+      packs: new Map(Object.entries(m.packs ?? {}).map(([was, to]) => [was, (Array.isArray(to) ? to : [to]).filter((id) => typeof id === 'string')])) };
+  }
   return movedMaps;
 }
 const movedItems = () => movedOf().items;
-/** A pack's id in the Community: one of OpenFilm's groups (`openfilm/<category>/<group>`) or of a name moved, the Community's. @param {string} id */
-export const movedPack = (id) => movedOf().packs.get(id) ?? id;
-/** A pack's id as it is now: the Community's when the Community has that pack, else as it was. @param {string} id */
-export function packNow(id) {
+/**
+ * The packs in the Community a pack of before is now (one of OpenFilm's groups `openfilm/<category>/<group>`, or a pack
+ * of a name moved): the ones its things went into; itself when it did not move. @param {string} id @returns {string[]}
+ */
+export const movedPacks = (id) => movedOf().packs.get(id) ?? [id];
+/** A pack's ids as it is now: the Community's packs it went into once the Community has them, else as it was. @param {string} id @returns {string[]} */
+export function packsNow(id) {
   const to = movedOf().packs.get(id);
-  return to && communityCatalog().packs.some((p) => p.id === to) ? to : id;
+  const have = to?.filter((p) => communityCatalog().packs.some((c) => c.id === p));
+  return have?.length ? have : [id];
 }
 
 /**
- * OpenFilm's groups the person took out (`openfilm/<category>/<group>`), as packs now (`to`: packNow, or movedPack for
- * the Community's names before it has them). Its groups are parts of one pack of each kind there, so a pack is out
- * only when every group of it was taken out: one of several taken out leaves the pack in, that group a part of it.
- * Anything else is as it was.
- * @param {string[]} ids @param {(id: string) => string} [to]
+ * OpenFilm's groups the person took out (`openfilm/<category>/<group>`), as packs now (`to`: packsNow, or movedPacks
+ * for the Community's names before it has them). A pack now holds the things of one or more groups of before, so it is
+ * out only when every one of those was taken out: one of several taken out leaves it in. (A maker's pack the person had
+ * added whose things went into it puts it back in: libraryAdded.) Anything else is as it was.
+ * @param {string[]} ids @param {(id: string) => string[]} [to]
  */
-export function packsOut(ids, to = packNow) {
+export function packsOut(ids, to = packsNow) {
   const out = new Set(ids);
   /** @type {Map<string, string[]>} */
-  const groupsOf = new Map();
-  for (const [was, now] of movedOf().packs) if (was.startsWith('openfilm/')) groupsOf.set(now, [...(groupsOf.get(now) ?? []), was]);
-  return [...new Set(ids.flatMap((id) => {
-    const now = to(id);
-    return now === id || (groupsOf.get(now) ?? []).every((was) => out.has(was)) ? [now] : [];
-  }))];
+  const before = new Map();
+  for (const [was, now] of movedOf().packs) if (was.startsWith('openfilm/')) for (const id of now) before.set(id, [...(before.get(id) ?? []), was]);
+  return [...new Set(ids.flatMap((id) => to(id).filter((now) => now === id || (before.get(now) ?? []).every((was) => out.has(was)))))];
 }
 
 /**
@@ -358,7 +374,7 @@ const OFFERED = 'libraryOffered';
 function hiddenOfficial() {
   try {
     const raw = JSON.parse(readFileSync(join(savedRoot(), '.openfilm-shelf.json'), 'utf8'))?.hidden;
-    return Array.isArray(raw) ? packsOut(raw.filter((k) => typeof k === 'string' && k.startsWith('pack:')).map((k) => k.slice(5)), movedPack) : [];
+    return Array.isArray(raw) ? packsOut(raw.filter((k) => typeof k === 'string' && k.startsWith('pack:')).map((k) => k.slice(5)), movedPacks) : [];
   } catch { return []; }
 }
 
@@ -383,8 +399,8 @@ export function libraryAdded() {
 const installedStored = () => {
   const kept = sharedPref(INSTALLED);
   const ids = Array.isArray(kept) ? kept : sharedPref(ADDED);
-  /* a pack by its name now: one moved to another name (and the Community has it there) followed */
-  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300).map(packNow))] : [];
+  /* a pack by its names now: one moved (and the Community has it there) followed, into each pack its things went */
+  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300).flatMap(packsNow))] : [];
 };
 
 export function setLibraryAdded(/** @type {unknown} */ ids) {
@@ -490,9 +506,9 @@ export const SAVED_STAR = /^saved:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 function favoriteIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids)) return [];
   const known = starrable();
-  /* a thing or pack of OpenFilm's starred before, by what it is called now */
-  const now = (/** @type {unknown} */ id) => (typeof id !== 'string' ? id : id.startsWith('pack:') ? `pack:${packNow(id.slice(5))}` : known.has(id) ? id : resolveLibraryId(id) ?? id);
-  return [...new Set(ids.map(now).filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
+  /* a thing or pack of OpenFilm's starred before, by what it is called now (a pack, each it went into) */
+  const now = (/** @type {unknown} */ id) => (typeof id !== 'string' ? [id] : id.startsWith('pack:') ? packsNow(id.slice(5)).map((p) => `pack:${p}`) : [known.has(id) ? id : resolveLibraryId(id) ?? id]);
+  return [...new Set(ids.flatMap(now).filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
 }
 
 export function libraryFavorites() {
