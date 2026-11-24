@@ -122,6 +122,9 @@ export interface LibraryPack {
   count: number;
   official?: true;
   lone?: true;
+  /** installed, and its maker took it out of the Community: listed from what this computer kept; it still works, no
+      longer updates, and is found in the Community no more */
+  retired?: true;
 }
 
 /** The things of a pack, in its order (OpenFilm's: as its group lists them). */

@@ -799,7 +799,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const removed = (index?.items ?? []).filter((it) => it.cat === cat && it.group === id && removedItems.includes(it.id)).map((it) => it.id);
     return { id, mine: false, by, count, version: pack?.version, license: pack?.license, source: line.official || byOpenFilm(by) ? 'official' : 'community',
       original: line.name, shown: given ?? line.name, renamed: Boolean(given), removed,
-      retired: !line.official && added.includes(id) && Boolean(index?.packs?.length) && !(index?.packs ?? []).some((p) => p.group === id) };
+      retired: Boolean(pack?.retired) };
   };
   const [details, setDetails] = React.useState<PackFacts | null>(null);
   React.useEffect(() => {
