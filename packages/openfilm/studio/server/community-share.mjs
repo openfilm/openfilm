@@ -76,7 +76,7 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
  *   headline?: string, location?: string, links?: string[], followers?: number, following?: number }} Profile
  * Who they are in the Community is `@name`; `id`, the account's number inside OpenFilm, is never shown.
  */
-/** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
+/** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
  * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
  *   problem?: 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string }} Shareable
@@ -1096,4 +1096,111 @@ export async function tutorialAgain(owner, name, { fetch: get = fetch } = {}) {
   for (const p of t.pictures) body = body.split(`(${p.path})`).join(`(${String(p.path).replace(/\.(png|webp|jpe?g)$/i, '.jpg')})`);
   return { name: t.name, title: t.title, about: t.about, body, tags: (t.tags ?? []).join(', '), license: t.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0', cover, pictures,
     film: t.film ? `@${String(t.film).replace(/^example:/, '')}` : '', notes: '' };
+}
+
+// ──────────────────────────────────────────────────────────────
+//  My works: what the person shared, by work (not by submission): its state, its versions, its counts
+// ──────────────────────────────────────────────────────────────
+
+/**
+ * @typedef {{ id: string, version: number, state: Submission['state'], note?: string, at: string }} WorkVersion
+ * @typedef {{
+ *   key: string, entry: string | null, kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector',
+ *   title: string, state: 'listed' | 'reviewing' | 'changes' | 'withdrawn' | 'uploading', pending: 'reviewing' | 'changes' | 'uploading' | null,
+ *   note: string | null, version: number, at: string, likes: number, comments: number, items: number, versions: WorkVersion[], latest: string
+ * }} Work
+ * `key`: the thing it is (`packs/…`, `films/…`, `skill:…`, `tutorials/…`, `media/…`); `entry`: its id in the Community
+ * (likes, comments, versions, its page), null while it was never listed; `state`: how it stands (`changes`: declined or
+ * failed, to change and share again); `pending`: a newer version's, while one is listed; `note`: why it needs changes.
+ */
+
+/* a work's id in the Community, from what was shared: the same ids the Community lists it under (cloud community-review.ts) */
+function workEntry(/** @type {Submission} */ s) {
+  if (s.film) return `example:${s.film.id.replace(/^films\//, '')}`;
+  if (s.tutorial) return `tutorial:${s.tutorial.id.replace(/^tutorials\//, '')}`;
+  if (s.code) return s.code.id;
+  if (s.pack) { const slug = s.pack.id.replace(/^packs\//, ''); return `pack:${slug.split('-')[0]}/${slug}`; }
+  return s.items[0] ? `asset:${s.items[0].id}` : null;
+}
+
+/**
+ * The person's works, newest change first: each submission grouped with the others of the same thing, how it stands,
+ * its versions with how each review went, its likes and comments. Not signed in: `{ signedIn: false, works: [] }`.
+ * @param {Options} [o] @returns {Promise<{ signedIn: boolean, works: Work[] }>}
+ */
+export async function myWorks(o = {}) {
+  const { signedIn, submissions } = await mySubmissions(o);
+  if (!signedIn) return { signedIn, works: [] };
+  const counts = await socialCounts(o).catch(() => ({}));
+  /** @type {Map<string, Submission[]>} */
+  const by = new Map();
+  for (const s of submissions) {
+    const key = s.film?.id ?? s.tutorial?.id ?? s.code?.id ?? s.pack?.id ?? s.items[0]?.id;
+    if (!key) continue;
+    by.set(key, [...(by.get(key) ?? []), s]);
+  }
+  /** @type {Work[]} */
+  const works = [];
+  for (const [key, all] of by) {
+    const list = [...all].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const latest = /** @type {Submission} */ (list[0]);
+    const listed = list.find((s) => s.state === 'approved');
+    const gone = !listed && list.some((s) => s.state === 'withdrawn' || s.state === 'withdrawing');
+    const standing = (/** @type {Submission} */ s) => (s.state === 'reviewing' ? 'reviewing' : s.state === 'uploading' ? 'uploading' : s.state === 'declined' || s.state === 'failed' ? 'changes' : null);
+    const latestStanding = standing(latest);
+    /* withdrawn submissions of a version never listed are taken back, not a state of the work */
+    const live = list.filter((s) => s.state !== 'withdrawn' && s.state !== 'withdrawing');
+    if (!live.length && !gone) continue;
+    const state = listed ? 'listed' : latestStanding ?? (gone ? 'withdrawn' : 'reviewing');
+    const entry = workEntry(latest);
+    const kind = latest.film ? 'film' : latest.tutorial ? 'tutorial' : latest.code ? latest.code.kind : latest.pack ? 'pack' : 'media';
+    const versionOf = (/** @type {Submission} */ s) => s.film?.version ?? s.tutorial?.version ?? s.code?.version ?? s.items[0]?.version ?? 1;
+    const said = entry ? /** @type {Record<string, { likes?: number, comments?: number }>} */ (counts)[entry] : undefined;
+    works.push({
+      key, entry: listed || gone ? entry : null, kind, title: (listed ?? latest).title, state,
+      pending: listed && latest !== listed ? latestStanding : null,
+      note: latestStanding === 'changes' ? latest.note ?? null : null,
+      version: versionOf(listed ?? latest), at: latest.updatedAt, likes: said?.likes ?? 0, comments: said?.comments ?? 0,
+      items: latest.items.length, latest: latest.id,
+      versions: list.map((s) => ({ id: s.id, version: versionOf(s), state: s.state, ...(s.note ? { note: s.note } : {}), at: s.createdAt })),
+    });
+  }
+  return { signedIn, works: works.sort((a, b) => (a.at < b.at ? 1 : -1)) };
+}
+
+/** A picture made the account's: cut square from its middle, 512 pixels, a JPEG of at most 2 MB. @param {string} abs */
+async function squarePicture(abs) {
+  for (const quality of ['3', '6', '10']) {
+    const args = ['-v', 'error', '-i', abs, '-frames:v', '1', '-vf', "crop='min(iw,ih)':'min(iw,ih)',scale=512:512", '-f', 'image2pipe', '-vcodec', 'mjpeg', '-pix_fmt', 'yuvj420p', '-q:v', quality, '-'];
+    const jpeg = await new Promise((resolve) => { execFile('ffmpeg', args, { encoding: 'buffer', maxBuffer: 16 * MIB, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)); });
+    if (jpeg instanceof Buffer && jpeg.length > 0 && jpeg.length <= 2 * MIB) return jpeg;
+  }
+  throw new HttpError(422, 'That is not a picture OpenFilm can read.', { code: 'picture' });
+}
+
+/**
+ * The account's picture in the Community, from any picture: made square, uploaded when the Community lacks it, then
+ * the profile's. → the profile as it is now. @param {Uint8Array} bytes @param {Options} [o]
+ */
+export async function setAvatar(bytes, { fetch: get = fetch } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  if (!bytes.length || bytes.length > 40 * MIB) throw new HttpError(400, 'A picture of at most 40 MB.', { code: 'invalid' });
+  const dir = join(sharedHome(), 'drafts');
+  await mkdir(dir, { recursive: true });
+  const raw = join(dir, `.avatar-${randomUUID()}`);
+  await writeFile(raw, bytes);
+  let jpeg;
+  try { jpeg = await squarePicture(raw); } finally { await rm(raw, { force: true }); }
+  const sha256 = sha256Of(jpeg);
+  const { upload } = await ask('POST', '/v1/community/profile/avatar', { key, body: { sha256, bytes: jpeg.length }, fetch: get });
+  if (upload) await put(upload, { bytes: jpeg }, get, () => {});
+  return (await ask('POST', '/v1/community/profile/avatar/commit', { key, body: { sha256 }, fetch: get })).profile;
+}
+
+/** The account's picture taken away (its page shows the first letter of its name). → the profile. @param {Options} [o] */
+export async function removeAvatar({ fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  return (await ask('DELETE', '/v1/community/profile/avatar', { key, fetch: get })).profile;
 }

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, startTutorialShare, tutorialPictureFile } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, startTutorialShare, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -392,4 +392,41 @@ test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 
   const never = { fetch: async () => { throw new Error('nothing is sent'); } };
   await assert.rejects(startTutorialShare({ ...request, body: 'too short' }, never), (e) => e.status === 400);
   await assert.rejects(startTutorialShare({ ...request, pictures: [{ id: cover.id, as: '../escape.jpg' }] }, never), (e) => e.status === 400);
+});
+
+test('my works: submissions grouped by what they share; listed with a newer one in review, one to change with its reason, one taken back', async (t) => {
+  fixture(t);
+  const at = (d) => `2026-11-2${d}T12:00:00.000Z`;
+  const sub = (id, state, d, more) => ({ id, state, title: 'x', items: [], createdAt: at(d), updatedAt: at(d), ...more });
+  const film = (v) => ({ film: { id: 'films/mika/rain', title: 'Rain', version: v } });
+  const cloud = service({
+    'GET /v1/community/submissions': { submissions: [
+      sub('f1', 'approved', 1, film(1)), sub('f2', 'reviewing', 3, film(2)),
+      sub('t1', 'declined', 2, { tutorial: { id: 'tutorials/mika/beats', title: 'Beats', version: 1 }, note: 'Say where the music is from.' }),
+      sub('p1', 'withdrawn', 1, { items: [{ id: 'media/mika-dawn', title: 'Dawn', version: 1 }], pack: { id: 'packs/mika-skies', title: 'Skies' } }),
+    ] },
+    'GET /v1/community/social': { items: { 'example:mika/rain': { likes: 7, comments: 2 } } },
+  });
+  const { works } = await myWorks({ fetch: cloud.get });
+  assert.deepEqual(works.map((w) => [w.key, w.kind, w.state, w.pending, w.note, w.version, w.likes, w.entry, w.versions.length]), [
+    ['films/mika/rain', 'film', 'listed', 'reviewing', null, 1, 7, 'example:mika/rain', 2],
+    ['tutorials/mika/beats', 'tutorial', 'changes', null, 'Say where the music is from.', 1, 0, null, 1],
+    ['packs/mika-skies', 'pack', 'withdrawn', null, null, 1, 0, 'pack:mika/mika-skies', 1],
+  ]);
+});
+
+test('a picture for the account: made square and small, uploaded when the Community lacks it, then the profile\'s', async (t) => {
+  const { lib } = fixture(t);
+  const png = readFileSync(join(lib, 'Rain', '水洼.png'));
+  let asked;
+  const cloud = service({
+    'POST /v1/community/profile/avatar': (call) => { asked = call.body; return { upload: { sha256: call.body.sha256, url: `https://storage.test/staging/${call.body.sha256}`, headers: {} } }; },
+    'POST /v1/community/profile/avatar/commit': (call) => ({ profile: { name: 'mika', avatar: `https://openfilm.dev/library/community/v1/blobs/${call.body.sha256}` } }),
+    'DELETE /v1/community/profile/avatar': { profile: { name: 'mika', avatar: null } },
+  });
+  const profile = await setAvatar(png, { fetch: cloud.get });
+  const sent = cloud.puts.get(`https://storage.test/staging/${asked.sha256}`).bytes;
+  assert.deepEqual([sent[0], sent[1], sha(sent), sent.length, profile.avatar.endsWith(asked.sha256)], [0xff, 0xd8, asked.sha256, asked.bytes, true]);
+  assert.equal((await removeAvatar({ fetch: cloud.get })).avatar, null);
+  await assert.rejects(setAvatar(new Uint8Array([1, 2, 3]), { fetch: cloud.get }), (e) => e.status === 422);
 });
