@@ -123,9 +123,11 @@ export function filmShots(film: { tracks: readonly { clips: readonly { src: stri
 }
 
 /** A look's picture. */
-export const lookPoster = (look: CoverLook): string => libraryUrl(`covers/${look.poster}`);
+/* a look's files by their place in the library: one of a pack's (0.5.0) as it is; one of before, under covers/ */
+const lookPath = (look: CoverLook, path: string) => (path.startsWith(`${look.id}/`) ? `covers/${path}` : path);
+export const lookPoster = (look: CoverLook): string => libraryUrl(lookPath(look, look.poster));
 /** A look's page, as the library serves it (tried on a cover before it is put on). */
-export const libraryLookPage = (look: CoverLook): string => libraryUrl(`covers/${look.src}`);
+export const libraryLookPage = (look: CoverLook): string => libraryUrl(lookPath(look, look.src));
 
 /** A cover drawn small, as its card shows it (drawn again when it changes). */
 export const coverThumb = (projectId: string, cover: CoverInfo, w = 320): string =>

@@ -8,7 +8,7 @@ import {
 } from '@/lib/asset-generation';
 import { receiptOf } from '@/lib/canvas';
 import { studioHost } from '@/lib/host';
-import { BUILT_IN, builtInItem } from '@/lib/library';
+import { BUILT_IN, builtInItem, itemByCid } from '@/lib/library';
 import type { ResourceDragItem } from '@/lib/resource-drag';
 import { snapToFrame } from '@/lib/timecode';
 import type { TimelineBlock, TimelineTrack } from '@/lib/timeline-layout';
@@ -113,7 +113,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       if (style === 'dissolve' || style === 'dip-black' || style === 'dip-white') {
         return { type: 'cut', request: { kind: 'add', type: style, cut, durationMs } };
       }
-      const motion = builtInItem(`${BUILT_IN}/motions/move-${style}`)?.motion;
+      const motion = (itemByCid(`transition/move-${style}`) ?? builtInItem(`${BUILT_IN}/motions/move-${style}`))?.motion;
       if (!motion?.in) throw new Error(t('assetGeneration.missingResult'));
       const move = { in: motion.in, ...(motion.out ? { out: motion.out } : {}) };
       return { type: 'cut', request: { kind: 'add', type: 'move', cut, move, durationMs } };

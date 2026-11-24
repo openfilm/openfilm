@@ -540,8 +540,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     folders.map((f): Line => ({ key: f.path, kind: 'folder', name: f.name, icon: f.link ? HardDrive : Folder, ...(f.link ? { link: f.link } : {}) })),
     (line) => line.key, order);
   /* the packs of a category, under its namespaces: OpenFilm's own (官方), those got from the Community (社区) */
-  const officialPacks = cat === 'text' ? [] : packsShown.filter((p) => p.official);
-  const officialMoved = (index?.items ?? []).some((it) => byOpenFilm(it.by));
   const communityPacks = packsShown.filter((p) => !p.official);
   const [folded, setFolded] = React.useState<Record<string, boolean>>(readFolded);
   const fold = (id: string, closed?: boolean) => setFolded((was) => { const next = { ...was, [`${cat}:${id}`]: closed ?? !was[`${cat}:${id}`] }; keepFolded(next); return next; });
@@ -604,13 +602,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const inMine = cat === 'voice' && (group === MY_VOICES || group === RECORD);
   /* a category's namespaces: OpenFilm's own (shown only when it has some), then the Community's (always: the way to
      get more); each box shows all it holds, its lines below it one pack each */
-  const officialChildren: RailNode[] = cat === 'text'
-    ? [ART, TEMPLATES].filter((section) => textGroups[section as TextSection].some((g) => !g.by))
-      .map((section) => ({ ...railPick(section), name: t(section === ART ? 'assetDrawer.textArt' : 'assetDrawer.textTemplates') }))
-    : officialPacks.map(ofLine);
+  /* nothing is built in (0.5.0): OpenFilm's own are @openfilm's packs among the Community's */
   const spaces: RailNode[] = [
-    /* once OpenFilm's own are its packs in the Community, what is left here is the editor's own: its basics */
-    ...(officialChildren.length ? [{ ...railPick(OFFICIAL_ALL), key: 'openfilm', name: t(officialMoved ? 'assetDrawer.railBasics' : 'assetDrawer.railOfficial'), children: officialChildren }] : []),
     { ...railPick(COMMUNITY_ALL), key: 'community', name: t('assetDrawer.railCommunity'), children: communityPacks.map(ofLine) },
   ];
   const nodes: RailNode[] = cat === 'voice' ? [

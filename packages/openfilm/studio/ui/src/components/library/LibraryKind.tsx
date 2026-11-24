@@ -15,7 +15,7 @@ import {
   inLibrary, makerName, nameOf, posterUrl, setAdded, TEXT_COMPONENT, toggleFavorite, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex,
   type LibraryCategory, type LibraryItem,
 } from '@/lib/library';
-import { packKey, shelfActions, useLibraryPlaces } from '@/lib/library-places';
+import { packKey, useLibraryPlaces } from '@/lib/library-places';
 import { revealInLibrary } from '@/lib/library-reveal';
 import { openPlugins } from '@/lib/plugins-window';
 import { MY_VOICES } from '@/lib/private-voices';
@@ -71,7 +71,7 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
   const listed = (index?.groups as Partial<Record<string, { id: string; name: LibraryItem['name']; by?: string }[]>> | undefined)?.[cat] ?? [];
   const packs = [...new Set(mine.map((it) => it.group).filter(Boolean))].map((id) => {
     const g = listed.find((x) => x.id === id);
-    return { id, name: g ? nameOf(g.name, lang) : id, official: mine.some((it) => it.group === id && !it.by) };
+    return { id, name: g ? nameOf(g.name, lang) : id };
   });
   const packName = (id: string) => packs.find((p) => p.id === id)?.name ?? id;
   const q = query.trim().toLowerCase();
@@ -79,10 +79,9 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
     && (!q || Object.values(it.name).some((n) => n?.toLowerCase().includes(q)) || Boolean(it.tags?.some((x) => x.toLowerCase().includes(q)))));
   const item = shown.find((it) => it.id === picked) ?? null;
   const inCommunity = (FEATURE_KINDS as readonly string[]).includes(cat);
-  /* a pack out of the Library: OpenFilm's own hidden (put back from the Assets' + Add), the Community's unsaved */
+  /* a pack out of the Library (every pack is the Community's now, @openfilm's too) */
   const takeOut = (id: string) => {
-    if (packs.find((p) => p.id === id)?.official) void shelfActions.hide(packKey(id), true);
-    else setAdded(id, false);
+    setAdded(id, false);
     if (group === id) onGroup('');
   };
   const itemMenu = (it: LibraryItem): ContextMenuEntry[] => [

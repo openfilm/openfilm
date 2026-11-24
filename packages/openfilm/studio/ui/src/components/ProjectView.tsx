@@ -59,7 +59,7 @@ import { attrsOf, pasteAttrs, type AttrGroup, type CopiedAttrs } from '@/lib/cli
 import { cutPoints, nextCut } from '@/lib/timeline-nav';
 import { anyLocked, lockedEdits } from '@/lib/track-lock';
 import { placeMedia, type SourceRange } from '@/lib/media-place';
-import { BUILT_IN, TEXT_COMPONENT, builtInItem, cutTrack, cutsOf, defaultTextWords, fromLibrary, isLibraryClip, isTextClip, libraryItemOfClip, libraryBox, libraryDragItem, libraryUrl, nameOf, onCut, pageUrl, placedGroup, withLook, withRootVars, type LibraryItem } from '@/lib/library';
+import { BUILT_IN, TEXT_COMPONENT, builtInItem, inLibrary, itemByCid, setAdded, useLibraryAdded, cutTrack, cutsOf, defaultTextWords, fromLibrary, isLibraryClip, isTextClip, libraryItemOfClip, libraryBox, libraryDragItem, libraryUrl, nameOf, onCut, pageUrl, placedGroup, withLook, withRootVars, type LibraryItem } from '@/lib/library';
 import type { LibraryActions } from '@/components/library/LibraryDrawer';
 import type { CaptionsActions, CaptionsMake } from '@/components/library/CaptionsPane';
 import { LibraryTrial, type TemplatePreviewState } from '@/components/library/LibraryTrial';
@@ -1403,7 +1403,7 @@ export function ProjectView({ projectId, onProject }: {
   /* a move is called by its library transition's name */
   const moveLanguage = useLanguage();
   const filmTransitions = React.useMemo(() => findTransitions(editModelOf(timelineTracks, clipLinks), clipFacts).map((tr) => {
-    const item = tr.move ? builtInItem(`${BUILT_IN}/motions/move-${tr.move}`) : null;
+    const item = tr.move ? itemByCid(`transition/move-${tr.move}`) ?? builtInItem(`${BUILT_IN}/motions/move-${tr.move}`) : null;
     return item ? { ...tr, label: nameOf(item.name, moveLanguage) } : tr;
   }), [timelineTracks, clipLinks, clipFacts, moveLanguage]);
   /* the heads of transitions on one track folded away on the timeline: each shown by its mark on the main track */
@@ -3872,19 +3872,30 @@ export function ProjectView({ projectId, onProject }: {
      the top from the playhead, for keyframes to move; or the picked layers grouped (a compound clip, as an animation
      editor precomposes them, moved together) */
   const [newLayerMenu, setNewLayerMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const libraryAdded = useLibraryAdded();
   const newLayerItems = (): ContextMenuEntry[] => {
     const layer = (id: string, label: string, vars?: Record<string, string>) => ({
       id, label, onSelect: () => { const item = builtInItem(`${BUILT_IN}/${id}`); if (item) void library.place(item, vars, label); else toast.show(t('timeline.editFail')); },
     });
+    /* a shape: @openfilm's 贴纸 pack's (nothing is built in, 0.5.0), by its name in the Community; put in the library
+       as it is used, as anything of the Community's is (its pack got with it); none listed (offline, never read): off */
+    const shape = (cid: string, before: string, label: string) => {
+      const item = itemByCid(cid) ?? builtInItem(`${BUILT_IN}/${before}`);
+      return { id: cid, label, disabled: !item, onSelect: () => {
+        if (!item) return;
+        if (item.by && !inLibrary(item, libraryAdded)) setAdded(item.group || item.id, true);
+        void library.place(item, undefined, label);
+      } };
+    };
     return [
       /* the words still: how they come in and go out is keyframes now, not the page's own */
       layer(TEXT_COMPONENT, t('canvas.layerText'), { '--in': 'none', '--loop': 'none', '--out': 'none' }),
       { id: 'sep-shapes', separator: true },
-      layer('layers/rectangle', t('canvas.layerRect')),
-      layer('layers/ellipse', t('canvas.layerEllipse')),
-      layer('layers/polygon', t('canvas.layerPolygon')),
-      layer('layers/star', t('canvas.layerStar')),
-      layer('layers/solid', t('canvas.layerSolid')),
+      shape('sticker/shape-rectangle', 'layers/rectangle', t('canvas.layerRect')),
+      shape('sticker/shape-ellipse', 'layers/ellipse', t('canvas.layerEllipse')),
+      shape('sticker/shape-polygon', 'layers/polygon', t('canvas.layerPolygon')),
+      shape('sticker/shape-star', 'layers/star', t('canvas.layerStar')),
+      shape('sticker/shape-solid', 'layers/solid', t('canvas.layerSolid')),
       { id: 'sep-group', separator: true },
       { id: 'group', label: t('canvas.layerGroup'), shortcut: '⌥G', disabled: !selectedBlocks.length || Boolean(motionComp),
         onSelect: () => { void makeCompound(selectedBlocks).then((err) => { if (err) toast.showError(err); }); } },

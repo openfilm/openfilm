@@ -196,6 +196,17 @@ export function libraryItemOfClip(src: string | undefined): LibraryItem | null {
   return byFolder.map.get(m[1]!) ?? null;
 }
 
+/**
+ * A thing of the library by its name in the Community (`transition/move-left`, `sticker/shape-star`): how the editor
+ * asks for one of its own uses since nothing is built in (0.5.0); null before the index is read, or when it lists none.
+ */
+let byCid: { of: LibraryIndex; map: Map<string, LibraryItem> } | null = null;
+export function itemByCid(cid: string): LibraryItem | null {
+  if (!index) return null;
+  if (byCid?.of !== index) byCid = { of: index, map: new Map(index.items.flatMap((item) => (item.cid ? [[item.cid, item] as const] : []))) };
+  return byCid.map.get(cid) ?? null;
+}
+
 /** A thing of the library by its `openfilm/` path, when the index has been read and has it. */
 export function builtInItem(path: string | null | undefined): LibraryItem | null {
   if (!path || !index || !path.startsWith(`${BUILT_IN}/`)) return null;
