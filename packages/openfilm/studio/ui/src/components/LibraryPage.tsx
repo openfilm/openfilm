@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, Pencil, FolderOpen, List, PanelRight,
+  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, Pencil, FolderOpen, List, PanelRight, FolderPlus, HardDrive,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -135,7 +135,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
   const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, 232);
   const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
-  const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
+  const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[]; end?: boolean } | null>(null);
   const barMenuAt = (from: HTMLElement, items: ContextMenuEntry[]) => { const r = from.getBoundingClientRect(); setBarMenu({ x: r.left, y: r.bottom + 4, items }); };
   const command = (id: string, icon: React.ReactNode, label: string, off: boolean, run: (from: HTMLElement) => void) => (
     <button key={id} type="button" className="files-command" data-files-command={id} aria-label={label} title={label} disabled={off} onClick={(e) => run(e.currentTarget)}>{icon}</button>
@@ -178,7 +178,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
      every file is done here (names, tags and notes), a folder's by Studio (its names, however deep) */
   const listingView = view === 'recent' || view === 'starred' || view === 'unused' || view === 'duplicates' ? view
     : collection && !collection.rule ? `collection:${collection.id}` : spot.startsWith('tag:') ? spot : folder ? '' : 'all';
-  const listing = useSavedListing(ready, true, { base: folder ? relOf(folder.path) : '', at: folder ? at : '', view: listingView, query: folder ? query : '' });
+  /* 全部文件: the library's folders and files, as an explorer has them (a folder opened in place, made here) */
+  const browsing = Boolean(folder) || spot === 'all';
+  const listing = useSavedListing(ready, true, { base: folder ? relOf(folder.path) : '', at: browsing ? at : '', view: browsing ? '' : listingView, query: browsing ? query : '' });
   /* a smart collection's rule is its filters, shown as chips to change and keep again */
   const smartLoaded = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -192,9 +194,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     if (!listing.ready) return null;
     const keep = listing.files.filter((file) => !inOwnPacks(file.path) && matchesRule(file, listing.meta[file.path], rule, starred)
       && (spot !== 'film' || film.inFilm.has(file.path))
-      && (folder || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
-    return { ...listing, files: keep };
-  }, [listing, JSON.stringify(rule), starred, words, folder, spot, film]);
+      && (browsing || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
+    /* the person's own packs' folder is 素材's */
+    return { ...listing, files: keep, dirs: listing.dirs.filter((d) => !inOwnPacks(d)) };
+  }, [listing, JSON.stringify(rule), starred, words, browsing, spot, film]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (next: string) => {
     setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); smartLoaded.current = null;
@@ -205,7 +208,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* the files picked, while they are still listed */
   const listed = new Set((shown?.files ?? []).map((f) => f.path));
   const chosen = selection.length > 1 ? selection.filter((f) => listed.has(f.path)) : picked && listed.has(picked.path) ? [picked] : [];
-  const crumbs = folder && at ? at.split('/') : [];
+  const crumbs = browsing && at ? at.split('/') : [];
   React.useEffect(() => { sideHistory.here({ page: 'library', place: spot, at: folder ? at : '' }); }, [spot, at, folder]);
   const chooseRef = React.useRef<(next: string) => void>(() => {});
   chooseRef.current = (next: string) => { if (next !== spot) choose(next); };
@@ -216,13 +219,15 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   }), []);
 
   /* bringing things in: into the folder shown, else the first of the person's */
-  const intoFolder = folder?.path ?? folders[0]?.path ?? SAVED;
-  const importFiles = async (from: HTMLElement) => {
-    if (folder) { commands.current?.import(from); return; }
-    const paths = await pickFromComputer(t('desktopNavigation.libImport'), false);
+  /* where what comes in goes: the folder open, else the first of the person's */
+  const intoFolder = folder ? (at ? `${folder.path}/${at}` : folder.path) : spot === 'all' && at ? `${SAVED}/${at}` : folders[0]?.path ?? SAVED;
+  /* brought in from this computer: files or a folder, copied (`auto`) or linked where they are */
+  const bringIn = async (what: 'files' | 'folder', mode: 'auto' | 'link') => {
+    const paths = await pickFromComputer(t(what === 'folder' ? 'desktopNavigation.libImportFolder' : 'desktopNavigation.libImport'), what === 'folder');
     if (paths === 'no-dialog' || !paths.length) return;
-    await savedActions.bring(paths, intoFolder, 'auto').catch(() => {});
+    await savedActions.bring(paths, intoFolder, mode).catch(() => {});
   };
+  const importFiles = async (_from?: HTMLElement) => bringIn('files', 'auto');
   const linkFolder = async () => {
     const paths = await pickFromComputer(t('assetLibrary.connectFolder'), true);
     if (paths === 'no-dialog' || !paths.length) return;
@@ -334,14 +339,22 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <button type="button" className="side-page-quiet" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
-            ) : <>
-              <button type="button" className="side-page-quiet" data-library-link onClick={() => void linkFolder()}>
-                <Link2 size={15} strokeWidth={1.8} aria-hidden />{t('assetLibrary.connectFolder')}
-              </button>
-              <button type="button" className="side-page-primary" data-library-import onClick={(event) => void importFiles(event.currentTarget)}>
-                <Upload size={15} strokeWidth={2} aria-hidden />{t('desktopNavigation.libImport')}
-              </button>
-            </>} />
+            ) : (
+              /* Import, and every other way in under its arrow (as the projects' New project) */
+              <span className="side-page-split" data-library-import="">
+                <button type="button" onClick={() => void bringIn('files', 'auto')}><Upload size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}</button>
+                <button type="button" aria-haspopup="menu" aria-expanded={Boolean(barMenu)} aria-label={t('desktopNavigation.libImportWays')} title={t('desktopNavigation.libImportWays')}
+                  onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setBarMenu(barMenu ? null : { x: r.right, y: r.bottom + 6, end: true, items: [
+                    { id: 'files', icon: <Upload size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libImportFiles'), onSelect: () => void bringIn('files', 'auto') },
+                    { id: 'folder', icon: <FolderPlus size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libImportFolder'), onSelect: () => void bringIn('folder', 'auto') },
+                    { id: 'link-files', icon: <Link2 size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libLinkFiles'), onSelect: () => void bringIn('files', 'link') },
+                    { id: 'sep', separator: true },
+                    { id: 'connect', icon: <HardDrive size={16} strokeWidth={1.6} />, label: t('desktopNavigation.libConnectDrive'), onSelect: () => void linkFolder() },
+                  ] }); }}>
+                  <ChevronDown size={14} strokeWidth={2} aria-hidden />
+                </button>
+              </span>
+            )} />
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
             <div className="library-drawer" data-library-drawer={kindSpot.cat}>
@@ -372,7 +385,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
             {/* the command bar (Windows 11's File Explorer's): what comes in; what is done to the files picked; the order,
                 the view, the filters, tidying up; at its end the switch of the details pane */}
             <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
-              <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
+              {command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), !browsing, () => commands.current?.newFolder())}
               <span className="files-sep" aria-hidden />
               {command('rename', <Pencil size={16} strokeWidth={1.7} />, t('assets.rename'), chosen.length !== 1, () => commands.current?.rename(chosen[0]!.path))}
               {command('star', <Star size={16} strokeWidth={1.7} fill={chosenStarred ? 'currentColor' : 'none'} />, t(chosenStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), !chosen.length,
@@ -381,13 +394,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 (el) => barMenuAt(el, assetPackItems(ownAll, chosen.map((f) => f.path), t('desktopNavigation.libNewPackName'), language, (pack) => choose(`cat:${pack.kind}`))))}
               {command('reveal', <FolderOpen size={16} strokeWidth={1.7} />, t('exportTray.reveal'), chosen.length !== 1, () => savedActions.reveal(chosen[0]!.path))}
               {command('delete', <Trash2 size={16} strokeWidth={1.7} />, t('assets.delete'), !chosen.length, () => { for (const f of chosen) void savedActions.remove(f.path); setPicked(null); setSelection([]); })}
-              <span className="files-sep" aria-hidden />
+              <span className="side-page-fill" />
+              <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
               {spot === 'duplicates' ? null : <>
-                <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={t(`media.sort_${sort}`)}
-                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
-                <SidePageMenuButton icon={display === 'list' ? <List size={15} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={15} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
-                  items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => show(size) })),
-                    { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => show('list') }]} />
                 <SidePageMenuButton icon={<ListFilter size={15} strokeWidth={1.8} aria-hidden />} label={chips.length ? `${t('desktopNavigation.libFilter')} · ${chips.length}` : t('desktopNavigation.libFilter')}
                   data={{ 'data-library-filter': String(chips.length) }} items={filterItems} />
               </>}
@@ -397,11 +406,17 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                   { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose('unused') },
                   { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose('duplicates') },
                 ]} />
-              <span className="side-page-fill" />
-              <button type="button" className="files-details-toggle" aria-pressed={detailsOn} onClick={() => keepDetails(!detailsOn)}>
-                <PanelRight size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libDetailsPane')}
+              {spot === 'duplicates' ? null : <>
+                <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={t(`media.sort_${sort}`)}
+                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
+                <SidePageMenuButton icon={display === 'list' ? <List size={15} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={15} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
+                  items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => show(size) })),
+                    { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => show('list') }]} />
+              </>}
+              <span className="files-sep" aria-hidden />
+              <button type="button" className="files-details-toggle" aria-pressed={detailsOn} aria-label={t('desktopNavigation.libDetailsPane')} title={t('desktopNavigation.libDetailsPane')} onClick={() => keepDetails(!detailsOn)}>
+                <PanelRight size={16} strokeWidth={1.7} aria-hidden />
               </button>
-              {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
             </div>
             {chips.length ? (
               /* the filters on, each taken off by its ×; all of them kept as a smart collection */
@@ -435,7 +450,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       selectedPath={chosen.length === 1 ? chosen[0]!.path : null}
                       onSelectFile={setPicked}
                       onFolderChange={setAt}
-                      onSearchChange={folder ? setQuery : undefined}
+                      onSearchChange={browsing ? setQuery : undefined}
                       onImport={onImport}
                       onMove={savedActions.move}
                       onDelete={savedActions.remove}
@@ -445,10 +460,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       onBring={(paths, into, mode) => savedActions.bring(paths, into, mode)}
                       browser={{
                         explorer: { title: placeName, onUp: () => {}, canUp: at !== '' },
-                        ...(folder ? {} : { flat: true }),
+                        ...(browsing ? {} : { flat: true }),
                         ...(view === 'recent' ? { recent: true } : {}),
                         display: { value: display, onChange: show },
-                        control: { sort, filter: 'all', query: folder ? query : '' },
+                        control: { sort, filter: 'all', query: browsing ? query : '' },
                         ...(goTo ? { folder: goTo } : {}),
                         transfer: savedActions.transfer,
                         commands,
@@ -493,6 +508,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
           </>}
         </div>
       </div>
+      {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} {...(barMenu.end ? { align: 'end' as const } : {})} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
     </SidePageFrame>
   );
 }

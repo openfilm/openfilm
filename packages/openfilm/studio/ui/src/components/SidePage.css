@@ -404,3 +404,8 @@
 /* 文件's toolbar as every Library page's (its search first), its commands and switch the explorer's */
 .files-commandbar { height: auto; padding: 22px var(--page-x, 32px) 14px; border-bottom: 0; gap: 4px; }
 .files-commandbar .side-page-search { flex: 0 1 280px; min-width: 160px; }
+/* 文件's toolbar: a rule under it, across the files and the details pane */
+.files-commandbar { padding: 18px var(--page-x, 32px) 12px; border-bottom: 1px solid var(--frame-line); }
+.files-commandbar .side-page-search { flex: 0 1 240px; min-width: 140px; height: 32px; }
+.files-details-toggle { width: 34px; padding: 0; justify-content: center; }
+.library-main .side-page-split { height: 32px; }
