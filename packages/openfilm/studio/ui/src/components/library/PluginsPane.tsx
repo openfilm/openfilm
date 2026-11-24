@@ -115,7 +115,7 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false }: {
+export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false, state = 'all' }: {
   line: PluginsLine;
   /** the place's sub-level asked for (a kind of plugin, a category of skill), from the desktop page's chip menus */
   sub?: string | null;
@@ -130,6 +130,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   onWorkbenchOn?: (plugin: Plugin) => void;
   /** drawn as a page of the Library (its head and search are the page's): its things only, in the Library's margins */
   bare?: boolean;
+  /** the person's own (`tools`), as the Library's filter shows them: all, those on, those off */
+  state?: 'all' | 'on' | 'off';
 }) {
   const t = useT();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
@@ -651,8 +653,21 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           ) };
       }),
     ];
+    /* the Library's filter: those on, or those off (what an agent brings of its own: under all only) */
+    const kept = (on: boolean) => state === 'all' || (state === 'on') === on;
+    const benchShown = benchItems.filter((it) => kept(it.plugin.on));
+    const connectorShown = connectorRows.filter((it) => kept(!it.dim));
+    const skillShown = skillRows.filter((it) => kept(!it.dim));
+    const agentSkills = state === 'all' ? agentsOwn : [];
+    const agentConnectors = state === 'all' ? connectors : [];
+    /* dragged while some are filtered out: those keep their places, the ones shown take theirs in the new order */
+    const orderWith = (ids: string[]) => {
+      const shownIds = new Set(ids);
+      let i = 0;
+      return benchItems.map((it) => (shownIds.has(it.plugin.id) ? ids[i++]! : it.plugin.id));
+    };
     const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
-      : !(showEditors && benchItems.length) && !(showConnectors && (connectorRows.length || connectors.length)) && !(showSkills && (skillRows.length || agentsOwn.length));
+      : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length)) && !(showSkills && (skillShown.length || agentSkills.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
       <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
@@ -678,15 +693,15 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             }))} />
           </Shelf>
         ) : null}
-        {showEditors && benchItems.length ? (
-          group(t('assetDrawer.tab_plugins'), benchItems.length > 1 ? t('assetDrawer.dragToSort') : undefined, <>
-            <BenchGrid items={benchItems} onOrder={(ids) => { void setWorkbenchOrder(ids); }} />
+        {showEditors && benchShown.length ? (
+          group(t('assetDrawer.tab_plugins'), benchShown.length > 1 ? t('assetDrawer.dragToSort') : undefined, <>
+            <BenchGrid items={benchShown} onOrder={(ids) => { void setWorkbenchOrder(orderWith(ids)); }} />
           </>)
         ) : null}
-        {showSkills && (skillRows.length || agentsOwn.length) ? (
+        {showSkills && (skillShown.length || agentSkills.length) ? (
           group(t('assetDrawer.tab_skills'), t('assetDrawer.note_mineSkills'), <>
-            {skillRows.length ? <GroupList items={skillRows} /> : null}
-            {agentsOwn.map((g) => (
+            {skillShown.length ? <GroupList items={skillShown} /> : null}
+            {agentSkills.map((g) => (
               <FoldedGroup key={`skills:${g.id}`} icon={BookOpenText} title={t('assetDrawer.agentSkillsTitle').replace('{name}', g.name)}
                 count={t('assetDrawer.agentSkillsCount').replace('{n}', String(g.skills.length)).replace('{on}', String(g.skills.filter((k) => k.allowed).length))}
                 footnote={t('assetDrawer.agentOwnNote').replace('{name}', g.name)}>
@@ -703,10 +718,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             <GroupList items={packRows} />
           </Shelf>
         ) : null}
-        {showConnectors && (connectorRows.length || connectors.length) ? (
+        {showConnectors && (connectorShown.length || agentConnectors.length) ? (
           group(t('assetDrawer.connectors'), t('assetDrawer.note_connectors'), <>
-            {connectorRows.length ? <GroupList items={connectorRows} /> : null}
-            {connectors.map((g) => (
+            {connectorShown.length ? <GroupList items={connectorShown} /> : null}
+            {agentConnectors.map((g) => (
               <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
                 count={t('assetDrawer.agentConnectorsCount').replace('{n}', String(g.servers.length))}
                 footnote={g.filtered ? t('assetDrawer.connectorsNote').replace('{name}', g.name) : t('assetDrawer.connectorsAll').replace('{name}', g.name)}>
@@ -720,7 +735,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ) : null}
         {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
           : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
-          : <Empty text={t(q ? 'assetDrawer.noSkillsFound' : 'assetDrawer.mineNone')} action={q ? undefined : { label: t(sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'), run: () => openPlugins({ line: sort === 'skills' ? 'skills' : 'plugins' }) }} />) : null}
+          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : 'assetDrawer.mineNone')} action={q || state !== 'all' ? undefined : { label: t(sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'), run: () => openPlugins({ line: sort === 'skills' ? 'skills' : 'plugins' }) }} />) : null}
       </PluginsPage>
     );
   }

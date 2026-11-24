@@ -434,3 +434,15 @@
 /* the rules between the panes: dragged, never lit (the pointer's resize cursor says they can be) */
 .library-edge:hover::after, .library-edge[data-dragging]::after { background: transparent; }
 .files-body .library-edge:hover::after, .files-body .library-edge[data-dragging]::after { background: var(--frame-line); }
+
+/* 插件和技能, as 文件's list: under the same toolbar (its rule), flat rows in the page's margins, no Settings boxes; a row
+   lit under the pointer, rounded, as a file's row; what an agent brings of its own folded under a rule */
+.library-pane-body { padding-top: 14px; }
+[data-library-pane-body] :is([data-group-list], [data-bench-grid]) { display: flex; flex-direction: column; gap: 2px; margin: 0 -12px; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+[data-library-pane-body] :is([data-group-list], [data-bench-grid]) > * { min-height: 60px; padding-left: 12px; border-radius: 10px; }
+[data-library-pane-body] [data-row-text] { border-top: 0; padding-right: 12px; }
+[data-library-pane-body] [data-folded-group] { margin-top: 16px; border: 0; border-top: 1px solid var(--frame-line); border-radius: 0; background: transparent; }
+[data-library-pane-body] [data-folded-group] > button { margin: 0 -12px; padding-inline: 12px; width: calc(100% + 24px); border-radius: 10px; }
+.library-pane-hint { margin: 0 0 10px; color: var(--text-muted); }
+/* every Library page's head: its one main thing in the same white button, as 文件's Import */
+.library-main .side-page-actions .side-page-primary { height: 32px; }

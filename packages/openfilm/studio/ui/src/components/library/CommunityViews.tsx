@@ -129,7 +129,7 @@ function RowText({ first, title, badges, summary, dim, end, control }: {
   first: boolean; title: string; badges?: React.ReactNode; summary?: string; dim?: boolean; end?: React.ReactNode; control?: React.ReactNode;
 }) {
   return (
-    <div className={`flex min-w-0 flex-1 items-center gap-3 self-stretch py-3 pr-4 ${first ? '' : 'border-t border-[var(--border)]'}`}>
+    <div data-row-text="" className={`flex min-w-0 flex-1 items-center gap-3 self-stretch py-3 pr-4 ${first ? '' : 'border-t border-[var(--border)]'}`}>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <span className={`truncate text-[14px] font-semibold tracking-[-0.01em] ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{title}</span>
@@ -149,7 +149,7 @@ export interface GroupItem { key: string; icon: React.ReactNode; title: string; 
 /** Rows in a group, as Settings lists things (Mine's skills, what can be updated). */
 export function GroupList({ items }: { items: readonly GroupItem[] }) {
   return (
-    <div className={GROUP}>
+    <div className={GROUP} data-group-list="">
       {items.map((it, i) => (
         <div key={it.key} {...opener(it.onOpen)} data-store-card={it.title} className={GROUP_ROW}>
           <span className={`shrink-0 ${it.dim ? 'opacity-45 grayscale-[.6]' : ''}`}>{it.icon}</span>

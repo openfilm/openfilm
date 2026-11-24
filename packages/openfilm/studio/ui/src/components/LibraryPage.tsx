@@ -43,7 +43,7 @@ import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
 import { api } from '@/api';
 import { CategoryIcon } from './library/icons';
 import {
-  nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch,
+  nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageViewSwitch,
   useWheelZoom, ZOOM_KEY, type TileSize,
 } from './SidePage';
 
@@ -173,6 +173,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   });
   const setSort = (next: MediaSort) => { setSortState(next); try { localStorage.setItem(TOOLS_KEY, JSON.stringify({ sort: next })); } catch { /* private window */ } };
   const [filters, setFilters] = React.useState<LibraryRule>({});
+  /* 插件和技能's filter: all of them, those on, those off */
+  const [toolState, setToolState] = React.useState<'all' | 'on' | 'off'>('all');
   const [gridSize, setGridSize] = React.useState<TileSize>(display === 'list' ? 'medium' : display);
   React.useEffect(() => { if (display !== 'list') setGridSize(display); }, [display]);
   const files = React.useRef<HTMLDivElement>(null);
@@ -205,7 +207,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   }, [listing, JSON.stringify(rule), starred, words, browsing, spot, film]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (next: string) => {
-    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); smartLoaded.current = null;
+    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
     try { localStorage.setItem(PLACE_KEY, next); } catch { /* private window */ }
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
@@ -339,11 +341,11 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         <div className="library-main">
           <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
             actions={kindSpot || spot === 'packs' ? (
-              <button type="button" className="side-page-quiet" onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
+              <button type="button" className="side-page-primary" onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
             ) : paneSpot ? (
-              <button type="button" className="side-page-quiet" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
+              <button type="button" className="side-page-primary" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
             ) : (
@@ -371,9 +373,17 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
           ) : paneSpot ? (
             /* the person's plugins and skills: managed as the Community's pane does, in the Library's margins */
             <>
-              <SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={paneSpot === 'tools' && !toolSort ? t('desktopNavigation.libSearchPlugins') : t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>
+              {/* the toolbar as 文件's: the search at its left; at its right the filter (all, on, off), its mark only */}
+              <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
+                <SidePageSearch value={query} onChange={setQuery} placeholder={paneSpot === 'tools' && !toolSort ? t('desktopNavigation.libSearchPlugins') : t('desktopNavigation.libSearchKind').replace('{name}', placeName)} />
+                <span className="side-page-fill" />
+                <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
+                  label={toolState === 'all' ? t('desktopNavigation.libFilter') : `${t('desktopNavigation.libFilter')} · ${t(toolState === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff')}`}
+                  data={toolState === 'all' ? { 'data-library-tool-filter': 'all' } : { 'data-active': '', 'data-library-tool-filter': toolState }}
+                  items={(['all', 'on', 'off'] as const).map((id) => ({ id, label: t(id === 'all' ? 'desktopNavigation.libShowAll' : id === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff'), checked: toolState === id, onSelect: () => setToolState(id) }))} />
+              </div>
               <div className="library-pane" data-library-pane={paneSpot}>
-                <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare />
+                <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} />
               </div>
             </>
           ) : empty ? (
