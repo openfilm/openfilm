@@ -52,7 +52,6 @@ import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { isClipMotion } from '@/lib/clip-presets';
-import { packKey, shelfActions, useLibraryPlaces } from '@/lib/library-places';
 import { AssetViewer, type Viewed } from '../viewer/AssetViewer';
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
@@ -200,22 +199,18 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const library = useLibraryIndex();
   /* the community's packs and things added to the library; OpenFilm's own are in it unless taken out of the drawer */
   const added = useLibraryAdded();
-  const { hidden } = useLibraryPlaces();
-  const packIn = (p: LibraryPack) => (p.official ? !hidden.includes(packKey(p.group)) : added.includes(p.id));
+  const packIn = (p: LibraryPack) => added.includes(p.id);
   /* a pack got: in the library under 社区, media too (kept in 我的 as well only when the person says so, from the drawer) */
   const addPack = (p: LibraryPack) => {
-    if (p.official) { void shelfActions.hide(packKey(p.group), false); return; }
     setAdded(p.id, true); seePackVersion(p);
   };
   /* a thing alone got: in the library under 社区 */
-  /* a pack taken out of the library: one of OpenFilm's own hidden from the drawer (got back here), any other let go
-     (media saved into a folder of the person's stay theirs) */
+  /* a pack taken out of the library: let go (media saved into a folder of the person's stay theirs) */
   const removePack = (p: LibraryPack) => {
-    if (p.official) { void shelfActions.hide(packKey(p.group), true); return; }
     setAdded(p.id, false);
   };
   /* a community pack got, whose catalog has a newer version than the one the person got */
-  const packNewer = (p: LibraryPack) => !p.official && packIn(p) && Boolean(p.version) && (p.version ?? 0) > seenPackVersion(p);
+  const packNewer = (p: LibraryPack) => packIn(p) && Boolean(p.version) && (p.version ?? 0) > seenPackVersion(p);
   /* got again at its newer version: read from the catalog as it is */
   const updatePack = (p: LibraryPack) => {
     seePackVersion(p);
@@ -454,7 +449,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   ) : null;
   /* the Community's packs of a kind (none: of every kind); a thing listed alone is among the things, not here */
   const packsOf = (kind: FeatureKind | null) => (library?.packs ?? [])
-    .filter((p) => !p.official && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
+    .filter((p) => !p.retired && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
   /* the library's things as what they are: moving pictures, stickers, words in a grid; sounds and music in a list;
      each with one thing to do, adding it to the library */
   const assetTile = (it: LibraryItem, i: number, list: readonly LibraryItem[]) => (
@@ -651,7 +646,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       <span className="relative block h-9 w-9 overflow-hidden rounded-[9px] bg-[var(--bg-pressed)]"><PackCover pack={p} first={packItems(library, p)[0]} lang={lang} /></span>
     );
     const packRows: GroupItem[] = [
-      ...(library?.packs ?? []).filter((p) => !p.lone && !p.official && added.includes(p.id) && matches(nameOf(p.name, lang), p.by)).map((p): GroupItem => {
+      ...(library?.packs ?? []).filter((p) => !p.lone && added.includes(p.id) && matches(nameOf(p.name, lang), p.by)).map((p): GroupItem => {
         const name = nameOf(p.name, lang);
         const newer = packNewer(p);
         return { key: `pack:${p.id}`, icon: packThumb(p), title: name, onOpen: () => open(`${PACK_PAGE}${p.id}`),
@@ -775,7 +770,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* everyone with work here, the most first: their plugins and skills, their films, their packs */
   const creatorsOf = () => {
     const counts = new Map<string, number>();
-    const owners = [...offered.map(ownerOf), ...examples.map((e) => e.owner?.toLowerCase() ?? ''), ...(library?.packs ?? []).filter((p) => !p.official).map((p) => p.by?.toLowerCase() ?? '')];
+    const owners = [...offered.map(ownerOf), ...examples.map((e) => e.owner?.toLowerCase() ?? ''), ...(library?.packs ?? []).filter((p) => !p.retired).map((p) => p.by?.toLowerCase() ?? '')];
     for (const who of owners) if (who) counts.set(who, (counts.get(who) ?? 0) + 1);
     return [...counts].map(([name, count]) => ({ name, count })).filter((m) => matches(m.name, makerName(m.name))).sort((a, b) => b.count - a.count);
   };
@@ -835,7 +830,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
      above shows already, each with the way to all of it: the page stands with no shelf picked at all. Searched: what
      matches, of every kind */
   if (line === 'featured') {
-    const communityPacks = (library?.packs ?? []).filter((p) => !p.official);
+    /* what the Community lists now: one its maker took out stays only in the libraries that have it */
+    const communityPacks = (library?.packs ?? []).filter((p) => !p.retired);
     const picked = q ? [] : shelvesShown(featured, { skills: offered, examples, packs: communityPacks, assets: library?.items ?? [] });
     const onShelf = new Set(picked.flatMap((x) => x.things.map((thing) => thing.key)));
     /* how many things of theirs are here: their plugins and skills, their films, their packs and the things listed alone */
@@ -1405,7 +1401,7 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
     ? <button type="button" onClick={onAuthor} className="inline-flex items-center gap-1 text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline">{makerName(pack.by)}{byOpenFilm(pack.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</button>
     : <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">{pack.by ?? 'OpenFilm'}{pack.by ? null : <BadgeCheck size={13} strokeWidth={2} aria-hidden />}</span>;
   /* one the Community lists (not OpenFilm's own library, not a thing listed alone): liked, saved and talked about there */
-  const entry = pack.official ? null : packEntry(pack);
+  const entry = packEntry(pack);
   const actions = !here ? <PageButton kind="main" onClick={onAdd}>{t('assetDrawer.get')}</PageButton> : (
     <>
       {newer ? <PageButton kind="main" onClick={onUpdate}><RefreshCw size={13} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</PageButton> : null}
@@ -1426,20 +1422,18 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
           { key: 'maker', name: t('assetDrawer.factMaker'), value: pack.by ? makerName(pack.by) : t('assetDrawer.skillsOfficial') },
           { key: 'kind', name: t('assetDrawer.factKind'), value: kinds },
           { key: 'count', name: t('assetDrawer.factCount'), value: items.length.toLocaleString() },
-          pack.version && !pack.official ? { key: 'version', name: t('assetDrawer.factVersion'), value: `v${pack.version}` } : null,
+          pack.version ? { key: 'version', name: t('assetDrawer.factVersion'), value: `v${pack.version}` } : null,
           { key: 'license', name: t('assetDrawer.factLicense'), value: pack.license ?? t('assetDrawer.licenseFree') },
           { key: 'state', name: t('assetDrawer.factState'), value: t(!here ? 'assetDrawer.stateNotGot' : newer ? 'assetDrawer.packNewer' : 'assetDrawer.stateGot') },
         ]} />
       )}>
-      {here ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t(pack.official ? 'assetDrawer.packOfficialNote' : 'assetDrawer.packSyncNote')}</p> : null}
+      {here ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t('assetDrawer.packSyncNote')}</p> : null}
       {view}
       {entry ? <CommentsSection entry={entry} /> : null}
       {/* the quiet end: reporting one from the community, in a letter to OpenFilm that names it */}
-      {pack.official ? null : (
-        <a href={reportHref(`the pack ${pack.id}`)} data-pack-report="" className="mt-8 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
-          <Flag size={13} aria-hidden />{t('gallery.report')}
-        </a>
-      )}
+      <a href={reportHref(`the pack ${pack.id}`)} data-pack-report="" className="mt-8 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
+        <Flag size={13} aria-hidden />{t('gallery.report')}
+      </a>
     </DetailShell>
   );
 }
@@ -1765,10 +1759,10 @@ export function QuickSearch({ anchor, term, projectId, onSeeAll, onClose }: {
   const skillsFound = catalog.filter((k) => !isPlugin(k) && hit(words(k).title, words(k).summary, k.name, k.uid)).slice(0, 3);
   const ownPlugins = own.filter((p) => !p.soon && Boolean(p.workbench || p.tab || p.mcpServers) && hit(pluginWords(p).title, pluginWords(p).summary, p.id));
   const theirPlugins = catalog.filter((k) => isPlugin(k) && hit(words(k).title, words(k).summary, k.name, k.uid));
-  const packs = (library?.packs ?? []).filter((p) => !p.official && !p.lone && hit(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : null)).slice(0, 3);
+  const packs = (library?.packs ?? []).filter((p) => !p.retired && !p.lone && hit(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : null)).slice(0, 3);
   /* the people: everyone with work here, the most first */
   const counts = new Map<string, number>();
-  for (const who of [...catalog.filter((k) => communityOf(k)).map(ownerOf), ...examples.map((e) => e.owner?.toLowerCase() ?? ''), ...(library?.packs ?? []).filter((p) => !p.official).map((p) => p.by?.toLowerCase() ?? '')]) {
+  for (const who of [...catalog.filter((k) => communityOf(k)).map(ownerOf), ...examples.map((e) => e.owner?.toLowerCase() ?? ''), ...(library?.packs ?? []).filter((p) => !p.retired).map((p) => p.by?.toLowerCase() ?? '')]) {
     if (who) counts.set(who, (counts.get(who) ?? 0) + 1);
   }
   const people = [...counts].filter(([name]) => hit(name, makerName(name))).sort((a, b) => b[1] - a[1]).slice(0, 3);
