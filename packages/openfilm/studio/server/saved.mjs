@@ -475,6 +475,30 @@ async function copyIn(from, files, to, fresh = false) {
  * @returns {Promise<{ clip: Record<string, unknown> & { src: string }, keyframes?: Record<string, string> } | { clips: { track: number, at: number, clip: Record<string, unknown> & { src: string } }[], keyframes?: Record<string, string> } | { path: string }>}
  */
 export async function takeSaved(root, path, options = {}) {
+  const taken = await takeOnce(root, path, options);
+  await creditTaken(root, path);
+  return taken;
+}
+
+/**
+ * A thing of the Community's whose licence asks to be credited (`credit`, an emoji's MIT notice): its line in the
+ * project's CREDITS.md (as an example film keeps its own), written once. Its licence's text came with its files.
+ * @param {string} root @param {unknown} path
+ */
+async function creditTaken(root, path) {
+  if (typeof path !== 'string' || !path.startsWith(`${BUILT_IN}/community/`)) return;
+  const rel = path.slice(BUILT_IN.length + 1);
+  const item = /** @type {{ id: string, cid?: string, name?: Record<string, string>, credit?: string, license?: string }[]} */ (/** @type {{ items: unknown[] }} */ (libraryIndex()).items).find((it) => it.id === rel);
+  if (!item?.credit) return;
+  const line = `- ${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel}): ${item.credit}${item.license ? ` — ${item.license}` : ''}`;
+  const file = join(root, 'CREDITS.md');
+  const was = await readFile(file, 'utf8').catch(() => '');
+  if (was.split('\n').includes(line)) return;
+  await writeFile(file, `${was ? `${was.replace(/\n*$/, '')}\n` : '# Credits\n\n'}${line}\n`);
+}
+
+/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' }} options */
+async function takeOnce(root, path, options) {
   const builtIn = typeof path === 'string' && path.startsWith(`${BUILT_IN}/`);
   const lib = builtIn ? builtInRoot() : await libraryRoot();
   const rel = builtIn ? /** @type {string} */ (path).slice(BUILT_IN.length + 1) : libraryRel(path);

@@ -1424,7 +1424,9 @@ function AssetLightbox({ items, at, lang, onAt, onClose, packOf: packOfItem, pac
                 <button type="button" onClick={() => onPack(pack)} className="inline-flex items-center gap-0.5 underline-offset-2 hover:text-[var(--text)] hover:underline">
                   {t('assetDrawer.inPackLine').replace('{name}', nameOf(pack.name, lang))}<ChevronRight size={13} aria-hidden /></button></> : null}
               <span aria-hidden>·</span>
-              <span>{pack?.license || t('assetDrawer.licenseFree')}</span>
+              <span>{item.license ?? (pack?.license || t('assetDrawer.licenseFree'))}</span>
+              {/* what a film using it credits, when its licence asks (it is written in the film's CREDITS.md as it goes in) */}
+              {item.credit ? <><span aria-hidden>·</span><span data-asset-credit="">{item.credit}</span></> : null}
             </p>
           </div>
           {items.length > 1 ? <span className="text-[12.5px] tabular-nums text-[var(--text-faint)]">{at + 1} / {items.length}</span> : null}

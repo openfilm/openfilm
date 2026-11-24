@@ -69,6 +69,12 @@ export interface LibraryItem {
   lap?: boolean;
   /** A fade: which of the timeline's transitions. */
   fade?: Extract<TransitionKind, 'dissolve' | 'dip-black' | 'dip-white'>;
+  /** A thing of the Community: its name there (`sticker/emoji-heart`, the same across its versions), its licence
+   *  (SPDX), where it came from, and what a film using it credits when its licence asks. */
+  cid?: string;
+  license?: string;
+  source?: { kind: 'own' } | { kind: 'cc0'; url: string } | { kind: 'ai'; tool: string } | { kind: 'third-party'; name: string; url: string };
+  credit?: string;
 }
 
 export interface LibraryIndex {
@@ -491,11 +497,28 @@ export function useLibraryAdded(): readonly string[] {
   );
   React.useEffect(() => {
     if (added) return;
-    void fetch('/api/library/added', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { ids?: string[] } | null) => {
-      if (body && Array.isArray(body.ids)) { added = body.ids; tellAdded(); }
+    void fetch('/api/library/added', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { ids?: string[]; offer?: string[] } | null) => {
+      if (body && Array.isArray(body.ids)) { added = body.ids; offer = Array.isArray(body.offer) ? body.offer : []; tellAdded(); }
     });
   }, []);
   return seen ?? [];
+}
+
+/** Starter packs the Community started after this library was made: offered once, never put in unasked. */
+let offer: readonly string[] = [];
+export function useDefaultsOffer(): readonly string[] {
+  useLibraryAdded();
+  return React.useSyncExternalStore((fn) => { addedSeen.add(fn); return () => { addedSeen.delete(fn); }; }, () => offer, () => offer);
+}
+
+/** The starter packs offered, answered: put in the library (`add`) or not; either way not offered again. */
+export function answerDefaults(ids: readonly string[], add: boolean): void {
+  offer = offer.filter((id) => !ids.includes(id));
+  if (add) added = [...new Set([...(added ?? []), ...ids])];
+  tellAdded();
+  void fetch('/api/library/defaults', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids, add }) })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((body: { ids?: string[]; offer?: string[] } | null) => { if (body && Array.isArray(body.ids)) { added = body.ids; offer = Array.isArray(body.offer) ? body.offer : offer; tellAdded(); } });
 }
 
 /** Add a pack or a thing of the community to the library, or take it out: shown at once, then kept. */

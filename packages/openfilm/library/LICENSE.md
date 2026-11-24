@@ -1,6 +1,14 @@
 # OpenFilm's library
 
-Everything in OpenFilm's library can be used in any film, commercial or not, changed and shared, with no need to
+OpenFilm's library is moving into the Community as @openfilm's packs, each thing with its own licence, source and
+credit there (`moved.json` says what each thing here is called in the Community). What stays here is the editor's own:
+its fades, its line of words with its typefaces, the text's and clips' animations its inspectors list, its shapes and
+the filters' layer.
+
+The typefaces of the line of words (`text/text/files/fonts/`) are under the SIL Open Font License 1.1, each with its
+license beside it: Smiley Sans (© atelierAnchor) and ZCOOL KuaiLe (© The ZCOOL KuaiLe Project Authors).
+
+Everything else in OpenFilm's library can be used in any film, commercial or not, changed and shared, with no need to
 credit anyone.
 
 - The transitions, effects, text, stickers that move, filters and templates are made by the OpenFilm contributors:

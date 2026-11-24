@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { BUILT_IN, builtInRoot, catalogFiles, fetchLibrary, libraryIndex, refreshCommunity } from '../studio/server/library.mjs';
+import { BUILT_IN, builtInRoot, catalogFiles, fetchLibrary, libraryIndex, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
 import { CJK, fold, readText, stem, tagsIn, vocabulary, wordsOf } from './library-words.mjs';
 
 /** What can be looked for, and the library's category of each. */
@@ -271,7 +271,9 @@ export async function searchLibrary(kind, query, o = {}) {
   const at = library();
   const { nearest } = await import('./library-semantic.mjs');
   /* what the service has that this catalog has not (a newer library's) is left out */
-  const near = (await nearest(query, KINDS[kind], DEPTH))?.filter(([id]) => at.items.get(id)?.cat === KINDS[kind]);
+  /* the service knows OpenFilm's own by the ids they had before they were the Community's: each by its id now */
+  const near = (await nearest(query, KINDS[kind], DEPTH))?.map(([id, cos]) => /** @type {[string, number]} */ ([at.items.has(id) ? id : resolveLibraryId(id) ?? id, cos]))
+    .filter(([id]) => at.items.get(id)?.cat === KINDS[kind]);
   if (!near) return { found: words.slice(0, o.limit ?? 8), worded: words.length > 0 };
   /** @type {Map<string, Found & { fused: number }>} */
   const all = new Map(words.map((r, i) => [r.item.id, { ...r, fused: 1 / (RRF_K + i) }]));
@@ -351,7 +353,7 @@ export async function libraryGet(verb, flags) {
   for (const [name, value] of Object.entries(given)) if (typeof value !== 'string') return wrong(`--${name} takes a value, once`);
   const { prompt, sec, limit, take } = /** @type {Record<string, string | undefined>} */ (given);
   if (take !== undefined) {
-    if (take.startsWith('community/') || take.startsWith(`${BUILT_IN}/community/`)) await refreshCommunity();
+    await refreshCommunity();
     return takeOne(verb, take);
   }
   if (!prompt?.trim()) return wrong(`what to look for, please: \`openfilm get ${verb} --prompt "${EXAMPLES[verb]}"\``);
@@ -408,7 +410,9 @@ const EXAMPLES = /** @type {Record<string, string>} */ ({
  * @returns {Promise<{ code: number, lines: string[] }>}
  */
 async function takeOne(verb, asked) {
-  const id = asked.replace(new RegExp(`^${BUILT_IN}/`), '');
+  const given = asked.replace(new RegExp(`^${BUILT_IN}/`), '');
+  /* by its id, its name in the Community (`sticker/emoji-heart`), or the id it had before it moved there */
+  const id = library().items.has(given) ? given : resolveLibraryId(given) ?? given;
   const item = library().items.get(id);
   if (!item || item.cat !== KINDS[LIBRARY_VERBS[verb].kind]) {
     return { code: 2, lines: [`openfilm get ${verb}: no ${asked} here; \`openfilm get ${verb} --prompt <what>\` says what there is`] };

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { cleanName, inside } from './files.mjs';
 import { LIBRARY, libraryPath, libraryRoot } from './saved.mjs';
+import { packNow } from './library.mjs';
 
 const SHELF_FILE = '.openfilm-shelf.json';
 /** The first place's name when no window has said the person's word for it yet. */
@@ -28,23 +29,26 @@ function readFile() {
   try { return JSON.parse(readFileSync(join(savedRoot(), SHELF_FILE), 'utf8')); } catch { return null; }
 }
 
-/** The order of the side bar's folders and packs, or null when it was never made (the library is as older versions left it). */
+/** A pack of OpenFilm's groups (or of a name moved) by its Community name once the Community has it; anything else as it is. @param {unknown} entry @returns {string} */
+const now = (entry) => (String(entry).startsWith('pack:') ? `pack:${packNow(String(entry).slice(5))}` : String(entry));
+
+/** The order of the side bar's folders and packs, or null when it was never made (the library is as older versions left it). @returns {string[] | null} */
 export function readShelf() {
   const raw = readFile()?.shelf;
-  return Array.isArray(raw) ? [...new Set(raw.filter(valid))] : null;
+  return Array.isArray(raw) ? [...new Set(raw.filter(valid).map(now))] : null;
 }
 
-/** OpenFilm's own packs taken out of the library (`pack:<group>`). */
+/** OpenFilm's own packs taken out of the library (`pack:<group>`), by their Community names now. @returns {string[]} */
 export function readHidden() {
   const raw = readFile()?.hidden;
-  return Array.isArray(raw) ? [...new Set(raw.filter((e) => typeof e === 'string' && PACK.test(e)))] : [];
+  return Array.isArray(raw) ? [...new Set(raw.filter((e) => typeof e === 'string' && PACK.test(e)).map(now))] : [];
 }
 
 /** @param {unknown} entries @param {unknown} [hidden] kept as it is when not given */
 export function writeShelf(entries, hidden) {
   const bad = (/** @type {unknown} */ list) => !Array.isArray(list) || list.length > 2000;
   if (bad(entries) || (hidden !== undefined && bad(hidden))) throw Object.assign(new Error('A list of library folders and packs, please.'), { status: 400 });
-  const next = [...new Set(/** @type {unknown[]} */ (entries).filter(valid))];
+  const next = /** @type {string[]} */ ([...new Set(/** @type {unknown[]} */ (entries).filter(valid))]);
   const out = hidden === undefined ? readHidden() : [...new Set(/** @type {unknown[]} */ (hidden).filter((e) => typeof e === 'string' && PACK.test(e)))];
   const root = savedRoot();
   mkdirSync(root, { recursive: true });

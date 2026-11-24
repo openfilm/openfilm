@@ -1,9 +1,25 @@
 // @ts-check
-/** The approved community catalog and its content-addressed files. */
+/**
+ * The approved community catalog and its content-addressed files. OpenFilm's own library is in it too, as @openfilm's
+ * packs (marked by their maker, nothing else).
+ *
+ *   v2   `…/community/v2/catalog.json`: every pack, its words, licence, version and count, and the shard of its things
+ *        (`shards/<sha256>.json`, never changed once published); the starter packs, what a new OpenFilm has in its
+ *        library. What OpenFilm reads now.
+ *   v1   `…/community/v1/catalog.json`: the catalog an OpenFilm of before reads; read here only while no v2 is known.
+ *
+ * Both name their files by SHA-256 (`…/v1/blobs/<sha256>`); a thing's files are kept, checked, in the shared cache
+ * under its place (`community/v1/<category>/<slug>-v<version>-<revision>/…`), so every OpenFilm on this computer, of
+ * before or now, keeps one copy. The v2 catalog read last and its shards are kept there too (`community/v2/`), so the
+ * library works offline. A new OpenFilm comes with a seed (library-seed/ in the package, or OPENFILM_LIBRARY_SEED): the
+ * starter packs' catalog, shards and smaller files as the Community published them, the same places, so its library
+ * works before it is ever online; whatever the Community publishes later is read over it.
+ */
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PREFIX = 'community/v1';
 const MAX_CATALOG = 2 * 1024 * 1024;
@@ -21,8 +37,9 @@ const ANY_ITEM = /^[a-z][a-z0-9-]{0,31}\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TEXT_VAR = /^--[a-z][a-z0-9-]{0,39}$/;
 /** How a sticker may move while shown (its page and its tile draw the same keyframes) */
 const STICKER_IDLE = ['bounce', 'wiggle', 'pulse', 'float', 'spin', 'pop'];
-const textVars = (/** @type {any} */ vars) => vars && typeof vars === 'object' && !Array.isArray(vars) && Object.keys(vars).length >= 1 && Object.keys(vars).length <= 24 &&
-  Object.entries(vars).every(([key, value]) => TEXT_VAR.test(key) && typeof value === 'string' && value.length <= 200 && /^[\x20-\x7e]*$/.test(value) &&
+/* v1 holds a value to 200 characters; v2 to 1000 (a long shadow of many steps) */
+const textVars = (/** @type {any} */ vars, max = 200) => vars && typeof vars === 'object' && !Array.isArray(vars) && Object.keys(vars).length >= 1 && Object.keys(vars).length <= 24 &&
+  Object.entries(vars).every(([key, value]) => TEXT_VAR.test(key) && typeof value === 'string' && value.length <= max && /^[\x20-\x7e]*$/.test(value) &&
     !/[<>{};\\@]/.test(value) && !/\b(?:url|image-set|image|src|expression|var)\s*\(/i.test(value));
 const numbers = (/** @type {unknown} */ list, /** @type {number} */ n, /** @type {number} */ lo, /** @type {number} */ hi) => Array.isArray(list) && list.length === n && list.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi);
 const gradeOk = (/** @type {any} */ g) => g && typeof g === 'object' && !Array.isArray(g) && Object.keys(g).length >= 1 &&
@@ -32,17 +49,27 @@ const languages = ['en', 'zh-CN', 'ja', 'ko', 'es'];
 const sha256 = (/** @type {Buffer} */ bytes) => createHash('sha256').update(bytes).digest('hex');
 const endpoint = () => (process.env.OPENFILM_COMMUNITY_LIBRARY_URL ??
   `${(process.env.OPENFILM_LIBRARY_URL || 'https://openfilm.dev/library').replace(/\/+$/, '')}/${PREFIX}`).replace(/\/+$/, '');
+/** v2 beside v1: `…/community/v1` → `…/community/v2` (another address: OPENFILM_COMMUNITY_LIBRARY_V2_URL) */
+const endpointV2 = () => (process.env.OPENFILM_COMMUNITY_LIBRARY_V2_URL ?? (/\/v1$/.test(endpoint()) ? endpoint().replace(/\/v1$/, '/v2') : `${endpoint()}/v2`)).replace(/\/+$/, '');
+/** The licences a thing may have (any use, commercial too); one of another is left out. */
+export const LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'MIT', 'OFL-1.1'];
+const MAX_SHARD = 8 * 1024 * 1024;
+/** Where the catalog read last and its shards are kept, and where the seed is: set by library.mjs (its cache). */
+let cacheRoot = () => '';
+export const seedRoot = () => process.env.OPENFILM_LIBRARY_SEED || fileURLToPath(new URL('../../library-seed', import.meta.url));
+/** @param {() => string} cache */
+export function useCommunityCache(cache) { cacheRoot = cache; }
 
 /** @typedef {{ sha256: string, bytes: number }} Blob */
-/** @typedef {{ group: string, id: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number }} Item */
+/** @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, energy?: number, bpm?: number, loop?: boolean }} Item */
 /**
  * A pack: things of one maker's put together (a music pack of forty pieces), or one thing listed alone, as a pack of
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
  * each category it has things in.
- * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true }} Pack
+ * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, count?: number }} Pack
  */
-/** @typedef {{ items: Item[], groups: Record<string, { id: string, name: Record<string,string>, by: string }[]>, packs: Pack[], files: Map<string, Blob>, bundles: Map<string,string[]> }} Catalog */
-const empty = () => /** @type {Catalog} */ ({ items: [], groups: {}, packs: [], files: new Map(), bundles: new Map() });
+/** @typedef {{ items: Item[], groups: Record<string, { id: string, name: Record<string,string>, by: string }[]>, packs: Pack[], files: Map<string, Blob>, bundles: Map<string,string[]>, starter: string[], version: 1 | 2 }} Catalog */
+const empty = () => /** @type {Catalog} */ ({ items: [], groups: {}, packs: [], files: new Map(), bundles: new Map(), starter: [], version: 1 });
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 let catalog = empty();
 let last = '';
@@ -154,7 +181,7 @@ function decode(json) {
     pack.items.push(itemId);
     const groups = (result.groups[kind] ??= []);
     if (!groups.some((g) => g.id === pack.id)) groups.push({ id: pack.id, name: pack.name, by: pack.by });
-    const common = { id: itemId, cat: kind, group: pack.id, name, about, tags, by, durationMs };
+    const common = { id: itemId, cid: id, cat: kind, group: pack.id, name, about, tags, by, durationMs };
     result.items.push(isMedia
       ? { ...common, kind: 'file', media, ...(media === 'video' ? { poster: `${base}/poster.jpg` } : {}) }
       /* OpenFilm's text component draws a text style; a filter's picture is shown with its grade; a sticker is a page */
@@ -162,7 +189,7 @@ function decode(json) {
       : kind === 'filter' ? { ...common, kind: 'look', grade, sample: `${base}/sample.jpg` }
       : kind === 'template' ? { ...common, kind: 'group', slots, poster: `${base}/poster.jpg` }
       : kind === 'sticker' ? { ...common, kind: 'page', src: 'sticker.html', w, h, fit: 0.32, poster: `${base}/${picture}`, ...(idle ? { idle } : {}) }
-      : { id: itemId, cat: kind, group: pack.id, kind: audio ? 'sound' : 'page',
+      : { id: itemId, cid: id, cat: kind, group: pack.id, kind: audio ? 'sound' : 'page',
         name, about, tags, by, durationMs, ...(!audio ? { src: 'overlay.html', ...(kind === 'transition' ? { place: /** @type {const} */ ('cut') } : {}) } : {}) });
   }
   /* a pack keeps only the things the catalog has (in its own order); one left with none is no pack */
@@ -174,26 +201,224 @@ function decode(json) {
   return result;
 }
 
+const SLUG2 = /^[a-z0-9_]+(?:-[a-z0-9_]+)*$/;
+const NAME2 = /^[a-zA-Z0-9_-]{1,39}$/;
+const KEY2 = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
+const isObject = (/** @type {unknown} */ v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * One thing of a v2 shard, as the library reads it, into `result` (its files, its bundle, its group): its place, or
+ * null when it is of a kind, licence or shape this OpenFilm does not know (skipped, the rest still read). What does not
+ * hold at all throws.
+ * @param {any} record @param {Pack} pack @param {Catalog} result @param {Set<string>} seen @returns {string | null}
+ */
+function decodeThing(record, pack, result, seen) {
+  const { id, version, revision, name, about, tags, by, durationMs, files, license, source, credit } = record ?? {};
+  const kind = typeof id === 'string' && id.length < 100 ? ITEM.exec(id)?.[1] : undefined;
+  if (!kind) {
+    if (typeof id === 'string' && ANY_ITEM.test(id)) return null;
+    throw new Error('Invalid community item');
+  }
+  if (seen.has(id) || !Number.isSafeInteger(version) || version < 1 || !HEX.test(revision) || typeof by !== 'string' || by.toLowerCase() !== pack.by.toLowerCase() ||
+      !name || !languages.every((lang) => typeof name[lang] === 'string' && name[lang].trim() && name[lang].length <= 60) ||
+      typeof about !== 'string' || about.length > 300 || !Array.isArray(tags) || tags.length > 12 || !tags.every((t) => typeof t === 'string' && /^[a-z0-9-]{1,40}$/.test(t)) ||
+      !Number.isInteger(durationMs) || durationMs < 0 || durationMs > 3_600_000 || !isObject(files) ||
+      (credit !== undefined && (typeof credit !== 'string' || credit.length > 200))) throw new Error('Invalid community item');
+  if (license !== undefined && !LICENSES.includes(license)) return null;
+  seen.add(id);
+  const media = kind === 'media';
+  for (const [key, file] of Object.entries(files)) {
+    const limit = media && key.startsWith('community-media-') ? MAX_MEDIA : MAX_FILE;
+    if (!KEY2.test(key) || key.split('/').some((part) => part.startsWith('.')) || !isObject(file) || !HEX.test(file.sha256) || !Number.isInteger(file.bytes) || file.bytes < 1 || file.bytes > limit) throw new Error('Invalid community file');
+  }
+  const has = (/** @type {string} */ key) => Object.hasOwn(files, key);
+  const base = `${PREFIX}/${id}-v${version}-${revision}`;
+  const slug = id.slice(id.indexOf('/') + 1);
+  const basename = `community-${kind}-${slug}`;
+  const common = { cid: id, cat: kind, group: pack.id, name, about, tags, by, durationMs, ...(license ? { license } : {}), ...(isObject(source) ? { source } : {}), ...(credit ? { credit } : {}) };
+  /** @type {Item | null} */
+  let item = null;
+  /** @type {string[] | null} */
+  let bundle = null;
+  if (kind === 'sound' || kind === 'music') {
+    const sound = [`${basename}.m4a`, `${basename}.mp3`].find(has);
+    if (!sound || !has(`waves/${basename}.png`)) return null;
+    item = /** @type {Item} */ ({ ...common, id: `${base}/${sound}`, kind: 'sound',
+      ...(Number.isInteger(record.energy) ? { energy: record.energy } : {}), ...(typeof record.bpm === 'number' ? { bpm: record.bpm } : {}), ...(typeof record.loop === 'boolean' ? { loop: record.loop } : {}) });
+  } else if (media) {
+    const ext = MEDIA_EXT[/** @type {'video' | 'image' | 'audio'} */ (record.media)];
+    const file = ext?.map((e) => `${basename}.${e}`).find(has);
+    if (!file) return null;
+    item = /** @type {Item} */ ({ ...common, id: `${base}/${file}`, kind: 'file', media: record.media, ...(record.media === 'video' && has('poster.jpg') ? { poster: `${base}/poster.jpg` } : {}) });
+  } else if (kind === 'text' && record.vars !== undefined) {
+    if (!textVars(record.vars, 1000)) return null;
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'textstyle', vars: record.vars, w: Number.isInteger(record.w) ? record.w : 1600, h: Number.isInteger(record.h) ? record.h : 260,
+      fit: typeof record.fit === 'number' ? record.fit : 0.2, ...(record.low === true ? { low: true } : {}) });
+  } else if (kind === 'filter') {
+    if (!gradeOk(record.grade) || !has('sample.jpg')) return null;
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'look', grade: record.grade, sample: `${base}/sample.jpg` });
+  } else if (kind === 'transition' && record.motion !== undefined) {
+    if (!isObject(record.motion)) return null;
+    item = /** @type {Item} */ ({ ...common, id: base, kind: 'motion', place: 'cut', motion: record.motion, ...(record.lap === true ? { lap: true } : {}), ...(has('poster.jpg') ? { poster: `${base}/poster.jpg` } : {}) });
+  } else if (has('saved.json')) {
+    /* a page (and what it loads, under files/), or a template's pages; one of before names no page: its overlay or its sticker */
+    const src = typeof record.src === 'string' ? record.src : has('files/overlay.html') ? 'overlay.html' : has('files/sticker.html') ? 'sticker.html' : undefined;
+    if (kind !== 'template' && (!src || !/^[A-Za-z0-9._-]+\.html$/.test(src) || !has(`files/${src}`))) return null;
+    const poster = ['poster.jpg', 'poster.png', 'poster.webp', 'files/sticker.png', 'files/sticker.webp'].find(has);
+    bundle = ['saved.json', ...Object.keys(files).filter((key) => key.startsWith('files/'))];
+    const size = (/** @type {string} */ k) => (Number.isInteger(record[k]) && record[k] >= 1 && record[k] <= 4096 ? { [k]: record[k] } : {});
+    item = /** @type {Item} */ ({ ...common, id: base, kind: kind === 'template' ? 'group' : 'page', ...(src && kind !== 'template' ? { src } : {}),
+      ...size('w'), ...size('h'), ...(typeof record.fit === 'number' ? { fit: record.fit } : kind === 'sticker' ? { fit: 0.32 } : {}),
+      ...(record.low === true ? { low: true } : {}), ...(record.still === true ? { still: true } : {}), ...(STICKER_IDLE.includes(record.idle) ? { idle: record.idle } : {}),
+      ...(kind === 'transition' ? { place: /** @type {const} */ ('cut') } : {}), ...(kind === 'template' ? { slots: Number.isInteger(record.slots) ? record.slots : 0 } : {}),
+      ...(poster ? { poster: `${base}/${poster}` } : {}) });
+  }
+  if (!item) return null;
+  for (const [key, file] of Object.entries(files)) result.files.set(`${base}/${key}`, /** @type {Blob} */ ({ sha256: file.sha256, bytes: file.bytes }));
+  if (bundle) result.bundles.set(base, bundle.map((key) => `${base}/${key}`));
+  result.items.push(item);
+  const groups = (result.groups[kind] ??= []);
+  if (!groups.some((g) => g.id === pack.id)) groups.push({ id: pack.id, name: pack.name, by: pack.by });
+  return item.id;
+}
+
+/**
+ * The v2 catalog as the library reads it, its packs' things from their shards (`shardOf`: a shard's JSON by its
+ * SHA-256, or null when it is not here: its pack waits). A pack of a licence this OpenFilm does not know is left out.
+ * @param {any} json @param {(sha: string) => any} shardOf
+ */
+function decodeV2(json, shardOf) {
+  if (json?.version !== 2 || !Array.isArray(json.packs) || json.packs.length > 20_000) throw new Error('Invalid community catalog');
+  const result = empty();
+  result.version = 2;
+  const seen = new Set();
+  const ids = new Set();
+  for (const entry of json.packs) {
+    const { id, by, name, about, license, version, revision, cover, lone, shard } = entry ?? {};
+    if (typeof id !== 'string' || id.length > 100 || typeof by !== 'string' || !NAME2.test(by) || id.split('/')[0] !== by.toLowerCase() || !SLUG2.test(id.split('/')[1] ?? '') ||
+        ids.has(id) || !Number.isSafeInteger(version) || version < 1 || !HEX.test(revision) || typeof about !== 'string' || about.length > 300 ||
+        !name || !languages.every((lang) => typeof name[lang] === 'string' && name[lang].trim() && name[lang].length <= 60) ||
+        !isObject(shard) || !HEX.test(shard.sha256) || !Number.isInteger(shard.bytes)) throw new Error('Invalid community pack');
+    ids.add(id);
+    if (license !== undefined && !LICENSES.includes(license)) continue;
+    const body = shardOf(shard.sha256);
+    if (!body) continue;
+    if (body.version !== 2 || body.pack !== id || !Array.isArray(body.items)) throw new Error('Invalid community shard');
+    const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}) });
+    if (isObject(cover) && HEX.test(cover.sha256) && Number.isInteger(cover.bytes) && cover.bytes <= MAX_FILE) {
+      pack.cover = `${PREFIX}/packs/${id.split('/')[1]}-v${version}-${revision}/cover.jpg`;
+      result.files.set(pack.cover, { sha256: cover.sha256, bytes: cover.bytes });
+    }
+    for (const record of body.items) {
+      const place = decodeThing(record, pack, result, seen);
+      if (place) pack.items.push(place);
+    }
+    if (pack.items.length) result.packs.push(pack);
+  }
+  result.starter = Array.isArray(json.starter) ? json.starter.filter((/** @type {unknown} */ s) => typeof s === 'string' && result.packs.some((p) => p.id === s)) : [];
+  return result;
+}
+
 export const communityCatalog = () => catalog;
 /** The catalog as read from its JSON (for the tests). */
 export const decodeForTest = decode;
+export const decodeV2ForTest = decodeV2;
 export const isCommunity = (/** @type {string} */ rel) => rel.startsWith('community/');
 
-/** A failed refresh leaves the previously verified catalog in memory until a successful refresh. */
+/** Where the v2 catalog read last and its shards are kept (`root`: the cache, or the seed). @param {string} root */
+const v2Dir = (root) => join(root, 'community', 'v2');
+
+/** A shard of the v2 catalog on this computer, checked, or null. @param {string} sha @param {number} [bytes] */
+function shardHere(sha, bytes) {
+  for (const root of [cacheRoot(), seedRoot()]) {
+    if (!root) continue;
+    const at = join(v2Dir(root), 'shards', `${sha}.json`);
+    try {
+      const data = readFileSync(at);
+      if ((bytes === undefined || data.length === bytes) && sha256(data) === sha) return JSON.parse(data.toString('utf8'));
+    } catch { /* not here */ }
+  }
+  return null;
+}
+
+/** A file kept whole or not at all. @param {string} at @param {Buffer | string} data */
+function keep(at, data) {
+  try {
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(`${at}.part-${process.pid}`, data);
+    renameSync(`${at}.part-${process.pid}`, at);
+  } catch { /* the next refresh keeps it */ }
+}
+
+/** The v2 catalog from the Community, its shards fetched as needed: true when it was read, false when there is none. */
+async function readV2Live() {
+  const res = await fetch(`${endpointV2()}/catalog.json`, { signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
+  if (res.status === 404) { await res.body?.cancel().catch(() => {}); return false; }
+  const bytes = await bounded(res, MAX_CATALOG);
+  const digest = sha256(bytes);
+  if (digest === last) return true;
+  const json = JSON.parse(bytes.toString('utf8'));
+  /** @type {Map<string, any>} */
+  const shards = new Map();
+  const wanted = (Array.isArray(json?.packs) ? json.packs : []).map((/** @type {any} */ p) => p?.shard).filter((/** @type {any} */ s) => isObject(s) && HEX.test(s.sha256));
+  for (let i = 0; i < wanted.length; i += 8) {
+    // eslint-disable-next-line no-await-in-loop
+    await Promise.all(wanted.slice(i, i + 8).map(async (/** @type {{ sha256: string, bytes: number }} */ s) => {
+      const here = shardHere(s.sha256, s.bytes);
+      if (here) { shards.set(s.sha256, here); return; }
+      const got = await fetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: AbortSignal.timeout(30_000) });
+      const data = await bounded(got, Math.min(s.bytes, MAX_SHARD));
+      if (data.length !== s.bytes || sha256(data) !== s.sha256) throw new Error('Community shard checksum mismatch');
+      if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'shards', `${s.sha256}.json`), data);
+      shards.set(s.sha256, JSON.parse(data.toString('utf8')));
+    }));
+  }
+  catalog = decodeV2(json, (sha) => shards.get(sha) ?? null);
+  last = digest;
+  if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'catalog.json'), bytes);
+  return true;
+}
+
+/** The v2 catalog this computer has, kept from the last time or come with OpenFilm: true when there is one. */
+function readV2Kept() {
+  for (const root of [cacheRoot(), seedRoot()]) {
+    if (!root) continue;
+    try {
+      const bytes = readFileSync(join(v2Dir(root), 'catalog.json'));
+      const digest = sha256(bytes);
+      if (digest !== last) catalog = decodeV2(JSON.parse(bytes.toString('utf8')), (sha) => shardHere(sha));
+      last = digest;
+      return true;
+    } catch { /* none here, or not whole */ }
+  }
+  return false;
+}
+
+/** The v1 catalog, as an OpenFilm of before reads it. */
+async function readV1Live() {
+  const res = await fetch(`${endpoint()}/catalog.json`, { signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
+  const bytes = await bounded(res, MAX_CATALOG);
+  const digest = sha256(bytes);
+  if (digest !== last) {
+    catalog = decode(JSON.parse(bytes.toString('utf8')));
+    last = digest;
+  }
+}
+
+/**
+ * The catalog read again, at most once a minute: v2 from the Community; without it there, the v2 this computer has
+ * (kept, or come with OpenFilm); without that, v1. A failed refresh leaves the previously verified catalog as it is.
+ */
 export function refreshCommunity() {
-  if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL) return Promise.resolve();
+  if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL && !process.env.OPENFILM_LIBRARY_SEED) return Promise.resolve();
   if (refreshing) return refreshing;
   if (Date.now() - checked < REFRESH) return Promise.resolve();
   refreshing = (async () => {
     try {
-      const res = await fetch(`${endpoint()}/catalog.json`, { signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
-      const bytes = await bounded(res, MAX_CATALOG);
-      const digest = sha256(bytes);
-      if (digest !== last) {
-        catalog = decode(JSON.parse(bytes.toString('utf8')));
-        last = digest;
-      }
-    } catch { /* The built-in catalog works offline. */ }
+      let live = false;
+      try { live = await readV2Live(); } catch { live = false; }
+      if (!live && catalog.version !== 2 && !readV2Kept()) await readV1Live();
+    } catch { /* offline: what was read before stays */ }
     finally { checked = Date.now(); refreshing = null; }
   })();
   return refreshing;
@@ -203,13 +428,16 @@ export function refreshCommunity() {
 function ready(root, rel) {
   const file = catalog.files.get(rel);
   const path = join(root, rel);
-  return Boolean(file && existsSync(path) && statSync(path).isFile() && statSync(path).size === file.bytes);
+  return Boolean(root && file && existsSync(path) && statSync(path).isFile() && statSync(path).size === file.bytes);
 }
+
+/** Whether a thing (a file, or a bundle's files) is all in the seed OpenFilm came with. @param {string} rel */
+const inSeed = (rel) => (catalog.bundles.get(rel) ?? [rel]).every((file) => ready(seedRoot(), file));
 
 /** @param {string} root @param {string} rel */
 export function communityReady(root, rel) {
   const files = catalog.bundles.get(rel) ?? [rel];
-  return files.every((file) => ready(root, file));
+  return files.every((file) => ready(root, file)) || inSeed(rel);
 }
 
 /** @type {Map<string, Promise<string | null>>} */
@@ -225,7 +453,7 @@ export async function streamCommunity(root, rel, res) {
   await refreshCommunity();
   const file = catalog.files.get(rel);
   const target = join(root, rel);
-  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || loading.has(target)) return false;
+  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || inSeed(rel) || loading.has(target)) return false;
   /** @type {(sent: boolean) => void} */
   let started = () => {};
   const began = new Promise((resolve) => { started = resolve; });
@@ -262,16 +490,22 @@ export async function streamCommunity(root, rel, res) {
   return began;
 }
 
-/** Only approved paths are served, even if a withdrawn asset is still cached. @param {string} root @param {string} rel */
+/**
+ * Only approved paths are served, even if a withdrawn asset is still cached. A thing the seed holds whole is served from
+ * there; else its files are kept in `root` (the seed's copied, the others fetched), each checked.
+ * @param {string} root @param {string} rel
+ */
 export async function fetchCommunity(root, rel) {
   await refreshCommunity();
   const files = catalog.bundles.get(rel) ?? [rel];
+  if (files.every((file) => catalog.files.has(file)) && inSeed(rel)) return join(seedRoot(), rel);
   try {
     for (const key of files) {
       const file = catalog.files.get(key);
       if (!file) return null;
       const target = join(root, key);
       if (ready(root, key) && sha256(readFileSync(target)) === file.sha256) continue;
+      if (ready(seedRoot(), key)) { mkdirSync(dirname(target), { recursive: true }); copyFileSync(join(seedRoot(), key), target); continue; }
       let job = loading.get(target);
       if (!job) {
         job = (async () => {

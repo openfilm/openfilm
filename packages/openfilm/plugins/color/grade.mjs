@@ -33,7 +33,7 @@ import { open } from '../../src/shared.mjs';
 import { cdlXml, newCtf, setOp } from '../../src/color/edit.mjs';
 import { chainOf, LOOKS, OUTPUT, ownLayer, partsOf, SDR_INPUT, withChain, withInput, withLayer, withScreen } from '../../src/color/chain.mjs';
 import { filterCtf, filterOfUrl, filterUrl } from '../../src/color/adjust.mjs';
-import { libraryIndex } from '../../studio/server/library.mjs';
+import { libraryIndex, resolveLibraryId } from '../../studio/server/library.mjs';
 import { editProjectFilm, readProjectFilm } from '../../studio/server/film.mjs';
 import { measure } from './measure.mjs';
 
@@ -701,8 +701,8 @@ export async function planMatch(root, clip, ref) {
   return { own, chain, text, before, after };
 }
 
-/** The library's filters: each its id, name and grade (studio/server/library.mjs). */
-const libraryFilters = () => /** @type {{ id: string, name: Record<string, string>, about?: string, group?: string, grade: import('../../src/color/adjust.mjs').FilterGrade }[]} */ (
+/** The library's filters: each its id, its name in the Community (`cid`, OpenFilm's own among them), name and grade (studio/server/library.mjs). */
+const libraryFilters = () => /** @type {{ id: string, cid?: string, name: Record<string, string>, about?: string, group?: string, grade: import('../../src/color/adjust.mjs').FilterGrade }[]} */ (
   /** @type {any[]} */ (libraryIndex().items).filter((i) => i?.grade && i.cat === 'filter'));
 
 /** A clip's CSS `filter` without a library filter worn the old way (an SVG in it, Studio's lib/grade). @param {string | undefined} style */
@@ -718,20 +718,23 @@ const withoutSvgLook = (style) => {
 /** `filter`: the library's filters, or one put on clips (or taken off: `none`). */
 async function filter(root, words) {
   const filters = libraryFilters();
-  const ids = new Set(filters.map((f) => f.id));
-  const id = words.find((w) => ids.has(w) || ids.has(`filters/${w}`) || w === 'none');
+  /* a filter by its name (`warm-film`), its id, its Community id (`filter/warm-film`), or the id it had before (`filters/warm-film`) */
+  const named = (/** @type {string} */ w) => filters.find((f) => f.id === w || f.cid === w || f.cid === `filter/${w}` || f.id === `filters/${w}`)
+    ?? filters.find((f) => f.id === (resolveLibraryId(w) ?? resolveLibraryId(`filters/${w}`)));
+  const id = words.find((w) => w === 'none' || named(w));
   if (!id) {
     if (words.length) throw new UsageError(`which filter? \`filter\` lists them`);
-    return filters.map((f) => `${f.id.padEnd(28)} ${f.name.en ?? f.id}${f.about ? `: ${f.about}` : ''}`);
+    return filters.map((f) => `${(f.cid ?? f.id).padEnd(28)} ${f.name.en ?? f.id}${f.about ? `: ${f.about}` : ''}`);
   }
-  const item = id === 'none' ? null : filters.find((f) => f.id === id || f.id === `filters/${id}`) ?? null;
+  const found = id === 'none' ? null : named(id) ?? null;
+  const item = found ? { ...found, id: found.cid ?? found.id } : null;
   const rest = words.filter((w) => w !== id);
   const amountWord = rest.find((w) => /^\d+(\.\d+)?$/.test(w));
   const amount = amountWord === undefined ? 1 : Math.min(100, Math.max(0, Number(amountWord))) / 100;
-  const named = rest.filter((w) => w !== amountWord);
-  if (!named.length) throw new UsageError(`on which clips? \`filter <clip…|all> ${id}${amountWord ? ` ${amountWord}` : ''}\``);
+  const which = rest.filter((w) => w !== amountWord);
+  if (!which.length) throw new UsageError(`on which clips? \`filter <clip…|all> ${id}${amountWord ? ` ${amountWord}` : ''}\``);
   const { value, rev } = await filmOf(root);
-  const clips = chosen(gradedClips(value), named);
+  const clips = chosen(gradedClips(value), which);
   const url = item ? filterUrl(item.id, amount) : null;
   if (item && url) writeWhole(join(root, ...url.split('/')), filterCtf(item.id, item.name.en ?? item.id, item.grade, amount));
   const styles = new Map();

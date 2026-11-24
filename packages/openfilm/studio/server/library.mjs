@@ -23,6 +23,15 @@
  * The things the person starred are kept in the shared prefs.json (`libraryFavorites`, their ids), so every OpenFilm on
  * this computer shows the same ones.
  *
+ * OpenFilm's own things are moving into the Community, as @openfilm's packs (community-library.mjs):
+ * library/moved.json says what each is called there (`items`, its id → `<category>/<slug>`; `packs`, a group's pack →
+ * the Community's). A thing of this folder the Community has is shown as the Community's, not twice; what this folder
+ * still has (the editor's own: its fades, its line of words and the animations its inspectors list) stays. The packs in
+ * the person's library (`libraryInstalled`) start as what they had: the Community's they added (`libraryAdded`, which
+ * older OpenFilms keep reading), and the starter packs (OpenFilm's, what a new OpenFilm has) but the groups of
+ * OpenFilm's they took out. Each starter pack is given once (`libraryOffered`): one taken out never comes back, and one
+ * the Community starts after that is offered (newDefaults), not put in.
+ *
  * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `openfilm/<id>`: copied,
  * a bundle's files to `saved/openfilm/<id as one name>/` there (`effects-snow`), a file into assets/. Nothing here is
  * ever written.
@@ -33,8 +42,8 @@ import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'no
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity } from './community-library.mjs';
-import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
+import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
+import { savedRoot, setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
 import { DOUBAO_PAIRS } from './providers/doubao-dialogue.mjs';
@@ -64,6 +73,7 @@ const libraryHost = () => (process.env.OPENFILM_LIBRARY_URL || 'https://openfilm
 
 /** Where the fetched ones are kept. */
 export const libraryCache = () => process.env.OPENFILM_LIBRARY_CACHE || join(sharedHome(), 'library');
+useCommunityCache(libraryCache);
 
 /**
  * A place under one of the library's folders, as a path: never one that leaves it (`..`, an absolute path, a link out
@@ -249,21 +259,56 @@ let merged = null;
 export function libraryIndex() {
   const own = /** @type {{ version: number, groups: Record<string, unknown[]>, items: unknown[] }} */ (read('index.json', { version: 1, groups: {}, items: [] }));
   const more = /** @type {({ groups?: Record<string, { id: string }[]>, items?: unknown[] } | null)[]} */ (catalogFiles().map((name) => read(name, null)));
-  more.push(communityCatalog());
-  const parts = [own, ...more];
+  const community = communityCatalog();
+  const parts = [own, ...more, community];
   if (merged && merged.parts.length === parts.length && merged.parts.every((p, i) => p === parts[i])) return merged.index;
+  /* a thing of this folder the Community has (as @openfilm's) is the Community's */
+  const theirs = new Set(community.items.map((it) => it.cid).filter(Boolean));
+  const to = movedItems();
+  const kept = (/** @type {unknown} */ it) => !theirs.has(to.get(/** @type {{ id: string }} */ (it).id) ?? '');
   const groups = { ...own.groups };
-  const items = [...own.items];
-  for (const catalog of more) {
+  const items = own.items.filter(kept);
+  for (const catalog of [...more, community]) {
     if (!catalog) continue;
     for (const [cat, list] of Object.entries(catalog.groups ?? {})) {
       const have = new Set((/** @type {{ id: string }[]} */ (groups[cat] ?? [])).map((g) => g.id));
       groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !have.has(g.id))];
     }
-    items.push(...(catalog.items ?? []));
+    items.push(...(catalog === community ? catalog.items ?? [] : (catalog.items ?? []).filter(kept)));
   }
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(groups, items) } };
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(groups, items), starter: community.starter } };
   return merged.index;
+}
+
+/** library/moved.json: what each thing and pack of this folder is called in the Community. */
+const moved = () => /** @type {{ items?: Record<string, string>, packs?: Record<string, string> }} */ (read('moved.json', { items: {}, packs: {} }));
+/** @type {{ of: unknown, items: Map<string, string>, packs: Map<string, string> } | null} */
+let movedMaps = null;
+function movedOf() {
+  const m = moved();
+  if (movedMaps?.of !== m) movedMaps = { of: m, items: new Map(Object.entries(m.items ?? {})), packs: new Map(Object.entries(m.packs ?? {})) };
+  return movedMaps;
+}
+const movedItems = () => movedOf().items;
+/** A pack's id in the Community: one of OpenFilm's groups (`openfilm/<category>/<group>`) or of a name moved, the Community's. @param {string} id */
+export const movedPack = (id) => movedOf().packs.get(id) ?? id;
+/** A pack's id as it is now: the Community's when the Community has that pack, else as it was. @param {string} id */
+export function packNow(id) {
+  const to = movedOf().packs.get(id);
+  return to && communityCatalog().packs.some((p) => p.id === to) ? to : id;
+}
+
+/**
+ * A thing of the library by any name it had: its id now; an id of OpenFilm's own it had before (`transitions/glitch`),
+ * or its name in the Community (`transition/glitch`), the Community's thing it is; null when it is none of them.
+ * @param {unknown} id @returns {string | null}
+ */
+export function resolveLibraryId(id) {
+  if (typeof id !== 'string' || !id) return null;
+  const { items } = /** @type {{ items: { id: string, cid?: string }[] }} */ (libraryIndex());
+  if (items.some((it) => it.id === id)) return id;
+  const cid = movedItems().get(id) ?? id;
+  return items.find((it) => it.cid === cid)?.id ?? null;
 }
 
 /**
@@ -285,18 +330,71 @@ function packsOf(groups, items) {
   return [...own, ...community.map((p) => ({ ...p, group: p.id, cats: [...new Set(p.items.map((id) => byId.get(id)).filter(Boolean))], count: p.items.length }))];
 }
 
-/** Where the community's packs and things the person added are kept in the shared prefs.json: their ids. */
+/** Where the community's packs and things the person added are kept in the shared prefs.json: their ids (what an OpenFilm of before reads). */
 const ADDED = 'libraryAdded';
+/** The packs and things in the person's library now, OpenFilm's among them; the starter packs given to it once. */
+const INSTALLED = 'libraryInstalled';
+const OFFERED = 'libraryOffered';
 
-/** The community's packs and things the person added (OpenFilm's own are always there). */
-export function libraryAdded() {
-  return addedIds(sharedPref(ADDED));
+/** OpenFilm's groups the person took out of the library (library-places.mjs, its shelf), as the Community's packs. */
+function hiddenOfficial() {
+  try {
+    const raw = JSON.parse(readFileSync(join(savedRoot(), '.openfilm-shelf.json'), 'utf8'))?.hidden;
+    return Array.isArray(raw) ? raw.filter((k) => typeof k === 'string' && k.startsWith('pack:')).map((k) => movedPack(k.slice(5))) : [];
+  } catch { return []; }
 }
+
+/**
+ * The packs and things in the person's library: the Community's they added, and OpenFilm's they have. The first time
+ * the Community's starter packs are known here, they are put in, but those of OpenFilm's groups the person took out;
+ * each is given once.
+ */
+export function libraryAdded() {
+  const { starter } = communityCatalog();
+  let stored = installedStored();
+  if (starter.length && !Array.isArray(sharedPref(OFFERED))) {
+    const out = new Set(hiddenOfficial());
+    stored = [...new Set([...stored, ...starter.filter((id) => !out.has(id))])];
+    setSharedPref(OFFERED, [...new Set([...starter, ...out])]);
+    setSharedPref(INSTALLED, stored);
+  }
+  return addedIds(stored);
+}
+
+/** What is kept as in the library, every id, even one the catalog read now does not know (read offline from the seed). */
+const installedStored = () => {
+  const kept = sharedPref(INSTALLED);
+  const ids = Array.isArray(kept) ? kept : sharedPref(ADDED);
+  /* a pack by its name now: one moved to another name (and the Community has it there) followed */
+  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300).map(packNow))] : [];
+};
 
 export function setLibraryAdded(/** @type {unknown} */ ids) {
   const next = addedIds(ids);
+  /* what the catalog read now does not know is kept as it was: it is not the person's to take out from here */
+  const { packs, items } = communityCatalog();
+  const known = new Set([...packs.map((p) => p.id), ...items.map((it) => it.id)]);
+  const unknown = items.length ? installedStored().filter((id) => !known.has(id)) : [];
+  setSharedPref(INSTALLED, [...new Set([...next, ...unknown])]);
+  /* an OpenFilm of before keeps reading these: what it does not know it leaves out itself */
   setSharedPref(ADDED, next);
   return next;
+}
+
+/** The starter packs the Community started after this library was made: offered, not put in. */
+export function newDefaults() {
+  libraryAdded();
+  const offered = sharedPref(OFFERED);
+  return Array.isArray(offered) ? communityCatalog().starter.filter((id) => !offered.includes(id)) : [];
+}
+
+/** Starter packs offered and answered: `add`, put in the library; either way not offered again. @param {unknown} ids @param {boolean} add */
+export function answerDefaults(ids, add) {
+  const asked = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && communityCatalog().starter.includes(id)) : [];
+  const offered = sharedPref(OFFERED);
+  setSharedPref(OFFERED, [...new Set([...(Array.isArray(offered) ? offered : []), ...asked])]);
+  if (add && asked.length) setLibraryAdded([...libraryAdded(), ...asked]);
+  return newDefaults();
 }
 
 /** Ids the community's catalog has: its packs' and its things'. Kept while it cannot be read (offline: nothing lost). */
@@ -374,7 +472,9 @@ export const SAVED_STAR = /^saved:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 function favoriteIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids)) return [];
   const known = starrable();
-  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))];
+  /* a thing or pack of OpenFilm's starred before, by what it is called now */
+  const now = (/** @type {unknown} */ id) => (typeof id !== 'string' ? id : id.startsWith('pack:') ? `pack:${packNow(id.slice(5))}` : known.has(id) ? id : resolveLibraryId(id) ?? id);
+  return [...new Set(ids.map(now).filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
 }
 
 export function libraryFavorites() {

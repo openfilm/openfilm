@@ -53,6 +53,7 @@
     "!plugins/**/*.test.mjs",
     "!plugins/*/test",
     "library",
+    "library-seed",
     "!library/voices",
     "!library/audio",
     "!library/stickers/emoji",
