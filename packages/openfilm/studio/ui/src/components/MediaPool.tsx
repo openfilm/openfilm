@@ -1502,21 +1502,33 @@ const canAdd = (file: WorkspaceResource) => file.kind === 'video' || file.kind =
 const KEEP_SPACES: React.CSSProperties = { whiteSpace: 'pre' };
 
 /**
- * An empty folder's mark. Never a drag's target (pointer-events none), and drawn the same while a drag is over it:
- * an element swapped under the pointer mid-drag makes the browser leave and re-enter the tile on every move, so the
- * highlight flickers and the drop is lost.
+ * A folder drawn as one: its back with its tab, what it holds (its first pictures, as sheets peeking out), its front
+ * over them. Never a drag's target (pointer-events none), and drawn the same while a drag is over it: an element
+ * swapped under the pointer mid-drag makes the browser leave and re-enter the tile on every move, so the highlight
+ * flickers and the drop is lost. The look: globals.css .folder-art.
  */
-function FolderGlyph({ open }: { open?: boolean }) {
+function FolderArt({ covers = [], sources, open = false, mark = null, count = 0 }: {
+  covers?: readonly WorkspaceResource[]; sources?: MediaSources; open?: boolean; mark?: React.ReactNode; count?: number;
+}) {
+  const sheets = sources ? covers.slice(0, 2) : [];
   return (
-    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <Folder size={30} strokeWidth={1.4} className={open ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} />
+    <span className="folder-art" data-open={open || undefined} aria-hidden>
+      <span className="folder-art-back" />
+      {sheets.slice().reverse().map((file, i) => (
+        <span key={file.path} className="folder-art-sheet" data-under={sheets.length === 2 && i === 0 ? '' : undefined}>
+          {file.kind === 'mg' ? <PagePoster file={file} sources={sources!} /> : <MediaPreview file={file} sources={sources!} />}
+        </span>
+      ))}
+      <span className="folder-art-front">
+        {mark || count ? <span className="folder-art-count">{mark}{count ? <span>{count}</span> : null}</span> : null}
+      </span>
     </span>
   );
 }
 
 /**
- * A folder as an album: the media it holds tiled on its cover (one, two, three or four), on two cards stacked behind,
- * so it reads as a set at a glance. An empty folder shows the folder mark.
+ * A folder as a folder (FolderArt): its first pictures peeking out of it, so it reads as what it holds at a glance; an
+ * empty one just the folder.
  */
 function FolderTile(p: {
   name: string; count: number; covers: readonly WorkspaceResource[]; sources: MediaSources;
@@ -1537,7 +1549,6 @@ function FolderTile(p: {
   row?: boolean;
 }) {
   const on = p.target || p.selected;
-  const cells = p.covers.length;
   if (p.row) {
     return (
       <div className={`${ROW} ${on ? 'bg-[var(--bg-pressed)]' : 'hover:bg-[var(--bg-hover)]'} ${p.target ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
@@ -1560,30 +1571,14 @@ function FolderTile(p: {
       </div>
     );
   }
-  const grid = cells >= 4 ? 'grid-cols-2 grid-rows-2' : cells === 3 ? 'grid-cols-2 grid-rows-2' : cells === 2 ? 'grid-cols-2 grid-rows-1' : 'grid-cols-1 grid-rows-1';
+  const mark = p.offline ? <Unplug size={11} /> : p.linked ? <FolderSymlink size={11} /> : null;
   return (
     <div className="group min-w-0 cursor-default select-none" data-media-folder="" data-offline={p.offline ? "" : undefined} title={p.offline} data-cut={p.cut || undefined} data-selected={p.selected || undefined} data-media-key={p.pickKey} draggable={!p.renaming} onDragStart={p.onDragStart}
       onClick={p.onPress} onDoubleClick={p.onOpen} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onMenu(e); }} {...p.drop}>
-      <div className="relative pt-[7px]">
-        {/* the stack: two cards peeking out above the cover */}
-        <span aria-hidden className="absolute inset-x-[14%] top-0 h-3 rounded-t-md bg-[var(--bg-field)] opacity-60" />
-        <span aria-hidden className="absolute inset-x-[7%] top-[3px] h-3 rounded-t-md bg-[var(--bg-field)]" />
-        <div className={`${TILE_BOX} bg-[var(--bg-hover)] shadow-[0_1px_0_rgba(255,255,255,0.06)_inset] ${on ? 'ring-[var(--accent)]' : 'ring-transparent group-hover:ring-[var(--border)]'} ${p.target ? 'scale-[1.03]' : ''}`}>
-          {cells ? (
-            <div className={`pointer-events-none absolute inset-0 grid gap-px bg-black/40 ${grid}`}>
-              {p.covers.map((file, i) => (
-                <span key={file.path} className={`relative overflow-hidden bg-[var(--bg-hover)] ${cells === 3 && i === 0 ? 'row-span-2' : ''}`}>
-                  {file.kind === 'mg' ? <PagePoster file={file} sources={p.sources} /> : <MediaPreview file={file} sources={p.sources} />}
-                </span>
-              ))}
-            </div>
-          ) : <FolderGlyph open={p.target} />}
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 to-transparent" />
+      <div className="pt-[7px]">
+        <div className={`${TILE_BOX} folder-tile ${on ? 'ring-[var(--accent)]' : 'ring-transparent'}`} data-on={on || undefined}>
+          <FolderArt covers={p.covers} sources={p.sources} open={p.target} mark={mark} count={p.count} />
           {p.progress != null ? <UploadBar ratio={p.progress} /> : null}
-          <span className="pointer-events-none absolute bottom-1 left-1.5 flex items-center gap-1 text-[10.5px] font-medium text-white/90">
-            {p.target ? <FolderOpen size={11} /> : p.offline ? <Unplug size={11} /> : p.linked ? <FolderSymlink size={11} /> : <Folder size={11} />}
-            <span className="tabular-nums">{p.count ? String(p.count) : ''}</span>
-          </span>
         </div>
       </div>
       <div data-card-caption="" className="mt-1 min-w-0 px-0.5">
@@ -1611,10 +1606,8 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
   }
   return (
     <div className="min-w-0" data-media-new-folder="">
-      <div className="relative pt-[7px]">
-        <span aria-hidden className="absolute inset-x-[14%] top-0 h-3 rounded-t-md bg-[var(--bg-field)] opacity-60" />
-        <span aria-hidden className="absolute inset-x-[7%] top-[3px] h-3 rounded-t-md bg-[var(--bg-field)]" />
-        <div className={`${TILE_BOX} bg-[var(--bg-hover)] ring-[var(--accent)]`}><FolderGlyph /></div>
+      <div className="pt-[7px]">
+        <div className={`${TILE_BOX} folder-tile ring-[var(--accent)]`} data-on=""><FolderArt /></div>
       </div>
       <div className="mt-1 min-w-0 px-0.5">
         {onDone ? <NameInput value={label} onDone={onDone} onCancel={onCancel ?? (() => {})} />
@@ -1719,7 +1712,7 @@ function FileTile(p: {
           <span className={COL_DUR}>{p.duration}</span>
         </>
       ) : <>
-      {/* the same room above as a folder's stacked cards, so covers and names line up across a row */}
+      {/* the same room above as a folder's tile, so covers and names line up across a row */}
       <div data-card-cover="" className="pt-[7px]">
         <div data-card-thumb="" className={`${TILE_BOX} bg-[var(--bg-hover)] ${lit ? 'ring-[var(--accent)] shadow-[0_0_10px_1px_color-mix(in_srgb,var(--accent)_55%,transparent)]' : p.selected ? 'ring-[var(--accent)]' : 'ring-transparent group-hover:ring-[var(--border)]'}`}>
           {p.deferPreview || p.file.link?.missing ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]"><FileIcon size={20} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}

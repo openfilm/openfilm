@@ -981,3 +981,30 @@ html[data-file-drag] iframe { pointer-events: none; }
 /* The card's edge in its own color, outside the layer: the `* { border-color }` rule above is outside any layer and
    would win over the layer's (the chat's own `*` rule too, hence the html in front). */
 html .of-menu { border-color: var(--menu-border); }
+
+/* A folder among the files (components/MediaPool FolderArt): drawn as a folder, its back with its tab, its first pictures
+   as sheets peeking out of it, its front over them (frosted, so what it holds shows through); in the tile's box, which
+   is lit only under the pointer or when picked, as a file's is. Neutral, in the text's colour over the panel, so it is
+   a folder in either theme and never reads as picked. */
+.folder-tile { background: transparent; }
+.folder-tile:hover, .folder-tile[data-on] { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.folder-art {
+  --folder-back: color-mix(in srgb, var(--text) 15%, var(--bg-panel));
+  --folder-front: color-mix(in srgb, var(--text) 22%, var(--bg-panel));
+  --folder-front-top: color-mix(in srgb, var(--text) 28%, var(--bg-panel));
+  position: absolute; inset: 0; pointer-events: none;
+}
+.folder-art > span { position: absolute; }
+.folder-art-back { left: 17%; right: 17%; top: 15%; bottom: 7%; border-radius: 3px 8px 8px 8px; background: var(--folder-back); }
+.folder-art-back::before { content: ''; position: absolute; left: 0; bottom: 100%; width: 38%; height: 9%; min-height: 6px; border-radius: 6px 8px 0 0; background: inherit; }
+.folder-art-sheet { left: 22%; right: 22%; top: 21%; bottom: 26%; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--text) 30%, var(--bg-panel)); box-shadow: 0 1px 4px rgba(0, 0, 0, .28); }
+.folder-art-sheet[data-under] { transform: translate(6%, -7%) rotate(5deg); opacity: .85; }
+.folder-art-sheet > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.folder-art-front {
+  left: 17%; right: 17%; top: 36%; bottom: 7%; border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--folder-front-top) 88%, transparent), color-mix(in srgb, var(--folder-front) 92%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent), 0 -2px 6px rgba(0, 0, 0, .16);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.folder-art[data-open] .folder-art-front { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 55%, var(--folder-front-top)), color-mix(in srgb, var(--accent) 45%, var(--folder-front))); }
+.folder-art-count { position: absolute; right: 8px; bottom: 6px; display: flex; align-items: center; gap: 3px; color: var(--text-muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }

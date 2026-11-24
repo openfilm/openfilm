@@ -421,3 +421,13 @@
 /* the side pages' toolbars: every button that can be pressed in the text's own colour; the bin red under the pointer */
 .side-page-toolbar .side-page-icon, .files-commandbar .side-page-icon { color: var(--text); }
 .side-page-icon-danger:hover:not(:disabled) { color: var(--menu-danger); }
+
+/* 文件, its parts in one rhythm: the filters on (and the agent's way) over the files only, never over the details pane,
+   clear of the toolbar's rule; nothing picked: the pane says so in its middle */
+.files-content { padding-top: 14px; }
+.files-content > .library-chips { margin: 0; padding: 0 var(--page-x, 32px) 14px; }
+.files-content > .library-ask { margin: 0; padding: 0 var(--page-x, 32px) 14px; }
+.files-details-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 28px 48px; color: var(--text-faint); text-align: center; }
+.files-details-empty p { max-width: 200px; margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+/* the side a little narrower by default (as dragged, kept) */
+.library-nav { width: 200px; }

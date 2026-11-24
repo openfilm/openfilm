@@ -255,7 +255,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
         <SidePageHead title={<span>{t('recycleBin.title')}</span>} note={t('recycleBin.hint')}
           actions={<button type="button" className="side-page-quiet" disabled={!items?.length || busy} onClick={() => setAsking({ ids: null })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.empty')}</button>} />
         <SidePageToolbar>
-          <SidePageSearch value={query} onChange={setQuery} placeholder={t('resourceCenter.searchIn').replace('{name}', t('recycleBin.title'))} />
+          <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', t('recycleBin.title'))} />
           {picked.length ? (
             <span className={bin.picking} role="toolbar" aria-label={t('library.selectedCount').replace('{n}', String(picked.length))}>
               <button type="button" className={bin.unpick} aria-label={t('recycleBin.unselect')} title={t('recycleBin.unselect')} onClick={() => setPicked([])}><X size={14} strokeWidth={2} aria-hidden /></button>

@@ -50,14 +50,19 @@ const PLACE_KEY = 'openfilm.library-page.spot';
 /* 文件's details pane switched on or off, kept on this computer */
 const DETAILS_KEY = 'openfilm.library-page.details';
 /* how wide the side and the details pane were dragged */
-const NAV_WIDTH_KEY = 'openfilm.library-page.side-width';
+const NAV_WIDTH_KEY = 'openfilm.library-page.side-width-2';
+const NAV_WIDTH = 200;
 const DETAILS_WIDTH_KEY = 'openfilm.library-page.details-width';
 
 /** A width kept on this computer (a pane's, as it was dragged). */
 function useKeptWidth(key: string, fallback: number): [number, (next: number) => void] {
   const [width, setWidth] = React.useState(() => { try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; } });
-  React.useEffect(() => { try { localStorage.setItem(key, String(Math.round(width))); } catch { /* private window */ } }, [key, width]);
-  return [width, setWidth];
+  /* kept only once dragged: a width never chosen follows the default */
+  const keep = React.useCallback((next: number) => {
+    setWidth(next);
+    try { if (next === fallback) localStorage.removeItem(key); else localStorage.setItem(key, String(Math.round(next))); } catch { /* private window */ }
+  }, [key, fallback]);
+  return [width, keep];
 }
 
 /** A rule between two panes, dragged to make the one beside it wider (`invert`: the one after it); a double click puts it back. */
@@ -133,7 +138,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [opened, setOpened] = React.useState<string | null>(null);
   const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
-  const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, 232);
+  const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, NAV_WIDTH);
   const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
   const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[]; end?: boolean } | null>(null);
   const command = (id: string, icon: React.ReactNode, label: string, off: boolean, run: (from: HTMLElement) => void) => (
@@ -328,7 +333,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       </SidePageBar>
       <div className="library-body">
         <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} width={navWidth} />
-        <PaneEdge value={navWidth} onChange={setNavWidth} min={180} max={380} fallback={232} label={t('desktopNavigation.libResize')} />
+        <PaneEdge value={navWidth} onChange={setNavWidth} min={168} max={380} fallback={NAV_WIDTH} label={t('desktopNavigation.libResize')} />
         <div className="library-main">
           <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
             actions={kindSpot || spot === 'packs' ? (
@@ -365,7 +370,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
           ) : paneSpot ? (
             /* the person's plugins and skills: managed as the Community's pane does, in the Library's margins */
             <>
-              <SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>
+              <SidePageToolbar><SidePageSearch value={query} onChange={setQuery} placeholder={paneSpot === 'tools' && !toolSort ? t('desktopNavigation.libSearchPlugins') : t('desktopNavigation.libSearchKind').replace('{name}', placeName)} /></SidePageToolbar>
               <div className="library-pane" data-library-pane={paneSpot}>
                 <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare />
               </div>
@@ -382,22 +387,22 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               </div>
             </div>
           ) : <>
-            {/* the command bar (Windows 11's File Explorer's): what comes in; what is done to the files picked; the order,
-                the view, the filters, tidying up; at its end the switch of the details pane */}
+            {/* the toolbar, as every page's: the search at its left; at its right the filters, the order and the view (marks
+                only), a rule, then what is done here (a new folder) and the details pane's switch; a rule under it */}
             <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
-              <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
+              <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchFiles')} />
               <span className="side-page-fill" />
-              {/* the order, the filters (and the two ways to tidy up: the unused, the duplicates), the view: marks only */}
-              {spot === 'duplicates' ? null : (
-                <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${t(`media.sort_${sort}`)}`}
-                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
-              )}
+              {/* the filters (and the two ways to tidy up: the unused, the duplicates), the order, the view: marks only */}
               <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
                 label={chips.length ? `${t('desktopNavigation.libFilter')} · ${chips.length}` : t('desktopNavigation.libFilter')}
                 data={chips.length || spot === 'unused' || spot === 'duplicates' ? { 'data-active': '', 'data-library-filter': String(chips.length) } : { 'data-library-filter': '0' }}
                 items={[...(spot === 'duplicates' ? [] : filterItems), { id: 'sep-tidy', separator: true },
                   { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose(spot === 'unused' ? 'all' : 'unused') },
                   { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose(spot === 'duplicates' ? 'all' : 'duplicates') }]} />
+              {spot === 'duplicates' ? null : (
+                <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${t(`media.sort_${sort}`)}`}
+                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
+              )}
               {spot === 'duplicates' ? null : (
                 <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
                   items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => show(size) })),
@@ -410,23 +415,23 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 <PanelRight size={16} strokeWidth={1.7} aria-hidden />
               </button>
             </div>
-            {chips.length ? (
-              /* the filters on, each taken off by its ×; all of them kept as a smart collection */
-              <div className="library-chips" data-library-chips="">
-                {chips.map((chip) => <span key={chip.key} className="library-chip">{chip.label}<button type="button" aria-label={t('desktopNavigation.libDelete')} onClick={chip.off}><X size={12} strokeWidth={2.4} /></button></span>)}
-                <button type="button" className="library-chip-action" onClick={() => setFilters({})}>{t('desktopNavigation.libClearFilters')}</button>
-              </div>
-            ) : null}
-            {words && studioHost?.ask ? (
-              /* what the words do not name: the agent in the chat looks at the library's pictures and finds it */
-              <div className="library-ask">
-                <button type="button" onClick={() => { studioHost?.ask?.({ text: t('desktopNavigation.libAskFindText').replace('{q}', query.trim()), refs: [] }); sideHistory.leave(); }}>
-                  <Sparkles size={14} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libAskFind').replace('{q}', query.trim())}
-                </button>
-              </div>
-            ) : null}
             <div className="files-body" style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}>
               <div className="files-content">
+              {chips.length ? (
+                /* the filters on, each taken off by its ×; all of them kept as a smart collection */
+                <div className="library-chips" data-library-chips="">
+                  {chips.map((chip) => <span key={chip.key} className="library-chip">{chip.label}<button type="button" aria-label={t('desktopNavigation.libDelete')} onClick={chip.off}><X size={12} strokeWidth={2.4} /></button></span>)}
+                  <button type="button" className="library-chip-action" onClick={() => setFilters({})}>{t('desktopNavigation.libClearFilters')}</button>
+                </div>
+              ) : null}
+              {words && studioHost?.ask ? (
+                /* what the words do not name: the agent in the chat looks at the library's pictures and finds it */
+                <div className="library-ask">
+                  <button type="button" onClick={() => { studioHost?.ask?.({ text: t('desktopNavigation.libAskFindText').replace('{q}', query.trim()), refs: [] }); sideHistory.leave(); }}>
+                    <Sparkles size={14} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libAskFind').replace('{q}', query.trim())}
+                  </button>
+                </div>
+              ) : null}
               {spot === 'duplicates' ? (
                 <Duplicates listing={shown} />
               ) : (
@@ -485,7 +490,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                     <h2>{t('desktopNavigation.libDetailsPane')}</h2>
                     <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={() => keepDetails(false)}><X size={16} aria-hidden /></button>
                   </div>
-                  <p className="files-details-hint">{t('desktopNavigation.libPickToSee')}</p>
+                  <div className="files-details-empty"><PanelRight size={22} strokeWidth={1.4} aria-hidden /><p>{t('desktopNavigation.libPickToSee')}</p></div>
                 </aside>
               )) : null}
             </div>
