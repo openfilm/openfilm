@@ -6,8 +6,8 @@
  * a tag when it holds one of its words: a word of letters as a whole word (`calm piano` says calm and piano; `rising`
  * and `rise` alike), one of CJK characters anywhere in it (`适合早晨的钢琴` says morning and piano).
  *
- * The things of the library carry their tags (`tags`, written once: scripts/library-describe.mjs for the sounds and
- * music, by hand for the rest); a thing's names say more of them, found as it is searched (src/library-search.mjs).
+ * The things of the library carry their tags (`tags`, as their makers gave them in the Community); a thing's names say
+ * more of them, found as it is searched (src/library-search.mjs).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

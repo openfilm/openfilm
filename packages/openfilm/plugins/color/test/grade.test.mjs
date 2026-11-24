@@ -2,7 +2,7 @@
 // in film.html) and what the picture is after it, measured as it plays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -115,16 +115,28 @@ test('match brings a clip to another\'s exposure and white', async (t) => {
 test('filter lists the library\'s filters and puts one on, last, at a strength; none takes it off', async (t) => {
   const root = project();
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const list = color(root, 'filter');
+  /* the filters are the Community's: one of the test's own, read by the command (in a process of its own, so asked without waiting here) */
+  const { serveCommunity, published, officialPacks } = await import('../../../studio/fake-community.mjs');
+  const community = await serveCommunity({ pub: published(officialPacks()) });
+  t.after(() => community.close());
+  const env = { ...process.env, OPENFILM_PROJECT: '', OPENFILM_COMMUNITY_LIBRARY_URL: community.url, OPENFILM_LIBRARY_CACHE: mkdtempSync(join(tmpdir(), 'of-color-cache-')) };
+  const run = (/** @type {string} */ command, /** @type {string[]} */ ...words) => new Promise((done) => {
+    const child = spawn(process.execPath, [join(BIN, `${command}.mjs`), ...words], { cwd: root, env });
+    let out = '', err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (status) => done({ status, out, err }));
+  });
+  const list = /** @type {{ status: number, out: string, err: string }} */ (await run('filter'));
   assert.equal(list.status, 0, list.err);
-  assert.match(list.out, /^filters\/warm-film +Warm film/m);
-  assert.equal(color(root, 'filter', 'card', 'warm-film', '60').status, 0);
+  assert.match(list.out, /^filter\/warm-film +Warm film/m);
+  assert.equal((/** @type {{ status: number }} */ (await run('filter', 'card', 'warm-film', '60'))).status, 0);
   assert.equal(styleOf(root, 'card'), '--of-lut: url(looks/filter-warm-film-60.ctf)', 'ordinary video: the filter alone');
   assert.ok(existsSync(join(root, 'looks', 'filter-warm-film-60.ctf')));
   /* a balance after it goes in before the output, the filter staying last */
   color(root, 'balance', 'card');
   assert.deepEqual(chainOf(styleOf(root, 'card')), ['looks/in-rec709.ctf', 'looks/shot-card.ctf', 'looks/out-rec709.ctf', 'looks/filter-warm-film-60.ctf']);
-  color(root, 'filter', 'card', 'none');
+  await run('filter', 'card', 'none');
   assert.deepEqual(chainOf(styleOf(root, 'card')), ['looks/in-rec709.ctf', 'looks/shot-card.ctf', 'looks/out-rec709.ctf']);
-  assert.equal(color(root, 'filter', 'warm-film').status, 2, 'which clips must be said');
+  assert.equal((/** @type {{ status: number }} */ (await run('filter', 'warm-film'))).status, 2, 'which clips must be said');
 });

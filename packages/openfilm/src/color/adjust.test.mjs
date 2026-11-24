@@ -133,8 +133,8 @@ test('a slider changes only what it says: others\' operations, comments and the 
 });
 
 test('a library filter as a file grades exactly as its SVG filter draws it', () => {
-  const items = JSON.parse(readFileSync(new URL('../../library/catalogs/filters.json', import.meta.url), 'utf8')).items.filter((/** @type {any} */ i) => i.grade);
-  assert.ok(items.length > 30, 'the library\'s filters');
+  const items = JSON.parse(readFileSync(new URL('fixtures/filter-grades.json', import.meta.url), 'utf8')).items;
+  assert.equal(items.length, 8, 'filters of the library');
   for (const item of items) {
     for (const amount of [1, 0.6]) {
       const f = filterAt(item.grade, amount);
@@ -158,6 +158,7 @@ test('a library filter as a file grades exactly as its SVG filter draws it', () 
     }
   }
   assert.equal(filterUrl('filters/teal-orange', 0.8), 'looks/filter-teal-orange-80.ctf');
+  assert.equal(filterUrl('filter/teal-orange', 0.8), 'looks/filter-teal-orange-80.ctf', 'by its name in the Community');
   assert.deepEqual(filterOfUrl('looks/filter-teal-orange-80.ctf'), { slug: 'teal-orange', amount: 0.8 });
   assert.equal(filterOfUrl('looks/shot-s7.ctf'), null);
 });

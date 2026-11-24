@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,6 +7,14 @@ import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../../src/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover } from './covers.mjs';
+import { refreshCommunity } from './library.mjs';
+import { officialPacks, published, serveCommunity, useFakeCommunity } from '../fake-community.mjs';
+
+/* the looks are the cover styles of the packs in the library: a Community of the tests' own, its packs put in */
+const community = await serveCommunity({ pub: published(officialPacks()) });
+const restoreCommunity = useFakeCommunity(community.url);
+await refreshCommunity();
+after(async () => { restoreCommunity(); await community.close(); });
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: hasFfmpeg ? false : 'no ffmpeg' };
@@ -25,7 +33,8 @@ const probe = (/** @type {string} */ file) => execFileSync('ffprobe', ['-v', 'er
 
 test('the looks a cover can take: each a page of the library with its words and colors to change', async () => {
   const { groups, items, categories } = await coverLooks();
-  assert.ok(groups.length >= 2 && items.length >= 8 && categories.length >= 6);
+  assert.deepEqual(items.map((l) => l.id), ['bold-left', 'labels', 'poster']);
+  assert.ok(groups.length >= 2 && categories.length >= 6);
   for (const look of items) {
     assert.ok(look.name.en && look.name['zh-CN'] && look.name.ja && look.name.ko && look.name.es, `${look.id}: five languages`);
     assert.ok(groups.some((/** @type {{ id: string }} */ g) => g.id === look.group), `${look.id}: a group`);

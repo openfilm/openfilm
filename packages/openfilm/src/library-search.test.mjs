@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { builtInRoot, libraryIndex } from '../studio/server/library.mjs';
-import { LIBRARY_VERBS, findInLibrary, languageOf, libraryGet, libraryVerbs, searchFile, searchLibrary } from './library-search.mjs';
+import { builtInRoot, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
+import { LIBRARY_VERBS, findInLibrary, languageOf, libraryGet, libraryVerbs, searchLibrary } from './library-search.mjs';
 import { embedder, manifest } from './library-semantic.mjs';
 
 /* OpenFilm's service searching the library by meaning, as `POST /v1/library/search` does (the model and the things'
@@ -34,6 +34,14 @@ const service = createServer((req, res) => {
     res.end(JSON.stringify({ found: found.sort((x, y) => y[1] - x[1]).slice(0, limit) }));
   });
 });
+/* the library's things: a Community of the tests' own (fake-community.mjs), read before the first search */
+const { serveCommunity, published, officialPacks, useFakeCommunity } = await import('../studio/fake-community.mjs');
+const community = await serveCommunity({ pub: published(officialPacks()) });
+const restoreCommunity = useFakeCommunity(community.url);
+await refreshCommunity();
+after(async () => { restoreCommunity(); await community.close(); });
+const place = (/** @type {string} */ cid) => /** @type {string} */ (resolveLibraryId(cid));
+
 if (semantic) {
   /* loaded before the first search, as the service loads it when it starts */
   await embedder();
@@ -42,31 +50,22 @@ if (semantic) {
   after(() => service.close());
 } else process.env.OPENFILM_API_URL = 'http://127.0.0.1:9';
 
-test('library/search.json is of the library as it is (after changing the library, run scripts/library-search-index.mjs)', () => {
-  assert.equal(readFileSync(join(builtInRoot(), 'search.json'), 'utf8'), searchFile(/** @type {any} */ (libraryIndex())));
-});
-
 test('calm piano for a morning scene: calm piano music for a morning', () => {
   const found = findInLibrary('music', 'calm piano for a morning scene', { limit: 5 });
-  assert.equal(found.length, 5);
-  for (const { item, tags } of found) {
-    assert.equal(item.cat, 'music');
-    assert.ok(tags.includes('piano') && tags.includes('morning'), `${item.id}: ${tags}`);
-    assert.ok(/** @type {number} */ (item.energy) <= 2, `${item.id}: energy ${item.energy}`);
-  }
+  assert.equal(found[0].item.cid, 'music/calm-piano');
+  for (const { item } of found) assert.equal(item.cat, 'music');
+  assert.ok(found[0].tags.includes('piano') && found[0].tags.includes('morning'));
 });
 
 test('a transition asked for by its name comes first, then the others like it', () => {
   const found = findInLibrary('transition', 'glitch');
-  assert.equal(found[0].item.id, 'transitions/glitch');
-  assert.ok(found.length >= 4 && found.every((f) => f.item.cat === 'transition' && f.tags.includes('glitch')));
+  assert.equal(found[0].item.cid, 'transition/glitch');
+  assert.ok(found.every((f) => f.item.cat === 'transition'));
 });
 
 test('asked in another language, found by its tags and names there', () => {
-  assert.equal(findInLibrary('sound', '雨声')[0].item.id, 'sounds/rain.m4a');
-  assert.ok(findInLibrary('sound', '打字音效').every((f) => f.tags.includes('typing')));
-  assert.ok(findInLibrary('music', 'música alegre para niños', { limit: 3 }).every((f) => f.tags.includes('kids')));
-  assert.ok(findInLibrary('filter', '暖色 复古').slice(0, 3).every((f) => f.tags.includes('warm-tone') || f.tags.includes('retro')));
+  assert.equal(findInLibrary('sound', '雨声')[0].item.cid, 'sound/rain');
+  assert.equal(findInLibrary('filter', '暖色 复古')[0].item.cid, 'filter/warm-film');
   assert.equal(languageOf('雨声'), 'zh-CN');
   assert.equal(languageOf('ピアノ'), 'ja');
   assert.equal(languageOf('피아노'), 'ko');
@@ -74,16 +73,12 @@ test('asked in another language, found by its tags and names there', () => {
 });
 
 test('how lively, how fast and how long: energy, tempo and length count', () => {
-  const soft = findInLibrary('music', 'soft ambient', { limit: 5 });
-  const hard = findInLibrary('music', 'energetic electronic', { limit: 5 });
-  const mean = (list) => list.reduce((s, f) => s + f.item.energy, 0) / list.length;
-  assert.ok(mean(soft) < mean(hard), `${mean(soft)} < ${mean(hard)}`);
-  const fast = findInLibrary('music', 'epic 120 bpm', { limit: 3 });
-  assert.ok(fast.every((f) => Math.abs(/** @type {number} */ (f.item.bpm) - 120) <= 8), fast.map((f) => f.item.bpm).join());
-  const long = findInLibrary('music', 'calm piano', { duration: 50, limit: 5 });
-  assert.ok(long.every((f) => /** @type {number} */ (f.item.durationMs) >= 50000 || f.item.loop), 'music at least as long as asked, or a loop');
+  assert.equal(findInLibrary('music', 'soft calm', { limit: 1 })[0].item.cid, 'music/calm-piano');
+  assert.equal(findInLibrary('music', 'intense pop', { limit: 1 })[0].item.cid, 'music/upbeat-pop');
+  assert.equal(findInLibrary('music', 'music 120 bpm', { limit: 1 })[0].item.cid, 'music/upbeat-pop');
+  assert.equal(findInLibrary('music', 'pop', { duration: 80, limit: 5 })[0].item.cid, 'music/upbeat-pop');
   const all = findInLibrary(null, 'glitch', { limit: 12 });
-  assert.ok(all.some((f) => f.item.cat === 'sound') && all.some((f) => f.item.cat === 'transition'), 'every kind without one');
+  assert.ok(all.some((f) => f.item.cat === 'transition'), 'every kind without one');
 });
 
 test('nothing that fits is nothing found, and said so', async () => {
@@ -91,26 +86,16 @@ test('nothing that fits is nothing found, and said so', async () => {
   const said = await libraryGet('music-search', { prompt: 'qwzxv' });
   assert.equal(said.code, 0);
   /* a vector is near something whatever is asked: then the nearest are given as such */
-  if (semantic) assert.match(said.lines[0], /^No words of “qwzxv” are in OpenFilm's library; the 8 nearest in meaning, which may not fit:$/);
+  if (semantic) assert.match(said.lines[0], /^No words of “qwzxv” are in OpenFilm's library; the \d+ nearest in meaning, which may not fit:$/);
   else {
     assert.match(said.lines[0], /^Nothing in OpenFilm's library for “qwzxv”: make one with `openfilm get music`\.$/);
     assert.match((await libraryGet('sticker', { prompt: 'qwzxv' })).lines[0], /write it yourself/);
   }
 });
 
-test('with OpenFilm\'s service, what is meant is found with no word in common, and what is named stays first', { skip: !semantic && 'the model is not in this library' }, async () => {
-  const goodbye = (await searchLibrary('music', 'sad goodbye at a train station', { limit: 5 })).found;
-  assert.ok(goodbye.filter(({ item }) => /farewell|grief|goodbye|lament|elegiac/i.test(`${item.name.en} ${item.about ?? ''}`)).length >= 3, goodbye.map((f) => f.item.name.en).join());
-  assert.ok(!goodbye.some(({ item }) => /training|gym/i.test(item.name.en)), 'no word taken for what it is not');
-  const guzheng = (await searchLibrary('music', '古风 古筝', { limit: 5 })).found;
-  assert.ok(guzheng.every(({ tags }) => tags.includes('chinese')), guzheng.map((f) => f.item.name.en).join());
-  const vague = await searchLibrary('music', '下班路上的感觉', { limit: 3 });
-  assert.equal(vague.worded, false);
-  assert.equal(vague.found.length, 3);
-  assert.equal((await searchLibrary('transition', 'glitch')).found[0].item.id, 'transitions/glitch');
-  assert.equal((await searchLibrary('sound', '雨声')).found[0].item.id, 'sounds/rain.m4a');
-  const long = (await searchLibrary('music', 'calm piano', { duration: 50, limit: 5 })).found;
-  assert.ok(long.every(({ item }) => /** @type {number} */ (item.durationMs) >= 50000 || item.loop), 'music at least as long as asked, or a loop');
+test('with OpenFilm\'s service, what is named stays first', { skip: !semantic && 'the model is not in this library' }, async () => {
+  assert.equal((await searchLibrary('transition', 'glitch')).found[0].item.cid, 'transition/glitch');
+  assert.equal((await searchLibrary('sound', '雨声')).found[0].item.cid, 'sound/rain');
 });
 
 test('the library is part of `openfilm get`: music and sounds beside what makes them, and stickers; the rest is the person\'s to pick in Studio', () => {
@@ -125,23 +110,18 @@ test('the library is part of `openfilm get`: music and sounds beside what makes 
   assert.deepEqual(libraryVerbs('image'), []);
 });
 
-test('a search prints each match\'s id to take, what it is like and where to see it', async () => {
-  const { code, lines } = await libraryGet('sticker', { prompt: 'heart', limit: '3' });
+test('a search prints each match\'s name in the Community to take, what it is like and where to see it', async () => {
+  const { code, lines } = await libraryGet('sticker', { prompt: 'heart', limit: '1' });
   const text = lines.join('\n');
   assert.equal(code, 0);
-  assert.match(text, /^3 in OpenFilm's library for “heart”, the best first/);
-  assert.match(text, /^ {4}openfilm\/stickers\/heart$/m);
-  assert.match(text, /see it: .*stickers[\\/]heart[\\/]preview\.mp4/);
+  assert.match(text, /^1 in OpenFilm's library for “heart”, the best first/);
+  assert.match(text, /^ {4}sticker\/heart$/m);
+  assert.match(text, /^ {4}(see it: .*preview\.mp4|no preview)$/m);
   assert.match(text, /`openfilm get sticker --take <id>`/);
-  assert.equal((await libraryGet('sticker', { prompt: 'heart', n: '2' })).lines.filter((l) => /^ {4}openfilm\//.test(l)).length, 2, '--n is --limit');
+  assert.equal((await libraryGet('sticker', { prompt: 'heart', n: '1' })).lines.filter((l) => /^ {4}sticker\//.test(l)).length, 1, '--n is --limit');
   const music = (await libraryGet('music-search', { prompt: 'calm piano', sec: '50' })).lines.join('\n');
   assert.match(music, /^ {4}has: calm, piano$/m, 'what of the prompt each has');
   assert.match(music, /None fits well enough, or the film needs its own\? Make one with `openfilm get music`, made to the prompt \(it costs\)\./);
-  /* by meaning, the cave comes first though no dragon roars in it; by words alone, a roar would */
-  if (semantic) {
-    const roar = (await libraryGet('sfx-search', { prompt: 'dragon roar in a cave', limit: '1' })).lines.join('\n');
-    assert.match(roar, /^ {4}has: cave · lacks: dragon, roar$/m, 'and what it lacks');
-  }
   const zh = (await libraryGet('sfx-search', { prompt: '雨声' })).lines.join('\n');
   assert.match(zh, /雨声 \(Rain\)/);
   for (const [flags, said] of [[{}, /what to look for, please: `openfilm get music-search --prompt "/], [{ prompt: 'calm', limit: '0' }, /--limit is a whole number/],
@@ -152,29 +132,30 @@ test('a search prints each match\'s id to take, what it is like and where to see
   }
 });
 
-test('--take copies a thing into the project and says what to write in film.html', async () => {
+test('--take copies a thing into the project, by its name in the Community, and says what to write in film.html', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-take-'));
   writeFileSync(join(root, 'film.html'), '<!doctype html><html><body></body></html>');
   mkdirSync(join(root, 'scenes'));
   const before = process.cwd();
   process.chdir(join(root, 'scenes'));
   try {
-    const page = await libraryGet('sticker', { take: 'openfilm/stickers/heart' });
-    assert.equal(page.code, 0);
-    assert.ok(existsSync(join(root, 'saved/openfilm/stickers-heart')));
-    assert.match(page.lines.join('\n'), /on a track above what it goes over:\n {2}<iframe src="saved\/openfilm\/stickers-heart\/heart\.html#t=0,3"/);
-    const sound = await libraryGet('sfx-search', { take: 'sounds/whoosh.m4a' });
-    assert.ok(existsSync(join(root, 'assets/whoosh.m4a')));
-    assert.match(sound.lines.join('\n'), /<audio src="assets\/whoosh\.m4a"><\/audio>/);
+    const page = await libraryGet('sticker', { take: 'sticker/heart' });
+    assert.equal(page.code, 0, page.lines.join('\n'));
+    const src = /<iframe src="(saved\/openfilm\/[^"#]+\/heart\.html)#t=0,3"/.exec(page.lines.join('\n'))?.[1];
+    assert.ok(src && existsSync(join(root, src)), page.lines.join('\n'));
+    assert.equal((await libraryGet('sticker', { take: `openfilm/${place('sticker/heart')}` })).code, 0, 'by its place too');
+    const sound = (await libraryGet('sfx-search', { take: 'sound/whoosh' })).lines.join('\n');
+    const file = /<audio src="(assets\/[^"]+\.m4a)"><\/audio>/.exec(sound)?.[1];
+    assert.ok(file && existsSync(join(root, file)), sound);
     /* once the film has it, a search says so */
-    writeFileSync(join(root, 'film.html'), '<!doctype html><html><body><section><audio src="assets/whoosh.m4a"></audio></section></body></html>');
+    writeFileSync(join(root, 'film.html'), `<!doctype html><html><body><section><audio src="${file}"></audio></section></body></html>`);
     const again = (await libraryGet('sfx-search', { prompt: 'whoosh' })).lines.join('\n');
-    assert.match(again, /^ {4}openfilm\/sounds\/whoosh\.m4a\n(?: {4}.*\n)*? {4}in this film already$/m);
+    assert.match(again, /^ {4}sound\/whoosh\n(?: {4}.*\n)*? {4}in this film already$/m);
     assert.equal((await libraryGet('sticker', { take: 'openfilm/nope' })).code, 2);
-    assert.equal((await libraryGet('music-search', { take: 'openfilm/stickers/heart' })).code, 2, 'a thing of its own kind');
-    assert.equal((await libraryGet('sticker', { take: 'openfilm/transitions/glitch' })).code, 2, 'a transition is the person\'s to pick in Studio');
+    assert.equal((await libraryGet('music-search', { take: 'sticker/heart' })).code, 2, 'a thing of its own kind');
+    assert.equal((await libraryGet('sticker', { take: 'transition/glitch' })).code, 2, 'a transition is the person\'s to pick in Studio');
     process.chdir(tmpdir());
-    assert.equal((await libraryGet('sfx-search', { take: 'sounds/whoosh.m4a' })).code, 2, 'not in a project');
+    assert.equal((await libraryGet('sfx-search', { take: 'sound/whoosh' })).code, 2, 'not in a project');
   } finally {
     process.chdir(before);
   }

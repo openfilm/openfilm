@@ -48,7 +48,7 @@ test('the library drawer: the media are folders, the project and the person’s 
       const response = await route.fetch();
       const index = await response.json();
       const packs = [{ id: 'fixture/city', name: { en: 'City' }, by: 'fixture' }, { id: 'fixture/parks', name: { en: 'Parks' }, by: 'fixture' }];
-      index.groups.sticker.push(...packs);
+      (index.groups.sticker ??= []).push(...packs);
       index.items.push(...packs.map((pack) => ({ id: `test/${pack.id}`, group: pack.id, cat: 'sticker', kind: 'page', by: pack.by, name: pack.name })));
       await route.fulfill({ response, json: index });
     });

@@ -12,16 +12,15 @@
  * it. Music and sounds are also matched on how lively they are (`calm`, `soft`, `energetic` against their energy), a
  * tempo asked (`120 bpm`) and the length asked (--sec). Online, what is meant counts too (library-semantic.mjs).
  */
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { BUILT_IN, builtInRoot, catalogFiles, fetchLibrary, libraryIndex, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
+import { BUILT_IN, builtInRoot, fetchLibrary, libraryFile, libraryIndex, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
 import { CJK, fold, readText, stem, tagsIn, vocabulary, wordsOf } from './library-words.mjs';
 
 /** What can be looked for, and the library's category of each. */
 export const KINDS = /** @type {const} */ ({ music: 'music', sound: 'sound', transition: 'transition', effect: 'effect', filter: 'filter', sticker: 'sticker', text: 'text', template: 'template' });
 
-/** @typedef {{ id: string, cat: string, group: string, kind: string, name: Record<string, string>, durationMs?: number, tags?: string[], about?: string, energy?: number, bpm?: number, loop?: boolean, place?: string, poster?: string, sample?: string, [k: string]: unknown }} Item */
+/** @typedef {{ id: string, cid?: string, cat: string, group: string, kind: string, name: Record<string, string>, durationMs?: number, tags?: string[], about?: string, energy?: number, bpm?: number, loop?: boolean, place?: string, poster?: string, sample?: string, [k: string]: unknown }} Item */
 
 
 /**
@@ -35,15 +34,14 @@ let kept = null;
 /** @typedef {{ item: Item, tags: Set<string>, named: Set<string>, nameWords: Set<string>, words: Set<string>, cjk: string, title: string[] }} Doc */
 
 /**
- * What a thing is searched by, as library/search.json keeps it: its id, its tags, the tags its names say, the words of
+ * What a thing is searched by: its id, its tags, the tags its names say, the words of
  * its names, its other words (each tab-separated: an emoji's tag may have a space), its CJK names, and its names as asked for (one a line).
  * @typedef {[string, string, string, string, string, string, string]} Row
  */
 
 /**
- * The row of each thing of the library (`index`), worked out from its names, group, tags and what it is about.
- * scripts/library-search-index.mjs writes them to library/search.json when the library changes, so a search reads them
- * rather than works them out (a few hundred milliseconds).
+ * The row of each thing of the library (`index`), worked out from its names, group, tags and what it is about, once for
+ * the library as it is (the catalog read again, again).
  * @param {{ items: Item[], groups: Record<string, { id: string, name: Record<string, string> }[]> }} index
  * @param {ReturnType<typeof vocabulary>} vocab @returns {Row[]}
  */
@@ -64,35 +62,13 @@ export function searchRows(index, vocab) {
   });
 }
 
-/**
- * library/search.json for the library as it is: the digest of its inputs, then a row a line.
- * @param {{ items: Item[], groups: Record<string, { id: string, name: Record<string, string> }[]> }} index
- */
-export const searchFile = (index) => `{"version": 1, "inputs": ${JSON.stringify(searchInputs())}, "rows": [\n${searchRows(index, vocabulary(builtInRoot())).map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`;
-
-/** What the rows are worked out from: the library's catalogs and its tags, as they are now (a digest of them). */
-export function searchInputs() {
-  const hash = createHash('sha256');
-  for (const name of ['index.json', 'tags.json', ...catalogFiles()]) {
-    try { hash.update(readFileSync(join(builtInRoot(), name))); } catch { hash.update(`no ${name}`); }
-  }
-  return hash.digest('hex').slice(0, 16);
-}
-
-/** What each thing is searched by, made once for the library as it is: library/search.json's rows when they are of it. @returns {Searched} */
+/** What each thing is searched by, made once for the library as it is. @returns {Searched} */
 function library() {
   const index = libraryIndex();
   if (kept && kept.index === index) return kept;
   const vocab = vocabulary(builtInRoot());
   const library = /** @type {{ items: Item[], groups: Record<string, { id: string, name: Record<string, string> }[]> }} */ (index);
-  /** @type {Row[] | null} */
-  let rows = null;
-  try {
-    const file = JSON.parse(readFileSync(join(builtInRoot(), 'search.json'), 'utf8'));
-    if (file.inputs === searchInputs()) rows = file.rows;
-  } catch { /* none: worked out here */ }
-  if (rows) rows = [...rows, ...searchRows({ ...library, items: library.items.filter((item) => item.id.startsWith('community/')) }, vocab)];
-  else rows = searchRows(library, vocab);
+  const rows = searchRows(library, vocab);
   const made = { index, vocab, items: new Map(library.items.map((item) => [item.id, item])), rows: new Map(rows.map((r) => [r[0], r])), docs: new Map() };
   kept = made;
   return made;
@@ -297,13 +273,15 @@ export function languageOf(text) {
 /** `m:ss`. @param {number} ms */
 const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-/** Where a thing can be seen or heard on this computer, or null when its file is not here. @param {Item} item */
+/** Where a thing can be seen or heard on this computer (the app's own, or a Community file fetched), or null when its file is not here. @param {Item} item */
 export function previewOf(item) {
-  const root = builtInRoot();
   const rel = item.kind === 'sound' ? item.id : item.poster ?? item.sample
     ?? (['page', 'motion', 'group'].includes(item.kind) ? `${item.id}/preview.mp4` : null);
-  return rel && existsSync(join(root, rel)) ? join(root, rel) : null;
+  return rel ? libraryFile(rel) : null;
 }
+
+/** What a thing is taken by: its name in the Community (`sticker/heart`), else its place in the library. @param {Item} item */
+const takenBy = (item) => item.cid ?? `${BUILT_IN}/${item.id}`;
 
 /** The project `from` is in (it, or a folder above it), if any. @param {string} from */
 export function projectAround(from) {
@@ -382,7 +360,7 @@ export async function libraryGet(verb, flags) {
       item.loop ? 'loops' : null,
     ].filter(Boolean).join(' · ');
     lines.push(`${String(i + 1).padStart(2)}. ${name}${facts ? `   ${facts}` : ''}`);
-    lines.push(`    ${BUILT_IN}/${item.id}`);
+    lines.push(`    ${takenBy(item)}`);
     if (item.about) lines.push(`    ${item.about}`);
     const shown = tags.filter((t) => vocab.byId.get(t)?.kind !== 'energy').slice(0, 8).map((t) => vocab.byId.get(t)?.name[lang] ?? t);
     if (shown.length) lines.push(`    ${shown.join(', ')}`);
@@ -411,7 +389,7 @@ const EXAMPLES = /** @type {Record<string, string>} */ ({
  */
 async function takeOne(verb, asked) {
   const given = asked.replace(new RegExp(`^${BUILT_IN}/`), '');
-  /* by its id, its name in the Community (`sticker/emoji-heart`), or the id it had before it moved there */
+  /* by its place in the library, or its name in the Community (`sticker/emoji-heart`) */
   const id = library().items.has(given) ? given : resolveLibraryId(given) ?? given;
   const item = library().items.get(id);
   if (!item || item.cat !== KINDS[LIBRARY_VERBS[verb].kind]) {

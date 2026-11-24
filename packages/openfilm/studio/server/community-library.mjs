@@ -11,15 +11,12 @@
  * Both name their files by SHA-256 (`…/v1/blobs/<sha256>`); a thing's files are kept, checked, in the shared cache
  * under its place (`community/v1/<category>/<slug>-v<version>-<revision>/…`), so every OpenFilm on this computer, of
  * before or now, keeps one copy. The v2 catalog read last and its shards are kept there too (`community/v2/`), so the
- * library works offline. A new OpenFilm comes with a seed (library-seed/ in the package, or OPENFILM_LIBRARY_SEED): the
- * starter packs' catalog, shards and smaller files as the Community published them, the same places, so its library
- * works before it is ever online; whatever the Community publishes later is read over it.
+ * library works offline once it has been online.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const PREFIX = 'community/v1';
 const MAX_CATALOG = 2 * 1024 * 1024;
@@ -60,9 +57,8 @@ const endpointV2 = () => (process.env.OPENFILM_COMMUNITY_LIBRARY_V2_URL ?? (/\/v
 /** The licences a thing may have (any use, commercial too); one of another is left out. */
 export const LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'MIT', 'OFL-1.1'];
 const MAX_SHARD = 8 * 1024 * 1024;
-/** Where the catalog read last and its shards are kept, and where the seed is: set by library.mjs (its cache). */
+/** Where the catalog read last and its shards are kept: set by library.mjs (its cache). */
 let cacheRoot = () => '';
-export const seedRoot = () => process.env.OPENFILM_LIBRARY_SEED || fileURLToPath(new URL('../../library-seed', import.meta.url));
 /** @param {() => string} cache */
 export function useCommunityCache(cache) { cacheRoot = cache; }
 
@@ -381,19 +377,17 @@ export const decodeForTest = decode;
 export const decodeV2ForTest = decodeV2;
 export const isCommunity = (/** @type {string} */ rel) => rel.startsWith('community/');
 
-/** Where the v2 catalog read last and its shards are kept (`root`: the cache, or the seed). @param {string} root */
+/** Where the v2 catalog read last and its shards are kept (`root`: the cache). @param {string} root */
 const v2Dir = (root) => join(root, 'community', 'v2');
 
 /** A shard of the v2 catalog on this computer, checked, or null. @param {string} sha @param {number} [bytes] */
 function shardHere(sha, bytes) {
-  for (const root of [cacheRoot(), seedRoot()]) {
-    if (!root) continue;
-    const at = join(v2Dir(root), 'shards', `${sha}.json`);
-    try {
-      const data = readFileSync(at);
-      if ((bytes === undefined || data.length === bytes) && sha256(data) === sha) return JSON.parse(data.toString('utf8'));
-    } catch { /* not here */ }
-  }
+  const root = cacheRoot();
+  if (!root) return null;
+  try {
+    const data = readFileSync(join(v2Dir(root), 'shards', `${sha}.json`));
+    if ((bytes === undefined || data.length === bytes) && sha256(data) === sha) return JSON.parse(data.toString('utf8'));
+  } catch { /* not here */ }
   return null;
 }
 
@@ -435,18 +429,17 @@ async function readV2Live() {
   return true;
 }
 
-/** The v2 catalog this computer has, kept from the last time or come with OpenFilm: true when there is one. */
+/** The v2 catalog this computer kept from the last time: true when there is one. */
 function readV2Kept() {
-  for (const root of [cacheRoot(), seedRoot()]) {
-    if (!root) continue;
-    try {
-      const bytes = readFileSync(join(v2Dir(root), 'catalog.json'));
-      const digest = sha256(bytes);
-      if (digest !== last) catalog = decodeV2(JSON.parse(bytes.toString('utf8')), (sha) => shardHere(sha));
-      last = digest;
-      return true;
-    } catch { /* none here, or not whole */ }
-  }
+  const root = cacheRoot();
+  if (!root) return false;
+  try {
+    const bytes = readFileSync(join(v2Dir(root), 'catalog.json'));
+    const digest = sha256(bytes);
+    if (digest !== last) catalog = decodeV2(JSON.parse(bytes.toString('utf8')), (sha) => shardHere(sha));
+    last = digest;
+    return true;
+  } catch { /* none here, or not whole */ }
   return false;
 }
 
@@ -481,7 +474,7 @@ function readV1Kept() {
  * (kept, or come with OpenFilm); without that, v1. A failed refresh leaves the previously verified catalog as it is.
  */
 export function refreshCommunity() {
-  if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL && !process.env.OPENFILM_LIBRARY_SEED) return Promise.resolve();
+  if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL) return Promise.resolve();
   /* read again behind a kept one (the first reading): nobody waits for the network for what is here already */
   if (refreshing) return keptFirst ? Promise.resolve() : refreshing;
   if (Date.now() - checked < REFRESH) return Promise.resolve();
@@ -536,13 +529,10 @@ function ready(root, rel) {
   return Boolean(root && file && existsSync(path) && statSync(path).isFile() && statSync(path).size === file.bytes);
 }
 
-/** Whether a thing (a file, or a bundle's files) is all in the seed OpenFilm came with. @param {string} rel */
-const inSeed = (rel) => (catalog.bundles.get(rel) ?? [rel]).every((file) => ready(seedRoot(), file));
-
 /** @param {string} root @param {string} rel */
 export function communityReady(root, rel) {
   const files = catalog.bundles.get(rel) ?? [rel];
-  return files.every((file) => ready(root, file)) || inSeed(rel);
+  return files.every((file) => ready(root, file));
 }
 
 /** @type {Map<string, Promise<string | null>>} */
@@ -558,7 +548,7 @@ export async function streamCommunity(root, rel, res) {
   await catalogNow();
   const file = catalog.files.get(rel);
   const target = join(root, rel);
-  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || inSeed(rel) || loading.has(target)) return false;
+  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || loading.has(target)) return false;
   /** @type {(sent: boolean) => void} */
   let started = () => {};
   const began = new Promise((resolve) => { started = resolve; });
@@ -596,21 +586,19 @@ export async function streamCommunity(root, rel, res) {
 }
 
 /**
- * Only approved paths are served, even if a withdrawn asset is still cached. A thing the seed holds whole is served from
- * there; else its files are kept in `root` (the seed's copied, the others fetched), each checked.
+ * Only approved paths are served, even if a withdrawn asset is still cached. Its files are kept in `root`, fetched when
+ * not there, each checked.
  * @param {string} root @param {string} rel
  */
 export async function fetchCommunity(root, rel) {
   await catalogNow();
   const files = catalog.bundles.get(rel) ?? [rel];
-  if (files.every((file) => catalog.files.has(file)) && inSeed(rel)) return join(seedRoot(), rel);
   try {
     for (const key of files) {
       const file = catalog.files.get(key);
       if (!file) return null;
       const target = join(root, key);
       if (ready(root, key) && hashOf(target) === file.sha256) continue;
-      if (ready(seedRoot(), key)) { mkdirSync(dirname(target), { recursive: true }); copyFileSync(join(seedRoot(), key), target); continue; }
       let job = loading.get(target);
       if (!job) {
         job = (async () => {

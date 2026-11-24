@@ -17,14 +17,12 @@
  *   packNames     the names the person gave packs that are not theirs (as a contact's note: theirs alone, the pack's
  *                 own name kept), by the pack's id (null: none)
  *   hiddenItems   the library's things the person took out of their packs (a pack of theirs made to measure; its
- *                 details put them back), by their ids (null: none); a pack of before that moved is read by its id now
- *                 (library.mjs packNamesNow)
+ *                 details put them back), by their ids (null: none)
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
 import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
-import { packNamesNow } from './library.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
@@ -130,8 +128,7 @@ const file = () => join(studioHome(), 'prefs.json');
 export function readPrefs() {
   let own = null;
   try { own = JSON.parse(readFileSync(file(), 'utf8')); } catch { /* none yet */ }
-  const prefs = prefsOf(own);
-  return { ...prefs, packNames: packNamesNow(prefs.packNames), projectsFolder: chosenFolder('projectsFolder') };
+  return { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
 }
 
 /**

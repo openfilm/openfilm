@@ -35,7 +35,7 @@ const api = (path, { method = 'GET', body, key = studio.key, headers = {} } = {}
 test('the favorites API keeps skill stars across reads and removes only the selected star', async () => {
   const path = '/api/library/favorites';
   const previous = await (await api(path)).json();
-  const ids = ['skill:river/remake', 'skill:openfilm/remake', 'skill:project/my-style', 'effects/snow'];
+  const ids = ['skill:river/remake', 'skill:openfilm/remake', 'skill:project/my-style', 'text/text'];
   try {
     const saved = await api(path, { method: 'PUT', body: { ids: [...ids, ids[0], 'skill:../bad', 'not-in-library'] } });
     assert.equal(saved.status, 200);

@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { cleanName, inside } from './files.mjs';
 import { LIBRARY, libraryPath, libraryRoot } from './saved.mjs';
-import { packsNow, packsOut } from './library.mjs';
 
 const SHELF_FILE = '.openfilm-shelf.json';
 /** The first place's name when no window has said the person's word for it yet. */
@@ -29,25 +28,16 @@ function readFile() {
   try { return JSON.parse(readFileSync(join(savedRoot(), SHELF_FILE), 'utf8')); } catch { return null; }
 }
 
-/**
- * A pack of OpenFilm's groups (or of a name moved) by its Community names once the Community has them, each pack its
- * things went into, in its place; anything else as it is. @param {unknown} entry @returns {string[]}
- */
-const now = (entry) => (String(entry).startsWith('pack:') ? packsNow(String(entry).slice(5)).map((id) => `pack:${id}`) : [String(entry)]);
-
 /** The order of the side bar's folders and packs, or null when it was never made (the library is as older versions left it). @returns {string[] | null} */
 export function readShelf() {
   const raw = readFile()?.shelf;
-  return Array.isArray(raw) ? [...new Set(raw.filter(valid).flatMap(now))] : null;
+  return Array.isArray(raw) ? [...new Set(raw.filter(valid).map(String))] : null;
 }
 
-/**
- * OpenFilm's own packs taken out of the library (`pack:<group>`), by their Community names now: a pack once every group
- * whose things it holds was taken out (library.mjs packsOut). @returns {string[]}
- */
+/** The packs taken out of the side bar (`pack:<id>`). @returns {string[]} */
 export function readHidden() {
   const raw = readFile()?.hidden;
-  return Array.isArray(raw) ? packsOut(raw.filter((e) => typeof e === 'string' && PACK.test(e)).map((e) => e.slice(5))).map((id) => `pack:${id}`) : [];
+  return Array.isArray(raw) ? [...new Set(raw.filter((e) => typeof e === 'string' && PACK.test(e)))] : [];
 }
 
 /** @param {unknown} entries @param {unknown} [hidden] kept as it is when not given */

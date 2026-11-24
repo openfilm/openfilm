@@ -8,11 +8,10 @@ import { after, before, test } from 'node:test';
 /* the library's host: a folder served as openfilm.dev/library serves the published parts, counting what is asked */
 const host = mkdtempSync(join(tmpdir(), 'library-host-'));
 const put = (rel, body) => { mkdirSync(join(host, rel, '..'), { recursive: true }); writeFileSync(join(host, rel), body); };
-put('audio/music/calm-piano-1a2b3c.mp3', 'mp3 bytes');
-put('stickers/emoji/alien/files.json', JSON.stringify(['saved.json', 'files/emoji.html', 'files/emoji.png']));
-put('stickers/emoji/alien/saved.json', JSON.stringify({ version: 2, kind: 'clip', clip: { src: 'emoji.html', time: [0, 3] }, durationMs: 3000 }));
-put('stickers/emoji/alien/files/emoji.html', '<img src="emoji.png">');
-put('stickers/emoji/alien/files/emoji.png', 'png bytes');
+put('voices/demo/calm.m4a', 'm4a bytes');
+put('models/demo/files.json', JSON.stringify(['config.json', 'onnx/model.onnx']));
+put('models/demo/config.json', '{}');
+put('models/demo/onnx/model.onnx', 'onnx bytes');
 /** @type {string[]} */
 const asked = [];
 const server = createServer((req, res) => {
@@ -36,15 +35,15 @@ after(() => server.close());
 
 const { fetchLibrary, libraryCache, libraryFile, libraryFileFetched, notHere } = await import('./library.mjs');
 
-test('a published sound is fetched on first use, kept, and never asked for again', async () => {
-  assert.equal(libraryFile('audio/music/calm-piano-1a2b3c.mp3'), null, 'not on this computer yet');
-  const [one, two] = await Promise.all([libraryFileFetched('audio/music/calm-piano-1a2b3c.mp3'), libraryFileFetched('audio/music/calm-piano-1a2b3c.mp3')]);
-  assert.equal(one, join(libraryCache(), 'audio/music/calm-piano-1a2b3c.mp3'));
+test('a published voice sample is fetched on first use, kept, and never asked for again', async () => {
+  assert.equal(libraryFile('voices/demo/calm.m4a'), null, 'not on this computer yet');
+  const [one, two] = await Promise.all([libraryFileFetched('voices/demo/calm.m4a'), libraryFileFetched('voices/demo/calm.m4a')]);
+  assert.equal(one, join(libraryCache(), 'voices/demo/calm.m4a'));
   assert.equal(two, one, 'two asking at once share one fetch');
-  assert.equal(readFileSync(one, 'utf8'), 'mp3 bytes');
+  assert.equal(readFileSync(one, 'utf8'), 'm4a bytes');
   const before = asked.length;
-  assert.equal(await libraryFileFetched('audio/music/calm-piano-1a2b3c.mp3'), one);
-  assert.equal(libraryFile('audio/music/calm-piano-1a2b3c.mp3'), one);
+  assert.equal(await libraryFileFetched('voices/demo/calm.m4a'), one);
+  assert.equal(libraryFile('voices/demo/calm.m4a'), one);
   assert.equal(asked.length, before, 'kept: no second fetch');
 });
 
@@ -106,9 +105,9 @@ test('an unofficial sample address is never fetched, and a provider HTML error i
   assert.equal(libraryFile(failed), null);
 });
 
-test('checking preview files distinguishes a cached sample and an uncached example without downloading either', () => {
+test('checking preview files distinguishes a cached sample and an uncached one without downloading either', () => {
   const voice = 'voices/demo/cached.m4a';
-  const example = 'examples/templates/uncached.mp4';
+  const example = 'voices/demo/uncached.m4a';
   mkdirSync(join(libraryCache(), voice, '..'), { recursive: true });
   writeFileSync(join(libraryCache(), voice), 'sample bytes');
   const before = asked.length;
@@ -116,67 +115,62 @@ test('checking preview files distinguishes a cached sample and an uncached examp
   assert.equal(asked.length, before);
 });
 
-test('a published bundle comes with every file its list names', async () => {
-  const folder = await fetchLibrary('stickers/emoji/alien');
-  assert.equal(folder, join(libraryCache(), 'stickers/emoji/alien'));
-  for (const file of ['saved.json', 'files/emoji.html', 'files/emoji.png']) assert.ok(libraryFile(`stickers/emoji/alien/${file}`), file);
+test('a published folder comes with every file its list names', async () => {
+  const folder = await fetchLibrary('models/demo');
+  assert.equal(folder, join(libraryCache(), 'models/demo'));
+  for (const file of ['config.json', 'onnx/model.onnx']) assert.ok(libraryFile(`models/demo/${file}`), file);
 });
 
 test('an incomplete bundle retries the missing files instead of being offered as complete', async () => {
   const { existsSync } = await import('node:fs');
-  put('stickers/emoji/retry/files.json', JSON.stringify(['saved.json', 'files/image.png']));
-  put('stickers/emoji/retry/saved.json', '{}');
-  assert.equal(await fetchLibrary('stickers/emoji/retry'), null);
-  const folder = join(libraryCache(), 'stickers/emoji/retry');
+  put('models/retry/files.json', JSON.stringify(['config.json', 'files/image.png']));
+  put('models/retry/config.json', '{}');
+  assert.equal(await fetchLibrary('models/retry'), null);
+  const folder = join(libraryCache(), 'models/retry');
   assert.equal(existsSync(join(folder, '.partial')), true);
-  put('stickers/emoji/retry/files/image.png', 'complete image');
-  assert.equal(await fetchLibrary('stickers/emoji/retry'), folder);
+  put('models/retry/files/image.png', 'complete image');
+  assert.equal(await fetchLibrary('models/retry'), folder);
   assert.equal(readFileSync(join(folder, 'files/image.png'), 'utf8'), 'complete image');
   assert.equal(existsSync(join(folder, '.partial')), false);
 });
 
-test('a card preview and its bundle share one file download', async () => {
-  put('stickers/emoji/parallel/files.json', JSON.stringify(['saved.json', 'files/image.png']));
-  put('stickers/emoji/parallel/saved.json', '{}');
-  put('stickers/emoji/parallel/files/image.png', 'one image');
+test('a file and its folder asked for at once share one download', async () => {
+  put('models/parallel/files.json', JSON.stringify(['config.json', 'files/image.png']));
+  put('models/parallel/config.json', '{}');
+  put('models/parallel/files/image.png', 'one image');
   const [file, bundle] = await Promise.all([
-    fetchLibrary('stickers/emoji/parallel/files/image.png'), fetchLibrary('stickers/emoji/parallel'),
+    fetchLibrary('models/parallel/files/image.png'), fetchLibrary('models/parallel'),
   ]);
-  assert.equal(file, join(libraryCache(), 'stickers/emoji/parallel/files/image.png'));
-  assert.equal(bundle, join(libraryCache(), 'stickers/emoji/parallel'));
+  assert.equal(file, join(libraryCache(), 'models/parallel/files/image.png'));
+  assert.equal(bundle, join(libraryCache(), 'models/parallel'));
   assert.equal(asked.filter((url) => url.endsWith('/parallel/files/image.png')).length, 1);
 });
 
 test('nothing is fetched for what is not published, missing, or outside the library', async () => {
   const before = asked.length;
-  assert.equal(await fetchLibrary('effects/snow/poster.jpg'), null, 'shipped with the package: never fetched');
+  assert.equal(await fetchLibrary('text/text/poster.jpg'), null, 'not published, and not in this package here: never fetched');
   assert.equal(asked.length, before);
-  assert.equal(await fetchLibrary('audio/music/no-such-thing.mp3'), null);
-  assert.equal(libraryFile('audio/music/no-such-thing.mp3'), null, 'nothing half-written is left');
-  assert.equal(await fetchLibrary('audio/../../outside.mp3'), null);
+  assert.equal(await fetchLibrary('voices/demo/no-such-thing.m4a'), null);
+  assert.equal(libraryFile('voices/demo/no-such-thing.m4a'), null, 'nothing half-written is left');
+  assert.equal(await fetchLibrary('voices/../../outside.mp3'), null);
   assert.equal(await fetchLibrary(''), null);
 });
 
-test('which things still need fetching before they go in (a sound, a template\'s music), and fetching one', async () => {
-  const { notHere, fetchItem } = await import('./library.mjs');
-  writeFileSync(join(/** @type {string} */ (process.env.OPENFILM_BUILT_IN_LIBRARY), 'index.json'), JSON.stringify({ version: 1, groups: {}, items: [
-    { id: 'templates/trip', cat: 'template', kind: 'group', music: 'audio/music/tune-9f9f9f.mp3' },
-    { id: 'effects/snow', cat: 'effect', kind: 'page' },
-    { id: 'audio/music/calm-piano-1a2b3c.mp3', cat: 'music', kind: 'sound' },
-  ] }));
-  put('audio/music/tune-9f9f9f.mp3', 'tune bytes');
-  put('examples/templates/trip.mp4', 'example bytes');
-  /* the piano was fetched above; the snow comes with the package; nothing is no thing */
-  assert.deepEqual(notHere(['templates/trip', 'effects/snow', 'audio/music/calm-piano-1a2b3c.mp3', 'nothing']), ['templates/trip']);
-  const example = 'examples/templates/trip.mp4';
-  const before = asked.length;
-  assert.deepEqual(await Promise.all([fetchItem(example), fetchItem(example)]), [true, true]);
-  assert.equal(await libraryFileFetched(example), join(libraryCache(), example));
-  assert.deepEqual(asked.slice(before), [`/library/${example}`], 'hover, click and playback share the cached example');
-  assert.deepEqual(notHere([example, 'templates/trip']), ['templates/trip'], 'preview did not download the separate music');
-  assert.equal(await fetchItem('examples/effects/snow.mp4'), false, 'only indexed template examples can be prepared');
-  assert.equal(await fetchItem('templates/trip'), true);
-  assert.deepEqual(notHere(['templates/trip']), [], 'here now');
-  assert.equal(await fetchItem('nothing'), false);
-  assert.deepEqual(notHere('not a list'), []);
+test('which things of the Community still need fetching before they go in (a sound, a template and its music), and fetching one', async () => {
+  const { notHere, fetchItem, refreshCommunity, resolveLibraryId } = await import('./library.mjs');
+  const { serveCommunity, published, officialPacks, useFakeCommunity } = await import('../fake-community.mjs');
+  const served = await serveCommunity({ pub: published(officialPacks()) });
+  const restore = useFakeCommunity(served.url);
+  try {
+    await refreshCommunity();
+    const place = (/** @type {string} */ cid) => /** @type {string} */ (resolveLibraryId(cid));
+    const [trip, rain, neon, rise] = ['template/travel-vlog', 'sound/rain', 'text/style-neon', 'text/in-rise'].map(place);
+    /* a text style and an animation are what they say: nothing to fetch */
+    assert.deepEqual(notHere([trip, rain, neon, rise, 'nothing']), [trip, rain]);
+    assert.equal(await fetchItem(trip), true, 'the template and the music it plays');
+    assert.equal(await fetchItem(rain), true);
+    assert.deepEqual(notHere([trip, rain]), [], 'here now');
+    assert.equal(await fetchItem('nothing'), false);
+    assert.deepEqual(notHere('not a list'), []);
+  } finally { restore(); await served.close(); }
 });

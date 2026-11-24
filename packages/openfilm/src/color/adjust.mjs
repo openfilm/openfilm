@@ -21,7 +21,7 @@
  *
  * And a color at a time (`hsl`, a GradingHueCurve): eight colors as the screen shows them, each its hue, saturation and
  * lightness. And the library's filters as files: a filter is a channel mix, a saturation and a tone curve per channel
- * on the picture as shown (library/catalogs/filters.json `grade`), so it is a color transform made for the screen
+ * on the picture as shown (a filter of the library's `grade`), so it is a color transform made for the screen
  * (`looks/filter-<name>-<strength>.ctf`) that goes after a clip's output, last (chain.mjs `after`). Its three
  * operations are those an SVG filter draws exactly (Matrix, ASC_CDL saturation, LUT1D), so a filter layer, drawn by the
  * browser over every layer under it, shows the same grade from the same file.
@@ -387,8 +387,8 @@ const IDENTITY_MIX = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 const lerp = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ k) => a + (b - a) * k;
 const clamp01 = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
 
-/** A library id's part in a file name: `filters/teal-orange` → `teal-orange`. @param {string} id */
-export const filterSlug = (id) => id.replace(/^filters\//, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
+/** A filter's name in a file name: its Community id's slug (`filter/teal-orange` → `teal-orange`). @param {string} id */
+export const filterSlug = (id) => id.replace(/^filters?\//, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
 
 /** The file a filter at `amount` (0–1) is: `looks/filter-teal-orange-80.ctf`. @param {string} id @param {number} amount */
 export const filterUrl = (id, amount) => `looks/filter-${filterSlug(id)}-${Math.round(clamp01(amount) * 100)}.ctf`;

@@ -168,11 +168,10 @@ export async function madeCoverPictures(root) {
 /** @typedef {{ id: string, name: Record<string, string> }} Named */
 
 /**
- * The looks a cover can take: the cover styles of the packs in the person's library, @openfilm's and anyone's, each by
- * its name in the Community (`cover/<id>`'s id); `src` and `poster` are its page's and poster's places in the library.
- * While the Community does not have OpenFilm's own yet, those of library/covers/ (what OpenFilm came with before).
- * Their groups (over the picture, or a design of its own) and the kinds of film they are listed by (a look's `suits`)
- * are library/covers/covers.json's, which keeps them once its looks are the Community's.
+ * The looks a cover can take: the cover styles of the packs in the person's library, anyone's, each by its name in the
+ * Community (`cover/<id>`'s id); `src` and `poster` are its page's and poster's places in the library. Their groups
+ * (over the picture, or a design of its own) and the kinds of film they are listed by (a look's `suits`) are
+ * library/covers/covers.json's.
  * @returns {Promise<{ version: 1, groups: Named[], categories: Named[], items: CoverLook[] }>}
  */
 export async function coverLooks() {
@@ -184,13 +183,7 @@ export async function coverLooks() {
     props: it.props ?? [], categories: it.suits ?? [],
   }));
   const file = join(builtInRoot(), COVERS, 'covers.json');
-  const own = /** @type {{ groups?: Named[], categories?: Named[], items?: CoverLook[] }} */ (existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {});
-  /* OpenFilm's own, while the Community does not have them: those it has are its pack's, there or not as the person keeps it */
-  const theirs = new Set(index.items.filter((it) => it.kind === 'cover').map((it) => it.cid));
-  for (const look of own.items ?? []) {
-    if (theirs.has(`cover/${look.id}`) || items.some((l) => l.id === look.id)) continue;
-    items.push({ ...look, src: `${COVERS}/${look.src}`, poster: `${COVERS}/${look.poster}` });
-  }
+  const own = /** @type {{ groups?: Named[], categories?: Named[] }} */ (existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {});
   return { version: 1, groups: own.groups ?? [], categories: own.categories ?? [], items };
 }
 

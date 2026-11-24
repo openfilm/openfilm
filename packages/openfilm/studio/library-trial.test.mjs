@@ -69,13 +69,21 @@ const card = (page, name) => page.locator(`div.group[aria-label="${name}"]`).fir
 const projectBar = (page) => page.locator('[data-project-player]');
 const clickTimeline = (page) => page.locator('[data-timeline]').click({ position: { x: 250, y: 85 } });
 
-test('a transition tried in the library plays once, leaves the film free, and plays again on another click', { timeout: 120_000 }, async () => {
+/** A Community of the test's own (fake-community.mjs) while `run` runs: its packs are the library's. @param {() => Promise<void>} run */
+async function withCommunity(run) {
+  const { serveCommunity, published, officialPacks, useFakeCommunity } = await import('./fake-community.mjs');
+  const community = await serveCommunity({ pub: published(officialPacks()) });
+  const restore = useFakeCommunity(community.url);
+  try { await run(); } finally { restore(); await community.close(); }
+}
+
+test('a transition tried in the library plays once, leaves the film free, and plays again on another click', { timeout: 120_000 }, () => withCommunity(async () => {
   await withLibrary('Transitions', async ({ page, trial, watch }) => {
     assert.equal(await page.getByText('Click the join between two adjacent picture clips', { exact: false }).count(), 0);
     assert.equal(await page.locator('[data-transition-target]').count(), 0);
     /* the transitions are in packs of their own: each found by its name */
     const search = page.locator('[data-studio-library] input[placeholder^="Search"]');
-    for (const name of ['Blinds', 'Cross dissolve', 'Push left']) {
+    for (const name of ['Glitch', 'Cross dissolve', 'Push left']) {
       await search.fill(name);
       const it = card(page, name);
       await it.scrollIntoViewIfNeeded();
@@ -86,8 +94,8 @@ test('a transition tried in the library plays once, leaves the film free, and pl
       assert.equal(after.showing, false, `${name} has gone from the picture`);
       assert.equal(after.clickable, false, `the picture under ${name} takes clicks again`);
     }
-    await search.fill('Blinds');
-    const again = card(page, 'Blinds');
+    await search.fill('Glitch');
+    const again = card(page, 'Glitch');
     await again.scrollIntoViewIfNeeded();
     await again.click();
     await page.waitForTimeout(3000);
@@ -96,11 +104,11 @@ test('a transition tried in the library plays once, leaves the film free, and pl
     await page.locator('[data-library-trial] iframe').waitFor({ state: 'attached', timeout: 2000 });
     assert.equal((await watch(3000)).showing, false, 'played again, once');
   });
-});
+}));
 
-test('an effect tried in the library stays on the picture until it is let go', { timeout: 120_000 }, async () => {
+test('an effect tried in the library stays on the picture until it is let go', { timeout: 120_000 }, () => withCommunity(async () => {
   await withLibrary('Effects', async ({ page, trial, watch }) => {
-    await card(page, 'Film grain').click();
+    await card(page, 'Snow').click();
     await trial.waitFor({ state: 'attached' });
     const after = await watch(3000);
     assert.equal(after.showing, true);
@@ -111,7 +119,7 @@ test('an effect tried in the library stays on the picture until it is let go', {
     await trial.waitFor({ state: 'detached' });
     await projectBar(page).waitFor();
   });
-});
+}));
 
 test('clicking beside an imported source closes its viewer preview', { timeout: 60_000 }, async () => {
   await withLibrary('Media', async ({ page }) => {

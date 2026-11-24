@@ -77,7 +77,7 @@ test('nothing changed is nothing to draw; what cannot be drawn is left out and s
 });
 
 test('a library filter after the output works on the picture as shown, exactly', () => {
-  const items = JSON.parse(readFileSync(new URL('../../library/catalogs/filters.json', import.meta.url), 'utf8')).items.filter((/** @type {any} */ i) => i.grade);
+  const items = JSON.parse(readFileSync(new URL('fixtures/filter-grades.json', import.meta.url), 'utf8')).items;
   assert.ok(items.length > 3);
   for (const item of items.slice(0, 8)) {
     const text = filterCtf(item.id, item.name.en, item.grade, 0.8);
