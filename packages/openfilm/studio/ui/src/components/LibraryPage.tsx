@@ -33,6 +33,7 @@ import { sideHistory } from '@/lib/side-history';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
+import { AssetViewer, type Viewed } from './viewer/AssetViewer';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
 import { assetPackItems, LibraryInspector, takeIntoFilm } from './library/LibraryInspector';
 import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
@@ -141,6 +142,12 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [openedTitle, setOpenedTitle] = React.useState<string | null>(null);
   /* 素材 › a kind: the head's 新建素材包 starts naming one in the side (LibraryDrawer) */
   const newPack = React.useRef<(() => void) | null>(null);
+  /* a file or a thing opened (a double click, Enter or Space): the asset viewer over the page, among those beside it */
+  const [viewing, setViewing] = React.useState<{ list: Viewed[]; at: number } | null>(null);
+  const viewFiles = React.useCallback((list: readonly WorkspaceResource[], file: WorkspaceResource) => {
+    const at = Math.max(0, list.findIndex((f) => f.path === file.path));
+    setViewing({ list: (list.length ? list : [file]).map((f): Viewed => ({ kind: 'file', file: f, sources: savedSources })), at });
+  }, []);
   const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
   const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, NAV_WIDTH);
@@ -216,7 +223,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
   /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
-  useWheelZoom(files, (bigger) => show(nextView(display, bigger)), ready);
+  /* (listened to whenever the files are on the page: one opened on 素材 or 插件和技能 first has none to listen to yet) */
+  useWheelZoom(files, (bigger) => show(nextView(display, bigger)), ready && !kindSpot && !paneSpot && spot !== 'duplicates' && listing.ready);
   /* the files picked, while they are still listed */
   const listed = new Set((shown?.files ?? []).map((f) => f.path));
   const chosen = selection.length > 1 ? selection.filter((f) => listed.has(f.path)) : picked && listed.has(picked.path) ? [picked] : [];
@@ -352,8 +360,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         <PaneEdge value={navWidth} onChange={setNavWidth} min={168} max={380} fallback={NAV_WIDTH} label={t('desktopNavigation.libResize')} />
         <div className="library-main">
           {paneSpot && opened ? null : <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
-            actions={kindSpot || spot === 'packs' ? (() => {
-              /* 素材's kinds that hold files: 新建素材包 the main thing, 从社区获取 beside it */
+            actions={kindSpot?.cat === 'voice' ? null : kindSpot || spot === 'packs' ? (() => {
+              /* 素材's kinds (every one but the voices): 新建素材包 the main thing, 从社区获取 beside it */
               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
               return <>
                 <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
@@ -384,7 +392,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
             <div className="library-drawer" data-library-drawer={kindSpot.cat}>
-              <LibraryDrawer only={kindSpot.cat} browse newPackRef={newPack} media={() => <SavedPane scope={browseScope} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
+              <LibraryDrawer only={kindSpot.cat} browse newPackRef={newPack} onView={(list, at) => setViewing({ list, at })} media={() => <SavedPane scope={browseScope} onView={viewFiles} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
                 onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
                 dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
             </div>
@@ -496,6 +504,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                         control: { sort, filter: 'all', query: browsing ? query : '' },
                         ...(goTo ? { folder: goTo } : {}),
                         transfer: savedActions.transfer,
+                        onOpen: (file: WorkspaceResource) => viewFiles(shown?.files ?? [], file),
                         commands,
                         menu: fileMenu,
                         onSelection: setSelection,
@@ -540,6 +549,15 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         </div>
       </div>
       {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} {...(barMenu.end ? { align: 'end' as const } : {})} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
+      {viewing ? (
+        <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)}
+          about={(v) => {
+            if (v.kind === 'item') return <span>{t(`assetDrawer.cat_${v.item.cat}`)}</span>;
+            const f = v.file;
+            const facts = [extOf(f.name).toUpperCase(), f.size ? sizeOf(f.size) : '', f.w && f.h ? `${f.w} × ${f.h}` : ''].filter(Boolean);
+            return facts.map((fact, i) => <React.Fragment key={i}>{i ? <span aria-hidden>·</span> : null}<span>{fact}</span></React.Fragment>);
+          }} />
+      ) : null}
     </SidePageFrame>
   );
 }
@@ -557,7 +575,12 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
   const arrangedAll = arrangedCategories(CATEGORIES, arranged);
   /* a kind held and moved: its order is the chat's Assets' too (the media first, never moved) */
   const [kindDrag, setKindDrag] = React.useState<{ id: string; dy: number; to: number } | null>(null);
-  const kinds = arrangedAll.filter((c) => c.on && c.id !== 'captions' && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
+  /* the order just dropped, shown at once until the saved one comes back (else the kinds jump back, then over again) */
+  const [dropped, setDropped] = React.useState<string[] | null>(null);
+  const arrangedKey = JSON.stringify(arranged ?? null);
+  React.useEffect(() => { setDropped(null); }, [arrangedKey]);
+  const listed = arrangedAll.filter((c) => c.on && c.id !== 'captions' && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
+  const kinds = dropped ? [...listed].sort((a, b) => (a === FIRST_CATEGORY ? -1 : b === FIRST_CATEGORY ? 1 : (dropped.indexOf(a) + 1 || 999) - (dropped.indexOf(b) + 1 || 999))) : listed;
   const kindsBox = React.useRef<HTMLDivElement>(null);
   const kindDragged = React.useRef(false);
   const holdKind = (e: React.PointerEvent<HTMLElement>, id: string) => {
@@ -614,6 +637,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           const prior = before.slice(0, before.indexOf(k)).reverse().find((b) => order.includes(b));
           order.splice(prior ? order.indexOf(prior) + 1 : 0, 0, k);
         }
+        setDropped(moved);
         void api.setPrefs({ libraryCategories: { order, off: arranged?.off ?? arrangedAll.filter((c) => !c.on).map((c) => c.id) } });
       }
       setKindDrag(null);
@@ -743,7 +767,7 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
 const NO_STATUS: Partial<Record<string, 'failed'>> = {};
 
 /** A pack of the person's own in the browsed drawer (素材): its files (a part: its folder's), as 文件 lists them. */
-function SavedPane({ scope }: { scope: string }) {
+function SavedPane({ scope, onView }: { scope: string; onView: (list: readonly WorkspaceResource[], file: WorkspaceResource) => void }) {
   const t = useT();
   const own = scope.startsWith('library:ownpack:') ? scope.slice('library:ownpack:'.length) : '';
   const listing = useSavedListing(Boolean(own), true, { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${own}`, view: 'all' });
@@ -752,6 +776,6 @@ function SavedPane({ scope }: { scope: string }) {
   return (
     <MediaPool key={scope} projectId={scope} scope="saved" listing={listing} sources={savedSources} selectedPath={null} onSelectFile={() => {}}
       onImport={onImport} onMove={savedActions.move} onDelete={savedActions.remove} onNewFolder={savedActions.newFolder} onReveal={savedActions.reveal}
-      browser={{ flat: true, empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } }} />
+      browser={{ flat: true, onOpen: (file: WorkspaceResource) => onView(listing.files, file), empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } }} />
   );
 }

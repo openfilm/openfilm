@@ -10,8 +10,8 @@ import { refreshSaved, SAVED, useSavedRevision } from './saved';
 
 /** Where the packs are in the library (a folder 文件 does not show). */
 export const OWN_PACKS = `${SAVED}/OpenFilm Packs`;
-/** The kinds a pack of one's own files can be. */
-export const OWN_KINDS = ['media', 'sound', 'music', 'sticker'] as const;
+/** The kinds a pack of one's own can be: every kind of the chat's Assets but the voices (studio/server own-packs.mjs). */
+export const OWN_KINDS = ['media', 'filter', 'music', 'template', 'sound', 'text', 'sticker', 'effect', 'transition'] as const;
 export interface OwnPack {
   id: string;
   /** its folder, by its `saved/` path */

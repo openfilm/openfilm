@@ -7,7 +7,7 @@
  * its own folded into one line until opened. A page's parts share one header (Shelf, as library/Store StoreSection).
  */
 import * as React from 'react';
-import { AudioLines, BadgeCheck, Check, ChevronDown, ChevronRight, GripVertical, Music, type LucideIcon } from 'lucide-react';
+import { AudioLines, BadgeCheck, Check, ChevronDown, ChevronRight, Music, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { KindIcon, type FeatureKind } from '../feature-kinds';
 import type { Plugin } from '@/lib/plugins';
@@ -108,7 +108,6 @@ export function BenchGrid({ items, onOrder }: { items: readonly BenchTileItem[];
               requestAnimationFrame(() => (document.querySelector(`[data-bench-tile="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus());
             }}
             className={`${GROUP_ROW} ${dragging === id ? 'bg-[var(--bg-hover)] opacity-70' : ''}`}>
-            <GripVertical size={14} aria-hidden className="-ml-1 -mr-1.5 shrink-0 cursor-grab text-[var(--text-faint)] opacity-0 transition group-hover:opacity-100" />
             <span className={`shrink-0 ${on ? '' : 'opacity-45 grayscale-[.6]'}`}><WorkbenchMark plugin={it.plugin} size={36} /></span>
             <RowText first={i === 0} title={it.title} badges={it.badges} summary={it.summary} dim={!on}
               end={it.keyHint && on ? <kbd className="shrink-0 rounded-[5px] bg-[var(--bg-pressed)] px-1.5 py-0.5 font-sans text-[11px] tabular-nums text-[var(--text-muted)]">{it.keyHint}</kbd> : null}

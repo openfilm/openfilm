@@ -27,7 +27,8 @@ test('a pack of one\'s own: made as the Community\'s are, named again, its files
   assert.equal(pack?.count, 2);
   assert.deepEqual(pack?.parts, ['夜']);
   assert.equal(pack?.cover, `saved/${PACKS}/${made.id}/b.png`);
-  /* only kinds that hold files; only its own folders */
-  await assert.rejects(editOwnPack({ op: 'create', name: 'x', kind: 'template' }));
+  /* every kind but the voices; only its own folders */
+  assert.ok((await editOwnPack({ op: 'create', name: '我的转场', kind: 'transition' })).id);
+  await assert.rejects(editOwnPack({ op: 'create', name: 'x', kind: 'voice' }));
   await assert.rejects(editOwnPack({ op: 'rename', id: '../x', name: 'y' }));
 });

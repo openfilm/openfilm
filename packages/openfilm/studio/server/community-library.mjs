@@ -446,6 +446,32 @@ export function refreshCommunity() {
   return refreshing;
 }
 
+/**
+ * The catalog for a file asked for now (a picture, a sound): what was read before, read again behind it, so a slow or
+ * absent network never holds up a picture already here (a minute after the last reading every request would wait for
+ * the next one); waited for only when nothing was read yet.
+ */
+function catalogNow() {
+  const reading = refreshCommunity();
+  return catalog.files.size || checked ? Promise.resolve() : reading;
+}
+
+/** A file's sha256, worked out once for it as it is (its size and time): a picture or a film asked for again is not
+    read whole again. @type {Map<string, string>} */
+const hashed = new Map();
+/** @param {string} path */
+function hashOf(path) {
+  const stat = statSync(path);
+  const key = `${path}\0${stat.size}\0${stat.mtimeMs}`;
+  let sum = hashed.get(key);
+  if (!sum) {
+    sum = sha256(readFileSync(path));
+    if (hashed.size > 4000) hashed.clear();
+    hashed.set(key, sum);
+  }
+  return sum;
+}
+
 /** @param {string} root @param {string} rel */
 function ready(root, rel) {
   const file = catalog.files.get(rel);
@@ -472,7 +498,7 @@ const loading = new Map();
  * @param {string} root @param {string} rel @param {import('node:http').ServerResponse} res
  */
 export async function streamCommunity(root, rel, res) {
-  await refreshCommunity();
+  await catalogNow();
   const file = catalog.files.get(rel);
   const target = join(root, rel);
   if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || inSeed(rel) || loading.has(target)) return false;
@@ -518,7 +544,7 @@ export async function streamCommunity(root, rel, res) {
  * @param {string} root @param {string} rel
  */
 export async function fetchCommunity(root, rel) {
-  await refreshCommunity();
+  await catalogNow();
   const files = catalog.bundles.get(rel) ?? [rel];
   if (files.every((file) => catalog.files.has(file)) && inSeed(rel)) return join(seedRoot(), rel);
   try {
@@ -526,7 +552,7 @@ export async function fetchCommunity(root, rel) {
       const file = catalog.files.get(key);
       if (!file) return null;
       const target = join(root, key);
-      if (ready(root, key) && sha256(readFileSync(target)) === file.sha256) continue;
+      if (ready(root, key) && hashOf(target) === file.sha256) continue;
       if (ready(seedRoot(), key)) { mkdirSync(dirname(target), { recursive: true }); copyFileSync(join(seedRoot(), key), target); continue; }
       let job = loading.get(target);
       if (!job) {

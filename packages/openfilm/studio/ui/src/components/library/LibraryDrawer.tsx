@@ -20,6 +20,7 @@ import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
 import { refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing } from '@/lib/saved';
+import type { Viewed } from '../viewer/AssetViewer';
 import { safeName, type MediaLink, type WorkspaceResource } from '@/lib/workspace-resources';
 import {
   BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, setAdded, templateExamplePath, templatePreviewUrl,
@@ -155,7 +156,9 @@ export interface LibraryActions {
  */
 export const footInset = (under: number, beside: number): number => (under > beside ? Math.round((under + beside) / 2 - 14) : beside + 10);
 
-export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef }: {
+export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView }: {
+  /** in the Library: a thing double-clicked opened in the asset viewer (components/viewer), among those shown with it */
+  onView?: (list: Viewed[], at: number) => void;
   /** in the Library: its head's 新建素材包 starts naming a new pack of the kind shown here (none for a kind that holds no files) */
   newPackRef?: React.MutableRefObject<(() => void) | null>;
   /** the media pane on the project's files or one of the person's folders (`mediaScope`), showing only `kinds` (null: all) */
@@ -753,10 +756,14 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const parts = partLines.filter((l) => l.key.startsWith(`${line.key}/`));
     return { ...ofLine(line), ...(pack && parts.length ? { children: [{ ...ofLine(line), key: `${line.key}#`, name: t('assetDrawer.all') }, ...parts.map(ofLine)] } : {}) };
   };
+  /* the order just dropped, shown at once until the shelf has it (else the packs jump back, then over again) */
+  const [dropped, setDropped] = React.useState<string[] | null>(null);
+  const orderKey = JSON.stringify(order);
+  React.useEffect(() => { setDropped(null); }, [orderKey]);
   const packLines = inOrder([
     ...packsShown.filter((l) => l.official || l.mark), ...packsShown.filter((l) => !l.official && !l.mark),
     ...minePacks, ...(presetsLine ? [presetsLine] : []),
-  ], packOrder, order);
+  ], packOrder, dropped ?? order);
   const packRail: RailNode[] = packLines.map((l) => ({ ...(l.kind === 'pack' ? packNode(l) : ownOf(l) ? ownNode(l) : ofLine(l)), grip: packLines.length > 1 }));
   /* a pack of one's own being named (a new one, `new`), renamed, or given a part */
   const [naming, setNaming] = React.useState<{ what: 'new' } | { what: 'rename' | 'part'; id: string } | null>(null);
@@ -803,6 +810,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       if (commit && to !== from) {
         const next = keys.filter((k) => k !== key);
         next.splice(to, 0, key);
+        setDropped([...next, ...order.filter((k) => !next.includes(k))]);
         void shelfActions.arrange(next);
       }
       setPackDrag(null);
@@ -1020,7 +1028,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? <>{chipRow}{media(kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
+          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group as CoversLine} /> : null)
             : (
             <>
@@ -1058,6 +1066,15 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ref={list}
                 className={`min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 ${!previewBar && player.item ? 'pb-3' : FOOT_ROOM}`}
                 onClick={(e) => { if (e.target === e.currentTarget) closePreview(); }}
+                /* a thing double-clicked: the asset viewer (the Library's), among the things shown here */
+                onDoubleClick={onView ? (e) => {
+                  const card = (e.target as Element).closest<HTMLElement>('[data-library-card], [data-library-audio], [data-saved-card]');
+                  if (!card) return;
+                  const shownList: Viewed[] = [...mineItems.map((file): Viewed => ({ kind: 'file', file, sources: savedSources })), ...items.slice(0, drawn).map((item): Viewed => ({ kind: 'item', item }))];
+                  const id = card.dataset.libraryCard ?? card.dataset.libraryAudio ?? card.dataset.savedCard;
+                  const at = shownList.findIndex((v) => (v.kind === 'item' ? v.item.id : v.file.path) === id);
+                  if (at >= 0) { e.preventDefault(); onView(shownList, at); }
+                } : undefined}
                 onContextMenu={onListMenu}
               >
                 {cat === 'text' && group === PRESETS && !q ? (
@@ -1223,7 +1240,8 @@ function RailName({ value, onDone, onCancel }: { value: string; onDone: (name: s
         if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
       }}
       onBlur={(e) => { if (done.current) return; done.current = true; onDone(e.currentTarget.value); }}
-      className="h-8 shrink-0 rounded-md bg-[var(--bg-field)] px-2.5 text-[12px] font-medium text-[var(--text)] outline-none ring-1 ring-[var(--accent)]" />
+      /* the side's own box (RAIL_BOX), its name being written in it: as wide as the side, never wider */
+      className="h-[26px] w-full min-w-0 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-[11.5px] font-semibold text-[var(--text)] outline-none ring-1 ring-inset ring-[var(--accent)]" />
   );
 }
 

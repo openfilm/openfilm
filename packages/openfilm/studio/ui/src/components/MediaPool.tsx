@@ -1243,7 +1243,7 @@ export function MediaPool({
             <Bookmark size={14} {...(inSaved ? { fill: 'currentColor' } : {})} />
           </BarButton>
         ) : null}
-        {browser?.display ? <FileViewControl value={browser.display.value} onChange={browser.display.onChange} /> : browser ? <span data-browser-views="">
+        {browser?.display ? <FileViewControl value={browser.display.value} onChange={browser.display.onChange} /> : browser ? <span data-browser-views="" className="flex shrink-0 items-center gap-0.5">
           <BarButton label={t('media.viewGrid')} on={!rows} onClick={() => setView(v => ({ ...v, layout: 'grid' }))}><LayoutGrid size={14} /></BarButton>
           <BarButton label={t('media.viewList')} on={rows} onClick={() => setView(v => ({ ...v, layout: 'list' }))}><List size={14} /></BarButton>
         </span> : <BarButton label={t(rows ? 'media.viewGrid' : 'media.viewList')} onClick={() => setView((v) => ({ ...v, layout: rows ? 'grid' : 'list' }))}>

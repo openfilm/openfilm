@@ -18,10 +18,11 @@ import { libraryRoot } from './saved.mjs';
 /** The folder of the library the packs are in. */
 export const PACKS = 'OpenFilm Packs';
 const META = '.pack.json';
-/** The kinds a pack of one's own files can be (the chat's Assets' kinds that take files). */
-export const OWN_KINDS = ['media', 'sound', 'music', 'sticker'];
+/** The kinds a pack of one's own can be: every kind of the chat's Assets but the voices (a voice is cloned, not filed). */
+export const OWN_KINDS = ['media', 'filter', 'music', 'template', 'sound', 'text', 'sticker', 'effect', 'transition'];
 const LANGUAGES = ['en', 'zh-CN', 'ja', 'ko', 'es'];
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|png|jpe?g|gif|webp|avif|svg|bmp|mp3|wav|m4a|aac|flac|ogg|opus)$/i;
+/* a pack's things: pictures, films, sounds; a page (a template, an effect, a transition, a text's motion); a look (a LUT) */
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|png|jpe?g|gif|webp|avif|svg|bmp|mp3|wav|m4a|aac|flac|ogg|opus|html?|cube|3dl)$/i;
 
 const clean = (/** @type {unknown} */ text) => String(text ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
 /** A folder's name from a pack's: what a file system takes, never hidden. */

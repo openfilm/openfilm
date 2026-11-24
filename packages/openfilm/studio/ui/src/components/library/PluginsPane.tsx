@@ -19,7 +19,7 @@
  */
 import React from 'react';
 import {
-  ArrowUpRight, AudioLines, BadgeCheck, Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Github, Globe, BookOpenText, Loader2, Music, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, Unplug, Plug, Upload, X, type LucideIcon,
+  ArrowUpRight, BadgeCheck, Check, ChevronRight, Clapperboard, Flag, Github, Globe, BookOpenText, Loader2, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, Unplug, Plug, Upload, type LucideIcon,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
@@ -52,11 +52,10 @@ import { CommunityPageHead } from '../CommunityFrame';
 import { CommunityHome, CreatorCard, CreatorPage, MakerMark, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
-import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, posterUrl, previewUrl, setAdded, templatePreviewUrl, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
+import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { isClipMotion } from '@/lib/clip-presets';
 import { packKey, shelfActions, useLibraryPlaces } from '@/lib/library-places';
-import { PLAIN } from './OnPicture';
-import { TextStyleSample } from './TextStyleSample';
+import { AssetViewer, type Viewed } from '../viewer/AssetViewer';
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
@@ -70,7 +69,7 @@ import { profilesSeen } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
 import { CommentsSection, SocialActions } from './CommunitySocial';
-import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, GradientCover, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
 export function usePluginWords() {
@@ -701,12 +700,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           </Shelf>
         ) : null}
         {showEditors && benchShown.length ? (
-          group(t('assetDrawer.tab_plugins'), benchShown.length > 1 ? t('assetDrawer.dragToSort') : undefined, <>
+          group(t('assetDrawer.tab_plugins'), undefined, <>
             <BenchGrid items={benchShown} onOrder={(ids) => { void setWorkbenchOrder(orderWith(ids)); }} />
           </>)
         ) : null}
         {showSkills && (skillShown.length || agentSkills.length) ? (
-          group(t('assetDrawer.tab_skills'), t('assetDrawer.note_mineSkills'), <>
+          group(t('assetDrawer.tab_skills'), undefined, <>
             {skillShown.length ? <GroupList items={skillShown} /> : null}
             {agentSkills.map((g) => (
               <FoldedGroup key={`skills:${g.id}`} icon={BookOpenText} title={t('assetDrawer.agentSkillsTitle').replace('{name}', g.name)}
@@ -726,7 +725,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           </Shelf>
         ) : null}
         {showConnectors && (connectorShown.length || agentConnectors.length) ? (
-          group(t('assetDrawer.connectors'), t('assetDrawer.note_connectors'), <>
+          group(t('assetDrawer.connectors'), undefined, <>
             {connectorShown.length ? <GroupList items={connectorShown} /> : null}
             {agentConnectors.map((g) => (
               <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
@@ -1418,9 +1417,9 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
 }
 
 /**
- * One of the library's things large, over the page it was opened from: shown as it is used, its name, whose, its kind
- * and its pack; what to do with it: its pack, got whole (the Community's unit).
- * The arrows (and ← →) step through the others there; Esc, the cross or a click outside closes it.
+ * One of the library's things large, over the page it was opened from (the asset viewer, components/viewer, the same
+ * one the Library and the chat's Assets open): its name, whose, its kind and its pack; what to do with it: its pack,
+ * got whole (the Community's unit).
  */
 function AssetLightbox({ items, at, lang, onAt, onClose, packOf: packOfItem, packIn, onGetPack, onPack }: {
   items: readonly LibraryItem[]; at: number; lang: ReturnType<typeof useLanguage>; onAt: (at: number) => void; onClose: () => void;
@@ -1428,104 +1427,33 @@ function AssetLightbox({ items, at, lang, onAt, onClose, packOf: packOfItem, pac
   onGetPack: (pack: LibraryPack) => void; onPack: (pack: LibraryPack) => void;
 }) {
   const t = useT();
-  const item = items[Math.min(at, items.length - 1)];
-  const step = React.useCallback((by: number) => { if (items.length > 1) onAt((at + by + items.length) % items.length); }, [at, items.length, onAt]);
-  React.useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); }
-    };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [onClose, step]);
-  if (!item) return null;
-  const pack = packOfItem(item);
-  const name = nameOf(item.name, lang);
-  /* the Community's unit is the pack: what is got from here is always the whole pack this thing is in */
-  const action = !pack ? null : packIn(pack) ? <span className="inline-flex h-8 items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
-    : <PageButton kind="main" onClick={() => onGetPack(pack)}>{t('assetDrawer.getPack')}</PageButton>;
-  const arrow = 'absolute top-1/2 z-[1] grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65';
-  /* drawn in the window itself (it is on the page's top layer: nothing put on the body shows over it) */
+  const list = React.useMemo(() => items.map((item): Viewed => ({ kind: 'item', item })), [items]);
   return (
-    <div role="dialog" aria-modal="true" aria-label={name} data-asset-preview={item.id}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-[400] flex items-center justify-center bg-black/70 p-6 backdrop-blur-[2px]">
-      <div className="relative flex max-h-full w-[min(940px,100%)] flex-col overflow-hidden rounded-[18px] bg-[var(--dialog-main)] shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
-        <div className="relative bg-black/40 p-4">
-          <div className="mx-auto max-w-[760px]"><AssetShow key={item.id} item={item} lang={lang} /></div>
-          {items.length > 1 ? <>
-            <button type="button" aria-label={t('assetDrawer.previous')} onClick={() => step(-1)} className={`${arrow} left-4`}><ChevronLeft size={20} /></button>
-            <button type="button" aria-label={t('assetDrawer.next')} onClick={() => step(1)} className={`${arrow} right-4`}><ChevronRight size={20} /></button>
-          </> : null}
-          <button type="button" aria-label={t('assetDrawer.closePreview')} onClick={onClose}
-            className="absolute right-3 top-3 z-[1] grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/65"><X size={16} /></button>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-5">
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--text)]">{name}</h3>
-            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-faint)]">
-              <span className="inline-flex items-center gap-1">{item.by ? makerName(item.by) : t('assetDrawer.skillsOfficial')}{byOpenFilm(item.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</span>
-              <span aria-hidden>·</span>
-              <span className="inline-flex items-center gap-1.5"><KindIcon kind={item.cat} size={13} />{t(`assetDrawer.cat_${item.cat}`)}</span>
-              {pack ? <><span aria-hidden>·</span>
-                <button type="button" onClick={() => onPack(pack)} className="inline-flex items-center gap-0.5 underline-offset-2 hover:text-[var(--text)] hover:underline">
-                  {t('assetDrawer.inPackLine').replace('{name}', nameOf(pack.name, lang))}<ChevronRight size={13} aria-hidden /></button></> : null}
-              <span aria-hidden>·</span>
-              <span>{item.license ?? (pack?.license || t('assetDrawer.licenseFree'))}</span>
-              {/* what a film using it credits, when its licence asks (it is written in the film's CREDITS.md as it goes in) */}
-              {item.credit ? <><span aria-hidden>·</span><span data-asset-credit="">{item.credit}</span></> : null}
-            </p>
-          </div>
-          {items.length > 1 ? <span className="text-[12.5px] tabular-nums text-[var(--text-faint)]">{at + 1} / {items.length}</span> : null}
-          {action}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** One of the library's things large, as it is used: playing when it moves, heard when it sounds. */
-function AssetShow({ item, lang }: { item: LibraryItem; lang: ReturnType<typeof useLanguage> }) {
-  const t = useT();
-  const [still, setStill] = React.useState(false);
-  const frame = 'relative aspect-video w-full overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--bg-field)]';
-  if (item.kind === 'sound') {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className={frame}>
-          {item.cover ? <img src={libraryUrl(item.cover)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            : <GradientCover hue={item.cat === 'music' ? 286 : 200} Icon={item.cat === 'music' ? Music : AudioLines} />}
-        </div>
-        <audio controls preload="none" src={libraryUrl(item.id)} className="w-full" aria-label={nameOf(item.name, lang)} />
-      </div>
-    );
-  }
-  if (item.kind === 'look') {
-    /* the picture as it was, and with the look on it */
-    const src = item.sample ? libraryUrl(item.sample) : PLAIN;
-    return (
-      <div className="grid grid-cols-2 gap-3">
-        {[false, true].map((on) => (
-          <figure key={String(on)} className="min-w-0">
-            <div className={frame}><img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" style={on ? { filter: item.filter } : undefined} /></div>
-            <figcaption className="mt-1.5 text-center text-[12.5px] text-[var(--text-faint)]">{t(on ? 'assetDrawer.lookAfter' : 'assetDrawer.lookBefore')}</figcaption>
-          </figure>
-        ))}
-      </div>
-    );
-  }
-  if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) {
-    return <div className={frame}><TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} /></div>;
-  }
-  /* a moving one plays (a template its example); one with no moving picture, or whose picture is not there, its poster */
-  const video = item.kind === 'group' ? templatePreviewUrl(item) : previewUrl(item);
-  const fit = item.cat === 'sticker' ? 'object-contain p-8' : 'object-cover';
-  return (
-    <div className={frame}>
-      <img src={posterUrl(item)} alt="" className={`absolute inset-0 h-full w-full ${fit}`} />
-      {still ? null : <video key={video} src={video} autoPlay muted loop playsInline onError={() => setStill(true)}
-        className={`absolute inset-0 h-full w-full ${fit}`} />}
-    </div>
+    <AssetViewer list={list} at={at} lang={lang} onAt={onAt} onClose={onClose}
+      about={(v) => {
+        if (v.kind !== 'item') return null;
+        const item = v.item;
+        const pack = packOfItem(item);
+        return <>
+          <span className="inline-flex items-center gap-1">{item.by ? makerName(item.by) : t('assetDrawer.skillsOfficial')}{byOpenFilm(item.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</span>
+          <span aria-hidden>·</span>
+          <span className="inline-flex items-center gap-1.5"><KindIcon kind={item.cat} size={13} />{t(`assetDrawer.cat_${item.cat}`)}</span>
+          {pack ? <><span aria-hidden>·</span>
+            <button type="button" onClick={() => onPack(pack)} className="inline-flex items-center gap-0.5 underline-offset-2 hover:text-[var(--text)] hover:underline">
+              {t('assetDrawer.inPackLine').replace('{name}', nameOf(pack.name, lang))}<ChevronRight size={13} aria-hidden /></button></> : null}
+          <span aria-hidden>·</span>
+          <span>{item.license ?? (pack?.license || t('assetDrawer.licenseFree'))}</span>
+          {/* what a film using it credits, when its licence asks (it is written in the film's CREDITS.md as it goes in) */}
+          {item.credit ? <><span aria-hidden>·</span><span data-asset-credit="">{item.credit}</span></> : null}
+        </>;
+      }}
+      actions={(v) => {
+        if (v.kind !== 'item') return null;
+        const pack = packOfItem(v.item);
+        /* the Community's unit is the pack: what is got from here is always the whole pack this thing is in */
+        return !pack ? null : packIn(pack) ? <span className="inline-flex h-8 items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
+          : <PageButton kind="main" onClick={() => onGetPack(pack)}>{t('assetDrawer.getPack')}</PageButton>;
+      }} />
   );
 }
 
