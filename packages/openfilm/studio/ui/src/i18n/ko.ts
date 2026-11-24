@@ -1215,12 +1215,13 @@ export const ko: Words = {
   /* 에셋 서랍의 OpenFilm 라이브러리 (components/library/LibraryDrawer, lib/library) */
   /** the inspector of a line of words of the library's text component (TextInspector) */
   /** a clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection) */
-  clipMotion: { title: '애니메이션', in: '등장', out: '퇴장', loop: '반복', none: '없음', time: '길이' },
+  clipMotion: { addMotions: "클립 애니메이션 추가", title: '애니메이션', in: '등장', out: '퇴장', loop: '반복', none: '없음', time: '길이' },
   /** a template of the library put in the film (TemplateSection) */
   template: { waiting: '교체할 소재 {n}개', allIn: '모두 교체됨', fill: '자동 채우기', pick: '여기에 넣을 동영상이나 사진을 고르거나 소재를 끌어다 놓기', words: '텍스트', pickAll: '템플릿 전체 선택', pickTitle: '소재 {n}개 선택', pickHint: '소재를 클릭하면 선택된 자리에 들어갑니다', import: '이 컴퓨터에서', use: '템플릿 사용', cancel: '취소', clear: '이 자리 비우기', noMedia: '아직 내 동영상이나 사진이 없습니다. 이 컴퓨터에서 가져오세요', pickMany: '소재 선택', looks: '스타일', switches: '요소', pictures: '이미지', sound: '음악', replace: '교체', frame: '화면', cover: '채우기', contain: '맞추기', zoom: '확대', posX: '가로', posY: '세로', inPoint: '시작 위치', scheme: '색 조합', schemeOriginal: '원본', schemes: { warm: '따뜻하게', cool: '시원하게', mono: '흑백', neon: '네온', muted: '차분하게' }, length: '길이', swap: '템플릿' },
   /** a filter on a track of its own (FilterLayerSection) */
   filterLayer: { title: '필터', hint: '표시되는 동안 아래의 모든 레이어에 적용됩니다. 클립에 놓으면 그 클립에만 적용됩니다.', strength: '강도' },
   textInspector: {
+    addMotions: "텍스트 애니메이션 추가",
     text: '텍스트',
     wordsHint: '글자 입력',
     addFont: '글꼴 파일 추가',

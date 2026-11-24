@@ -8,7 +8,8 @@ import * as React from 'react';
 import { Ban, Plus } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
-import { nameOf, posterUrl, useLibraryIndex, type LibraryItem } from '@/lib/library';
+import { inLibrary, nameOf, posterUrl, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem } from '@/lib/library';
+import { packToAdd } from '@/lib/clip-presets';
 import {
   LOOK_VARS, MOTION_VARS, TEXT_DEFAULTS, currentOf, textVars, textWords, withLook, withMotion, withVars, withWords,
   type MotionSlot,
@@ -53,7 +54,13 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
   const revert = () => host.preview(ROOT, null);
 
   const looks = (index?.items ?? []).filter((i) => i.kind === 'textstyle' && i.group === 'wordart');
-  const motions = (slot: MotionSlot) => (index?.items ?? []).filter((i) => i.kind === 'textmotion' && i.group === slot);
+  /* the text animations of the packs in the library (文字动画 and any other's), by their moment; 无 always (OpenFilm's) */
+  const added = useLibraryAdded();
+  const allMotions = (index?.items ?? []).filter((i) => i.kind === 'textmotion');
+  const motions = (slot: MotionSlot) => allMotions.filter((i) => (i.slot ?? i.group) === slot && inLibrary(i, added));
+  /* none in the library (its pack taken out): the way to put one back */
+  const hasMotions = allMotions.some((i) => inLibrary(i, added) && !Object.values(i.vars ?? {}).includes('none'));
+  const motionPack = hasMotions ? null : packToAdd(allMotions, (i) => inLibrary(i, added));
   const look = currentOf(vars, looks, LOOK_VARS);
   /* the person's own looks, saved here or with the captions (the same ones): its look, never its size */
   const [saved, saveLook, dropLook] = useSavedLooks();
@@ -185,6 +192,12 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
       </Section>
 
       <Section id="motion" title={t('textInspector.motion')} bare>
+        {motionPack ? (
+          <button type="button" data-add-motions="text" onClick={() => setAdded(motionPack, true)}
+            className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
+            <Plus size={13} aria-hidden />{t('textInspector.addMotions')}
+          </button>
+        ) : null}
         {MOTION_SLOTS.map((slot) => {
           const [nameKey, timeKey] = MOTION_VARS[slot];
           const items = motions(slot).filter((i) => i.vars?.[nameKey] !== 'none');

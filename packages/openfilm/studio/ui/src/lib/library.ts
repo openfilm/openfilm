@@ -64,6 +64,9 @@ export interface LibraryItem {
   /** A Community sticker's idle movement, shown on its tile as on its page (StickerIdle). */
   idle?: StickerIdle;
   motion?: Partial<Record<'in' | 'out' | 'loop', { name: string; body: string; secs: number; ease: string }>>;
+  /** a text animation's or a clip animation's moment (入场, 循环, 出场): what the inspector lists it under (its group is
+      its pack's, `openfilm/text-motions`) */
+  slot?: 'in' | 'loop' | 'out';
   /** A transition of two shots moving at once (a push, a wipe): the incoming clip overlaps the outgoing one by its
       length, coming in by `motion.in` while that one goes out by `motion.out` (lib/clip-presets withCutMove). */
   lap?: boolean;

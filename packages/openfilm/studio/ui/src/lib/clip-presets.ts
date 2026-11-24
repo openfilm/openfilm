@@ -32,6 +32,15 @@ export function clipMotions<I extends { kind: string; place?: string | undefined
   return items.filter((i) => i.kind === 'motion' && i.place !== 'cut' && i.motion?.[slot]);
 }
 
+/**
+ * The pack to put back for a kind of animation the inspector lists (none of it in the library: its pack taken out):
+ * one of the Community's not in it, OpenFilm's first; null when every one is in, or none is offered.
+ */
+export function packToAdd<I extends { by?: string | undefined; group: string }>(items: readonly I[], isIn: (item: I) => boolean): string | null {
+  const out = items.filter((i) => i.by && !isIn(i));
+  return (out.find((i) => i.by === 'openfilm') ?? out[0])?.group ?? null;
+}
+
 /** Whether a motion is a clip's (it shows in the inspector's Animation, not in the library's drawer). */
 export const isClipMotion = (item: { kind: string; place?: string | undefined }): boolean => item.kind === 'motion' && item.place !== 'cut';
 

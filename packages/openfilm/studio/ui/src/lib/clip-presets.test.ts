@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withPreset } from '../../../../src/clip-motion.mjs';
-import { cardBody, clipMotions, cutCardKeyframes, cutMovesOn, headStyle, joinedStyle, presetsOn, restStyle, takesMotion, withCutMove } from './clip-presets.ts';
+import { cardBody, clipMotions, cutCardKeyframes, cutMovesOn, headStyle, joinedStyle, packToAdd, presetsOn, restStyle, takesMotion, withCutMove } from './clip-presets.ts';
 
 const fade = { name: 'motion-in-fade', body: 'from { opacity: 0 }', secs: 0.5, ease: 'ease-out' };
 const sink = { name: 'motion-out-sink', body: 'to { translate: 0 30vh; opacity: 0 }', secs: 0.5, ease: 'ease-in' };
@@ -95,4 +95,16 @@ test('a shot cut over a cut: its head keeps its way in, its rest its ways out; j
   const whole = joinedStyle(head, rest);
   assert.deepEqual([Object.keys(presetsOn(whole)).sort(), Object.keys(cutMovesOn(whole))], [['in', 'out'], ['out']]);
   assert.match(whole, /^object-fit: cover; animation: motion-in-fade/);
+});
+
+test('the pack an inspector puts back: one not in the library, OpenFilm\'s first; none when one is in or none is offered', () => {
+  const items = [
+    { group: 'mika/bouncy', by: 'mika' },
+    { group: 'openfilm/text-motions', by: 'openfilm' },
+    { group: 'in', by: undefined },
+  ];
+  assert.equal(packToAdd(items, () => false), 'openfilm/text-motions');
+  assert.equal(packToAdd(items, (i) => i.group === 'openfilm/text-motions'), 'mika/bouncy');
+  assert.equal(packToAdd(items, (i) => Boolean(i.by)), null);
+  assert.equal(packToAdd([{ group: 'in', by: undefined }], () => false), null);
 });

@@ -1220,12 +1220,13 @@ export const es: Words = {
   /* La biblioteca de OpenFilm en el cajón de recursos (components/library/LibraryDrawer, lib/library) */
   /** the inspector of a line of words of the library's text component (TextInspector) */
   /** a clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection) */
-  clipMotion: { title: 'Animación', in: 'Entrada', out: 'Salida', loop: 'Bucle', none: 'Ninguna', time: 'Duración' },
+  clipMotion: { addMotions: "Añadir animaciones de clip", title: 'Animación', in: 'Entrada', out: 'Salida', loop: 'Bucle', none: 'Ninguna', time: 'Duración' },
   /** a template of the library put in the film (TemplateSection) */
   template: { waiting: '{n} por reemplazar', allIn: 'Todo reemplazado', fill: 'Rellenar', pick: 'Elige qué va aquí o suelta un clip encima', words: 'Textos', pickAll: 'Seleccionar toda la plantilla', pickTitle: 'Elige {n} vídeos o imágenes', pickHint: 'Haz clic en uno para ponerlo en el hueco iluminado', import: 'Desde este equipo', use: 'Usar plantilla', cancel: 'Cancelar', clear: 'Vaciar este hueco', noMedia: 'Aún no tienes vídeos ni imágenes propios: tráelos desde este equipo', pickMany: 'Elegir clips', looks: 'Estilo', switches: 'Elementos', pictures: 'Imágenes', sound: 'Música', replace: 'Reemplazar', frame: 'Encuadre', cover: 'Llenar', contain: 'Ajustar', zoom: 'Zoom', posX: 'Horizontal', posY: 'Vertical', inPoint: 'Empieza en', scheme: 'Colores', schemeOriginal: 'Original', schemes: { warm: 'Cálidos', cool: 'Fríos', mono: 'Blanco y negro', neon: 'Neón', muted: 'Suaves' }, length: 'Duración', swap: 'Plantilla' },
   /** a filter on a track of its own (FilterLayerSection) */
   filterLayer: { title: 'Filtro', hint: 'Afecta a todas las capas de debajo mientras está activo. Soltado sobre un clip, solo afecta a ese clip.', strength: 'Intensidad' },
   textInspector: {
+    addMotions: "Añadir animaciones de texto",
     text: 'Texto',
     wordsHint: 'Escribe aquí',
     addFont: 'Añadir un archivo de fuente',

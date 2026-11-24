@@ -5,10 +5,10 @@
  * then how long the one on takes (In and Out together fit in the clip).
  */
 import * as React from 'react';
-import { Ban } from 'lucide-react';
+import { Ban, Plus } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { nameOf, useLibraryIndex, type LibraryItem } from '@/lib/library';
-import { cardBody, clipMotions, PRESET_SLOTS, type Preset, type PresetSlot } from '@/lib/clip-presets';
+import { inLibrary, nameOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem } from '@/lib/library';
+import { cardBody, clipMotions, packToAdd, PRESET_SLOTS, type Preset, type PresetSlot } from '@/lib/clip-presets';
 import { Section, Segmented, SliderField } from './inspector-fields';
 
 export interface ClipMotionHost {
@@ -38,7 +38,12 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
   const index = useLibraryIndex();
   const [slot, setSlotState] = React.useState<PresetSlot>(lastSlot);
   const setSlot = (next: PresetSlot) => { lastSlot = next; setSlotState(next); };
-  const items = clipMotions(index?.items ?? [], slot);
+  /* the clip animations of the packs in the library (片段动画 and any other's); OpenFilm's own of before always */
+  const added = useLibraryAdded();
+  const every = (index?.items ?? []).filter((i) => i.kind === 'motion' && i.place !== 'cut');
+  const items = clipMotions(every, slot).filter((i) => inLibrary(i, added));
+  /* none in the library (its pack taken out): the way to put one back */
+  const morePack = every.some((i) => inLibrary(i, added)) ? null : packToAdd(every, (i) => inLibrary(i, added));
   const now = host.on[slot];
   const nowItem = now ? items.find((i) => i.motion?.[slot]?.name === now.name) ?? null : null;
   /* In and Out share the clip: each may take what the other leaves; a loop is one round */
@@ -80,6 +85,12 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
             name={nameOf(item.name, lang)} onPick={() => pick(item)} />
         ))}
       </div>
+      {morePack ? (
+        <button type="button" data-add-motions="clip" onClick={() => setAdded(morePack, true)}
+          className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
+          <Plus size={13} aria-hidden />{t('clipMotion.addMotions')}
+        </button>
+      ) : null}
       {now && nowItem ? (
         <SliderField
           label={t('clipMotion.time')}
