@@ -105,6 +105,7 @@ import { filmCommandOf, FILM, parseLink } from '@/lib/links';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
+import { CaptionsPopover } from './CaptionsPopover';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '@/lib/caption-tracks';
 import { cuePlain, madeOfSpeech, readVtt, speechClips, untouchedSpeech, writeVtt } from '../../../../src/captions.mjs';
 import { FILM_SUBTITLE_LANGUAGES } from '../../../server/film-subtitle.mjs';
@@ -5482,6 +5483,9 @@ export function ProjectView({ projectId, onProject }: {
   /* the library is the shell's (shell/library); what it does in the edit is given here: a file of the media pane put in
      the film at the playhead or taken in hand (shown in the viewer and the inspector), the library's things added or
      tried over the picture, the captions, the voices. Each the same one until it changes (useSteady) */
+  /* the captions' panel of the edit's toolbar: where its button is while it is open */
+  const [captionsAt, setCaptionsAt] = React.useState<DOMRect | null>(null);
+  const closeCaptions = React.useCallback(() => setCaptionsAt(null), []);
   const libraryCaptions = useSteady<CaptionsActions>({
               heard: heardClips, making: captionsMaking || subs.transcribing, problem: subtitleProblem,
               picked: captionPicked, pick: pickCaptionClip, choosing: setCaptionChoosing,
@@ -6039,6 +6043,9 @@ export function ProjectView({ projectId, onProject }: {
                       onReferBlocks: referBlocks, rangeRef: markedRangeRef, onReferRuler: referRuler,
                     } : {})}
                     commandsRef={timelineCommands}
+                    /* 字幕: made from the edit's toolbar (the chat's Assets has no captions) */
+                    onCaptions={(anchor) => setCaptionsAt((at) => (at ? null : anchor.getBoundingClientRect()))}
+                    captionsOpen={Boolean(captionsAt)}
                     onDuplicate={duplicateBlocks}
                     onPlayRange={playRange}
                     thumbs={shownThumbs}
@@ -6091,6 +6098,7 @@ export function ProjectView({ projectId, onProject }: {
                     onReplaceDrop={replaceDroppedAsset}
                   />
                   )}
+                  {captionsAt ? <CaptionsPopover anchor={captionsAt} actions={libraryCaptions} onClose={closeCaptions} /> : null}
                   {motionOpen ? (compBlock ? compMotion.overlay : filmMotion.overlay) : null}
                   {newLayerMenu ? <ContextMenu x={newLayerMenu.x} y={newLayerMenu.y} items={newLayerItems()} onClose={() => setNewLayerMenu(null)} /> : null}
                 </div>

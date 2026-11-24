@@ -57,6 +57,7 @@ import {
   TriangleAlert,
   Blend,
   Plus,
+  Captions as CaptionsIcon,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { CcMark } from './CcMark';
@@ -792,6 +793,10 @@ export interface TimelineProps {
   markerLane?: { shown: boolean; render: (lane: MarkerLaneView) => React.ReactNode };
   /** The toolbar's Add marker (left of split); M does the same. */
   onAddMarker?: () => void;
+  /** 字幕 in the toolbar (the captions are made from the edit, not the chat's Assets): the panel opened under it, or
+      put away; `captionsOpen` while it is shown */
+  onCaptions?: (anchor: HTMLElement) => void;
+  captionsOpen?: boolean;
   /** The ruler's own right-click menu, at a moment (film ms): adding a marker there. */
   rulerMenu?: (atMs: number) => ContextMenuEntry[];
   /** Drawn on each row, over its clips (the clips' markers). */
@@ -1114,6 +1119,8 @@ export const Timeline = React.memo(function Timeline({
   solo,
   markerLane,
   onAddMarker,
+  onCaptions,
+  captionsOpen,
   rulerMenu,
   trackOverlay,
   snapPointsMs,
@@ -4742,6 +4749,13 @@ export const Timeline = React.memo(function Timeline({
           >
             <SplitGlyph size={16} />
           </ToolButton>
+        ) : null}
+        {onCaptions && !layers ? (
+          <span data-captions-tool="" className="contents">
+            <ToolButton onClick={(event) => onCaptions(event.currentTarget)} active={Boolean(captionsOpen)} label={t('assetDrawer.cat_captions')}>
+              <CaptionsIcon size={16} />
+            </ToolButton>
+          </span>
         ) : null}
         {/* the middle is for status: "Editing source…" and errors (not among the tools, where it would look like one) */}
         <div className="flex min-w-0 flex-1 items-center justify-center">

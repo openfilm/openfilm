@@ -216,7 +216,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const tabs = usePluginTabs(projectId);
   const categoryName = useCategoryName(tabs);
   const categories = arrangedCategories(withTabs(CATEGORIES, tabs), arranged)
-    .filter((c) => c.on && (c.id !== 'captions' || captions) && (c.id !== 'voice' || speak) && (covers ? COVER_CATEGORIES.includes(c.id) : c.id !== 'cover' && c.id !== 'coverPicture'))
+    .filter((c) => c.on && c.id !== 'captions' && (c.id !== 'voice' || speak) && (covers ? COVER_CATEGORIES.includes(c.id) : c.id !== 'cover' && c.id !== 'coverPicture'))
     .sort((a, b) => (covers ? COVER_CATEGORIES.indexOf(a.id) - COVER_CATEGORIES.indexOf(b.id) : 0)).map((c) => c.id);
   const [shownCat, setCat] = React.useState<Category>(SHOWN.cat);
   /* one turned off while it was shown: the media in its place */

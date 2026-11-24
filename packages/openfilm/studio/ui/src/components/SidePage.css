@@ -392,3 +392,15 @@
 .files-status .side-page-views { height: 26px; }
 .files-status .side-page-views button { width: 26px; height: 22px; }
 .files-details-hint { margin: 24px 20px; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+/* the rules between the Library's panes, each dragged to make a pane wider (a double click: as it was) */
+.library-edge { position: relative; z-index: 5; flex: none; width: 7px; margin: 0 -3px; cursor: col-resize; }
+.library-edge::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 120ms; }
+.library-edge:hover::after, .library-edge[data-dragging]::after { background: var(--accent); }
+.files-body .library-details { width: var(--details-w, 300px); border-left: 0; }
+.files-body .library-edge::after { background: var(--frame-line); }
+.files-body .library-edge:hover::after, .files-body .library-edge[data-dragging]::after { background: var(--accent); }
+/* 素材's kinds: their highlight as wide as the side's other lines */
+.library-kind-row > .library-nav-item { width: 100%; }
+/* 文件's toolbar as every Library page's (its search first), its commands and switch the explorer's */
+.files-commandbar { height: auto; padding: 22px var(--page-x, 32px) 14px; border-bottom: 0; gap: 4px; }
+.files-commandbar .side-page-search { flex: 0 1 280px; min-width: 160px; }

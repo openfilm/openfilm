@@ -49,6 +49,41 @@ import {
 const PLACE_KEY = 'openfilm.library-page.spot';
 /* 文件's details pane switched on or off, kept on this computer */
 const DETAILS_KEY = 'openfilm.library-page.details';
+/* how wide the side and the details pane were dragged */
+const NAV_WIDTH_KEY = 'openfilm.library-page.side-width';
+const DETAILS_WIDTH_KEY = 'openfilm.library-page.details-width';
+
+/** A width kept on this computer (a pane's, as it was dragged). */
+function useKeptWidth(key: string, fallback: number): [number, (next: number) => void] {
+  const [width, setWidth] = React.useState(() => { try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; } });
+  React.useEffect(() => { try { localStorage.setItem(key, String(Math.round(width))); } catch { /* private window */ } }, [key, width]);
+  return [width, setWidth];
+}
+
+/** A rule between two panes, dragged to make the one beside it wider (`invert`: the one after it); a double click puts it back. */
+function PaneEdge({ value, onChange, min, max, fallback, invert = false, label }: {
+  value: number; onChange: (next: number) => void; min: number; max: number; fallback: number; invert?: boolean; label: string;
+}) {
+  const start = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX;
+    const w0 = value;
+    const edge = e.currentTarget;
+    edge.dataset.dragging = '';
+    document.body.style.cursor = 'col-resize';
+    const move = (ev: PointerEvent) => onChange(Math.min(max, Math.max(min, w0 + (invert ? x0 - ev.clientX : ev.clientX - x0))));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      delete edge.dataset.dragging;
+      document.body.style.cursor = '';
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return <div role="separator" aria-orientation="vertical" aria-label={label} title={label} className="library-edge" onPointerDown={start} onDoubleClick={() => onChange(fallback)} />;
+}
 /* the nav's three sections folded or not, kept on this computer */
 const FOLD_KEY = 'openfilm.library-page.folded';
 const TOOLS_KEY = 'openfilm.library-page.tools';
@@ -96,10 +131,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
   const view = spot;
   const [opened, setOpened] = React.useState<string | null>(null);
-  /* 文件 (not 素材, not 插件和技能): laid out as an explorer */
-  const filesSpot = !kindSpot && !paneSpot;
   const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
+  const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, 232);
+  const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
   const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const barMenuAt = (from: HTMLElement, items: ContextMenuEntry[]) => { const r = from.getBoundingClientRect(); setBarMenu({ x: r.left, y: r.bottom + 4, items }); };
   const command = (id: string, icon: React.ReactNode, label: string, off: boolean, run: (from: HTMLElement) => void) => (
@@ -285,12 +320,12 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   return (
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
       <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav>
-        {filesSpot && !empty ? <><span className="side-page-fill" /><SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} /></> : null}
       </SidePageBar>
       <div className="library-body">
-        <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} />
+        <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} width={navWidth} />
+        <PaneEdge value={navWidth} onChange={setNavWidth} min={180} max={380} fallback={232} label={t('desktopNavigation.libResize')} />
         <div className="library-main">
-          {filesSpot ? null : <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
+          <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
             actions={kindSpot || spot === 'packs' ? (
               <button type="button" className="side-page-quiet" onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
@@ -299,7 +334,14 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <button type="button" className="side-page-quiet" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
                 <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
-            ) : null} />}
+            ) : <>
+              <button type="button" className="side-page-quiet" data-library-link onClick={() => void linkFolder()}>
+                <Link2 size={15} strokeWidth={1.8} aria-hidden />{t('assetLibrary.connectFolder')}
+              </button>
+              <button type="button" className="side-page-primary" data-library-import onClick={(event) => void importFiles(event.currentTarget)}>
+                <Upload size={15} strokeWidth={2} aria-hidden />{t('desktopNavigation.libImport')}
+              </button>
+            </>} />
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
             <div className="library-drawer" data-library-drawer={kindSpot.cat}>
@@ -330,10 +372,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
             {/* the command bar (Windows 11's File Explorer's): what comes in; what is done to the files picked; the order,
                 the view, the filters, tidying up; at its end the switch of the details pane */}
             <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
-              <button type="button" className="files-new" aria-haspopup="menu" onClick={(e) => barMenuAt(e.currentTarget, [
-                { id: 'files', icon: <Upload size={14} />, label: t('desktopNavigation.libImportFiles'), onSelect: () => void importFiles(e.currentTarget) },
-                { id: 'link', icon: <Link2 size={14} />, label: t('assetLibrary.connectFolder'), onSelect: () => void linkFolder() },
-              ])}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}<ChevronDown size={13} strokeWidth={2} aria-hidden /></button>
+              <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
               <span className="files-sep" aria-hidden />
               {command('rename', <Pencil size={16} strokeWidth={1.7} />, t('assets.rename'), chosen.length !== 1, () => commands.current?.rename(chosen[0]!.path))}
               {command('star', <Star size={16} strokeWidth={1.7} fill={chosenStarred ? 'currentColor' : 'none'} />, t(chosenStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), !chosen.length,
@@ -379,7 +418,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 </button>
               </div>
             ) : null}
-            <div className="files-body">
+            <div className="files-body" style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}>
               <div className="files-content">
               {spot === 'duplicates' ? (
                 <Duplicates listing={shown} />
@@ -429,6 +468,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               )}
               </div>
               {/* the details pane: only when its switch is on (the command bar's end); the file picked, or the way to */}
+              {detailsOn ? <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} /> : null}
               {detailsOn ? (chosen.length ? (
                 <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
                   onClose={() => keepDetails(false)} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} />
@@ -461,17 +501,16 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
  * The Library's own places, down its left (see the page's head comment); each with its right-click (a folder: show
  * it, reconnect it, rename it; a collection: rename it, take it away).
  */
-function LibraryNav({ spot, onChoose, mediaOn, shelf }: {
-  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>;
+function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
+  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; width: number;
 }) {
   const t = useT();
   const arranged = useLibraryArrangement();
   /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
   const arrangedAll = arrangedCategories(CATEGORIES, arranged);
-  /* a kind held and moved: its order is the chat's Assets' too (the media first, never moved). While one is held the
-     captions are shown among them, so they are put in order as well; let go, they are not a kind of the Library's */
+  /* a kind held and moved: its order is the chat's Assets' too (the media first, never moved) */
   const [kindDrag, setKindDrag] = React.useState<{ id: string; dy: number; to: number } | null>(null);
-  const kinds = arrangedAll.filter((c) => c.on && (c.id !== 'captions' || kindDrag) && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
+  const kinds = arrangedAll.filter((c) => c.on && c.id !== 'captions' && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
   const kindsBox = React.useRef<HTMLDivElement>(null);
   const kindDragged = React.useRef(false);
   const holdKind = (e: React.PointerEvent<HTMLElement>, id: string) => {
@@ -573,7 +612,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf }: {
     </section>
   );
   return (
-    <nav className="library-nav" aria-label={t('desktopNavigation.library')}>
+    <nav className="library-nav" aria-label={t('desktopNavigation.library')} style={{ width }}>
       {/* 文件: the person's files as a file manager has them: where they are, how they are gathered, what to tidy */}
       {section('files', t('desktopNavigation.libFiles'), <>
         <div className="library-nav-group">
@@ -602,7 +641,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf }: {
         <div className="library-nav-group" ref={kindsBox}>
           {/* each kind with the mark the chat's Assets gives it; held and moved but the first (a grip on hover) */}
           {kinds.map((id) => (
-            <div key={id} data-kind-row={id} data-kind-held={kindDrag?.id === id ? '' : undefined} data-kind-only-sorting={id === 'captions' ? '' : undefined}
+            <div key={id} data-kind-row={id} data-kind-held={kindDrag?.id === id ? '' : undefined}
               className={id === FIRST_CATEGORY ? 'library-kind-row' : 'library-kind-row library-kind-movable'} style={kindShift(id)}
               onPointerDown={id === FIRST_CATEGORY ? undefined : (e) => holdKind(e, id)}
               onClickCapture={(e) => { if (kindDragged.current) { e.preventDefault(); e.stopPropagation(); } }}

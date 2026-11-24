@@ -9,16 +9,14 @@
  *              taken off all; one typed added to all), stars, a star, a collection, added to this film.
  */
 import * as React from 'react';
-import { AudioLines, Check, FileQuestion, FolderOpen, Plus, Star, X } from 'lucide-react';
+import { AudioLines, FileQuestion, FolderOpen, Plus, Star, X } from 'lucide-react';
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { assetLibrary, type AssetUse } from '@/lib/asset-library';
-import { studioHost } from '@/lib/host';
 import { libraryMeta, type FileMeta, type LibraryShelf } from '@/lib/library-meta';
 import { openProject } from '@/lib/navigate';
 import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved';
 import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
-import { fileRef } from '@/lib/studio-refs';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
@@ -142,14 +140,7 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
       <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
     </div>
   );
-  const addAll = async () => {
-    if (!projectId) return;
-    try {
-      let n = 0;
-      for (const file of files) { if (await takeIntoFilm(projectId, file)) n += 1; }
-      setSaid(t('desktopNavigation.libAddedMany').replace('{n}', String(n)));
-    } catch (e) { setSaid(e instanceof Error ? e.message : String(e)); }
-  };
+
   const menuEl = menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null;
 
   /* several: what is done to all of them */
@@ -166,7 +157,6 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
               {files.slice(0, 4).map((f) => <Thumb key={f.path} file={f} />)}
             </div>
             <div className="library-details-actions">
-              {projectId ? <button type="button" className="side-page-primary" onClick={() => void addAll()}><Plus size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddHere')}</button> : null}
               <button type="button" className="side-page-quiet" onClick={() => { for (const p of paths) void starSaved(p, !allStarred); }}>
                 <Star size={14} strokeWidth={1.8} fill={allStarred ? 'currentColor' : 'none'} aria-hidden />{t(allStarred ? 'desktopNavigation.libUnstarAll' : 'desktopNavigation.libStarAll')}
               </button>
@@ -206,7 +196,7 @@ function Thumb({ file }: { file: WorkspaceResource }) {
   return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
 }
 
-function OneFile({ file, meta, starred, shelf: _shelf, known, projectId, inFilm, tagField, head, said, setSaid, onAssetMenu, menu }: {
+function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projectId, inFilm: _inFilm, tagField, head, said, setSaid: _setSaid, onAssetMenu, menu }: {
   file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inFilm: boolean;
   tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
   onCollectionMenu: (from: HTMLElement) => void; onAssetMenu: (from: HTMLElement) => void; menu: React.ReactNode;
@@ -232,26 +222,12 @@ function OneFile({ file, meta, starred, shelf: _shelf, known, projectId, inFilm,
     [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
     [t('desktopNavigation.libWhere'), file.dir || '/'],
   ];
-  const addHere = async () => {
-    if (!projectId) return;
-    try { const path = await takeIntoFilm(projectId, file); setSaid(path ? t('desktopNavigation.libAdded').replace('{path}', path) : null); }
-    catch (e) { setSaid(e instanceof Error ? e.message : String(e)); }
-  };
-  const referHere = async () => {
-    if (!projectId) return;
-    try {
-      const path = await takeIntoFilm(projectId, file);
-      if (!path) return;
-      const { bundle: _bundle, ...rest } = file;
-      studioHost?.refer?.(fileRef({ ...rest, path }, file.kind === 'image' ? src : poster));
-      setSaid(t('desktopNavigation.libReferred'));
-    } catch (e) { setSaid(e instanceof Error ? e.message : String(e)); }
-  };
+
   const ext = file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
   const visual = file.kind === 'video' || file.kind === 'image' || file.kind === 'audio' || Boolean(poster);
   return (
     <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="library-details">
-      {head(t('desktopNavigation.libDetails'))}
+      {head(t('desktopNavigation.libDetailsPane'))}
       <div className="library-details-scroll">
         <section className="library-details-top">
           {/* its picture; a file of no picture, a small tile of its kind */}
@@ -274,14 +250,7 @@ function OneFile({ file, meta, starred, shelf: _shelf, known, projectId, inFilm,
             </button>
           </div>
           <p className="library-details-sub">{[ext || t(`media.filter_${word}`), sizeOf(file.size), file.w && file.h ? `${file.w} × ${file.h}` : '', file.durationMs ? lengthOf(file.durationMs) : ''].filter(Boolean).join(' · ')}</p>
-          {projectId ? (
-            <div className="library-details-actions">
-              {/* already in this film: said, and added once more if pressed */}
-              {inFilm ? <button type="button" className="side-page-quiet" onClick={() => void addHere()}><Check size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAlreadyIn')}</button>
-                : <button type="button" className="side-page-primary" onClick={() => void addHere()}><Plus size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddHere')}</button>}
-              {studioHost?.refer ? <button type="button" className="side-page-quiet" onClick={() => void referHere()}>{t('desktopNavigation.libRefer')}</button> : null}
-            </div>
-          ) : null}
+
           {said ? <p role="status" className="library-details-said">{said}</p> : null}
         </section>
         {/* what the person says of it, each a row: its name at the left */}
