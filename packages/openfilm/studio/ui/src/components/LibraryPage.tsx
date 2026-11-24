@@ -396,13 +396,14 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                   ) : null}
                 </div>
               )}
-              {chosen.length ? (
-                <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
-                  onClose={() => { setPicked(null); setSelection([]); }} onCollectionMade={madeCollection} onPackMade={(id) => choose(`cat:media:mine:${id}`)} />
-              ) : null}
             </div>
           </>}
         </div>
+        {/* the file picked (or the files): its own column, as high as the side on the left */}
+        {chosen.length && !kindSpot && !paneSpot ? (
+          <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
+            onClose={() => { setPicked(null); setSelection([]); }} onCollectionMade={madeCollection} onPackMade={() => choose('cat:media')} />
+        ) : null}
       </div>
     </SidePageFrame>
   );

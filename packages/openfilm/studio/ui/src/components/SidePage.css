@@ -320,3 +320,47 @@
 .library-pane-body { padding: 0 var(--page-x, 32px) 40px; }
 .library-pane-group + .library-pane-group { margin-top: 28px; }
 .library-pane-hint { margin: 0 0 12px; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
+
+/* The details of what is picked (library/LibraryInspector): a column of the page's own, as high as the side on the left;
+   its parts one under the other, each a band of its own (a rule between), what the person says of it a row each (its
+   name at the left, as a design tool's properties) */
+.library-details { min-height: 0; overflow: hidden; padding: 0; }
+.library-details-head { flex: none; gap: 8px; height: 48px; padding: 0 10px 0 20px; border-bottom: 1px solid var(--frame-line); }
+.library-details-head h2 { font-size: 13px; }
+.library-details-head .side-page-icon { width: 28px; height: 28px; margin: 0; border-radius: 7px; }
+.library-details-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.library-details-scroll > section { padding: 16px 20px; }
+.library-details-scroll > section + section { border-top: 1px solid var(--frame-line); }
+.library-details-scroll > .library-details-uses { margin: 0; }
+.library-details-picture { margin: 0; aspect-ratio: 16 / 10; }
+.library-details-file { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 64px; height: 80px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px var(--frame-line); color: var(--text-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; }
+.library-details-name { gap: 8px; margin-top: 14px; }
+.library-details-name h3 { display: -webkit-box; overflow: hidden; margin: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.library-details-star { display: grid; flex: none; place-items: center; width: 26px; height: 26px; margin: -3px -4px 0 0; border-radius: 6px; color: var(--text-muted); }
+.library-details-star:hover { background: var(--bg-hover); color: var(--text); }
+.library-details-star[data-on] { color: #f5c542; }
+.library-details-sub { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.library-details-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.library-details-actions > button { justify-content: center; height: 30px; padding: 0 8px; }
+.library-details-actions > button:only-child { grid-column: 1 / -1; }
+.library-details-said { margin-top: 10px; }
+.library-details-props { display: flex; flex-direction: column; gap: 10px; }
+.library-prop { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; gap: 12px; }
+.library-prop > span { color: var(--text-muted); font-size: 12px; line-height: 26px; }
+.library-prop .library-stars { margin: 0; }
+.library-prop .library-stars button { width: 24px; height: 26px; }
+.library-details-block h4 { margin: 0 0 10px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.library-details-facts { margin: 0; padding: 0; border: 0; gap: 7px 16px; }
+.library-details-reveal { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--text-muted); font-size: 12px; }
+.library-details-reveal:hover { color: var(--text); }
+/* fields: filled, no lines (the page's search is the same) */
+.library-tags input { border: 0; background: var(--bg-field); }
+.library-tags input:focus { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.library-note { min-height: 52px; padding: 6px 9px; border: 0; border-radius: 7px; background: var(--bg-field); }
+.library-note:focus { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.library-tag-add { height: 26px; padding: 0 8px; border: 0; border-radius: 7px; }
+.library-tag-add:hover { background: var(--bg-hover); }
+.library-mosaic { margin: 0; }
+
+/* 素材 › a kind: the chat's Assets' side at the page's size (its lines as the page's side's) */
+.library-drawer [data-rail-packs] button, .library-drawer [data-rail-top] button { height: 30px; padding: 0 10px; border-radius: 7px; font-size: 13px; font-weight: 500; }

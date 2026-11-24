@@ -929,7 +929,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {/* the voice-over's, the captions' and every category's but the media's: namespaces, as boxes; one that holds
                 others opens to them, each a line of its words (the media's are its folders, below) */}
             {ownLines ? <div className="flex flex-col gap-2">{nodes.map(railNode)}</div> : <>
-              <div className="flex flex-col gap-2">{railTop.map(railNode)}</div>
+              <div className="flex flex-col gap-2" data-rail-top="">{railTop.map(railNode)}</div>
               {packRail.length ? <div aria-hidden className="mx-1 my-1.5 h-px shrink-0 bg-[var(--border)]" /> : null}
               <div className="flex flex-col gap-2" data-rail-packs="">
                 {packRail.map((node, i) => {
