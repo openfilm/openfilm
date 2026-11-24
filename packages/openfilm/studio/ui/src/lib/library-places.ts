@@ -49,7 +49,7 @@ export function useLibraryPlaces() {
   React.useEffect(() => {
     if (asked?.revision === revision) return;
     asked = { revision };
-    void read(t('saved.title'), revision).catch(() => {});
+    void read(t('saved.firstFolder'), revision).catch(() => {});
   }, [revision, t]);
   React.useEffect(() => {
     const back = () => refreshSaved();

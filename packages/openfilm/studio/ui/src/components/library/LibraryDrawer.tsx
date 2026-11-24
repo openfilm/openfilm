@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, Layers, LayoutGrid, Wand2, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, Layers, LayoutGrid, Wand2, Sparkles, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -23,7 +23,7 @@ import { pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, star
 import { safeName, type MediaLink, type WorkspaceResource } from '@/lib/workspace-resources';
 import {
   BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, setAdded, templateExamplePath, templatePreviewUrl,
-  inLibrary, makerName, savePack, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem,
+  answerDefaults, byOpenFilm, inLibrary, makerName, savePack, useDefaultsOffer, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem,
 } from '@/lib/library';
 import { openPlugins } from '@/lib/plugins-window';
 import { useLibraryShelf } from '@/lib/library-meta';
@@ -37,7 +37,7 @@ import { ADD_COLOR, AudioArtwork, FOOT_ROOM, HereButton, MiniPlayer, MusicCard, 
 import { Empty } from './icons';
 import { CategoryMark, useCategoryName, usePluginTabs, withTabs } from './plugin-tabs';
 import { PluginSurface } from '../surfaces';
-import { SourceBadge, SourceChips, sourcesIn, type Source } from './SourceChips';
+import { SourceBadge, sourcesIn, type Source } from './SourceChips';
 import { TextStyleSample } from './TextStyleSample';
 import { useSavedLooks } from '../CaptionPresets';
 import { arrangedCategories } from '@/lib/library-categories';
@@ -75,6 +75,8 @@ const MAKING_GUIDE = 'https://openfilm.dev/docs/community/';
 
 /** A line of the side bar: a new line of words, this project, the person's text looks, one of their folders, a pack. */
 type Line = { key: string; kind: 'new' | 'project' | 'presets' | 'folder' | 'pack' | 'view'; name: string; group?: string; link?: MediaLink; official?: boolean;
+  /** a pack of OpenFilm's own in the Community: its maker's mark beside its name, nothing else */
+  mark?: boolean;
   /** the mark the Library page gives the same place (the media's This film and Library lines) */
   icon?: LucideIcon };
 
@@ -93,6 +95,10 @@ const NEW_TEXT = 'new';
 const OFFICIAL_ALL = '@official';
 const COMMUNITY_ALL = '@community';
 const GENERATE = '@generate';
+/* everything of the category in the person's library (OpenFilm's own, the Community's got), and what the Community has
+   of it that they have not got yet (`@get`, or one of its packs: `@get:<pack>`) */
+const HAVE = '@have';
+const GET = '@get';
 const PRESETS = 'presets';
 const ART = 'art';
 const TEMPLATES = 'tpl';
@@ -109,9 +115,12 @@ const SHOWN = {
   cat: 'media' as Category, group: {} as Partial<Record<Category, string>>,
   /* the line picked in each category, by its key */
   line: {} as Partial<Record<Category, string>>,
+  /* where in the Library each category was last (a line by its key, or a group), opened again from its side bar */
+  library: {} as Partial<Record<Category, { line?: string; group?: string }>>,
 };
 /* the line a category opens on the first time: a new line of words for the text, captions of what is said */
-const firstLine = (cat: Category) => SHOWN.group[cat] ?? (cat === 'text' ? NEW_TEXT : cat === 'captions' ? 'speech' : cat === 'coverPicture' ? 'film' : '');
+const firstLine = (cat: Category) => SHOWN.group[cat] ?? (cat === 'text' ? NEW_TEXT : cat === 'captions' ? 'speech' : cat === 'coverPicture' ? 'film'
+  : cat === 'media' || cat === 'voice' || cat === 'cover' ? '' : HAVE);
 
 export interface LibraryActions {
   /** Enter or "+": a page or a sound at the playhead (a transition on the cut), a look on the clip. */
@@ -177,6 +186,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const index = useLibraryIndex(true);
   /* the community's packs and things the person added: in the library beside OpenFilm's own */
   const added = useLibraryAdded();
+  /* starter packs the Community started since this library was made: offered here, once */
+  const offered = useDefaultsOffer();
   /* the person's folders, the order of the side bar, OpenFilm's own packs taken out */
   const { folders, order, hidden } = useLibraryPlaces();
   /* the categories shown, in the person's order, the tabs of the plugins on among them */
@@ -308,13 +319,20 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     }
     return new Set([...seen].filter((g) => !other.has(g)));
   }, [index, cat]);
+  const getting = group === GET || group.startsWith(`${GET}:`);
   const shown = React.useMemo(() => {
     const [section, of] = group.split(':');
+    const named = (item: LibraryItem) => Object.values(item.name).some((n) => n?.toLowerCase().includes(q)) || item.tags?.some((tag) => tag.toLowerCase().includes(q));
     return (index?.items ?? []).filter((item) => {
-      if (item.cat !== cat || isClipMotion(item) || !inLibrary(item, added) || hidden.includes(packKey(item.group))) return false;
+      if (item.cat !== cat || isClipMotion(item) || hidden.includes(packKey(item.group))) return false;
+      /* 社区: the Community's not got yet; anywhere else: what is in the library */
+      const got = inLibrary(item, added);
+      if (getting ? !item.by || got : !got) return false;
       const text = cat === 'text' ? textKind(item) : null;
       if (cat === 'text' && !text) return false;
-      if (q) return Object.values(item.name).some((n) => n?.toLowerCase().includes(q)) || item.tags?.some((tag) => tag.toLowerCase().includes(q));
+      if (getting) return (cat !== 'text' || text === ART || text === TEMPLATES) && (group === GET || item.group === group.slice(GET.length + 1)) && (!q || named(item));
+      if (q) return named(item);
+      if (group === HAVE) return cat !== 'text' || text === ART || text === TEMPLATES;
       /* the starred of this category, whatever their groups */
       if (group === STARRED) return favorites.includes(item.id);
       /* a namespace whole: OpenFilm's own, or the Community's got (the text's looks and templates, not its new line) */
@@ -323,7 +341,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       if (cat === 'text') return text === section && (of ? item.group === of : !item.by);
       return item.group === group;
     }).sort((a, b) => Number(Boolean(a.still)) - Number(Boolean(b.still)));
-  }, [index, cat, q, group, added, hidden, favorites]);
+  }, [index, cat, q, group, added, hidden, favorites, getting]);
   /* the person's own files starred: under the media's 收藏, beside the library's things starred */
   const mineStarred = cat === 'media' && group === STARRED;
   const starredListing = useSavedListing(mineStarred && isShown, true, { view: 'starred' });
@@ -397,7 +415,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the community's packs added (one the index does not list, by its id) */
   const addedPacks = [...listed
     .filter((g) => g.by && (index?.items ?? []).some((it) => it.cat === cat && it.group === g.id && inLibrary(it, added)))
-    .map((g) => ({ id: g.id, name: nameOf(g.name, lang) })),
+    .map((g) => ({ id: g.id, name: nameOf(g.name, lang), mark: byOpenFilm(g.by) })),
     ...[...new Set((index?.items ?? []).filter((it) => it.cat === cat && it.by && it.group && inLibrary(it, added)).map((it) => it.group))]
       .filter((id) => !listed.some((g) => g.id === id)).map((id) => ({ id, name: id }))];
   /* a kind the Community has: more of it found there, and a thing's page there (its preview, its pack) */
@@ -439,12 +457,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const named = (ids: Set<string>) => (index?.groups.text ?? []).filter((g) => ids.has(g.id)).map((g) => ({ id: g.id, name: nameOf(g.name, lang), by: g.by }));
     return { [ART]: named(of[ART]), [TEMPLATES]: named(of[TEMPLATES]) };
   }, [index, lang]);
-  /* a folder or a pack held and moved up or down the side bar: it follows the pointer while the others make room, and
-     takes its place as it is let go (Esc: back where it was) */
   const railNav = React.useRef<HTMLElement>(null);
-  const [railDrag, setRailDrag] = React.useState<{ key: string; dy: number; from: number; to: number; step: number } | null>(null);
-  /* a press that became a drag is not also a click */
-  const railDragged = React.useRef(false);
   /* the side bar's lines: first what is the person's here (a new line of words, this project, their looks), then their
      folders and the packs as one list in their order */
   /* the media's side bar is where the person's files are (this project, their folders); every other category's is its
@@ -463,7 +476,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     /* the media's too: OpenFilm's own packs of footage, pictures and sounds, and the Community's got (lines under 社区,
        not copies in 我的; one is kept there as well from its menu or by a drag) */
     : [...own.map((g) => ({ key: packKey(g.id), kind: 'pack' as const, name: g.name, group: g.id, official: true })),
-      ...addedPacks.map((g) => ({ key: packKey(g.id), kind: 'pack' as const, name: g.name, group: g.id }))];
+      ...addedPacks.map((g) => ({ key: packKey(g.id), kind: 'pack' as const, name: g.name, group: g.id, ...('mark' in g && g.mark ? { mark: true } : {}) }))];
   const packsShown = packs.filter((p, i) => !hidden.includes(p.key) && packs.findIndex((o) => o.key === p.key) === i);
   /* the person's folders (the media's 我的), in their order; a category's packs (under 官方 and 社区) */
   const movable = sectioned ? packsShown : inOrder(
@@ -471,6 +484,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     (line) => line.key, order);
   /* the packs of a category, under its namespaces: OpenFilm's own (官方), those got from the Community (社区) */
   const officialPacks = cat === 'text' ? [] : packsShown.filter((p) => p.official);
+  const officialMoved = (index?.items ?? []).some((it) => byOpenFilm(it.by));
   const communityPacks = packsShown.filter((p) => !p.official);
   const [folded, setFolded] = React.useState<Record<string, boolean>>(readFolded);
   const fold = (id: string, closed?: boolean) => setFolded((was) => { const next = { ...was, [`${cat}:${id}`]: closed ?? !was[`${cat}:${id}`] }; keepFolded(next); return next; });
@@ -482,55 +496,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ...(shelf?.collections ?? []).map((c): Line => ({ key: `library:${c.rule ? 'smart' : 'collection'}:${c.id}`, kind: 'view', name: c.name, icon: c.rule ? Wand2 : Layers })),
   ] : [];
   const lines = [...head, ...libraryViews, ...movable];
-  const holdLine = (e: React.PointerEvent<HTMLElement>, key: string) => {
-    if (e.button !== 0 || renaming) return;
-    const keys = movable.map((l) => l.key);
-    const rows = keys.map((k) => railNav.current?.querySelector<HTMLElement>(`[data-rail-line="${CSS.escape(k)}"]`)?.getBoundingClientRect());
-    const from = keys.indexOf(key);
-    if (from < 0 || rows.some((r) => !r)) return;
-    const mids = rows.map((r) => r!.top + r!.height / 2);
-    const step = rows.length > 1 ? rows[1]!.top - rows[0]!.top : rows[0]!.height + 4;
-    const y = e.clientY;
-    let to = from, started = false;
-    const move = (ev: PointerEvent) => {
-      const dy = ev.clientY - y;
-      if (!started && Math.abs(dy) < 4) return;
-      started = true;
-      const middle = mids[from]! + dy;
-      to = mids.filter((m, i) => i !== from && m < middle).length;
-      setRailDrag({ key, dy, from, to, step });
-    };
-    const end = (commit: boolean) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('keydown', escape, true);
-      if (!started) return;
-      railDragged.current = true;
-      window.setTimeout(() => { railDragged.current = false; });
-      if (commit && to !== from) {
-        const next = keys.filter((k) => k !== key);
-        next.splice(to, 0, key);
-        void shelfActions.arrange(next);
-      }
-      setRailDrag(null);
-    };
-    const up = () => end(true);
-    const cancel = () => end(false);
-    const escape = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && started) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
-    window.addEventListener('keydown', escape, true);
-  };
-  /* where a line is drawn while one is dragged: the one held under the pointer, the ones it passed a line over */
-  const railShift = (i: number, key: string): React.CSSProperties | undefined => {
-    if (!railDrag) return undefined;
-    const { from, to, step, dy } = railDrag;
-    if (key === railDrag.key) return { transform: `translateY(${dy}px)`, position: 'relative', zIndex: 10 };
-    const by = from < to && i > from && i <= to ? -step : from > to && i >= to && i < from ? step : 0;
-    return { transform: `translateY(${by}px)`, transition: 'transform 150ms cubic-bezier(.2,.8,.2,1)' };
-  };
   /* the voice-over and the captions have lines of their own, not the library's folders */
   const ownLines = cat === 'voice' || cat === 'captions' || cat === 'cover' || cat === 'coverPicture';
   /* the line picked: the media's is the media pane's; elsewhere the one picked last, else the first pack */
@@ -540,7 +505,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the media's files (this project's, a folder of the person's), unless one of its namespaces is shown (`group`) */
   const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !(cat === 'media' && group !== '');
   /* a namespace shown whole (or the text's looks or templates, OpenFilm's): no line in it lit */
-  const wholeShown = group === STARRED || group === GENERATE || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
+  const wholeShown = group === STARRED || group === GENERATE || group === HAVE || getting || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
   const lineOn = (line: Line) => !(q && !ownShown) && (cat === 'media'
     ? (line.kind === 'pack' ? group === line.group : group === '' && line.key === current.key)
     : line.key === current.key && !(sectioned && wholeShown));
@@ -563,7 +528,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       .map((section) => ({ ...railPick(section), name: t(section === ART ? 'assetDrawer.textArt' : 'assetDrawer.textTemplates') }))
     : officialPacks.map(ofLine);
   const spaces: RailNode[] = [
-    ...(officialChildren.length ? [{ ...railPick(OFFICIAL_ALL), key: 'openfilm', name: t('assetDrawer.railOfficial'), children: officialChildren }] : []),
+    /* once OpenFilm's own are its packs in the Community, what is left here is the editor's own: its basics */
+    ...(officialChildren.length ? [{ ...railPick(OFFICIAL_ALL), key: 'openfilm', name: t(officialMoved ? 'assetDrawer.railBasics' : 'assetDrawer.railOfficial'), children: officialChildren }] : []),
     { ...railPick(COMMUNITY_ALL), key: 'community', name: t('assetDrawer.railCommunity'), children: communityPacks.map(ofLine) },
   ];
   const nodes: RailNode[] = cat === 'voice' ? [
@@ -680,16 +646,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { id: 'publish', label: t('assetDrawer.contribute'), icon: <Upload size={14} />, onSelect: () => openPlugins({ line: 'publish' }) },
     ...hiddenBack(),
   ];
-  /* one of the person's folders (or a pack) in the media's side bar: renamed in place, held and moved, dropped on */
-  const mineLine = (line: Line, i: number, look: 'box' | 'child') => renaming === line.key ? (
-    <RailName key={line.key} value={line.name} onDone={(name) => { setRenaming(null); renameFolder(line, name); }} onCancel={() => setRenaming(null)} />
-  ) : (
-    <RailLine key={line.key} look={look} label={look === 'box' ? t('assetDrawer.railMine') : undefined} line={line} on={lineOn(line)}
-      onPick={() => { if (!railDragged.current) pickLine(line); }}
-      onMenu={(e) => { e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items: lineMenu(line) }); }}
-      onHold={look === 'child' ? (e) => holdLine(e, line.key) : undefined} held={railDrag?.key === line.key} style={look === 'child' ? railShift(i, line.key) : undefined}
-      drop={line.kind === 'folder' ? dropOn(line) : undefined} />
-  );
   const linkFolder = async () => {
     const picked = await pickFromComputer(t('assetLibrary.connectFolder'), true);
     if (picked === 'no-dialog') { setNotice(t('media.noDialog')); return; }
@@ -732,6 +688,122 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ...visible.filter((i) => i.kind === 'group').map(templateExamplePath)]);
   }, [isShown, items, drawn]);
 
+  /* where the side bar is (every category but the voice-over's, the captions' and the cover's): this film's own files
+     (the media's), a new line of words (the text's), the Library (what the person has: theirs, OpenFilm's, the
+     Community's got), the Community (what it has of this kind not got yet), or making some */
+  const place: 'film' | 'new' | 'library' | 'community' | 'generate' = group === GENERATE ? 'generate' : getting ? 'community'
+    : cat === 'media' && current.kind === 'project' && group === '' ? 'film' : cat === 'text' && group === NEW_TEXT ? 'new' : 'library';
+  /* a place of the Library picked: kept, the Library opened on it next time */
+  const libLine = (line: Line) => { SHOWN.library[cat] = { line: line.key }; pickLine(line); };
+  const libGroup = (id: string) => { SHOWN.library[cat] = { group: id }; pickGroup(id); };
+  const openLibrary = () => {
+    const was = SHOWN.library[cat];
+    const line = was?.line ? [...lines, ...packsShown].find((l) => l.key === was.line) : undefined;
+    if (line) { pickLine(line); return; }
+    if (was?.group) { pickGroup(was.group); return; }
+    if (cat === 'media' && libraryViews[0]) { pickLine(libraryViews[0]); return; }
+    pickGroup(cat === 'text' ? ART : HAVE);
+  };
+  /* the Community's packs of this kind not got yet (社区's chips) */
+  const morePacks = (() => {
+    const ids = new Set<string>();
+    for (const it of index?.items ?? []) {
+      if (it.cat !== cat || !it.by || !it.group || isClipMotion(it) || inLibrary(it, added)) continue;
+      if (cat === 'text' && textKind(it) !== ART && textKind(it) !== TEMPLATES) continue;
+      ids.add(it.group);
+    }
+    return [...ids].map((id) => { const g = listed.find((x) => x.id === id); return { id, name: g ? nameOf(g.name, lang) : id }; });
+  })();
+  /* a pack of the Community got: in the Library, where it is then shown */
+  const getPack = (id: string) => {
+    setAdded(id, true);
+    const first = (index?.items ?? []).find((it) => it.cat === cat && it.group === id);
+    const at = cat === 'text' && first ? `${textKind(first)}:${id}` : id;
+    SHOWN.library[cat] = { line: packKey(id) };
+    pickGroup(at);
+    setNotice(t('assetDrawer.gotToLibrary'));
+  };
+  /* "+" on a thing of the Community not got yet: got (its pack, or it alone), then put in the film */
+  const takeIn = (it: LibraryItem) => {
+    if (it.by && !inLibrary(it, added)) setAdded(it.group || it.id, true);
+    addWhenHere(it);
+  };
+  const sourceLine = (id: string, Icon: LucideIcon, name: string, on: boolean, onPick: () => void) => (
+    <button key={id} type="button" onClick={onPick} aria-pressed={on} title={name} data-rail-source={id}
+      className={`${RAIL_BOX} ${on ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+      <Icon size={14} strokeWidth={1.8} aria-hidden className="mr-1 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+    </button>
+  );
+  const filmLine = head.find((l) => l.kind === 'project');
+  const newLine = head.find((l) => l.kind === 'new');
+  const presetsLine = head.find((l) => l.kind === 'presets');
+  /* the side bar: the same three in every category (as the sidebar names them, with its marks), and making some */
+  const sourceRail = [
+    ...(cat === 'media' && filmLine ? [sourceLine('film', Clapperboard, t('assetDrawer.mediaProject'), place === 'film', () => pickLine(filmLine))] : []),
+    ...(cat === 'text' && newLine ? [sourceLine('new', Plus, t('assetDrawer.textNew'), place === 'new', () => pickLine(newLine))] : []),
+    sourceLine('library', LibraryBig, t('assetDrawer.railLibrary'), place === 'library', openLibrary),
+    sourceLine('community', Community, t('assetDrawer.railCommunity'), place === 'community', () => pickGroup(GET)),
+    ...(generationCategory ? [sourceLine('generate', Sparkles, t('assetGeneration.title'), place === 'generate', () => pickGroup(GENERATE))] : []),
+  ];
+  const chipOn = (on: boolean) => `flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-[11px] transition ${on ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text)]'}`;
+  const groupChip = (id: string, label: string, onPick: () => void) => (
+    <button key={id} type="button" aria-pressed={group === id && !q} onClick={onPick} className={chipOn(group === id && !q)}>{label}</button>
+  );
+  const lineChip = (line: Line, label?: string) => renaming === line.key ? (
+    <RailName key={line.key} value={line.name} onDone={(name) => { setRenaming(null); renameFolder(line, name); }} onCancel={() => setRenaming(null)} />
+  ) : (
+    <ChipLine key={line.key} line={line} label={label} on={lineOn(line)} className={chipOn(lineOn(line))} onPick={() => libLine(line)}
+      onMenu={line.kind === 'folder' || line.kind === 'pack' ? (e) => { e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items: lineMenu(line) }); } : undefined}
+      drop={line.kind === 'folder' ? dropOn(line) : undefined} />
+  );
+  const gap = (key: string) => <span key={key} aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--border-strong)]" />;
+  /* the Library's places of this kind, as chips over what they hold: all of it, the starred, then how it is gathered
+     (the media's: recent, collections, folders; every kind's: OpenFilm's packs, the Community's got) */
+  const libraryChips = cat === 'media' ? [
+    ...(libraryViews[0] ? [lineChip(libraryViews[0])] : []),
+    groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
+    ...libraryViews.slice(1).map((l) => lineChip(l)),
+    ...(movable.length ? [gap('folders'), ...movable.map((l) => lineChip(l))] : []),
+    ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
+  ] : cat === 'text' ? [
+    groupChip(ART, t('assetDrawer.textArt'), () => libGroup(ART)),
+    groupChip(TEMPLATES, t('assetDrawer.textTemplates'), () => libGroup(TEMPLATES)),
+    ...(presetsLine ? [lineChip(presetsLine, t('assetDrawer.textPresets'))] : []),
+    groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
+    ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
+  ] : [
+    groupChip(HAVE, t('assetDrawer.all'), () => libGroup(HAVE)),
+    groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
+    ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
+  ];
+  const morePack = getting && group !== GET ? group.slice(GET.length + 1) : null;
+  const chipRow = place === 'library' || place === 'community' ? (
+    <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips={place}>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        {place === 'library' ? libraryChips : [
+          groupChip(GET, t('assetDrawer.all'), () => pickGroup(GET)),
+          ...morePacks.map((p) => groupChip(`${GET}:${p.id}`, p.name, () => pickGroup(`${GET}:${p.id}`))),
+        ]}
+      </div>
+      {/* the whole page of it: the Library's (the media's, on the place shown), the Community's (this kind) */}
+      {place === 'library' && cat === 'media' && studioHost?.conversations ? (
+        <button type="button" title={t('assetDrawer.manageInLibrary')} data-drawer-manage=""
+          onClick={() => sideHistory.open({ page: 'library', place: current.kind === 'view' ? current.key.slice('library:'.length) : current.kind === 'folder' ? current.key : group === STARRED ? 'starred' : 'all', at: '' })}
+          className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+          {t('assetDrawer.manageShort')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+        </button>
+      ) : null}
+      {place === 'community' ? <>
+        {morePack ? <button type="button" onClick={() => getPack(morePack)} className="flex h-6 shrink-0 items-center rounded-md bg-[var(--accent)] px-2 text-[11px] font-medium text-[var(--accent-fg,#fff)]">{t('assetDrawer.getPack')}</button> : null}
+        <button type="button" title={t('assetDrawer.openInCommunity')} onClick={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})}
+          className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+          {t('assetDrawer.openInCommunity')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+        </button>
+      </> : null}
+    </div>
+  ) : null;
+
   /* The heading opens the first child. The arrow only folds the group. */
   const railNode = (node: RailNode): React.ReactNode => {
     if (!node.children) {
@@ -773,6 +845,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 onContextMenu={child.line ? (e) => { e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items: lineMenu(child.line!) }); } : undefined}
                 className={`${RAIL_CHILD} ${child.on ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
                 <span className="min-w-0 flex-1 truncate">{child.name}</span>
+                {child.line?.mark ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} className="shrink-0 text-[var(--text-faint)]" /> : null}
               </button>
             ))}
           </div>
@@ -846,46 +919,19 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 what of this category the line picked holds */}
             {/* the voice-over's, the captions' and every category's but the media's: namespaces, as boxes; one that holds
                 others opens to them, each a line of its words (the media's are its folders, below) */}
-            {ownLines || sectioned ? <div className="flex flex-col gap-2">{nodes.map(railNode)}</div> : (
-              /* the media's: 导入 (this project), 收藏, 我的 (the person's folders; one alone is 我的 itself), then 官方 and 社区 */
-              <div className="flex flex-col gap-2">
-                {head.map((line) => <RailLine key={line.key} look="box" line={line} on={lineOn(line)} onPick={() => pickLine(line)} />)}
-                {railNode({ ...railPick(STARRED), name: t('assetDrawer.favorites') })}
-                {/* 资源库: the Library's places (All, Recently added, its collections), then its folders: what is kept for
-                    every film, at hand here as it is put in order on the Library's page */}
-                {libraryViews.length || movable.length ? (
-                  <div className="flex flex-col" data-rail-section="mine">
-                    <div className="flex items-center">
-                      <button type="button" aria-expanded={!folded[`${cat}:mine`]} onClick={() => fold('mine')}
-                        className={`${RAIL_BOX} min-w-0 flex-1 ${[...libraryViews, ...movable].some(lineOn) ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
-                        <LibraryBig size={14} strokeWidth={1.8} aria-hidden className="shrink-0 opacity-80" />
-                        <span className="min-w-0 flex-1 truncate">{t('assetDrawer.railLibrary')}</span>
-                        <ChevronDown size={13} aria-hidden className={`shrink-0 transition-transform duration-150 ${folded[`${cat}:mine`] ? '' : 'rotate-180'}`} />
-                      </button>
-                      {/* the desktop's Library page, where all of it is put in order: on the place shown here */}
-                      {studioHost?.conversations ? (
-                        <button type="button" aria-label={t('assetDrawer.manageInLibrary')} title={t('assetDrawer.manageInLibrary')} data-rail-open-library=""
-                          onClick={() => sideHistory.open({ page: 'library', place: current.kind === 'view' ? current.key.slice('library:'.length) : current.kind === 'folder' ? current.key : 'all', at: '' })}
-                          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-                          <ArrowUpRight size={14} strokeWidth={1.8} />
-                        </button>
-                      ) : null}
-                    </div>
-                    {folded[`${cat}:mine`] ? null : (
-                      <div className={RAIL_CHILDREN}>
-                        {libraryViews.map((line) => <RailLine key={line.key} look="child" line={line} on={lineOn(line)} onPick={() => pickLine(line)} />)}
-                        {movable.map((line, i) => mineLine(line, i, 'child'))}
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-                {generationCategory ? railNode(generationNode) : null}
-                {spaces.map(railNode)}
-              </div>
-            )}
+            {ownLines ? <div className="flex flex-col gap-2">{nodes.map(railNode)}</div> : <div className="flex flex-col gap-2" data-rail-sources="">{sourceRail}</div>}
             {making ? <RailName value={t('assets.newFolder')} onDone={(name) => { setMaking(false); void makeFolder(name); }} onCancel={() => setMaking(false)} /> : null}
             {railMenu ? <ContextMenu x={railMenu.x} y={railMenu.y} flipTo={railMenu.flipTo} items={railMenu.items} onClose={() => setRailMenu(null)} /> : null}
             {notice ? <div role="status" className="rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]" onClick={() => setNotice('')}>{notice}</div> : null}
+            {offered.length ? (
+              <div role="status" data-library-offer="" className="mt-1 flex flex-col gap-1 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
+                <span>{t('assetDrawer.defaultsOffer').replace('{n}', String(offered.length))}</span>
+                <span className="flex gap-1">
+                  <button type="button" onClick={() => answerDefaults(offered, true)} className="rounded px-1.5 py-0.5 text-[var(--accent)] hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsAdd')}</button>
+                  <button type="button" onClick={() => answerDefaults(offered, false)} className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsSkip')}</button>
+                </span>
+              </div>
+            ) : null}
             <ConfirmDialog open={Boolean(gone)} danger={!gone?.link}
               title={gone?.link ? t('resourceCenter.removeLink') : t('media.deleteFolderTitle').replace('{name}', gone?.name ?? '')}
               description={gone?.link ? t('resourceCenter.removeLinkHint') : t('assets.deleteConfirm')}
@@ -915,7 +961,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? media(kindsOf(cat)) : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
+          ) : ownShown ? <>{chipRow}{media(kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group as CoversLine} /> : null)
             : (
             <>
@@ -931,6 +977,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 </div>
               ) : (
             <>
+              {chipRow}
               {/* a page has its own way back instead */}
               <div className="flex gap-2 px-3 pb-2 pt-2.5">
                 <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-faint)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
@@ -943,7 +990,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                   />
                 </label>
               </div>
-              {cat !== 'voice' && !(cat === 'text' && (group === NEW_TEXT || group === PRESETS)) ? <SourceChips sources={sources} value={source} onChange={setSource} /> : null}
               {cat === 'voice' ? <VoicesPane group={group} query={query} favorites={favorites} onServices={onServices} onAll={() => pickGroup('')} speak={speak}
                   onMyVoices={() => pickGroup(MY_VOICES)} projectId={projectId}
                   player={voicePlayer} previewBar={previewBar} picked={picked} onPick={(id) => { setPicked(id); onPreviewStart(); }} onClosePreview={closePreview} /> : (
@@ -965,6 +1011,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ) : !items.length && !mineItems.length ? (
                   q ? <Empty icon="search" text={t('assetDrawer.nothing').replace('{q}', query.trim())} />
                     : group === STARRED ? <Empty icon="star" text={t('assetDrawer.noFavorites')} />
+                    : getting ? <Empty icon="community" text={t('assetDrawer.communityMoreNone').replace('{kind}', kindName)}
+                        action={t('assetDrawer.openInCommunity')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
                     /* nothing got from the Community yet: the way to get some, its kind's page there */
                     : group === COMMUNITY_ALL ? <Empty icon="community" text={t('assetDrawer.communityNone').replace('{kind}', kindName)}
                         action={t('assetDrawer.getMore')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
@@ -975,7 +1023,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                   <div className="flex flex-col gap-0.5">
                     {items.slice(0, drawn).map((it) => (
                       <SoundRow key={it.id} item={it} name={nameOf(it.name, lang)} group={groupName(it.group)} picked={picked === it.id} player={player} kept={favorites.includes(it.id)}
-                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={() => addWhenHere(it)} drag={dragProps(it)}
+                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={() => takeIn(it)} drag={dragProps(it)}
                         here={hereOf(it.id)} />
                     ))}
                   </div>
@@ -983,7 +1031,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2">
                     {items.slice(0, drawn).map((it) => (
                       <MusicCard key={it.id} item={it} name={nameOf(it.name, lang)} group={groupName(it.group)} picked={picked === it.id} player={player} kept={favorites.includes(it.id)}
-                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={() => addWhenHere(it)} drag={dragProps(it)}
+                        addTip={addTip(it, t)} onPick={() => pick(it)} onAdd={() => takeIn(it)} drag={dragProps(it)}
                         here={hereOf(it.id)} />
                     ))}
                   </div>
@@ -1000,7 +1048,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                         /* a template as wide as its film (16:9, two a row: its places, length and buttons side by side) */
                         square={cat === 'sticker' || textSquare || (ON_FILM.has(cat) && cat !== 'template')}
                         here={cardHere(it)} hover={hoverCard(it)} previewing={hoverVisual === it.id}
-                        onPick={() => pick(it)} onAdd={() => addWhenHere(it)} />
+                        onPick={() => pick(it)} onAdd={() => takeIn(it)} />
                     ))}
                   </div>
                 )}
@@ -1100,29 +1148,20 @@ function RailEdge({ width, onWidth }: { width: number; onWidth: (w: number) => v
  * Mine (each of the person's folders). A folder is held and moved to another place among them (`onHold`; `held` while it
  * is, drawn where `style` says), and takes what is dropped on it (`drop`).
  */
-function RailLine({ line, on, onPick, onMenu, onHold, held = false, style, drop, look = 'child', label }: {
-  line: Line; on: boolean; onPick: () => void; onMenu?: (e: React.MouseEvent) => void;
-  look?: 'box' | 'child'; label?: string;
-  onHold?: (e: React.PointerEvent<HTMLElement>) => void; held?: boolean; style?: React.CSSProperties;
+/** A place of the Library as a chip over the drawer's list: picked, its menu, files dropped on it (a folder). */
+function ChipLine({ line, label, on, className, onPick, onMenu, drop }: {
+  line: Line; label?: string; on: boolean; className: string; onPick: () => void; onMenu?: (e: React.MouseEvent) => void;
   drop?: { accepts: (data: DataTransfer) => boolean; onDrop: (e: React.DragEvent) => void };
 }) {
   const [over, setOver] = React.useState(false);
   return (
-    <button type="button" onClick={onPick} onContextMenu={onMenu} aria-pressed={on} title={line.link?.to ?? line.name}
-      data-rail-line={line.key} data-rail-kind={line.kind} data-rail-held={held ? '' : undefined} style={style}
-      /* held by the pointer, not the browser's own drag (no ghost picture, and the list moves as it goes) */
-      draggable={false} onPointerDown={onHold}
+    <button type="button" onClick={onPick} onContextMenu={onMenu} aria-pressed={on} title={line.link?.to ?? line.name} data-rail-line={line.key} data-rail-kind={line.kind}
       onDragOver={(e) => { if (!drop?.accepts(e.dataTransfer)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOver(true); }}
-      /* left for another line, not for one of its own parts */
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
-      onDrop={(e) => {
-        setOver(false);
-        if (drop?.accepts(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); drop.onDrop(e); }
-      }}
-      /* the one shown in the accent; a folder something is dragged over, ringed; the one held, lifted */
-      className={`${look === 'box' ? RAIL_BOX : RAIL_CHILD} ${on ? 'text-[var(--accent)]' : 'text-[var(--text)]'} ${held ? 'cursor-grabbing bg-[var(--bg-raised)] shadow-[0_6px_18px_rgba(0,0,0,0.28)] ring-1 ring-[var(--border-strong)]' : ''} ${over ? 'ring-1 ring-[var(--accent)]' : ''} ${line.link?.missing ? 'opacity-60' : ''}`}>
-      {line.icon ? <line.icon size={13} strokeWidth={1.9} aria-hidden className="mr-1.5 shrink-0 opacity-75" /> : null}
-      <span className="min-w-0 flex-1 truncate">{label ?? line.name}</span>
+      onDrop={(e) => { setOver(false); if (drop?.accepts(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); drop.onDrop(e); } }}
+      className={`${className} ${over ? 'ring-1 ring-[var(--accent)]' : ''} ${line.link?.missing ? 'opacity-60' : ''}`}>
+      {line.icon ? <line.icon size={12} strokeWidth={2} aria-hidden className="shrink-0" /> : null}
+      {label ?? line.name}
     </button>
   );
 }
@@ -1197,7 +1236,8 @@ function AddButton({ item, onAdd, className }: { item: LibraryItem; onAdd: () =>
 
 /** A template's clips for the person's own pictures, and how long it runs. */
 /** Where a thing of the library comes from: the community's when someone sent it (`by`), else OpenFilm's own. */
-const sourceOf = (item: LibraryItem): Source => (item.by ? 'community' : 'official');
+/* OpenFilm's own in the Community is official, as its own were */
+const sourceOf = (item: LibraryItem): Source => (item.by && !byOpenFilm(item.by) ? 'community' : 'official');
 
 function TemplateBadge({ item }: { item: LibraryItem }) {
   const t = useT();
@@ -1316,7 +1356,7 @@ function Card({ item, lang, picked, kept, square, here, hover, previewing, onPic
           <HereButton here={here} addTip={addTip(item, t)} onAdd={onAdd} onRetry={onPick} className={`${ROUND} bg-black/55 text-white`} show={picked ? 'grid' : 'hidden group-hover:grid'} />
         </span>
         {item.kind === 'group' ? <TemplateBadge item={item} /> : null}
-        {mark ? <SourceBadge source={sourceOf(item)} by={item.by ? `${t('assetDrawer.source_community')} · ${makerName(item.by)}` : undefined} always /> : null}
+        {mark ? <SourceBadge source={sourceOf(item)} by={item.by && !byOpenFilm(item.by) ? `${t('assetDrawer.source_community')} · ${makerName(item.by)}` : undefined} always /> : null}
       </div>
       {/* the new line's card says its name itself */}
       {item.id === TEXT_COMPONENT ? null : <div className={`mt-1.5 truncate px-0.5 text-[11.5px] ${picked ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text)]'}`}>{name}</div>}

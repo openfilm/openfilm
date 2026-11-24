@@ -7,7 +7,7 @@
  * what was added). A click opens it, as the button does.
  */
 import React from 'react';
-import { LibraryBig, Shapes } from 'lucide-react';
+import { LibraryBig, Compass } from 'lucide-react';
 import { useT } from '@/i18n';
 import { app } from '../app-bridge';
 
@@ -15,7 +15,7 @@ export function ProjectStarters() {
   const t = useT();
   /* the Community first, the library after: as the person reads left to right */
   const cards = [
-    ...(app.showExamples ? [{ id: 'community', icon: <Shapes size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.communityName'), note: t('starter.communityNote'), open: () => app.showExamples?.({ kind: 'plugins' }) }] : []),
+    ...(app.showExamples ? [{ id: 'community', icon: <Compass size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.communityName'), note: t('starter.communityNote'), open: () => app.showExamples?.({ kind: 'plugins' }) }] : []),
     { id: 'library', icon: <LibraryBig size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.libraryName'), note: t('starter.libraryNote'), open: () => app.setAssetsOpen(true) },
   ];
   return (

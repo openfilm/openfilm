@@ -19,8 +19,8 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, AudioLines, ChevronRight, Clapperboard, Clock, Copy, FileQuestion, Film, Folder, FolderPlus, HardDrive, Hash, Image as ImageIcon, Layers,
-  LayoutGrid, Link2, ListFilter, Package, Plus, Shapes, Sparkles, Star, Trash2, Upload, Wand2, X,
+  ArrowUpDown, AudioLines, ChevronRight, Clapperboard, Clock, Compass, Copy, FileQuestion, Film, Folder, FolderPlus, HardDrive, Hash, Image as ImageIcon, Layers,
+  LayoutGrid, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, Wand2, X,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -82,7 +82,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* a place that is gone (a folder renamed or taken away, a collection deleted): back to All */
   React.useEffect(() => {
     if (ready && spot.startsWith(`${SAVED}/`) && !folder) setSpot('all');
-    if (spot === 'film' && !projectId) setSpot('all');
+    if (spot === 'film') setSpot('all');
     if (shelf && (spot.startsWith('collection:') || spot.startsWith('smart:')) && !collection) setSpot('all');
   }, [ready, shelf, spot, folder, collection]);
   const [at, setAt] = React.useState('');
@@ -264,13 +264,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
       <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav></SidePageBar>
       <div className="library-body">
-        <LibraryNav spot={spot} onChoose={choose} filmCount={projectId ? film.inFilm.size : null} folders={folders} shelf={shelf} naming={naming} onNaming={setNaming} onNamed={(name) => void named(name)}
+        <LibraryNav spot={spot} onChoose={choose} filmCount={null} folders={folders} shelf={shelf} naming={naming} onNaming={setNaming} onNamed={(name) => void named(name)}
           onLink={() => void linkFolder()} onRelink={(path) => void relinkFolder(path)} canSaveSmart={!ruleIsEmpty(filters)} lang={lang} />
         <div className="library-main">
           <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
             actions={<>
               <button type="button" className="side-page-quiet" data-library-community onClick={() => openPlugins({ line: 'assets' })}>
-                <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libraryGet')}
+                <Compass size={15} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libraryGet')}
               </button>
               <button type="button" className="side-page-primary" data-library-import onClick={(event) => void importFiles(event.currentTarget)}>
                 <Upload size={15} strokeWidth={2} aria-hidden />{t('desktopNavigation.libImport')}
@@ -284,7 +284,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <div>
                 <button type="button" onClick={(event) => void importFiles(event.currentTarget)}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
                 <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('assetLibrary.connectFolder')}</span></button>
-                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
+                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Compass size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
               </div>
             </div>
           ) : <>
