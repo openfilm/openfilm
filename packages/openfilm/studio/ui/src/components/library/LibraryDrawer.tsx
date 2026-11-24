@@ -14,8 +14,8 @@
  */
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
-import { flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, GripVertical, type LucideIcon } from 'lucide-react';
+import { createPortal, flushSync } from 'react-dom';
+import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, GripVertical, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -44,7 +44,8 @@ import { useSavedLooks } from '../CaptionPresets';
 import { arrangedCategories } from '@/lib/library-categories';
 import { PLAIN } from './OnPicture';
 import { isClipMotion } from '@/lib/clip-presets';
-import { useLibraryArrangement } from './arrangement';
+import { setPackName, useLibraryArrangement, usePackNames } from './arrangement';
+import { Tooltip } from '../Tooltip';
 import { RecordPane, type Recorder } from '../RecordPane';
 import { useLibraryVoices, type SpeakVoice } from '@/lib/library-voices';
 import { MY_VOICES } from '@/lib/private-voices';
@@ -573,7 +574,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     && Boolean(index) && (!(picking ?? '').startsWith(OWN_LINE) || ownPacksKnown());
   React.useEffect(() => { if (stale) pickLine(current); }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
-  type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean };
+  type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean;
+    /** whose, said after its name (only when another pack of the side has the same name) */ by?: string;
+    /** said under the pointer after a moment (its name, whose, how many) */ tip?: string };
   const railPick = (id: string): RailNode => ({ key: id || 'all', name: '', on: group === id && !(q && id !== RECORD), onPick: () => pickGroup(id) });
   const generationCategory = !browse && actions.generation && GENERATABLE.find((value) => value === cat);
   const generationNode = { ...railPick(GENERATE), name: t('assetGeneration.title') };
@@ -640,6 +643,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const pack = ownOf(line)!;
     return [
       { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'rename', id: pack.id }) },
+      { id: 'details', label: t('assetDrawer.packDetails'), icon: <Info size={14} />, onSelect: () => { const f = factsOf(line); if (f) setDetails(f); } },
       { id: 'part', label: t('assetDrawer.newPart'), icon: <FolderOpen size={14} />, onSelect: () => setNaming({ what: 'part', id: pack.id }) },
       { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(pack.path) },
       /* shared as it is: the Community's own kind of pack */
@@ -657,6 +661,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { id: 'publish', label: t('assetDrawer.shareToCommunity'), icon: <Upload size={14} />, onSelect: () => askShare([line.key]) },
     { id: 'delete', label: t(line.link ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => setGone(line) },
   ] : line.kind === 'pack' ? [
+    /* named for the person alone (the pack keeps its own name: its details say it, and put it back) */
+    ...(line.group ? [{ id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'alias', id: line.group!.replace(/^(?:art|tpl):/, '') }) }] : []),
+    { id: 'details', label: t('assetDrawer.packDetails'), icon: <Info size={14} />, onSelect: () => { const f = factsOf(line); if (f) setDetails(f); } },
     /* the Community's packs only: OpenFilm's own are not in the Community (they are its 官方) */
     ...(inCommunity && !line.official ? [{ id: 'community', label: t('assetDrawer.seeInCommunity'), icon: <Community size={14} />, onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}` }) }] : []),
     /* a pack of the Community's media: its files kept as a folder of the person's own too */
@@ -734,18 +741,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   };
   const presetsLine = head.find((l) => l.kind === 'presets');
   /* 一级: each pack; 二级: the parts its pack names, if it names any (all of it first) */
-  const packNode = (line: Line, name = line.name): RailNode => {
-    const parts = partsOf(line);
-    const whole = lineOn(line) && !group.includes('#');
-    return {
-      key: line.key, name, line, on: whole, onPick: () => pickLine(line),
-      ...(parts.length ? { children: [
-        { key: `${line.key}#`, name: t('assetDrawer.all'), on: whole, onPick: () => pickLine(line) },
-        ...parts.map((part) => ({ key: `${line.key}#${part.id}`, name: part.name, on: group === `${line.group}#${part.id}`,
-          onPick: () => { pickLine(line); SHOWN.group[cat] = `${line.group}#${part.id}`; setGroup(`${line.group}#${part.id}`); } })),
-      ] } : {}),
-    };
-  };
+  /* 一级: each pack, a line of its own; its 二级 (the parts it names) are tabs over what it holds (partTabs) */
+  const packNode = (line: Line, name = line.name): RailNode => ({
+    key: line.key, name, line, on: lineOn(line) || Boolean(line.group && group.startsWith(`${line.group}#`)), onPick: () => pickLine(line),
+  });
   /* above the packs: the kind's own (本片, the new line), the starred, making some */
   const railTop: RailNode[] = [
     ...head.filter((l) => l.kind === 'project' || l.kind === 'new').map(ofLine),
@@ -757,11 +756,67 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const packOrder = (line: Line) => (line.kind === 'pack' ? line.key : line.kind === 'presets' ? 'pack:mine/presets' : `pack:mine/${orderId(line.key.slice(OWN_LINE.length))}`);
   const ownOf = (line: Line) => (line.key.startsWith(OWN_LINE) && !line.key.slice(OWN_LINE.length).includes('/') ? ownOfKind.find((p) => p.id === line.key.slice(OWN_LINE.length)) ?? null : null);
   /* one of the person's own: its parts (its folders) under it, all of it first */
-  const ownNode = (line: Line): RailNode => {
-    const pack = ownOf(line);
-    const parts = partLines.filter((l) => l.key.startsWith(`${line.key}/`));
-    return { ...ofLine(line), ...(pack && parts.length ? { children: [{ ...ofLine(line), key: `${line.key}#`, name: t('assetDrawer.all') }, ...parts.map(ofLine)] } : {}) };
+  const ownNode = (line: Line): RailNode => ({ ...ofLine(line), on: lineOn(line) || current.key.startsWith(`${line.key}/`) });
+  /* a pack's facts: whose, how many, its version and licence, where it came from, its own name and the one shown (the
+     person may name others' packs as they like, for themselves: prefs' packNames, by the pack's id) */
+  const packNames = usePackNames();
+  type PackFacts = { id: string; mine: boolean; by: string; count: number; version?: number | undefined; license?: string | undefined;
+    source: 'official' | 'community' | 'mine'; original: string; shown: string; renamed: boolean };
+  const factsOf = (line: Line): PackFacts | null => {
+    const mine = ownOf(line);
+    if (mine) {
+      const name = packTitle(mine, lang);
+      return { id: mine.id, mine: true, by: '', count: mine.count, version: mine.version, source: 'mine', original: name, shown: name, renamed: false };
+    }
+    if (line.kind !== 'pack' || !line.group) return null;
+    const id = line.group.replace(/^(?:art|tpl):/, '');
+    const pack = (index?.packs ?? []).find((p) => p.group === id);
+    const by = pack?.by ?? listed.find((g) => g.id === id)?.by ?? (line.official ? 'openfilm' : '');
+    const count = pack?.count ?? (index?.items ?? []).filter((it) => it.cat === cat && it.group === id).length;
+    const given = packNames[id];
+    return { id, mine: false, by, count, version: pack?.version, license: pack?.license, source: line.official || byOpenFilm(by) ? 'official' : 'community',
+      original: line.name, shown: given ?? line.name, renamed: Boolean(given) };
   };
+  const [details, setDetails] = React.useState<PackFacts | null>(null);
+  React.useEffect(() => {
+    if (!details) return undefined;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); setDetails(null); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [details]);
+  /* a pack's details (its right-click's 详情): whose (their page a click away), its version, how many, its licence,
+     where it came from; a pack the person named for themselves: its own name, and the way back to it */
+  const detailsBox = details ? (() => {
+    const by = details.by || (details.mine ? t('assetDrawer.source_mine') : '');
+    const row = (label: string, value: React.ReactNode) => <><dt className="text-[var(--text-muted)]">{label}</dt><dd className="m-0 min-w-0 text-right text-[var(--text)]">{value}</dd></>;
+    return createPortal(
+      <div role="dialog" aria-modal="true" aria-label={details.shown} data-pack-details={details.id}
+        onMouseDown={(e) => { if (e.target === e.currentTarget) setDetails(null); }}
+        className="fixed inset-0 z-[400] grid place-items-center bg-black/50 p-6">
+        <div className="w-[min(380px,100%)] rounded-[14px] border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.5)]">
+          <div className="flex items-start gap-2">
+            <h3 className="m-0 min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--text)]">{details.shown}</h3>
+            <button type="button" aria-label={t('switcher.close')} onClick={() => setDetails(null)} className="-mr-1.5 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
+          </div>
+          <dl className="m-0 mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5 text-[12.5px] leading-5">
+            {row(t('assetDrawer.packAuthor'), details.by && !details.mine
+              ? <button type="button" onClick={() => { setDetails(null); openPlugins({ line: `author:${details.by}` }); }} className="truncate text-[var(--text)] underline-offset-2 hover:underline">@{details.by}</button>
+              : by || '—')}
+            {row(t('assetDrawer.packVersionLabel'), details.version ? `v${details.version}` : '—')}
+            {row(t('assetDrawer.packCount'), t('assetDrawer.countItems').replace('{n}', details.count.toLocaleString()))}
+            {row(t('assetDrawer.packLicense'), details.license || '—')}
+            {row(t('assetDrawer.packSource'), t(details.source === 'official' ? 'assetDrawer.source_official' : details.source === 'mine' ? 'assetDrawer.source_mine' : 'assetDrawer.source_community'))}
+            {details.renamed ? row(t('assetDrawer.packOriginal'), `${details.original}${details.by ? ` · @${details.by}` : ''}`) : null}
+          </dl>
+          {details.renamed ? (
+            <button type="button" data-pack-restore="" onClick={() => { void setPackName(details.id, null); setDetails(null); }}
+              className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-3 text-[12.5px] font-medium text-[var(--text)] hover:bg-[var(--bg-hover)]">
+              <RotateCcw size={13} aria-hidden />{t('assetDrawer.packRestoreName')}
+            </button>
+          ) : null}
+        </div>
+      </div>, document.body);
+  })() : null;
   /* the order just dropped, shown at once until the shelf has it (else the packs jump back, then over again) */
   const [dropped, setDropped] = React.useState<string[] | null>(null);
   const orderKey = JSON.stringify(order);
@@ -770,9 +825,42 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ...packsShown.filter((l) => l.official || l.mark), ...packsShown.filter((l) => !l.official && !l.mark),
     ...minePacks, ...(presetsLine ? [presetsLine] : []),
   ], packOrder, dropped ?? order);
-  const packRail: RailNode[] = packLines.map((l) => ({ ...(l.kind === 'pack' ? packNode(l) : ownOf(l) ? ownNode(l) : ofLine(l)), grip: packLines.length > 1 }));
+  /* two packs of the side named alike (in any case): whose after each of their names, as an editor's tabs say a file's
+     folder only when two files are named alike */
+  const factsBy = new Map(packLines.map((l) => [l.key, factsOf(l)]));
+  const alike = new Map<string, number>();
+  for (const l of packLines) { const n = (factsBy.get(l.key)?.shown ?? l.name).toLocaleLowerCase(); alike.set(n, (alike.get(n) ?? 0) + 1); }
+  const packRail: RailNode[] = packLines.map((l) => {
+    const facts = factsBy.get(l.key);
+    const node = l.kind === 'pack' ? packNode(l, facts?.shown) : ownOf(l) ? ownNode(l) : ofLine(l);
+    const by = facts?.by ? `@${facts.by}` : facts?.mine ? t('assetDrawer.source_mine') : '';
+    return { ...node, grip: packLines.length > 1,
+      ...(facts && (alike.get(facts.shown.toLocaleLowerCase()) ?? 0) > 1 && by ? { by } : {}),
+      ...(facts ? { tip: [facts.shown, by, t('assetDrawer.countItems').replace('{n}', facts.count.toLocaleString())].filter(Boolean).join(' · ') } : {}) };
+  });
+  /* the pack shown and the parts it names (its 二级): tabs over what it holds, 全部 first */
+  const shownPack = packLines.find((l) => l.kind === 'pack' && l.group && (group === l.group || group.startsWith(`${l.group}#`)));
+  const shownOwn = ownOfKind.find((p) => current.key === `${OWN_LINE}${p.id}` || current.key.startsWith(`${OWN_LINE}${p.id}/`));
+  const partTabs = () => {
+    const tab = (key: string, label: string, on: boolean, pick: () => void) => (
+      <button key={key} type="button" role="tab" aria-selected={on} onClick={pick} className={chipOn(on)}>{label}</button>
+    );
+    let tabs: React.ReactNode[] = [];
+    if (shownOwn) {
+      const packLine = minePacks.find((l) => l.key === `${OWN_LINE}${shownOwn.id}`);
+      const parts = partLines.filter((l) => l.key.startsWith(`${OWN_LINE}${shownOwn.id}/`));
+      if (packLine && parts.length) tabs = [tab('all', t('assetDrawer.all'), current.key === packLine.key, () => pickLine(packLine)), ...parts.map((l) => tab(l.key, l.name, current.key === l.key, () => pickLine(l)))];
+    } else if (shownPack) {
+      const parts = partsOf(shownPack);
+      if (parts.length) tabs = [tab('all', t('assetDrawer.all'), group === shownPack.group, () => pickLine(shownPack)),
+        ...parts.map((part) => tab(part.id, part.name, group === `${shownPack.group}#${part.id}`, () => { pickLine(shownPack); SHOWN.group[cat] = `${shownPack.group}#${part.id}`; setGroup(`${shownPack.group}#${part.id}`); }))];
+    }
+    return tabs.length ? <div role="tablist" data-pack-parts="" className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2.5 [scrollbar-width:none]">{tabs}</div> : null;
+  };
   /* a pack of one's own being named (a new one, `new`), renamed, or given a part */
-  const [naming, setNaming] = React.useState<{ what: 'new' } | { what: 'rename' | 'part'; id: string } | null>(null);
+  const [naming, setNaming] = React.useState<{ what: 'new' } | { what: 'rename' | 'part' | 'alias'; id: string } | null>(null);
+  /* a name one of the person's own packs of this kind has already (in any case): not taken twice */
+  const ownNamed = (name: string, but?: string) => ownOfKind.some((p) => p.id !== but && packTitle(p, lang).trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase());
   React.useEffect(() => {
     if (!newPackRef) return undefined;
     newPackRef.current = (OWN_KINDS as readonly string[]).includes(cat) ? () => setNaming({ what: 'new' }) : null;
@@ -865,13 +953,19 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const railNode = (node: RailNode): React.ReactNode => {
     if (!node.children) {
       return (
-        <button key={node.key} type="button" onClick={node.onPick} aria-pressed={node.on} title={node.grip ? `${node.name}\n${t('assetDrawer.dragToSortPack')}` : node.name}
+        <Tooltip key={node.key} label={node.tip} wrap>
+        <button type="button" onClick={node.onPick} aria-pressed={node.on} {...(node.tip ? {} : { title: node.name })}
           data-rail-line={node.line?.key} data-rail-kind={node.line?.kind}
           onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
           className={`group ${RAIL_BOX} ${node.on ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
-          <span className="min-w-0 flex-1 truncate">{node.name}</span>
+          {/* the name first: whose gives way sooner when the side is narrow (all of it under the pointer) */}
+          <span className="min-w-[2em] shrink truncate">{node.name}</span>
+          {node.by ? <span data-rail-by="" className="min-w-0 shrink-[4] truncate font-normal text-[var(--text-faint)]">{node.by}</span> : null}
+          {node.line?.mark ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} className="shrink-0 text-[var(--text-faint)]" /> : null}
+          <span className="flex-1" />
           {node.grip ? <GripVertical size={13} aria-hidden className="-mr-1 shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
         </button>
+        </Tooltip>
       );
     }
     const open = !folded[`${cat}:${node.key}`];
@@ -990,7 +1084,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                     <div key={node.key} data-rail-pack={key} style={packShift(i, key)} onPointerDown={naming ? undefined : (e) => holdPack(e, key)}
                       onClickCapture={(e) => { if (packDragged.current) { e.preventDefault(); e.stopPropagation(); } }}>
                       {pack && naming?.what === 'rename' && naming.id === pack.id
-                        ? <RailName value={node.name} onDone={(name) => { setNaming(null); if (name.trim() && name.trim() !== node.name) void ownPacks.rename(pack.id, name.trim()); }} onCancel={() => setNaming(null)} />
+                        ? <RailName value={node.name} taken={(name) => ownNamed(name, pack.id)} onDone={(name) => { setNaming(null); if (name.trim() && name.trim() !== node.name) void ownPacks.rename(pack.id, name.trim()); }} onCancel={() => setNaming(null)} />
+                        : naming?.what === 'alias' && factsBy.get(packLines[i]!.key)?.id === naming.id && !pack
+                        ? <RailName value={node.name} onDone={(name) => { setNaming(null); const f = factsBy.get(packLines[i]!.key)!; void setPackName(f.id, !name.trim() || name.trim() === f.original ? null : name.trim()); }} onCancel={() => setNaming(null)} />
                         : railNode(node)}
                       {pack && naming?.what === 'part' && naming.id === pack.id ? (
                         <div className="mt-2 pl-3"><RailName value={t('assetDrawer.newPartName')} onDone={(name) => { setNaming(null); const safe = safeName(name); if (safe) void savedActions.newFolder(`${pack.path}/${safe}`); }} onCancel={() => setNaming(null)} /></div>
@@ -1001,7 +1097,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               </div>
               {/* a pack of one's own made here (of the kinds that hold files): named, then filled */}
               {(OWN_KINDS as readonly string[]).includes(cat) ? (naming?.what === 'new'
-                ? <div className="mt-2"><RailName value={t('assetDrawer.newPackName')} onDone={ownMade} onCancel={() => setNaming(null)} /></div>
+                ? <div className="mt-2"><RailName value={t('assetDrawer.newPackName')} taken={(name) => ownNamed(name)} onDone={ownMade} onCancel={() => setNaming(null)} /></div>
                 : browse ? null : (
                   <button type="button" data-rail-new-pack="" onClick={() => setNaming({ what: 'new' })}
                     className="mt-2 flex h-[26px] shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-left text-[11.5px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)]">
@@ -1011,6 +1107,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             </>}
             {making ? <RailName value={t('assets.newFolder')} onDone={(name) => { setMaking(false); void makeFolder(name); }} onCancel={() => setMaking(false)} /> : null}
             {railMenu ? <ContextMenu x={railMenu.x} y={railMenu.y} flipTo={railMenu.flipTo} items={railMenu.items} onClose={() => setRailMenu(null)} /> : null}
+            {detailsBox}
             {notice ? <div role="status" className="rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]" onClick={() => setNotice('')}>{notice}</div> : null}
             {offered.length ? (
               <div role="status" data-library-offer="" className="mt-1 flex flex-col gap-1 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
@@ -1034,7 +1131,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
+          ) : ownShown ? <>{chipRow}{partTabs()}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group as CoversLine} /> : null)
             : (
             <>
@@ -1051,6 +1148,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               ) : (
             <>
               {chipRow}
+              {partTabs()}
               {/* a page has its own way back instead */}
               <div className="flex gap-2 px-3 pb-2 pt-2.5">
                 <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-faint)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
@@ -1235,15 +1333,26 @@ function RailEdge({ width, onWidth }: { width: number; onWidth: (w: number) => v
  * is, drawn where `style` says), and takes what is dropped on it (`drop`).
  */
 /** A folder's name typed in the side bar: a new one's, or one renamed. Enter or leaving it keeps it; Esc does not. */
-function RailName({ value, onDone, onCancel }: { value: string; onDone: (name: string) => void; onCancel: () => void }) {
+function RailName({ value, onDone, onCancel, taken }: { value: string; onDone: (name: string) => void; onCancel: () => void;
+  /** a name that may not be given (one of the person's own packs of the kind has it): said under the box, kept being written */
+  taken?: (name: string) => boolean }) {
   const t = useT();
   const done = React.useRef(false);
+  const [clash, setClash] = React.useState(false);
   /* Enter keeps the name as it is; a click elsewhere keeps it only when it was written (the name offered, untouched,
      is no pack: one is never made by looking away) */
   const entered = React.useRef(false);
+  /* kept: Enter, or a name written; a name taken is said and the box stays to be written in */
+  const keep = (input: HTMLInputElement) => {
+    const name = input.value;
+    if (taken?.(name)) { setClash(true); done.current = false; entered.current = false; requestAnimationFrame(() => input.focus()); return; }
+    onDone(name);
+  };
   return (
-    <input autoFocus defaultValue={value} aria-label={t('assets.rename')} maxLength={120}
-      onFocus={(e) => e.currentTarget.select()}
+    <div className="flex w-full min-w-0 flex-col">
+    <input autoFocus defaultValue={value} aria-label={t('assets.rename')} maxLength={120} aria-invalid={clash || undefined}
+      onFocus={(e) => { if (!clash) e.currentTarget.select(); }}
+      onChange={() => { if (clash) setClash(false); }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done.current = true; onCancel(); }
         if (e.key === 'Enter') { e.preventDefault(); entered.current = true; e.currentTarget.blur(); }
@@ -1251,10 +1360,12 @@ function RailName({ value, onDone, onCancel }: { value: string; onDone: (name: s
       onBlur={(e) => {
         if (done.current) return;
         done.current = true;
-        if (entered.current || e.currentTarget.value.trim() !== value.trim()) onDone(e.currentTarget.value); else onCancel();
+        if (entered.current || e.currentTarget.value.trim() !== value.trim()) keep(e.currentTarget); else onCancel();
       }}
       /* the side's own box (RAIL_BOX), its name being written in it: as wide as the side, never wider */
-      className="h-[26px] w-full min-w-0 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-[11.5px] font-semibold text-[var(--text)] outline-none ring-1 ring-inset ring-[var(--accent)]" />
+      className={`h-[26px] w-full min-w-0 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-[11.5px] font-semibold text-[var(--text)] outline-none ring-1 ring-inset ${clash ? 'ring-[var(--err,#e5484d)]' : 'ring-[var(--accent)]'}`} />
+    {clash ? <p role="alert" className="m-0 mt-1 px-0.5 text-[11px] leading-4 text-[var(--err,#e5484d)]">{t('assetDrawer.packNameTaken')}</p> : null}
+    </div>
   );
 }
 

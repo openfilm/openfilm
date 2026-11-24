@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { libraryCategoriesOf, prefsOf, writePrefs } from './prefs.mjs';
+import { libraryCategoriesOf, packNamesOf, prefsOf, writePrefs } from './prefs.mjs';
 
 test('the version whose notes were last shown: a version, else none', () => {
   assert.equal(prefsOf(null).seenVersion, null, 'a new install has none');
@@ -67,6 +67,9 @@ test('auto versions are off, and not listed, unless the person turned them on', 
 
 test('the library\'s categories are kept in shape: names once each, nothing else', () => {
   assert.equal(prefsOf({}).libraryCategories, null);
+  /* names given others' packs: by the pack's id, short, none empty */
+  assert.equal(prefsOf({}).packNames, null);
+  assert.deepEqual(packNamesOf({ 'mika/light-fx': '  我的  光效 ', 'bad id!': 'x', 'openfilm/basic': '', other: 3 }), { 'mika/light-fx': '我的 光效' });
   assert.deepEqual(libraryCategoriesOf({ order: ['text', 'text', 'Bad Name', 3, 'sticker'], off: 'skill' }), { order: ['text', 'sticker'], off: [] });
   assert.equal(libraryCategoriesOf(['text']), null);
   /* a plugin's tab is named by the plugin's id: OpenFilm's own, or one someone made (owner/name) */

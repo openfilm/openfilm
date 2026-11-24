@@ -17,6 +17,28 @@ export function useLibraryArrangement(): LibraryArrangement | null {
   return arranged;
 }
 
+/**
+ * The names the person gave packs not theirs (as a contact's note: the pack keeps its own name), by the pack's id, from
+ * Studio's prefs, read again when they change.
+ */
+export function usePackNames(): Readonly<Record<string, string>> {
+  const [names, setNames] = React.useState<Record<string, string>>({});
+  React.useEffect(() => {
+    const read = () => { void api.prefs().then((p) => setNames(p.packNames ?? {})).catch(() => {}); };
+    read();
+    window.addEventListener(PREFS_EVENT, read);
+    return () => window.removeEventListener(PREFS_EVENT, read);
+  }, []);
+  return names;
+}
+
+/** A pack not the person's named for them (null: its own name again). */
+export async function setPackName(id: string, name: string | null): Promise<unknown> {
+  const next = { ...((await api.prefs()).packNames ?? {}) };
+  if (name && name.trim()) next[id] = name.trim(); else delete next[id];
+  return api.setPrefs({ packNames: next });
+}
+
 /** The arrangement kept: the order of all but the media, and the ones off. */
 export function keepArrangement(list: readonly { id: string; on: boolean }[]): Promise<unknown> {
   const rest = list.filter((c) => c.id !== FIRST_CATEGORY);
