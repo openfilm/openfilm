@@ -334,7 +334,8 @@ test('a skill shared from its folder: every file but dotfiles listed, those the 
   const { job } = await startCodeShare({ ...words, from: { kind: 'folder', folder } }, { fetch: cloud.get });
   const ended = await done(job);
   assert.deepEqual([ended.state, ended.submission?.state], ['done', 'reviewing']);
-  assert.deepEqual(cloud.calls[0].body, { ...words, from: { kind: 'upload', files: [{ path: 'SKILL.md', bytes: brief.length, sha256: sha(brief) }, { path: 'scripts/beats.mjs', bytes: script.length, sha256: sha(script) }] } });
+  /* what changed always said (empty here): the Community tells this OpenFilm from one before it was asked */
+  assert.deepEqual(cloud.calls[0].body, { ...words, notes: '', from: { kind: 'upload', files: [{ path: 'SKILL.md', bytes: brief.length, sha256: sha(brief) }, { path: 'scripts/beats.mjs', bytes: script.length, sha256: sha(script) }] } });
   /* only what the service lacked went up */
   assert.deepEqual([...cloud.puts.keys()], ['https://storage.test/script']);
   assert.equal(cloud.puts.get('https://storage.test/script').bytes.toString(), script);

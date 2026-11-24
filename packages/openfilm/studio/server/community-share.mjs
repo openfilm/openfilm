@@ -28,7 +28,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -46,6 +46,8 @@ import { LIBRARY, libraryRel } from './saved.mjs';
 import { sharedHome } from '../../src/locations.mjs';
 
 const MIB = 1024 * 1024;
+/** This OpenFilm's version, said to the Community with each call (`x-openfilm-client`). */
+const CLIENT = /** @type {string} */ (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version);
 
 /** A maker's name as the Community has it, in any case the same (`@Mika` is mika); one from before it (a GitHub
  * author's) may have dashes. */
@@ -99,7 +101,8 @@ async function ask(method, path, { key, body, fetch: get = fetch, timeoutMs = 30
   try {
     res = await get(`${api()}${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      /* which OpenFilm asks: the Community holds one from before its rules (0.4, which says nothing) to what it held it to then */
+      headers: { 'x-openfilm-client': CLIENT, ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
@@ -878,7 +881,8 @@ function readCodeRequest(raw) {
   const notes = text(r.notes, 1, 500);
   if (r.minOpenFilm !== undefined && r.minOpenFilm !== null && r.minOpenFilm !== '' && (typeof r.minOpenFilm !== 'string' || !/^\d+\.\d+\.\d+$/.test(r.minOpenFilm))) throw wrong('minOpenFilm: a version of OpenFilm, as 0.5.0');
   const minOpenFilm = typeof r.minOpenFilm === 'string' && r.minOpenFilm ? r.minOpenFilm : null;
-  return { language: /** @type {string} */ (r.language), kind: /** @type {typeof CODE_KINDS[number]} */ (r.kind), name: r.name, title, about, from, ...(notes ? { notes } : {}), ...(minOpenFilm ? { minOpenFilm } : {}) };
+  /* `notes` always said, empty when nothing was written: the Community tells this OpenFilm from one before it was asked */
+  return { language: /** @type {string} */ (r.language), kind: /** @type {typeof CODE_KINDS[number]} */ (r.kind), name: r.name, title, about, from, notes: notes ?? '', ...(minOpenFilm ? { minOpenFilm } : {}) };
 }
 
 /**
@@ -931,7 +935,7 @@ function failed(job, e) {
 async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
   {
     const words = { language: asked.language, agreed: true, kind: asked.kind, name: asked.name, title: asked.title, about: asked.about,
-      ...(asked.notes ? { notes: asked.notes } : {}), ...(asked.minOpenFilm ? { minOpenFilm: asked.minOpenFilm } : {}) };
+      notes: asked.notes, ...(asked.minOpenFilm ? { minOpenFilm: asked.minOpenFilm } : {}) };
     if (asked.from.kind === 'github') {
       job.state = 'handing';
       onProgress(job);
