@@ -145,7 +145,7 @@ type Upload = { id: string; name: string; into: string; kind: WorkspaceResourceK
 let uploadSeq = 0;
 
 /** What a page round the pane can ask of it (`browser.commands`). */
-export interface MediaPoolCommands { import(from: HTMLElement): void; newFolder(): void }
+export interface MediaPoolCommands { import(from: HTMLElement): void; newFolder(): void; /** a file of it named again in place */ rename(path: string): void }
 
 export interface MediaPoolProps {
   projectId: string;
@@ -967,6 +967,7 @@ export function MediaPool({
   /* what a page round the pane asks of it from buttons of its own (the desktop library page's head): the ways to bring
      files in, as a menu under the button pressed, and a new folder named where it will be */
   if (browser?.commands) browser.commands.current = {
+    rename: (path) => setRenaming(path),
     import: (from) => {
       if (!onPick || !onBring) { inputRef.current?.click(); return; }
       const r = from.getBoundingClientRect();

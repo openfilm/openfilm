@@ -371,3 +371,24 @@
 .library-kind-grip { flex: none; margin-right: -4px; color: var(--text-faint); opacity: 0; transition: opacity 120ms; }
 .library-kind-movable:hover .library-kind-grip, .library-kind-row[data-kind-held] .library-kind-grip { opacity: 1; }
 .library-kind-row[data-kind-only-sorting] .library-nav-item { color: var(--text-muted); font-style: italic; }
+
+/* 文件, laid out as Windows 11's File Explorer lays out a folder: its search in the bar at the top (the address's row);
+   a command bar under it (what comes in, what is done to the files picked, the order, the view, the filters; the
+   details pane's switch at its end); the files, the details pane beside them only when switched on; a status bar */
+.files-commandbar { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--frame-line); overflow-x: auto; scrollbar-width: none; }
+.files-new { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 9px 0 11px; border-radius: 7px; background: var(--text); color: var(--bg-panel); font-size: 13px; font-weight: 600; }
+.files-new:hover { opacity: 0.9; }
+.files-command { display: grid; flex: none; place-items: center; width: 34px; height: 32px; border-radius: 7px; color: var(--text); }
+.files-command:hover:not(:disabled) { background: var(--bg-hover); }
+.files-command:disabled { color: var(--text-faint); opacity: 0.55; cursor: default; }
+.files-sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--frame-line); }
+.files-commandbar .side-page-menu-button { flex: none; height: 32px; }
+.files-details-toggle { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 7px; color: var(--text); font-size: 13px; }
+.files-details-toggle:hover { background: var(--bg-hover); }
+.files-details-toggle[aria-pressed="true"] { background: var(--nav-selected, var(--bg-pressed)); }
+.files-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.files-content { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; padding-top: 12px; }
+.files-status { flex: none; display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px 0 16px; border-top: 1px solid var(--frame-line); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.files-status .side-page-views { height: 26px; }
+.files-status .side-page-views button { width: 26px; height: 22px; }
+.files-details-hint { margin: 24px 20px; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
