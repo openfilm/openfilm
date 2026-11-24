@@ -209,3 +209,20 @@ test('a thing whose licence asks for credit goes into a film with its credit in 
   const credits = readFileSync(join(project, 'CREDITS.md'), 'utf8');
   assert.equal(credits, '# Credits\n\n- sticker/emoji-alien (sticker/emoji-alien): Fluent Emoji © Microsoft Corporation, MIT License — MIT\n');
 });
+
+test('v2: a piece of music with its cover; a template plays the music it names, found by its name in the Community', async () => {
+  const { decodeV2ForTest } = await import('./community-library.mjs');
+  const tune = thing('music/calm-pads', { durationMs: 64000, energy: 3, bpm: 80, source: { kind: 'own' } }, { 'community-music-calm-pads.mp3': 'mp3', 'waves/community-music-calm-pads.png': 'wave', 'cover.jpg': 'cover' });
+  const vlog = thing('template/travel-vlog', { durationMs: 11000, slots: 4, uses: ['music/calm-pads'] }, { 'saved.json': '{"version":2,"kind":"group","clips":[]}', 'files/title.html': '<p>', 'poster.jpg': 'p', 'preview.mp4': 'v' });
+  /* the template in one pack, its music in another */
+  const { catalog, shards } = published([{ id: 'openfilm/templates', items: [vlog] }, { id: 'openfilm/music', items: [tune] }], []);
+  const read = decodeV2ForTest(JSON.parse(catalog), (/** @type {string} */ sha) => JSON.parse(/** @type {string} */ (shards.get(sha))));
+  const music = read.items.find((/** @type {any} */ i) => i.cid === 'music/calm-pads');
+  const template = read.items.find((/** @type {any} */ i) => i.cid === 'template/travel-vlog');
+  assert.equal(music.kind, 'sound');
+  assert.equal(music.cover, `${music.id.replace(/\/[^/]+$/, '')}/cover.jpg`);
+  assert.deepEqual([music.energy, music.bpm], [3, 80]);
+  assert.equal(template.kind, 'group');
+  assert.equal(template.slots, 4);
+  assert.equal(template.music, music.id, 'its music, by its place, fetched and put in with it');
+});

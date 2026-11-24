@@ -6,11 +6,14 @@
  * (studio/server/community-library.mjs), so a library works before it is ever online and the Community's updates are
  * read over it. Made from what the Community published, never by hand: the same ids, versions and files.
  *
- *   node scripts/library-seed.mjs [--from <address>] [--skip <id prefix>,…] [--prune]
+ *   node scripts/library-seed.mjs [--from <address>] [--prune]
  *
  *   --from   the Community's library (`…/library/community`, holding v1/ and v2/); openfilm.dev's unless said
- *   --skip   things whose files come over the network the first time they are used, as they always did: the emoji
- *            (`sticker/emoji-`) unless said; their words are in the seed all the same
+ *
+ * What came with the package before comes with it in the seed: the files of a starter thing that library/moved.json
+ * says was in library/ (its pages, posters, previews, the base sounds). What always came over the network the first
+ * time it was used still does (the emoji, the sounds and music of audio.json, the templates' music); their words are
+ * in the seed all the same.
  *   --prune  then the things of library/ the Community has (library/moved.json) taken out of it, their folders and
  *            catalog entries: what stays is the editor's own and what is not in the Community yet. Run once the
  *            Community lists them, before the release that ships the seed.
@@ -34,11 +37,25 @@ async function get(url, limit = 64 << 20) {
   return data;
 }
 
+/** The parts of library/ that always came over the network, never with the package (studio/server/library.mjs PUBLISHED). */
+const PUBLISHED = ['audio/', 'voices/', 'stickers/emoji/', 'models/', 'examples/'];
+
 /**
- * The seed from the Community at `from`: its catalog, its starter packs' shards and files (but those `skip` names).
- * @param {string} from @param {string[]} skip @param {string} [seed]
+ * Whether a thing of the Community's (by its id) came with the package before, as library/moved.json says.
+ * @param {string} [root] @returns {(cid: string) => boolean}
  */
-export async function makeSeed(from, skip, seed = SEED) {
+export function cameWithPackage(root = LIBRARY) {
+  const moved = JSON.parse(readFileSync(join(root, 'moved.json'), 'utf8'));
+  const before = new Map(Object.entries(moved.items ?? {}).map(([old, cid]) => [String(cid), old]));
+  return (cid) => { const old = before.get(cid); return Boolean(old) && !PUBLISHED.some((part) => /** @type {string} */ (old).startsWith(part)); };
+}
+
+/**
+ * The seed from the Community at `from`: its catalog, its starter packs' shards, and the files of what `bring` says
+ * comes with the package.
+ * @param {string} from @param {(cid: string) => boolean} bring @param {string} [seed]
+ */
+export async function makeSeed(from, bring, seed = SEED) {
   const catalogBytes = await get(`${from}/v2/catalog.json`, 4 << 20);
   const catalog = JSON.parse(catalogBytes.toString('utf8'));
   const starter = new Set(catalog.starter ?? []);
@@ -56,7 +73,7 @@ export async function makeSeed(from, skip, seed = SEED) {
     const wanted = [];
     if (pack.cover) wanted.push({ at: `community/v1/packs/${pack.id.split('/')[1]}-v${pack.version}-${pack.revision}/cover.jpg`, ...pack.cover });
     for (const item of JSON.parse(body.toString('utf8')).items) {
-      if (skip.some((prefix) => item.id.startsWith(prefix))) continue;
+      if (!bring(item.id)) continue;
       for (const [key, file] of Object.entries(item.files)) wanted.push({ at: `community/v1/${item.id}-v${item.version}-${item.revision}/${key}`, ...file });
     }
     for (let i = 0; i < wanted.length; i += 8) {
@@ -100,8 +117,12 @@ export function prune(has, root = LIBRARY) {
   }
   let folders = 0;
   for (const id of gone) {
-    const dir = join(root, ...id.split('/'));
-    if (existsSync(dir) && !/\.(m4a|mp3)$/.test(id)) { rmSync(dir, { recursive: true, force: true }); folders += 1; }
+    const at = join(root, ...id.split('/'));
+    if (!existsSync(at)) continue;
+    rmSync(at, { recursive: true, force: true });
+    /* a sound's waveform beside it */
+    if (/\.(m4a|mp3)$/.test(id)) rmSync(join(root, ...id.replace(/([^/]+)\.[^./]+$/, 'waves/$1.png').split('/')), { force: true });
+    folders += 1;
   }
   /* a filter's sample picture went with it; a folder left empty goes too */
   for (const id of gone) if (id.startsWith('filters/')) rmSync(join(root, 'filters', 'samples', `${id.slice('filters/'.length)}.jpg`), { force: true });
@@ -117,8 +138,7 @@ async function main() {
   const args = process.argv.slice(2);
   const opt = (/** @type {string} */ n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
   const from = (opt('--from') ?? 'https://openfilm.dev/library/community').replace(/\/+$/, '');
-  const skip = (opt('--skip') ?? 'sticker/emoji-').split(',').filter(Boolean);
-  const made = await makeSeed(from, skip);
+  const made = await makeSeed(from, cameWithPackage());
   console.log(`library-seed/: ${made.packs} starter packs, ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB`);
   if (args.includes('--prune')) {
     const catalog = JSON.parse(readFileSync(join(SEED, 'community', 'v2', 'catalog.json'), 'utf8'));

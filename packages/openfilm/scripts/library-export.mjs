@@ -12,14 +12,14 @@
  *              pack: what a new OpenFilm has), <out>/held.json (what waits, and why)
  *   --catalog  the Community's catalog (v1 or v2), to name nothing as a thing already there is named; else read from
  *              openfilm.dev
- *   --fetch    the published parts not on this computer yet (the emoji) fetched first
+ *   --fetch    the published parts not on this computer yet (the emoji, the sounds and music) fetched first
  *   --also     a name whose packs become @openfilm's too (community:reassign): moved.json says so
  *
  * What it is not: what the editor itself is made of stays in the app (CAPABILITY: its fades, its line of words and the
- * text's and clips' animations its inspectors list, its shapes, the filter's layer). What waits (HELD): the sounds and
- * music, and the templates that play them, until where they came from is known. Each thing says where it came from:
- * OpenFilm's pages, looks and styles were written by AI agents (the model was not recorded); the emoji are Microsoft's
- * Fluent Emoji, under MIT, its notice with each.
+ * text's and clips' animations its inspectors list, its shapes, the filter's layer). Each thing says where it came from:
+ * OpenFilm's pages, looks and styles were written by AI agents (the model was not recorded); its sounds and music are
+ * its own; the emoji are Microsoft's Fluent Emoji, under MIT, its notice with each. A template names the music it plays
+ * (`uses`), a thing of its own in the Community.
  *
  * The same library makes the same packs and the same ids, every time.
  */
@@ -34,6 +34,8 @@ const LANGS = ['en', 'zh-CN', 'ja', 'ko', 'es'];
 /** Who made OpenFilm's pages, looks and text styles, as far as is known. */
 export const AI_SOURCE = { kind: 'ai', tool: 'AI coding agent (model not recorded)' };
 export const EMOJI_SOURCE = { kind: 'third-party', name: 'Microsoft Fluent Emoji', url: 'https://github.com/microsoft/fluentui-emoji' };
+/** OpenFilm's sounds and music: its own. */
+export const OWN_SOURCE = { kind: 'own' };
 export const EMOJI_CREDIT = 'Fluent Emoji © Microsoft Corporation, MIT License';
 /** The categories' words in a pack's about. */
 const PLURAL = { transition: 'transitions', effect: 'effects', text: 'text styles and titles', sticker: 'stickers', filter: 'filters', template: 'templates', sound: 'sound effects', music: 'music tracks' };
@@ -42,9 +44,8 @@ const PLURAL = { transition: 'transitions', effect: 'effects', text: 'text style
 
 /** What the editor is made of: it stays in the app. @param {Built} it */
 export const CAPABILITY = (it) => it.kind === 'fade' || it.kind === 'textmotion' || (it.kind === 'motion' && it.place !== 'cut') || it.id === 'text/text' || it.cat === 'layer';
-/** What waits, and why. @param {Built} it */
-export const HELD = (it) => (it.cat === 'sound' || it.cat === 'music' ? 'where the sounds and music came from is not known yet'
-  : it.cat === 'template' ? 'a template plays music of the library, which waits' : null);
+/** What waits, and why: nothing now (the sounds and music are OpenFilm's own). @param {Built} _it @returns {string | null} */
+export const HELD = (_it) => null;
 
 /** The library's things and groups, as the package has them (none of the Community's). */
 export function builtIn(root = LIBRARY) {
@@ -112,17 +113,35 @@ function emojiNotice(root = LIBRARY) {
 
 /**
  * A thing as the Community has it: its item.json and where each file comes from.
- * @param {Built} it @param {string} id @param {{ root: string, cache: string }} where
+ * @param {Built} it @param {string} id @param {{ root: string, cache: string, music?: (id: string) => string }} where
  * @returns {{ item: Record<string, unknown>, files: Array<{ path: string, from?: string, text?: string }> }}
  */
-export function thingOf(it, id, { root, cache }) {
+export function thingOf(it, id, { root, cache, music }) {
   const name = Object.fromEntries(LANGS.map((l) => [l, String(it.name?.[l] ?? it.name?.en ?? id).slice(0, 60)]));
   const emoji = it.id.startsWith('stickers/emoji/');
-  const about = String(it.about ?? '').trim() || (emoji ? `The ${name.en} emoji, from Microsoft's Fluent Emoji.` : `${name.en}.`);
+  const audio = it.kind === 'sound';
+  const words = (it.tags ?? []).slice(0, 5).join(', ');
+  const about = String(it.about ?? '').trim() || (emoji ? `The ${name.en} emoji, from Microsoft's Fluent Emoji.`
+    : audio ? `${name.en}, ${it.cat === 'music' ? 'a music track' : 'a sound effect'}${words ? `: ${words}` : ''}.` : `${name.en}.`);
   const own = /** @type {Record<string, unknown>} */ ({});
-  for (const k of ['src', 'vars', 'grade', 'w', 'h', 'fit', 'idle', 'still', 'low', 'place', 'lap', 'motion']) if (it[k] !== undefined) own[k] = it[k];
+  for (const k of ['src', 'vars', 'grade', 'w', 'h', 'fit', 'idle', 'still', 'low', 'place', 'lap', 'motion', 'slots', 'energy', 'bpm', 'loop']) if (it[k] !== undefined) own[k] = it[k];
+  /* a template's music, by its name in the Community */
+  if (typeof it.music === 'string' && music) own.uses = [music(it.music)];
+  if (it.kind === 'group') delete own.src;
   /** @type {Array<{ path: string, from?: string, text?: string }>} */ const files = [];
-  if (it.kind === 'page') {
+  if (audio) {
+    /* its file, its waveform beside it, a piece of music's cover: as the Community names them */
+    const base = `community-${id.replace('/', '-')}`;
+    const at = (/** @type {string} */ rel) => (existsSync(join(root, rel)) ? join(root, rel) : join(cache, rel));
+    const file = at(it.id);
+    const wave = at(it.id.replace(/([^/]+)\.[^./]+$/, 'waves/$1.png'));
+    if (!existsSync(file) || !existsSync(wave)) throw new Error(`${it.id}: its file or waveform is not on this computer (--fetch)`);
+    files.push({ path: `${base}.${it.id.split('.').pop()}`, from: file }, { path: `waves/${base}.png`, from: wave });
+    if (typeof it.cover === 'string') {
+      if (!existsSync(at(it.cover))) throw new Error(`${it.id}: its cover is not on this computer (--fetch)`);
+      files.push({ path: 'cover.jpg', from: at(it.cover) });
+    }
+  } else if (it.kind === 'page' || it.kind === 'group') {
     const dir = emoji ? join(cache, it.id) : join(root, it.id);
     if (!existsSync(join(dir, 'saved.json'))) throw new Error(`${it.id}: its bundle is not on this computer (--fetch)`);
     for (const path of filesIn(dir)) files.push({ path, from: join(dir, path) });
@@ -140,7 +159,7 @@ export function thingOf(it, id, { root, cache }) {
   }
   const item = {
     id, version: 1, name, about: about.slice(0, 300), tags: tagsOf(it.tags), durationMs: Number.isInteger(it.durationMs) ? it.durationMs : 0,
-    license: emoji ? 'MIT' : 'CC0-1.0', source: emoji ? EMOJI_SOURCE : AI_SOURCE, ...(emoji ? { credit: EMOJI_CREDIT } : {}), ...own,
+    license: emoji ? 'MIT' : 'CC0-1.0', source: emoji ? EMOJI_SOURCE : audio ? OWN_SOURCE : AI_SOURCE, ...(emoji ? { credit: EMOJI_CREDIT } : {}), ...own,
   };
   return { item, files };
 }
@@ -164,20 +183,23 @@ async function main() {
   const { ids, packs } = plan(items, takenIds(catalog));
   const { fetchLibrary, libraryCache } = await import('../studio/server/library.mjs');
   if (args.includes('--fetch')) {
-    const emoji = items.filter((it) => it.id.startsWith('stickers/emoji/'));
+    /* the published parts: each emoji's bundle, each sound's and piece of music's file and waveform, the music's covers */
+    const parts = [...new Set(items.flatMap((it) => it.id.startsWith('stickers/emoji/') ? [it.id]
+      : it.id.startsWith('audio/') ? [it.id, it.id.replace(/([^/]+)\.[^./]+$/, 'waves/$1.png'), ...(typeof it.cover === 'string' ? [it.cover] : [])] : []))];
     let done = 0;
-    for (let i = 0; i < emoji.length; i += 8) {
+    for (let i = 0; i < parts.length; i += 16) {
       // eslint-disable-next-line no-await-in-loop
-      await Promise.all(emoji.slice(i, i + 8).map((it) => fetchLibrary(it.id)));
-      done += emoji.slice(i, i + 8).length;
-      if (done % 200 < 8) console.log(`emoji fetched: ${done}/${emoji.length}`);
+      const got = await Promise.all(parts.slice(i, i + 16).map((rel) => fetchLibrary(rel)));
+      got.forEach((at, j) => { if (!at) console.log(`not fetched: ${parts[i + j]}`); });
+      done += got.length;
+      if (done % 1000 < 16) console.log(`fetched: ${done}/${parts.length}`);
     }
   }
   const root = resolve(out);
   rmSync(join(root, 'items'), { recursive: true, force: true });
   rmSync(join(root, 'packs'), { recursive: true, force: true });
   mkdirSync(join(root, 'packs'), { recursive: true });
-  const where = { root: LIBRARY, cache: libraryCache() };
+  const where = { root: LIBRARY, cache: libraryCache(), music: (/** @type {string} */ old) => /** @type {string} */ (ids.get(old) ?? old) };
   /** @type {Array<{ id: string, why: string }>} */ const held = [];
   /** @type {string[]} */ const starter = [];
   let things = 0, bytes = 0;

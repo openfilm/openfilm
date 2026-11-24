@@ -13,11 +13,11 @@ test('the library\'s things named for the Community: emoji and text styles apart
   assert.equal(ids.get('transitions/glitch'), 'transition/glitch');
   assert.equal(ids.get('effects/confetti'), 'effect/confetti-2');
   assert.equal(new Set(ids.values()).size, ids.size, 'every name once');
-  /* a pack a group; sounds, music and templates wait */
+  /* a pack a group; nothing waits (the sounds and music are OpenFilm's own) */
   assert.ok(packs.some((p) => p.slug === 'transition-camera' && p.items.every((it) => it.group === 'camera')));
-  assert.equal(HELD(/** @type {any} */ ({ cat: 'music' })) !== null, true);
-  assert.equal(HELD(/** @type {any} */ ({ cat: 'template' })) !== null, true);
-  assert.equal(HELD(/** @type {any} */ ({ cat: 'effect' })), null);
+  assert.ok(packs.some((p) => p.slug === 'music-calm') && packs.some((p) => p.slug === 'template-vlog'));
+  for (const cat of ['music', 'sound', 'template', 'effect']) assert.equal(HELD(/** @type {any} */ ({ cat })), null);
+  assert.equal(ids.get('audio/music/hopeful-ambient-pads-348bc0.mp3'), 'music/hopeful-ambient-pads-348bc0');
   assert.equal(CAPABILITY(/** @type {any} */ ({ id: 'motions/move-push-left', kind: 'motion', place: 'cut', cat: 'transition' })), false, 'a transition by keyframes is the Community\'s');
 });
 
@@ -38,4 +38,20 @@ test('a thing as the Community has it: its licence and source said, an emoji\'s 
   assert.deepEqual(item.source, { kind: 'ai', tool: 'AI coding agent (model not recorded)' });
   assert.equal(item.src, glitch.src);
   assert.ok(files.some((f) => f.path === 'saved.json') && files.some((f) => f.path === `files/${glitch.src}`));
+});
+
+test('a sound is OpenFilm\'s own, its file and waveform named as the Community names them; a template names its music', () => {
+  const { items } = builtIn();
+  const whoosh = /** @type {any} */ (items.find((it) => it.id === 'sounds/whoosh.m4a'));
+  const root = new URL('../library', import.meta.url).pathname;
+  const sound = thingOf(whoosh, 'sound/whoosh', { root, cache: '/nowhere' });
+  assert.deepEqual(sound.item.source, { kind: 'own' });
+  assert.equal(sound.item.license, 'CC0-1.0');
+  assert.deepEqual(sound.files.map((f) => f.path), ['community-sound-whoosh.m4a', 'waves/community-sound-whoosh.png']);
+  const vlog = /** @type {any} */ (items.find((it) => it.id === 'templates/travel-vlog'));
+  const template = thingOf(vlog, 'template/travel-vlog', { root, cache: '/nowhere', music: (old) => `music/${old.split('/').pop().replace(/\.mp3$/, '')}` });
+  assert.deepEqual(template.item.uses, ['music/plucky-light-underscore-f5be3b']);
+  assert.equal(template.item.src, undefined);
+  assert.equal(template.item.slots, 4);
+  assert.ok(template.files.some((f) => f.path === 'saved.json'));
 });

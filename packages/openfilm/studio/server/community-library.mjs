@@ -61,7 +61,7 @@ export const seedRoot = () => process.env.OPENFILM_LIBRARY_SEED || fileURLToPath
 export function useCommunityCache(cache) { cacheRoot = cache; }
 
 /** @typedef {{ sha256: string, bytes: number }} Blob */
-/** @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, energy?: number, bpm?: number, loop?: boolean }} Item */
+/** @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, energy?: number, bpm?: number, loop?: boolean, cover?: string, uses?: string[], music?: string }} Item */
 /**
  * A pack: things of one maker's put together (a music pack of forty pieces), or one thing listed alone, as a pack of
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
@@ -243,7 +243,7 @@ function decodeThing(record, pack, result, seen) {
   if (kind === 'sound' || kind === 'music') {
     const sound = [`${basename}.m4a`, `${basename}.mp3`].find(has);
     if (!sound || !has(`waves/${basename}.png`)) return null;
-    item = /** @type {Item} */ ({ ...common, id: `${base}/${sound}`, kind: 'sound',
+    item = /** @type {Item} */ ({ ...common, id: `${base}/${sound}`, kind: 'sound', ...(has('cover.jpg') ? { cover: `${base}/cover.jpg` } : {}),
       ...(Number.isInteger(record.energy) ? { energy: record.energy } : {}), ...(typeof record.bpm === 'number' ? { bpm: record.bpm } : {}), ...(typeof record.loop === 'boolean' ? { loop: record.loop } : {}) });
   } else if (media) {
     const ext = MEDIA_EXT[/** @type {'video' | 'image' | 'audio'} */ (record.media)];
@@ -271,6 +271,8 @@ function decodeThing(record, pack, result, seen) {
       ...size('w'), ...size('h'), ...(typeof record.fit === 'number' ? { fit: record.fit } : kind === 'sticker' ? { fit: 0.32 } : {}),
       ...(record.low === true ? { low: true } : {}), ...(record.still === true ? { still: true } : {}), ...(STICKER_IDLE.includes(record.idle) ? { idle: record.idle } : {}),
       ...(kind === 'transition' ? { place: /** @type {const} */ ('cut') } : {}), ...(kind === 'template' ? { slots: Number.isInteger(record.slots) ? record.slots : 0 } : {}),
+      /* the music a template plays, by its name in the Community (its place found once every pack is read) */
+      ...(kind === 'template' && Array.isArray(record.uses) && typeof record.uses[0] === 'string' ? { uses: record.uses.filter((/** @type {unknown} */ u) => typeof u === 'string' && ITEM.test(u)).slice(0, 8) } : {}),
       ...(poster ? { poster: `${base}/${poster}` } : {}) });
   }
   if (!item) return null;
@@ -316,6 +318,12 @@ function decodeV2(json, shardOf) {
     if (pack.items.length) result.packs.push(pack);
   }
   result.starter = Array.isArray(json.starter) ? json.starter.filter((/** @type {unknown} */ s) => typeof s === 'string' && result.packs.some((p) => p.id === s)) : [];
+  /* a template's music: the piece of music it names, by its place here (fetched with it, put in with it) */
+  const byName = new Map(result.items.map((it) => [it.cid, it]));
+  for (const item of result.items) {
+    const tune = item.uses?.map((u) => byName.get(u)).find((it) => it?.cat === 'music');
+    if (tune) item.music = tune.id;
+  }
   return result;
 }
 
