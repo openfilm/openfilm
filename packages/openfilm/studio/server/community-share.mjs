@@ -76,7 +76,8 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
 /** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
  * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
- *   problem?: 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large' }} Shareable
+ *   problem?: 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string }} Shareable
+ *   `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds)
  */
 
 /** The account's key, or null when no one is signed in. */
@@ -400,7 +401,15 @@ export async function shareables(library, paths) {
     for (const name of (await readdir(abs)).sort()) {
       if (name.startsWith('.')) continue;
       const one = await shareable(library, `${path}/${name}`);
-      if (one.problem !== 'not-media') items.push(one);
+      if (one.problem !== 'not-media') { items.push(one); continue; }
+      /* the folder asked for alone (a pack of one's own): each folder in it is a part of the pack, its media in it */
+      const inner = join(abs, name);
+      if (paths.length !== 1 || !(await stat(inner).catch(() => null))?.isDirectory() || (await stat(join(inner, 'saved.json')).catch(() => null))) continue;
+      for (const each of (await readdir(inner)).sort()) {
+        if (each.startsWith('.')) continue;
+        const part = await shareable(library, `${path}/${name}/${each}`);
+        if (part.problem !== 'not-media') items.push({ ...part, part: name });
+      }
     }
   }
   return { items: items.slice(0, 200), ...(folder ? { folder } : {}) };
@@ -471,16 +480,31 @@ function readRequest(/** @type {unknown} */ raw) {
     /* a search word that is a slug already is a tag; one in any other script goes to the reviewer as it was written */
     const tags = [...new Set(words.filter((/** @type {string} */ t) => SLUG.test(t) && t.length <= 40))].slice(0, 5);
     const keywords = [...new Set(words.filter((/** @type {string} */ t) => !SLUG.test(t)).map((/** @type {string} */ t) => t.slice(0, 40)))];
-    return { path: it.path, name: it.name, title, about, tags, keywords, source };
+    /* the folder of the pack it is in, a part of it (a tab over what the pack holds) */
+    const part = typeof it.part === 'string' && it.part.trim() ? it.part.trim().slice(0, 40) : null;
+    return { path: it.path, name: it.name, title, about, tags, keywords, source, ...(part ? { part } : {}) };
   });
   let pack;
   if (r.pack !== undefined && r.pack !== null) {
     const title = text(r.pack?.title, 1, 60), about = text(r.pack?.about, 10, 300);
     if (typeof r.pack?.name !== 'string' || !SLUG.test(r.pack.name) || r.pack.name.length > 30) throw wrong('The pack needs a short name of lowercase letters, digits and dashes.');
     if (!title || !about) throw wrong('The pack needs a title, and a description of 10 to 300 characters.');
-    pack = { name: r.pack.name, title, about };
+    /* its parts, from the folders its items are in: a tab each, in the order they come */
+    /** @type {Map<string, string[]>} */
+    const parts = new Map();
+    for (const it of items) if (it.part) parts.set(it.part, [...(parts.get(it.part) ?? []), it.name]);
+    const ids = new Set();
+    const sections = [...parts].map(([title, names]) => {
+      let id = slugOf(title) || 'part', n = 2;
+      while (ids.has(id)) id = `${slugOf(title) || 'part'}-${n++}`;
+      ids.add(id);
+      return { id: id.slice(0, 30), title, items: names };
+    });
+    pack = { name: r.pack.name, title, about, ...(sections.length ? { sections } : {}) };
   }
-  return { language: /** @type {string} */ (r.language), items, pack };
+  /* what changed, when it is shared again */
+  const notes = text(r.notes, 1, 500);
+  return { language: /** @type {string} */ (r.language), items, pack, ...(notes ? { notes } : {}) };
 }
 
 /** One file to the address the service gave for it: streamed, cut when it stops moving, tried three times. */
@@ -536,7 +560,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
         poster = { bytes: jpeg.length, sha256: sha256Of(jpeg) };
         local.set(poster.sha256, { bytes: jpeg.length, data: jpeg });
       }
-      const { path: _path, keywords, ...words } = it;
+      const { path: _path, keywords, part: _part, ...words } = it;
       items.push({ ...words, ...(keywords.length ? { keywords } : {}), media: facts.media, ext: facts.ext, durationMs: facts.durationMs, file: { bytes: facts.bytes, sha256 }, ...(poster ? { poster } : {}), abs });
     }
     /* a pack's cover: its first video's poster, else its first picture, small; none for sound alone */
@@ -554,6 +578,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
       language: asked.language, agreed: true,
       items: items.map(({ abs: _abs, ...it }) => it),
       ...(asked.pack ? { pack: { ...asked.pack, ...(cover ? { cover } : {}) } } : {}),
+      ...(asked.notes ? { notes: asked.notes } : {}),
     };
     const made = await ask('POST', '/v1/community/submissions', { key, body, fetch: get, timeoutMs: 60_000 });
     job.submission = made.submission;

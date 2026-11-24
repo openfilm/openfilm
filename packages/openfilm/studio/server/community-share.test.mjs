@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -346,4 +346,25 @@ test('a skill shared from its folder: every file but dotfiles listed, those the 
   await assert.rejects(startCodeShare({ ...words, kind: 'film', from: { kind: 'folder', folder } }), /a skill, a workbench or a connector/);
   await assert.rejects(startCodeShare({ ...words, from: { kind: 'github', repo: 'https://gitlab.com/x/y', path: '' } }), /public repository on GitHub/);
   await assert.rejects(startCodeShare({ ...words, from: { kind: 'github', repo: 'https://github.com/x/y', path: '../..' } }), /a folder in the repository/);
+});
+
+test('a pack of one\'s own shared whole: each folder in it a part (a tab over what it holds); what changed is passed on', async (t) => {
+  const { lib } = fixture(t);
+  mkdirSync(join(lib, 'Rain', 'Night'), { recursive: true });
+  copyFileSync(join(lib, 'Rain', '水洼.png'), join(lib, 'Rain', 'Night', 'puddle-night.png'));
+  const found = await shareables(lib, ['saved/Rain']);
+  assert.deepEqual(found.items.filter((it) => it.part).map((it) => [it.path, it.part]), [['saved/Rain/Night/puddle-night.png', 'Night']]);
+  let asked;
+  const cloud = service({ 'POST /v1/community/submissions': (call) => { asked = call.body; return { submission: { id: 'sub-2', state: 'uploading', title: 'Rainy Day', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' }, uploads: [] }; },
+    'POST /v1/community/submissions/sub-2/commit': { submission: { id: 'sub-2', state: 'approved', title: 'Rainy Day', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' } } });
+  const { job } = await startShare(lib, {
+    language: 'en', agreed: true, notes: 'A night part.',
+    items: [
+      { path: 'saved/Rain/水洼.png', name: 'puddle', title: 'Puddle', about: 'A puddle with the sky in it.', source: { kind: 'own' } },
+      { path: 'saved/Rain/Night/puddle-night.png', name: 'puddle-night', title: 'Puddle at night', about: 'The same puddle, at night.', source: { kind: 'own' }, part: 'Night' },
+    ],
+    pack: { name: 'rainy-day', title: 'Rainy Day', about: 'Rain, puddles and wet streets.' },
+  }, { fetch: cloud.get });
+  await done(job);
+  assert.deepEqual([asked.pack.sections, asked.notes, asked.items.some((it) => 'part' in it)], [[{ id: 'night', title: 'Night', items: ['puddle-night'] }], 'A night part.', false]);
 });

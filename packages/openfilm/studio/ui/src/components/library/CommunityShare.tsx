@@ -195,6 +195,25 @@ const Back = ({ onClick }: { onClick: () => void }) => {
 };
 
 /** Sharing the files asked for. `onDone`: back to the Publish page (shared, or given up). */
+/**
+ * A form's draft on this computer, by what it shares (`scope`): what was written, kept as it is written and given back
+ * the next time the same thing is shared, until it is shared. Kept a week at most.
+ */
+function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) => void; clear: () => void } {
+  const at = `openfilm.share-draft:${scope}`;
+  const kept = React.useMemo(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(at) ?? 'null') as { at: number; value: T } | null;
+      return raw && Date.now() - raw.at < 7 * 86_400_000 ? raw.value : null;
+    } catch { return null; }
+  }, [at]);
+  return {
+    kept,
+    keep: (value) => { try { localStorage.setItem(at, JSON.stringify({ at: Date.now(), value })); } catch { /* storage full or off: no draft */ } },
+    clear: () => { try { localStorage.removeItem(at); } catch { /* off */ } },
+  };
+}
+
 export function ShareFlow({ paths, onDone }: { paths: string[]; onDone: () => void }) {
   const t = useT();
   const language = useLanguage();
@@ -215,15 +234,20 @@ export function ShareFlow({ paths, onDone }: { paths: string[]; onDone: () => vo
   }, [key]);
   const good = React.useMemo(() => (found?.items ?? []).filter((it) => !it.problem), [found]);
   const bad = (found?.items ?? []).filter((it) => it.problem);
-  const [titles, setTitles] = React.useState<Record<string, string>>({});
+  /* what was written, kept as a draft of these files until it is shared: closed half done, it is there next time */
+  const draft = useDraft<{ titles: Record<string, string>; about: string; asPack: boolean; packTitle: string; source: 'own' | 'ai' | 'cc0'; from: string; tags: string; notes: string }>(`media:${key}`);
+  const [titles, setTitles] = React.useState<Record<string, string>>(draft.kept?.titles ?? {});
   const titleOf = (it: Shareable) => titles[it.path] ?? it.title;
-  const [about, setAbout] = React.useState('');
-  const [asPack, setAsPack] = React.useState(true);
-  const [packTitle, setPackTitle] = React.useState('');
+  const [about, setAbout] = React.useState(draft.kept?.about ?? '');
+  const [asPack, setAsPack] = React.useState(draft.kept?.asPack ?? true);
+  const [packTitle, setPackTitle] = React.useState(draft.kept?.packTitle ?? '');
   React.useEffect(() => { if (found?.folder) setPackTitle((now) => now || (found.folder ?? '')); }, [found]);
-  const [source, setSource] = React.useState<'own' | 'ai' | 'cc0'>('own');
-  const [from, setFrom] = React.useState('');
-  const [tags, setTags] = React.useState('');
+  const [source, setSource] = React.useState<'own' | 'ai' | 'cc0'>(draft.kept?.source ?? 'own');
+  const [from, setFrom] = React.useState(draft.kept?.from ?? '');
+  const [tags, setTags] = React.useState(draft.kept?.tags ?? '');
+  const [notes, setNotes] = React.useState(draft.kept?.notes ?? '');
+  React.useEffect(() => { draft.keep({ titles, about, asPack, packTitle, source, from, tags, notes }); }, [titles, about, asPack, packTitle, source, from, tags, notes]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (sharing.done) draft.clear(); }, [sharing.done]); // eslint-disable-line react-hooks/exhaustive-deps
   const pack = good.length > 1 && asPack;
   const sourceOf = (): ShareSource | null => (source === 'own' ? { kind: 'own' }
     : source === 'ai' ? (from.trim().length >= 2 ? { kind: 'ai', tool: from.trim() } : null)
@@ -236,8 +260,9 @@ export function ShareFlow({ paths, onDone }: { paths: string[]; onDone: () => vo
     const names = namesFor(good.map((it) => ({ title: titleOf(it), media: it.media })));
     sharing.start(shareApi.share({
       language, agreed: true,
-      items: good.map((it, i) => ({ path: it.path, name: names[i] ?? '', title: titleOf(it).trim(), about: about.trim(), tags: wordsOf(tags), source: src })),
+      items: good.map((it, i) => ({ path: it.path, name: names[i] ?? '', title: titleOf(it).trim(), about: about.trim(), tags: wordsOf(tags), source: src, ...(pack && it.part ? { part: it.part } : {}) })),
       ...(pack ? { pack: { name: namesFor([{ title: packTitle, media: 'pack' }])[0] ?? '', title: packTitle.trim(), about: about.trim() } } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
     }));
   };
 
@@ -261,6 +286,7 @@ export function ShareFlow({ paths, onDone }: { paths: string[]; onDone: () => vo
                       <img src={`/api/saved/media?what=poster&path=${encodeURIComponent(it.path)}`} alt="" loading="lazy" className="h-10 w-[71px] shrink-0 rounded-[6px] bg-[var(--bg-field)] object-cover" />
                     )}
                     <input value={titleOf(it)} onChange={(e) => setTitles((now) => ({ ...now, [it.path]: e.target.value }))} maxLength={60} aria-label={t('assetDrawer.shareItemTitle')} placeholder={t('assetDrawer.shareItemTitle')} className={`${FIELD} flex-1`} />
+                    {it.part ? <span className="shrink-0 truncate text-[12.5px] text-[var(--text-faint)]" data-share-part={it.part}>{t('assetDrawer.sharePart').replace('{part}', it.part)}</span> : null}
                     <span className="w-[112px] shrink-0 text-right text-[12.5px] tabular-nums text-[var(--text-faint)]">{[length(it.durationMs), size(it.bytes)].filter(Boolean).join(' · ')}</span>
                   </li>
                 ))}
@@ -294,6 +320,8 @@ export function ShareFlow({ paths, onDone }: { paths: string[]; onDone: () => vo
                     aria-label={t(source === 'ai' ? 'assetDrawer.shareSourceTool' : 'assetDrawer.shareSourceUrl')} className={`${FIELD} mt-2 w-full`} />
                 ) : null}
                 <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder={t('assetDrawer.shareTags')} aria-label={t('assetDrawer.shareTags')} className={`${FIELD} mt-4 w-full`} />
+                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder={t('assetDrawer.shareNotes')} aria-label={t('assetDrawer.shareNotes')} className={`${FIELD} mt-4 w-full resize-y`} />
+                <p className="text-[13px] text-[var(--text-faint)]">{t('assetDrawer.shareDraft')}</p>
               </>
             ) : null}
           </fieldset>

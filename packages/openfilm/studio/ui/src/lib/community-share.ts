@@ -25,13 +25,16 @@ export interface CommunityPerson { name: string; displayName: string; avatar: st
 export interface CommunityProfileWords { name?: string; displayName?: string; avatar?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[]; banner?: string }
 export type ShareProblem = 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
 /** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
-export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem }
+/** `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds) */
+export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string }
 export type ShareSource = { kind: 'own' } | { kind: 'ai'; tool: string } | { kind: 'cc0'; url: string };
 export interface ShareRequest {
   language: string;
   agreed: true;
-  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource }[];
+  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string }[];
   pack?: { name: string; title: string; about: string };
+  /** what changed, when it is shared again */
+  notes?: string;
 }
 export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn';
 export interface Submission {
