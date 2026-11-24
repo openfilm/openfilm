@@ -722,26 +722,26 @@ export function ProjectsView({
           actions={<>
             {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
           </>} />
-        {/* as every page's toolbar (the Library's files'): the search, the order and the view (marks only) at the left; a
-            rule, then what is done here at the right (a new folder, the recycle bin); a rule under it */}
-        <SidePageToolbar className={`${styles.pageTools} side-page-toolbar-ruled`}>
+        {/* as every page's toolbar (the Library's files'): the search at the left; at the right the order and the view
+            (marks only), a rule, then what is done here (a new folder, the recycle bin) */}
+        <SidePageToolbar className={styles.pageTools}>
           <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
             onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
-          <SidePageMenuButton iconOnly align="start" icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
+          <span className="side-page-fill" {...dropProps(folderId)} />
+          <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
             label={`${t('desktopNavigation.libSortLabel')} · ${t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}`}
             data={{ 'data-projects-sort': sort }}
             items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
-          <SidePageMenuButton iconOnly align="start" icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
+          <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
             label={`${t('desktopNavigation.libView')} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`}
             items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })),
               { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => onDisplay('list') }]} />
-          <span className="side-page-fill" {...dropProps(folderId)} />
           <span className="side-page-tool-sep" aria-hidden />
           <Tooltip label={t('projects.newFolder')} side="bottom">
             <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
           </Tooltip>
           {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
-            <button type="button" className="side-page-icon" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
+            <button type="button" className="side-page-icon side-page-icon-danger" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
           </Tooltip> : null}
         </SidePageToolbar>
       </> : null}

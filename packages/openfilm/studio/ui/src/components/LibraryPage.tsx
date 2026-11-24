@@ -386,21 +386,23 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 the view, the filters, tidying up; at its end the switch of the details pane */}
             <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
               <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearch').replace('{name}', placeName)} />
-              {/* the filters (and the two ways to tidy up: the unused, the duplicates), the order, the view: marks only */}
-              <SidePageMenuButton iconOnly align="start" icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
+              <span className="side-page-fill" />
+              {/* the order, the filters (and the two ways to tidy up: the unused, the duplicates), the view: marks only */}
+              {spot === 'duplicates' ? null : (
+                <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${t(`media.sort_${sort}`)}`}
+                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
+              )}
+              <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
                 label={chips.length ? `${t('desktopNavigation.libFilter')} · ${chips.length}` : t('desktopNavigation.libFilter')}
                 data={chips.length || spot === 'unused' || spot === 'duplicates' ? { 'data-active': '', 'data-library-filter': String(chips.length) } : { 'data-library-filter': '0' }}
                 items={[...(spot === 'duplicates' ? [] : filterItems), { id: 'sep-tidy', separator: true },
                   { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose(spot === 'unused' ? 'all' : 'unused') },
                   { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose(spot === 'duplicates' ? 'all' : 'duplicates') }]} />
-              {spot === 'duplicates' ? null : <>
-                <SidePageMenuButton iconOnly align="start" icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${t(`media.sort_${sort}`)}`}
-                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
-                <SidePageMenuButton iconOnly align="start" icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
+              {spot === 'duplicates' ? null : (
+                <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
                   items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => show(size) })),
                     { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => show('list') }]} />
-              </>}
-              <span className="side-page-fill" />
+              )}
               <span className="side-page-tool-sep" aria-hidden />
               {/* what is done here: a new folder (全部文件's); the details pane's switch */}
               {command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), !browsing, () => commands.current?.newFolder())}
