@@ -13,9 +13,10 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Check, ChevronRight, Clapperboa
 import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
 import { Markdown } from './Markdown';
+import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import type { Example } from '@/lib/project-sources';
-import { nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { askPublish, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { openExample, showPluginsLine } from '@/lib/plugins-window';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
@@ -470,11 +471,12 @@ function bannerOf(name: string, chosen?: string | null): Banner {
  * A maker's page, laid out as a social profile is, from the top down: a band, their picture over its edge with what one
  * does there at the right (one's own: Publish and Edit; another's: Follow; More: their link, a report); who they are
  * (their name, `@name` and pronouns, what they do, their words, where they are, since when they are here, their other
- * pages); how many works, followers, following and likes; then tabs: their works, every kind or one, and, on one's
- * own page, the submissions and how each review went. Who someone is here is their @name; the account's number inside
+ * pages); how many works, followers, following and likes; then tabs: their works, every kind or one. One's own page
+ * edits itself in a window (ProfileSettings) and leads to the person's works (My works), where what they shared is
+ * managed. Who someone is here is their @name; the account's number inside
  * OpenFilm is never shown. OpenFilm's own page has its tick; a GitHub author with no account here, their GitHub.
  */
-export function CreatorPage({ name, resources, profile, own, signedIn, following, onEdit, onFollow, onPublish, submissions, onFollowsChanged }: {
+export function CreatorPage({ name, resources, profile, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
   name: string; resources: CreatorResource[];
   profile: MakerProfile | null;
   own: boolean;
@@ -484,10 +486,8 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   following: boolean | null;
   onEdit: (words: MakerWords) => Promise<void>;
   onFollow: (on: boolean) => Promise<void>;
-  /** one's own page: the way to share something new */
-  onPublish?: () => void;
-  /** one's own page: what they shared and how its review went (library/CommunityShare MySubmissions) */
-  submissions?: React.ReactNode;
+  /** one's own page: its picture was changed (saved already): read the page again */
+  onPictured?: () => void;
   /** someone was followed or not from their followers' list: the counts are read again */
   onFollowsChanged?: () => void;
 }) {
@@ -496,9 +496,8 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   const social = useSocial();
   const kinds = (['films', 'skills', 'plugins', 'things'] as const).filter((k) => resources.some((r) => r.kind === k));
   /* the tabs, one row as a social profile's: all their work, each kind of it there is, and (one's own) what they sent */
-  const [tab, setTab] = React.useState<(typeof kinds)[number] | 'all' | 'submissions'>('all');
+  const [tab, setTab] = React.useState<(typeof kinds)[number] | 'all'>('all');
   const [editing, setEditing] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
   const [said, setSaid] = React.useState<string | null>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -509,7 +508,7 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   const joined = profile ? new Date(profile.since) : null;
   const say = (text: string) => { setSaid(text); window.setTimeout(() => setSaid(null), 2200); };
   const copy = async (text: string, done: string) => { try { await navigator.clipboard.writeText(text); say(done); } catch { /* not copied */ } };
-  const shown = resources.filter((r) => tab === 'all' || tab === 'submissions' || r.kind === tab);
+  const shown = resources.filter((r) => tab === 'all' || r.kind === tab);
   const label = (k: (typeof kinds)[number]) => t(`communityHome.creatorKind_${k}`);
   const likes = resources.reduce((sum, r) => sum + (r.entry ? social.counts[r.entry]?.likes ?? 0 : 0), 0);
   const follow = () => {
@@ -532,15 +531,17 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
   return (
     <div className={styles.page} data-community-scroll="" data-creator-page={name}>
       <div className={styles.profile}>
-        <div className={styles.profileCover} style={{ background: BANNERS[bannerOf(name, profile?.banner)] }} aria-hidden data-banner={bannerOf(name, profile?.banner)} />
         <header className={styles.profileHead} aria-label={shownName}>
+          <span className={styles.profilePicture}>
+            {profile?.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={name} size={96} />}
+          </span>
           <div className={styles.profileTop}>
-            <span className={styles.profilePicture}>
-              {profile?.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={name} size={104} />}
-            </span>
             <div className={styles.makerActions}>
               {own && profile ? (
-                <button type="button" className={styles.makerEdit} disabled={editing} onClick={() => setEditing(true)} data-creator-edit>{t('communityHome.editProfile')}</button>
+                <>
+                  <button type="button" className={styles.makerEdit} disabled={editing} onClick={() => setEditing(true)} data-creator-edit>{t('communityHome.editProfile')}</button>
+                  <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('publish')} data-creator-works>{t('communityHome.manageWorks')}</button>
+                </>
               ) : profile ? (
                 <button type="button" className={following ? styles.makerFollowing : styles.makerFollow} disabled={busy} onClick={follow} data-creator-follow={following ? 'on' : 'off'}>
                   {following ? <><Check size={14} aria-hidden />{t('communityHome.following')}</> : t('communityHome.follow')}
@@ -553,11 +554,9 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
             </div>
           </div>
           {editing && profile ? (
-            <ProfileEditor profile={profile} saving={saving} onCancel={() => setEditing(false)} onSave={(words) => {
-              setSaving(true);
-              void onEdit(words).then(() => setEditing(false), (e) => say(e instanceof Error ? e.message : String(e))).finally(() => setSaving(false));
-            }} />
-          ) : (
+            <ProfileSettings profile={profile} onClose={() => setEditing(false)} onSave={(words) => onEdit(words)} onPicture={() => onPictured?.()} />
+          ) : null}
+          {(
             <>
               <h1 className={styles.makerName}>{shownName}{official ? <BadgeCheck size={20} strokeWidth={2} className={styles.makerTick} aria-label={t('communityHome.official')} /> : null}</h1>
               <p className={styles.makerHandle}>
@@ -594,25 +593,18 @@ export function CreatorPage({ name, resources, profile, own, signedIn, following
               {label(k)}<span>{compact(resources.filter((r) => r.kind === k).length, language)}</span>
             </button>
           )) : null}
-          {own && submissions ? (
-            <button type="button" role="tab" aria-selected={tab === 'submissions'} onClick={() => setTab('submissions')} data-creator-tab="submissions">
-              {t('communityHome.profileSubmissions')}
-            </button>
-          ) : null}
           {/* one's own page: sharing something new, at the end of the tabs */}
-          {own && onPublish ? <button type="button" className={styles.profilePublish} onClick={onPublish} data-creator-publish><Upload size={14} strokeWidth={2} aria-hidden />{t('communityHome.publishShort')}</button> : null}
+          {own ? <button type="button" className={styles.profilePublish} onClick={() => askPublish()} data-creator-publish><Upload size={14} strokeWidth={2} aria-hidden />{t('communityHome.publishShort')}</button> : null}
         </div>
-        {tab === 'submissions' && own && submissions ? <div className={styles.profileBody}>{submissions}</div> : (
-          <div className={styles.profileBody}>
-            {shown.length ? <div className={styles.resources}>{shown.map((r) => <ResourceCard key={r.key} resource={r} />)}</div> : (
-              <div className={styles.profileEmpty}>
-                <span className={styles.profileEmptyMark} aria-hidden><Clapperboard size={22} strokeWidth={1.6} /></span>
-                <p>{own ? t('communityHome.creatorEmptyOwn') : t('communityHome.creatorEmpty')}</p>
-                {own && onPublish ? <button type="button" className={styles.makerFollow} onClick={onPublish}><Upload size={14} strokeWidth={2} aria-hidden />{t('communityHome.publishShort')}</button> : null}
-              </div>
-            )}
-          </div>
-        )}
+        <div className={styles.profileBody}>
+          {shown.length ? <div className={styles.resources}>{shown.map((r) => <ResourceCard key={r.key} resource={r} />)}</div> : (
+            <div className={styles.profileEmpty}>
+              <span className={styles.profileEmptyMark} aria-hidden><Clapperboard size={22} strokeWidth={1.6} /></span>
+              <p>{own ? t('communityHome.profileEmptyOwn') : t('communityHome.profileEmptyOther').replace('{name}', name)}</p>
+              {own ? <button type="button" className={styles.makerFollow} onClick={() => askPublish()}><Upload size={14} strokeWidth={2} aria-hidden />{t('communityHome.publishFirst')}</button> : null}
+            </div>
+          )}
+        </div>
       </div>
       {peopleOpen && profile ? (
         <PeopleDialog name={name} shownName={shownName} counts={{ followers: profile.followers ?? 0, following: profile.following ?? 0 }} first={peopleOpen}
@@ -770,49 +762,3 @@ export function ProfileStart({ signedIn, failed = null, avatar, shownName, sugge
 }
 
 /** One's own page, written: the shown name, the @name, pronouns, what they do, where, a line, other pages. */
-function ProfileEditor({ profile, saving, onSave, onCancel }: { profile: MakerProfile; saving: boolean; onSave: (words: MakerWords) => void; onCancel: () => void }) {
-  const t = useT();
-  const [w, setW] = React.useState({
-    displayName: profile.displayName, name: profile.name, pronouns: profile.pronouns ?? '', headline: profile.headline ?? '',
-    location: profile.location ?? '', bio: profile.bio, links: (profile.links ?? []).join('\n'),
-  });
-  /* the band: the one shown now (chosen, or the one the name picks) is the one picked until another is */
-  const [banner, setBanner] = React.useState<Banner>(bannerOf(profile.name, profile.banner));
-  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value });
-  const field = (k: keyof typeof w, label: string, max: number, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className={styles.makerField}><span>{label}</span><input value={w[k]} onChange={set(k)} maxLength={max} {...more} /></label>
-  );
-  const save = () => onSave({
-    ...(w.name !== profile.name ? { name: w.name } : {}),
-    displayName: w.displayName.trim() || profile.name, pronouns: w.pronouns.trim(), headline: w.headline.trim(), location: w.location.trim(), bio: w.bio.trim(),
-    links: w.links.split(/\s+/).map((l) => l.trim()).filter(Boolean).slice(0, 5),
-    ...(banner !== bannerOf(profile.name, profile.banner) ? { banner } : {}),
-  });
-  return (
-    <div className={styles.makerEditor} data-creator-editor>
-      <h2>{t('communityHome.editProfile')}</h2>
-      <div className={styles.makerField}>
-        <span>{t('communityHome.banner')}</span>
-        <div className={styles.bannerPicks} role="radiogroup" aria-label={t('communityHome.banner')}>
-          {BANNER_NAMES.map((id) => (
-            <button key={id} type="button" role="radio" aria-checked={banner === id} aria-label={id} title={id} onClick={() => setBanner(id)}
-              className={styles.bannerPick} style={{ background: BANNERS[id] }} data-banner-pick={id} />
-          ))}
-        </div>
-      </div>
-      {field('displayName', t('assetDrawer.shareDisplayName'), 60)}
-      <label className={styles.makerField}><span>{t('communityHome.handle')}</span><span className={styles.makerAt}>@<input value={w.name} onChange={set('name')} maxLength={30} spellCheck={false} /></span></label>
-      {w.name !== profile.name ? <p className={styles.makerNote}>{t('communityHome.renameNote')}</p> : null}
-      {field('pronouns', t('communityHome.pronouns'), 24, { placeholder: t('communityHome.pronounsPlaceholder') })}
-      {field('headline', t('communityHome.headline'), 60, { placeholder: t('communityHome.headlinePlaceholder') })}
-      {field('location', t('communityHome.location'), 40)}
-      <label className={styles.makerField}><span>{t('communityHome.bio')}</span><textarea value={w.bio} onChange={set('bio')} maxLength={160} placeholder={t('communityHome.bioPlaceholder')} /></label>
-      <label className={styles.makerField}><span>{t('communityHome.links')}</span><textarea value={w.links} onChange={set('links')} rows={3} placeholder="https://" spellCheck={false} /></label>
-      <p className={styles.makerNote}>{t('communityHome.linksNote')}</p>
-      <div className={styles.makerEditorActions}>
-        <button type="button" className={styles.makerFollow} disabled={saving} onClick={save}>{t('communityHome.saveProfile')}</button>
-        <button type="button" className={styles.makerEdit} disabled={saving} onClick={onCancel}>{t('communityHome.cancel')}</button>
-      </div>
-    </div>
-  );
-}

@@ -153,3 +153,42 @@ export function useAskedShare(): [AskedShare | null, () => void] {
 
 /** A name in the Community as it is typed: lowercase (any case is the same name), a space or dash typed as the underscore that joins words. */
 export const nameTyped = (typed: string): string => typed.toLowerCase().replace(/[\s-]/g, '_');
+
+/**
+ * One of the person's works, as studio/server/community-share.mjs myWorks groups their submissions: the thing it is
+ * (`key`), its id in the Community once listed (`entry`), how it stands (`changes`: declined or failed, to change and
+ * share again), a newer version's state while one is listed (`pending`), why it needs changes, its versions.
+ */
+export interface Work {
+  key: string; entry: string | null; kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector';
+  title: string; state: 'listed' | 'reviewing' | 'changes' | 'withdrawn' | 'uploading'; pending: 'reviewing' | 'changes' | 'uploading' | null;
+  note: string | null; version: number; at: string; likes: number; comments: number; items: number; latest: string;
+  versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;
+}
+
+export const worksApi = {
+  mine: () => call<{ signedIn: boolean; works: Work[] }>('community/mine'),
+  /** any picture, made the account's (square, small): → the profile as it is now */
+  setAvatar: async (file: Blob): Promise<CommunityProfile> => {
+    const res = await fetch('/api/community/profile/avatar', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
+    const body = await res.json().catch(() => ({})) as { profile?: CommunityProfile; error?: string; code?: string };
+    if (!res.ok || !body.profile) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
+    return body.profile;
+  },
+  removeAvatar: () => call<{ profile: CommunityProfile }>('community/profile/avatar', 'DELETE').then((r) => r.profile),
+};
+
+/* the publish chooser (MyWorks), asked open from elsewhere: the profile's empty page, the Community's Publish */
+let choosing = false;
+const choosers = new Set<() => void>();
+/** Open the Community window's My works with what to publish to choose. */
+export function askPublish() {
+  choosing = true;
+  for (const fn of choosers) fn();
+  openPlugins({ line: 'publish' });
+}
+/** Whether the chooser was asked open, and the way to close it. */
+export function usePublishChooser(): [boolean, (open: boolean) => void] {
+  const open = React.useSyncExternalStore((fn) => { choosers.add(fn); return () => { choosers.delete(fn); }; }, () => choosing, () => choosing);
+  return [open, React.useCallback((next: boolean) => { choosing = next; for (const fn of choosers) fn(); }, [])];
+}

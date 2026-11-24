@@ -21,6 +21,7 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } fr
 import { PluginsPane, QuickSearch } from './library/PluginsPane';
 import { CommunityFrame, type CommunityMenuItem } from './CommunityFrame';
 import { CATEGORIES } from '@/lib/plugin-profile';
+import { askPublish } from '@/lib/community-share';
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -141,7 +142,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           crumbs={committed && !page ? [t('communityHome.searchCrumb')]
             : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
-          onPublish={() => showPluginsLine('publish')} publishLabel={t('communityHome.publishShort')}
+          onPublish={() => askPublish()} publishLabel={t('communityHome.publishShort')}
           chips={[
             chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('skills', <Sparkles {...mark} />, skillsMenu), chip('plugins', <Blocks {...mark} />, pluginsMenu),

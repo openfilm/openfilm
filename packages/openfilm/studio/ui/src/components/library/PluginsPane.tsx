@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, BookOpenText, Check, ChevronRight, Clapperboard, Flag, Github, Globe, Loader2, PenLine, Plug, Power, Puzzle, RefreshCw, SquareTerminal, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, BookOpenText, Check, ChevronRight, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -60,8 +60,9 @@ import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
-import { AuthorHead, CodeShareFlow, FilmShareFlow, MyProfileRow, MySubmissions, reportHref, ShareFlow, TutorialShareFlow } from './CommunityShare';
-import { askShareFilm, askShareTutorial, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { AuthorHead, CodeShareFlow, FilmShareFlow, reportHref, ShareFlow, TutorialShareFlow } from './CommunityShare';
+import { MyWorksPage, PublishWindow } from './MyWorks';
+import { askPublish, askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
@@ -144,6 +145,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
      submissions is read again after each) */
   const [sharing, endSharing] = useAskedShare();
+  /* one of the person's own plugins or skills being published (its uid), or one from GitHub */
+  const [codeShare, setCodeShare] = React.useState<string | null>(null);
   const [shared, setShared] = React.useState(0);
   /* the connectors' sign-ins (the desktop app's; none in a browser) */
   const connectorStates = useConnectorStates();
@@ -362,25 +365,24 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
      else what they shared so far with how each review went, then one's own plugins and skills published from here
      (SkillShare) and the other ways. The community's other indexes are under Sources (from Added's foot) */
   if (line === 'publish') {
+    /* My works: what the person published, by work, and the one way to publish (MyWorks); a share's own steps in a
+       window over it, which, ended, leaves the person among their works */
+    const ownSkills = skills.filter((k) => k.source === 'mine' && !k.core);
+    const ended = () => { endSharing(); setCodeShare(null); setShared((n) => n + 1); };
+    const coding = codeShare === 'github' ? 'github' : ownSkills.find((k) => k.uid === codeShare) ?? null;
     return (
-      <PluginsPage title={t('assetDrawer.publishTitle')} note={t('assetDrawer.note_publish')} badge={t('assetDrawer.communityEarly')}>
-        {sharing && 'film' in sharing ? <FilmShareFlow key={sharing.film} projectId={sharing.film} onDone={() => { endSharing(); setShared((n) => n + 1); }} />
-          : sharing && 'tutorial' in sharing ? <TutorialShareFlow key={sharing.tutorial?.name ?? 'new'} start={sharing.tutorial} onDone={() => { endSharing(); setShared((n) => n + 1); }} />
-          : sharing ? <ShareFlow key={sharing.paths.join('\n')} paths={sharing.paths} onDone={() => { endSharing(); setShared((n) => n + 1); }} /> : (
-          <>
-            <p className="mb-8 rounded-[10px] bg-[var(--bg-field)] px-4 py-3 text-[14px] leading-relaxed text-[var(--text-muted)]">{t('assetDrawer.publishEarly')}</p>
-            <MyProfileRow stamp={shared} onOpen={(name) => showPluginsLine(`author:${name}`)} />
-            {/* the project open now, shared as a film others open as their own */}
-            {projectId ? (
-              <SettingsGroup>
-                <PluginRow mark={<KindMark kind="plugins" icon={Clapperboard} />} title={t('assetDrawer.shareFilmRow')} summary={t('assetDrawer.shareFilmRowNote')}
-                  control={<SettingsButton onClick={() => askShareFilm(projectId)}><Upload size={14} aria-hidden />{t('assetDrawer.shareAction')}</SettingsButton>} />
-              </SettingsGroup>
-            ) : null}
-            <MySubmissions stamp={shared} />
-            <PublishPanel skills={skills.filter((k) => k.source === 'mine' && !k.core)} words={words} />
-          </>
-        )}
+      <PluginsPage title={t('works.title')} note={t('works.note')}>
+        <MyWorksPage stamp={shared} ownSkills={ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title }))}
+          onShareSkill={(uid) => setCodeShare(uid)} onGithub={() => setCodeShare('github')} />
+        {sharing || coding ? (
+          <PublishWindow onClose={ended}>
+            {coding === 'github' ? <CodeShareFlow onDone={ended} />
+              : coding ? <SkillShare skill={coding} title={words(coding).title} about={words(coding).summary} onDone={ended} />
+                : sharing && 'film' in sharing ? <FilmShareFlow key={sharing.film} projectId={sharing.film} onDone={ended} />
+                  : sharing && 'tutorial' in sharing ? <TutorialShareFlow key={sharing.tutorial?.name ?? 'new'} start={sharing.tutorial} onDone={ended} />
+                    : sharing ? <ShareFlow key={sharing.paths.join('\n')} paths={sharing.paths} onDone={ended} /> : null}
+          </PublishWindow>
+        ) : null}
       </PluginsPage>
     );
   }
@@ -870,7 +872,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             panelPlugins={ownPlugins.filter((p) => !p.mcpServers && !p.soon).slice(0, 6).map((p) => ({ key: p.id, title: pluginWords(p).title, mark: <WorkbenchMark plugin={p} size={24} /> }))}
             onAssets={() => showPluginsLine('assets')} onMusic={() => showPluginsLine('kind:music')}
             makers={shownMakers} onMaker={(name) => showPluginsLine(`author:${name}`)} onMakers={() => showPluginsLine('creators')}
-            onTutorials={() => showPluginsLine('tutorials')} onBenchmark={() => showPluginsLine('benchmark')} onPublish={() => showPluginsLine('publish')}
+            onTutorials={() => showPluginsLine('tutorials')} onBenchmark={() => showPluginsLine('benchmark')} onPublish={() => askPublish()}
             results={q && morePacks.length ? <HomeShelf title={t('communityHome.assets')}><div className={COVER_GRID}>{morePacks.slice(0, 8).map(packCard)}</div></HomeShelf> : null} />
           {lightbox}
         </>
@@ -1592,8 +1594,6 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
   /* what was read of them before, shown at once; read afresh under it */
   const seen = profilesSeen.of(name);
   const [profile, setProfile] = React.useState<CommunityProfile | null>(seen?.profile ?? null);
-  const { own: account } = useOpenFilmAccount();
-  const picture = accountPicture(account?.profile?.avatar);
   const [own, setOwn] = React.useState(seen?.own ?? false);
   const [signedIn, setSignedIn] = React.useState(seen?.signedIn ?? false);
   const [following, setFollowing] = React.useState<boolean | null>(seen?.following ?? null);
@@ -1631,46 +1631,16 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
     if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
   };
   /* one's own page with no picture: the account's, shown at once and kept on the page */
-  const pictureAsked = React.useRef(false);
-  React.useEffect(() => {
-    if (!own || !profile || profile.avatar || !picture || pictureAsked.current) return;
-    pictureAsked.current = true;
-    void shareApi.saveProfile({ avatar: picture }).then((saved) => setProfile(saved.profile), () => {});
-  }, [own, profile, picture]);
-  const shown = own && profile && !profile.avatar && picture ? { ...profile, avatar: picture } : profile;
+  /* the picture shown is the one given (ProfileSettings), as everyone sees it; none, the first letter of the name */
+  const shown = profile;
   return <CreatorPage name={name} resources={resources} profile={shown} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
-    onPublish={() => showPluginsLine('publish')} submissions={own ? <MySubmissions /> : undefined} onFollowsChanged={() => setAgain((n) => n + 1)} />;
+    onPictured={() => setAgain((n) => n + 1)} onFollowsChanged={() => setAgain((n) => n + 1)} />;
 }
 
 /**
  * Publish: one's own workbenches and skills, each shared from here (SkillShare: uploaded, or from its repository on
  * GitHub); one only on GitHub, shared by its address; then the command, and how media is shared (from the library).
  */
-function PublishPanel({ skills, words }: { skills: SkillEntry[]; words: ReturnType<typeof useSkillWords> }) {
-  const t = useT();
-  const [picked, setPicked] = React.useState<SkillEntry | 'github' | null>(null);
-  if (picked === 'github') return <CodeShareFlow onDone={() => setPicked(null)} />;
-  if (picked) return <SkillShare skill={picked} title={words(picked).title} about={words(picked).summary} onDone={() => setPicked(null)} />;
-  return (
-    <>
-      <SettingsGroup title={t('assetDrawer.publishMineTitle')}>
-        {skills.length ? skills.map((k) => (
-          <PluginRow key={k.uid} mark={<SkillMark skill={k} />} title={words(k).title} summary={words(k).summary}
-            control={<SettingsButton onClick={() => setPicked(k)}><Upload size={14} aria-hidden />{t('assetDrawer.publishStart')}</SettingsButton>} />
-        )) : <p className="py-3 text-[14px] leading-relaxed text-[var(--text-faint)]">{t('assetDrawer.publishMineNone')}</p>}
-      </SettingsGroup>
-      <SettingsGroup title={t('assetDrawer.publishOther')}>
-        <PluginRow mark={<KindMark kind="plugins" icon={Github} />} title={t('assetDrawer.publishGithub')} summary={t('assetDrawer.publishGithubNote')}
-          control={<SettingsButton onClick={() => setPicked('github')}><Upload size={14} aria-hidden />{t('assetDrawer.publishStart')}</SettingsButton>} />
-        <PluginRow mark={<KindMark kind="plugins" icon={SquareTerminal} />} title={t('assetDrawer.publishCli')} summary={t('assetDrawer.publishCliNote')}
-          control={<code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12.5px] text-[var(--text)]">openfilm publish --share</code>} />
-        <PluginRow mark={<KindMark kind="sound" />} title={t('assetDrawer.publishAssets')} summary={t('assetDrawer.publishAssetsNote')} control={null} />
-        <PluginRow mark={<KindMark kind="plugins" icon={PenLine} />} title={t('tutorial.write')} summary={t('tutorial.writeNote')}
-          control={<SettingsButton onClick={() => askShareTutorial(null)}><Upload size={14} aria-hidden />{t('assetDrawer.publishStart')}</SettingsButton>} />
-      </SettingsGroup>
-    </>
-  );
-}
 
 /** One of the person's own, read as the Community's checks will (its findings said before it goes), then shared. */
 function SkillShare({ skill, title, about, onDone }: { skill: SkillEntry; title: string; about: string; onDone: () => void }) {
