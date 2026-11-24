@@ -73,11 +73,21 @@ export function TagEditor({ tags, known, onAdd, onRemove, inputRef }: {
 
 /** The menu of the collections made by hand, to add files to one (or a new one, named after). */
 export function collectionItems(shelf: LibraryShelf | null, paths: string[], newName: string, onMade: (id: string) => void): ContextMenuEntry[] {
-  const own = (shelf?.collections ?? []).filter((c) => !c.rule);
+  const own = (shelf?.collections ?? []).filter((c) => !c.rule && !c.pack);
   return [
     ...own.map((c) => ({ id: c.id, label: c.name, onSelect: () => void libraryMeta.collection('add', { id: c.id, paths }) })),
     ...(own.length ? [{ id: 'sep-new', separator: true } as const] : []),
     { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void libraryMeta.collection('create', { name: newName, paths }).then((made) => { if (made) onMade(made); }) },
+  ];
+}
+
+/** "Add to Assets": files of 文件 into a pack of the person's own (a new one, or one they have), the files staying put. */
+export function assetPackItems(shelf: LibraryShelf | null, paths: string[], newName: string, onMade: (id: string) => void): ContextMenuEntry[] {
+  const own = (shelf?.collections ?? []).filter((c) => c.pack);
+  return [
+    ...own.map((c) => ({ id: c.id, label: c.name, onSelect: () => void libraryMeta.collection('add', { id: c.id, paths }) })),
+    ...(own.length ? [{ id: 'sep-new', separator: true } as const] : []),
+    { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void libraryMeta.collection('create', { name: newName, paths, pack: true }).then((made) => { if (made) onMade(made); }) },
   ];
 }
 
@@ -90,7 +100,7 @@ export function libraryFileItems(shelf: LibraryShelf | null, paths: string[], wo
   ];
 }
 
-export function LibraryInspector({ files, meta, starred, shelf, projectId, inFilm, tagFocus, onClose, onCollectionMade }: {
+export function LibraryInspector({ files, meta, starred, shelf, projectId, inFilm, tagFocus, onClose, onCollectionMade, onPackMade }: {
   files: WorkspaceResource[];
   meta: Readonly<Record<string, FileMeta>>;
   starred: ReadonlySet<string>;
@@ -102,6 +112,8 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   tagFocus: number;
   onClose: () => void;
   onCollectionMade: (id: string) => void;
+  /** a pack of the person's own just made (素材): shown */
+  onPackMade?: (id: string) => void;
 }) {
   const t = useT();
   const tagField = React.useRef<HTMLInputElement>(null);
@@ -115,6 +127,11 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   const collectionMenu = (from: HTMLElement) => {
     const box = from.getBoundingClientRect();
     setMenu({ x: box.left, y: box.bottom + 6, items: collectionItems(shelf, paths, t('desktopNavigation.libNewCollectionName'), onCollectionMade) });
+  };
+  /* into 素材: a pack of the person's own */
+  const assetMenu = (from: HTMLElement) => {
+    const box = from.getBoundingClientRect();
+    setMenu({ x: box.left, y: box.bottom + 6, items: assetPackItems(shelf, paths, t('desktopNavigation.libNewPackName'), onPackMade ?? (() => {})) });
   };
   const head = (title: string) => (
     <div className="library-details-head">
@@ -163,6 +180,10 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
           <h4>{t('desktopNavigation.libCollections')}</h4>
           <button type="button" className="side-page-quiet" aria-haspopup="menu" onClick={(e) => collectionMenu(e.currentTarget)}><Plus size={14} strokeWidth={2} aria-hidden />{t('desktopNavigation.libAddToCollection')}</button>
         </section>
+        <section className="library-field">
+          <h4>{t('desktopNavigation.libAssets')}</h4>
+          <button type="button" className="side-page-quiet" aria-haspopup="menu" onClick={(e) => assetMenu(e.currentTarget)}><Plus size={14} strokeWidth={2} aria-hidden />{t('desktopNavigation.libAddToAssets')}</button>
+        </section>
         {menuEl}
       </aside>
     );
@@ -170,7 +191,7 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
 
   const file = files[0]!;
   return <OneFile key={file.path} file={file} meta={meta[file.path]} starred={starred.has(file.path)} shelf={shelf} known={known} projectId={projectId} inFilm={Boolean(inFilm?.has(file.path))}
-    tagField={tagField} head={head} said={said} setSaid={setSaid} onCollectionMenu={collectionMenu} menu={menuEl} />;
+    tagField={tagField} head={head} said={said} setSaid={setSaid} onCollectionMenu={collectionMenu} onAssetMenu={assetMenu} menu={menuEl} />;
 }
 
 function Thumb({ file }: { file: WorkspaceResource }) {
@@ -178,10 +199,10 @@ function Thumb({ file }: { file: WorkspaceResource }) {
   return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
 }
 
-function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagField, head, said, setSaid, onCollectionMenu, menu }: {
+function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagField, head, said, setSaid, onCollectionMenu, onAssetMenu, menu }: {
   file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inFilm: boolean;
   tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
-  onCollectionMenu: (from: HTMLElement) => void; menu: React.ReactNode;
+  onCollectionMenu: (from: HTMLElement) => void; onAssetMenu: (from: HTMLElement) => void; menu: React.ReactNode;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -204,7 +225,9 @@ function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagFiel
     [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
     [t('desktopNavigation.libWhere'), file.dir || '/'],
   ];
-  const inCollections = (shelf?.collections ?? []).filter((c) => !c.rule && meta?.id && c.ids?.includes(meta.id));
+  const inCollections = (shelf?.collections ?? []).filter((c) => !c.rule && !c.pack && meta?.id && c.ids?.includes(meta.id));
+  /* the packs of the person's own it is in (素材) */
+  const inPacks = (shelf?.collections ?? []).filter((c) => c.pack && meta?.id && c.ids?.includes(meta.id));
   const addHere = async () => {
     if (!projectId) return;
     try { const path = await takeIntoFilm(projectId, file); setSaid(path ? t('desktopNavigation.libAdded').replace('{path}', path) : null); }
@@ -266,6 +289,16 @@ function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagFiel
             <span key={c.id} className="library-tag">{c.name}<button type="button" aria-label={`${t('desktopNavigation.libRemoveFromCollection')} ${c.name}`} onClick={() => void libraryMeta.collection('remove', { id: c.id, paths: [file.path] })}><X size={11} strokeWidth={2.4} /></button></span>
           ))}
           <button type="button" className="library-tag-add" aria-haspopup="menu" onClick={(e) => onCollectionMenu(e.currentTarget)}><Plus size={12} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddToCollection')}</button>
+        </div>
+      </section>
+      {/* 素材: the packs of the person's own it is in, and the way into one */}
+      <section className="library-field">
+        <h4>{t('desktopNavigation.libInPacks')}</h4>
+        <div className="library-tags">
+          {inPacks.map((c) => (
+            <span key={c.id} className="library-tag">{c.name}<button type="button" aria-label={`${t('desktopNavigation.libRemoveFromPack')} ${c.name}`} onClick={() => void libraryMeta.collection('remove', { id: c.id, paths: [file.path] })}><X size={11} strokeWidth={2.4} /></button></span>
+          ))}
+          <button type="button" className="library-tag-add" aria-haspopup="menu" onClick={(e) => onAssetMenu(e.currentTarget)}><Plus size={12} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddToAssets')}</button>
         </div>
       </section>
       <dl className="library-details-facts">

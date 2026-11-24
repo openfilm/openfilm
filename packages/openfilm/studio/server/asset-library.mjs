@@ -211,12 +211,15 @@ export async function libraryShelf() {
   const live = new Set(files.map((file) => file.path));
   const known = Object.values(catalog.items).filter((item) => live.has(item.path));
   const ids = new Set(known.map((item) => item.id));
+  const pathOf = new Map(known.map((item) => [item.id, item.path]));
   const counts = new Map();
   for (const item of known) for (const tag of item.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   return {
     tags: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     collections: (catalog.collections ?? []).map((c) => (c.rule ? { id: c.id, name: c.name, rule: c.rule, createdAt: c.createdAt }
-      : { id: c.id, name: c.name, ids: c.ids.filter((id) => ids.has(id)), count: c.ids.filter((id) => ids.has(id)).length, createdAt: c.createdAt })),
+      : { id: c.id, name: c.name, ids: c.ids.filter((id) => ids.has(id)), count: c.ids.filter((id) => ids.has(id)).length, createdAt: c.createdAt,
+        /* a pack of the person's own, with its first file (its cover) */
+        ...(c.pack ? { pack: true, first: c.ids.map((id) => pathOf.get(id)).find(Boolean) } : {}) })),
     total: { files: files.length, bytes: files.reduce((n, file) => n + (Number(file.size) || 0), 0) },
   };
 }
@@ -246,7 +249,7 @@ export async function editAssets(/** @type {unknown} */ body) {
  * @returns {Promise<{ id?: string }>}
  */
 export async function editCollection(/** @type {unknown} */ body) {
-  const { op, id, name, paths, rule } = /** @type {{ op?: unknown, id?: unknown, name?: unknown, paths?: unknown, rule?: unknown }} */ (body ?? {});
+  const { op, id, name, paths, rule, pack } = /** @type {{ op?: unknown, id?: unknown, name?: unknown, paths?: unknown, rule?: unknown, pack?: unknown }} */ (body ?? {});
   const files = Array.isArray(paths) ? paths : [];
   if (files.length > 2000 || !files.every(isLibraryPath)) throw new HttpError(400, 'Name the library\'s files.');
   return update(async (catalog) => {
@@ -254,7 +257,8 @@ export async function editCollection(/** @type {unknown} */ body) {
     const idsOf = () => files.map((path) => (catalog.items[path] ??= { id: randomUUID(), path }).id);
     if (op === 'create') {
       const kept = cleanRule(rule);
-      const made = { id: randomUUID(), name: cleanName(name) || 'Collection', ids: idsOf(), ...(kept ? { rule: kept } : {}), createdAt: new Date().toISOString() };
+      /* a pack of the person's own (the Library's Assets: their files made one thing to use, as a saved pack is) */
+      const made = { id: randomUUID(), name: cleanName(name) || 'Collection', ids: idsOf(), ...(kept ? { rule: kept } : pack === true ? { pack: true } : {}), createdAt: new Date().toISOString() };
       list.push(made);
       return { id: made.id };
     }

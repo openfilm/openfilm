@@ -20,7 +20,11 @@ export interface LibraryRule {
   duration?: 'short' | 'medium' | 'long';
   starred?: boolean;
 }
-export interface LibraryCollection { id: string; name: string; rule?: LibraryRule; ids?: string[]; count?: number; createdAt: string }
+export interface LibraryCollection {
+  id: string; name: string; rule?: LibraryRule; ids?: string[]; count?: number; createdAt: string;
+  /** a pack of the person's own (the Library's Assets): its files made one thing to use; its first file (its cover) */
+  pack?: boolean; first?: string;
+}
 export interface LibraryShelf { tags: { name: string; count: number }[]; collections: LibraryCollection[]; total: { files: number; bytes: number } }
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -36,7 +40,7 @@ export const libraryMeta = {
     await send('PATCH', 'meta', { paths, ...change });
     refreshSaved();
   },
-  collection: async (op: 'create' | 'rename' | 'delete' | 'add' | 'remove' | 'rule', o: { id?: string; name?: string; paths?: string[]; rule?: LibraryRule }) => {
+  collection: async (op: 'create' | 'rename' | 'delete' | 'add' | 'remove' | 'rule', o: { id?: string; name?: string; paths?: string[]; rule?: LibraryRule; pack?: boolean }) => {
     const done = await send<{ id?: string }>('POST', 'collections', { op, ...o });
     refreshSaved();
     return done.id ?? null;
