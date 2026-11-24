@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, Layers, LayoutGrid, Wand2, Sparkles, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, FolderOpen, FolderPlus, Link2, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Sparkles, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -53,7 +53,6 @@ import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
 import { CoversPane, type CoversActions, type CoversLine } from './CoversPane';
 import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
 import { GenerationPane } from './GenerationPane';
-import { KIND_STARRED } from './LibraryKind';
 import { packEntry, useSocial } from '@/lib/community-social';
 
 type OwnCategory = 'media' | 'voice' | 'captions' | 'cover' | 'coverPicture' | LibraryCategory;
@@ -103,6 +102,13 @@ const HAVE = '@have';
 const GET = '@get';
 /* 社区's packs the person bookmarked there (not saved: a bookmark is not the Library's) */
 const BOOKMARKED = `${GET}:@bookmarked`;
+/* 资源库's 一级 (where a kind's packs come from, as the Library page has it): all of a source's things (`@src:official`,
+   `@src:creators`, `@src:mine`); all of them is HAVE, the starred STARRED */
+const SRC = '@src:';
+type Src = 'all' | 'star' | 'official' | 'creators' | 'mine';
+const SOURCES: Src[] = ['all', 'star', 'official', 'creators', 'mine'];
+/** Where a thing of the library comes from: OpenFilm's (its own, @openfilm's in the Community) or another maker's. */
+const itemSource = (item: LibraryItem): Src => (!item.by || byOpenFilm(item.by) ? 'official' : 'creators');
 const PRESETS = 'presets';
 const ART = 'art';
 const TEMPLATES = 'tpl';
@@ -121,6 +127,8 @@ const SHOWN = {
   line: {} as Partial<Record<Category, string>>,
   /* where in the Library each category was last (a line by its key, or a group), opened again from its side bar */
   library: {} as Partial<Record<Category, { line?: string; group?: string }>>,
+  /* the media's 文件: the place of the person's files it was on last */
+  files: undefined as string | undefined,
 };
 /* the line a category opens on the first time: a new line of words for the text, captions of what is said */
 const firstLine = (cat: Category) => SHOWN.group[cat] ?? (cat === 'text' ? NEW_TEXT : cat === 'captions' ? 'speech' : cat === 'coverPicture' ? 'film'
@@ -342,6 +350,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         && (group === GET || (group === BOOKMARKED ? bookmarked.has(item.group) : item.group === group.slice(GET.length + 1))) && (!q || named(item));
       if (q) return named(item);
       if (group === HAVE) return cat !== 'text' || text === ART || text === TEMPLATES;
+      if (group.startsWith(SRC)) return (cat !== 'text' || text === ART || text === TEMPLATES) && itemSource(item) === group.slice(SRC.length);
       /* the starred of this category, whatever their groups */
       if (group === STARRED) return favorites.includes(item.id);
       /* a namespace whole: OpenFilm's own, or the Community's got (the text's looks and templates, not its new line) */
@@ -352,7 +361,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     }).sort((a, b) => Number(Boolean(a.still)) - Number(Boolean(b.still)));
   }, [index, cat, q, group, added, hidden, favorites, getting, bookmarked]);
   /* the person's own files starred: under the media's 收藏, beside the library's things starred */
-  const mineStarred = cat === 'media' && group === STARRED;
+  const mineStarred = false;
   const starredListing = useSavedListing(mineStarred && isShown, true, { view: 'starred' });
   const starredFiles = React.useMemo(() => (mineStarred ? [...starredListing.pages, ...starredListing.files] : [])
     .filter((f) => !q || f.name.toLowerCase().includes(q)), [mineStarred, starredListing, q]);
@@ -500,11 +509,13 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the Library's own places in the media's side bar, as its page has them (components/LibraryPage): All, Recently
      added, every collection (the smart ones too); the media pane shows them as it shows a folder (shell/library) */
   const libraryViews: Line[] = cat === 'media' ? [
-    { key: 'library:all', kind: 'view', name: t('desktopNavigation.libAll'), icon: LayoutGrid },
+    { key: 'library:all', kind: 'view', name: t('assetDrawer.all'), icon: LayoutGrid },
     { key: 'library:recent', kind: 'view', name: t('desktopNavigation.libRecent'), icon: Clock },
-    ...(shelf?.collections ?? []).map((c): Line => ({ key: `library:${c.rule ? 'smart' : 'collection'}:${c.id}`, kind: 'view', name: c.name, icon: c.rule ? Wand2 : Layers })),
+    { key: 'library:starred', kind: 'view', name: t('desktopNavigation.libStarred'), icon: Star },
   ] : [];
-  const lines = [...head, ...libraryViews, ...movable];
+  /* the person's own packs (资源库 › 我的), the media's for now */
+  const minePacks: Line[] = cat === 'media' ? (shelf?.collections ?? []).filter((c) => c.pack).map((c): Line => ({ key: `library:collection:${c.id}`, kind: 'view', name: c.name, icon: Package })) : [];
+  const lines = [...head, ...libraryViews, ...minePacks, ...movable];
   /* the voice-over and the captions have lines of their own, not the library's folders */
   const ownLines = cat === 'voice' || cat === 'captions' || cat === 'cover' || cat === 'coverPicture';
   /* the line picked: the media's is the media pane's; elsewhere the one picked last, else the first pack */
@@ -514,7 +525,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the media's files (this project's, a folder of the person's), unless one of its namespaces is shown (`group`) */
   const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !(cat === 'media' && group !== '');
   /* a namespace shown whole (or the text's looks or templates, OpenFilm's): no line in it lit */
-  const wholeShown = group === STARRED || group === GENERATE || group === HAVE || getting || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
+  const wholeShown = group === STARRED || group === GENERATE || group === HAVE || getting || group.startsWith(SRC) || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
   const lineOn = (line: Line) => !(q && !ownShown) && (cat === 'media'
     ? (line.kind === 'pack' ? group === line.group : group === '' && line.key === current.key)
     : line.key === current.key && !(sectioned && wholeShown));
@@ -698,10 +709,14 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   }, [isShown, items, drawn]);
 
   /* where the side bar is (every category but the voice-over's, the captions' and the cover's): this film's own files
-     (the media's), a new line of words (the text's), the Library (what the person has: theirs, OpenFilm's, the
-     Community's got), the Community (what it has of this kind not got yet), or making some */
-  const place: 'film' | 'new' | 'library' | 'community' | 'generate' = group === GENERATE ? 'generate' : getting ? 'community'
-    : cat === 'media' && current.kind === 'project' && group === '' ? 'film' : cat === 'text' && group === NEW_TEXT ? 'new' : 'library';
+     and the person's (文件, the media's: as the Library page's 文件), a new line of words (the text's), the Library
+     (资源库: what the person has, pack by pack: OpenFilm's, others', their own), the Community (what it has of this kind
+     not got yet), or making some */
+  const mineOn = current.kind === 'view' && minePacks.some((l) => l.key === current.key);
+  const place: 'film' | 'files' | 'new' | 'library' | 'community' | 'generate' = group === GENERATE ? 'generate' : getting ? 'community'
+    : cat === 'media' && current.kind === 'project' && group === '' ? 'film'
+    : cat === 'media' && group === '' && !mineOn && (current.kind === 'folder' || current.kind === 'view') ? 'files'
+    : cat === 'text' && group === NEW_TEXT ? 'new' : 'library';
   /* a place of the Library picked: kept, the Library opened on it next time */
   const libLine = (line: Line) => { SHOWN.library[cat] = { line: line.key }; pickLine(line); };
   const libGroup = (id: string) => { SHOWN.library[cat] = { group: id }; pickGroup(id); };
@@ -710,9 +725,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const line = was?.line ? [...lines, ...packsShown].find((l) => l.key === was.line) : undefined;
     if (line) { pickLine(line); return; }
     if (was?.group) { pickGroup(was.group); return; }
-    if (cat === 'media' && libraryViews[0]) { pickLine(libraryViews[0]); return; }
-    pickGroup(cat === 'text' ? ART : HAVE);
+    pickGroup(HAVE);
   };
+  /* the media's 文件: the place of the person's files it was on last, else all of them */
+  const filesLine = (key: string) => { SHOWN.files = key; const line = lines.find((l) => l.key === key); if (line) pickLine(line); };
+  const openFiles = () => filesLine(SHOWN.files && lines.some((l) => l.key === SHOWN.files) ? SHOWN.files : 'library:all');
   /* the Community's packs of this kind not got yet (社区's chips) */
   const morePacks = (() => {
     const ids = new Set<string>();
@@ -747,9 +764,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const filmLine = head.find((l) => l.kind === 'project');
   const newLine = head.find((l) => l.kind === 'new');
   const presetsLine = head.find((l) => l.kind === 'presets');
-  /* the side bar: the same three in every category (as the sidebar names them, with its marks), and making some */
+  /* the side bar: the same places in every category (with the sidebar's marks), and making some */
   const sourceRail = [
     ...(cat === 'media' && filmLine ? [sourceLine('film', Clapperboard, t('assetDrawer.mediaProject'), place === 'film', () => pickLine(filmLine))] : []),
+    ...(cat === 'media' ? [sourceLine('files', FolderOpen, t('desktopNavigation.libFiles'), place === 'files', openFiles)] : []),
     ...(cat === 'text' && newLine ? [sourceLine('new', Plus, t('assetDrawer.textNew'), place === 'new', () => pickLine(newLine))] : []),
     sourceLine('library', LibraryBig, t('assetDrawer.railLibrary'), place === 'library', openLibrary),
     sourceLine('community', Community, t('assetDrawer.railCommunity'), place === 'community', () => pickGroup(GET)),
@@ -759,74 +777,98 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const groupChip = (id: string, label: string, onPick: () => void) => (
     <button key={id} type="button" aria-pressed={group === id && !q} onClick={onPick} className={chipOn(group === id && !q)}>{label}</button>
   );
-  const lineChip = (line: Line, label?: string) => renaming === line.key ? (
+  const lineChip = (line: Line, label?: string, onPick = () => libLine(line)) => renaming === line.key ? (
     <RailName key={line.key} value={line.name} onDone={(name) => { setRenaming(null); renameFolder(line, name); }} onCancel={() => setRenaming(null)} />
   ) : (
-    <ChipLine key={line.key} line={line} label={label} on={lineOn(line)} className={chipOn(lineOn(line))} onPick={() => libLine(line)}
+    <ChipLine key={line.key} line={line} label={label} on={lineOn(line)} className={chipOn(lineOn(line))} onPick={onPick}
       onMenu={line.kind === 'folder' || line.kind === 'pack' ? (e) => { e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items: lineMenu(line) }); } : undefined}
       drop={line.kind === 'folder' ? dropOn(line) : undefined} />
   );
   const gap = (key: string) => <span key={key} aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--border-strong)]" />;
-  /* the Library's places of this kind, as chips over what they hold: all of it, the starred, then how it is gathered
-     (the media's: recent, collections, folders; every kind's: OpenFilm's packs, the Community's got) */
-  const libraryChips = cat === 'media' ? [
-    ...(libraryViews[0] ? [lineChip(libraryViews[0])] : []),
-    groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
-    ...libraryViews.slice(1).map((l) => lineChip(l)),
-    ...(movable.length ? [gap('folders'), ...movable.map((l) => lineChip(l))] : []),
-    ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
-  ] : cat === 'text' ? [
-    groupChip(ART, t('assetDrawer.textArt'), () => libGroup(ART)),
-    groupChip(TEMPLATES, t('assetDrawer.textTemplates'), () => libGroup(TEMPLATES)),
-    ...(presetsLine ? [lineChip(presetsLine, t('assetDrawer.textPresets'))] : []),
-    groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
-    ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
+  /* 文件 (the media's): the person's files as the Library page's 文件 has them: all, recent, starred, then the places */
+  const filesChips = [
+    ...libraryViews.map((l) => lineChip(l, undefined, () => filesLine(l.key))),
+    ...(movable.length ? [gap('folders'), ...movable.map((l) => lineChip(l, undefined, () => filesLine(l.key)))] : []),
+  ];
+  /* 资源库's 一级: the source of the group shown (a pack: its own source) */
+  const packSourceOf = (line: Line): Src => (line.official || line.mark ? 'official' : 'creators');
+  const groupPack = packsShown.find((l) => l.group === group);
+  const src: Src = group === STARRED ? 'star' : group.startsWith(SRC) ? group.slice(SRC.length) as Src
+    : group === PRESETS || mineOn ? 'mine' : group === ART || group === TEMPLATES ? 'official' : groupPack ? packSourceOf(groupPack) : 'all';
+  /* the text's own looks and templates of OpenFilm's, not by pack: under 官方 as two of its packs */
+  const textOwn = cat === 'text' ? [ART, TEMPLATES].filter((section) => textGroups[section as TextSection].some((g) => !g.by)) : [];
+  const pickSource = (next: Src) => {
+    if (next === 'star') { libGroup(STARRED); return; }
+    if (next === 'all') { libGroup(HAVE); return; }
+    /* the person's own: their first pack (the text's: its looks saved) */
+    if (next === 'mine') {
+      if (cat === 'media' && minePacks[0]) { libLine(minePacks[0]); return; }
+      if (cat === 'text' && presetsLine) { libLine(presetsLine); return; }
+    }
+    libGroup(`${SRC}${next}`);
+  };
+  const sourceTab = (id: Src) => (
+    <button key={id} type="button" role="tab" aria-selected={src === id && !q} onClick={() => pickSource(id)}
+      className={`h-6 shrink-0 rounded-md px-2 text-[11.5px] transition ${src === id && !q ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
+      {t(`desktopNavigation.libSource_${id}`)}
+    </button>
+  );
+  /* 二级: the packs of the source (all of them: every pack) */
+  const libraryChips = src === 'star' ? [] : src === 'mine' ? [
+    ...minePacks.map((l) => lineChip(l)),
+    ...(cat === 'text' && presetsLine ? [lineChip(presetsLine, t('assetDrawer.textPresets'))] : []),
   ] : [
-    groupChip(HAVE, t('assetDrawer.all'), () => libGroup(HAVE)),
-    groupChip(STARRED, t('assetDrawer.favorites'), () => libGroup(STARRED)),
-    ...(packsShown.length ? [gap('packs'), ...packsShown.map((l) => lineChip(l))] : []),
+    groupChip(src === 'all' ? HAVE : `${SRC}${src}`, t('desktopNavigation.libAllPacksShort'), () => libGroup(src === 'all' ? HAVE : `${SRC}${src}`)),
+    ...(src === 'all' || src === 'official' ? textOwn.map((section) => groupChip(section, t(section === ART ? 'assetDrawer.textArt' : 'assetDrawer.textTemplates'), () => libGroup(section))) : []),
+    ...packsShown.filter((l) => src === 'all' || packSourceOf(l) === src).map((l) => lineChip(l)),
   ];
   const morePack = getting && group !== GET && group !== BOOKMARKED ? group.slice(GET.length + 1) : null;
-  /* the Library page's place that is the one shown here (components/LibraryPage): the media's files or one of its
-     packs; a kind (cat:<kind>), its starred or one of its packs after */
+  /* the Library page's place that is the one shown here (components/LibraryPage): 文件's (all, recent, starred, a
+     folder), or 素材's (cat:<kind>[:<source>[:<pack>]]) */
   const libraryPlace = (): string => {
-    if (cat === 'media') {
-      /* the person's files are 文件's (all, recent, starred, a collection, a folder; a pack of their own is 素材's, by its
-         collection); a pack of the library's is 素材 › 媒体's */
-      if (current.kind === 'view') return current.key.slice('library:'.length);
-      if (current.kind === 'folder') return current.key;
-      return group === STARRED ? 'starred' : group && group !== HAVE ? `cat:media:${group}` : 'all';
-    }
-    const pack = group.includes(':') ? group.slice(group.indexOf(':') + 1) : group;
-    if (group === STARRED) return `cat:${cat}:${KIND_STARRED}`;
-    if (!group || group === HAVE || group === ART || group === TEMPLATES || group === PRESETS || group === NEW_TEXT) return `cat:${cat}`;
-    return `cat:${cat}:${pack}`;
+    if (place === 'files') return current.kind === 'view' ? current.key.slice('library:'.length) : current.key;
+    if (mineOn) return `cat:media:mine:${current.key.slice('library:collection:'.length)}`;
+    if (group === PRESETS) return `cat:${cat}:mine`;
+    if (groupPack) return `cat:${cat}:${packSourceOf(groupPack)}:${groupPack.group?.includes(':') ? groupPack.group.slice(groupPack.group.indexOf(':') + 1) : groupPack.group ?? ''}`;
+    return src === 'all' ? `cat:${cat}` : `cat:${cat}:${src}`;
   };
-  const chipRow = place === 'library' || place === 'community' ? (
-    <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips={place}>
+  /* the way to the whole page of it: the Library's, on the place shown */
+  const manage = studioHost?.conversations ? (
+    <button type="button" title={t('assetDrawer.manageInLibrary')} data-drawer-manage=""
+      onClick={() => sideHistory.open({ page: 'library', place: libraryPlace(), at: '' })}
+      className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+      {t('assetDrawer.manageShort')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+    </button>
+  ) : null;
+  const chipRow = place === 'files' ? (
+    <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips="files">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">{filesChips}</div>
+      {manage}
+    </div>
+  ) : place === 'library' ? (
+    /* 一级: the sources, as tabs; 二级: the packs of the one picked, as chips */
+    <div className="flex shrink-0 flex-col gap-1.5 px-3 pb-1 pt-2" data-drawer-chips="library">
+      <div className="flex items-center gap-1">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]" role="tablist">{SOURCES.map(sourceTab)}</div>
+        {manage}
+      </div>
+      {libraryChips.length ? <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">{libraryChips}</div> : null}
+    </div>
+  ) : place === 'community' ? (
+    <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips="community">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-        {place === 'library' ? libraryChips : [
+        {[
           groupChip(GET, t('assetDrawer.all'), () => pickGroup(GET)),
           /* what was bookmarked in the Community, at hand where it is used (saved as it is put in the film) */
           groupChip(BOOKMARKED, t('social.saved'), () => pickGroup(BOOKMARKED)),
           ...morePacks.map((p) => groupChip(`${GET}:${p.id}`, p.name, () => pickGroup(`${GET}:${p.id}`))),
         ]}
       </div>
-      {/* the whole page of it: the Library's (the media's, on the place shown), the Community's (this kind) */}
-      {place === 'library' && studioHost?.conversations ? (
-        <button type="button" title={t('assetDrawer.manageInLibrary')} data-drawer-manage=""
-          onClick={() => sideHistory.open({ page: 'library', place: libraryPlace(), at: '' })}
-          className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-          {t('assetDrawer.manageShort')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
-        </button>
-      ) : null}
-      {place === 'community' ? <>
-        {morePack ? <button type="button" onClick={() => getPack(morePack)} className="flex h-6 shrink-0 items-center rounded-md bg-[var(--accent)] px-2 text-[11px] font-medium text-[var(--accent-fg,#fff)]">{t('assetDrawer.getPack')}</button> : null}
-        <button type="button" title={t('assetDrawer.openInCommunity')} onClick={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})}
-          className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-          {t('assetDrawer.openInCommunity')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
-        </button>
-      </> : null}
+      {morePack ? <button type="button" onClick={() => getPack(morePack)} className="flex h-6 shrink-0 items-center rounded-md bg-[var(--accent)] px-2 text-[11px] font-medium text-[var(--accent-fg,#fff)]">{t('assetDrawer.getPack')}</button> : null}
+      <button type="button" title={t('assetDrawer.openInCommunity')} onClick={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})}
+        className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+        {t('assetDrawer.openInCommunity')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+      </button>
     </div>
   ) : null;
 

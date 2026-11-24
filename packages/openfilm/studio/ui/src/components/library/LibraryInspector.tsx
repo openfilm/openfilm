@@ -92,11 +92,10 @@ export function assetPackItems(shelf: LibraryShelf | null, paths: string[], newN
 }
 
 /** A file of the Library's right-click, wherever it is listed (its page, the chat's Assets): its stars, a collection. */
-export function libraryFileItems(shelf: LibraryShelf | null, paths: string[], words: { rating: string; none: string; collection: string; newName: string }, onMade: (id: string) => void): ContextMenuEntry[] {
+export function libraryFileItems(_shelf: LibraryShelf | null, paths: string[], words: { rating: string; none: string; collection: string; newName: string }, _onMade: (id: string) => void): ContextMenuEntry[] {
   return [
     { id: 'rating', icon: <Star size={14} />, label: words.rating,
       submenu: [5, 4, 3, 2, 1, 0].map((n) => ({ id: `r${n}`, label: n ? '★'.repeat(n) : words.none, onSelect: () => void libraryMeta.edit(paths, { rating: n }) })) },
-    { id: 'collection', icon: <Plus size={14} />, label: words.collection, submenu: collectionItems(shelf, paths, words.newName, onMade) },
   ];
 }
 
@@ -177,10 +176,6 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
             onAdd={(tag) => void libraryMeta.edit(paths, { tags: { add: [tag] } })} onRemove={(tag) => void libraryMeta.edit(paths, { tags: { remove: [tag] } })} />
         </section>
         <section className="library-field">
-          <h4>{t('desktopNavigation.libCollections')}</h4>
-          <button type="button" className="side-page-quiet" aria-haspopup="menu" onClick={(e) => collectionMenu(e.currentTarget)}><Plus size={14} strokeWidth={2} aria-hidden />{t('desktopNavigation.libAddToCollection')}</button>
-        </section>
-        <section className="library-field">
           <h4>{t('desktopNavigation.libAssets')}</h4>
           <button type="button" className="side-page-quiet" aria-haspopup="menu" onClick={(e) => assetMenu(e.currentTarget)}><Plus size={14} strokeWidth={2} aria-hidden />{t('desktopNavigation.libAddToAssets')}</button>
         </section>
@@ -199,7 +194,7 @@ function Thumb({ file }: { file: WorkspaceResource }) {
   return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
 }
 
-function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagField, head, said, setSaid, onCollectionMenu, onAssetMenu, menu }: {
+function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagField, head, said, setSaid, onAssetMenu, menu }: {
   file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inFilm: boolean;
   tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
   onCollectionMenu: (from: HTMLElement) => void; onAssetMenu: (from: HTMLElement) => void; menu: React.ReactNode;
@@ -225,7 +220,6 @@ function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagFiel
     [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
     [t('desktopNavigation.libWhere'), file.dir || '/'],
   ];
-  const inCollections = (shelf?.collections ?? []).filter((c) => !c.rule && !c.pack && meta?.id && c.ids?.includes(meta.id));
   /* the packs of the person's own it is in (素材) */
   const inPacks = (shelf?.collections ?? []).filter((c) => c.pack && meta?.id && c.ids?.includes(meta.id));
   const addHere = async () => {
@@ -281,15 +275,6 @@ function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagFiel
         <textarea className="library-note" value={note} placeholder={t('desktopNavigation.libNotePlaceholder')} rows={3} maxLength={2000}
           onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (meta?.note ?? '')) void libraryMeta.edit([file.path], { note }); }}
           onKeyDown={(e) => e.stopPropagation()} />
-      </section>
-      <section className="library-field">
-        <h4>{t('desktopNavigation.libInCollections')}</h4>
-        <div className="library-tags">
-          {inCollections.map((c) => (
-            <span key={c.id} className="library-tag">{c.name}<button type="button" aria-label={`${t('desktopNavigation.libRemoveFromCollection')} ${c.name}`} onClick={() => void libraryMeta.collection('remove', { id: c.id, paths: [file.path] })}><X size={11} strokeWidth={2.4} /></button></span>
-          ))}
-          <button type="button" className="library-tag-add" aria-haspopup="menu" onClick={(e) => onCollectionMenu(e.currentTarget)}><Plus size={12} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddToCollection')}</button>
-        </div>
       </section>
       {/* 素材: the packs of the person's own it is in, and the way into one */}
       <section className="library-field">

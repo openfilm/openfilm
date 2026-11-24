@@ -62,14 +62,20 @@ const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 const coverOf = (path: string): string | undefined => IMAGE.test(path) ? savedSources.file({ path, mtimeMs: 0 } as WorkspaceResource)
   : VIDEO.test(path) ? savedSources.poster?.({ path, kind: 'video', mtimeMs: 0 } as WorkspaceResource) : undefined;
 
-export function LibraryPacks({ kind, query, onOpen }: { kind: string | null; query: string; onOpen: (card: PackCard) => void }) {
+export function LibraryPacks({ kind, query, onOpen, only, empty }: {
+  kind: string | null; query: string; onOpen: (card: PackCard) => void;
+  /** the packs of one source only (the page's 一级) */
+  only?: (card: PackCard) => boolean;
+  /** what is said when there is none */
+  empty?: string;
+}) {
   const t = useT();
   const lang = useLanguage();
   const packs = usePacks(kind);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const q = query.trim().toLowerCase();
-  const shown = packs.filter((p) => !q || (p.from === 'mine' ? p.collection.name : `${p.name} ${p.by ?? ''}`).toLowerCase().includes(q));
+  const shown = packs.filter((p) => (!only || only(p)) && (!q || (p.from === 'mine' ? p.collection.name : `${p.name} ${p.by ?? ''}`).toLowerCase().includes(q)));
   /* a pack out of the Library: OpenFilm's own hidden (put back from the Assets' + Add), the Community's unsaved, the
      person's own taken apart (its files stay in 文件) */
   const menuOf = (p: PackCard): ContextMenuEntry[] => p.from === 'mine' ? [
@@ -80,7 +86,7 @@ export function LibraryPacks({ kind, query, onOpen }: { kind: string | null; que
     { id: 'out', icon: <Trash2 size={14} />, danger: true, label: t('desktopNavigation.libPackOut').replace('{name}', p.name),
       onSelect: () => { if (!p.by) void shelfActions.hide(packKey(p.group), true); else setAdded(p.pack.id, false); } },
   ];
-  if (!shown.length) return <p className="library-kind-empty">{q ? t('assetDrawer.nothing').replace('{q}', query.trim()) : t('desktopNavigation.libKindNone')}</p>;
+  if (!shown.length) return <p className="library-kind-empty">{q ? t('assetDrawer.nothing').replace('{q}', query.trim()) : empty ?? t('desktopNavigation.libKindNone')}</p>;
   return (
     <>
       <div className="library-packs" data-library-packs={kind ?? 'all'}>

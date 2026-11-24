@@ -170,24 +170,25 @@
 /* The Library page's body: its own places down the left, then its head, toolbar and files (components/LibraryPage) */
 .library-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .library-main { --page-x: 32px; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.library-nav { display: flex; flex: none; flex-direction: column; width: 232px; overflow-y: auto; padding: 14px 8px 18px; border-right: 1px solid var(--frame-line); scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.library-nav { display: flex; flex: none; flex-direction: column; width: 232px; overflow-y: auto; padding: 12px 8px 16px; border-right: 1px solid var(--frame-line); font-size: 13.5px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .library-nav:hover { scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; }
-.library-nav h3 { display: flex; align-items: center; justify-content: space-between; height: 22px; margin: 12px 0 2px; padding: 0 8px; color: var(--text-faint); font-size: 11px; font-weight: 500; letter-spacing: 0.01em; }
+.library-nav h3 { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 10px 0 0; padding: 0 6px 0 10px; color: var(--text-faint); font-size: 12px; font-weight: 500; }
 .library-nav h3 .library-nav-add { opacity: 0; transition: opacity 120ms; }
 .library-nav h3:hover .library-nav-add, .library-nav h3 .library-nav-add:focus-visible { opacity: 1; }
 .library-nav-group { display: flex; flex-direction: column; gap: 1px; }
-.library-nav-item { display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--text); font-size: 13px; text-align: start; }
-.library-nav-item > svg { flex: none; width: 15px; height: 15px; color: var(--text-muted); }
+.library-nav-item { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--text); font-size: 13.5px; text-align: start; }
+.library-nav-item > svg { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
 .library-nav-item > span { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.library-nav-item:hover { background: var(--bg-hover); }
-.library-nav-item[aria-current='page'] { background: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 500; }
+.library-nav-item:hover { background: var(--nav-hover, var(--bg-hover)); }
+.library-nav-item[aria-current='page'] { background: var(--nav-selected, color-mix(in srgb, var(--text) 9%, transparent)); font-weight: 400; }
+.library-nav-item[aria-current='page']:hover { background: var(--nav-selected-hover, var(--nav-selected)); }
 .library-nav-item[aria-current='page'] > svg { color: var(--text); }
 .library-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.library-nav-quiet { color: var(--text-muted); font-size: 12.5px; }
+.library-nav-quiet { color: var(--text-muted); }
 .library-nav-quiet > svg { color: var(--text-faint); }
 .library-nav-naming input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: transparent; color: var(--text); font-size: 13px; outline: none; }
 .library-nav-off { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warn, #f5a524); }
-.library-nav-add { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; border-radius: 5px; color: var(--text-muted); }
+.library-nav-add { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); }
 .library-nav-add:hover { background: var(--bg-hover); color: var(--text); }
 /* nothing kept yet: the ways to start */
 .library-start { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10vh 32px 40px; text-align: center; }
@@ -284,13 +285,13 @@
 .library-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; }
 /* the Library's side in three sections (文件, 插件和技能, 素材), each folded by its name */
 .library-nav-section { display: flex; flex-direction: column; }
-.library-nav-section + .library-nav-section { margin-top: 20px; }
-.library-nav-section-head { display: flex; align-items: center; gap: 4px; height: 24px; margin-bottom: 4px; padding: 0 8px; border-radius: 6px; color: var(--text-muted); font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; text-align: start; }
+.library-nav-section + .library-nav-section { margin-top: 14px; }
+.library-nav-section-head { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; text-align: start; }
 .library-nav-section-head:hover { color: var(--text); }
 .library-nav-section-head svg { flex: none; opacity: 0; color: var(--text-faint); transition: transform 150ms, opacity 120ms; }
 .library-nav-section-head:hover svg, .library-nav-section-head[aria-expanded="false"] svg { opacity: 1; }
 .library-nav-section-head[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.library-nav-section .library-nav-group + h3 { margin-top: 14px; }
+.library-nav-section .library-nav-group + h3 { margin-top: 8px; }
 /* 素材 as packs: a card each (its cover, its name, whose it is and how much it holds), as the Community shows them */
 .library-packs { display: grid; gap: 20px 16px; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); align-content: start; }
 .library-pack { display: flex; flex-direction: column; min-width: 0; }
@@ -304,3 +305,12 @@
 /* a kind's mark as the chat's Assets draws it, the size of the side's other marks */
 .library-nav-mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--text-muted); }
 .library-nav-item[aria-current='page'] > .library-nav-mark { color: var(--text); }
+
+/* 素材 › a kind: 一级, where its packs come from (tabs, as a page's own), then 二级, the packs of it (chips) */
+.library-levels { display: flex; flex: none; flex-direction: column; gap: 10px; padding: 0 var(--page-x, 32px); }
+.library-tabs { display: flex; align-items: flex-end; gap: 20px; overflow-x: auto; border-bottom: 1px solid var(--frame-line); scrollbar-width: none; }
+.library-tab { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 34px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-muted); font-size: 13.5px; }
+.library-tab:hover { color: var(--text); }
+.library-tab[aria-selected="true"] { border-color: var(--text); color: var(--text); font-weight: 500; }
+.library-tab small { color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.library-levels .library-places { padding: 0 0 2px; }
