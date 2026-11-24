@@ -15,11 +15,12 @@
 import { onRevealInLibrary } from '@/lib/library-reveal';
 import * as React from 'react';
 import { api, type MediaMade } from '@/api';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
 import { HOST_PANEL_WIDTH, studioHost, workspaceOrigin, type HostPanel } from '@/lib/host';
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
 import type { Plugin } from '@/lib/plugins';
-import { importIntoSaved, refreshSaved, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
+import { OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
+import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
 import { Star, Upload } from 'lucide-react';
@@ -119,8 +120,14 @@ export function useLibraryShown(projectId: string, of: {
   }, [listing, mediaScope, libraryIndex, revealMedia?.path]);
   const [savedDirectory, setSavedDirectory] = React.useState('');
   const [savedQuery, setSavedQuery] = React.useState('');
-  const libraryView = libraryPlace ? (libraryPlace === 'recent' ? 'recent' : libraryPlace.startsWith('collection:') ? libraryPlace : 'all') : '';
-  const savedRead = useSavedListing(mediaScope !== 'project', true, libraryPlace ? { view: libraryView } : { base: relOf(mediaScope), at: savedDirectory, query: savedQuery });
+  const libraryView = libraryPlace ? (libraryPlace === 'recent' ? 'recent' : libraryPlace === 'starred' ? 'starred' : libraryPlace.startsWith('collection:') ? libraryPlace : 'all') : '';
+  /* a pack of the person's own (lib/own-packs), or one of its parts: every file in its folder */
+  const ownPackAt = libraryPlace?.startsWith('ownpack:') ? libraryPlace.slice('ownpack:'.length) : null;
+  const savedRead = useSavedListing(mediaScope !== 'project', true, ownPackAt ? { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${ownPackAt}`, view: 'all' }
+    : libraryPlace ? { view: libraryView } : { base: relOf(mediaScope), at: savedDirectory, query: savedQuery });
+  const ownPacksAll = useOwnPacks();
+  const lang = useLanguage();
+  const ownPackName = ownPackAt ? (() => { const [id, part] = ownPackAt.split('/'); const pack = ownPacksAll.find((p) => p.id === id); return part ?? (pack ? packTitle(pack, lang) : id); })() : null;
   const starredNow = useStarredSaved();
   /* a smart collection: what matches its rule (lib/library-meta) */
   const savedListing = React.useMemo(() => (smart?.rule && savedRead.ready
@@ -148,7 +155,7 @@ export function useLibraryShown(projectId: string, of: {
 
   return {
     refOfFile, referOutside, onLibraryDownloadFailed, saveThings, saveFiles,
-    mediaScope, switchMedia, folders, revealMedia, setRevealMedia, mediaRevealed, libraryIndex, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, libraryPlace, shelf,
+    mediaScope, switchMedia, folders, revealMedia, setRevealMedia, mediaRevealed, libraryIndex, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, libraryPlace, shelf, ownPackAt, ownPackName,
     showFile, askedInHand,
   };
 }
@@ -167,7 +174,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     missingMedia, findMissing, madeWords,
     canvasOpen, setCanvasOpen, requestCanvasFiles,
     refOfFile, referOutside, onLibraryDownloadFailed, saveFiles,
-    mediaScope, switchMedia, folders, revealMedia, mediaRevealed, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, askedInHand, libraryPlace, shelf,
+    mediaScope, switchMedia, folders, revealMedia, mediaRevealed, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, askedInHand, libraryPlace, shelf, ownPackAt, ownPackName,
     toast, showWorkbench, setSettingsOpen,
     libraryPane: pane, updateWorkspace, setPanelWidth,
   } = frame;
@@ -226,7 +233,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   };
   /* the film's files that came from the Library: said so on their tiles */
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
-  const libraryPlaceName = libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
+  const libraryPlaceName = ownPackName ? ownPackName : libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
     : shelf?.collections.find((c) => libraryPlace?.endsWith(`:${c.id}`))?.name;
   /* where the drawer writes the way out of a try when no workbench has a place for it */
   const noDismiss = React.useRef<() => boolean>(() => false);
@@ -266,7 +273,9 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onBring={(paths, into, mode) => savedActions.bring(paths, into, mode)}
       {...(studioHost?.refer ? { onReferFile: (file: WorkspaceResource) => void referOutside(file) } : {})}
       scope="saved"
-      browser={{ menu: libraryMenu, badge: libraryBadge, ...(libraryPlace ? { flat: true, ...(libraryPlace === 'recent' ? { recent: true } : {}) } : {}) }}
+      browser={{ menu: libraryMenu, badge: libraryBadge, ...(libraryPlace ? { flat: true, ...(libraryPlace === 'recent' ? { recent: true } : {}) } : {}),
+        /* a pack of one's own, empty: what goes in it, and the way to */
+        ...(ownPackAt ? { empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } } : {}) }}
       onAdd={canvasOpen ? (file) => { void requestCanvasFiles(file.path, true); } : library ? (file) => library.add(file, true) : undefined}
     />
   ) : (

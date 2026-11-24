@@ -21,10 +21,11 @@ import * as React from 'react';
 import {
   ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown,
 } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
+import { inOwnPacks, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
@@ -92,6 +93,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
   const view = spot;
   const [opened, setOpened] = React.useState<string | null>(null);
+  const ownAll = useOwnPacks();
+  const language = useLanguage();
   const [browseScope, setBrowseScope] = React.useState('');
   const browseDismiss = React.useRef<() => boolean>(() => false);
   const browseActions = React.useMemo<LibraryActions>(() => ({ add: (item) => openInAssets(item.cat, item.group, item.kind), tryOut: () => {} }), []);
@@ -140,7 +143,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const words = query.trim().toLowerCase();
   const shown = React.useMemo(() => {
     if (!listing.ready) return null;
-    const keep = listing.files.filter((file) => matchesRule(file, listing.meta[file.path], rule, starred)
+    const keep = listing.files.filter((file) => !inOwnPacks(file.path) && matchesRule(file, listing.meta[file.path], rule, starred)
       && (spot !== 'film' || film.inFilm.has(file.path))
       && (folder || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
     return { ...listing, files: keep };
@@ -193,7 +196,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       { id: 'rating', icon: <Star size={14} fill="currentColor" />, label: t('desktopNavigation.libRating'),
         submenu: [5, 4, 3, 2, 1, 0].map((n) => ({ id: `r${n}`, label: n ? '★'.repeat(n) : t('desktopNavigation.libNoRating'), onSelect: () => void libraryMeta.edit(paths, { rating: n }) })) },
       /* into 素材: a pack of the person's own (the files stay in 文件) */
-      { id: 'asset', icon: <Package size={14} />, label: t('desktopNavigation.libAddToAssets'), submenu: assetPackItems(shelf, paths, t('desktopNavigation.libNewPackName'), (id) => choose(`cat:media:mine:${id}`)) },
+      { id: 'asset', icon: <Package size={14} />, label: t('desktopNavigation.libAddToAssets'), submenu: assetPackItems(ownAll, paths, t('desktopNavigation.libNewPackName'), language, (pack) => choose(`cat:${pack.kind}`)) },
       ...(spot.startsWith('collection:') && collection ? [{ id: 'out', icon: <X size={14} />, label: t(collection.pack ? 'desktopNavigation.libRemoveFromPack' : 'desktopNavigation.libRemoveFromCollection'), onSelect: () => void libraryMeta.collection('remove', { id: collection.id, paths }) }] : []),
       { id: 'tags', icon: <Hash size={14} />, label: t('desktopNavigation.libAddTags'), onSelect: () => { setSelection(list); if (list.length === 1) setPicked(list[0]!); setTagFocus((n) => n + 1); } },
       ...(projectId ? [{ id: 'film', icon: <Plus size={14} />, label: t('desktopNavigation.libAddHere'), onSelect: () => { for (const f of list) void takeIntoFilm(projectId, f).catch(() => {}); } }] : []),
@@ -214,7 +217,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     : folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
     : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
-  const note = kindSpot ? (kindSpot.cat === 'voice' ? undefined : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
+  const note = kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
     : spot === 'packs' ? t('desktopNavigation.libPacksNote')
     : paneSpot ? t('desktopNavigation.libToolsNote')
     : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
@@ -402,7 +405,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         {/* the file picked (or the files): its own column, as high as the side on the left */}
         {chosen.length && !kindSpot && !paneSpot ? (
           <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
-            onClose={() => { setPicked(null); setSelection([]); }} onCollectionMade={madeCollection} onPackMade={() => choose('cat:media')} />
+            onClose={() => { setPicked(null); setSelection([]); }} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} />
         ) : null}
       </div>
     </SidePageFrame>
@@ -517,16 +520,16 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
 /* nothing tried in the Library page: nothing failed */
 const NO_STATUS: Partial<Record<string, 'failed'>> = {};
 
-/** A pack of the person's own in the browsed drawer (素材 › 媒体): its files, as 文件 lists them. */
+/** A pack of the person's own in the browsed drawer (素材): its files (a part: its folder's), as 文件 lists them. */
 function SavedPane({ scope }: { scope: string }) {
   const t = useT();
-  const view = scope.startsWith('library:') ? scope.slice('library:'.length) : '';
-  const listing = useSavedListing(Boolean(view), true, { view: view.startsWith('smart:') ? 'all' : view });
+  const own = scope.startsWith('library:ownpack:') ? scope.slice('library:ownpack:'.length) : '';
+  const listing = useSavedListing(Boolean(own), true, { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${own}`, view: 'all' });
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
-  if (!view) return null;
+  if (!own) return null;
   return (
     <MediaPool key={scope} projectId={scope} scope="saved" listing={listing} sources={savedSources} selectedPath={null} onSelectFile={() => {}}
       onImport={onImport} onMove={savedActions.move} onDelete={savedActions.remove} onNewFolder={savedActions.newFolder} onReveal={savedActions.reveal}
-      browser={{ flat: true, empty: { title: t('desktopNavigation.libKindNone'), canImport: false } }} />
+      browser={{ flat: true, empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } }} />
   );
 }

@@ -26,9 +26,9 @@ import {
   answerDefaults, byOpenFilm, inLibrary, makerName, savePack, useDefaultsOffer, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
 } from '@/lib/library';
 import { openPlugins } from '@/lib/plugins-window';
-import { libraryMeta, useLibraryShelf } from '@/lib/library-meta';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
+import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '../ContextMenu';
@@ -72,6 +72,11 @@ const RECORD = 'record';
 const kindsOf = (cat: Category): readonly ResourceKind[] | null =>
   cat === 'media' ? null : cat === 'music' || cat === 'sound' ? ['audio'] : cat === 'sticker' ? ['image'] : ['mg'];
 /** Where the Community says how to make a thing of the library and send it in. */
+
+/* a pack of the person's own as a line (lib/own-packs): `library:ownpack:<pack>[/<part>]` */
+const OWN_LINE = 'library:ownpack:';
+/** A key the shelf keeps for a pack of one's own (its names are any words): a short sum of its name. */
+const orderId = (id: string) => { let h = 5381; for (const ch of id) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0; return h.toString(36); };
 
 /* no line at all (a kind with nothing in it yet) */
 const NO_LINE = { key: '', kind: 'pack', name: '' } as const;
@@ -218,8 +223,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const cat: Category = only ?? (categories.includes(shownCat) ? shownCat : categories.includes('media') ? 'media' : categories[0] ?? 'media');
   /* the plugin whose tab is shown */
   const tab = tabs.find((p) => p.id === cat);
-  /* the Library's collections, for the media's side bar (its 资源库) */
-  const shelf = useLibraryShelf(cat === 'media');
   const [group, setGroup] = React.useState<string>(() => { const g = firstLine(only ?? SHOWN.cat); return browse && (g === NEW_TEXT || g === GENERATE) ? '' : g; });
   /* the line picked in this category, by its key (the media's is the media pane's: `mediaScope`) */
   const [lineKey, setLineKey] = React.useState<string | undefined>(SHOWN.line[only ?? SHOWN.cat]);
@@ -526,8 +529,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { key: 'library:starred', kind: 'view', name: t('desktopNavigation.libStarred'), icon: Star },
   ] : [];
   /* the person's own packs (资源库 › 我的), the media's for now */
-  const minePacks: Line[] = cat === 'media' ? (shelf?.collections ?? []).filter((c) => c.pack).map((c): Line => ({ key: `library:collection:${c.id}`, kind: 'view', name: c.name, icon: Package })) : [];
-  const lines = [...head, ...libraryViews, ...minePacks, ...movable];
+  /* the person's own packs of this kind (lib/own-packs): each a line, its parts (its folders) lines under it; the media
+     pane shows what one holds (shell/library's `library:ownpack:<pack>[/<part>]`) */
+  const ownOfKind = useOwnPacks(cat);
+  const minePacks: Line[] = ownOfKind.map((pack): Line => ({ key: `${OWN_LINE}${pack.id}`, kind: 'view', name: packTitle(pack, lang), icon: Package }));
+  const partLines: Line[] = ownOfKind.flatMap((pack) => pack.parts.map((part): Line => ({ key: `${OWN_LINE}${pack.id}/${part}`, kind: 'view', name: part })));
+  const lines = [...head, ...libraryViews, ...minePacks, ...partLines, ...movable];
   /* the parts a pack names (its 二级: pack.json's optional sections, each its things), by its line */
   type Part = { id: string; name: string; items: string[] };
   const partsOf = (line: Line): Part[] => {
@@ -552,7 +559,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     : line.key === current.key && !(sectioned && wholeShown));
   const pickLine = (line: Line) => {
     SHOWN.line[cat] = line.key; setLineKey(line.key);
-    if (line.kind === 'project' || line.kind === 'folder' || line.kind === 'view') { onMediaScope(line.key); if (cat === 'media') pickGroup(''); }
+    if (line.kind === 'project' || line.kind === 'folder' || line.kind === 'view') { onMediaScope(line.key); pickGroup(''); }
     else pickGroup(line.kind === 'new' ? NEW_TEXT : line.kind === 'presets' ? PRESETS : line.group ?? '');
   };  /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
   type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean };
@@ -618,8 +625,19 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   };
   /* a line's menu: a folder of the person's renamed, shown in the file manager, taken away (a linked one: its link
      only), sent to the Community; a pack taken out of the library (the Community's go back to it) */
-  const lineMenu = (line: Line): ContextMenuItem[] => line.kind === 'view' && minePacks.some((l) => l.key === line.key) ? [
-    { id: 'delete', label: t('desktopNavigation.libPackDelete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void libraryMeta.collection('delete', { id: line.key.slice(line.key.lastIndexOf(':') + 1) }) },
+  const lineMenu = (line: Line): ContextMenuItem[] => ownOf(line) ? (() => {
+    const pack = ownOf(line)!;
+    return [
+      { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'rename', id: pack.id }) },
+      { id: 'part', label: t('assetDrawer.newPart'), icon: <FolderOpen size={14} />, onSelect: () => setNaming({ what: 'part', id: pack.id }) },
+      { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(pack.path) },
+      /* shared as it is: the Community's own kind of pack */
+      { id: 'share', label: t('assetDrawer.sharePackOne'), icon: <Upload size={14} />, onSelect: () => askShare([pack.path]) },
+      { id: 'delete', label: t('assetDrawer.deletePack'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(pack.path) },
+    ];
+  })() : line.kind === 'view' && line.key.startsWith(OWN_LINE) ? [
+    { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
+    { id: 'delete', label: t('assetDrawer.deletePart'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
   ] : line.kind === 'folder' ? [
     ...(studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryBig size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: line.key, at: '' }) }] : []),
     { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(line.key) },
@@ -725,12 +743,25 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   ];
   /* the packs, every one a line however it came (OpenFilm's, others' from the Community, the person's own), in the
      order the person dragged them to (OpenFilm's, others', their own until then); kept by a key the shelf keeps */
-  const packOrder = (line: Line) => (line.kind === 'pack' ? line.key : line.kind === 'presets' ? 'pack:mine/presets' : `pack:mine/${line.key.slice(line.key.lastIndexOf(':') + 1)}`);
+  const packOrder = (line: Line) => (line.kind === 'pack' ? line.key : line.kind === 'presets' ? 'pack:mine/presets' : `pack:mine/${orderId(line.key.slice(OWN_LINE.length))}`);
+  const ownOf = (line: Line) => (line.key.startsWith(OWN_LINE) && !line.key.slice(OWN_LINE.length).includes('/') ? ownOfKind.find((p) => p.id === line.key.slice(OWN_LINE.length)) ?? null : null);
+  /* one of the person's own: its parts (its folders) under it, all of it first */
+  const ownNode = (line: Line): RailNode => {
+    const pack = ownOf(line);
+    const parts = partLines.filter((l) => l.key.startsWith(`${line.key}/`));
+    return { ...ofLine(line), ...(pack && parts.length ? { children: [{ ...ofLine(line), key: `${line.key}#`, name: t('assetDrawer.all') }, ...parts.map(ofLine)] } : {}) };
+  };
   const packLines = inOrder([
     ...packsShown.filter((l) => l.official || l.mark), ...packsShown.filter((l) => !l.official && !l.mark),
     ...minePacks, ...(presetsLine ? [presetsLine] : []),
   ], packOrder, order);
-  const packRail: RailNode[] = packLines.map((l) => ({ ...(l.kind === 'pack' ? packNode(l) : ofLine(l)), grip: packLines.length > 1 }));
+  const packRail: RailNode[] = packLines.map((l) => ({ ...(l.kind === 'pack' ? packNode(l) : ownOf(l) ? ownNode(l) : ofLine(l)), grip: packLines.length > 1 }));
+  /* a pack of one's own being named (a new one, `new`), renamed, or given a part */
+  const [naming, setNaming] = React.useState<{ what: 'new' } | { what: 'rename' | 'part'; id: string } | null>(null);
+  const ownMade = (name: string) => {
+    setNaming(null);
+    void ownPacks.create(name, cat).then((made) => { if (made) pickLine({ key: `${OWN_LINE}${made.id}`, kind: 'view', name }); }, (error: unknown) => setNotice(error instanceof Error ? error.message : String(error)));
+  };
   /* a pack held and moved up or down the side: it is lifted and follows the pointer, the others make room for it;
      let go, it takes its place (Esc: back where it was) */
   const [packDrag, setPackDrag] = React.useState<{ key: string; dy: number; from: number; to: number; size: number } | null>(null);
@@ -816,7 +847,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <button key={node.key} type="button" onClick={node.onPick} aria-pressed={node.on} title={node.grip ? `${node.name}\n${t('assetDrawer.dragToSortPack')}` : node.name}
           data-rail-line={node.line?.key} data-rail-kind={node.line?.kind}
           onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
-          className={`group ${RAIL_BOX} ${node.on ? 'text-[var(--accent)]' : 'text-[var(--text)]'} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
+          className={`group ${RAIL_BOX} ${node.on ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
           {node.grip ? <GripVertical size={13} aria-hidden className="-mr-1 shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
         </button>
@@ -837,7 +868,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             if (!first?.on) first?.onPick?.();
           }}
           onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
-          className={`group ${RAIL_BOX} ${lit ? 'text-[var(--accent)]' : 'text-[var(--text)]'} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
+          className={`group ${RAIL_BOX} ${lit ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
           {node.grip ? <GripVertical size={13} aria-hidden className="shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
           {node.children.length ? (
@@ -849,10 +880,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         {open && node.children.length ? (
           <div className={RAIL_CHILDREN}>
             {node.children.map((child) => (
-              <button key={child.key} type="button" onClick={child.onPick} aria-pressed={child.on} title={child.name}
+              <button key={child.key} type="button" onClick={child.onPick} aria-pressed={child.on} title={child.name} data-rail-child=""
                 data-rail-line={child.line?.key} data-rail-kind={child.line?.kind}
                 onContextMenu={child.line ? (e) => { e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items: lineMenu(child.line!) }); } : undefined}
-                className={`${RAIL_CHILD} ${child.on ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+                className={`${RAIL_CHILD} ${child.on ? RAIL_ON : RAIL_OFF}`}>
                 <span className="min-w-0 flex-1 truncate">{child.name}</span>
                 {child.line?.mark ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} className="shrink-0 text-[var(--text-faint)]" /> : null}
               </button>
@@ -928,20 +959,35 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 what of this category the line picked holds */}
             {/* the voice-over's, the captions' and every category's but the media's: namespaces, as boxes; one that holds
                 others opens to them, each a line of its words (the media's are its folders, below) */}
-            {ownLines ? <div className="flex flex-col gap-2">{nodes.map(railNode)}</div> : <>
+            {ownLines ? <div className="flex flex-col gap-2" data-rail-top="">{nodes.map(railNode)}</div> : <>
               <div className="flex flex-col gap-2" data-rail-top="">{railTop.map(railNode)}</div>
               {packRail.length ? <div aria-hidden className="mx-1 my-1.5 h-px shrink-0 bg-[var(--border)]" /> : null}
               <div className="flex flex-col gap-2" data-rail-packs="">
                 {packRail.map((node, i) => {
                   const key = packOrder(packLines[i]!);
+                  const pack = ownOf(packLines[i]!);
                   return (
-                    <div key={node.key} data-rail-pack={key} style={packShift(i, key)} onPointerDown={(e) => holdPack(e, key)}
+                    <div key={node.key} data-rail-pack={key} style={packShift(i, key)} onPointerDown={naming ? undefined : (e) => holdPack(e, key)}
                       onClickCapture={(e) => { if (packDragged.current) { e.preventDefault(); e.stopPropagation(); } }}>
-                      {railNode(node)}
+                      {pack && naming?.what === 'rename' && naming.id === pack.id
+                        ? <RailName value={node.name} onDone={(name) => { setNaming(null); if (name.trim() && name.trim() !== node.name) void ownPacks.rename(pack.id, name.trim()); }} onCancel={() => setNaming(null)} />
+                        : railNode(node)}
+                      {pack && naming?.what === 'part' && naming.id === pack.id ? (
+                        <div className="mt-2 pl-3"><RailName value={t('assetDrawer.newPartName')} onDone={(name) => { setNaming(null); const safe = safeName(name); if (safe) void savedActions.newFolder(`${pack.path}/${safe}`); }} onCancel={() => setNaming(null)} /></div>
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
+              {/* a pack of one's own made here (of the kinds that hold files): named, then filled */}
+              {(OWN_KINDS as readonly string[]).includes(cat) ? (naming?.what === 'new'
+                ? <div className="mt-2"><RailName value={t('assetDrawer.newPackName')} onDone={ownMade} onCancel={() => setNaming(null)} /></div>
+                : (
+                  <button type="button" data-rail-new-pack="" onClick={() => setNaming({ what: 'new' })}
+                    className="mt-2 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-left text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                    <Plus size={13} aria-hidden className="shrink-0" /><span className="truncate">{t('assetDrawer.newPack')}</span>
+                  </button>
+                )) : null}
             </>}
             {making ? <RailName value={t('assets.newFolder')} onDone={(name) => { setMaking(false); void makeFolder(name); }} onCancel={() => setMaking(false)} /> : null}
             {railMenu ? <ContextMenu x={railMenu.x} y={railMenu.y} flipTo={railMenu.flipTo} items={railMenu.items} onClose={() => setRailMenu(null)} /> : null}
@@ -1090,9 +1136,12 @@ function StarButton({ item, kept, className }: { item: LibraryItem; kept: boolea
 }
 
 /** A namespace of the side bar, as a box (one that opens, its heading); a line under one that opened. */
-const RAIL_BOX = 'flex h-[26px] w-full shrink-0 select-none items-center gap-1 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-left text-[11.5px] font-semibold hover:bg-[var(--bg-pressed)]';
+/* the line shown: a soft ground, as the app's side shows its page; the others quieter */
+const RAIL_ON = 'bg-[var(--bg-pressed)] text-[var(--text)]';
+const RAIL_OFF = 'text-[var(--text-muted)] hover:text-[var(--text)]';
+const RAIL_BOX = 'flex h-7 w-full shrink-0 select-none items-center gap-1 rounded-md px-2.5 text-left text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]';
 const RAIL_CHILDREN = 'mt-2 flex flex-col gap-2';
-const RAIL_CHILD = 'flex h-6 w-full shrink-0 select-none items-center rounded-[4px] px-2.5 text-left text-[11.5px] font-semibold hover:bg-[var(--bg-pressed)] focus-visible:bg-[var(--bg-pressed)]';
+const RAIL_CHILD = 'flex h-6 w-full shrink-0 select-none items-center rounded-md pl-5 pr-2.5 text-left text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]';
 
 /** The sections of the side bars folded, by category and section, kept on this computer. */
 const FOLDED_KEY = 'openfilm.library.folded';

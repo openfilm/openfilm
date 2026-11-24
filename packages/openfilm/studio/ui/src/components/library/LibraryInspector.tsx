@@ -17,6 +17,7 @@ import { studioHost } from '@/lib/host';
 import { libraryMeta, type FileMeta, type LibraryShelf } from '@/lib/library-meta';
 import { openProject } from '@/lib/navigate';
 import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved';
+import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
 import { fileRef } from '@/lib/studio-refs';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
@@ -81,13 +82,14 @@ export function collectionItems(shelf: LibraryShelf | null, paths: string[], new
   ];
 }
 
-/** "Add to Assets": files of 文件 into a pack of the person's own (a new one, or one they have), the files staying put. */
-export function assetPackItems(shelf: LibraryShelf | null, paths: string[], newName: string, onMade: (id: string) => void): ContextMenuEntry[] {
-  const own = (shelf?.collections ?? []).filter((c) => c.pack);
+/** "Add to Assets": files of 文件 copied into a pack of the person's own (lib/own-packs; a new one, or one they have),
+ * as the Community's packs hold their own files. */
+export function assetPackItems(packs: readonly OwnPack[], paths: string[], newName: string, lang: string, onDone: (pack: { id: string; path: string; kind: string }) => void): ContextMenuEntry[] {
+  const into = (pack: { id: string; path: string; kind: string }) => { void savedActions.transfer(paths, pack.path, 'copy').then(() => onDone(pack), () => {}); };
   return [
-    ...own.map((c) => ({ id: c.id, label: c.name, onSelect: () => void libraryMeta.collection('add', { id: c.id, paths }) })),
-    ...(own.length ? [{ id: 'sep-new', separator: true } as const] : []),
-    { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void libraryMeta.collection('create', { name: newName, paths, pack: true }).then((made) => { if (made) onMade(made); }) },
+    ...packs.map((pack) => ({ id: pack.id, label: packTitle(pack, lang), onSelect: () => into(pack) })),
+    ...(packs.length ? [{ id: 'sep-new', separator: true } as const] : []),
+    { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void ownPacks.create(newName, 'media').then((made) => { if (made) into({ ...made, kind: 'media' }); }) },
   ];
 }
 
@@ -111,10 +113,12 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   tagFocus: number;
   onClose: () => void;
   onCollectionMade: (id: string) => void;
-  /** a pack of the person's own just made (素材): shown */
-  onPackMade?: (id: string) => void;
+  /** files copied into a pack of the person's own (素材): its kind, shown */
+  onPackMade?: (kind: string) => void;
 }) {
   const t = useT();
+  const language = useLanguage();
+  const mine = useOwnPacks();
   const tagField = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { if (tagFocus) tagField.current?.focus(); }, [tagFocus]);
   const [said, setSaid] = React.useState<string | null>(null);
@@ -130,7 +134,7 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   /* into 素材: a pack of the person's own */
   const assetMenu = (from: HTMLElement) => {
     const box = from.getBoundingClientRect();
-    setMenu({ x: box.left, y: box.bottom + 6, items: assetPackItems(shelf, paths, t('desktopNavigation.libNewPackName'), onPackMade ?? (() => {})) });
+    setMenu({ x: box.left, y: box.bottom + 6, items: assetPackItems(mine, paths, t('desktopNavigation.libNewPackName'), language, (pack) => onPackMade?.(pack.kind)) });
   };
   const head = (title: string) => (
     <div className="library-details-head">
@@ -202,7 +206,7 @@ function Thumb({ file }: { file: WorkspaceResource }) {
   return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
 }
 
-function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagField, head, said, setSaid, onAssetMenu, menu }: {
+function OneFile({ file, meta, starred, shelf: _shelf, known, projectId, inFilm, tagField, head, said, setSaid, onAssetMenu, menu }: {
   file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inFilm: boolean;
   tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
   onCollectionMenu: (from: HTMLElement) => void; onAssetMenu: (from: HTMLElement) => void; menu: React.ReactNode;
@@ -228,8 +232,6 @@ function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagFiel
     [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
     [t('desktopNavigation.libWhere'), file.dir || '/'],
   ];
-  /* the packs of the person's own it is in (素材) */
-  const inPacks = (shelf?.collections ?? []).filter((c) => c.pack && meta?.id && c.ids?.includes(meta.id));
   const addHere = async () => {
     if (!projectId) return;
     try { const path = await takeIntoFilm(projectId, file); setSaid(path ? t('desktopNavigation.libAdded').replace('{path}', path) : null); }
@@ -299,13 +301,10 @@ function OneFile({ file, meta, starred, shelf, known, projectId, inFilm, tagFiel
               onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (meta?.note ?? '')) void libraryMeta.edit([file.path], { note }); }}
               onKeyDown={(e) => e.stopPropagation()} />
           </div>
-          {/* 素材: the packs of the person's own it is in, and the way into one */}
+          {/* 素材: copied into a pack of the person's own */}
           <div className="library-prop">
-            <span>{t('desktopNavigation.libPackLabel')}</span>
+            <span>{t('desktopNavigation.libAssets')}</span>
             <div className="library-tags">
-              {inPacks.map((c) => (
-                <span key={c.id} className="library-tag">{c.name}<button type="button" aria-label={`${t('desktopNavigation.libRemoveFromPack')} ${c.name}`} onClick={() => void libraryMeta.collection('remove', { id: c.id, paths: [file.path] })}><X size={11} strokeWidth={2.4} /></button></span>
-              ))}
               <button type="button" className="library-tag-add" aria-haspopup="menu" onClick={(e) => onAssetMenu(e.currentTarget)}><Plus size={12} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddToAssets')}</button>
             </div>
           </div>
