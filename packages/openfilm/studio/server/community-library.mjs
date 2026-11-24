@@ -75,6 +75,8 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 let catalog = empty();
 let last = '';
 let checked = 0;
+/** the reading under way began from a kept catalog (nobody waits for it) */
+let keptFirst = false;
 /** @type {Promise<void> | null} */
 let refreshing = null;
 
@@ -424,7 +426,22 @@ async function readV1Live() {
   if (digest !== last) {
     catalog = decode(JSON.parse(bytes.toString('utf8')));
     last = digest;
+    /* kept, as v2's is: the next start (or a network that does not answer) has it at once */
+    if (cacheRoot()) keep(join(v1Dir(cacheRoot()), 'catalog.json'), bytes);
   }
+}
+
+const v1Dir = (/** @type {string} */ root) => join(root, 'community', 'v1');
+/** The v1 catalog kept from the last time it was read: true when there was one. */
+function readV1Kept() {
+  if (!cacheRoot()) return false;
+  try {
+    const bytes = readFileSync(join(v1Dir(cacheRoot()), 'catalog.json'));
+    const digest = sha256(bytes);
+    if (digest !== last) catalog = decode(JSON.parse(bytes.toString('utf8')));
+    last = digest;
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -433,17 +450,22 @@ async function readV1Live() {
  */
 export function refreshCommunity() {
   if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL && !process.env.OPENFILM_LIBRARY_SEED) return Promise.resolve();
-  if (refreshing) return refreshing;
+  /* read again behind a kept one (the first reading): nobody waits for the network for what is here already */
+  if (refreshing) return keptFirst ? Promise.resolve() : refreshing;
   if (Date.now() - checked < REFRESH) return Promise.resolve();
+  /* nothing read yet: what this computer kept from the last time, at once (the network read behind it); so the packs
+     are there from the start and never gone while a slow network answers or does not */
+  const first = !catalog.files.size && !checked && (readV2Kept() || readV1Kept());
+  keptFirst = first;
   refreshing = (async () => {
     try {
       let live = false;
       try { live = await readV2Live(); } catch { live = false; }
       if (!live && catalog.version !== 2 && !readV2Kept()) await readV1Live();
     } catch { /* offline: what was read before stays */ }
-    finally { checked = Date.now(); refreshing = null; }
+    finally { checked = Date.now(); refreshing = null; keptFirst = false; }
   })();
-  return refreshing;
+  return first ? Promise.resolve() : refreshing;
 }
 
 /**

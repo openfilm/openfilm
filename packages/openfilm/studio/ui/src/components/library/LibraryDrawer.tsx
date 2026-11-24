@@ -29,7 +29,7 @@ import {
 import { openPlugins } from '@/lib/plugins-window';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
-import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks } from '@/lib/own-packs';
+import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks, ownPacksKnown } from '@/lib/own-packs';
 import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '../ContextMenu';
@@ -566,7 +566,13 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     SHOWN.line[cat] = line.key; setLineKey(line.key);
     if (line.kind === 'project' || line.kind === 'folder' || line.kind === 'view') { onMediaScope(line.key); pickGroup(''); }
     else pickGroup(line.kind === 'new' ? NEW_TEXT : line.kind === 'presets' ? PRESETS : line.group ?? '');
-  };  /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
+  };
+  /* in the Library: the pack picked last is gone (one of the person's own taken away): the first one picked instead,
+     its things shown (not an empty page with nothing lit); only once the packs are known */
+  const stale = browse && Boolean(picking) && !lines.some((line) => line.key === picking) && current !== NO_LINE
+    && Boolean(index) && (!(picking ?? '').startsWith(OWN_LINE) || ownPacksKnown());
+  React.useEffect(() => { if (stale) pickLine(current); }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
   type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean };
   const railPick = (id: string): RailNode => ({ key: id || 'all', name: '', on: group === id && !(q && id !== RECORD), onPick: () => pickGroup(id) });
   const generationCategory = !browse && actions.generation && GENERATABLE.find((value) => value === cat);
@@ -1232,14 +1238,21 @@ function RailEdge({ width, onWidth }: { width: number; onWidth: (w: number) => v
 function RailName({ value, onDone, onCancel }: { value: string; onDone: (name: string) => void; onCancel: () => void }) {
   const t = useT();
   const done = React.useRef(false);
+  /* Enter keeps the name as it is; a click elsewhere keeps it only when it was written (the name offered, untouched,
+     is no pack: one is never made by looking away) */
+  const entered = React.useRef(false);
   return (
     <input autoFocus defaultValue={value} aria-label={t('assets.rename')} maxLength={120}
       onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done.current = true; onCancel(); }
-        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+        if (e.key === 'Enter') { e.preventDefault(); entered.current = true; e.currentTarget.blur(); }
       }}
-      onBlur={(e) => { if (done.current) return; done.current = true; onDone(e.currentTarget.value); }}
+      onBlur={(e) => {
+        if (done.current) return;
+        done.current = true;
+        if (entered.current || e.currentTarget.value.trim() !== value.trim()) onDone(e.currentTarget.value); else onCancel();
+      }}
       /* the side's own box (RAIL_BOX), its name being written in it: as wide as the side, never wider */
       className="h-[26px] w-full min-w-0 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-[11.5px] font-semibold text-[var(--text)] outline-none ring-1 ring-inset ring-[var(--accent)]" />
   );

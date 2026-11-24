@@ -50,6 +50,8 @@ export function useOwnPacks(kind?: string): OwnPack[] {
   return React.useMemo(() => (packs ?? []).filter((p) => !kind || p.kind === kind), [kind, packs, revision]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** Whether the person's packs have been read yet (before, none is no answer). */
+export const ownPacksKnown = () => packs !== null;
 /** A pack's name in the person's language. */
 export const packTitle = (pack: OwnPack, lang: string) => pack.name[lang] || pack.name.en || pack.id;
 /** Whether a place of the library is a pack of one's own, or in one. */
