@@ -3395,7 +3395,7 @@ export const es: Words = {
     streamChip: 'Sonido {n}',
     streamTitle: 'Sonido {n} de este archivo',
     streamOfTitle: 'Sonido {n} de los {m} que tiene este archivo (una grabación puede guardar aparte el micrófono y el sonido del ordenador)',
-    streamsPlaced: 'Este video tiene más de un sonido: los otros {n} están en pistas de sonido debajo, enlazados a él. Silencia los que no quieras.',
+    streamsPlaced: 'Este video tiene más de un sonido: los otros {n} están en pistas de sonido debajo, enlazados a él, y se oyen todos. Si uno es la mezcla de los demás, silencíalo.',
     menuCopy: 'Copiar',
     menuPaste: 'Pegar',
     menuPasteEmpty: 'Aún no hay nada copiado',

@@ -3410,7 +3410,7 @@ export const en = {
     streamChip: 'Sound {n}',
     streamTitle: "This file's sound {n}",
     streamOfTitle: "Sound {n} of the {m} this file holds (a recording can keep the microphone and the computer's sound apart)",
-    streamsPlaced: "This video holds more than one sound: its other {n} are on sound tracks below it, linked to it. Mute any you don't want.",
+    streamsPlaced: "This video holds more than one sound: its other {n} are on sound tracks below it, linked to it, and every one is heard. If one is a mix of the others, mute it.",
     menuCopy: 'Copy',
     menuPaste: 'Paste',
     menuPasteEmpty: 'Nothing copied yet',

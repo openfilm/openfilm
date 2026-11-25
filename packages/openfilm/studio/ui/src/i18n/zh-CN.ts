@@ -3409,7 +3409,7 @@ export const zhCN: Words = {
     streamChip: '声音 {n}',
     streamTitle: '此文件的第 {n} 路声音',
     streamOfTitle: '此文件 {m} 路声音中的第 {n} 路（录屏常把麦克风和电脑声音分开录）',
-    streamsPlaced: '这段视频有多路声音：其余 {n} 路已放在下方的声音轨上，与画面链接。不需要的可以静音。',
+    streamsPlaced: '这段视频有多路声音：其余 {n} 路已分别放在下方的声音轨上，与画面链接，每一路都会播放。如果其中一路是另外几路的混音，把它静音即可。',
     menuCopy: '复制',
     menuPaste: '粘贴',
     menuPasteEmpty: '还没有复制任何内容',

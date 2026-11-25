@@ -53,7 +53,10 @@ where, and CSS that says how each looks. A page draws a shot.
 - A clip is an element: `<iframe>` a page, `<video>`, `<img>` a still picture, `<audio>` a sound, holding nothing.
   - `src`: its file, relative to film.html. Which seconds of it play is a media fragment: `#t=in,out` in the file's
     own seconds, `#t=in` to its end; without one, all of it. A still, or a page without a `duration`, has no end:
-    its `#t=0,length` is required, and is how long it stays.
+    its `#t=0,length` is required, and is how long it stays. A file with several sounds (a recording with the
+    microphone and the computer's sound apart): an `<audio>` of it plays its first, or the one its fragment names by
+    number, as Media Fragments name a track: `#track=2`, with a part `#t=12,15&track=2`. A `<video>`'s own sound is
+    its first.
   - `id`: unique across the film; without it, the file's name.
   - `at`: where it starts on the film, in seconds from 0 (default 0).
   - `speed` on videos and sounds: the playback rate, 0.1 to 100, sound keeping its pitch. The clip lasts

@@ -3390,7 +3390,7 @@ export const ko: Words = {
     streamChip: '소리 {n}',
     streamTitle: '이 파일의 {n}번째 소리',
     streamOfTitle: '이 파일에 있는 소리 {m}개 중 {n}번째 (녹화는 마이크와 컴퓨터 소리를 따로 담기도 합니다)',
-    streamsPlaced: '이 비디오에는 소리가 여러 개 있습니다. 나머지 {n}개는 아래 사운드 트랙에 놓이고 화면과 연결되었습니다. 필요 없는 것은 음소거하세요.',
+    streamsPlaced: '이 비디오에는 소리가 여러 개 있습니다. 나머지 {n}개는 아래 사운드 트랙에 놓이고 화면과 연결되었으며 모두 재생됩니다. 그중 하나가 다른 소리를 섞은 것이라면 그것을 음소거하세요.',
     menuCopy: '복사',
     menuPaste: '붙여넣기',
     menuPasteEmpty: '아직 복사한 항목이 없습니다',
