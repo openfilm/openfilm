@@ -24,6 +24,7 @@ import { sourcesApi } from '@/lib/project-sources';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { useMyName } from '@/lib/community-profiles';
+import { cached, readCached, setCached } from '@/lib/community-cache';
 import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './CommunitySocial';
 import { wordIn } from '@/lib/community-words';
 import { ContextMenu } from '../ContextMenu';
@@ -860,20 +861,34 @@ export function PeopleList({ name, which, onOpen, onChanged }: {
   name: string; which: 'followers' | 'following'; onOpen: (person: CommunityPerson) => void; onChanged?: () => void;
 }) {
   const t = useT();
-  const [list, setList] = React.useState<{ people: CommunityPerson[]; next: string | null; signedIn: boolean } | 'failed' | null>(null);
+  type Page = { people: CommunityPerson[]; next: string | null; signedIn: boolean };
+  /* the first page as read last, at once (lib/community-cache, kept on this computer), read again under it */
+  const key = `people:${name}:${which}`;
+  const [list, setList] = React.useState<Page | 'failed' | null>(() => cached<Page>(key) ?? null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState<string | null>(null);
-  const read = React.useCallback((before: string | null = null) => {
-    void shareApi.people(name, which, before).then((page) => setList((had) => ({ ...page, people: before && had && had !== 'failed' ? [...had.people, ...page.people] : page.people })),
-      () => setList((had) => had ?? 'failed'));
-  }, [name, which]);
-  React.useEffect(() => { setList(null); read(); }, [read]);
+  React.useEffect(() => {
+    let live = true;
+    setList(cached<Page>(key) ?? null);
+    void readCached(key, () => shareApi.people(name, which), true).then((page) => { if (live) setList(page); }, () => { if (live) setList((had) => had ?? 'failed'); });
+    return () => { live = false; };
+  }, [key, name, which]);
+  const more = (before: string) => {
+    void shareApi.people(name, which, before).then((page) => setList((had) => ({ ...page, people: had && had !== 'failed' ? [...had.people, ...page.people] : page.people })), () => {});
+  };
+  /* followed or not at once, as the service then says (back as it was if it says no) */
+  const mark = (who: string, following: boolean) => setList((had) => {
+    if (!had || had === 'failed') return had;
+    const next = { ...had, people: had.people.map((p) => (p.name === who ? { ...p, following } : p)) };
+    setCached(key, { ...next, people: next.people.slice(0, cached<Page>(key)?.people.length ?? next.people.length) }, true);
+    return next;
+  });
   const follow = (person: CommunityPerson) => {
+    const on = !person.following;
     setBusy(person.name); setSaid(null);
-    void shareApi.follow(person.name, !person.following).then((r) => {
-      onChanged?.();
-      setList((had) => (!had || had === 'failed' ? had : { ...had, people: had.people.map((p) => (p.name === person.name ? { ...p, following: r.following ?? !person.following } : p)) }));
-    }, (e) => setSaid(e instanceof Error ? e.message : String(e))).finally(() => setBusy(null));
+    mark(person.name, on);
+    void shareApi.follow(person.name, on).then((r) => { onChanged?.(); mark(person.name, r.following ?? on); },
+      (e) => { mark(person.name, !on); setSaid(e instanceof Error ? e.message : String(e)); }).finally(() => setBusy(null));
   };
   return (
     <>
@@ -900,7 +915,7 @@ export function PeopleList({ name, which, onOpen, onChanged }: {
                 ))}
               </ol>
             )}
-      {list && list !== 'failed' && list.next ? <button type="button" className={styles.peopleMore} onClick={() => read(list.next)}>{t('communityHome.peopleMore')}</button> : null}
+      {list && list !== 'failed' && list.next ? <button type="button" className={styles.peopleMore} onClick={() => more(list.next!)}>{t('communityHome.peopleMore')}</button> : null}
       {said ? <p role="status" className={styles.peopleNote}>{said}</p> : null}
     </>
   );

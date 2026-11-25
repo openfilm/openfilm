@@ -14,13 +14,14 @@ import React from 'react';
 import { ArrowUpRight, ChevronRight, FileText, LayoutDashboard, Loader2, MessageSquare, SquareLibrary, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { showPluginsLine } from '@/lib/plugins-window';
-import { shareApi, worksApi, type CommunityPerson, type CommunityProfile, type Work } from '@/lib/community-share';
+import { shareApi, type CommunityPerson, type CommunityProfile, type Work } from '@/lib/community-share';
+import { cached, readCached } from '@/lib/community-cache';
 import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-social';
 import { TUTORIALS, tutorialUrl } from '@/lib/community-tutorials';
 import { PublishMenu, usePublishItems } from '../CommunityFrame';
 import { MakerMark, PeopleList } from './CommunityHome';
 import { Comment, ago } from './CommunitySocial';
-import { FirstWork, TONE, readDrafts, type WorkLook } from './MyWorks';
+import { FirstWork, TONE, readDrafts, useMyWorks, type WorkLook } from './MyWorks';
 import styles from './CreatorStudio.module.css';
 
 export type StudioSection = 'overview' | 'works' | 'comments' | 'followers';
@@ -80,16 +81,8 @@ export function CreatorStudio({ section, profile, title, note, noHead = false, c
 /* 1.2K, 38.4K: counts as people read them at a glance */
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
-/** The person's works as the Community lists them (read once per section shown, and again when `stamp` changes). */
-function useWorks(stamp = 0) {
-  const [read, setRead] = React.useState<{ signedIn: boolean; works: Work[] } | 'failed' | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    void worksApi.mine().then((r) => { if (live) setRead(r); }, () => { if (live) setRead('failed'); });
-    return () => { live = false; };
-  }, [stamp]);
-  return read;
-}
+/** The person's works as the Community lists them: what was read last at once, read again under it (MyWorks useMyWorks). */
+const useWorks = () => useMyWorks().read;
 
 /** A work's likes and comments as its page in the Community counts them now (else as the list said). */
 function useCounts(look: (w: Work) => WorkLook) {
@@ -102,16 +95,27 @@ function useCounts(look: (w: Work) => WorkLook) {
 }
 
 interface Said { comment: CommunityComment; entry: string; work: Work }
-/** What people said on the person's live works, the newest first (`stamp`: read again). */
+type Comments = { comments: CommunityComment[]; count: number };
+/* every work's comments together, the newest first, none taken down */
+const together = (lists: Said[][]) => lists.flat().filter((x) => !x.comment.removed).sort((a, b) => (a.comment.createdAt < b.comment.createdAt ? 1 : -1));
+/**
+ * What people said on the person's live works, the newest first: what was read last at once (lib/community-cache), each
+ * work's read again under it (`stamp`: after an answer or a removal, at once).
+ */
 function useCommentsOn(works: Work[], look: (w: Work) => WorkLook, stamp = 0): Said[] | null {
-  const [items, setItems] = React.useState<Said[] | null>(null);
   const pairs = works.map((w) => ({ work: w, entry: look(w).entry ?? w.entry })).filter((p): p is { work: Work; entry: string } => Boolean(p.entry));
   const key = pairs.map((p) => p.entry).join('|');
+  const kept = () => {
+    const lists = pairs.map((p) => cached<Comments>(`comments:${p.entry}`)?.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })));
+    return lists.every(Boolean) ? together(lists as Said[][]) : null;
+  };
+  const [items, setItems] = React.useState<Said[] | null>(kept);
   React.useEffect(() => {
     let live = true;
-    if (!pairs.length) { setItems([]); return () => { live = false; }; }
-    void Promise.all(pairs.map((p) => commentsApi.list(p.entry).then((r) => r.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })), () => [] as Said[])))
-      .then((lists) => { if (live) setItems(lists.flat().filter((x) => !x.comment.removed).sort((a, b) => (a.comment.createdAt < b.comment.createdAt ? 1 : -1))); });
+    setItems((now) => kept() ?? now);
+    void Promise.all(pairs.map((p) => readCached(`comments:${p.entry}`, () => commentsApi.list(p.entry))
+      .then((r) => r.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })), () => cached<Comments>(`comments:${p.entry}`)?.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })) ?? [])))
+      .then((lists) => { if (live) setItems(together(lists)); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the works or the stamp change, not the look's identity
   }, [key, stamp]);
@@ -141,13 +145,16 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   const works = read && read !== 'failed' ? read.works : [];
   const live = works.filter((w) => w.state === 'listed');
   const said = useCommentsOn(live, look);
-  const [followers, setFollowers] = React.useState<CommunityPerson[] | null>(null);
+  /* the newest followers: the list as read last at once (the Followers section's, lib/community-cache), read again under it */
+  type People = { people: CommunityPerson[]; next: string | null; signedIn: boolean };
+  const peopleKey = profile ? `people:${profile.name}:followers` : null;
+  const [followers, setFollowers] = React.useState<CommunityPerson[] | null>(() => (peopleKey ? cached<People>(peopleKey)?.people ?? null : null));
   React.useEffect(() => {
-    if (!profile) return undefined;
+    if (!profile || !peopleKey) return undefined;
     let on = true;
-    void shareApi.people(profile.name, 'followers').then((r) => { if (on) setFollowers(r.people); }, () => { if (on) setFollowers([]); });
+    void readCached(peopleKey, () => shareApi.people(profile.name, 'followers'), true).then((r) => { if (on) setFollowers(r.people); }, () => { if (on) setFollowers((now) => now ?? []); });
     return () => { on = false; };
-  }, [profile]);
+  }, [profile, peopleKey]);
   const drafts = React.useMemo(() => readDrafts(), []);
   const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' }); };
   const openWork = (w: Work) => showPluginsLine('publish', look(w).entry ?? w.entry ?? w.key);

@@ -18,6 +18,8 @@ import { useOwnPacks } from '@/lib/own-packs';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { CommentsSection } from './CommunitySocial';
 import { useSocial } from '@/lib/community-social';
+import { useCached } from '@/lib/community-cache';
+import { useMyName } from '@/lib/community-profiles';
 
 type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'drafts' | 'withdrawn';
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
@@ -68,6 +70,17 @@ export function readDrafts(): Draft[] {
   return out;
 }
 
+/**
+ * The person's works as the Community lists them: what was read last at once (kept on this computer too), read again
+ * under it (when older than half a minute, after a share ended: `stamp`, or asked: `reload`). Shared by 作品管理 and
+ * the creator studio's other sections, so going between them reads nothing again.
+ */
+export function useMyWorks(stamp = 0): { read: { signedIn: boolean; works: Work[] } | 'failed' | null; reload: () => void } {
+  const me = useMyName();
+  const { value, failed, reload } = useCached(`works:mine:${me ?? ''}`, worksApi.mine, { persist: true, stamp });
+  return { read: value ?? (failed ? 'failed' : null), reload };
+}
+
 export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFocus }: {
   /** a share ended: read again */
   stamp: number;
@@ -82,23 +95,17 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
 }) {
   const t = useT();
   const language = useLanguage();
-  const [read, setRead] = React.useState<{ signedIn: boolean; works: Work[] } | 'failed' | null>(null);
-  const [again, setAgain] = React.useState(0);
+  const { read, reload } = useMyWorks(stamp);
   const [state, setState] = React.useState<State>('all');
   const [kind, setKind] = React.useState<Kind>('all');
   const [query, setQuery] = React.useState('');
   const [sort, setSort] = React.useState<'updated' | 'likes'>('updated');
   const [drafts, setDrafts] = React.useState<Draft[]>(() => readDrafts());
-  React.useEffect(() => {
-    let live = true;
-    void worksApi.mine().then((r) => { if (live) setRead(r); }, () => { if (live) setRead('failed'); });
-    setDrafts(readDrafts());
-    return () => { live = false; };
-  }, [stamp, again]);
+  React.useEffect(() => { setDrafts(readDrafts()); }, [stamp]);
   const works = read && read !== 'failed' ? read.works : [];
   const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' }); };
   const open = focus ? works.find((w) => w.entry === focus || w.key === focus || look(w).entry === focus) ?? null : null;
-  if (open) return <WorkPage work={open} look={look(open)} when={when} ownSkills={ownSkills} onShareSkill={onShareSkill} onBack={() => onFocus(null)} onChanged={() => setAgain((n) => n + 1)} />;
+  if (open) return <WorkPage work={open} look={look(open)} when={when} ownSkills={ownSkills} onShareSkill={onShareSkill} onBack={() => onFocus(null)} onChanged={reload} />;
   if (focus && read === null) return <p className="py-10"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
 
   const ofKind = (w: Work) => kind === 'all' || kindOf(w) === kind;
@@ -152,7 +159,7 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
         </div>
         {!shown.length && !shownDrafts.length ? <p className="px-3 py-8 text-[14px] text-[var(--text-faint)]">{t('works.noneFiltered')}</p> : null}
         <ul className="min-w-[780px]">
-          {shown.map((w) => { const l = look(w); return <WorkRow key={w.key} work={w} look={l} when={when} onOpen={() => onFocus(l.entry ?? w.entry ?? w.key)} onChanged={() => setAgain((n) => n + 1)} ownSkills={ownSkills} onShareSkill={onShareSkill} />; })}
+          {shown.map((w) => { const l = look(w); return <WorkRow key={w.key} work={w} look={l} when={when} onOpen={() => onFocus(l.entry ?? w.entry ?? w.key)} onChanged={reload} ownSkills={ownSkills} onShareSkill={onShareSkill} />; })}
           {shownDrafts.map((d) => (
             <li key={d.key} className={`group grid ${COLUMNS} items-center gap-x-4 border-b border-[var(--border)] px-3 py-3`} data-work-draft={d.key}>
               <span className="flex min-w-0 items-center gap-3">

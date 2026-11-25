@@ -49,6 +49,7 @@ import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { CommunityHome, CreatorCard, CreatorPage, MakerMark, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview } from './CreatorStudio';
+import { dropCached } from '@/lib/community-cache';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -1693,10 +1694,21 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
     /* a new name: its page is under it now */
     if (words.name && saved.profile.name !== name) showPluginsLine(`author:${saved.profile.name}`);
   };
+  /* followed or not at once, the count with it, then as the service says (back as it was if it says no) */
   const onFollow = async (on: boolean) => {
-    const r = await shareApi.follow(name, on);
-    setFollowing(r.following ?? on);
-    if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
+    const before = { following, followers: profile?.followers };
+    setFollowing(on);
+    setProfile((p) => (p ? { ...p, followers: Math.max(0, (p.followers ?? 0) + (on === before.following ? 0 : on ? 1 : -1)) } : p));
+    try {
+      const r = await shareApi.follow(name, on);
+      setFollowing(r.following ?? on);
+      if (typeof r.followers === 'number') setProfile((p) => (p ? { ...p, followers: r.followers } : p));
+      dropCached(`people:${name}:`);
+    } catch (e) {
+      setFollowing(before.following);
+      setProfile((p) => (p ? { ...p, ...(before.followers === undefined ? {} : { followers: before.followers }) } : p));
+      throw e;
+    }
   };
   /* one's own page with no picture: the account's, shown at once and kept on the page */
   /* the picture shown is the one given (ProfileSettings), as everyone sees it; none, the first letter of the name */
