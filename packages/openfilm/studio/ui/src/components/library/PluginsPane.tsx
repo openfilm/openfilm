@@ -538,7 +538,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   );
   const kindName = (kind: FeatureKind) => (inPage && kind === 'media' ? t('communityHome.mediaKind') : t(isCodeKind(kind) ? `assetDrawer.view_${kind}` : `assetDrawer.cat_${kind}`));
   /* the kind of film an example is, in words (none: Other) */
-  const exampleKind = (c: string | null) => { if (!c) return t('assetDrawer.examplesOther'); const key = `gallery.cat.${c}`; const said = t(key); return said === key ? c : said; };
+  const exampleKind = (c: string | null) => { if (!c) return t('assetDrawer.examplesOther'); const key = `gallery.cat.${c === 'music-video' ? 'music' : c}`; const said = t(key); return said === key ? c : said; };
   /* a thing on a picked shelf (the Community's featured.json), whatever its kind: its picture, its name, what kind of
      thing it is and whose; a click opens it as its own page does (an example's page, a thing of the library large over
      the page) */

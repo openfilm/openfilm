@@ -25,7 +25,7 @@ const inFolder = (path: string) => { let p = path.replace(/^<|>$/g, '').replace(
  * it was shared with, its pictures its own files; one shared before that has its notes instead (the Community's
  * document naming it as its film), shown the same way. Nothing while neither is read.
  */
-function FilmDescription({ id }: { id: string }) {
+function FilmDescription({ id, title }: { id: string; /** its name: a README's first heading saying only that is the page's own title, not shown twice */ title: string }) {
   const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null } | null>(null);
   React.useEffect(() => {
     let live = true;
@@ -50,7 +50,10 @@ function FilmDescription({ id }: { id: string }) {
   }, [id]);
   const doc = React.useMemo(() => (said ? parseDoc(said.body) : null), [said]);
   if (!said || !doc) return null;
-  return <div className="mt-8 max-w-[760px]" data-film-description=""><ArticleBody blocks={doc.blocks} picture={said.picture} /></div>;
+  const plain = (text: string) => text.replace(/[`*_~]/g, '').trim().toLowerCase();
+  const first = doc.blocks[0];
+  const blocks = first?.t === 'h' && first.level === 1 && plain(first.text) === plain(title) ? doc.blocks.slice(1) : doc.blocks;
+  return <div className="mt-8 max-w-[760px]" data-film-description=""><ArticleBody blocks={blocks} picture={said.picture} /></div>;
 }
 
 export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: string | null; onBack: () => void }) {
@@ -63,7 +66,7 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const [getting, setGetting] = React.useState<Example | null>(null);
   const scroller = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => { scroller.current?.scrollTo({ top: 0 }); }, [id]);
-  const kindLabel = (c: string) => { const key = `gallery.cat.${c}`; const label = t(key); return label === key ? c : label; };
+  const kindLabel = (c: string) => { const key = `gallery.cat.${c === 'music-video' ? 'music' : c}`; const label = t(key); return label === key ? c : label; };
   const refOf = (e: Example) => ({ kind: 'example' as const, id: e.id, title: e.title, url: e.url, ...(e.description ? { description: e.description } : {}) });
   /* over a film (a project is open): the example, or a part of it, pointed at in its chat; how it was made asked there;
      its canvas laid down on the film's */
@@ -93,7 +96,7 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
           <ExampleDetail key={example.id} example={example} className="" categoryLabel={kindLabel}
             onStart={(e) => setGetting(e)}
             {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}
-            description={<FilmDescription id={example.id} />} />
+            description={<FilmDescription id={example.id} title={example.title} />} />
         ) : (
           <p role="status" className="py-14 text-center text-[13px] text-[var(--text-muted)]">{examples ? t('gallery.empty') : t('gallery.loading')}</p>
         )}
