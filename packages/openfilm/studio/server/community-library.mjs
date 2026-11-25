@@ -13,6 +13,7 @@
  * before or now, keeps one copy. The v2 catalog read last and its shards are kept there too (`community/v2/`), so the
  * library works offline once it has been online.
  */
+import { wordsOf } from './community-words.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -68,14 +69,14 @@ export function useCommunityCache(cache) { cacheRoot = cache; }
  * (`textmotion`: its `vars` for the line of words, its `slot` in, loop or out), a clip animation (`motion` with no
  * place: its keyframes of one `slot`), a cover's look (`cover`: its page `src` under files/, the `props` the person
  * changes, its `layout` frame or design, the films it `suits`).
- * @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion' | 'fade' | 'textmotion' | 'cover', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, energy?: number, bpm?: number, loop?: boolean, cover?: string, uses?: string[], music?: string, fade?: string, slot?: 'in' | 'loop' | 'out', props?: Record<string,string>[], layout?: 'frame' | 'design', suits?: string[] }} Item
+ * @typedef {{ group: string, id: string, cid?: string, cat: string, kind: 'sound' | 'page' | 'file' | 'textstyle' | 'look' | 'group' | 'motion' | 'fade' | 'textmotion' | 'cover', name: Record<string,string>, durationMs: number, tags: string[], about: string, by: string, src?: string, place?: 'cut', media?: 'video' | 'image' | 'audio', poster?: string, vars?: Record<string,string>, grade?: Record<string,unknown>, sample?: string, w?: number, h?: number, fit?: number, idle?: string, slots?: number, still?: boolean, low?: boolean, lap?: boolean, motion?: Record<string,unknown>, license?: string, source?: Record<string,unknown>, credit?: string, words?: import('./community-words.mjs').Words, energy?: number, bpm?: number, loop?: boolean, cover?: string, uses?: string[], music?: string, fade?: string, slot?: 'in' | 'loop' | 'out', props?: Record<string,string>[], layout?: 'frame' | 'design', suits?: string[] }} Item
  */
 /**
  * A pack: things of one maker's put together (a music pack of forty pieces), or one thing listed alone, as a pack of
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
  * each category it has things in. It may name its parts (`sections`, each its things by their places here): the side
  * bar shows them under it.
- * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, retired?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[] }} Pack
+ * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, retired?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[], words?: import('./community-words.mjs').Words }} Pack
  */
 /** @typedef {{ items: Item[], groups: Record<string, { id: string, name: Record<string,string>, by: string }[]>, packs: Pack[], files: Map<string, Blob>, bundles: Map<string,string[]>, starter: string[], version: 1 | 2 }} Catalog */
 const empty = () => /** @type {Catalog} */ ({ items: [], groups: {}, packs: [], files: new Map(), bundles: new Map(), starter: [], version: 1 });
@@ -224,7 +225,7 @@ const isObject = (/** @type {unknown} */ v) => Boolean(v) && typeof v === 'objec
  * @param {any} record @param {Pack} pack @param {Catalog} result @param {Set<string>} seen @returns {string | null}
  */
 function decodeThing(record, pack, result, seen) {
-  const { id, version, revision, name, about, tags, by, durationMs, files, license, source, credit } = record ?? {};
+  const { id, version, revision, name, about, tags, by, durationMs, files, license, source, credit, words } = record ?? {};
   const kind = typeof id === 'string' && id.length < 100 ? ITEM.exec(id)?.[1] : undefined;
   if (!kind) {
     if (typeof id === 'string' && ANY_ITEM.test(id)) return null;
@@ -246,7 +247,8 @@ function decodeThing(record, pack, result, seen) {
   const base = `${PREFIX}/${id}-v${version}-${revision}`;
   const slug = id.slice(id.indexOf('/') + 1);
   const basename = `community-${kind}-${slug}`;
-  const common = { cid: id, cat: kind, group: pack.id, name, about, tags, by, durationMs, ...(license ? { license } : {}), ...(isObject(source) ? { source } : {}), ...(credit ? { credit } : {}) };
+  const said = wordsOf(words);
+  const common = { cid: id, cat: kind, group: pack.id, name, about, tags, by, durationMs, ...(license ? { license } : {}), ...(isObject(source) ? { source } : {}), ...(credit ? { credit } : {}), ...(said ? { words: said } : {}) };
   /** @type {Item | null} */
   let item = null;
   /** @type {string[] | null} */
@@ -355,7 +357,7 @@ function decodeV2(json, shardOf, gone = []) {
  * @returns {Pack | null}
  */
 function decodePack(entry, shardOf, result, seen, ids) {
-  const { id, by, name, about, license, version, revision, cover, lone, shard } = entry ?? {};
+  const { id, by, name, about, license, version, revision, cover, lone, shard, words } = entry ?? {};
   if (typeof id !== 'string' || id.length > 100 || typeof by !== 'string' || !NAME2.test(by) || id.split('/')[0] !== by.toLowerCase() || !SLUG2.test(id.split('/')[1] ?? '') ||
       ids.has(id) || !Number.isSafeInteger(version) || version < 1 || !HEX.test(revision) || typeof about !== 'string' || about.length > 300 ||
       !name || !languages.every((lang) => typeof name[lang] === 'string' && name[lang].trim() && name[lang].length <= 60) ||
@@ -365,7 +367,8 @@ function decodePack(entry, shardOf, result, seen, ids) {
   const body = shardOf(shard.sha256);
   if (!body) return null;
   if (body.version !== 2 || body.pack !== id || !Array.isArray(body.items)) throw new Error('Invalid community shard');
-  const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}) });
+  const said = wordsOf(words);
+  const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}), ...(said ? { words: said } : {}) });
   if (isObject(cover) && HEX.test(cover.sha256) && Number.isInteger(cover.bytes) && cover.bytes <= MAX_FILE) {
     pack.cover = `${PREFIX}/packs/${id.split('/')[1]}-v${version}-${revision}/cover.jpg`;
     result.files.set(pack.cover, { sha256: cover.sha256, bytes: cover.bytes });

@@ -125,6 +125,8 @@ export type Example = {
   owner?: string;
   /** someone shared it from OpenFilm: `owner` is their name in the Community, not a GitHub login */
   shared?: true;
+  /** its title and description in every language, as the Community translated them (lib/community-words) */
+  words?: import('./community-words').Words;
 };
 /** The Community's news (studio/server/examples.mjs readNews): its words by language, English always there. */
 export type News = {

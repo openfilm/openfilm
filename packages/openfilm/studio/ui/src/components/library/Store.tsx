@@ -202,7 +202,7 @@ export function ManageButton({ label, items }: { label: string; items: readonly 
  * is at the left and its facts at the right.
  */
 export function DetailShell({ onBack, icon, title, badges, byline, summary, actions, notice, hero, aside, children, data }: {
-  onBack: () => void; icon: React.ReactNode; title: string; badges?: React.ReactNode; byline?: React.ReactNode; summary?: string;
+  onBack: () => void; icon: React.ReactNode; title: string; badges?: React.ReactNode; byline?: React.ReactNode; summary?: React.ReactNode;
   actions?: React.ReactNode; notice?: React.ReactNode;
   /** a picture of it at work, across the page under its head (DocSections PreviewBand) */
   hero?: React.ReactNode;

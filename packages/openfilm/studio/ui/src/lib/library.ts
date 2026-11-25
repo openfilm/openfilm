@@ -22,6 +22,8 @@ export type LibraryNames = Partial<Record<Language, string>> & { en: string };
 export interface LibraryItem {
   /** Its place in the library (`effects/snow`, `sounds/whoosh.m4a`). */
   id: string;
+  /** its words in every language, as the Community translated them (lib/community-words) */
+  words?: import('./community-words').Words;
   /** its category; `media`: a file of the Community's media, kept in one of the person's folders, never in a tab of its own */
   cat: LibraryCategory | 'media';
   group: string;
@@ -111,6 +113,8 @@ export interface LibraryPack {
   id: string;
   name: LibraryNames;
   about?: string;
+  /** its words in every language, as the Community translated them (lib/community-words) */
+  words?: import('./community-words').Words;
   by?: string;
   license?: string;
   version?: number;

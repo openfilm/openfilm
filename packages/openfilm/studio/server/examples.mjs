@@ -32,6 +32,7 @@
  * a short word such as "launch" or "explainer"), `segments` (its parts, so one can be pointed at:
  * `[{ "title": "S2-Hook", "from": 12, "to": 30 }]`).
  */
+import { wordsOf } from './community-words.mjs';
 import { hostedAddress } from './fetch-hosted.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
@@ -53,7 +54,7 @@ const savedIndex = (/** @type {string} */ home) => join(home, 'cache', 'examples
 
 /**
  * @typedef {{ title: string, from: number, to: number }} ExampleSegment
- * @typedef {{ id: string, title: string, description: string, poster: string | null, video: string | null,
+ * @typedef {{ id: string, title: string, description: string, words?: import('./community-words.mjs').Words, poster: string | null, video: string | null,
  *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true }} Example
  *   `shared`: someone shared it from OpenFilm (its `owner` is their name in the Community, not a GitHub login)
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, image: string | null,
@@ -112,6 +113,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
         id: `${owner}.${name}`,
         title: entry.title.trim().slice(0, 80),
         description: typeof entry.description === 'string' ? entry.description.trim().slice(0, 300) : '',
+        ...(wordsOf(entry.words) ? { words: wordsOf(entry.words) } : {}),
         poster,
         video: null,
         duration: exampleSeconds(entry.duration),
@@ -147,6 +149,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
       id,
       title: entry.title.trim().slice(0, 80),
       description: typeof entry.description === 'string' ? entry.description.trim().slice(0, 300) : '',
+      ...(wordsOf(entry.words) ? { words: wordsOf(entry.words) } : {}),
       poster: media(entry.poster),
       video: media(entry.video),
       duration: exampleSeconds(entry.duration),
@@ -250,7 +253,7 @@ export function readFeatured(raw) {
 /**
  * A tutorial the Community lists (its index's `tutorials`): its words, licence, how long it is and how many pictures
  * it holds, the film it goes with; its Markdown and pictures are fetched when it is opened (community-share.mjs).
- * @typedef {{ owner: string, name: string, title: string, description: string, language: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string }} Tutorial
+ * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string }} Tutorial
  */
 
 /** The tutorials an index lists, those well formed. @param {any} raw @returns {Tutorial[]} */
@@ -265,6 +268,7 @@ export function readTutorials(raw) {
       license: typeof t.license === 'string' ? t.license : 'CC0-1.0', version: Number.isInteger(t.version) ? t.version : 1,
       length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
       ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),
+      ...(wordsOf(t.words) ? { words: wordsOf(t.words) } : {}),
     }];
   });
 }

@@ -10,7 +10,8 @@
  */
 import React from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, Clapperboard, Copy, EllipsisVertical, FileText, Heart, Loader2, MessageCircle, PencilLine, Puzzle, RefreshCw, Search, Trash2, Upload, UserRound, X } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { LANGUAGES, useLanguage, useT } from '@/i18n';
+import { wordsApi, type EditedField, type WorkWords, type WordsBy } from '@/lib/community-words';
 import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
 import { tutorialAgain, type TutorialDraft } from '@/lib/community-tutorials';
 import { useOwnPacks } from '@/lib/own-packs';
@@ -319,7 +320,9 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
   const t = useT();
   const counted = useCounted(work, look);
   const again = useAgain(work, ownSkills, onShareSkill);
-  const [tab, setTab] = React.useState<'overview' | 'versions' | 'comments'>('overview');
+  const [tab, setTab] = React.useState<'overview' | 'versions' | 'words' | 'comments'>('overview');
+  /* the work as the Community's pages name it: its words are written there */
+  const entry = look.entry ?? work.entry;
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [sure, setSure] = React.useState(false);
   const [said, setSaid] = React.useState<string | null>(null);
@@ -371,7 +374,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
       ) : null}
 
       <div className="mt-7 flex items-center gap-6 border-b border-[var(--frame-line,var(--border))]" role="tablist">
-        {(['overview', 'versions', ...((look.entry ?? work.entry) && work.state === 'listed' ? ['comments' as const] : [])] as const).map((k) => (
+        {(['overview', 'versions', ...(entry && work.state === 'listed' ? ['words' as const, 'comments' as const] : [])] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-work-tab={k}
             className={`relative -mb-px h-10 text-[14px] font-semibold transition ${tab === k ? 'text-[var(--text)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
             {t(`works.tab_${k}`)}{k === 'versions' ? <span className="ml-1.5 text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{work.versions.length}</span> : k === 'comments' ? <span className="ml-1.5 text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{counted.comments}</span> : null}
@@ -399,7 +402,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
               </li>
             ))}
           </ol>
-        ) : (look.entry ?? work.entry) ? <CommentsSection entry={(look.entry ?? work.entry)!} /> : null}
+        ) : tab === 'words' && entry ? <WordsTab entry={entry} /> : entry ? <CommentsSection entry={entry} /> : null}
       </div>
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} items={[
@@ -417,5 +420,96 @@ function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; va
       <dt className="flex items-center gap-1.5 text-[12.5px] text-[var(--text-muted)]">{icon}{label}</dt>
       <dd className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--text)]">{value ?? '—'}</dd>
     </div>
+  );
+}
+
+/**
+ * A work's words in every language, as its author edits them: their own language first (its words: changed, without a
+ * new version, and what OpenFilm translated from them is translated again), then each other one, OpenFilm's
+ * translation or theirs, each saved on its own; one of theirs given back to OpenFilm to translate.
+ */
+function WordsTab({ entry }: { entry: string }) {
+  const t = useT();
+  const [words, setWords] = React.useState<WorkWords | null | 'failed'>(null);
+  React.useEffect(() => {
+    let live = true;
+    void wordsApi.read(entry).then((w) => { if (live) setWords(w); }, () => { if (live) setWords('failed'); });
+    return () => { live = false; };
+  }, [entry]);
+  if (words === null) return <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
+  if (words === 'failed') return <p role="alert" className="py-6 text-[14px] text-[var(--warn)]">{t('words.failed')}</p>;
+  const order = [words.source, ...LANGUAGES.map((l) => l.code).filter((c) => c !== words.source)];
+  return (
+    <div className="max-w-[760px]" data-work-words={entry}>
+      <p className="mb-5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{t('words.note')}</p>
+      <div className="flex flex-col gap-3">
+        {order.map((lang) => <LangWords key={`${lang}:${JSON.stringify(words.langs[lang] ?? {})}`} entry={entry} lang={lang} words={words} onSaved={setWords} />)}
+      </div>
+    </div>
+  );
+}
+
+const LIMITS: Record<EditedField, number> = { name: 60, about: 300, title: 80, description: 300 };
+const BADGE: Record<WordsBy, string> = {
+  source: 'bg-[var(--text)] text-[var(--bg-raised)]',
+  author: 'bg-[color-mix(in_srgb,#2fbf71_18%,transparent)] text-[#2fbf71]',
+  machine: 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-[var(--accent)]',
+  none: 'bg-[var(--bg-field)] text-[var(--text-muted)]',
+};
+
+/** One language of a work's words: whose they are, each word to edit, saved on its own. */
+function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: string; words: WorkWords; onSaved: (words: WorkWords) => void }) {
+  const t = useT();
+  const said = words.langs[lang] ?? { by: {} };
+  const [draft, setDraft] = React.useState<Partial<Record<EditedField, string>>>(() => Object.fromEntries(words.fields.map((f) => [f, said[f] ?? ''])));
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const by = (f: EditedField): WordsBy => said.by[f] ?? 'none';
+  const state: WordsBy = lang === words.source ? 'source' : words.fields.some((f) => by(f) === 'author') ? 'author' : words.fields.some((f) => by(f) === 'machine') ? 'machine' : 'none';
+  const changed = words.fields.filter((f) => (draft[f] ?? '').trim() !== (said[f] ?? '').trim());
+  const valid = words.fields.every((f) => [...(draft[f] ?? '')].length <= LIMITS[f]) && (lang !== words.source || words.fields.every((f) => (draft[f] ?? '').trim()));
+  const write = (what: Partial<Record<EditedField, string>>) => {
+    setBusy(true); setProblem(null);
+    void wordsApi.write(entry, lang, what).then(onSaved, (e) => setProblem(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+  };
+  const name = LANGUAGES.find((l) => l.code === lang)?.name ?? lang;
+  return (
+    <section className="rounded-[12px] border border-[var(--border)] px-4 py-3.5" data-words-lang={lang} data-words-by={state}>
+      <header className="mb-3 flex items-center gap-2">
+        <h3 className="text-[14px] font-semibold text-[var(--text)]">{name}</h3>
+        <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${BADGE[state]}`}>{t(`words.by_${state}`)}</span>
+        <span className="flex-1" />
+        {state === 'author' ? (
+          <button type="button" disabled={busy} onClick={() => write(Object.fromEntries(words.fields.filter((f) => by(f) === 'author').map((f) => [f, ''])))}
+            className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50">{t('words.giveBack')}</button>
+        ) : null}
+      </header>
+      <div className="flex flex-col gap-2.5">
+        {words.fields.map((f) => {
+          const long = f === 'about' || f === 'description';
+          const value = draft[f] ?? '';
+          const field = 'w-full rounded-[8px] border border-[var(--border)] bg-transparent px-3 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)]';
+          return (
+            <label key={f} className="block">
+              <span className="mb-1 flex items-baseline justify-between text-[12px] text-[var(--text-muted)]">{t(`words.field_${f}`)}<span className={`tabular-nums ${[...value].length > LIMITS[f] ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{[...value].length} / {LIMITS[f]}</span></span>
+              {long ? <textarea value={value} rows={2} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} resize-y py-2 leading-relaxed`} />
+                : <input value={value} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} h-9`} />}
+            </label>
+          );
+        })}
+      </div>
+      {changed.length || problem ? (
+        <footer className="mt-3 flex items-center gap-3">
+          <p className={`min-w-0 flex-1 text-[12.5px] ${problem ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{problem ?? (lang === words.source ? t('words.sourceNote') : t('words.authorNote'))}</p>
+          {changed.length ? <button type="button" onClick={() => setDraft(Object.fromEntries(words.fields.map((f) => [f, said[f] ?? ''])))} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button> : null}
+          {changed.length ? (
+            <button type="button" disabled={busy || !valid} onClick={() => write(Object.fromEntries(changed.map((f) => [f, (draft[f] ?? '').trim()])))}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--text)] px-4 text-[13px] font-medium text-[var(--bg-raised)] disabled:opacity-40">
+              {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : null}{t('words.save')}
+            </button>
+          ) : null}
+        </footer>
+      ) : null}
+    </section>
   );
 }

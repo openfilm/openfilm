@@ -22,7 +22,8 @@ import { openExample, showPluginsLine } from '@/lib/plugins-window';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { useMyName } from '@/lib/community-profiles';
-import { OwnWorkActions } from './CommunitySocial';
+import { OwnWorkActions, SaidIn } from './CommunitySocial';
+import { wordIn } from '@/lib/community-words';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -337,13 +338,14 @@ export function TutorialsPage() {
 /** A tutorial the Community wrote: its cover, its title, whose it is and how long. */
 function CommunityTutorialCard({ tutorial, onOpen }: { tutorial: CommunityTutorial; onOpen: () => void }) {
   const t = useT();
+  const language = useLanguage();
   return (
     <button type="button" className={styles.tutorial} onClick={onOpen} data-community-tutorial={`${tutorial.owner}/${tutorial.name}`}>
       <span className={styles.tutorialFrame}>
         <img src={tutorialsApi.cover(tutorial)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
       </span>
       <span className={styles.caption}>
-        <span className={styles.title}>{tutorial.title}</span>
+        <span className={styles.title}>{wordIn(tutorial.words, 'title', language, tutorial.title)}</span>
         <span className={styles.meta}>
           <span>@{tutorial.owner}</span>{byOpenFilm(tutorial.owner) ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} /> : null}
           <span aria-hidden>·</span><span>{t('tutorial.chars').replace('{n}', tutorial.length.toLocaleString())}</span>
@@ -368,8 +370,8 @@ function TutorialReader({ tutorial, onBack }: { tutorial: CommunityTutorial; onB
       <div className={`${styles.column} max-w-[760px]`}>
         <button type="button" onClick={onBack} className="mb-4 inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-muted)] hover:text-[var(--text)]"><ArrowLeft size={15} aria-hidden />{t('tutorial.back')}</button>
         <img src={tutorialsApi.cover(tutorial)} alt="" className="mb-5 aspect-video w-full rounded-[12px] object-cover" />
-        <h2 className="text-[28px] font-semibold leading-tight text-[var(--text)]">{tutorial.title}</h2>
-        <p className="mt-2 text-[14px] text-[var(--text-muted)]">{tutorial.description}</p>
+        <h2 className="text-[28px] font-semibold leading-tight text-[var(--text)]"><SaidIn words={tutorial.words} field="title" text={tutorial.title} /></h2>
+        <p className="mt-2 text-[14px] text-[var(--text-muted)]"><SaidIn words={tutorial.words} field="description" text={tutorial.description} /></p>
         <p className="mt-2 flex items-center gap-1.5 text-[13px] text-[var(--text-faint)]">
           <button type="button" onClick={() => showPluginsLine(`author:${tutorial.owner}`)} className="hover:text-[var(--text)]">@{tutorial.owner}</button>
           <span aria-hidden>·</span><span>{tutorial.license === 'CC-BY-4.0' ? 'CC BY 4.0' : 'CC0'}</span>
@@ -502,7 +504,7 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
     return () => { live = false; };
   }, [name]);
   const resources = React.useMemo(() => [...given, ...tutorials.map((x): CreatorResource => ({
-    key: `tutorial:${x.owner}/${x.name}`, kind: 'tutorials', title: x.title, meta: t('tutorial.chars').replace('{n}', x.length.toLocaleString(language)),
+    key: `tutorial:${x.owner}/${x.name}`, kind: 'tutorials', title: wordIn(x.words, 'title', language, x.title), meta: t('tutorial.chars').replace('{n}', x.length.toLocaleString(language)),
     entry: `tutorial:${x.owner}/${x.name}`.toLowerCase(), cover: () => <img src={tutorialsApi.cover(x)} alt="" loading="lazy" />, onOpen: () => setReading(x),
   }))], [given, tutorials, t, language]);
   const kinds = CREATOR_KINDS.filter((k) => resources.some((r) => r.kind === k));

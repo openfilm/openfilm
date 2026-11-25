@@ -5,7 +5,8 @@
  */
 import { useCommunityService } from '@/lib/community-service';
 import * as React from 'react';
-import { Bookmark, Flag, Heart, LayoutGrid, MessageCircle, Trash2, Reply } from 'lucide-react';
+import { Bookmark, Flag, Heart, Languages, LayoutGrid, MessageCircle, Trash2, Reply } from 'lucide-react';
+import { said, type Words } from '@/lib/community-words';
 import { useLanguage, useT } from '@/i18n';
 import { shareApi } from '@/lib/community-share';
 import { commentsApi, setLiked, setSaved, SocialError, useSocial, type CommunityComment } from '@/lib/community-social';
@@ -58,6 +59,28 @@ export function SocialActions({ entry, comments = true }: { entry: string; comme
       ) : null}
       {note ? <span role="status" className="text-[12.5px] text-[var(--text-muted)]">{note}</span> : null}
     </div>
+  );
+}
+
+/**
+ * A work's words as the person reads them: in their language; when OpenFilm translated them, marked so, with the way
+ * to its author's own words and back (as Airbnb shows a translated listing).
+ */
+export function SaidIn({ words, field, text, className }: { words?: Words | undefined; field: 'about' | 'title' | 'description'; text: string; className?: string }) {
+  const t = useT();
+  const language = useLanguage();
+  const [original, setOriginal] = React.useState(false);
+  const shown = said(words, field, language, text);
+  return (
+    <span className={className} data-said={shown.machine ? (original ? 'original' : 'translated') : undefined}>
+      {original ? shown.original : shown.text}
+      {shown.machine ? (
+        <button type="button" onClick={() => setOriginal(!original)} data-said-toggle=""
+          className="ml-2 inline-flex items-center gap-1 whitespace-nowrap align-baseline text-[12px] text-[var(--text-faint)] hover:text-[var(--text)]">
+          <Languages size={12} aria-hidden />{original ? t('words.showTranslated') : t('words.translatedShowOriginal')}
+        </button>
+      ) : null}
+    </span>
   );
 }
 

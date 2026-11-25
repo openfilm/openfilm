@@ -68,7 +68,8 @@ import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
-import { CommentsSection, OwnWorkActions, SocialActions } from './CommunitySocial';
+import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './CommunitySocial';
+import { wordIn } from '@/lib/community-words';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
@@ -378,7 +379,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     }
     if (w.kind === 'film' && entry) {
       const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
-      if (e) return { title: e.title, cover: <ExampleCover example={e} playing={false} />, meta: e.category ? t(`gallery.cat.${e.category}`) : undefined, onView: () => openExample(e.id) };
+      if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: e.category ? t(`gallery.cat.${e.category}`) : undefined, onView: () => openExample(e.id) };
     }
     if (w.kind === 'tutorial' && entry?.startsWith('tutorial:')) {
       const [owner = '', name = ''] = entry.slice('tutorial:'.length).split('/');
@@ -576,7 +577,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       const packed = new Set((library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone).flatMap((p) => packItems(library, p).map((it) => it.id)));
       const alone = theirThings.filter((it) => !packed.has(it.id));
       const resources: CreatorResource[] = [
-        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: e.title, entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
+        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
         ...mine.map((k): CreatorResource => ({
           key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
           cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
@@ -1464,7 +1465,7 @@ function PackPage({ pack, items, view, lang, here, newer, own = false, onBack, o
     </>
   );
   return (
-    <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about}
+    <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about ? <SaidIn words={pack.words} field="about" text={pack.about} /> : undefined}
       icon={<div className="relative h-[104px] w-[104px] overflow-hidden rounded-[18px] bg-[var(--bg-field)] shadow-[0_8px_24px_rgba(0,0,0,0.18)]"><PackCover pack={pack} first={items[0]} lang={lang} /></div>}
       byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span></>}
       actions={own && entry ? <OwnWorkActions entry={entry} /> : entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions}

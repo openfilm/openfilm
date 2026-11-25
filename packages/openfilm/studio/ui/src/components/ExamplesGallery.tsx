@@ -11,13 +11,14 @@
  */
 import React from 'react';
 import { ArrowLeft, BadgeCheck, Clapperboard, ExternalLink, Flag, MessageCircleQuestion, Play, Workflow, X } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
 import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
 import { readCanvasDoc, type CanvasDoc } from '@/lib/canvas';
 import { Tooltip } from './Tooltip';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { exampleEntry } from '@/lib/community-social';
-import { CommentsSection, OwnWorkActions, SocialActions } from './library/CommunitySocial';
+import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './library/CommunitySocial';
+import { wordIn } from '@/lib/community-words';
 import { useMyName } from '@/lib/community-profiles';
 
 /* an example's canvas, only looked at: the board's code is loaded when one is shown */
@@ -175,6 +176,7 @@ function Picture({ example, playing, fit = 'cover' }: { example: Example; playin
  * it, and (over a film) point the agent at it, each with a line saying what follows.
  */
 function Hero({ example, onOpen, onStart, onReference }: { example: Example; onOpen: () => void; onStart: () => void; onReference?: () => void }) {
+  const language = useLanguage();
   const t = useT();
   const [hover, setHover] = React.useState(false);
   return (
@@ -185,9 +187,9 @@ function Hero({ example, onOpen, onStart, onReference }: { example: Example; onO
       <div className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.8)_0%,rgba(0,0,0,0.3)_45%,rgba(0,0,0,0)_75%)]" />
       <div className="absolute inset-x-0 bottom-0 flex items-end gap-6 p-6">
         <div className="min-w-0 flex-1">
-          <div className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-white">{example.title}</div>
+          <div className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-white">{wordIn(example.words, 'title', language, example.title)}</div>
           <Publisher owner={example.owner} className="mt-1 text-[12.5px] text-white/70" />
-          {example.description ? <div className="mt-1.5 line-clamp-2 max-w-[520px] text-[13px] leading-[19px] text-white/80">{example.description}</div> : null}
+          {example.description ? <div className="mt-1.5 line-clamp-2 max-w-[520px] text-[13px] leading-[19px] text-white/80">{wordIn(example.words, 'description', language, example.description)}</div> : null}
           {example.duration ? <div className="mt-1.5 text-[12px] text-white/55">{clock(example.duration)}</div> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -212,6 +214,7 @@ function HeroAction({ label, hint, onClick, primary = false }: { label: string; 
 }
 
 function ExampleCard({ example, label, onOpen }: { example: Example; label: string | null; onOpen: () => void }) {
+  const language = useLanguage();
   const [hover, setHover] = React.useState(false);
   return (
     <button type="button" onClick={onOpen} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} className="group flex min-w-0 flex-col text-left outline-none">
@@ -220,11 +223,11 @@ function ExampleCard({ example, label, onOpen }: { example: Example; label: stri
         {example.duration ? <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-[1px] font-mono text-[10.5px] text-white">{clock(example.duration)}</span> : null}
       </div>
       <div className="mt-2.5 flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[var(--text)]">{example.title}</span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[var(--text)]">{wordIn(example.words, 'title', language, example.title)}</span>
         {label ? <span className="shrink-0 text-[11.5px] text-[var(--text-faint)]">{label}</span> : null}
       </div>
       <Publisher owner={example.owner} className="mt-0.5 text-[11.5px] text-[var(--text-faint)]" />
-      {example.description ? <div className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-[var(--text-muted)]">{example.description}</div> : null}
+      {example.description ? <div className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-[var(--text-muted)]">{wordIn(example.words, 'description', language, example.description)}</div> : null}
     </button>
   );
 }
@@ -329,9 +332,9 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
         </div>
         <div className="flex min-w-0 flex-col">
           {example.category ? <div className="mb-1 text-[11.5px] font-medium text-[var(--text-muted)]">{categoryLabel(example.category)}</div> : null}
-          <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]">{example.title}</h2>
+          <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]"><SaidIn words={example.words} field="title" text={example.title} /></h2>
           <Publisher owner={example.owner} className="mt-1.5 text-[12.5px] text-[var(--text-muted)]" />
-          {example.description ? <p className="mt-2 text-[13.5px] leading-[20px] text-[var(--text-muted)]">{example.description}</p> : null}
+          {example.description ? <p className="mt-2 text-[13.5px] leading-[20px] text-[var(--text-muted)]"><SaidIn words={example.words} field="description" text={example.description} /></p> : null}
           {example.duration ? <p className="mt-2 text-[12px] text-[var(--text-faint)]">{clock(example.duration)}</p> : null}
           <div className="mt-5 flex flex-col gap-2">
             <button type="button" onClick={copy.run}

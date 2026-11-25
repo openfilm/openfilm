@@ -84,7 +84,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
@@ -1180,6 +1180,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     /* the person's works, by work: how each stands, its versions, its likes and comments (community-share.mjs myWorks) */
     if (parts[0] === 'community' && parts[1] === 'mine' && parts.length === 2 && req.method === 'GET') return json(res, 200, await myWorks());
+    /* a work's words in every language, as its author edits them in 作品管理 */
+    if (parts[0] === 'community' && parts[1] === 'works' && parts[2] === 'words' && parts.length === 3) {
+      if (req.method === 'GET') return json(res, 200, { words: await workWords(String(url.searchParams.get('entry') ?? '')) });
+      if (req.method === 'PUT') return json(res, 200, { words: await setWorkWords(await readJson(req)) });
+    }
     if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'GET') return json(res, 200, { tutorials: await listTutorials() });
     if (parts[0] === 'community' && parts[1] === 'tutorials' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'cover')) && req.method === 'GET') {
       const tutorial = await communityTutorial(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));

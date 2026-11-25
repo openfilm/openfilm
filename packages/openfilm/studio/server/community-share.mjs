@@ -1128,6 +1128,26 @@ function workEntry(/** @type {Submission} */ s) {
  * its versions with how each review went, its likes and comments. Not signed in: `{ signedIn: false, works: [] }`.
  * @param {Options} [o] @returns {Promise<{ signedIn: boolean, works: Work[] }>}
  */
+/**
+ * A work of the person's own, its words in every language and whose each is (theirs, OpenFilm's translation): what
+ * 作品管理 edits (`GET /v1/community/works/words`). @param {string} entry @param {Options} [o]
+ */
+export async function workWords(entry, { fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  return (await ask('GET', `/v1/community/works/words?entry=${encodeURIComponent(entry)}`, { key, fetch: get })).words;
+}
+
+/**
+ * One language of a work's words, written by the person: in their own language its words (no new version), in
+ * another theirs in place of OpenFilm's translation ('' gives it back). @param {unknown} body @param {Options} [o]
+ */
+export async function setWorkWords(body, { fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  return (await ask('PUT', '/v1/community/works/words', { key, body, fetch: get })).words;
+}
+
 export async function myWorks(o = {}) {
   const { signedIn, submissions } = await mySubmissions(o);
   if (!signedIn) return { signedIn, works: [] };

@@ -40,6 +40,8 @@ export function tutorialUrl(tutorial: Tutorial, language: Language): string {
 export interface CommunityTutorial {
   owner: string; name: string; title: string; description: string; language: string; tags: string[]; license: string;
   version: number; length: number; pictures: number; film?: string;
+  /** its title and description in every language, as the Community translated them (lib/community-words) */
+  words?: import('./community-words').Words;
 }
 /** A tutorial opened: its Markdown, and where its cover and pictures are fetched for a while. */
 export interface CommunityTutorialRead {
