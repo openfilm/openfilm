@@ -5,13 +5,13 @@
  * what they shared) and Updates (OpenFilm's news, a new version waiting). Each opens what it is about and is read; a
  * new version is restarted into from where it is told.
  *
- * The panel keeps one size whatever a tab holds (as GitHub's and Linear's inboxes do): its head and tabs stay put, the
- * list under them scrolls, and a tab with nothing says so in the list's middle. The tabs are one control of three equal
- * parts, each with how many in it are unread; ← and → go between them.
+ * Drawn as Manus's notifications are: one size whatever a tab holds (its head and tabs stay put, the list under them
+ * scrolls), the title large, the tabs words with the one shown on a raised pill (← and → go between them), each thing
+ * told under a hair line, and a tab with nothing a bell and 暂无通知 in its middle.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CheckCheck, CircleAlert, CircleCheck, Download, Inbox } from 'lucide-react';
+import { Bell, CheckCheck, CircleAlert, CircleCheck, Download } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
@@ -23,7 +23,7 @@ import styles from './Notifications.module.css';
 type Tab = 'all' | 'activity' | 'updates';
 const TABS: readonly Tab[] = ['all', 'activity', 'updates'];
 /** the panel's height: the same for every tab, less in a short window */
-const PANEL_HEIGHT = 560;
+const PANEL_HEIGHT = 600;
 /** a line of the panel: one thing told, or the likes on one thing (the latest first, and how many more) */
 interface Row { notice: Notice; ids: string[]; others: number; read: boolean }
 
@@ -192,7 +192,7 @@ export function NotificationsButton() {
       </li>
     );
   };
-  const empty = tab === 'updates' ? t('notifications.noneUpdates') : service === 'unavailable' && tab === 'activity' ? t('notifications.noCommunity')
+  const empty = tab === 'updates' ? t('notifications.none') : service === 'unavailable' && tab === 'activity' ? t('notifications.noCommunity')
     : !told.signedIn && tab === 'activity' ? t('notifications.signIn') : t('notifications.none');
   const label = unread ? t('notifications.titleUnread').replace('{n}', String(unread)) : t('notifications.title');
   return (
@@ -207,22 +207,20 @@ export function NotificationsButton() {
           style={{ left: place.left, bottom: place.bottom, height: place.height }}>
           <header className={styles.head}>
             <h2>{t('notifications.title')}</h2>
-            {/* always there (faint with nothing unread), so the head never changes as things are read */}
-            <button type="button" className={styles.allRead} disabled={!unread} onClick={() => void markNotificationsRead()} title={t('notifications.allRead')} aria-label={t('notifications.allRead')}>
-              <CheckCheck size={16} aria-hidden />
-            </button>
+            {/* while something is unread (the head is one height either way) */}
+            {unread ? (
+              <button type="button" className={styles.allRead} onClick={() => void markNotificationsRead()} title={t('notifications.allRead')} aria-label={t('notifications.allRead')}>
+                <CheckCheck size={16} aria-hidden />
+              </button>
+            ) : null}
           </header>
           <div className={styles.tabs} role="tablist" aria-label={t('notifications.title')}>
-            {TABS.map((id) => {
-              const count = rowsIn(id).filter((row) => !row.read).length;
-              return (
-                <button key={id} id={`${ids}-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`${ids}-list`} tabIndex={tab === id ? 0 : -1}
-                  onClick={() => pickTab(id)} onKeyDown={tabKeys} data-notifications-tab={id}>
-                  <span>{t(`notifications.tab_${id}`)}</span>
-                  {count ? <span className={styles.count} aria-label={`${count} ${t('notifications.unread')}`}>{count > 99 ? '99+' : count}</span> : null}
-                </button>
-              );
-            })}
+            {TABS.map((id) => (
+              <button key={id} id={`${ids}-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`${ids}-list`} tabIndex={tab === id ? 0 : -1}
+                onClick={() => pickTab(id)} onKeyDown={tabKeys} data-notifications-tab={id}>
+                {t(`notifications.tab_${id}`)}
+              </button>
+            ))}
           </div>
           <div ref={list} id={`${ids}-list`} role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`} className={styles.list}>
             {told.list === null && tab !== 'updates' && told.signedIn ? (
@@ -230,7 +228,7 @@ export function NotificationsButton() {
               <div className={styles.ghosts} aria-busy="true">{[0, 1, 2, 3].map((n) => <div key={n} className={styles.ghost}><i /><span><b /><b /></span></div>)}</div>
             ) : shown.length ? <ol>{shown.map((row) => item(row))}</ol> : (
               <div className={styles.empty}>
-                <span className={styles.emptyMark}><Inbox size={22} strokeWidth={1.6} aria-hidden /></span>
+                <Bell size={28} strokeWidth={1.6} aria-hidden />
                 <p>{empty}</p>
               </div>
             )}
