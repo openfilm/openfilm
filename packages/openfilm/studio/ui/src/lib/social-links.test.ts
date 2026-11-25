@@ -23,6 +23,10 @@ test('a name there or an address becomes a page\'s https address', () => {
   assert.equal(linkOf(platformById('x'), 'x.com/river'), 'https://x.com/river');
   assert.equal(linkOf(WEBSITE, 'river.studio'), 'https://river.studio');
   assert.equal(linkOf(WEBSITE, 'not a site'), null);
+  /* a platform's page without what a share adds after it; a site's address as it is */
+  assert.equal(linkOf(platformById('xiaohongshu'), 'https://www.xiaohongshu.com/user/profile/5da7a2560000000001005c37?xsec_token=ABabcdef&xsec_source=pc_search'), 'https://www.xiaohongshu.com/user/profile/5da7a2560000000001005c37');
+  assert.equal(linkOf(platformById('youtube'), 'https://www.youtube.com/@river?si=abc#top'), 'https://www.youtube.com/@river');
+  assert.equal(linkOf(WEBSITE, 'https://river.studio/?ref=bio'), 'https://river.studio/?ref=bio');
   assert.equal(linkOf(platformById('x'), 'two words'), null);
   assert.equal(linkOf(platformById('x'), '   '), null);
 });

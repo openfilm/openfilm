@@ -72,7 +72,13 @@ export function linkWords(href: string): string {
 export function linkOf(platform: SocialPlatform, typed: string): string | null {
   const text = typed.trim();
   if (!text) return null;
-  if (/^https?:\/\//i.test(text)) return /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(text) ? text.replace(/^http:\/\//i, 'https://') : null;
+  if (/^https?:\/\//i.test(text)) {
+    if (!/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(text)) return null;
+    const https = text.replace(/^http:\/\//i, 'https://');
+    /* a platform's page needs none of what a share adds after it (?xsec_token=…, ?si=…, #…): kept short */
+    if (platform === WEBSITE && platformOf(https) === WEBSITE) return https;
+    try { const url = new URL(https); url.search = ''; url.hash = ''; return url.toString().replace(/\/$/, ''); } catch { return https; }
+  }
   if (platform === WEBSITE) return /^[^\s/]+\.[a-z]{2,}(\/\S*)?$/i.test(text) ? `https://${text}` : null;
   if (/^[^\s/]+\.[a-z]{2,}\/\S+$/i.test(text) && platform.host.test(text.split('/')[0]!.replace(/^www\./, ''))) return `https://${text}`;
   const name = text.replace(/^@/, '');

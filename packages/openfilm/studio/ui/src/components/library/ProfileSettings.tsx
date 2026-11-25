@@ -12,6 +12,8 @@ import { useLanguage, useT } from '@/i18n';
 import { nameTyped, worksApi, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { WEBSITE, linkOf, platformName, platformOf, platformsFor, type SocialPlatform } from '@/lib/social-links';
 import { backgroundOf, type Background } from '@/lib/profile-backgrounds';
+import { PROFILE_LIMITS, profileProblems, refusedField, type ProfileField } from '@/lib/profile-check';
+import { SourceError } from '@/lib/project-sources';
 import { MakerMark, SocialMark } from './CommunityHome';
 import { BackgroundPicker, BackgroundView } from './ProfileBackgrounds';
 
@@ -49,6 +51,8 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
   const [busy, setBusy] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  /* a word the Community refused, by its name: said on that word */
+  const [refused, setRefused] = React.useState<ProfileField | null>(null);
   const [adding, setAdding] = React.useState(false);
   const avatarInput = React.useRef<HTMLInputElement>(null);
   const first = React.useRef<HTMLInputElement>(null);
@@ -63,8 +67,12 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     return () => window.removeEventListener('keydown', key);
   }, [saving, adding, view, choosing, onClose]);
 
-  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value });
-  const failed = (e: unknown) => setProblem(e instanceof Error ? e.message : String(e));
+  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value }); if (refused === k) setRefused(null); };
+  const failed = (e: unknown) => {
+    const field = e instanceof SourceError ? refusedField(e.code) : null;
+    if (field) { setRefused(field); setProblem(t(field === 'banner' ? 'communityHome.fix_banner' : 'communityHome.fixSome')); return; }
+    setProblem(e instanceof Error ? e.message : String(e));
+  };
   const picture = (file: File | undefined) => {
     if (!file) return;
     setBusy(true); setProblem(null);
@@ -83,8 +91,14 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
   };
   const links = accounts.map((a) => ({ ...a, link: linkOf(a.platform, a.typed) }));
   const bad = links.some((a) => a.typed.trim() && !a.link);
-  const nameOk = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/.test(w.name);
-  const ready = nameOk && !bad && w.displayName.trim().length <= 60 && w.bio.length <= 160;
+  const kept = [...new Set(links.map((a) => a.link).filter((l): l is string => Boolean(l)))];
+  /* each word checked by its own rule (the @name by the @name's, the display name only by its length), as the Community will */
+  const problems: Partial<Record<ProfileField, true>> = { ...profileProblems(w, kept), ...(bad ? { links: true as const } : {}), ...(refused ? { [refused]: true } : {}) };
+  const nameOk = !problems.name;
+  const ready = Object.keys(problems).length === 0 || (Object.keys(problems).length === 1 && refused === 'banner');
+  /* what to say under a word that is wrong */
+  const fix = (field: ProfileField) => (problems[field] ? <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-profile-fix={field}>{t(`communityHome.fix_${field}`)}</p> : null);
+  const warn = (field: ProfileField) => (problems[field] ? 'border-[var(--warn)]' : '');
   const save = (only?: Background) => {
     if (saving || (!only && !ready)) return;
     setSaving(true); setProblem(null);
@@ -92,15 +106,15 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     const words: CommunityProfileWords = only ? { banner: only } : {
       ...(w.name !== profile.name ? { name: w.name } : {}),
       displayName: w.displayName.trim() || profile.name, pronouns: w.pronouns.trim(), headline: w.headline.trim(), location: w.location.trim(), bio: w.bio.trim(),
-      links: [...new Set(links.map((a) => a.link).filter((l): l is string => Boolean(l)))].slice(0, MAX_LINKS),
-      ...(background !== was ? { banner: background } : {}),
+      links: kept.slice(0, MAX_LINKS),
+      ...(background !== was && refused !== 'banner' ? { banner: background } : {}),
     };
     void onSave(words).then(onClose, failed).finally(() => setSaving(false));
   };
   const placeholder = (p: SocialPlatform) => (p === WEBSITE ? 'https://' : p.copied ? t('communityHome.socialPaste') : t('communityHome.socialName'));
   const footer = (main: React.ReactNode) => (
     <footer className="flex items-center gap-3 border-t border-[var(--border)] px-5 py-3.5">
-      <p role="alert" className="min-w-0 flex-1 truncate text-[13px] text-[var(--warn)]">{problem ?? ''}</p>
+      <p role="alert" className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--warn)]">{problem ?? ''}</p>
       <button type="button" onClick={onClose} disabled={saving} className="h-9 rounded-full px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button>
       {main}
     </footer>
@@ -127,7 +141,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4">
               <BackgroundView background={background} className="mb-5 aspect-[4/1] w-full rounded-[12px]" aria-hidden />
-              <BackgroundPicker value={background} onPick={(b) => { setBackground(b); if (!choosing) setView('form'); }} />
+              <BackgroundPicker value={background} onPick={(b) => { setBackground(b); if (refused === 'banner') { setRefused(null); setProblem(null); } if (!choosing) setView('form'); }} />
             </div>
             {choosing ? footer(primary(t('communityHome.saveProfile'), () => save(background), background === was)) : null}
           </>
@@ -141,6 +155,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                   <Paintbrush size={13} aria-hidden />{t('communityHome.backgroundChange')}
                 </button>
               </BackgroundView>
+              {fix('banner')}
               <div className="mt-4 flex items-center gap-4">
                 <button type="button" disabled={busy} onClick={() => avatarInput.current?.click()} aria-label={t('communityHome.avatarChange')} title={t('communityHome.avatarChange')}
                   className="group/pic relative grid h-[72px] w-[72px] shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--bg-field)]">
@@ -163,24 +178,24 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
               <h3 className={HEADING}>{t('communityHome.sectionBasics')}</h3>
               <div className="grid grid-cols-2 gap-3">
                 <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('assetDrawer.shareDisplayName')}</span>
-                  <input ref={first} value={w.displayName} onChange={set('displayName')} maxLength={60} className={FIELD} /></label>
+                  <input ref={first} value={w.displayName} onChange={set('displayName')} maxLength={PROFILE_LIMITS.displayName} className={`${FIELD} ${warn('displayName')}`} />{fix('displayName')}</label>
                 <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('communityHome.handle')}</span>
                   <span className={`${FIELD} flex items-center gap-0.5`}><span className="text-[var(--text-faint)]">@</span>
                     <input value={w.name} onChange={set('name')} maxLength={30} spellCheck={false} className="h-full min-w-0 flex-1 bg-transparent outline-none" /></span></label>
-                {!nameOk ? <p className="col-span-2 -mt-1 text-[12.5px] text-[var(--warn)]">{t('assetDrawer.shareNameRule')}</p>
+                {!nameOk ? <p className="col-span-2 -mt-1 text-[12.5px] text-[var(--warn)]" data-profile-fix="name">{t('assetDrawer.shareNameRule')}</p>
                   : w.name !== profile.name ? <p className="col-span-2 -mt-1 text-[12.5px] text-[var(--text-faint)]">{t('communityHome.renameNote')}</p> : null}
                 <label className="col-span-2"><span className={LABEL}>{t('communityHome.headline')}</span>
-                  <input value={w.headline} onChange={set('headline')} maxLength={60} placeholder={t('communityHome.headlinePlaceholder')} className={FIELD} /></label>
+                  <input value={w.headline} onChange={set('headline')} maxLength={PROFILE_LIMITS.headline} placeholder={t('communityHome.headlinePlaceholder')} className={`${FIELD} ${warn('headline')}`} />{fix('headline')}</label>
                 <label><span className={LABEL}>{t('communityHome.location')}</span>
-                  <input value={w.location} onChange={set('location')} maxLength={40} className={FIELD} /></label>
+                  <input value={w.location} onChange={set('location')} maxLength={PROFILE_LIMITS.location} className={`${FIELD} ${warn('location')}`} />{fix('location')}</label>
                 <label><span className={LABEL}>{t('communityHome.pronouns')}</span>
-                  <input value={w.pronouns} onChange={set('pronouns')} maxLength={24} placeholder={t('communityHome.pronounsPlaceholder')} className={FIELD} /></label>
+                  <input value={w.pronouns} onChange={set('pronouns')} maxLength={PROFILE_LIMITS.pronouns} placeholder={t('communityHome.pronounsPlaceholder')} className={`${FIELD} ${warn('pronouns')}`} />{fix('pronouns')}</label>
               </div>
 
               <h3 className={HEADING}>{t('communityHome.sectionAbout')}</h3>
               <label className="block"><span className={LABEL}>{t('communityHome.bio')}</span>
-                <textarea value={w.bio} onChange={set('bio')} maxLength={160} rows={3} placeholder={t('communityHome.bioPlaceholder')}
-                  className={`${FIELD} h-auto resize-none py-2 leading-relaxed`} /></label>
+                <textarea value={w.bio} onChange={set('bio')} maxLength={PROFILE_LIMITS.bio} rows={3} placeholder={t('communityHome.bioPlaceholder')}
+                  className={`${FIELD} ${warn('bio')} h-auto resize-none py-2 leading-relaxed`} />{fix('bio')}</label>
               <p className="mt-1 text-right text-[12px] tabular-nums text-[var(--text-faint)]">{w.bio.length} / 160</p>
 
               <h3 className={`${HEADING} mt-5 flex items-baseline justify-between`}>{t('communityHome.sectionLinks')}<span className="text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{accounts.length} / {MAX_LINKS}</span></h3>
@@ -196,7 +211,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                       className="rounded-md p-1.5 text-[var(--text-faint)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]"><X size={15} aria-hidden /></button>
                   </div>
                 ))}
-                {bad ? <p className="text-[12.5px] text-[var(--warn)]">{t('communityHome.linksNote')}</p> : null}
+                {bad ? <p className="text-[12.5px] text-[var(--warn)]" data-profile-fix="links">{t('communityHome.linksNote')}</p> : problems.links ? fix('links') : null}
                 {accounts.length < MAX_LINKS ? (adding ? (
                   /* the platforms, the person's language's first, then a site of one's own */
                   <div className="mt-1 rounded-[12px] border border-[var(--border)] p-3" data-settings-platforms>
