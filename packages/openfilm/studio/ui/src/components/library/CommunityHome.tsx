@@ -9,9 +9,10 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Share2, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, FileText, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
-import { SocialLogo } from '../SocialLogo';
+import { Toast, useToast } from '../Toast';
+import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
 import { ArticleBody, ArticleFilmCard, ArticleHead, ArticleHero, ArticleLayout, ArticleToc, parseDoc, readingMinutes } from './Article';
@@ -427,8 +428,10 @@ export interface CreatorResource {
       skills, or a thing shared on its own */
   kind: CreatorKind;
   title: string;
-  /** what it is in a few words under its name (a pack: its kinds and how many things) */
+  /** what it is in a few words under its name (a pack: its kinds; a film: its kind; a skill: its category) */
   meta?: string;
+  /** a word in its picture's corner: a film's length, how many things a pack holds */
+  corner?: string | null;
   /** its picture; `hover`: the pointer is over it (a film plays) */
   cover: (hover: boolean) => React.ReactNode;
   /** how many people added it, when the Community counts it */
@@ -445,23 +448,7 @@ export type CreatorKind = (typeof CREATOR_KINDS)[number];
 type MakerProfile = CommunityProfile;
 type MakerWords = CommunityProfileWords;
 
-/** A platform's mark: its colour, its sign in white, in a rounded square. */
-export function SocialMark({ platform, size = 18 }: { platform: SocialPlatform; size?: number }) {
-  const mark = platform.mark;
-  const glyph = Math.round(size * 0.6);
-  /* TikTok's and Douyin's note: cyan up and left, red down and right, white over them, as their icons draw it */
-  const edge = Math.max(0.5, size * 0.03);
-  const logo = 'logo' in mark ? (platform.glitch ? (
-    <span className={styles.socialGlitch} style={{ width: glyph, height: glyph }}>
-      <span style={{ color: '#25f4ee', transform: `translate(${-edge}px, ${-edge}px)` }}><SocialLogo platform={mark.logo} size={glyph} /></span>
-      <span style={{ color: '#fe2c55', transform: `translate(${edge}px, ${edge}px)` }}><SocialLogo platform={mark.logo} size={glyph} /></span>
-      <span><SocialLogo platform={mark.logo} size={glyph} /></span>
-    </span>
-  ) : <SocialLogo platform={mark.logo} size={glyph} />) : React.createElement(mark, { size: Math.round(size * 0.62), strokeWidth: 2.1 });
-  return (
-    <span className={styles.socialMark} style={{ width: size, height: size, background: platform.color, color: platform.ink ?? '#fff' }} aria-hidden>{logo}</span>
-  );
-}
+export { SocialMark };
 
 /** An organisation as GitHub shows a company: an @name in it is that maker's page here. */
 function companyWords(company: string): React.ReactNode {
@@ -474,7 +461,7 @@ function companyWords(company: string): React.ReactNode {
  * One of a maker's accounts elsewhere, its mark and what people know it by: a page opens in the browser; WeChat's and
  * 视频号's ids (no page to open) are copied, said in `onCopied`.
  */
-function SocialLink({ href, platform, onCopied, wide = false }: { href: string; platform: SocialPlatform; onCopied: (said: string) => void; wide?: boolean }) {
+function SocialLink({ href, platform, onCopied, onVisit, wide = false }: { href: string; platform: SocialPlatform; onCopied: (said: string) => void; onVisit: (href: string) => void; wide?: boolean }) {
   const t = useT();
   const language = useLanguage();
   const id = contactId(href);
@@ -491,7 +478,7 @@ function SocialLink({ href, platform, onCopied, wide = false }: { href: string; 
       </button>
     );
   }
-  return <a href={href} target="_blank" rel="noreferrer nofollow" title={href} data-social={platform.id}>{inner}</a>;
+  return <button type="button" title={href.replace(/#reel$/, '')} data-social={platform.id} onClick={() => onVisit(href)}>{inner}</button>;
 }
 
 /**
@@ -526,33 +513,41 @@ export function VerifiedTick({ size = 16, className }: { size?: number; classNam
   );
 }
 
-/** One of a maker's things: its picture large, its name, what it is (`kindShown`: its sort first, where sorts are mixed), and how many like and added it. */
+/* each sort's mark, on its card's picture where sorts are mixed */
+const KIND_MARK: Record<CreatorKind, LucideIcon> = { packs: Boxes, films: Clapperboard, tutorials: FileText, plugins: Puzzle, skills: Sparkles, things: Shapes };
+
+/**
+ * One of a maker's works, as a video site's and Figma's cards are: its picture large (what sort it is in its top
+ * corner where sorts are mixed, `kindShown`; a film's length or a pack's count in its bottom corner), its name, then
+ * one line in words: what it is, how many like it, how many installed it (none said when none).
+ */
 function ResourceCard({ resource, kindShown = false }: { resource: CreatorResource; kindShown?: boolean }) {
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
   const [hover, setHover] = React.useState(false);
   const likes = resource.entry ? social.counts[resource.entry]?.likes ?? 0 : 0;
-  const liked = resource.entry ? social.liked.has(resource.entry) : false;
+  const Kind = KIND_MARK[resource.kind];
+  const line = [
+    resource.meta ?? (kindShown ? null : t(`communityHome.creatorKind_${resource.kind}`)),
+    likes ? t('communityHome.cardLikes').replace('{n}', compact(likes, language)) : null,
+    resource.users ? t('communityHome.cardInstalls').replace('{n}', compact(resource.users, language)) : null,
+  ].filter(Boolean).join(' · ');
   return (
     <button type="button" className={styles.resource} onClick={resource.onOpen} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} data-creator-resource={resource.key}>
-      <span className={styles.resourceFrame}>{resource.cover(hover)}</span>
-      <span className={`${styles.resourceTitle} ${styles.ellipsis}`}>{resource.title}</span>
-      <span className={styles.resourceLine}>
-        <span className={`${styles.resourceMeta} ${styles.ellipsis}`}>{kindShown && resource.meta ? `${t(`communityHome.creatorKind_${resource.kind}`)} · ${resource.meta}` : resource.meta ?? t(`communityHome.creatorKind_${resource.kind}`)}</span>
-        <span className={styles.resourceStats}>
-          {likes ? <span className={styles.resourceStat} title={t('social.likes')} data-liked={liked ? '' : undefined}><Heart size={12.5} fill={liked ? 'currentColor' : 'none'} aria-hidden />{compact(likes, language)}</span> : null}
-          {resource.users ? <span className={styles.resourceStat} title={t('communityHome.creatorInstalls')}><UserRound size={13} aria-hidden />{compact(resource.users, language)}</span> : null}
-        </span>
+      <span className={styles.resourceFrame}>
+        {resource.cover(hover)}
+        {kindShown ? <span className={styles.resourceKind}><Kind size={12} strokeWidth={2} aria-hidden />{t(`communityHome.creatorKind_${resource.kind}`)}</span> : null}
+        {resource.corner ? <span className={styles.resourceCorner}>{resource.corner}</span> : null}
       </span>
+      <span className={`${styles.resourceTitle} ${styles.ellipsis}`}>{resource.title}</span>
+      {line ? <span className={`${styles.resourceMeta} ${styles.ellipsis}`}>{line}</span> : null}
     </button>
   );
 }
 /* 1.2K, 38.4K: counts as people read them at a glance */
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
-/* how many of their accounts elsewhere show in the line under their words; the rest in About */
-const LINKS_SHOWN = 3;
 
 /**
  * A maker's page, laid out as X lays out a profile: their background across the top (one OpenFilm draws; 3:1, as X's
@@ -600,7 +595,6 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   const [sort, setSort] = React.useState<'latest' | 'popular'>('latest');
   const [editing, setEditing] = React.useState<'profile' | 'background' | null>(null);
   const [about, setAbout] = React.useState(false);
-  const [said, setSaid] = React.useState<string | null>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = React.useState(false);
   /* the list of their followers, or of those they follow, open over the page */
@@ -609,7 +603,10 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   /* the name its owner gave the page, OpenFilm's own too (it is an account its owner edits); else its @name */
   const shownName = profile?.displayName || makerName(name);
   const link = `https://openfilm.dev/@${name}`;
-  const say = (text: string) => { setSaid(text); window.setTimeout(() => setSaid(null), 2400); };
+  /* what the page says for a moment (a link copied, why following did not happen): the app's toast at the window's
+     foot, never a line in the page that moves what is under it */
+  const toast = useToast();
+  const say = (text: string) => toast.show(text);
   const copy = async (text: string, done: string) => { try { await navigator.clipboard.writeText(text); say(done); } catch { /* not copied */ } };
   const label = (k: CreatorKind) => t(`communityHome.creatorKind_${k}`);
   const likesOf = (r: CreatorResource) => (r.entry ? social.counts[r.entry]?.likes ?? 0 : 0);
@@ -677,16 +674,13 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
           {bio ? <p className={styles.profileBio} data-creator-bio="">{bio}</p> : own && profile ? (
             <button type="button" className={styles.profileFill} onClick={() => setEditing('profile')}><Plus size={14} aria-hidden />{t('communityHome.profileFill')}</button>
           ) : null}
-          {company || profile?.location || links.length ? (
+          {company || profile?.location ? (
             <ul className={styles.profileFacts} aria-label={t('communityHome.aboutDetails')}>
               {company ? <li data-creator-company=""><Building2 size={16} strokeWidth={1.8} aria-hidden />{companyWords(company)}</li> : null}
               {profile?.location ? <li data-creator-location=""><MapPin size={16} strokeWidth={1.8} aria-hidden />{profile.location}</li> : null}
-              {links.slice(0, LINKS_SHOWN).map(({ href, platform }) => (
-                <li key={href}><SocialLink href={href} platform={platform} onCopied={say} /></li>
-              ))}
-              {links.length > LINKS_SHOWN ? <li><button type="button" onClick={() => setAbout(true)}>{t('communityHome.linksMore').replace('{n}', String(links.length - LINKS_SHOWN))}</button></li> : null}
             </ul>
           ) : null}
+          <SocialIcons links={links} onSaid={say} />
           {profile ? (
             <p className={styles.profileStats}>
               <button type="button" onClick={() => setPeopleOpen('following')} data-creator-stat="following"><b>{compact(profile.following ?? 0, language)}</b> {t('studio.statFollowing')}</button>
@@ -694,7 +688,6 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
               {likes ? <span data-creator-stat="likes"><b>{compact(likes, language)}</b> {t('studio.statLikes')}</span> : null}
             </p>
           ) : null}
-          {said ? <p role="status" className={styles.makerSaid}>{said}</p> : null}
         </header>
         {resources.length ? (
           <div className={styles.profileTabs}>
@@ -740,7 +733,8 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
         <ProfileSettings profile={profile} choosing={editing === 'background'} onClose={() => setEditing(null)} onSave={(words) => onEdit(words)} onPicture={() => onPictured?.()} />
       ) : null}
       {about ? <AboutDialog name={name} shownName={shownName} profile={profile} bio={bio} links={links} works={resources.length} likes={likes} official={official} own={own}
-        onClose={() => setAbout(false)} onCopy={() => void copy(link, t('communityHome.profileLinkCopied'))} /> : null}
+        onClose={() => setAbout(false)} onCopy={() => void copy(link, t('communityHome.profileLinkCopied'))} onSaid={say} /> : null}
+      <Toast toast={toast.current} />
       {peopleOpen && profile ? (
         <PeopleDialog name={name} shownName={shownName} counts={{ followers: profile.followers ?? 0, following: profile.following ?? 0 }} first={peopleOpen}
           onClose={(changed) => { setPeopleOpen(null); if (changed) onFollowsChanged?.(); }} />
@@ -761,17 +755,18 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
  * About a maker, as YouTube's About is: all their words, every account elsewhere, then the page's facts (its address
  * to copy, followers, works, likes, where they are, when they joined), and sharing or reporting it.
  */
-function AboutDialog({ name, shownName, profile, bio, links, works, likes, official, own, onClose, onCopy }: {
+function AboutDialog({ name, shownName, profile, bio, links, works, likes, official, own, onClose, onCopy, onSaid }: {
   name: string; shownName: string; profile: MakerProfile | null; bio: string; links: Array<{ href: string; platform: SocialPlatform }>;
   works: number; likes: number; official: boolean; own: boolean; onClose: () => void; onCopy: () => void;
+  /** an id copied (WeChat's, 视频号's): the page's toast says it */
+  onSaid: (said: string) => void;
 }) {
   const t = useT();
   const language = useLanguage();
-  /* an id copied (WeChat's, 视频号's), said for a moment */
-  const [said, setSaid] = React.useState<string | null>(null);
-  React.useEffect(() => { if (!said) return undefined; const timer = window.setTimeout(() => setSaid(null), 2400); return () => window.clearTimeout(timer); }, [said]);
+  /* a page elsewhere: through the window that says the person is leaving (SocialLinks) */
+  const leave = useLeave();
   React.useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[data-leave-dialog]')) { e.stopPropagation(); onClose(); } };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose]);
@@ -799,7 +794,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
               <h3>{t('communityHome.sectionLinks')}</h3>
               <ul className={styles.aboutLinks}>
                 {links.map(({ href, platform }) => (
-                  <li key={href}><SocialLink href={href} platform={platform} wide onCopied={setSaid} /></li>
+                  <li key={href}><SocialLink href={href} platform={platform} wide onCopied={onSaid} onVisit={leave.visit} /></li>
                 ))}
               </ul>
             </>
@@ -811,10 +806,10 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
         </div>
         <footer className={styles.aboutFoot}>
           <button type="button" className={styles.makerEdit} onClick={onCopy}><Share2 size={14} aria-hidden />{t('communityHome.shareProfile')}</button>
-          {said ? <span role="status" className={styles.aboutSaid}>{said}</span> : null}
           {!own && !official && profile ? <a className={styles.aboutReport} href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report @${name}`)}&body=${encodeURIComponent(`https://openfilm.dev/@${name}`)}`}><Flag size={14} aria-hidden />{t('communityHome.reportMaker')}</a> : null}
         </footer>
       </div>
+      {leave.dialog}
     </div>,
     document.body,
   );
