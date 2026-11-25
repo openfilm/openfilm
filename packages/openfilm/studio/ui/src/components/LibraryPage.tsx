@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Compass, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, FolderSymlink, FolderOpen,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -376,13 +376,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
               return <>
                 <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
-                  <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+                  <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
                 </button>
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
               </>;
             })() : paneSpot ? (
               <button type="button" className="side-page-primary" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
-                <Compass size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+                <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
             ) : !browsing ? null : (
               /* Import, and every other way in under its arrow (as the projects' New project): only where things are
@@ -489,7 +489,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <div>
                 <button type="button" onClick={(event) => void importFiles(event.currentTarget)}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
                 <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
-                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Compass size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
+                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
               </div>
             </div>
           ) : <>

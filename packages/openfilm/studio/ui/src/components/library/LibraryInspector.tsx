@@ -9,7 +9,7 @@
  *              taken off all; one typed added to all), stars, a star, a collection, added to this film.
  */
 import * as React from 'react';
-import { AudioLines, FileQuestion, FolderOpen, Plus, Star, X, MousePointerClick } from 'lucide-react';
+import { AudioLines, FileQuestion, FolderOpen, MoreHorizontal, Plus, Star, X } from 'lucide-react';
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { assetLibrary, type AssetUse } from '@/lib/asset-library';
@@ -19,7 +19,6 @@ import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved
 import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
-import { Tooltip } from '../Tooltip';
 
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 const lengthOf = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -313,15 +312,20 @@ function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projec
 }
 
 /**
- * The right-side preview's own switch: whether a click on a file or a thing opens the pane (on: the pane opens with the
- * first click; off: it opens from its switch in the toolbar only), lit while on.
+ * The details pane's options, under the … of its head (as a pane's options are in Finder's and VS Code's): whether a
+ * click on a file or a thing opens the pane (ticked: the first click opens it; not: only its switch in the toolbar does).
  */
 export function AutoOpen({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   const t = useT();
-  return (
-    <Tooltip label={t(on ? 'desktopNavigation.libAutoPreviewOn' : 'desktopNavigation.libAutoPreviewOff')} side="bottom">
-      <button type="button" className="side-page-icon" data-auto-open={on ? 'on' : 'off'} aria-pressed={on} aria-label={t('desktopNavigation.libAutoPreview')} onClick={onToggle}
-        style={on ? { color: 'var(--accent)' } : undefined}><MousePointerClick size={15} strokeWidth={1.8} aria-hidden /></button>
-    </Tooltip>
-  );
+  const more = React.useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  return <>
+    <button ref={more} type="button" className="side-page-icon" data-auto-open={on ? 'on' : 'off'} aria-haspopup="menu" aria-expanded={Boolean(menu)}
+      aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
+      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: box.right, y: box.bottom + 6 }); }}>
+      <MoreHorizontal size={16} strokeWidth={1.8} aria-hidden />
+    </button>
+    {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" trigger={more} onClose={() => setMenu(null)}
+      items={[{ id: 'auto-open', label: t('desktopNavigation.libAutoPreview'), checked: on, onSelect: onToggle }]} /> : null}
+  </>;
 }
