@@ -63,7 +63,7 @@ import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { FILM_PAGE, PageFrameError, closePageFrames, compoundSound, filmPoster, pageFacts, pageFrame, warmFilmPoster } from './pageframes.mjs';
 import { COVER_FRAME_W, CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
-import { BUILT_IN, answerDefaults, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, newDefaults, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
+import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
 import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, workbenchOrder } from '../../src/plugins.mjs';
@@ -714,18 +714,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         res.writeHead(200, { 'content-type': type, 'cache-control': 'private, no-cache' });
         return res.end(readFileSync(file));
       }
-      /* the packs and things in the person's library, OpenFilm's among them: { ids }, and the starter packs the Community
-         started since, offered (`offer`) */
+      /* the packs and things in the person's library, OpenFilm's among them (its starter packs put in as they are known): { ids } */
       if (parts[1] === 'added' && parts.length === 2) {
-        if (req.method === 'GET') { await refreshCommunity(); return json(res, 200, { ids: libraryAdded(), offer: newDefaults() }); }
+        if (req.method === 'GET') { await refreshCommunity(); return json(res, 200, { ids: libraryAdded() }); }
         if (req.method === 'PUT') { await refreshCommunity(); return json(res, 200, { ids: setLibraryAdded((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) }); }
-      }
-      /* starter packs offered, answered: { ids, add } → put in (add) or not, never offered again: { ids, offer } */
-      if (parts[1] === 'defaults' && parts.length === 2 && req.method === 'POST') {
-        const { ids, add } = /** @type {{ ids?: unknown, add?: unknown }} */ (await readJson(req) ?? {});
-        await refreshCommunity();
-        const offer = answerDefaults(ids, add === true);
-        return json(res, 200, { ids: libraryAdded(), offer });
       }
       /* a pack of the Community's media kept as a folder of the person's own, and it is added: { path } */
       if (parts[1] === 'packs' && parts[2] === 'save' && parts.length === 3 && req.method === 'POST') {

@@ -24,7 +24,7 @@ import type { Viewed } from '../viewer/AssetViewer';
 import { safeName, type MediaLink, type WorkspaceResource } from '@/lib/workspace-resources';
 import {
   BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, setAdded, templateExamplePath, templatePreviewUrl,
-  answerDefaults, byOpenFilm, inLibrary, makerName, savePack, useDefaultsOffer, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
+  byOpenFilm, inLibrary, makerName, savePack, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
 } from '@/lib/library';
 import { openPlugins } from '@/lib/plugins-window';
 import { sideHistory } from '@/lib/side-history';
@@ -217,8 +217,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const index = useLibraryIndex(true);
   /* the community's packs and things the person added: in the library beside OpenFilm's own */
   const added = useLibraryAdded();
-  /* starter packs the Community started since this library was made: offered here, once */
-  const offered = useDefaultsOffer();
   /* the person's folders, the order of the side bar, OpenFilm's own packs taken out */
   const { folders, order, hidden } = useLibraryPlaces();
   /* the categories shown, in the person's order, the tabs of the plugins on among them */
@@ -1133,15 +1131,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {railMenu ? <ContextMenu x={railMenu.x} y={railMenu.y} flipTo={railMenu.flipTo} items={railMenu.items} onClose={() => setRailMenu(null)} /> : null}
             {detailsBox}
             {notice ? <div role="status" className="rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]" onClick={() => setNotice('')}>{notice}</div> : null}
-            {offered.length ? (
-              <div role="status" data-library-offer="" className="mt-1 flex flex-col gap-1 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
-                <span>{t('assetDrawer.defaultsOffer').replace('{n}', String(offered.length))}</span>
-                <span className="flex flex-wrap gap-1">
-                  <button type="button" onClick={() => answerDefaults(offered, true)} className="whitespace-nowrap rounded px-1.5 py-0.5 text-[var(--accent)] hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsAdd')}</button>
-                  <button type="button" onClick={() => answerDefaults(offered, false)} className="whitespace-nowrap rounded px-1.5 py-0.5 hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsSkip')}</button>
-                </span>
-              </div>
-            ) : null}
             <ConfirmDialog open={Boolean(gone)} danger={!gone?.link}
               title={gone?.link ? t('resourceCenter.removeLink') : t('media.deleteFolderTitle').replace('{name}', gone?.name ?? '')}
               description={gone?.link ? t('resourceCenter.removeLinkHint') : t('assets.deleteConfirm')}

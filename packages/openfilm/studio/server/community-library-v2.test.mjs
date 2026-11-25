@@ -183,7 +183,7 @@ test('v2 read, kept on disk and read from there offline; a new OpenFilm offline 
   assert.equal(await fresh.fetchCommunity(join(home, 'empty-cache'), newer), join(home, 'empty-cache', newer));
 });
 
-test('the starter packs go in once, the first time they are known; one taken out stays out; one started later is offered', async (t) => {
+test('the starter packs go in once each, as they are known (one started later too, unasked); one taken out stays out', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const page = (/** @type {string} */ id) => thing(id, { src: 'x.html' }, { 'saved.json': '{}', 'files/x.html': `<p>${id}`, 'poster.jpg': id });
@@ -218,14 +218,15 @@ test('the starter packs go in once, the first time they are known; one taken out
   lib.setLibraryAdded([starter[1]]);
   assert.deepEqual(lib.libraryAdded(), [starter[1]]);
   assert.deepEqual(prefs().libraryInstalled, [starter[1], 'someone/elsewhere']);
-  /* a pack the Community starts later is offered, not put in */
+  /* a pack the Community starts later is put in as it is known, unasked; the one taken out stays out */
   state.pub = published(packs, [...starter, 'openfilm/later']);
   now += 61_000;
   await lib.refreshCommunity();
-  assert.deepEqual(lib.libraryAdded(), [starter[1]]);
-  assert.deepEqual(lib.newDefaults(), ['openfilm/later']);
-  assert.deepEqual(lib.answerDefaults(['openfilm/later'], true), []);
   assert.deepEqual(lib.libraryAdded(), [starter[1], 'openfilm/later']);
+  assert.deepEqual(prefs().libraryOffered, [...starter, 'openfilm/later']);
+  /* taken out, it too stays out */
+  lib.setLibraryAdded([starter[1]]);
+  assert.deepEqual(lib.libraryAdded(), [starter[1]]);
 });
 
 test('a pack the Community takes down stays, retired, for whom has it in their library, its things as they were; for no one else', async (t) => {

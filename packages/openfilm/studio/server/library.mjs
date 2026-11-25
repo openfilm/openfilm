@@ -14,8 +14,8 @@
  *   library/filters/layer, covers/covers.json   a filter on a track of its own; the groups covers' looks are shown in
  *
  * The packs and things in the person's library are kept in the shared prefs.json (`libraryInstalled`); the Community's
- * starter packs (its catalog's `starter`) are put in the first time they are known, once (`libraryOffered`): one taken
- * out never comes back, and one the Community starts later is offered (newDefaults), not put in. The things the person
+ * starter packs (its catalog's `starter`, OpenFilm's own) are put in as they are known, each once (`libraryOffered`):
+ * one taken out never comes back, and one the Community starts later is put in as it is known, unasked. The things the person
  * starred are kept there too (`libraryFavorites`, their ids), so every OpenFilm on this computer shows the same ones.
  *
  * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `openfilm/<id>`: copied,
@@ -283,15 +283,17 @@ const INSTALLED = 'libraryInstalled';
 const OFFERED = 'libraryOffered';
 
 /**
- * The packs and things in the person's library. The first time the Community's starter packs are known here they are
- * put in, once.
+ * The packs and things in the person's library. The Community's starter packs are put in as they are known here, each
+ * once (one the person took out stays out): those of a library made now, and one the Community starts later.
  */
 export function libraryAdded() {
   const { starter } = communityCatalog();
   let stored = installedStored();
-  if (starter.length && !Array.isArray(sharedPref(OFFERED))) {
-    stored = [...new Set([...stored, ...starter])];
-    setSharedPref(OFFERED, [...starter]);
+  const given = sharedPref(OFFERED);
+  const fresh = starter.filter((id) => !(Array.isArray(given) && given.includes(id)));
+  if (fresh.length) {
+    stored = [...new Set([...stored, ...fresh])];
+    setSharedPref(OFFERED, [...new Set([...(Array.isArray(given) ? given : []), ...fresh])]);
     setSharedPref(INSTALLED, stored);
   }
   return addedIds(stored);
@@ -311,22 +313,6 @@ export function setLibraryAdded(/** @type {unknown} */ ids) {
   const unknown = items.length ? installedStored().filter((id) => !known.has(id)) : [];
   setSharedPref(INSTALLED, [...new Set([...next, ...unknown])]);
   return next;
-}
-
-/** The starter packs the Community started after this library was made: offered, not put in. */
-export function newDefaults() {
-  libraryAdded();
-  const offered = sharedPref(OFFERED);
-  return Array.isArray(offered) ? communityCatalog().starter.filter((id) => !offered.includes(id)) : [];
-}
-
-/** Starter packs offered and answered: `add`, put in the library; either way not offered again. @param {unknown} ids @param {boolean} add */
-export function answerDefaults(ids, add) {
-  const asked = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && communityCatalog().starter.includes(id)) : [];
-  const offered = sharedPref(OFFERED);
-  setSharedPref(OFFERED, [...new Set([...(Array.isArray(offered) ? offered : []), ...asked])]);
-  if (add && asked.length) setLibraryAdded([...libraryAdded(), ...asked]);
-  return newDefaults();
 }
 
 /** Ids the community's catalog has: its packs' and its things'. Kept while it cannot be read (offline: nothing lost). */
