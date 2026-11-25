@@ -27,6 +27,7 @@ import { DetailShell, Facts, PageButton } from './library/Store';
 import { CommentsSection, OwnWorkActions, SocialActions } from './library/CommunitySocial';
 import { useMyName } from '@/lib/community-profiles';
 import { skillEntry } from '@/lib/community-social';
+import { ReportButton } from './library/ReportDialog';
 
 /** OpenFilm's own by their order, then the community's as Discover's index lists them (an author's own order is not theirs to set). */
 /** `/owner/repo` of a GitHub address, said after its host; nothing for another site. */
@@ -333,10 +334,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       {/* the quiet end: reporting one from the community */}
       {ownerOf(skill) !== 'openfilm' && skill.source !== 'mine' && skill.source !== 'project' ? (
         <div className="mt-6">
-          <a href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report ${skill.uid}`)}`} target="_blank" rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
+          <ReportButton entry={skillEntry(skill.uid)} className="inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
             <Flag size={13} aria-hidden />{t('gallery.report')}
-          </a>
+          </ReportButton>
         </div>
       ) : null}
       {entry ? <CommentsSection entry={entry} /> : null}

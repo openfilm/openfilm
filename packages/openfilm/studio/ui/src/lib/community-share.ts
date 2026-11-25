@@ -38,7 +38,7 @@ export interface ShareRequest {
   /** what changed, when it is shared again */
   notes?: string;
 }
-export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn';
+export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn';
 export interface Submission {
   id: string; state: SubmissionState; title: string; items: { id: string; title: string; version: number }[];
   pack?: { id: string; title: string }; film?: { id: string; title: string; version: number }; review?: string; note?: string; createdAt: string; updatedAt: string;
@@ -180,7 +180,7 @@ export const nameTyped = (typed: string): string => typed.toLowerCase().replace(
  */
 export interface Work {
   key: string; entry: string | null; kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector';
-  title: string; state: 'listed' | 'reviewing' | 'changes' | 'withdrawn' | 'uploading'; pending: 'reviewing' | 'changes' | 'uploading' | null;
+  title: string; state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading'; pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | null;
   note: string | null; version: number; at: string; likes: number; comments: number; items: number; latest: string;
   versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;
 }

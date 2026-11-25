@@ -24,7 +24,7 @@ import { useSocial } from '@/lib/community-social';
 import { useCached } from '@/lib/community-cache';
 import { useMyName } from '@/lib/community-profiles';
 
-type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'drafts' | 'withdrawn';
+type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'rejected' | 'drafts' | 'withdrawn';
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
 const KIND_ICON = { pack: Boxes, media: Boxes, film: Clapperboard, tutorial: BookOpen, skill: Puzzle, workbench: Puzzle, connector: Puzzle } as const;
 const kindOf = (w: Pick<Work, 'kind'>): Exclude<Kind, 'all'> => (w.kind === 'media' ? 'pack' : w.kind === 'connector' ? 'workbench' : w.kind);
@@ -33,6 +33,7 @@ export const TONE: Record<string, string> = {
   reviewing: 'text-[var(--accent)] before:bg-[var(--accent)]',
   uploading: 'text-[var(--accent)] before:bg-[var(--accent)]',
   changes: 'text-[var(--warn)] before:bg-[var(--warn)]',
+  rejected: 'text-[var(--danger,#e5484d)] before:bg-[var(--danger,#e5484d)]',
   withdrawn: 'text-[var(--text-muted)] before:bg-[var(--text-faint)]',
   drafts: 'text-[var(--text-muted)] before:bg-[var(--text-faint)]',
 };
@@ -147,7 +148,7 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('works.search')} aria-label={t('works.search')}
             className="h-8 w-[220px] rounded-full border border-[var(--border)] bg-transparent pl-8 pr-3 text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)]" />
         </span>
-        {(['all', 'listed', 'reviewing', 'changes', 'drafts', 'withdrawn'] as const).filter((s) => s === 'all' || count(s) > 0).map((s) => (
+        {(['all', 'listed', 'reviewing', 'changes', 'rejected', 'drafts', 'withdrawn'] as const).filter((s) => s === 'all' || count(s) > 0).map((s) => (
           <button key={s} type="button" aria-pressed={state === s} onClick={() => setState(s)} data-works-state={s}
             className={`h-8 rounded-full px-3 text-[13px] transition ${state === s ? 'bg-[var(--text)] font-medium text-[var(--bg-raised)]' : `border border-[var(--border)] hover:bg-[var(--bg-hover)] ${s === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}`}>
             {t(`works.${s}`)}<span className="ml-1.5 tabular-nums opacity-70">{count(s)}</span>
@@ -390,6 +391,13 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
         <div className={studio.changes} data-work-changes="">
           <b>{t('works.changesTitle')}</b>
           <p>{work.note ?? work.versions[0]?.note ?? t('works.changesNone')}</p>
+          <p>{t('works.changesNext')}</p>
+        </div>
+      ) : work.state === 'rejected' || work.pending === 'rejected' ? (
+        <div className={studio.changes} data-work-rejected="">
+          <b>{t('works.rejectedTitle')}</b>
+          <p>{work.note ?? work.versions[0]?.note ?? t('works.changesNone')}</p>
+          <p>{t('works.rejectedNext')}</p>
         </div>
       ) : null}
 

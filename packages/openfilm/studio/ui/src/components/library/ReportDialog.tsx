@@ -1,0 +1,96 @@
+/**
+ * Reporting something in the Community, or one comment on it, from where it is (its page, the comment): why, from a
+ * short list, and in the person's own words if they like; sent with their account to the Community's reviewers, who
+ * answer within a working day. In place of a letter to support, which told nobody anything back.
+ */
+import * as React from 'react';
+import { createPortal } from 'react-dom';
+import { Check, Flag, X } from 'lucide-react';
+import { useT } from '@/i18n';
+import styles from './ReportDialog.module.css';
+
+const REASONS = ['rights', 'harmful', 'impersonation', 'spam', 'broken', 'other'] as const;
+type Reason = (typeof REASONS)[number];
+
+async function send(body: { id: string; comment?: string; reason: Reason; note?: string }): Promise<void> {
+  const res = await fetch('/api/community/reports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const said = await res.json().catch(() => ({})) as { error?: string; code?: string };
+  if (!res.ok) throw Object.assign(new Error(said.error ?? `Studio answered ${res.status}`), { code: said.code ?? null });
+}
+
+/** The window: why, the person's words, Send; then that it was received. Esc or a press beside it closes it. */
+export function ReportDialog({ entry, comment, onClose }: { entry: string; comment?: string | undefined; onClose: () => void }) {
+  const t = useT();
+  const [reason, setReason] = React.useState<Reason | null>(null);
+  const [note, setNote] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [sent, setSent] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [onClose]);
+  const submit = async () => {
+    if (!reason) return;
+    setBusy(true); setProblem(null);
+    try {
+      await send({ id: entry, ...(comment ? { comment } : {}), reason, ...(note.trim() ? { note: note.trim() } : {}) });
+      setSent(true);
+    } catch (e) {
+      const code = (e as { code?: string | null }).code;
+      setProblem(code === 'sign-in' ? t('report.signIn') : t('report.failed').replace('{why}', e instanceof Error ? e.message : String(e)));
+    } finally { setBusy(false); }
+  };
+  return createPortal(
+    <div className={styles.back} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }} data-report-dialog={entry}>
+      <div role="dialog" aria-modal="true" aria-label={t(comment ? 'report.titleComment' : 'report.title')} className={styles.box}>
+        <header>
+          <h2><Flag size={16} aria-hidden />{t(comment ? 'report.titleComment' : 'report.title')}</h2>
+          <button type="button" className={styles.close} aria-label={t('report.cancel')} onClick={onClose}><X size={17} aria-hidden /></button>
+        </header>
+        {sent ? (
+          <div className={styles.sent} data-report-sent="">
+            <span><Check size={18} aria-hidden /></span>
+            <p>{t('report.sent')}</p>
+            <button type="button" className={styles.primary} onClick={onClose}>{t('report.done')}</button>
+          </div>
+        ) : (
+          <>
+            <fieldset className={styles.reasons}>
+              <legend>{t('report.why')}</legend>
+              {REASONS.map((r) => (
+                <label key={r} className={styles.reason} data-on={reason === r || undefined}>
+                  <input type="radio" name="report-reason" checked={reason === r} onChange={() => setReason(r)} />
+                  <span><b>{t(`report.reason_${r}`)}</b><small>{t(`report.reasonNote_${r}`)}</small></span>
+                </label>
+              ))}
+            </fieldset>
+            <label className={styles.note}>
+              <span>{t('report.note')}</span>
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={3} placeholder={t('report.notePlaceholder')} />
+            </label>
+            {problem ? <p role="alert" className={styles.problem}>{problem}</p> : null}
+            <footer>
+              <span>{t('report.privacy')}</span>
+              <button type="button" className={styles.quiet} onClick={onClose} disabled={busy}>{t('report.cancel')}</button>
+              <button type="button" className={styles.primary} onClick={() => void submit()} disabled={!reason || busy} data-report-send="">{t('report.send')}</button>
+            </footer>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** A quiet Report that opens the window for this thing (or this comment). `className`: the place's own look. */
+export function ReportButton({ entry, comment, className, children }: { entry: string; comment?: string | undefined; className?: string; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)} data-report={comment ?? entry}>{children}</button>
+      {open ? <ReportDialog entry={entry} comment={comment} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}

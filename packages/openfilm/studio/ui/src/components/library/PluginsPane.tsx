@@ -62,7 +62,8 @@ import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useCo
 import { CallOut, COVER_GRID, DetailShell, ManageButton, PageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
 import detail from './DetailPage.module.css';
 import { GUIDE_KINDS, PublishGuide, type GuideKind } from './PublishGuide';
-import { AuthorHead, CodeShareFlow, reportHref, TutorialShareFlow } from './CommunityShare';
+import { ReportButton } from './ReportDialog';
+import { AuthorHead, CodeShareFlow, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
@@ -1571,9 +1572,11 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
       {entry ? <WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, { id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }]} at={tab} onAt={setTab} /> : null}
       {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : <PackItems pack={pack} items={items} shape={shape} lang={lang} view={view} />}
       {/* the quiet end: reporting one from the community, in a letter to OpenFilm that names it */}
-      <a href={reportHref(`the pack ${pack.id}`)} data-pack-report="" className="mt-8 inline-flex items-center gap-1.5 self-start text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
-        <Flag size={13} aria-hidden />{t('gallery.report')}
-      </a>
+      {entry && !own ? (
+        <ReportButton entry={entry} className="mt-8 inline-flex items-center gap-1.5 self-start text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
+          <Flag size={13} aria-hidden />{t('gallery.report')}
+        </ReportButton>
+      ) : null}
     </DetailShell>
   );
 }

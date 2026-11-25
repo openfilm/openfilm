@@ -13,6 +13,7 @@ import { byOpenFilm, makerName } from '@/lib/library';
 import { exampleEntry, useSocial } from '@/lib/community-social';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { Facts, WorkTabs } from './library/Store';
+import { ReportButton } from './library/ReportDialog';
 import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './library/CommunitySocial';
 import { useMyName } from '@/lib/community-profiles';
 
@@ -97,8 +98,9 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
   const own = Boolean(myName && example.owner?.toLowerCase() === myName.toLowerCase());
   const quiet = 'inline-flex h-9 items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--text)_18%,transparent)] px-3.5 text-[13px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50';
   const kind = example.category ? categoryLabel(example.category) : null;
-  const report = example.shared
-    ? <a href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report: the film ${example.owner}/${example.id.split('.').pop()}`)}`} className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-faint)] hover:text-[var(--text)]"><Flag size={13} aria-hidden />{t('gallery.report')}</a>
+  /* reported to the Community's reviewers from here (ReportDialog); one from a repository is looked at there */
+  const report = example.shared && entry
+    ? <ReportButton entry={entry} className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-faint)] hover:text-[var(--text)]"><Flag size={13} aria-hidden />{t('gallery.report')}</ReportButton>
     : <a href={example.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-faint)] hover:text-[var(--text)]"><ExternalLink size={13} aria-hidden />{t('gallery.viewSource')}</a>;
 
   return (

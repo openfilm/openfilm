@@ -84,7 +84,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
@@ -148,7 +148,7 @@ export function personsSay(parts, method) {
   if (head === 'locations') return method === 'PUT';
   if (head === 'plugins') return parts.length === 2;
   if (head === 'skills') return !(parts.length === 2 && parts[1] === 'catalog');
-  if (head === 'community') return parts[1] === 'profile' || parts[1] === 'share' || parts[1] === 'submissions' || (parts[1] === 'tutorials' && parts.length === 2);
+  if (head === 'community') return parts[1] === 'profile' || parts[1] === 'share' || parts[1] === 'submissions' || parts[1] === 'reports' || (parts[1] === 'tutorials' && parts.length === 2);
   /* a project shared as a film (projects/<id>/community/…) */
   if (head === 'projects' && parts[2] === 'community') return true;
   return false;
@@ -1100,6 +1100,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'GET') return json(res, 200, await entryComments(url.searchParams.get('id')));
     if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') return json(res, 200, await addComment(await readJson(req)));
+    /* a report of something the Community lists, or of a comment on it (community-share.mjs reportEntry) */
+    if (parts[0] === 'community' && parts[1] === 'reports' && parts.length === 2 && req.method === 'POST') return json(res, 200, await reportEntry(await readJson(req)));
     if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 3 && req.method === 'DELETE') return json(res, 200, await removeComment(parts[2]));
     /* what the person is told about in the Community (community-share.mjs): the latest (GET `notifications`), how many
        are unread (GET `notifications/unread`), these or all read (POST `notifications/read` { ids? }) */
@@ -2025,8 +2027,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       for (const ext of ['mp4', 'webm', 'mov', 'm4v']) if (existsSync(join(project.path, `${name}.${ext}`))) await trashFile(project.path, `${name}.${ext}`);
       exportRoots.set(project.id, project.path);
       const blur = (await readProjectSettings(project.path)).motionBlur;
-      const ask = { kind: 'video', folder: project.path, name, ...(blur?.enabled ? { samples: blur.samples, shutter: blur.shutter } : {}) };
-      return json(res, 200, { export: exports.start(project, /** @type {any} */ (ask)) });
+      const ask = { kind: 'video', name, ...(blur?.enabled ? { samples: blur.samples, shutter: blur.shutter } : {}) };
+      return json(res, 200, { export: exports.start(project, /** @type {any} */ (ask), { folder: project.path }) });
     }
     if (rest === 'community/share' && req.method === 'POST') {
       const poster = async () => {

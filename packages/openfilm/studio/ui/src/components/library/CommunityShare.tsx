@@ -248,6 +248,7 @@ const STATE_TONE: Record<SubmissionState, string> = {
   reviewing: 'bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--text)]',
   approved: 'bg-[color-mix(in_srgb,var(--ok)_22%,transparent)] text-[var(--text)]',
   declined: 'bg-[color-mix(in_srgb,var(--warn)_22%,transparent)] text-[var(--text)]',
+  rejected: 'bg-[color-mix(in_srgb,var(--danger,#e5484d)_22%,transparent)] text-[var(--text)]',
   failed: 'bg-[var(--bg-field)] text-[var(--text-muted)]',
   withdrawing: 'bg-[var(--bg-field)] text-[var(--text)]',
   withdrawn: 'bg-[var(--bg-field)] text-[var(--text-muted)]',

@@ -16,6 +16,8 @@ import { ItemStage } from '../viewer/AssetViewer';
 import type { FeatureKind } from '../feature-kinds';
 import { KindIcon } from '../feature-kinds';
 import { MakerMark } from './CommunityHome';
+import { ReportButton } from './ReportDialog';
+import { packEntry } from '@/lib/community-social';
 import styles from './AssetDetail.module.css';
 
 export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, packCover, onGetPack, onPack, onAuthor, onSeeInLibrary }: {
@@ -54,7 +56,8 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
     ...(seconds ? [{ key: 'length', name: t('desktopNavigation.libDuration'), value: `${seconds}s` }] : []),
     ...(item.credit ? [{ key: 'credit', name: t('assetDrawer.factCredit'), value: item.credit }] : []),
   ];
-  const report = `mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report ${item.id}`)}&body=${encodeURIComponent(item.id)}`;
+  /* reported as the pack it is in, what the Community lists (one of OpenFilm's own is not reported from here) */
+  const reportOn = pack && pack.by && !byOpenFilm(pack.by) ? packEntry(pack) : null;
   return createPortal(
     <div className={styles.back} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} data-asset-detail={item.id}>
       <div role="dialog" aria-modal="true" aria-label={name} className={styles.panel}>
@@ -110,7 +113,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
               <ul className={styles.tags}>{item.tags.slice(0, 16).map((tag) => <li key={tag}>{tag}</li>)}</ul>
             </section>
           ) : null}
-          <a className={styles.report} href={report}><Flag size={13} aria-hidden />{t('gallery.report')}</a>
+          {reportOn ? <ReportButton entry={reportOn} className={styles.report}><Flag size={13} aria-hidden />{t('gallery.report')}</ReportButton> : null}
         </aside>
       </div>
     </div>,

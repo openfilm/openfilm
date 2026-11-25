@@ -76,7 +76,7 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
  *   headline?: string, location?: string, links?: string[], followers?: number, following?: number }} Profile
  * Who they are in the Community is `@name`; `id`, the account's number inside OpenFilm, is never shown.
  */
-/** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
+/** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
  * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
  *   problem?: 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string, shared?: string }} Shareable
@@ -310,6 +310,25 @@ export async function addComment(body, { fetch: get } = {}) {
   const { comment } = await ask('POST', '/v1/community/comments', { key, fetch: get, body: { id: entry, body: typeof words === 'string' ? words : '', ...(typeof parent === 'string' ? { parent } : {}) }, timeoutMs: 10_000 });
   counted = null;
   return { comment };
+}
+
+/** Why something can be reported (the Community's own reasons). */
+const REPORT_REASONS = ['rights', 'harmful', 'impersonation', 'spam', 'broken', 'other'];
+
+/**
+ * A report of something the Community lists, or of one comment on it, why and in the person's words, sent with their
+ * account; a reviewer reads it within a working day (the Community's admin console).
+ * @param {unknown} raw @param {Options} [o]
+ */
+export async function reportEntry(raw, { fetch: get } = {}) {
+  const r = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});
+  if (typeof r.id !== 'string' || !/^(?:skill|example|pack|asset|tutorial):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/i.test(r.id)) throw wrong('id: something the Community lists');
+  if (r.comment !== undefined && (typeof r.comment !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.comment))) throw wrong('comment: one of its comments');
+  if (typeof r.reason !== 'string' || !REPORT_REASONS.includes(r.reason)) throw wrong('reason: rights, harmful, impersonation, spam, broken or other');
+  const note = typeof r.note === 'string' ? r.note.trim().slice(0, 1000) : '';
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  return ask('POST', '/v1/community/reports', { key, body: { id: r.id, ...(r.comment ? { comment: r.comment } : {}), reason: r.reason, ...(note ? { note } : {}) }, fetch: get, timeoutMs: 10_000 });
 }
 
 /** Takes the person's own comment back. @param {string} comment @param {Options} [o] */
@@ -1217,7 +1236,7 @@ export async function tutorialAgain(owner, name, { fetch: get = fetch } = {}) {
  * @typedef {{ id: string, version: number, state: Submission['state'], note?: string, at: string }} WorkVersion
  * @typedef {{
  *   key: string, entry: string | null, kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector',
- *   title: string, state: 'listed' | 'reviewing' | 'changes' | 'withdrawn' | 'uploading', pending: 'reviewing' | 'changes' | 'uploading' | null,
+ *   title: string, state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading', pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | null,
  *   note: string | null, version: number, at: string, likes: number, comments: number, items: number, versions: WorkVersion[], latest: string
  * }} Work
  * `key`: the thing it is (`packs/…`, `films/…`, `skill:…`, `tutorials/…`, `media/…`); `entry`: its id in the Community
@@ -1277,7 +1296,8 @@ export async function myWorks(o = {}) {
     const latest = /** @type {Submission} */ (list[0]);
     const listed = list.find((s) => s.state === 'approved');
     const gone = !listed && list.some((s) => s.state === 'withdrawn' || s.state === 'withdrawing');
-    const standing = (/** @type {Submission} */ s) => (s.state === 'reviewing' ? 'reviewing' : s.state === 'uploading' ? 'uploading' : s.state === 'declined' || s.state === 'failed' ? 'changes' : null);
+    /* sent back to be changed (or its files did not check out), or not accepted at all: two different things to say */
+    const standing = (/** @type {Submission} */ s) => (s.state === 'reviewing' ? 'reviewing' : s.state === 'uploading' ? 'uploading' : s.state === 'declined' || s.state === 'failed' ? 'changes' : s.state === 'rejected' ? 'rejected' : null);
     const latestStanding = standing(latest);
     /* withdrawn submissions of a version never listed are taken back, not a state of the work */
     const live = list.filter((s) => s.state !== 'withdrawn' && s.state !== 'withdrawing');
@@ -1290,7 +1310,7 @@ export async function myWorks(o = {}) {
     works.push({
       key, entry: listed || gone ? entry : null, kind, title: (listed ?? latest).title, state,
       pending: listed && latest !== listed ? latestStanding : null,
-      note: latestStanding === 'changes' ? latest.note ?? null : null,
+      note: latestStanding === 'changes' || latestStanding === 'rejected' ? latest.note ?? null : null,
       version: versionOf(listed ?? latest), at: latest.updatedAt, likes: said?.likes ?? 0, comments: said?.comments ?? 0,
       items: latest.items.length, latest: latest.id,
       versions: list.map((s) => ({ id: s.id, version: versionOf(s), state: s.state, ...(s.note ? { note: s.note } : {}), at: s.createdAt })),

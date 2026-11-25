@@ -4,6 +4,7 @@
  * needs the person signed in to OpenFilm, and a comment their name in the Community; reading needs nothing.
  */
 import { useCommunityService } from '@/lib/community-service';
+import { ReportButton } from './ReportDialog';
 import * as React from 'react';
 import { Bookmark, Flag, Heart, Languages, LayoutGrid, MessageCircle, Trash2, Reply } from 'lucide-react';
 import { said, type Words } from '@/lib/community-words';
@@ -216,7 +217,7 @@ export function Comment({ comment, mine, entry, onRemove, onReply }: {
         <div className="mt-1.5 flex items-center gap-3 text-[12px] text-[var(--text-muted)]">
           {onReply ? <button type="button" onClick={() => setReplying(true)} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Reply size={12} aria-hidden />{t('social.reply')}</button> : null}
           {mine ? <button type="button" onClick={() => void onRemove(comment.id)} className="inline-flex items-center gap-1 hover:text-[var(--text)]" data-comment-remove><Trash2 size={12} aria-hidden />{t('social.delete')}</button>
-            : <a href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report a comment on ${entry}`)}&body=${encodeURIComponent(`${comment.id}\n\n${comment.body}`)}`} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Flag size={12} aria-hidden />{t('social.report')}</a>}
+            : <ReportButton entry={entry} comment={comment.id} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Flag size={12} aria-hidden />{t('social.report')}</ReportButton>}
         </div>
         {replying && onReply ? (
           <div className="mt-2.5">

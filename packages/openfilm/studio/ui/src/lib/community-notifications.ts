@@ -35,7 +35,7 @@ export interface CommunityNotification {
   comment?: { id: string; excerpt: string };
 }
 /** A review of something the person shared, its outcome told once. */
-export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'failed' | 'withdrawn'; title: string; note?: string;
+export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawn'; title: string; note?: string;
   /** the work it is of, as 作品管理 knows it (its key there: the film's, the pack's, the code's, the first item's id) */
   work?: string }
 export interface NewsNotice { id: string; kind: 'news'; createdAt: string; read: boolean; news: News }
@@ -52,7 +52,7 @@ const UPDATE_KEY = 'openfilm.notices.update';
 /* what was last told, for the next page to start from */
 const LAST_KEY = 'openfilm.notices.last';
 const LAST_SHAPE = 1;
-const TOLD: readonly Submission['state'][] = ['approved', 'declined', 'failed'];
+const TOLD: readonly Submission['state'][] = ['approved', 'declined', 'rejected', 'failed'];
 
 async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
   const res = await fetch(`/api/community/${path}`, { method, ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }) });

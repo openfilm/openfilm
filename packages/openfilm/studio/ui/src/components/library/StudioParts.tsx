@@ -14,6 +14,7 @@ import { commentsApi, type CommunityComment } from '@/lib/community-social';
 import { cached, readCached } from '@/lib/community-cache';
 import { MakerMark } from './CommunityHome';
 import { Composer, ago } from './CommunitySocial';
+import { ReportButton } from './ReportDialog';
 import type { WorkLook } from './MyWorks';
 import styles from './CreatorStudio.module.css';
 
@@ -123,7 +124,6 @@ function Thread({ item, me, look, showWork, onChanged, onProblem }: { item: Said
   const l = look(work);
   const who = comment.author;
   const mine = who.name === me;
-  const report = (c: CommunityComment) => `mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report a comment on ${entry}`)}&body=${encodeURIComponent(`${c.id}\n\n${c.body}`)}`;
   return (
     <li className={styles.thread} data-studio-comment={comment.id}>
       <Face who={who} size={40} />
@@ -141,7 +141,7 @@ function Thread({ item, me, look, showWork, onChanged, onProblem }: { item: Said
             </button>
           ) : null}
           {mine ? <button type="button" onClick={() => remove(comment.id)}><Trash2 size={13} aria-hidden />{t('social.delete')}</button>
-            : <a href={report(comment)}><Flag size={13} aria-hidden />{t('social.report')}</a>}
+            : <ReportButton entry={entry} comment={comment.id}><Flag size={13} aria-hidden />{t('social.report')}</ReportButton>}
         </div>
         {replying ? (
           <div className={styles.threadComposer}>
