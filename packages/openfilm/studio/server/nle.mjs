@@ -36,7 +36,8 @@ import { cssRules } from '../../src/captions.mjs';
 /**
  * @typedef {import('../../src/film-doc.mjs').FilmBox} FilmBox
  * @typedef {{ w?: number, h?: number, duration?: number, fps?: number, hasVideo?: boolean, hasAudio?: boolean,
- *   channels?: number, sampleRate?: number, alpha?: boolean, timecode?: NleTimecode }} SourceFacts
+ *   channels?: number, sampleRate?: number, alpha?: boolean, timecode?: NleTimecode, sounds?: number }} SourceFacts
+ *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
  *   from: number, speed: number, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean,
@@ -48,9 +49,12 @@ import { cssRules } from '../../src/captions.mjs';
  * @typedef {'voice' | 'music' | 'sfx' | 'footage'} SoundRole
  *   A sound's stem (see soundStem)
  * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, volume: number,
- *   enabled: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number] }} NleSound
+ *   enabled: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
+ *   extracted?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
- *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length)
+ *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `extracted`: a file made for the
+ *   export (another than the first of a file's sounds, taken out of it), by the name its media file gets (`rec - sound
+ *   2`), copied into the media folder even when the others are linked
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
  * @typedef {{ title: string, fps: number, audio: 'clips' | 'stems', media: 'copy' | 'link', mediaDir: string,
  *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, footage?: 'auto' | 'source' | 'render' }} NlePlanOptions
@@ -340,13 +344,14 @@ export function planNleTimeline(film, opts) {
   };
 
   /** A source (footage, still, sound) as one file of the folder, however many clips use it. */
-  const sourceFile = (/** @type {{ src: string, path: string, facts: SourceFacts | null }} */ s, /** @type {'video' | 'still' | 'audio'} */ want, /** @type {number} */ minFrames) => {
+  const sourceFile = (/** @type {{ src: string, path: string, facts: SourceFacts | null, extracted?: string }} */ s, /** @type {'video' | 'still' | 'audio'} */ want, /** @type {number} */ minFrames) => {
     const hit = bySource.get(s.src);
     if (hit) return hit;
     const facts = s.facts ?? {};
     const ext = extOf(s.path);
-    const stem = stemOf(s.src);
-    const original = () => (opts.media === 'link'
+    const stem = s.extracted ?? stemOf(s.src);
+    /* a file made for the export has nowhere of its own to be linked at */
+    const original = () => (opts.media === 'link' && !s.extracted
       ? { name: s.path.split(/[\\/]/).pop() ?? stem, path: s.path, job: /** @type {NleMediaJob} */ ({ kind: 'link', from: s.path }) }
       : { ...mediaPath(stem, ext || 'mov'), job: /** @type {NleMediaJob} */ ({ kind: 'copy', from: s.path }) });
     /** @type {NleFile} */
@@ -731,6 +736,7 @@ export function probeSource(path) {
         const streams = json.streams ?? [];
         const v = streams.find((s) => s.codec_type === 'video');
         const a = streams.find((s) => s.codec_type === 'audio');
+        const sounds = streams.filter((s) => s.codec_type === 'audio').length;
         const sec = Number(json.format?.duration ?? NaN);
         const still = /image|png|mjpeg|jpeg|bmp|tiff/.test(json.format?.format_name ?? '');
         const fr = (/** @type {string | undefined} */ raw) => { const [n, d] = (raw ?? '').split('/').map(Number); return n && d ? n / d : undefined; };
@@ -748,6 +754,7 @@ export function probeSource(path) {
           hasAudio: Boolean(a),
           ...(a?.channels ? { channels: a.channels } : {}),
           ...(a?.sample_rate ? { sampleRate: Number(a.sample_rate) } : {}),
+          ...(sounds > 1 ? { sounds } : {}),
           alpha: v?.tags?.alpha_mode === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? ''),
         });
       } catch {

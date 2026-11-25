@@ -71,7 +71,7 @@
  */
 import { execFile, fork, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
@@ -894,7 +894,7 @@ async function transcode(make, out, signal, video) {
     /* the part is cut from the source before its speed changes, as the film's mix cuts it (after the -i, -ss and -t
        would count the seconds coming out, slowed or sped); then padded with silence or trimmed to its clip's length,
        so the file ends where its clip does */
-    await run([...(seg ? ['-ss', String(seg.from), '-t', String(seg.to - seg.from)] : []), '-vn', '-i', make.from,
+    await run([...(seg ? ['-ss', String(seg.from), '-t', String(seg.to - seg.from)] : []), '-vn', '-i', make.from, '-map', '0:a:0',
       ...(seg ? ['-af', `asetpts=PTS-STARTPTS,${tempo(seg.speed)},apad=whole_dur=${seg.seconds},atrim=0:${seg.seconds}`] : []),
       '-c:a', 'pcm_s16le', '-ar', '48000', out], signal);
     return;
@@ -917,6 +917,22 @@ async function transcode(make, out, signal, video) {
 }
 
 const execFileP = promisify(execFile);
+
+/**
+ * Another than the first of a file's sounds (film.html's #track=), taken out of it into a file of its own in `dir`,
+ * once an export: as it is when it is AAC (an .m4a: no time, no loss), else a 48 kHz WAV. Returns its path.
+ * @param {string} path @param {number} stream @param {string} dir @param {AbortSignal} signal
+ */
+async function soundOfFile(path, stream, dir, signal) {
+  const codec = (await execFileP('ffprobe', ['-v', 'error', '-select_streams', `a:${stream - 1}`, '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', path],
+    { windowsHide: true, signal }).catch(() => ({ stdout: '' }))).stdout.trim();
+  const aac = codec === 'aac';
+  const out = join(dir, `${createHash('sha1').update(path).digest('hex').slice(0, 12)}-${stream}.${aac ? 'm4a' : 'wav'}`);
+  if (existsSync(out)) return out;
+  await mkdir(dir, { recursive: true });
+  await run(['-i', path, '-map', `0:a:${stream - 1}`, '-vn', '-sn', '-dn', ...(aac ? ['-c:a', 'copy'] : ['-c:a', 'pcm_s16le', '-ar', '48000']), out], signal);
+  return out;
+}
 
 /**
  * How a draft's page with alpha is drawn before its pictures are thinned (keepChanges writes them at ffmpeg's own PNG
@@ -1548,6 +1564,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       for (const [index, { row, path }] of batch.entries()) {
         const source = sources[index];
         if (kindOf(row) === 'sound' && !source.hasAudio) throw new ExportError(`Cannot export audio clip "${row.id}" (${row.src}): ${existsSync(path) ? 'the file has no readable audio stream' : 'the file is missing'}.`);
+        /* another of its file's sounds than the first (film.html's #track=): one the file holds */
+        const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
+        const held = source.sounds ?? (source.hasAudio ? 1 : 0);
+        if (stream > 1 && stream > held) throw new ExportError(`Cannot export audio clip "${row.id}" (${row.src}#track=${stream}): the file holds ${held} sound${held === 1 ? '' : 's'}, not a sound ${stream}.`);
         if (source.hasAudio === undefined) throw new ExportError(`Cannot inspect the audio in video clip "${row.id}" (${row.src}); check that the media file can be read.`);
       }
     }
@@ -1656,9 +1676,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           }
           if (kind === 'sound' || kind === 'video') {
             const f = await factsOf(path);
+            /* another of its file's sounds than the first (film.html's #track=): taken out of it into a file of its
+               own, which every editor plays (none picks a stream of a file the same way) */
+            const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
+            const own = stream > 1 && f.hasAudio ? await soundOfFile(path, stream, join(scratch, 'sounds'), signal) : null;
             if (f.hasAudio) {
-              sounds.push({ id: row.id, src: row.src, path, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
-                enabled: heard, role: soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: f, ...(kind === 'video' ? { picture: row.id } : {}), ...(fade ? { fade } : {}) });
+              sounds.push({ id: row.id, src: own ? `${row.src}#track=${stream}` : row.src, path: own ?? path, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
+                enabled: heard, role: soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
+                ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
+                ...(kind === 'video' ? { picture: row.id } : {}), ...(fade ? { fade } : {}) });
             }
           }
         }

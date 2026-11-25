@@ -1868,7 +1868,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         });
         return json(res, 200, await mixedWaveform(root, local, duration));
       }
-      if (what === 'wave') return json(res, 200, await waveform(project.path, at));
+      /* `track`: which of its sounds (film.html's #track=), the first without one */
+      const track = Number(url.searchParams.get('track') ?? 1);
+      const stream = Number.isInteger(track) && track > 1 ? track : 1;
+      if (what === 'wave') return json(res, 200, await waveform(project.path, at, stream));
       /* a video's strip (derived.mjs): its index, and its picture. The address names the file's version (the page adds
          its mtime), so the browser keeps both */
       if (what === 'strip' || what === 'strip-picture') {
@@ -1891,7 +1894,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the loudness of a part of its sound (`from`, `to`: its own seconds): what "Normalize loudness" sets volumes by */
       if (what === 'loudness') {
         const to = url.searchParams.get('to');
-        return json(res, 200, await loudness(project.path, at, Number(url.searchParams.get('from') ?? 0), to == null ? undefined : Number(to)));
+        return json(res, 200, await loudness(project.path, at, Number(url.searchParams.get('from') ?? 0), to == null ? undefined : Number(to), stream));
       }
       /* a web page has no file to cut a frame from: it is drawn, as an export draws it (pageframes.mjs); a page clip's
          frame (`clip`, its id) with the person's changes in it, as the film shows them */

@@ -1,8 +1,11 @@
 /** A sound's fades in the mix: `in` / `out` film seconds of ramp, `length` its film seconds, `skip` seconds cut off its start. */
 export interface MixFade { in: number; out: number; length: number; skip: number }
 /** `chain`: what its sound goes through before its volume and fades (src/sound-engine.mjs clipChain); none today. */
-export interface MixClip { file: string; at: number; from: number; to?: number; volume: number; speed?: number; fade?: MixFade; channels?: number; chain?: import('./sound-engine.mjs').Step[] }
-export declare function audioClips(root: string, entry: string, clips: Array<{ src: string; at?: number; from?: number; to?: number; volume?: number; speed?: number; fade?: readonly [number, number] }> | undefined, from?: number): MixClip[];
+/** `stream`: which of the file's sounds, from 1 (film.html's #track=); the first without one. */
+export interface MixClip { file: string; stream?: number; at: number; from: number; to?: number; volume: number; speed?: number; fade?: MixFade; channels?: number; chain?: import('./sound-engine.mjs').Step[] }
+export declare function audioClips(root: string, entry: string, clips: Array<{ src: string; stream?: number; at?: number; from?: number; to?: number; volume?: number; speed?: number; fade?: readonly [number, number] }> | undefined, from?: number): MixClip[];
+/** ffmpeg's index of a file's `stream`th sound (from 1): 0 for the first. */
+export declare function soundIndex(stream: number | undefined): number;
 export declare function fadeFilter(fade: MixFade | undefined): string;
 /** `limit`: through the film's bus (src/sound-engine.mjs Bus, its peaks caught under the delivery ceiling), as a film's sound is delivered. */
 export declare function mix(clips: MixClip[], duration: number, file: string, codec?: string[], opts?: { limit?: boolean; signal?: AbortSignal }): Promise<void>;
@@ -37,6 +40,6 @@ export declare function hash(buf: Buffer): string;
 /** Where a path the film asks for (a sound's `src`, resolved from the entry as the browser would) lives on disk; throws for one outside the film's folder, or a link out of it that is not media the person linked (src/media-links.mjs). */
 export declare function fileOf(root: string, entry: string, src: string): string;
 /** audioChannels of each file asked beforehand, all at once, without holding the process. */
-export declare function knowAudioChannels(files: string[], signal?: AbortSignal): Promise<void>;
+export declare function knowAudioChannels(files: (string | { file: string; stream?: number })[], signal?: AbortSignal): Promise<void>;
 /** A sound as a film or a page lists it: a path, and numbers where numbers go; throws otherwise. */
 export declare function checkSound<T extends { src: string }>(sound: T): T;

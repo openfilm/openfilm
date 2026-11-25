@@ -6,6 +6,7 @@
  */
 import { compoundFolder } from '../../../server/compound.mjs';
 import type { ClipLook } from './clip-look.ts';
+import { missingStreams } from './clip-streams.ts';
 import { fileStem, filmAudioRoleOf, filmClipKind, filmDocLoc, filmSrcIsLibrary, filmSrcIsStill, filmSrcKind, filmTrackKind, type FilmClip, type FilmDoc, type FilmTrack } from './film.ts';
 import type { TimelineFilm, TimelineBlock } from './timeline-layout.ts';
 
@@ -26,10 +27,11 @@ export const spanShows = (span: Pick<ClipSpan, 'at' | 'end'>, timeMs: number): b
 );
 
 /**
- * What probing a media file told: whether a video carries sound, the file's own length (s), and whether a video file is
- * a sound alone (`soundOnly`: a song kept as an .mp4, film-doc soundOnly).
+ * What probing a media file told: whether a video carries sound, the file's own length (s), whether a video file is
+ * a sound alone (`soundOnly`: a song kept as an .mp4, film-doc soundOnly), and how many sounds it holds when more than
+ * one (`sounds`: each a clip of its own, lib/clip-streams).
  */
-export type MediaFacts = ReadonlyMap<string, { audio?: boolean; duration?: number; soundOnly?: boolean }>;
+export type MediaFacts = ReadonlyMap<string, { audio?: boolean; duration?: number; soundOnly?: boolean; sounds?: number }>;
 
 type Track = TimelineFilm['scenes'][number]['track'];
 
@@ -135,10 +137,14 @@ export function filmShape(
       };
 
       if (kind === 'audio') {
+        /* which of its file's sounds (film.html's #track=), of how many */
+        const stream = typeof raw.stream === 'number' && raw.stream > 1 ? raw.stream : undefined;
+        const of = media.get(clip.src)?.sounds;
         sounds.push({
           ...shared,
           kind: filmAudioRoleOf(clip.src),
           src: clip.src,
+          ...(stream || (of && of > 1) ? { stream: stream ?? 1, ...(of && of > 1 ? { streams: of } : {}) } : {}),
           anchor,
           ...(sourceDurMs != null ? { sourceDurMs } : {}),
           ...(inMs ? { inMs } : {}),
@@ -163,9 +169,12 @@ export function filmShape(
         ...(inMs ? { inMs } : {}),
       });
       if (kind === 'video') {
+        /* the sounds of its file after its first with no clip linked to it (lib/clip-streams) */
+        const missing = still ? [] : missingStreams(doc.tracks as never, clip as never, media.get(clip.src)?.sounds);
         videos.push({
           ...shared,
           src: clip.src,
+          ...(missing.length ? { streamsMissing: missing } : {}),
           ...(inMs ? { inMs } : {}),
           ...(speed !== 1 ? { speed } : {}),
           ...(!still && sourceDurMs != null ? { sourceDurMs } : {}),

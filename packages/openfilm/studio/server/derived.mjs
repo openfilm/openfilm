@@ -13,7 +13,7 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { audioClips, fileOf, knowAudioChannels, mix } from '../../src/shared.mjs';
+import { audioClips, fileOf, knowAudioChannels, mix, soundIndex } from '../../src/shared.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
 import { clipKind, soundOnly } from '../../src/film-doc.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
@@ -84,12 +84,16 @@ async function cached(/** @type {string} */ root, /** @type {string} */ kind, /*
   return bytes;
 }
 
-/** The name a file's probe is kept under: a photograph's of its own (one kept before did not read its Exif, below). */
-const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : 5}.json`;
+/**
+ * The name a file's probe is kept under: a photograph's of its own (one kept before did not read its Exif, below), and
+ * any other's since it says how many sounds the file has (one kept before did not).
+ */
+const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : 7}.json`;
 
 /**
- * Length and picture size of a media file: `{ duration (s), width, height, fps, audio, codec, pixfmt, profile, level }`;
- * a still has no duration. The size is the picture as it is shown: a video turned a quarter (a phone's portrait video)
+ * Length and picture size of a media file: `{ duration (s), width, height, fps, audio, sounds, codec, pixfmt, profile,
+ * level }`; a still has no duration. `sounds`: how many sounds it holds when that is more than one (a recording with
+ * the microphone and the computer's sound apart), each a clip of its own in a film (film.html's #track=). The size is the picture as it is shown: a video turned a quarter (a phone's portrait video)
  * has its sides swapped. `codec`, `pixfmt`, `profile` and `level` are its picture's (proxies.mjs tells heavy footage by
  * them, and asks the editor whether its browser decodes it).
  * @param {string} root @param {string} rel
@@ -103,7 +107,8 @@ export async function probe(root, rel) {
     const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs])).toString());
     const video = out.streams?.find((/** @type {{ codec_type: string, disposition?: { attached_pic?: number } }} */ s) =>
       s.codec_type === 'video' && !s.disposition?.attached_pic);
-    const audio = out.streams?.some((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio');
+    const sounds = out.streams?.filter((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio').length ?? 0;
+    const audio = sounds > 0;
     const [n, d] = String(video?.avg_frame_rate ?? '0/1').split('/').map(Number);
     const duration = Number(out.format?.duration);
     const turn = Number(video?.side_data_list?.find((/** @type {{ rotation?: number }} */ s) => s.rotation != null)?.rotation ?? video?.tags?.rotate ?? 0);
@@ -117,6 +122,7 @@ export async function probe(root, rel) {
       ...(video && hasAlpha(video) ? { alpha: true } : {}),
       ...(Number(video?.level) > 0 ? { level: Number(video.level) } : {}),
       audio: Boolean(audio),
+      ...(sounds > 1 ? { sounds } : {}),
     }));
   });
   return JSON.parse(bytes.toString());
@@ -126,7 +132,7 @@ export async function probe(root, rel) {
  * What probing a file found, when it was probed before as it is now (its path, size and time, as `probe` keeps it);
  * null when it was not. Nothing is run: what lists a project's files does not wait for ffprobe.
  * @param {string} root @param {string} rel @param {number} size @param {number} mtimeMs
- * @returns {{ width?: number, height?: number, audio?: boolean, duration?: number } | null}
+ * @returns {{ width?: number, height?: number, audio?: boolean, sounds?: number, duration?: number } | null}
  */
 export function probedBefore(root, rel, size, mtimeMs) {
   try { return JSON.parse(readFileSync(join(root, TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(rel, size, mtimeMs))), 'utf8')); } catch { return null; }
@@ -403,14 +409,17 @@ const RATE = 8000;
 
 /**
  * A sound's waveform (or a video's sound): `{ duration (s), peaks }`, `peaks` between 0 and 1, PEAKS_PER_SECOND of them
- * a second.
- * @param {string} root @param {string} rel
+ * a second. `stream`: which of the file's sounds, from 1 (film.html's #track=).
+ * @param {string} root @param {string} rel @param {number} [stream]
  */
-export async function waveform(root, rel) {
+export async function waveform(root, rel, stream = 1) {
   const { abs, key } = await source(root, rel);
-  const bytes = await cached(root, 'waves', `${key}.json`, async () => {
-    /* read as ffmpeg writes it: a two-hour recording is never held in memory whole */
-    const wave = await streamedPeaks(['-v', 'error', '-nostdin', '-i', abs, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-']);
+  const index = soundIndex(stream);
+  const bytes = await cached(root, 'waves', `${key}${index ? `.a${index}` : ''}.json`, async () => {
+    if (index && index >= ((await probe(root, rel)).sounds ?? 1)) throw new MediaError(`${rel} has no sound ${stream}`, 404);
+    /* read as ffmpeg writes it: a two-hour recording is never held in memory whole. The file's first sound (or its
+       numbered one), as the film plays it: ffmpeg would otherwise take the one of most channels */
+    const wave = await streamedPeaks(['-v', 'error', '-nostdin', '-i', abs, '-map', `0:a:${index}`, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-']);
     return Buffer.from(JSON.stringify(wave));
   });
   return JSON.parse(bytes.toString());
@@ -463,7 +472,7 @@ const measuringMixes = new Map();
  * @returns {Promise<{ lufs: number | null, peak: number | null }>}
  */
 export async function mixLoudness(root, sounds, duration) {
-  await knowAudioChannels(sounds.map((s) => { try { return fileOf(root, 'film.html', s.src); } catch { return ''; } }).filter(Boolean));
+  await knowAudioChannels(sounds.flatMap((s) => { try { return [{ file: fileOf(root, 'film.html', s.src), stream: s.stream }]; } catch { return []; } }));
   const clips = audioClips(root, 'film.html', sounds).filter((clip) => clip.at < duration && clip.volume > 0);
   if (!clips.length) return { lufs: null, peak: null };
   const versions = await Promise.all([...new Set(clips.map((clip) => clip.file))].map(async (file) => {
@@ -565,18 +574,22 @@ const makingSound = new Map();
  * own; any other (a video, a WAV, a long recording) gets a copy of its sound in `.film/cache/audio/`, AAC in .m4a:
  * the file's own AAC as it is, any other sound encoded at 128 kb/s, stereo at most. Made once per version of the
  * file; returns the path to play, or null when there is no sound in it. Exports mix from the files themselves.
- * @param {string} root @param {string} rel
+ * `stream`: which of the file's sounds, from 1 (film.html's #track=): another than the first always gets a copy of
+ * its own (a browser plays a file's first).
+ * @param {string} root @param {string} rel @param {number} [stream]
  */
-export async function soundOf(root, rel) {
+export async function soundOf(root, rel, stream = 1) {
   const { abs, key } = await source(root, rel);
-  if (COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES) return abs;
-  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}.m4a`);
+  const index = soundIndex(stream);
+  if (!index && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES) return abs;
+  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}.m4a`);
   if (existsSync(out)) return out;
   let made = makingSound.get(out);
   if (!made) {
     made = (async () => {
-      if (!(await probe(root, rel)).audio) return null;
-      const info = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs])).toString());
+      const facts = await probe(root, rel);
+      if (!facts.audio || index >= (facts.sounds ?? 1)) return null;
+      const info = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', `a:${index}`, '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs])).toString());
       const stream = info.streams?.[0] ?? {};
       const channels = Number(stream.channels) || 2;
       /* AAC is what a browser decodes everywhere: kept as it is when it is that already (no loss, no time) */
@@ -584,7 +597,7 @@ export async function soundOf(root, rel) {
       await mkdir(join(root, TOOL_DIR, 'cache', 'audio'), { recursive: true });
       const part = `${out}.part`;
       try {
-        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', abs, '-map', '0:a:0', '-vn', '-sn', '-dn', ...codec, '-f', 'mp4', part], SOUND_SLOTS);
+        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', abs, '-map', `0:a:${index}`, '-vn', '-sn', '-dn', ...codec, '-f', 'mp4', part], SOUND_SLOTS);
         await rename(part, out);
       } catch (e) {
         await rm(part, { force: true });
@@ -600,18 +613,21 @@ export async function soundOf(root, rel) {
 /**
  * The loudness of the part of a media file's sound from `from` to `to` (its own seconds; no `to`: to its end), as
  * EBU R128 measures it: `{ lufs, peak }`, the integrated loudness (LUFS) and the true peak (dBTP); `lufs` is null when
- * there is no sound in it. What the timeline's "Normalize loudness" sets a clip's volume by.
- * @param {string} root @param {string} rel @param {number} from @param {number} [to]
+ * there is no sound in it. What the timeline's "Normalize loudness" sets a clip's volume by. `stream`: which of the
+ * file's sounds, from 1 (film.html's #track=).
+ * @param {string} root @param {string} rel @param {number} from @param {number} [to] @param {number} [stream]
  * @returns {Promise<{ lufs: number | null, peak: number | null }>}
  */
-export async function loudness(root, rel, from = 0, to) {
+export async function loudness(root, rel, from = 0, to, stream = 1) {
   if (!(Number.isFinite(from) && from >= 0) || (to != null && !(Number.isFinite(to) && to > from))) throw new MediaError('which part? from < to, in seconds', 400);
   const { abs, key } = await source(root, rel);
+  const index = soundIndex(stream);
   const span = `${Math.round(from * 1000)}-${to == null ? 'end' : Math.round(to * 1000)}`;
-  const bytes = await cached(root, 'loudness', `${key}-${span}.json`, async () => {
-    if (!(await probe(root, rel)).audio) return Buffer.from(JSON.stringify({ lufs: null, peak: null }));
+  const bytes = await cached(root, 'loudness', `${key}${index ? `.a${index}` : ''}-${span}.json`, async () => {
+    const facts = await probe(root, rel);
+    if (!facts.audio || index >= (facts.sounds ?? 1)) return Buffer.from(JSON.stringify({ lufs: null, peak: null }));
     const part = ['-ss', String(from), ...(to == null ? [] : ['-t', String(to - from)])];
-    const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', ...part, '-i', abs, '-map', '0:a:0', '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
+    const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', ...part, '-i', abs, '-map', `0:a:${index}`, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
     return Buffer.from(JSON.stringify(loudnessOf(log)));
   });
   return JSON.parse(bytes.toString());

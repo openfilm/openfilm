@@ -220,10 +220,19 @@ export function clipCues(lines, span, extra = {}) {
  * @param {string} root @param {import('../../src/film-doc.d.mts').FilmDoc} doc
  */
 function heardClips(root, doc) {
-  return doc.tracks.flatMap((track) => (track.muted || track.hidden ? [] : track.clips.filter((clip) => {
+  const heard = doc.tracks.flatMap((track) => (track.muted || track.hidden ? [] : track.clips.filter((clip) => {
     const kind = kindOf(clip);
     return !clip.disabled && (kind === 'sound' || kind === 'video') && !(clip.volume !== undefined && clip.volume <= 0) && inProject(root, clip.src) !== null;
   })));
+  /* a file's transcript is the file's: its sounds placed together (a recording's microphone and computer sound, each
+     a clip of its own, film.html's #track=) say its words once, whichever of them is heard */
+  const placed = new Set();
+  return heard.filter((clip) => {
+    const key = JSON.stringify([clip.src, clip.at ?? 0, clip.time ?? null, clip.speed ?? 1]);
+    if (placed.has(key)) return false;
+    placed.add(key);
+    return true;
+  });
 }
 
 /**

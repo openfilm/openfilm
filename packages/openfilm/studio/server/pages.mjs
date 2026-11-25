@@ -16,7 +16,8 @@
  * Pages get the host flag (the film's clock, see src/host.mjs) before any of their scripts, as `look` and `render`
  * give it, so a film draws here exactly as it renders. Everything may be read by the editor's origin (its sound mixer
  * fetches the media), which frames the pages. A media file asked for with `?film-sound` is its sound,
- * small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it has none.
+ * small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it has none. `?film-sound=2`
+ * is its second sound (film.html's #track=2), and so on; `=1`, its first.
  */
 import { execFile } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
@@ -188,9 +189,10 @@ export function filmServer({ editorOrigin, rootOf }) {
     if (url.searchParams.has('film-sound')) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
       const source = plain.replace(/^\/+/, '');
+      const stream = Number(url.searchParams.get('film-sound'));
       let file;
       try {
-        file = await soundOf(entry.root, source);
+        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1);
       } catch (e) {
         const status = e instanceof MediaError || e instanceof FileError ? e.status : 500;
         if (status >= 422) {

@@ -6,7 +6,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
 import { hasAlpha } from './seekable.mjs';
-import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, spread, UsageError } from './shared.mjs';
+import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
 import { watch } from './watch.mjs';
 
@@ -257,7 +257,13 @@ function listSounds(s, m, [a, b], warnings) {
     const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
     const facts = (() => { try { return JSON.parse(probe.stdout); } catch { return {}; } })();
     /* a video without a sound track is in the film's sounds too (the player cannot tell): it has nothing to hear */
-    if (facts.streams && !facts.streams.some((st) => st.codec_type === 'audio')) continue;
+    const sounds = facts.streams?.filter((st) => st.codec_type === 'audio').length;
+    if (facts.streams && !sounds) continue;
+    const name = `${c.src.replace(/^\//, '')}${c.stream > 1 ? ` #track=${c.stream}` : ''}`;
+    if (facts.streams && soundIndex(c.stream) >= sounds) {
+      warnings.push(`${name}: the file has ${sounds} sound${sounds === 1 ? '' : 's'}, so its sound ${c.stream} plays nothing`);
+      continue;
+    }
     const source = Number(facts.format?.duration) || 0;
     const length = Math.max(0, Math.min(c.to ?? source, source) - (c.from ?? 0)) / (c.speed ?? 1);
     if (at > b || at + length < a) continue;
@@ -266,10 +272,9 @@ function listSounds(s, m, [a, b], warnings) {
     const from = c.from ?? 0;
     const span = c.to != null ? ['-t', String(Math.max(0, c.to - from))] : [];
     const stats = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-loglevel', 'info', '-ss', String(from), ...span, '-i', file, '-vn',
-      '-af', `volume=${c.volume ?? 1},astats=metadata=0`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true });
+      '-map', `0:a:${soundIndex(c.stream)}`, '-af', `volume=${c.volume ?? 1},astats=metadata=0`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true });
     const peak = Number((/Overall[\s\S]*?Peak level dB:\s*(-?[\d.]+|-inf)/.exec(stats.stderr) ?? [])[1] ?? NaN);
     const loud = Number.isFinite(peak) ? `peak ${peak.toFixed(0)} dB` : 'silent';
-    const name = c.src.replace(/^\//, '');
     lines.push(`♪ ${fmt(at).padEnd(7)} ${name}  ${fmt(length)}  ${loud}`);
     if (!(peak > -30)) warnings.push(`${name} peaks at ${Number.isFinite(peak) ? `${peak.toFixed(0)} dB` : '-inf'}: too quiet to hear in the mix`);
   }

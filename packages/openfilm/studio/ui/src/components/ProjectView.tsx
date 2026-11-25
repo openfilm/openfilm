@@ -34,6 +34,7 @@ import { Player } from '@/editor/player';
 import { Preview, type FilmInfo, type PlayedReport, type PreviewHandle } from '@/editor/Preview';
 import { usePreviewRenders } from '@/editor/use-preview-renders';
 import { filmShape, type MediaFacts } from '@/lib/film-shape';
+import { missingStreams, withStreams } from '@/lib/clip-streams';
 import { changesPicture, colorFiles } from '@/lib/picture-files';
 import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost } from '@/lib/color-files';
 import { draftOf, filterWrite } from '@/lib/clip-color';
@@ -70,7 +71,7 @@ import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '@/
 import { useMediaImages } from '@/lib/media-queue';
 import { clipboardItemsOf, clipboardNow, laneOfBlock, pasteEdit, type TimelineClipboardItem } from '@/lib/timeline-clipboard';
 import {
-  editModelOf, freshLink, linkedIds, magnetOn, mainTrackOf, planDetachAudio, planMove, planRippleTrim, planRoom, planSpeed, slowestSpeed, type EditMode,
+  editModelOf, freshLink, linkedIds, magnetOn, mainTrackOf, planAddStreams, planDetachAudio, planMove, planRippleTrim, planRoom, planSpeed, slowestSpeed, type EditMode,
   planCutRange,
 } from '@/lib/timeline-edit';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
@@ -650,7 +651,10 @@ export function ProjectView({ projectId, onProject }: {
      a video file that is a sound alone (a song kept as an .mp4) is drawn as a sound */
   const mediaFacts = React.useMemo<MediaFacts>(() => new Map([...facts].map(([path, f]) => [path, {
     audio: f.audio, ...(f.durationMs ? { duration: f.durationMs / 1000 } : {}), ...(soundOnly(path, f) ? { soundOnly: true } : {}),
+    ...(f.sounds && f.sounds > 1 ? { sounds: f.sounds } : {}),
   }])), [facts]);
+  const factsRef = React.useRef(facts);
+  factsRef.current = facts;
   React.useEffect(() => {
     probeMedia(film.film?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []);
   }, [film.film, probeMedia]);
@@ -1671,10 +1675,37 @@ export function ProjectView({ projectId, onProject }: {
       const clip = b.clipId ? clips.get(b.clipId) : undefined;
       return clip ? [clip] : [];
     });
-    const ops = videos.length ? planDetachAudio(editModel(), videos) : [];
+    /* a recording's other sounds it has no clip of yet come off with its own (lib/clip-streams) */
+    const more = (video: Clip) => missingStreams(filmRef.current?.tracks ?? [], video, factsRef.current.get(video.src)?.sounds);
+    const ops = videos.length ? planDetachAudio(editModel(), videos, more) : [];
     if (!ops.length) return Promise.resolve(t('timeline.detachFail'));
     return edit(ops, clipStep('history.stepDetachAudio', videos.slice(0, 2).map((c) => c.id)));
   }, [edit, editModel, t]);
+  /**
+   * A recording's other sounds (the microphone and the computer's sound kept apart) put in under its videos, each a
+   * sound clip of its own linked to its video (lib/clip-streams, timeline-edit planAddStreams): one edit.
+   */
+  const addStreams = React.useCallback((blocks: readonly TimelineBlock[]): Promise<string | null> => {
+    const clips = new Map((filmRef.current?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const)));
+    const videos = blocks.flatMap((b) => {
+      const clip = b.clipId ? clips.get(b.clipId) : undefined;
+      return clip ? [clip] : [];
+    });
+    const ops = planAddStreams(editModel(), videos, (video) => missingStreams(filmRef.current?.tracks ?? [], video, factsRef.current.get(video.src)?.sounds));
+    if (!ops.length) return Promise.resolve(t('timeline.editFail'));
+    return edit(ops, clipStep('history.stepAddStreams', videos.slice(0, 2).map((c) => c.id)));
+  }, [edit, editModel, t]);
+  /**
+   * A placement's ops with each video's other sounds put in with it (lib/clip-streams withStreams), and a word that
+   * says so: a recording with the microphone and the computer's sound apart comes in whole.
+   */
+  const withFileSounds = React.useCallback((ops: Op[], told?: ReadonlyMap<string, { sounds?: number; durationMs?: number }>) => {
+    const made = withStreams(editModel(), ops, (src) => {
+      const known = factsRef.current.get(src), here = told?.get(src);
+      return { sounds: here?.sounds ?? known?.sounds, durationMs: here?.durationMs ?? known?.durationMs };
+    });
+    return { ops: made.ops, said: made.added ? t('timeline.streamsPlaced').replace('{n}', String(made.added)) : null };
+  }, [editModel, t]);
   /**
    * Clips made one compound clip (studio/server/compound.mjs): their own film written under parts/, then one edit puts
    * it where they were (undone and redone as any); and one taken apart, its clips back where it plays them.
@@ -2115,14 +2146,18 @@ export function ProjectView({ projectId, onProject }: {
     const pending = pendingDropOf(file, target, atMs);
     if (pending) setPendingDrops((all) => [...all, pending]);
     try {
-      return await edit([
+      /* a recording's other sounds come in with it, under it (lib/clip-streams) */
+      const placed = withFileSounds([
         { op: 'insert', clip: plan.element as never, at: plan.at, ...(plan.track != null ? { track: plan.track } : {}) },
         ...roomFor([{ track: plan.track, atSec: plan.at, durMs: assetRunMs([file]) }], target.edit),
-      ], 'history.stepDrop');
+      ], new Map([[file.path, file]]));
+      const failed = await edit(placed.ops, 'history.stepDrop');
+      if (!failed && placed.said) toast.show(placed.said);
+      return failed;
     } finally {
       if (pending) setPendingDrops((all) => all.filter((d) => d.id !== pending.id));
     }
-  }, [timelineTracks, edit, roomFor, t, projectId, editModel, language, pickNewClip, insertTemplate]);
+  }, [timelineTracks, edit, roomFor, t, projectId, editModel, language, pickNewClip, insertTemplate, withFileSounds, toast]);
   const dropAssetRef = React.useRef(dropAsset);
   dropAssetRef.current = dropAsset;
   /**
@@ -2135,8 +2170,11 @@ export function ProjectView({ projectId, onProject }: {
     const at = how.atPlayhead || target != null ? snapToFrame(timeRef.current) : 'end';
     const plan = placeMedia(editModel(), { file, range: how.range ?? null, target, at, ...(how.mode ? { mode: how.mode } : {}), ...switchesOf(readTimelinePrefs()), stage: stageRef.current });
     if ('error' in plan) { toast.show(plan.error === 'locked' ? t('timeline.trackLocked') : t('timeline.dropNotClip')); return false; }
-    const failed = await edit(plan.ops, 'history.stepDrop');
+    /* a recording's other sounds come in with it, under it (lib/clip-streams) */
+    const placed = withFileSounds(plan.ops, new Map([[file.path, file]]));
+    const failed = await edit(placed.ops, 'history.stepDrop');
     if (failed) { toast.show(failed); return false; }
+    if (placed.said) toast.show(placed.said);
     if (how.follow) {
       const end = plan.startMs + plan.durMs;
       pause();
@@ -2144,7 +2182,7 @@ export function ProjectView({ projectId, onProject }: {
       else seekWhenLonger.current = end;
     }
     return true;
-  }, [editModel, edit, pause, seek, t, toast]);
+  }, [editModel, edit, pause, seek, t, toast, withFileSounds]);
   /* a cut on the canvas: its files at the timeline's end, one after the other, then the edit shown */
   const sendFromCanvas = React.useCallback(async (list: WorkspaceResource[]) => {
     for (const file of list) if (!(await addMedia(file))) return;
@@ -4743,10 +4781,12 @@ export function ProjectView({ projectId, onProject }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameSec, timelineTracks, projectId, mtimeOf, folder, listing]);
   const waveEpoch = React.useRef(Date.now());
-  const waveUrl = React.useCallback((src: string) => {
+  const waveUrl = React.useCallback((src: string, stream?: number) => {
     const mtime = mtimeOf.get(src) ?? 0;
     const version = compoundFolder(src) ? `${mtime}.${waveEpoch.current}.${filesTick}` : mtime;
-    return `/api/projects/${encodeURIComponent(projectId)}/media?what=wave&path=${encodeURIComponent(src)}&v=${version}`;
+    /* another of its file's sounds than the first: that one's (film.html's #track=) */
+    const track = stream && stream > 1 ? `&track=${stream}` : '';
+    return `/api/projects/${encodeURIComponent(projectId)}/media?what=wave&path=${encodeURIComponent(src)}${track}&v=${version}`;
   }, [projectId, mtimeOf, filesTick]);
   /* clips whose files are gone, and where the same name may be now. A file a clip names that the listing does not have
      is gone only once a listing read after it was first named still lacks it: one just brought in as its clip was put
@@ -4922,11 +4962,15 @@ export function ProjectView({ projectId, onProject }: {
     const last = plan.inserts.at(-1);
     /* the run is one span on its track: from the first's start to the last's end */
     const room = first && last ? roomFor([{ track: first.track, atSec: first.at, durMs: Math.round((last.at - first.at) * 1000) + last.durMs }], mode) : [];
-    return edit([
+    /* a recording's other sounds come in with it, under it (lib/clip-streams) */
+    const placed = withFileSounds([
       ...plan.inserts.map((i): Op => ({ op: 'insert', clip: i.element as never, at: i.at, ...(i.track != null ? { track: i.track } : {}) })),
       ...room,
-    ], 'history.stepDrop');
-  }, [onImport, resourceOf, edit, roomFor, t]);
+    ], new Map(items.map((i) => [i.path, i])));
+    const failed = await edit(placed.ops, 'history.stepDrop');
+    if (!failed && placed.said) toast.show(placed.said);
+    return failed;
+  }, [onImport, resourceOf, edit, roomFor, t, withFileSounds, toast]);
   /* on the timeline: where they were dropped, as a drag from the media pane lands */
   const dropFiles = React.useCallback(async (
     all: File[], hit: AssetLaneHit | null, atMs: number, mode?: EditMode, target?: AssetDropTarget | { replace: TimelineBlock },
@@ -6201,6 +6245,7 @@ export function ProjectView({ projectId, onProject }: {
                     onSplit={splitBlocks}
                     onAddCaption={addCaption}
                     onDetachAudio={detachAudio}
+                    onAddStreams={addStreams}
                     onCompound={(blocks) => { void makeCompound(blocks).then((err) => { if (err) toast.showError(err); }); }}
                     onUncompound={(block) => { void breakCompound(block).then((err) => { if (err) toast.showError(err); }); }}
                     onEnterCompound={enterCompound}

@@ -227,3 +227,45 @@ test('every time and range given is kept in its order; at and range are the last
   assert.deepEqual(parseTarget([]), { film: '.', at: null, range: null, moments: [] });
   assert.throws(() => parseTarget(['9-8']), UsageError);
 });
+
+/** A recording with three sounds kept apart: a loud tone (stereo), a quiet one (mono) and silence (stereo). */
+function threeSounds(dir) {
+  const file = join(dir, 'rec.mp4');
+  spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=25:duration=3',
+    '-f', 'lavfi', '-i', 'sine=frequency=500:duration=3:sample_rate=48000', '-f', 'lavfi', '-i', 'sine=frequency=500:duration=3:sample_rate=48000',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:a', '-t', '3',
+    '-filter:a:0', 'volume=0.8', '-filter:a:1', 'volume=0.1', '-ac:a:0', '2', '-ac:a:1', '1', '-ac:a:2', '2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', join(dir, 'rec.mov')]);
+  spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(dir, 'rec.mov'), '-map', '0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', file]);
+  return file;
+}
+
+test('a sound of a file that holds several plays the one it names (#track=): its channels, the graph, the mix', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-streams-'));
+  try {
+    const rec = threeSounds(dir);
+    assert.deepEqual([audioChannels(rec), audioChannels(rec, 2), audioChannels(rec, 3), audioChannels(rec, 4)], [2, 1, 2, 0]);
+    assert.throws(() => checkSound({ src: 'rec.mp4', stream: 0 }), /stream must be which of the file's sounds/);
+    /* a sound the file does not hold plays nothing, as a video with no sound */
+    const clips = audioClips(dir, 'film.html', [{ src: 'rec.mp4', at: 0, from: 0, to: 3 }, { src: 'rec.mp4', stream: 2, at: 0, from: 0, to: 3 }, { src: 'rec.mp4', stream: 4, at: 0, from: 0, to: 3 }]);
+    assert.deepEqual(clips.map((c) => c.stream ?? 1), [1, 2]);
+    /* each of a file's sounds is an input of its own, its sound by number; the first as before */
+    const { filter } = mixGraph(clips, 3);
+    assert.match(filter, /^\[0:a\]asetpts/);
+    assert.match(filter, /;\[1:a:1\]asetpts/);
+    const out = join(dir, 'mix.wav');
+    const heard = async (stream) => {
+      await mix([{ file: rec, ...(stream > 1 ? { stream } : {}), at: 0, from: 0, to: 3, volume: 1, speed: 1 }], 3, out, ['-c:a', 'pcm_s16le']);
+      return levelAt(out, 1.5, 200);
+    };
+    const [loud, quiet, none] = [await heard(1), await heard(2), await heard(3)];
+    assert.ok(loud > 0.03, `the first sound is heard: ${loud}`);
+    assert.ok(quiet > 0.003 && loud > 4 * quiet, `the second is the quiet one: ${quiet} against ${loud}`);
+    assert.ok(none < 0.001, `the third is silence: ${none}`);
+    /* used twice, a file's second sound is read once and split */
+    await mix([{ file: rec, stream: 2, at: 0, from: 0, to: 1, volume: 1, speed: 1 }, { file: rec, stream: 2, at: 1, from: 1, to: 3, volume: 1, speed: 1 }], 3, out, ['-c:a', 'pcm_s16le']);
+    assert.ok(Math.abs(levelAt(out, 0.5, 200) - quiet) < 0.002 && Math.abs(levelAt(out, 2, 200) - quiet) < 0.002, 'both parts are the second sound');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

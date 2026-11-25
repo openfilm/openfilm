@@ -23,6 +23,8 @@ export type Clip = { src: string; id: string; at?: number; time?: [number] | [nu
   size?: { w: number; h: number };
   /** a video's sound alone (an <audio> of its file) */
   sound?: true;
+  /** a sound: which of its file's sounds it plays, from 1 (film.html's #track=); the first without one */
+  stream?: number;
   /** its look: class names for the film's styles, and its own CSS */
   class?: string; style?: string; attrs?: Record<string, string> };
 /** A caption track's `<track>` (SPEC §1 Captions): its WebVTT file on the film's time, its language and name. */
@@ -299,9 +301,12 @@ export const api = {
   /** an example's canvas laid down on this project's: its files copied into assets/examples/<id>/, its board naming them */
   exampleCanvasInto: (id: string, example: string) => call<{ nodes: unknown; edges: unknown }>(`${p(id)}/example-canvas/${encodeURIComponent(example)}`, { method: 'POST' }),
   removeCanvasTemplate: (template: string) => call<Record<string, never>>(`canvas-templates/${encodeURIComponent(template)}`, { method: 'DELETE' }),
-  /** the loudness of a part of a file's sound (its own seconds): integrated LUFS (null: silent) and true peak */
-  loudness: (id: string, path: string, from: number, to: number) => call<{ lufs: number | null; peak: number | null }>(
-    `${p(id)}/media?what=loudness&path=${encodeURIComponent(path)}&from=${from}&to=${to}`,
+  /**
+   * the loudness of a part of a file's sound (its own seconds): integrated LUFS (null: silent) and true peak; `stream`:
+   * which of its sounds (film.html's #track=), the first without one
+   */
+  loudness: (id: string, path: string, from: number, to: number, stream?: number) => call<{ lufs: number | null; peak: number | null }>(
+    `${p(id)}/media?what=loudness&path=${encodeURIComponent(path)}&from=${from}&to=${to}${stream && stream > 1 ? `&track=${stream}` : ''}`,
   ),
   /** how loud the film's sound is as mixed, before any loudness target or limiter: integrated LUFS (null: silent) and true peak */
   mixLoudness: (id: string, sounds: readonly unknown[], duration: number) => call<{ lufs: number | null; peak: number | null }>(

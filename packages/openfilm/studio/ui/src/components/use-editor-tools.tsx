@@ -249,7 +249,7 @@ export function useEditorTools({
     try {
       const measured = await Promise.all(heardBlocks.map(async (b) => {
         const { from, to } = measuredSpan(b);
-        try { return { b, lufs: (await api.loudness(projectId, b.src!, from, to)).lufs, error: null as string | null }; }
+        try { return { b, lufs: (await api.loudness(projectId, b.src!, from, to, b.stream)).lufs, error: null as string | null }; }
         catch (e) { return { b, lufs: null, error: (e as Error).message }; }
       }));
       const edits: ClipEdit[] = [];

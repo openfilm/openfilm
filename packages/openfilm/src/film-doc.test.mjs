@@ -456,3 +456,35 @@ test('soundOnly: a video file probing found a sound and no picture in (a song ke
   assert.equal(soundOnly('assets/bed.mp3', { duration: 30, audio: true }), false, 'a sound file is a sound already');
   assert.equal(soundOnly('assets/a.png', { audio: true }), false);
 });
+
+test('a sound names which of its file\'s sounds it plays by #track=, as Media Fragments name a track; the first is not written', () => {
+  const { doc, problems: found } = readFilmFile(page([
+    ['<video id="rec" src="assets/rec.mp4#t=2,8" data-link="rec"></video>'],
+    ['<audio id="mic" src="assets/rec.mp4#t=2,8&amp;track=2" data-link="rec"></audio>'],
+    /* in either order, & written plainly too */
+    ['<audio id="pc" src="assets/rec.mp4#track=3&t=2,8" data-link="rec"></audio>'],
+    ['<audio id="whole" src="assets/rec.mp4#track=2" at="9"></audio>', '<audio id="first" src="assets/rec.mp4#track=1" at="20"></audio>'],
+  ]));
+  assert.deepEqual(found, []);
+  const clips = doc.tracks.flatMap((t) => t.clips);
+  assert.deepEqual(clips.map((c) => [c.id, c.stream ?? 1, c.time ?? null]), [['rec', 1, [2, 8]], ['mic', 2, [2, 8]], ['pc', 3, [2, 8]], ['whole', 2, null], ['first', 1, null]]);
+  assert.equal(kindOf(clips[1]), 'sound');
+  /* written back: the part first, then which sound, joined by & (escaped in the attribute); the first sound as no fragment */
+  const written = filmHtml(doc);
+  assert.match(written, /<audio id="mic" src="assets\/rec\.mp4#t=2,8&amp;track=2"/);
+  assert.match(written, /<audio id="whole" src="assets\/rec\.mp4#track=2" at="9">/);
+  assert.match(written, /<audio id="first" src="assets\/rec\.mp4" at="20">/);
+  assert.deepEqual(readFilmFile(written).doc, doc, 'it reads back the same');
+});
+
+test('#track= is a sound\'s: a video\'s own sound is its file\'s first, and a track is a number from 1', () => {
+  assert.match(said(page([['<video src="assets/rec.mp4#track=2"></video>']])), /a video's own sound is its file's first: another of its sounds is a clip of its own, <audio src="assets\/rec\.mp4#track=2">/);
+  assert.match(said(page([['<img src="a.png#t=0,2&track=2">']])), /a still's own sound is its file's first/);
+  assert.match(said(page([['<audio src="assets/rec.mp4#track=0"></audio>']])), /by its number from 1 to 64/);
+  assert.match(said(page([['<audio src="assets/rec.mp4#track=mic"></audio>']])), /"track=mic" is not that/);
+  assert.match(said(page([['<audio src="assets/rec.mp4#track=2&track=3"></audio>']])), /is not that/);
+  assert.match(said(page([['<audio src="assets/rec.mp4#t=1,2&xywh=0,0,1,1"></audio>']])), /is not that/);
+  assert.match(problems(film({ src: 'a.mp4', sound: true, stream: 1.5 })), /stream is which of its file's sounds it plays, a whole number from 1 to 64/);
+  assert.match(problems(film({ src: 'a.mp4', stream: 2 })), /unrecognised field: stream/);
+  assert.deepEqual(readFilm(film({ src: 'a.mp4', id: 'a', sound: true, stream: 1 })).doc.tracks[0].clips[0], { src: 'a.mp4', id: 'a', sound: true }, 'the first sound is no stream');
+});

@@ -1845,13 +1845,14 @@ function hear() {
         const fade = s.fade ? [Math.max(0, s.fade[0] - (lo - s.at)), Math.max(0, s.fade[1] - (end - hi))] : [0, 0];
         if (c.fade && lo === from) fade[0] = Math.max(fade[0], c.fade[0]);
         if (c.fade && hi === to) fade[1] = Math.max(fade[1], c.fade[1]);
-        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, at: c.at + (lo - from), from: s.from + (lo - s.at) * s.speed,
+        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from), from: s.from + (lo - s.at) * s.speed,
           to: s.from + (hi - s.at) * s.speed, volume: s.volume * c.volume, speed: s.speed, ...(fade[0] || fade[1] ? { fade } : {}) });
       }
       continue;
     }
     if (c.volume <= 0 || (c.kind !== 'sound' && c.kind !== 'video')) continue;
-    sounds.push({ clip: c.id, src: url(c.row.src).pathname, at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
+    /* `stream`: which of its file's sounds (film.html's #track=); the first without one, as a video's own */
+    sounds.push({ clip: c.id, src: url(c.row.src).pathname, ...(c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
       ...(c.fade ? { fade: c.fade } : {}) });
   }
 }

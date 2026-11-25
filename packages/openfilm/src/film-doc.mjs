@@ -138,8 +138,10 @@ const CLIP_FIELDS = {
   page: ['src', 'id', 'at', 'time', 'disabled', 'box', 'size', 'class', 'style', 'overrides', 'attrs'],
   video: ['src', 'id', 'at', 'time', 'disabled', 'box', 'volume', 'speed', 'class', 'style', 'overrides', 'attrs'],
   still: ['src', 'id', 'at', 'time', 'disabled', 'box', 'class', 'style', 'overrides', 'attrs'],
-  sound: ['src', 'id', 'sound', 'at', 'time', 'disabled', 'volume', 'speed', 'overrides', 'attrs'],
+  sound: ['src', 'id', 'sound', 'stream', 'at', 'time', 'disabled', 'volume', 'speed', 'overrides', 'attrs'],
 };
+/** The most sounds a clip can name in one file (`#track=`). */
+export const STREAMS_MAX = 64;
 /** Attributes a clip keeps that say nothing to the film: a description, a person's own data. */
 const KEPT_ATTRIBUTE = /^(alt|title|lang|dir|data-[a-z0-9-]+|aria-[a-z]+)$/;
 /** What a track keeps of its element that says nothing to the film: a name, a class, a description. */
@@ -256,6 +258,11 @@ function readClip(raw, where, problems) {
   if (raw.at !== undefined && !(isFinite(raw.at) && raw.at >= 0)) problems.push(`${at}at has to be seconds from the film's start (0 or more).`);
   if (raw.time !== undefined) checkTime(raw.time, at, problems);
   if (raw.disabled !== undefined && raw.disabled !== true) problems.push(`${at}disabled is true, or not written.`);
+  /* the first sound is the one a file plays without a #track=: written so, it is not written */
+  if (raw.stream === 1) { raw = { ...raw }; delete raw.stream; }
+  if (raw.stream !== undefined && CLIP_FIELDS[kind].includes('stream') && !(Number.isInteger(raw.stream) && raw.stream >= 1 && raw.stream <= STREAMS_MAX)) {
+    problems.push(`${at}stream is which of its file's sounds it plays, a whole number from 1 to ${STREAMS_MAX} (#track=2 is its second).`);
+  }
   if (raw.volume !== undefined && CLIP_FIELDS[kind].includes('volume') && !(isFinite(raw.volume) && raw.volume >= 0)) problems.push(`${at}volume has to be 0 or more (1 is the original level).`);
   if (raw.speed !== undefined && CLIP_FIELDS[kind].includes('speed') && !(isFinite(raw.speed) && raw.speed >= SPEED_MIN && raw.speed <= SPEED_MAX)) {
     problems.push(`${at}speed has to be a number from ${SPEED_MIN} to ${SPEED_MAX}.`);
@@ -907,13 +914,26 @@ function clipOfTag(tag, where, problems) {
       const hash = value.indexOf('#');
       raw.src = srcPath(hash < 0 ? value : value.slice(0, hash));
       if (hash >= 0) {
-        const m = /^t=([^,]*)(?:,(.*))?$/.exec(value.slice(hash + 1));
+        /* Media Fragments, joined by &: `t=` which seconds of the file it plays, `track=` which of its sounds */
+        const parts = value.slice(hash + 1).split('&');
+        const time = parts.filter((p) => p.startsWith('t='));
+        const track = parts.filter((p) => p.startsWith('track='));
+        const m = time.length === 1 ? /^t=([^,]*)(?:,(.*))?$/.exec(time[0]) : null;
         const from = m ? fragmentSeconds(m[1]) : NaN;
         const to = m && m[2] !== undefined ? fragmentSeconds(m[2]) : undefined;
-        if (!m || !Number.isFinite(from) || (to !== undefined && !Number.isFinite(to))) {
-          problems.push(`${where}: src's fragment says which seconds of the file it plays, like src="a.mp4#t=2,6" (2 s to 6 s) or "#t=2" (2 s to the end) — "${value.slice(hash)}" is not that.${m ? '' : ' A # in the file\'s name is written %23.'}`);
-        } else if (to !== undefined) raw.time = [from, to];
-        else if (from > 0) raw.time = [from];
+        const n = track.length === 1 ? /^track=(\d{1,3})$/.exec(track[0]) : null;
+        const known = time.length + track.length === parts.length && time.length <= 1 && track.length <= 1;
+        if (!known || (time.length && (!m || !Number.isFinite(from) || (to !== undefined && !Number.isFinite(to))))) {
+          problems.push(`${where}: src's fragment says which seconds of the file it plays, like src="a.mp4#t=2,6" (2 s to 6 s) or "#t=2" (2 s to the end) — "${value.slice(hash)}" is not that.${m || n ? '' : ' A # in the file\'s name is written %23.'}`);
+        } else if (track.length && (!n || Number(n[1]) < 1 || Number(n[1]) > STREAMS_MAX)) {
+          problems.push(`${where}: #track= names which of the file's sounds it plays, by its number from 1 to ${STREAMS_MAX} (#track=2 its second) — "${track[0]}" is not that.`);
+        } else if (track.length && kind !== 'sound') {
+          problems.push(`${where}: a ${kind === 'page' ? 'web page' : kind}'s own sound is its file's first: another of its sounds is a clip of its own, <audio src="${srcHref(raw.src)}#${track[0]}">.`);
+        } else {
+          if (to !== undefined) raw.time = [from, to];
+          else if (m && from > 0) raw.time = [from];
+          if (n && Number(n[1]) > 1) raw.stream = Number(n[1]);
+        }
       }
     } else if (name === 'class') { if (value.trim()) raw.class = value.trim().split(/\s+/).join(' '); }
     else if (name === 'size') {
@@ -1129,7 +1149,11 @@ export function clipTag(clip) {
   const tag = TAG_OF_KIND[kind];
   const t = clip.time;
   const num = (n) => String(Number(n.toFixed(3)));
-  const src = srcHref(clip.src) + (t ? (t.length === 2 ? `#t=${num(t[0])},${num(t[1])}` : `#t=${num(t[0])}`) : '');
+  const fragment = [
+    ...(t ? [t.length === 2 ? `t=${num(t[0])},${num(t[1])}` : `t=${num(t[0])}`] : []),
+    ...(kind === 'sound' && clip.stream > 1 ? [`track=${clip.stream}`] : []),
+  ];
+  const src = srcHref(clip.src) + (fragment.length ? `#${fragment.join('&')}` : '');
   const parts = [];
   if (clip.id) parts.push(`id="${escapeAttr(clip.id)}"`);
   parts.push(`src="${escapeAttr(src)}"`);

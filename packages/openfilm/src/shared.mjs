@@ -244,6 +244,7 @@ export function checkSound(c) {
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   for (const key of ['at', 'from', 'to', 'volume', 'speed']) if (c[key] != null && !finite(c[key])) throw new Error(`sound ${c.src}: ${key} must be a number`);
   if (c.fade != null && !(Array.isArray(c.fade) && c.fade.length === 2 && c.fade.every(finite))) throw new Error(`sound ${c.src}: fade must be two numbers`);
+  if (c.stream != null && !(Number.isInteger(c.stream) && c.stream >= 1)) throw new Error(`sound ${c.src}: stream must be which of the file's sounds, a whole number from 1`);
   return c;
 }
 
@@ -253,7 +254,7 @@ export function checkSound(c) {
  * start by `from`.
  */
 export function audioClips(root, entry, clips, from = 0) {
-  return soundSources(root, entry, clips, from).filter((c) => hasAudio(c.file));
+  return soundSources(root, entry, clips, from).filter((c) => hasAudio(c.file, c.stream));
 }
 
 function soundSources(root, entry, clips, from) {
@@ -266,7 +267,9 @@ function soundSources(root, entry, clips, from) {
     if (at < 0) { start -= at * speed; at = 0; }
     const fade = Array.isArray(c.fade) && c.to != null && (c.fade[0] > 0 || c.fade[1] > 0)
       ? { in: c.fade[0], out: c.fade[1], length: (c.to - (c.from ?? 0)) / speed, skip } : undefined;
-    return { file: fileOf(root, entry, c.src), at, from: start, to: c.to, volume: c.volume ?? 1, speed, ...(fade ? { fade } : {}) };
+    /* which of its file's sounds: the first unless it names another (film.html's #track=) */
+    const stream = c.stream > 1 ? { stream: c.stream } : {};
+    return { file: fileOf(root, entry, c.src), ...stream, at, from: start, to: c.to, volume: c.volume ?? 1, speed, ...(fade ? { fade } : {}) };
   }).filter((c) => (c.to == null || c.to > c.from) && existsSync(c.file));
 }
 
@@ -278,22 +281,25 @@ export async function filmSound(s, from, signal) {
   const sounds = s.film.meta.sounds;
   if (!sounds.length) return [];
   const clips = soundSources(s.root, s.entry, sounds, from);
-  await knowAudioChannels(clips.map((clip) => clip.file), signal);
-  return clips.filter((clip) => hasAudio(clip.file));
+  await knowAudioChannels(clips, signal);
+  return clips.filter((clip) => hasAudio(clip.file, clip.stream));
 }
+
+/** ffmpeg's index of a file's `stream`th sound (film.html's #track=, from 1): `a:0` for the first. */
+export const soundIndex = (stream) => (stream > 1 ? stream - 1 : 0);
 
 const audioStreams = new Map();
 /**
- * How many channels a file's first sound stream has: 0 without one (a video clip may be silent). Kept by the file's
- * version, so a file made again at the same path (Studio runs for days) is asked again; a file ffprobe could not read
- * is not kept as silent.
+ * How many channels a file's `stream`th sound has (the first without one): 0 when it has no such sound (a video clip
+ * may be silent). Kept by the file's version, so a file made again at the same path (Studio runs for days) is asked
+ * again; a file ffprobe could not read is not kept as silent.
  */
-export function audioChannels(file) {
+export function audioChannels(file, stream = 1) {
   let version = '';
   try { const s = statSync(file); version = `${s.mtimeMs}:${s.size}`; } catch { /* gone: asked as it is */ }
-  const key = `${file}\0${version}`;
+  const key = `${file}\0${version}\0${soundIndex(stream)}`;
   if (!audioStreams.has(key)) {
-    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true });
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', `a:${soundIndex(stream)}`, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true });
     if (r.error) throw new Error(`ffprobe: ${/** @type {NodeJS.ErrnoException} */ (r.error).code === 'ENOENT' ? 'not found on the PATH (it comes with ffmpeg)' : r.error.message}`);
     const out = (r.stdout ?? '').trim();
     const channels = out ? Number.parseInt(out, 10) || 2 : 0;
@@ -304,19 +310,21 @@ export function audioChannels(file) {
 }
 
 /**
- * audioChannels of each of `files` asked beforehand, in parallel without holding the process (a server answering
- * other requests meanwhile): audioChannels then answers from what is kept.
- * @param {string[]} files @param {AbortSignal} [signal]
+ * audioChannels of each of `files` (a path, its first sound; or `{ file, stream }`) asked beforehand, in parallel
+ * without holding the process (a server answering other requests meanwhile): audioChannels then answers from what is
+ * kept.
+ * @param {(string | { file: string, stream?: number })[]} files @param {AbortSignal} [signal]
  */
 export async function knowAudioChannels(files, signal) {
-  const unique = [...new Set(files)];
-  const probe = async (file) => {
+  const unique = [...new Map(files.map((f) => (typeof f === 'string' ? { file: f, stream: 1 } : { file: f.file, stream: f.stream ?? 1 }))
+    .map((f) => [`${f.file}\0${soundIndex(f.stream)}`, f])).values()];
+  const probe = async ({ file, stream }) => {
     let version = '';
     try { const s = statSync(file); version = `${s.mtimeMs}:${s.size}`; } catch { return; }
-    const key = `${file}\0${version}`;
+    const key = `${file}\0${version}\0${soundIndex(stream)}`;
     if (audioStreams.has(key)) return;
     const said = await new Promise((done) => execFile('ffprobe',
-      ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels', '-of', 'csv=p=0', file],
+      ['-v', 'error', '-select_streams', `a:${soundIndex(stream)}`, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file],
       { signal, windowsHide: true }, (error, out) => done(error ? null : out.trim())));
     /* not read: audioChannels asks again, and says why */
     if (said != null) audioStreams.set(key, said ? Number.parseInt(said, 10) || 2 : 0);
@@ -328,9 +336,9 @@ export async function knowAudioChannels(files, signal) {
   signal?.throwIfAborted();
 }
 
-/** Whether a file has a sound stream (a video clip may be silent). */
-export function hasAudio(file) {
-  return audioChannels(file) > 0;
+/** Whether a file has its `stream`th sound (the first without one; a video clip may be silent). */
+export function hasAudio(file, stream = 1) {
+  return audioChannels(file, stream) > 0;
 }
 
 /** atempo chain for a playback rate (pitch kept); each stage takes 0.5–2. */
@@ -366,7 +374,7 @@ export function fadeFilter(fade) {
  */
 export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a', '192k'], { limit = false, signal = undefined } = {}) {
   signal?.throwIfAborted();
-  const all = clips.map((c) => ({ ...c, channels: c.channels ?? audioChannels(c.file) }));
+  const all = clips.map((c) => ({ ...c, channels: c.channels ?? audioChannels(c.file, c.stream) }));
   const chained = all.filter((c) => c.chain?.length);
   const plain = chained.length ? all.filter((c) => !c.chain?.length) : all;
   const { inputs, filter } = plain.length ? mixGraph(plain, duration) : { inputs: [], filter: '' };
@@ -398,7 +406,7 @@ function chainClip(c) {
   const speed = c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : '';
   const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
   const args = [...(c.from > 0 ? ['-ss', String(c.from)] : []), ...(c.to != null ? ['-t', String(c.to - c.from)] : []), '-vn', '-i', c.file,
-    '-af', `asetpts=PTS-STARTPTS${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
+    '-map', `0:a:${soundIndex(c.stream)}`, '-af', `asetpts=PTS-STARTPTS${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
   const fade = c.fade;
   const ramp = (/** @type {number} */ u) => {
     let g = 1;
@@ -416,25 +424,30 @@ export const COMMAND_ROOM = 24_000;
 /**
  * The inputs and the filter graph of a mix. A file used by one sound is an input that seeks to its part (-ss/-t: a
  * clip deep inside a long recording is not decoded from the start); one used by several is read once and split, each
- * part cut from it, so a film that uses one sound a hundred times has one input, not a hundred.
+ * part cut from it, so a film that uses one sound a hundred times has one input, not a hundred. Each of a file's sounds
+ * (a clip's `stream`) counts as a file of its own.
  */
 export function mixGraph(clips, duration) {
   /** @type {Map<string, number[]>} */
   const uses = new Map();
-  clips.forEach((c, i) => uses.set(c.file, [...(uses.get(c.file) ?? []), i]));
+  clips.forEach((c, i) => { const key = `${soundIndex(c.stream)}\0${c.file}`; uses.set(key, [...(uses.get(key) ?? []), i]); });
   const inputs = [];
   const splits = [];
   /** @type {string[]} */
   const source = [];
-  for (const [path, at] of uses) {
+  for (const at of uses.values()) {
     const n = inputs.filter((a) => a === '-i').length;
+    const first = clips[at[0]];
+    const path = first.file;
+    /* its sound: `[n:a]` is the file's first, `[n:a:1]` its second */
+    const sound = `${n}:a${soundIndex(first.stream) ? `:${soundIndex(first.stream)}` : ''}`;
     if (at.length === 1) {
-      const c = clips[at[0]];
+      const c = first;
       inputs.push(...(c.from > 0 ? ['-ss', String(c.from)] : []), ...(c.to != null ? ['-t', String(c.to - c.from)] : []), '-vn', '-i', path);
-      source[at[0]] = `[${n}:a]`;
+      source[at[0]] = `[${sound}]`;
     } else {
       inputs.push('-vn', '-i', path);
-      splits.push(`[${n}:a]asplit=${at.length}${at.map((i) => `[s${i}]`).join('')}`);
+      splits.push(`[${sound}]asplit=${at.length}${at.map((i) => `[s${i}]`).join('')}`);
       for (const i of at) {
         const c = clips[i];
         const cut = c.from > 0 || c.to != null ? `atrim=${c.from > 0 ? `start=${c.from}` : ''}${c.from > 0 && c.to != null ? ':' : ''}${c.to != null ? `end=${c.to}` : ''},` : '';

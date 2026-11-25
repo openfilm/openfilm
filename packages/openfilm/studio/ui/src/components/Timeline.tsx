@@ -729,6 +729,8 @@ export interface TimelineProps {
   onSplit?: (blocks: readonly TimelineBlock[], atMs: number) => Promise<string | null>;
   /** Take the videos' sounds apart from their pictures, each onto a sound track with room for it (an editor's unlink). */
   onDetachAudio?: (blocks: readonly TimelineBlock[]) => Promise<string | null>;
+  /** Put in the videos' other sounds (their files' after the first, `streamsMissing`), linked to them (lib/clip-streams). */
+  onAddStreams?: (blocks: readonly TimelineBlock[]) => Promise<string | null>;
   /** The picked clips made one compound clip; a compound clip taken apart (studio/server/compound.mjs). */
   onCompound?: (blocks: readonly TimelineBlock[]) => void;
   onUncompound?: (block: TimelineBlock) => void;
@@ -754,8 +756,8 @@ export interface TimelineProps {
   onRelink?: (block: TimelineBlock, path: string | null) => void;
   /** What is in view and at what density: thumbnail shooting only shoots what can be seen (the zoom is ours). */
   onViewChange?: (view: { fromMs: number; toMs: number; pxPerMs: number }) => void;
-  /** A clip's waveform address, from its src. Without it no waveforms are drawn. */
-  waveUrl?: (src: string) => string;
+  /** A clip's waveform address, from its src (and which of the file's sounds, film.html's #track=). Without it no waveforms are drawn. */
+  waveUrl?: (src: string, stream?: number) => string;
   /** Copy clips (the clipboard lives outside, so it survives across tracks and projects). */
   onCopy?: (blocks: readonly TimelineBlock[]) => void;
   /** Export this clip alone (MG only), by film.html clip id. */
@@ -1096,6 +1098,7 @@ export const Timeline = React.memo(function Timeline({
   commandsRef,
   onSplit,
   onDetachAudio,
+  onAddStreams,
   onCompound,
   onUncompound,
   onEnterCompound,
@@ -3816,6 +3819,14 @@ export const Timeline = React.memo(function Timeline({
                     {block.src && transcribed?.has(block.src.replace(/#.*$/, '')) ? (
                       <span data-clip-transcribed="" role="img" aria-label={t('timeline.hasTranscript')} className="flex shrink-0 text-white/90"><CcMark size={12} /></span>
                     ) : null}
+                    {/* which of its file's sounds it plays, when the file holds several (film.html's #track=) */}
+                    {block.stream && width > 28 ? (
+                      <span data-clip-stream={block.stream}
+                        title={(block.streams ? t('timeline.streamOfTitle') : t('timeline.streamTitle')).replace('{n}', String(block.stream)).replace('{m}', String(block.streams ?? ''))}
+                        className="shrink-0 rounded-[3px] bg-black/35 px-1 text-[9px] font-semibold leading-[13px] tabular-nums text-white/90">
+                        {width > 96 ? t('timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
+                      </span>
+                    ) : null}
                     <span className={`min-w-0 truncate font-medium leading-none text-white/90 ${textRow ? 'text-[11px]' : 'text-[10px]'}`}>
                       {textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title}
                     </span>
@@ -3927,7 +3938,7 @@ export const Timeline = React.memo(function Timeline({
                     follow the preview, so a left trim moves the in point; a move does not. */}
                 {!visual && waveUrl && block.src && width > 8 ? (
                   <BlockWaveform
-                    url={waveUrl(block.src)}
+                    url={waveUrl(block.src, block.stream)}
                     width={width}
                     height={Math.max(6, clipHeight - INFO_H - 2)}
                     color="var(--tl-wave)"
@@ -4545,6 +4556,19 @@ export const Timeline = React.memo(function Timeline({
         onSelect: () => { void onDetachAudio(heard); },
       });
     }
+    /* a recording's other sounds (the microphone and the computer's sound kept apart): each a sound clip under it */
+    const streamy = picked.filter((b) => b.streamsMissing?.length);
+    if (onAddStreams && streamy.length) {
+      const n = streamy.reduce((sum, b) => sum + b.streamsMissing!.length, 0);
+      out.push({
+        id: 'add-streams',
+        label: t('timeline.menuAddStreams').replace('{n}', String(n)),
+        icon: <Waves size={14} />,
+        disabled: pickedLocked,
+        hint: t('timeline.trackLocked'),
+        onSelect: () => { void onAddStreams(streamy); },
+      });
+    }
     const enableEdits = toggleClipEdits(picked);
     if (onEditBlocks && enableEdits.length) {
       const enable = enableEdits[0]!.value === null;
@@ -4666,7 +4690,7 @@ export const Timeline = React.memo(function Timeline({
     if (picked.length && picked.every((b) => b.cue)) return out.filter((e) => 'separator' in e || CUE_MENU.has(e.id));
     return out;
   }, [
-    menu, t, keyHint, onSplit, onDetachAudio, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, mediaTrouble, relinkCandidates,
+    menu, t, keyHint, onSplit, onDetachAudio, onAddStreams, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, mediaTrouble, relinkCandidates,
     onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked,
     runPlan, closeGapOn, rippleTrimToPlayhead, linkBlocks, unlinkBlocks, transitions, onTransition, onPickTransition, transitionEntries,
     speedOn, selectedKey, onEditBlocks, onDuplicate, onCompound, onUncompound, withTrackOrganizer, withSkimming, trackControls, timeRangeItem, emptyMenuItem, filmMenuItem,

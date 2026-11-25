@@ -1,6 +1,6 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -318,4 +318,29 @@ test('a file\'s sound for the editor is small and in step: a video\'s AAC kept a
   await soundOf(root, 'assets/long.mp4');
   assert.deepEqual(readdirSync(join(root, '.film', 'cache', 'audio')).sort(), made, 'asked again: the copy made');
   await assert.rejects(soundOf(root, 'assets/none.mp4'), (e) => e instanceof MediaError && e.status === 404);
+});
+
+test('a recording with several sounds: probe counts them, and each has its own waveform, loudness and preview sound', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  /* the microphone loud, the computer's sound quiet, a third silent: kept apart, as OBS records its tracks */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=25:duration=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=600:duration=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:a', '-t', '2', '-filter:a:0', 'volume=2', '-filter:a:1', 'volume=0.2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'assets', 'obs.mp4')]);
+  const facts = await probe(root, 'assets/obs.mp4');
+  assert.equal(facts.audio, true);
+  assert.equal(facts.sounds, 3);
+  assert.equal((await probe(root, 'assets/clip.mp4')).sounds, undefined, 'one sound: nothing more said');
+  const waves = [await waveform(root, 'assets/obs.mp4'), await waveform(root, 'assets/obs.mp4', 2), await waveform(root, 'assets/obs.mp4', 3)];
+  const loudest = waves.map((w) => Math.max(...w.peaks));
+  assert.ok(loudest[0] > 3 * loudest[1] && loudest[1] > 0.01 && loudest[2] === 0, `each its own: ${loudest}`);
+  await assert.rejects(waveform(root, 'assets/obs.mp4', 4), (e) => e instanceof MediaError && e.status === 404);
+  const [first, second, third] = [await loudness(root, 'assets/obs.mp4', 0, 2), await loudness(root, 'assets/obs.mp4', 0, 2, 2), await loudness(root, 'assets/obs.mp4', 0, 2, 3)];
+  assert.ok(first.lufs > second.lufs + 10, `${first.lufs} against ${second.lufs}`);
+  assert.equal(third.lufs, null);
+  /* the preview's copy of each: a file of its own, that sound alone */
+  const copies = [await soundOf(root, 'assets/obs.mp4'), await soundOf(root, 'assets/obs.mp4', 2)];
+  assert.notEqual(copies[0], copies[1]);
+  const level = (/** @type {string} */ file) => Number(/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
+  assert.ok(level(copies[0]) > level(copies[1]) + 10, `${level(copies[0])} against ${level(copies[1])}`);
+  assert.equal(await soundOf(root, 'assets/obs.mp4', 4), null, 'a sound it does not hold');
 });

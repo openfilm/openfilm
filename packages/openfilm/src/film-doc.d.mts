@@ -67,6 +67,11 @@ export type FilmClip = {
   style?: string;
   /** a clip of a video file's sound alone: an <audio> of it in film.html (its picture is a clip of its own) */
   sound?: true;
+  /**
+   * sounds: which of its file's sounds it plays, counting from 1 (`#track=2` on its src); absent, the first. A file
+   * may hold several, as a recording with the microphone and the computer's sound apart.
+   */
+  stream?: number;
   /** the person's changes made in Studio: a page's elements (entries with `at`), any clip's fades (the one without) */
   overrides?: FilmOverride[];
   /** attributes kept as they are: alt, title, lang, dir, data-*, aria-* (and a sound's class) */

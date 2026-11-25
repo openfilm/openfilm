@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, soundsDue, stretchRate } from './player.ts';
+import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, soundKey, soundsDue, stretchRate } from './player.ts';
 import { mediaPlays } from '../../../../src/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
@@ -97,4 +97,11 @@ test('a sound longer than LONG_SOUND is streamed by a media element, not decoded
   assert.equal(decodes(13436), false, 'a 3 h 43 min recording: some 5 GB decoded');
   assert.equal(decodes(null), true, 'not told: decoded, as before');
   assert.equal(decodes(Number.NaN), true);
+});
+
+test('each of a file\'s sounds is fetched and kept apart (film.html\'s #track=); the first by the file\'s own name', () => {
+  assert.equal(soundKey({ src: '/assets/rec.mp4' }), '/assets/rec.mp4');
+  assert.equal(soundKey({ src: '/assets/rec.mp4', stream: 1 }), '/assets/rec.mp4');
+  assert.equal(soundKey({ src: '/assets/rec.mp4', stream: 2 }), '/assets/rec.mp4#track=2');
+  assert.notEqual(soundKey({ src: '/assets/rec.mp4', stream: 2 }), soundKey({ src: '/assets/rec.mp4', stream: 3 }));
 });

@@ -1940,3 +1940,44 @@ test("a drafts folder that refuses a new folder is told apart, and the probe lea
     chmodSync(dir, 0o755);
   }
 });
+
+test('a recording\'s other sounds (#track=) go into an editing project as files of their own, and into the mix', ffmpeg, async () => {
+  const folder = join(scratch, 'Several sounds');
+  mkdirSync(folder);
+  /* a loud first sound, a quiet second (mono), a silent third: as OBS keeps the microphone and the computer apart */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:rate=25:duration=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:a', '-t', '2', '-filter:a:1', 'volume=0.1', '-ac:a:1', '1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(folder, 'rec.mp4')]);
+  const tracks = [
+    { clips: [{ id: 'rec', src: 'rec.mp4', time: [0, 2], attrs: { 'data-link': 'rec' } }] },
+    { clips: [{ id: 'mic', src: 'rec.mp4', sound: true, stream: 2, time: [0, 2], attrs: { 'data-link': 'rec' } }] },
+    { clips: [{ id: 'pc', src: 'rec.mp4', sound: true, stream: 3, time: [0, 2], attrs: { 'data-link': 'rec' } }] },
+  ];
+  writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks }));
+  const level = (file) => Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
+  const done = await exported({ kind: 'nle', fps: 25, audio: 'clips' }, 'Several sounds', folder);
+  const media = join(dirname(done.out), 'media');
+  assert.deepEqual(readdirSync(media).sort(), ['rec - sound 2.m4a', 'rec - sound 3.m4a', 'rec.mp4']);
+  const [first, second, third] = [level(join(media, 'rec.mp4')), level(join(media, 'rec - sound 2.m4a')), level(join(media, 'rec - sound 3.m4a'))];
+  assert.ok(first > second + 15 && second > -60, `each its own sound: ${first}, ${second}`);
+  assert.ok(third < -80, `the third is silent: ${third}`);
+  const xml = readFileSync(done.out, 'utf8');
+  assert.equal(xml.match(/<clipitem /g)?.length, 4, 'the picture, its sound and the other two');
+  /* the film's sound as a file: every sound heard, the quiet second added to the first */
+  const sound = await exported({ kind: 'audio', format: 'wav' }, 'Several sounds mix', folder);
+  const alone = await exported({ kind: 'audio', format: 'wav' }, 'First alone', (() => {
+    const only = join(scratch, 'First alone');
+    mkdirSync(only);
+    writeFileSync(join(only, 'rec.mp4'), readFileSync(join(folder, 'rec.mp4')));
+    writeFileSync(join(only, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [tracks[0]] }));
+    return only;
+  })());
+  assert.ok(level(sound.out) > level(alone.out) + 0.3, `the second sound is in the mix: ${level(sound.out)} against ${level(alone.out)}`);
+  /* a sound the file does not hold is said before anything is made */
+  writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [...tracks, { clips: [{ id: 'gone', src: 'rec.mp4', sound: true, stream: 4, time: [0, 2] }] }] }));
+  const exports = createExports({ captions: subtitles });
+  const refused = await ended(exports, exports.start(project('Four', folder), { kind: 'nle', fps: 25 }));
+  assert.equal(refused.status, 'failed');
+  assert.match(refused.error, /"gone" \(rec\.mp4#track=4\): the file holds 3 sounds, not a sound 4/);
+});

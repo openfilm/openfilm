@@ -129,6 +129,8 @@ export interface MediaFacts {
   durationMs?: number;
   /** Whether it has a sound: with no picture (`w`), a video file is a sound alone (film-doc soundOnly). */
   audio?: boolean;
+  /** How many sounds it holds, when more than one (a recording with the microphone and the computer's sound apart). */
+  sounds?: number;
   endless?: boolean;
   proxy?: MediaProxy;
   reflows?: boolean;
@@ -155,13 +157,14 @@ export function pageName(path: string): string {
 }
 
 /** A probe's answer (`{ duration, width, height, fps, audio }`, seconds) as `MediaFacts`. */
-export function factsOfProbe(probe: { duration?: number; width?: number; height?: number; fps?: number; audio?: boolean } | null | undefined): MediaFacts {
+export function factsOfProbe(probe: { duration?: number; width?: number; height?: number; fps?: number; audio?: boolean; sounds?: number } | null | undefined): MediaFacts {
   const out: MediaFacts = {};
   if (probe?.duration && probe.duration > 0) out.durationMs = Math.round(probe.duration * 1000);
   if (probe?.width) out.w = probe.width;
   if (probe?.height) out.h = probe.height;
   if (probe?.fps) out.fps = probe.fps;
   if (typeof probe?.audio === 'boolean') out.audio = probe.audio;
+  if (probe?.sounds && probe.sounds > 1) out.sounds = probe.sounds;
   return out;
 }
 

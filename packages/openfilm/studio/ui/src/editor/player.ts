@@ -69,7 +69,13 @@ export function decodes(length: number | null): boolean {
  * `fade`: its fades in and out, film seconds, already fitted to its length (src/timeline.mjs). `chain`: what its sound
  * goes through before its volume and fades (src/sound-engine.mjs clipChain); no clip has one yet.
  */
-export type Sound = { src: string; at: number; from: number; to: number; volume: number; speed: number; clip?: string; fade?: [number, number]; chain?: Step[] };
+export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; clip?: string; fade?: [number, number]; chain?: Step[] };
+
+/**
+ * What a sound is fetched and kept by: its file, and which of the file's sounds (`stream`, film.html's #track=; the
+ * first is the file's own name).
+ */
+export const soundKey = (s: Pick<Sound, 'src' | 'stream'>): string => (s.stream && s.stream > 1 ? `${s.src}#track=${s.stream}` : s.src);
 
 /**
  * Where the film is while it plays: film second `t` at `at` (ms on the page's clock, performance.now()), moving on
@@ -292,36 +298,40 @@ export class Player {
     const t = this.time();
     for (const s of [...this.sounds].filter((x) => x.speed === 1).sort((a, b) => awayFrom(a, t) - awayFrom(b, t))) {
       const version = this.versionOf(s.src);
-      const had = this.buffers.get(s.src);
+      const key = soundKey(s);
+      const had = this.buffers.get(key);
       /* a version not known on one side is taken as the same: the file was not seen to change */
       if (had && (had.version === version || had.version === undefined || version === undefined)) {
         had.version ??= version;
         continue;
       }
-      const url = this.soundUrl(s.src);
+      const url = this.soundUrl(s);
       const entry: { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null } = { version, buffer: (async (): Promise<AudioBuffer | 'stream' | null> => {
-        const done = await this.slot(s.src);
+        const done = await this.slot(key);
         const got = await soundOf(url).finally(done);
         return got instanceof ArrayBuffer ? ctx.decodeAudioData(got) : got;
       })()
         .catch(() => null)
         .then((got) => { entry.decoded = got === 'stream' ? null : got; return got; }) };
-      this.buffers.set(s.src, entry);
+      this.buffers.set(key, entry);
       fetched = true;
     }
     return fetched;
   }
 
-  /** The address of a file's sound, small (`?film-sound`), past the browser's cache when the file was made again. */
-  private soundUrl(src: string): string {
-    const url = new URL(src, this.origin);
-    url.searchParams.set('film-sound', '1');
-    const version = this.versionOf(src);
+  /**
+   * The address of a file's sound, small (`?film-sound`, its number in the file: `=2` its second), past the browser's
+   * cache when the file was made again.
+   */
+  private soundUrl(s: Pick<Sound, 'src' | 'stream'>): string {
+    const url = new URL(s.src, this.origin);
+    url.searchParams.set('film-sound', String(s.stream && s.stream > 1 ? s.stream : 1));
+    const version = this.versionOf(s.src);
     if (version !== undefined) url.searchParams.set('v', String(version));
     return url.href;
   }
 
-  /** A turn to fetch `src`'s sound; resolves with what ends it. */
+  /** A turn to fetch a sound (`src`: its soundKey); resolves with what ends it. */
   private slot(src: string): Promise<() => void> {
     return new Promise((resolve) => {
       const go = () => {
@@ -337,7 +347,7 @@ export class Player {
   private next() {
     if (!this.queued.length || this.fetching >= FETCHES) return;
     const t = this.time();
-    const away = (src: string) => Math.min(...this.sounds.filter((s) => s.src === src).map((s) => awayFrom(s, t)));
+    const away = (key: string) => Math.min(...this.sounds.filter((s) => soundKey(s) === key).map((s) => awayFrom(s, t)));
     let best = 0;
     for (let i = 1; i < this.queued.length; i++) if (away(this.queued[i].src) < away(this.queued[best].src)) best = i;
     const [pick] = this.queued.splice(best, 1);
@@ -439,7 +449,7 @@ export class Player {
     const from = t - n / rate;
     const l = new Float32Array(n), r = new Float32Array(n);
     for (const s of this.sounds) {
-      const buffer = this.buffers.get(s.src)?.decoded;
+      const buffer = this.buffers.get(soundKey(s))?.decoded;
       if (!buffer || s.speed !== 1 || s.chain?.length || (this.heard && !(s.clip && this.heard.has(s.clip)))) continue;
       const length = lengthOf(s);
       const a = Math.max(0, Math.ceil((s.at - from) * rate)), b = Math.min(n, Math.ceil((s.at + length - from) * rate));
@@ -643,7 +653,7 @@ export class Player {
          picture alone goes on (by its frames); an export mixes it from its file */
       if (!mediaPlays(s.speed * this.rate)) continue;
       if (stretchRate(s.speed, this.rate) != null) { this.voice(s, heard); continue; }
-      void this.buffers.get(s.src)?.buffer.then((buffer) => {
+      void this.buffers.get(soundKey(s))?.buffer.then((buffer) => {
         if (!buffer || !this.playing || this.heardLine !== heard) return;
         if (buffer === 'stream') this.voice(s, heard);
         else this.schedule(buffer, s, heard);
@@ -708,7 +718,7 @@ export class Player {
     el.crossOrigin = 'anonymous';
     el.preload = 'auto';
     el.preservesPitch = true;
-    el.src = this.soundUrl(s.src);
+    el.src = this.soundUrl(s);
     el.defaultPlaybackRate = el.playbackRate = stretchRate(s.speed, r) ?? 1;
     el.currentTime = fileTime(s, startFilm);
     const source = ctx.createMediaElementSource(el);

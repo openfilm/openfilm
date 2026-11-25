@@ -408,6 +408,14 @@ export interface TimelineBlock {
   silent?: boolean;
   /** A video or compound clip with sound: its audio band shows the waveform. */
   ownAudio?: boolean;
+  /**
+   * A sound of a file that holds several (a recording with the microphone and the computer's sound apart): which one it
+   * plays, from 1 (film.html's #track=), and how many the file has when known. Its waveform is that sound's.
+   */
+  stream?: number;
+  streams?: number;
+  /** A video whose file has sounds after its first that no clip linked to it plays (lib/clip-streams missingStreams). */
+  streamsMissing?: readonly number[];
   /** The clip's id in film.html. */
   clipId?: string;
   /** film.html's `box`: where its picture sits. */
@@ -504,6 +512,8 @@ export interface TimelineFilm {
   }[];
   sounds: readonly {
     key: string; kind: 'voice' | 'music' | 'sfx'; src: string; startMs: number; durMs: number;
+    /** Which of its file's sounds, from 1, and how many the file has (TimelineBlock `stream`). */
+    stream?: number; streams?: number;
     /** Who speaks (voice only). */
     cast?: string;
     loc?: string; anchor?: TimelineBlock['anchor'];
@@ -523,6 +533,8 @@ export interface TimelineFilm {
   videos: readonly {
     key: string;
     src: string;
+    /** Its file's sounds after its first with no clip linked to it (TimelineBlock `streamsMissing`). */
+    streamsMissing?: readonly number[];
     startMs: number;
     durMs: number;
     inMs?: number;
@@ -572,6 +584,9 @@ interface Block {
   duck?: boolean;
   silent?: boolean;
   ownAudio?: boolean;
+  stream?: number;
+  streams?: number;
+  streamsMissing?: readonly number[];
   off?: boolean;
   clipId?: string;
   box?: TimelineBlock['box'];
@@ -761,6 +776,7 @@ function soundBlockOf(s: TimelineFilm['sounds'][number]): Block {
     endMs: s.startMs + s.durMs,
     kind: s.kind,
     src: s.src,
+    ...(s.stream ? { stream: s.stream, ...(s.streams ? { streams: s.streams } : {}) } : {}),
     ...(s.cast ? { cast: s.cast } : {}),
     ...(s.loc ? { loc: s.loc } : {}),
     ...(s.anchor ? { anchor: s.anchor } : {}),
@@ -820,6 +836,7 @@ function videoBlockOf(
     ...(v.loc ? { loc: v.loc } : {}),
     ...(anchor ? { anchor } : {}),
     ...(ownAudio ? { ownAudio: true } : {}),
+    ...(v.streamsMissing?.length ? { streamsMissing: v.streamsMissing } : {}),
     ...speedOf(v.speed),
     ...trimRoom(v.durMs, v.sourceDurMs, v.inMs, v.speed),
     ...audioExtras(v),
