@@ -149,7 +149,7 @@ export function personsSay(parts, method) {
   if (head === 'locations') return method === 'PUT';
   if (head === 'plugins') return parts.length === 2;
   if (head === 'skills') return !(parts.length === 2 && parts[1] === 'catalog');
-  if (head === 'community') return parts[1] === 'profile' || parts[1] === 'share' || parts[1] === 'submissions';
+  if (head === 'community') return parts[1] === 'profile' || parts[1] === 'share' || parts[1] === 'submissions' || (parts[1] === 'tutorials' && parts.length === 2);
   /* a project shared as a film (projects/<id>/community/…) */
   if (head === 'projects' && parts[2] === 'community') return true;
   return false;

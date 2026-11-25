@@ -646,7 +646,8 @@ function filmPath(/** @type {string} */ path) {
 
 /**
  * A project's files by the part of a shared film each belongs to. A file the film plays is its edit's, even when a
- * board shows it too; a file only a board shows is the canvas's; the rest is other media. `left`: what cannot go and
+ * board shows it too, and so is the film's own render (`<folder>.mp4` beside film.html, as `openfilm render` writes
+ * it), which its page in the Community plays; a file only a board shows is the canvas's; the rest is other media. `left`: what cannot go and
  * why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one file may be).
  * @param {string} root
  * @returns {Promise<{ edit: FilmFile[], canvas: FilmFile[], media: FilmFile[], left: { path: string, why: 'empty' | 'name' | 'too-big' }[] }>}
@@ -672,8 +673,10 @@ export async function filmParts(root) {
   }
   /** @type {Awaited<ReturnType<typeof filmParts>>} */
   const out = { edit: [], canvas: [], media: [], left: [] };
+  const own = basename(root);
+  const isRender = (/** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === own;
   for (const file of [...all.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-    const part = file.name === 'film.html' || played.has(file.name) || EDIT_STATE.has(file.name) ? 'edit'
+    const part = file.name === 'film.html' || played.has(file.name) || EDIT_STATE.has(file.name) || isRender(file.name) ? 'edit'
       : BOARD.test(file.name) || shown.has(file.name) ? 'canvas'
         : file.name.startsWith('.film/') ? null : 'media';
     if (!part) continue;

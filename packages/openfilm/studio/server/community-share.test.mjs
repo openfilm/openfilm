@@ -305,6 +305,8 @@ test('what the person shared is read with their key; signed out, there is none',
 test('publishing under the person\'s name is the person\'s to say: an agent reads, and neither takes a name nor shares', () => {
   assert.equal(personsSay(['community', 'profile'], 'PUT'), true);
   assert.equal(personsSay(['community', 'share'], 'POST'), true);
+  assert.equal(personsSay(['community', 'tutorials'], 'POST'), true);
+  assert.equal(personsSay(['community', 'tutorial-pictures'], 'PUT'), false);
   assert.equal(personsSay(['community', 'share', 'check'], 'POST'), true);
   assert.equal(personsSay(['community', 'profile'], 'GET'), false);
   assert.equal(personsSay(['community', 'submissions'], 'GET'), false);
