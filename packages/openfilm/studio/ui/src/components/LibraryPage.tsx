@@ -45,7 +45,7 @@ import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
 import { api } from '@/api';
 import { CategoryIcon } from './library/icons';
 import {
-  nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageViewSwitch,
+  nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageViewSwitch,
   useWheelZoom, ZOOM_KEY, type TileSize,
 } from './SidePage';
 
@@ -272,11 +272,17 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* a collection just made from a menu: shown, its name to type */
   const madeCollection = (id: string) => choose(`collection:${id}`);
 
-  /* right-click on files: star, stars, a collection, tags, this film; out of the collection shown */
-  const fileMenu = (list: WorkspaceResource[]): ContextMenuEntry[] => {
+  /* a folder of the files (its place under the top shown) by its saved/ path */
+  const savedOf = (rel: string) => (folder ? `${folder.path}/${rel}` : `${SAVED}/${rel}`);
+  /* right-click on files (and the folders picked with them): star, stars, a collection, tags, this film; out of the
+     collection shown. Folders alone: their star */
+  const fileMenu = (list: WorkspaceResource[], dirs: readonly string[] = []): ContextMenuEntry[] => {
     const paths = list.map((f) => f.path);
-    const allStarred = list.every((f) => starred.has(f.path));
-    const only = list.length === 1 ? list[0]! : null;
+    const stars = [...paths, ...dirs.map(savedOf)];
+    const allStarred = stars.every((p) => starred.has(p));
+    const only = list.length === 1 && !dirs.length ? list[0]! : null;
+    const star: ContextMenuEntry = { id: 'star', icon: <Star size={14} />, label: t(allStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), onSelect: () => { for (const p of stars) void starSaved(p, !allStarred); } };
+    if (!list.length) return [{ id: 'sep-lib', separator: true }, star];
     return [
       { id: 'sep-lib', separator: true },
       /* a place that only gathers (最近添加, 星标…): the way to the file where it is, as Finder's 在所在文件夹中显示 */
@@ -284,7 +290,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         const rel = only.path.startsWith(`${SAVED}/`) ? only.path.slice(SAVED.length + 1) : only.path;
         choose('all'); go(rel.split('/').slice(0, -1).join('/')); setPicked(only);
       } }] : []),
-      { id: 'star', icon: <Star size={14} />, label: t(allStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), onSelect: () => { for (const p of paths) void starSaved(p, !allStarred); } },
+      star,
       { id: 'rating', icon: <Star size={14} fill="currentColor" />, label: t('desktopNavigation.libRating'),
         submenu: [5, 4, 3, 2, 1, 0].map((n) => ({ id: `r${n}`, label: n ? '★'.repeat(n) : t('desktopNavigation.libNoRating'), onSelect: () => void libraryMeta.edit(paths, { rating: n }) })) },
       /* into 素材: a pack of the person's own (the files stay in 文件) */
@@ -294,6 +300,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       ...(projectId ? [{ id: 'film', icon: <Plus size={14} />, label: t('desktopNavigation.libAddHere'), onSelect: () => { for (const f of list) void takeIntoFilm(projectId, f).catch(() => {}); } }] : []),
     ];
   };
+  /* right-click on a folder: its star (none for the folder open, whose blank was right-clicked) */
+  const folderMenu = (rel: string): ContextMenuEntry[] => (rel && rel !== at ? fileMenu([], [rel]) : []);
+  /* 收藏's folders: those starred, before its files (as 全部文件 has its folders), each opened where it is; left out
+     by a search their names miss and by a filter of the files' own */
+  const starredFolders = React.useMemo(() => (spot === 'starred' && shown && !(rule.kind || rule.minRating || rule.tags?.length || rule.orientation || rule.duration)
+    ? shown.dirs.filter((rel) => starred.has(`${SAVED}/${rel}`) && (!words || rel.split('/').pop()!.toLowerCase().includes(words))) : undefined),
+  [spot, shown, starred, words, JSON.stringify(rule)]);
   /* the tiles' words: the kind, then the stars */
   const badge = (file: WorkspaceResource) => {
     const stars = shown?.meta[file.path]?.rating ?? 0;
@@ -364,7 +377,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
 
   return (
     <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
-      <SidePageBar><SidePageSteps /><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav>
+      <SidePageBar><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav>
       </SidePageBar>
       <div className="library-body">
         <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} width={navWidth} />
@@ -575,6 +588,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                         onOpen: (file: WorkspaceResource) => viewFiles(shown?.files ?? [], file),
                         commands,
                         menu: fileMenu,
+                        folderMenu,
+                        ...(starredFolders ? { gatheredFolders: starredFolders, openFolder: (rel: string) => { choose('all'); go(rel); } } : {}),
                         onSelection: setSelection,
                         badge,
                         /* the tiles keep their size as the side opens (a file picked) */

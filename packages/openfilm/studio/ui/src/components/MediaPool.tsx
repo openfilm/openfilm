@@ -260,6 +260,10 @@ export interface MediaPoolProps {
     /** a place that only gathers what is elsewhere (the Library's 最近添加, 星标…): nothing is made or dropped in it, so
         no menu on its blank and no files taken from the computer (as Finder's 最近使用, Explorer's 主页) */
     gathered?: boolean;
+    /** a gathering place's own folders, listed before its files (the Library's 收藏: the folders starred) */
+    gatheredFolders?: readonly string[];
+    /** a folder opened (a double click, Enter) where it is, not in the pane (a gathering place's) */
+    openFolder?: (rel: string) => void;
     recent?: boolean;
     tileMin?: number;
     /** set by the pane: its own commands, for buttons drawn outside it */
@@ -275,7 +279,8 @@ export interface MediaPoolProps {
     folder?: { path: string; seq: number };
     onFolder?: (path: string) => void;
     onSelection?: (files: WorkspaceResource[]) => void;
-    menu?: (files: WorkspaceResource[]) => ContextMenuEntry[];
+    /** what right-clicking files offers (and the folders picked with them, by their place under the top) */
+    menu?: (files: WorkspaceResource[], folders?: string[]) => ContextMenuEntry[];
     protectedPath?: (path: string) => boolean;
     protectedEntry?: (path: string) => boolean;
     isLinkEntry?: (path: string) => boolean;
@@ -446,14 +451,16 @@ export function MediaPool({
       const found = stacked((scopedFiles ?? [])
         .filter((f) => (view.filter === 'all' || filterOf(f) === view.filter) && (mediaNameMatches(f.name, q) || said(f, wordsOf)))
         .sort(browser?.recent ? (a, b) => (b.addedMs ?? b.mtimeMs) - (a.addedMs ?? a.mtimeMs) : order));
-      return { items: found.files.map((file) => ({ type: 'file', file })), counts: found.counts };
+      /* a gathering place's own folders first, as a folder's are */
+      const gathered = (browser?.gatheredFolders ?? []).map((rel) => ({ type: 'folder' as const, rel, name: rel.split('/').pop()!, count: 0, covers: [] })).sort((a, b) => byName(a.name, b.name));
+      return { items: [...gathered, ...found.files.map((file) => ({ type: 'file' as const, file }))], counts: found.counts };
     }
     /* the project's pages are at the top; a page put in a folder is in its folder */
     const here = stacked(allFiles.filter((f) => (inMedia(f.path) ? relDir(assetRel(f.path)) === at : at === '')).sort(order));
     /* the folders here, what each holds and its cover (lib/media-folders) */
     const sub = folderFaces(allFiles, folders, at, (path) => (inMedia(path) ? assetRel(path) : null)).map((face) => ({ type: 'folder' as const, ...face }));
     return { items: [...sub, ...here.files.map((file) => ({ type: 'file' as const, file }))], counts: here.counts };
-  }, [allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent]);
+  }, [allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent, browser?.gatheredFolders]);
   const items = listed?.items ?? null;
   const stackCounts = listed?.counts;
   const addedPaths = React.useMemo(() => {
@@ -511,6 +518,8 @@ export function MediaPool({
   }, [at, media, setAt]);
 
   const folderPath = (rel: string) => (rel ? `${root}/${rel}` : root);
+  /* a folder opened: in the pane, or where it is (a gathering place's: browser.openFolder) */
+  const openFolder = (rel: string) => { setPicked([]); if (browser?.openFolder) browser.openFolder(rel); else setAt(rel); };
   const readOnly = Boolean(browser?.protectedPath?.(folderPath(at)));
   const keyOf = React.useCallback((item: Item) => (item.type === 'folder' ? `${root}/${item.rel}` : item.file.path), [root]);
   /* the items as shown, by key: a ⇧-click's run goes along them */
@@ -841,7 +850,7 @@ export function MediaPool({
   /** Several picked: what can be done to all of them at once. */
   const manyMenu = (keys: readonly string[]): ContextMenuEntry[] => [
     ...copyEntries([...keys]),
-    ...(browser?.menu?.(keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; })) ?? []),
+    ...(browser?.menu?.(keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; }), keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'folder' ? [item.rel] : []; })) ?? []),
     ...(onCollect && keys.some((key) => linkOf(key) && !linkOf(key)!.missing) ? [{
       id: 'collect', label: t('media.collect'), note: t('media.collectNote'), icon: <HardDriveDownload size={14} />,
       onSelect: () => { void collectAll(keys.filter((key) => linkOf(key) && !linkOf(key)!.missing)); },
@@ -1142,7 +1151,7 @@ export function MediaPool({
         const only = chosen.length === 1 ? itemByKey.get(chosen[0]!) : undefined;
         if (browser?.transfer && e.key === 'F2' && only && !entryProtected(chosen[0]!)) { e.preventDefault(); e.stopPropagation(); setRenaming(chosen[0]!); return; }
         if (browser && e.key === 'Enter' && plain && only?.type === 'folder') {
-          e.preventDefault(); e.stopPropagation(); setPicked([]); setAt(only.rel); return;
+          e.preventDefault(); e.stopPropagation(); openFolder(only.rel); return;
         }
         if ((e.key === 'Enter' || e.key === ' ') && browser?.onOpen && plain && only?.type === 'file') {
           e.preventDefault();
@@ -1376,7 +1385,7 @@ export function MediaPool({
                 drop={dropProps(item.rel)}
                 onDragStart={(e) => { const keys = dragKeys(`${root}/${item.rel}`); e.dataTransfer.setData(FOLDER_DRAG, keys.join('\n')); if (browser?.transfer && keys.some(entryProtected)) e.dataTransfer.setData(COPY_DRAG, '1'); e.dataTransfer.effectAllowed = browser?.transfer ? 'all' : 'move'; }}
                 onPress={(e) => press(item, e)}
-                onOpen={() => { setPicked([]); setAt(item.rel); }}
+                onOpen={() => openFolder(item.rel)}
                 onMenu={(e) => menuFor(item, e)}
                 onRename={(name) => void rename(`${root}/${item.rel}`, name, true)}
                 onCancelRename={() => setRenaming(null)}

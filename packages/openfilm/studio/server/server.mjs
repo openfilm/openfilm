@@ -599,8 +599,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const { from, into, name } = /** @type {{ from?: unknown, into?: unknown, name?: unknown }} */ (await readJson(req) ?? {});
         return json(res, 200, { path: libraryPath(await savedCall(() => copyFromLibrary(from, rel(into), name))) });
       }
-      /* the person's own files starred: their places (GET); one starred or no longer, { path, on } (PUT), answered with
-         the favorites and those places */
+      /* the person's own files and folders starred: their places (GET); one starred or no longer, { path, on } (PUT),
+         answered with the favorites and those places */
       if (sub === 'star' && req.method === 'GET') return json(res, 200, { paths: await starredPaths(libraryFavorites()) });
       if (sub === 'star' && req.method === 'PUT') {
         const { path: starred, on } = /** @type {{ path?: unknown, on?: unknown }} */ (await readJson(req) ?? {});
@@ -632,7 +632,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (sub === 'files') {
         /* `folder`: the library as the film's origin serves it, so a saved page plays in the media pane's viewer as a
            project's does */
-        /* `view=starred`: the person's own files starred, flat, wherever they are */
+        /* `view=starred`: the person's own files and folders starred, flat, wherever they are */
         if (req.method === 'GET' && url.searchParams.get('view') === 'starred') return json(res, 200, { ...await starredListing(libraryFavorites()), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
         if (req.method === 'GET') return json(res, 200, { ...await catalogListing(url.searchParams.get('at') ?? '', url.searchParams.get('view') ?? '', url.searchParams.get('q') ?? ''), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
         if (req.method === 'PUT') return json(res, 200, { path: libraryPath((await importFile(lib, rel(at), req)).path) });

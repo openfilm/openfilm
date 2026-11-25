@@ -163,6 +163,35 @@ test('a file of the library starred is under 收藏 wherever it moves, and no lo
     assert.deepEqual((await call('saved/files?view=starred')).files, []);
   }));
 
+test('a folder of the library starred is under 收藏 with the files, follows renames and moves, and is gone once deleted', async () =>
+  fixture(async ({ call }) => {
+    await call('saved/folders', 'POST', { path: 'saved/Shoot' });
+    await call('saved/folders', 'POST', { path: 'saved/Archive' });
+    await call('saved/files');
+    const starred = await call('saved/star', 'PUT', { path: 'saved/Shoot', on: true });
+    assert.deepEqual(starred.paths, ['saved/Shoot']);
+    const key = starred.ids.find((id) => id.startsWith('saved:'));
+    assert.ok(key);
+    assert.ok((await call('library/favorites')).ids.includes(key));
+    await call('saved/star', 'PUT', { path: 'saved/logo.svg', on: true });
+    const listing = await call('saved/files?view=starred');
+    assert.deepEqual(listing.folders, ['saved/Shoot']);
+    assert.deepEqual(listing.files.map((f) => f.path), ['saved/logo.svg']);
+    assert.deepEqual((await call('saved/star')).paths, ['saved/Shoot', 'saved/logo.svg']);
+    /* renamed, moved into another folder, then that folder renamed: starred still, where it is now */
+    await call('saved/files', 'PATCH', { from: 'saved/Shoot', to: 'saved/Day 1' });
+    await call('saved/files', 'PATCH', { from: 'saved/Day 1', to: 'saved/Archive/Day 1' });
+    await call('saved/files', 'PATCH', { from: 'saved/Archive', to: 'saved/Old' });
+    assert.deepEqual((await call('saved/files?view=starred')).folders, ['saved/Old/Day 1']);
+    /* unstarred and starred again where it is: the same identity */
+    assert.deepEqual((await call('saved/star', 'PUT', { path: 'saved/Old/Day 1', on: false })).paths, ['saved/logo.svg']);
+    assert.ok((await call('saved/star', 'PUT', { path: 'saved/Old/Day 1', on: true })).ids.includes(key));
+    /* deleted: no longer listed */
+    await call(`saved/files?path=${encodeURIComponent('saved/Old/Day 1')}`, 'DELETE');
+    assert.deepEqual((await call('saved/files?view=starred')).folders, []);
+    assert.deepEqual((await call('saved/star')).paths, ['saved/logo.svg']);
+  }));
+
 test('the first look makes the shelf: loose things move into its first place, folders and links stay places', async () =>
   fixture(async ({ call, scratch }) => {
     const saved = process.env.OPENFILM_SAVED;

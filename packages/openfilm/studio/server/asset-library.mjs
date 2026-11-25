@@ -16,10 +16,12 @@ import { readProjectFilm } from './film.mjs';
  * person said of it (its tags, its stars, a note).
  * @typedef {{ id: string, path: string, tags?: string[], rating?: number, note?: string }} AssetMeta */
 /** A collection of the library: files gathered by hand (their identities), or a smart one (`rule`, applied as the
- * page's filters are, on the page).
- * @typedef {{ id: string, name: string, ids: string[], rule?: Record<string, unknown>, createdAt: string }} Collection */
+ * page's filters are, on the page); `pack`: a pack of the person's own (the Library's Assets).
+ * @typedef {{ id: string, name: string, ids: string[], rule?: Record<string, unknown>, pack?: boolean, createdAt: string }} Collection */
 /** @typedef {Awaited<ReturnType<typeof listLibrary>>} Listing */
-/** @typedef {{ version: 1, items: Record<string, AssetMeta>, snapshot: Listing | null, collections?: Collection[] }} Catalog */
+/** `folderIds`: a folder's identity by its place, given the first time it is starred (its star is kept by it, as a
+ * file's is by its item's), following it as it moves.
+ * @typedef {{ version: 1, items: Record<string, AssetMeta>, snapshot: Listing | null, collections?: Collection[], folderIds?: Record<string, string> }} Catalog */
 /** @returns {Catalog} */
 const empty = () => ({ version: 1, items: {}, snapshot: null });
 const beneath = (/** @type {string} */ path, /** @type {string} */ parent) =>
@@ -320,8 +322,9 @@ async function duplicatesOf(/** @type {{ path: string, size?: number }[]} */ fil
 }
 
 /**
- * The person's own files starred (`saved:<id>` among `favorites`), as one flat list, each where it is now (an identity
- * follows its file as it moves). Only files a listing has seen are known, as a star is given from one.
+ * The person's own files and folders starred (`saved:<id>` among `favorites`), as one flat list, each where it is now
+ * (an identity follows its file or folder as it moves; one deleted is no longer listed). Only those a listing has seen
+ * are known, as a star is given from one.
  * @param {readonly string[]} favorites
  */
 export async function starredListing(favorites) {
@@ -329,34 +332,37 @@ export async function starredListing(favorites) {
   const catalog = await readCatalog();
   const snapshot = catalog.snapshot ?? emptyListing();
   const files = snapshot.files.filter((file) => ids.has(catalog.items[file.path]?.id ?? ''));
-  const visible = new Set(files.map((file) => file.path));
+  const folders = snapshot.folders.filter((path) => ids.has(catalog.folderIds?.[path] ?? ''));
+  const visible = new Set([...files.map((file) => file.path), ...folders]);
   const links = Object.fromEntries(Object.entries(snapshot.links).filter(([path]) => visible.has(path)));
   return {
-    ...snapshot, files, folders: [], made: [], links, at: 'saved', missing: false, scanned: [],
+    ...snapshot, files, folders, made: [], links, at: 'saved', missing: false, scanned: [],
     catalog: { items: Object.fromEntries(files.flatMap((file) => catalog.items[file.path] ? [[file.path, catalog.items[file.path]]] : [])) },
   };
 }
 
 /**
- * What a file of the person's library is starred by among the favorites: `saved:<its identity>` (made the first time
- * a file not yet seen is asked for).
+ * What a file or folder of the person's library is starred by among the favorites: `saved:<its identity>` (a file's
+ * made the first time one not yet seen is asked for; a folder's the first time it is starred).
  * @param {unknown} path
  */
 export async function savedStarKey(path) {
-  if (typeof path !== 'string' || !path.startsWith('saved/')) throw new HttpError(400, 'A file from the personal library.');
-  let catalog = await assetCatalog();
-  if (!catalog.items[path]) { await catalogListing(parentOf(path)); catalog = await assetCatalog(); }
+  if (typeof path !== 'string' || !path.startsWith('saved/')) throw new HttpError(400, 'A file or folder from the personal library.');
+  let catalog = await readCatalog();
+  if (!catalog.items[path] && !catalog.snapshot?.folders.includes(path)) { await catalogListing(parentOf(path)); catalog = await readCatalog(); }
+  if (catalog.snapshot?.folders.includes(path)) return `saved:${catalog.folderIds?.[path] ?? await update(async (next) => ((next.folderIds ??= {})[path] ??= randomUUID()))}`;
   const meta = catalog.items[path];
   if (!meta) throw new HttpError(404, 'Asset not found.');
   return `saved:${meta.id}`;
 }
 
-/** The places of the person's own files starred. @param {readonly string[]} favorites */
+/** The places of the person's own folders and files starred (the folders first). @param {readonly string[]} favorites */
 export async function starredPaths(favorites) {
-  return (await starredListing(favorites)).files.map((file) => file.path);
+  const { folders, files } = await starredListing(favorites);
+  return [...folders, ...files.map((file) => file.path)];
 }
 
-/** Keep each file's identity through the library's physical rename/move operation. */
+/** Keep each file's (and starred folder's) identity through the library's physical rename/move operation. */
 export async function moveAssetCatalog(/** @type {string} */ from, /** @type {string} */ to) {
   await update(async (catalog) => {
     for (const [path, item] of Object.entries(catalog.items))
@@ -373,6 +379,8 @@ export async function moveAssetCatalog(/** @type {string} */ from, /** @type {st
         beneath(path, from) ? to + path.slice(from.length) : path,
       );
     }
+    /* a folder starred keeps its identity at its new place */
+    if (catalog.folderIds) catalog.folderIds = Object.fromEntries(Object.entries(catalog.folderIds).map(([path, id]) => [beneath(path, from) ? to + path.slice(from.length) : path, id]));
   });
   await refreshLibraryReferences(to, from);
 }
