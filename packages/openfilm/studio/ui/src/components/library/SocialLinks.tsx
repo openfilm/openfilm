@@ -1,6 +1,7 @@
 /**
- * A maker's accounts elsewhere, as a profile shows them: a row of the platforms' own marks under who they are (as
- * Dribbble's and Linktree's pages do), each saying where it goes when pointed at (the platform and the name there).
+ * A maker's accounts elsewhere, as a profile shows them: a quiet row of the platforms' marks in one colour under who
+ * they are (as GitHub's, Dribbble's and Linktree's pages do), each saying where it goes when pointed at (the platform
+ * and the name there).
  *
  * Pressed, a page elsewhere is not opened at once, as Discord, 知乎 and 哔哩哔哩 do with a link out: a window says the
  * person is leaving OpenFilm for a site it does not answer for, shows the whole address (its site in bold), and goes
@@ -22,21 +23,17 @@ const trustedSites = (): string[] => { try { return JSON.parse(localStorage.getI
 const hostOf = (href: string) => { try { return new URL(href).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 const open = (href: string) => { window.open(href.replace(/#reel$/i, ''), '_blank', 'noopener,noreferrer'); };
 
-/** A platform's mark: its colour, its sign in white, in a rounded square. */
+/**
+ * A platform's mark, one colour as GitHub's, Dribbble's and Linktree's pages draw them (X shows none at all): the
+ * brand's sign alone, in the colour of the words around it, no tile behind it. `size`: the box it sits in.
+ */
 export function SocialMark({ platform, size = 18 }: { platform: SocialPlatform; size?: number }) {
   const mark = platform.mark;
-  const glyph = Math.round(size * 0.6);
-  /* TikTok's and Douyin's note: cyan up and left, red down and right, white over them, as their icons draw it */
-  const edge = Math.max(0.5, size * 0.03);
-  const logo = 'logo' in mark ? (platform.glitch ? (
-    <span className={styles.glitch} style={{ width: glyph, height: glyph }}>
-      <span style={{ color: '#25f4ee', transform: `translate(${-edge}px, ${-edge}px)` }}><SocialLogo platform={mark.logo} size={glyph} /></span>
-      <span style={{ color: '#fe2c55', transform: `translate(${edge}px, ${edge}px)` }}><SocialLogo platform={mark.logo} size={glyph} /></span>
-      <span><SocialLogo platform={mark.logo} size={glyph} /></span>
-    </span>
-  ) : <SocialLogo platform={mark.logo} size={glyph} />) : React.createElement(mark, { size: Math.round(size * 0.62), strokeWidth: 2.1 });
+  const glyph = Math.round(size * 0.86);
   return (
-    <span className={styles.mark} style={{ width: size, height: size, background: platform.color, color: platform.ink ?? '#fff' }} aria-hidden>{logo}</span>
+    <span className={styles.mark} style={{ width: size, height: size }} aria-hidden>
+      {'logo' in mark ? <SocialLogo platform={mark.logo} size={glyph} /> : React.createElement(mark, { size: glyph, strokeWidth: 1.8 })}
+    </span>
   );
 }
 
@@ -135,7 +132,7 @@ export function SocialIcons({ links, onSaid }: { links: ReadonlyArray<{ href: st
               <Tooltip label={tip} side="bottom">
                 <button type="button" className={styles.icon} aria-label={tip} data-social={platform.id}
                   onClick={(e) => { if (id) setContact({ platform, id, at: e.currentTarget.getBoundingClientRect() }); else visit(href); }}>
-                  <SocialMark platform={platform} size={30} />
+                  <SocialMark platform={platform} size={20} />
                 </button>
               </Tooltip>
             </li>

@@ -68,13 +68,19 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
   const first = React.useRef<HTMLInputElement>(null);
   const newest = React.useRef<number | null>(null);
   React.useEffect(() => { if (view === 'form') first.current?.focus(); }, [view]);
+  /* Esc is this window's, taken before anything under it: the window is drawn on the body but belongs to the page in
+     React, so Esc left to go on would reach the Community's frame and close the whole page. A menu open in it (the
+     pronouns) takes Esc first. */
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || saving) return;
+      if (e.key !== 'Escape' || document.querySelector('[data-popover-panel]')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (saving) return;
       if (adding) setAdding(false); else if (view === 'backgrounds' && !choosing) setView('form'); else onClose();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
   }, [saving, adding, view, choosing, onClose]);
 
   const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => { setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value }); if (refused === k) setRefused(null); };

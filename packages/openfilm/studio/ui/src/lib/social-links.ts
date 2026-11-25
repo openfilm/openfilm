@@ -16,12 +16,6 @@ export interface SocialPlatform {
   id: string;
   /** its name in Chinese and in every other language */
   name: { zh: string; en: string };
-  /** its mark's tile, as its own app icon is (a colour, or Instagram's gradient) */
-  color: string;
-  /** its mark's colour on the tile (white when not said: YouTube's and Pinterest's are red on white) */
-  ink?: string;
-  /** TikTok's and Douyin's note: its cyan and red edges behind it */
-  glitch?: true;
   /** what is written before the field (its page's address up to the name) and the rule a name there follows; a page
       of its own pasted whole is taken too (its host's: another site's is not) */
   input?: { prefix: string; name: RegExp; from: (url: URL) => string | null };
@@ -41,25 +35,25 @@ export interface SocialPlatform {
 const CONTACT = 'https://openfilm.dev/';
 const P = (p: SocialPlatform) => p;
 export const CHINA: readonly SocialPlatform[] = [
-  P({ id: 'wechat', name: { zh: '微信', en: 'WeChat' }, color: '#07c160', mark: { logo: 'wechat' }, host: /$^/, page: (n) => `${CONTACT}wechat/${n}`, contact: true , input: { prefix: '', name: /^[A-Za-z][A-Za-z0-9_-]{5,19}$/, from: () => null }}),
-  P({ id: 'bilibili', name: { zh: '哔哩哔哩', en: 'Bilibili' }, color: '#00aeec', mark: { logo: 'bilibili' }, host: /(^|\.)(bilibili\.com|b23\.tv)$/, page: (n) => `https://space.bilibili.com/${n}`, copied: true , input: { prefix: 'space.bilibili.com/', name: /^\d{1,16}$/, from: (u) => (u.hostname.startsWith('space.') ? u.pathname.split('/').filter(Boolean)[0] ?? null : null) }}),
-  P({ id: 'xiaohongshu', name: { zh: '小红书', en: 'RED (Xiaohongshu)' }, color: '#ff2442', mark: { logo: 'rednote' }, host: /(^|\.)(xiaohongshu\.com|xhslink\.com)$/, page: (n) => `https://www.xiaohongshu.com/user/profile/${n}`, copied: true , input: { prefix: 'xiaohongshu.com/user/profile/', name: /^[0-9a-f]{24}$/i, from: (u) => /^\/user\/profile\/([0-9a-f]{24})/i.exec(u.pathname)?.[1] ?? null }}),
-  P({ id: 'douyin', name: { zh: '抖音', en: 'Douyin' }, color: '#161823', mark: { logo: 'douyin' }, glitch: true, host: /(^|\.)(douyin\.com|iesdouyin\.com)$/, page: (n) => `https://www.douyin.com/user/${n}`, copied: true , input: { prefix: 'douyin.com/user/', name: /^[A-Za-z0-9_-]{20,100}$/, from: (u) => /^\/user\/([A-Za-z0-9_-]{20,100})/.exec(u.pathname)?.[1] ?? null }}),
-  P({ id: 'channels', name: { zh: '视频号', en: 'WeChat Channels' }, color: '#fa9d3b', mark: { logo: 'channels' }, host: /$^/, page: (n) => `${CONTACT}channels/${n}`, contact: true , input: { prefix: '', name: /^[\w.\-一-鿿]{1,30}$/, from: () => null }}),
+  P({ id: 'wechat', name: { zh: '微信', en: 'WeChat' }, mark: { logo: 'wechat' }, host: /$^/, page: (n) => `${CONTACT}wechat/${n}`, contact: true , input: { prefix: '', name: /^[A-Za-z][A-Za-z0-9_-]{5,19}$/, from: () => null }}),
+  P({ id: 'bilibili', name: { zh: '哔哩哔哩', en: 'Bilibili' }, mark: { logo: 'bilibili' }, host: /(^|\.)(bilibili\.com|b23\.tv)$/, page: (n) => `https://space.bilibili.com/${n}`, copied: true , input: { prefix: 'space.bilibili.com/', name: /^\d{1,16}$/, from: (u) => (u.hostname.startsWith('space.') ? u.pathname.split('/').filter(Boolean)[0] ?? null : null) }}),
+  P({ id: 'xiaohongshu', name: { zh: '小红书', en: 'RED (Xiaohongshu)' }, mark: { logo: 'rednote' }, host: /(^|\.)(xiaohongshu\.com|xhslink\.com)$/, page: (n) => `https://www.xiaohongshu.com/user/profile/${n}`, copied: true , input: { prefix: 'xiaohongshu.com/user/profile/', name: /^[0-9a-f]{24}$/i, from: (u) => /^\/user\/profile\/([0-9a-f]{24})/i.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'douyin', name: { zh: '抖音', en: 'Douyin' }, mark: { logo: 'douyin' }, host: /(^|\.)(douyin\.com|iesdouyin\.com)$/, page: (n) => `https://www.douyin.com/user/${n}`, copied: true , input: { prefix: 'douyin.com/user/', name: /^[A-Za-z0-9_-]{20,100}$/, from: (u) => /^\/user\/([A-Za-z0-9_-]{20,100})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'channels', name: { zh: '视频号', en: 'WeChat Channels' }, mark: { logo: 'channels' }, host: /$^/, page: (n) => `${CONTACT}channels/${n}`, contact: true , input: { prefix: '', name: /^[\w.\-一-鿿]{1,30}$/, from: () => null }}),
 ];
 export const WORLD: readonly SocialPlatform[] = [
-  P({ id: 'github', name: { zh: 'GitHub', en: 'GitHub' }, color: '#181717', mark: { logo: 'github' }, host: /(^|\.)github\.com$/, page: (n) => `https://github.com/${n}`, input: { prefix: 'github.com/', name: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
-  P({ id: 'x', name: { zh: 'X', en: 'X' }, color: '#000000', mark: { logo: 'x' }, host: /(^|\.)(x\.com|twitter\.com)$/, page: (n) => `https://x.com/${n}`, input: { prefix: 'x.com/', name: /^[A-Za-z0-9_]{1,15}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
-  P({ id: 'youtube', name: { zh: 'YouTube', en: 'YouTube' }, color: '#ffffff', ink: '#ff0000', mark: { logo: 'youtube' }, host: /(^|\.)(youtube\.com|youtu\.be)$/, page: (n) => `https://www.youtube.com/@${n}`, input: { prefix: 'youtube.com/@', name: /^[A-Za-z0-9._-]{3,30}$/, from: (u) => /^\/@([A-Za-z0-9._-]{3,30})/.exec(u.pathname)?.[1] ?? null }}),
-  P({ id: 'tiktok', name: { zh: 'TikTok', en: 'TikTok' }, color: '#000000', mark: { logo: 'tiktok' }, glitch: true, host: /(^|\.)tiktok\.com$/, page: (n) => `https://www.tiktok.com/@${n}`, input: { prefix: 'tiktok.com/@', name: /^[A-Za-z0-9_.]{2,24}$/, from: (u) => /^\/@([A-Za-z0-9_.]{2,24})/.exec(u.pathname)?.[1] ?? null }}),
-  P({ id: 'instagram', name: { zh: 'Instagram', en: 'Instagram' }, color: 'radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285aeb 90%)', mark: { logo: 'instagram' }, host: /(^|\.)instagram\.com$/, page: (n) => `https://www.instagram.com/${n}`, input: { prefix: 'instagram.com/', name: /^[A-Za-z0-9_.]{1,30}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
-  P({ id: 'reel', name: { zh: 'Reel 作品集', en: 'Reel' }, color: '#6d4aff', mark: Clapperboard, host: /(^|\.)vimeo\.com$/, page: (n) => `https://vimeo.com/${n}` }),
-  P({ id: 'linkedin', name: { zh: 'LinkedIn', en: 'LinkedIn' }, color: '#0a66c2', mark: { logo: 'linkedin' }, host: /(^|\.)linkedin\.com$/, page: (n) => `https://www.linkedin.com/in/${n}`, input: { prefix: 'linkedin.com/in/', name: /^[A-Za-z0-9-]{3,100}$/, from: (u) => /^\/in\/([A-Za-z0-9-]{3,100})/.exec(u.pathname)?.[1] ?? null }}),
-  P({ id: 'pinterest', name: { zh: 'Pinterest', en: 'Pinterest' }, color: '#ffffff', ink: '#e60023', mark: { logo: 'pinterest' }, host: /(^|\.)(pinterest\.[a-z.]+|pin\.it)$/, page: (n) => `https://www.pinterest.com/${n}`, input: { prefix: 'pinterest.com/', name: /^[A-Za-z0-9_]{3,30}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
-  P({ id: 'reddit', name: { zh: 'Reddit', en: 'Reddit' }, color: '#ff4500', mark: { logo: 'reddit' }, host: /(^|\.)(reddit\.com|redd\.it)$/, page: (n) => `https://www.reddit.com/user/${n}`, input: { prefix: 'reddit.com/user/', name: /^[A-Za-z0-9_-]{3,20}$/, from: (u) => /^\/(?:user|u)\/([A-Za-z0-9_-]{3,20})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'github', name: { zh: 'GitHub', en: 'GitHub' }, mark: { logo: 'github' }, host: /(^|\.)github\.com$/, page: (n) => `https://github.com/${n}`, input: { prefix: 'github.com/', name: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'x', name: { zh: 'X', en: 'X' }, mark: { logo: 'x' }, host: /(^|\.)(x\.com|twitter\.com)$/, page: (n) => `https://x.com/${n}`, input: { prefix: 'x.com/', name: /^[A-Za-z0-9_]{1,15}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'youtube', name: { zh: 'YouTube', en: 'YouTube' }, mark: { logo: 'youtube' }, host: /(^|\.)(youtube\.com|youtu\.be)$/, page: (n) => `https://www.youtube.com/@${n}`, input: { prefix: 'youtube.com/@', name: /^[A-Za-z0-9._-]{3,30}$/, from: (u) => /^\/@([A-Za-z0-9._-]{3,30})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'tiktok', name: { zh: 'TikTok', en: 'TikTok' }, mark: { logo: 'tiktok' }, host: /(^|\.)tiktok\.com$/, page: (n) => `https://www.tiktok.com/@${n}`, input: { prefix: 'tiktok.com/@', name: /^[A-Za-z0-9_.]{2,24}$/, from: (u) => /^\/@([A-Za-z0-9_.]{2,24})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'instagram', name: { zh: 'Instagram', en: 'Instagram' }, mark: { logo: 'instagram' }, host: /(^|\.)instagram\.com$/, page: (n) => `https://www.instagram.com/${n}`, input: { prefix: 'instagram.com/', name: /^[A-Za-z0-9_.]{1,30}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'reel', name: { zh: 'Reel 作品集', en: 'Reel' }, mark: Clapperboard, host: /(^|\.)vimeo\.com$/, page: (n) => `https://vimeo.com/${n}` }),
+  P({ id: 'linkedin', name: { zh: 'LinkedIn', en: 'LinkedIn' }, mark: { logo: 'linkedin' }, host: /(^|\.)linkedin\.com$/, page: (n) => `https://www.linkedin.com/in/${n}`, input: { prefix: 'linkedin.com/in/', name: /^[A-Za-z0-9-]{3,100}$/, from: (u) => /^\/in\/([A-Za-z0-9-]{3,100})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'pinterest', name: { zh: 'Pinterest', en: 'Pinterest' }, mark: { logo: 'pinterest' }, host: /(^|\.)(pinterest\.[a-z.]+|pin\.it)$/, page: (n) => `https://www.pinterest.com/${n}`, input: { prefix: 'pinterest.com/', name: /^[A-Za-z0-9_]{3,30}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'reddit', name: { zh: 'Reddit', en: 'Reddit' }, mark: { logo: 'reddit' }, host: /(^|\.)(reddit\.com|redd\.it)$/, page: (n) => `https://www.reddit.com/user/${n}`, input: { prefix: 'reddit.com/user/', name: /^[A-Za-z0-9_-]{3,20}$/, from: (u) => /^\/(?:user|u)\/([A-Za-z0-9_-]{3,20})/.exec(u.pathname)?.[1] ?? null }}),
 ];
 /** a page that is none of these: one's site */
-export const WEBSITE: SocialPlatform = { id: 'website', name: { zh: '个人网站', en: 'Website' }, color: '#5b6472', mark: Globe, host: /$^/, page: (n) => n };
+export const WEBSITE: SocialPlatform = { id: 'website', name: { zh: '个人网站', en: 'Website' }, mark: Globe, host: /$^/, page: (n) => n };
 
 const chinese = (language: string) => language.toLowerCase().startsWith('zh');
 /** every platform, those the person most likely has first */

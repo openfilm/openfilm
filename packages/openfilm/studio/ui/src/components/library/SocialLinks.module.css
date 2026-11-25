@@ -1,11 +1,8 @@
 /* a profile's accounts elsewhere (SocialLinks.tsx): a platform's mark, a row of them, the window before leaving, an id's card */
-.mark { display: inline-grid; flex: none; place-items: center; border-radius: 22%; color: #fff; line-height: 1; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
-.glitch { position: relative; display: block; }
-.glitch > span { position: absolute; inset: 0; display: grid; place-items: center; }
-.glitch > span:last-child { color: #fff; }
-.icons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
-.icon { display: grid; place-items: center; border-radius: 9px; transition: transform .12s ease, filter .12s ease; }
-.icon:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.mark { display: inline-grid; flex: none; place-items: center; color: inherit; line-height: 1; }
+.icons { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 0 -7px; padding: 0; list-style: none; }
+.icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--text-muted); transition: background .12s ease, color .12s ease; }
+.icon:hover { background: var(--bg-hover); color: var(--text); }
 .icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .back { position: fixed; inset: 0; z-index: 10060; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
