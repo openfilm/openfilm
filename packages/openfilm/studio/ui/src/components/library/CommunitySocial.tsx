@@ -168,7 +168,7 @@ export function CommentsSection({ entry }: { entry: string }) {
   );
 }
 
-function Composer({ onPost, placeholder, autoFocus = false, onCancel }: { onPost: (body: string) => Promise<boolean>; placeholder: string; autoFocus?: boolean; onCancel?: () => void }) {
+export function Composer({ onPost, placeholder, autoFocus = false, onCancel }: { onPost: (body: string) => Promise<boolean>; placeholder: string; autoFocus?: boolean; onCancel?: () => void }) {
   const t = useT();
   const [body, setBody] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -186,7 +186,7 @@ function Composer({ onPost, placeholder, autoFocus = false, onCancel }: { onPost
       <div className="flex items-center justify-end gap-2">
         {onCancel ? <button type="button" onClick={onCancel} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button> : null}
         <button type="button" disabled={busy || !body.trim()} onClick={() => void send()}
-          className="h-8 rounded-full bg-[#0d99ff] px-4 text-[13px] font-medium text-white transition hover:bg-[#0b8ae6] disabled:opacity-40">{t('social.post')}</button>
+          className="h-8 rounded-full bg-[var(--text)] px-4 text-[13px] font-semibold text-[var(--bg-raised)] transition hover:opacity-90 disabled:opacity-40">{t('social.post')}</button>
       </div>
     </div>
   );

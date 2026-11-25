@@ -11,17 +11,19 @@
  * Community keeps totals, not days.
  */
 import React from 'react';
-import { ArrowUpRight, ChevronRight, FileText, LayoutDashboard, Loader2, MessageSquare, SquareLibrary, UserRound, Users, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, FileText, LayoutDashboard, Loader2, MessageSquare, Search, SquareLibrary, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { shareApi, type CommunityPerson, type CommunityProfile, type Work } from '@/lib/community-share';
 import { cached, readCached } from '@/lib/community-cache';
-import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-social';
+import { useSocial } from '@/lib/community-social';
 import { TUTORIALS, tutorialUrl } from '@/lib/community-tutorials';
 import { PublishMenu, usePublishItems } from '../CommunityFrame';
 import { MakerMark, PeopleList } from './CommunityHome';
 import { MenuSelect } from '../MenuSelect';
-import { Comment, ago } from './CommunitySocial';
+import { ago } from './CommunitySocial';
+import { Card, CommentThreads, Metrics, Quiet, answered, compact, useCommentsOn } from './StudioParts';
+import { Toast, useToast } from '../Toast';
 import { FirstWork, TONE, readDrafts, useMyWorks, type WorkLook } from './MyWorks';
 import styles from './CreatorStudio.module.css';
 
@@ -79,9 +81,6 @@ export function CreatorStudio({ section, profile, title, note, noHead = false, c
   );
 }
 
-/* 1.2K, 38.4K: counts as people read them at a glance */
-const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-
 /** The person's works as the Community lists them: what was read last at once, read again under it (MyWorks useMyWorks). */
 const useWorks = () => useMyWorks().read;
 
@@ -93,48 +92,6 @@ function useCounts(look: (w: Work) => WorkLook) {
     const c = entry ? social.counts[entry] : undefined;
     return { likes: c?.likes ?? w.likes, comments: c?.comments ?? w.comments };
   };
-}
-
-interface Said { comment: CommunityComment; entry: string; work: Work }
-type Comments = { comments: CommunityComment[]; count: number };
-/* every work's comments together, the newest first, none taken down */
-const together = (lists: Said[][]) => lists.flat().filter((x) => !x.comment.removed).sort((a, b) => (a.comment.createdAt < b.comment.createdAt ? 1 : -1));
-/**
- * What people said on the person's live works, the newest first: what was read last at once (lib/community-cache), each
- * work's read again under it (`stamp`: after an answer or a removal, at once).
- */
-function useCommentsOn(works: Work[], look: (w: Work) => WorkLook, stamp = 0): Said[] | null {
-  const pairs = works.map((w) => ({ work: w, entry: look(w).entry ?? w.entry })).filter((p): p is { work: Work; entry: string } => Boolean(p.entry));
-  const key = pairs.map((p) => p.entry).join('|');
-  const kept = () => {
-    const lists = pairs.map((p) => cached<Comments>(`comments:${p.entry}`)?.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })));
-    return lists.every(Boolean) ? together(lists as Said[][]) : null;
-  };
-  const [items, setItems] = React.useState<Said[] | null>(kept);
-  React.useEffect(() => {
-    let live = true;
-    setItems((now) => kept() ?? now);
-    void Promise.all(pairs.map((p) => readCached(`comments:${p.entry}`, () => commentsApi.list(p.entry))
-      .then((r) => r.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })), () => cached<Comments>(`comments:${p.entry}`)?.comments.map((comment) => ({ comment, entry: p.entry, work: p.work })) ?? [])))
-      .then((lists) => { if (live) setItems(together(lists)); });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the works or the stamp change, not the look's identity
-  }, [key, stamp]);
-  return items;
-}
-
-/** A section of the dashboard: its name, the way to all of it, what it holds. */
-function Card({ title, all, children, data }: { title: string; all?: () => void; children: React.ReactNode; data?: string }) {
-  const t = useT();
-  return (
-    <section className={styles.card} data-studio-card={data}>
-      <header>
-        <h2>{title}</h2>
-        {all ? <button type="button" onClick={all}>{t('communityHome.seeAll')}<ChevronRight size={15} aria-hidden /></button> : null}
-      </header>
-      {children}
-    </section>
-  );
 }
 
 /** The dashboard. */
@@ -172,12 +129,6 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   const waiting = works.filter((w) => !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'));
   const latest = [...(live.length ? live : works)].sort((a, b) => (a.at < b.at ? 1 : -1))[0] ?? null;
   const latestComments = (said ?? []).filter((x) => x.comment.author.name !== profile?.name).slice(0, 4);
-  /* a number of the summary: its word over it; pressed, where it comes from */
-  const metric = (key: string, label: string, value: number, go?: () => void) => {
-    const inner = <><span>{label}</span><b>{compact(value, language)}</b></>;
-    return go ? <button key={key} type="button" className={styles.metric} onClick={go} data-studio-stat={key}>{inner}</button>
-      : <div key={key} className={styles.metric} data-studio-stat={key}>{inner}</div>;
-  };
   const todo = asked.length || waiting.length || drafts.length ? (
     <Card title={t('studio.todo')} data="todo" all={() => showPluginsLine('publish')}>
       <ul className={styles.todo}>
@@ -212,13 +163,13 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   return (
     <div className={styles.board} data-studio-overview="">
       {/* the numbers, as a studio's key metrics: one strip, each its word over it */}
-      <section className={styles.metrics} aria-label={t('studio.summary')}>
-        {metric('followers', t('studio.statFollowers'), profile?.followers ?? 0, () => showPluginsLine('studio', 'followers'))}
-        {metric('likes', t('studio.statLikes'), likes)}
-        {metric('comments', t('studio.statComments'), comments, () => showPluginsLine('studio', 'comments'))}
-        {metric('gets', t('studio.statGets'), gets)}
-        {metric('works', t('studio.statWorks'), live.length, () => showPluginsLine('publish'))}
-      </section>
+      <Metrics label={t('studio.summary')} items={[
+        { key: 'followers', label: t('studio.statFollowers'), value: profile?.followers ?? 0, go: () => showPluginsLine('studio', 'followers') },
+        { key: 'likes', label: t('studio.statLikes'), value: likes },
+        { key: 'comments', label: t('studio.statComments'), value: comments, go: () => showPluginsLine('studio', 'comments') },
+        { key: 'gets', label: t('studio.statGets'), value: gets },
+        { key: 'works', label: t('studio.statWorks'), value: live.length, go: () => showPluginsLine('publish') },
+      ]} />
       <div className={styles.columns}>
         <div className={styles.stack}>
           <Card title={t('studio.latestWork')} data="latest" all={latest ? () => showPluginsLine('publish') : undefined}>
@@ -302,66 +253,58 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   );
 }
 
-/** Nothing here yet, in a card: its mark and a line. */
-function Quiet({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
-  return <p className={styles.quietBox}><Icon size={18} strokeWidth={1.6} aria-hidden /><span>{text}</span></p>;
-}
-
-/** Comments: everything said on the person's live works, the newest first, one work or all; each answered here. */
+/**
+ * Comments, as YouTube Studio's: everything said on the person's live works, the newest first; All, or those not
+ * answered yet (someone else's with no reply of theirs: what is waiting for them); found by its words or who said it;
+ * one work or all. Each a thread (StudioParts), answered here.
+ */
 export function StudioComments({ profile, look }: { profile: CommunityProfile | null; look: (w: Work) => WorkLook }) {
   const t = useT();
   const read = useWorks();
   const [stamp, setStamp] = React.useState(0);
   const [only, setOnly] = React.useState<string>('all');
-  const [problem, setProblem] = React.useState<string | null>(null);
+  const [view, setView] = React.useState<'all' | 'waiting'>('all');
+  const [query, setQuery] = React.useState('');
+  const toast = useToast();
   const live = (read && read !== 'failed' ? read.works : []).filter((w) => w.state === 'listed');
   const said = useCommentsOn(live, look, stamp);
   if (read === null) return <p className="py-10"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
   if (read === 'failed') return <p role="alert" className="py-10 text-[14px] text-[var(--warn)]">{t('works.loadFailed')}</p>;
   if (!read.signedIn) return <p className="py-10 text-[14px] text-[var(--text-faint)]">{t('works.signedOut')}</p>;
   const me = profile?.name ?? null;
-  const shown = (said ?? []).filter((x) => only === 'all' || x.work.key === only);
-  const post = async (entry: string, body: string, parent: string) => {
-    setProblem(null);
-    try { await commentsApi.add(entry, body, parent); setStamp((n) => n + 1); return true; } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); return false; }
-  };
-  const remove = async (entry: string, id: string) => {
-    setProblem(null);
-    try { await commentsApi.remove(entry, id); setStamp((n) => n + 1); } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); }
-  };
+  const all = said ?? [];
+  const waiting = all.filter((x) => x.comment.author.name !== me && !answered(x.comment, me));
+  const words = query.trim().toLowerCase();
+  const shown = (view === 'waiting' ? waiting : all)
+    .filter((x) => only === 'all' || x.work.key === only)
+    .filter((x) => !words || x.comment.body.toLowerCase().includes(words) || (x.comment.author.displayName || x.comment.author.name).toLowerCase().includes(words) || x.comment.author.name.toLowerCase().includes(words));
   return (
     <div data-studio-comments="">
       <div className={styles.filters}>
+        <div className={styles.segments} role="tablist" aria-label={t('studio.comments')}>
+          {(['all', 'waiting'] as const).map((v) => (
+            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-comments-view={v}>
+              {t(v === 'all' ? 'studio.allComments' : 'studio.unanswered')}<i>{(v === 'all' ? all : waiting).length}</i>
+            </button>
+          ))}
+        </div>
+        <span className="flex-1" />
+        <label className={styles.search}>
+          <Search size={14} aria-hidden />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('studio.searchComments')} aria-label={t('studio.searchComments')} />
+        </label>
         <MenuSelect label={t('studio.allWorks')} size="md" block={false} menuWidth="content" value={only} onPick={setOnly}
           groups={[{ choices: [{ value: 'all', label: t('studio.allWorks') }, ...live.map((w) => ({ value: w.key, label: look(w).title }))] }]} />
       </div>
-      {problem ? <p role="alert" className="mb-3 text-[13px] text-[var(--warn)]">{problem}</p> : null}
       {said === null ? <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p> : !shown.length ? (
-        <div className={styles.empty}><MessageSquare size={22} strokeWidth={1.6} aria-hidden /><p>{t('studio.noComments')}</p></div>
+        <div className={styles.empty}>
+          <MessageSquare size={22} strokeWidth={1.6} aria-hidden />
+          <p>{words || only !== 'all' ? t('studio.noMatch') : view === 'waiting' && all.length ? t('studio.allAnswered') : t('studio.noComments')}</p>
+        </div>
       ) : (
-        <ol className={styles.commentRows}>
-          {shown.map(({ comment, entry, work }) => {
-            const l = look(work);
-            return (
-              <li key={comment.id} className={styles.commentRow} data-studio-comment={comment.id}>
-                <div className={styles.commentMain}>
-                  <Comment comment={comment} mine={comment.author.name === me} entry={entry} onRemove={(id) => remove(entry, id)}
-                    onReply={me ? (body) => post(entry, body, comment.id) : null} />
-                  {comment.replies?.length ? (
-                    <ol className={styles.replies}>
-                      {comment.replies.filter((r) => !r.removed).map((r) => <li key={r.id}><Comment comment={r} mine={r.author.name === me} entry={entry} onRemove={(id) => remove(entry, id)} onReply={null} /></li>)}
-                    </ol>
-                  ) : null}
-                </div>
-                <button type="button" className={styles.commentWork} onClick={() => (l.onView ? l.onView() : showPluginsLine('publish', l.entry ?? work.entry ?? work.key))} title={l.title}>
-                  <span className={styles.thumb}>{l.cover}</span>
-                  <span className={styles.commentWorkTitle}>{l.title}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        <CommentThreads items={shown} me={me} look={look} onChanged={() => setStamp((n) => n + 1)} onProblem={(said) => toast.showError(said)} />
       )}
+      <Toast toast={toast.current} />
     </div>
   );
 }

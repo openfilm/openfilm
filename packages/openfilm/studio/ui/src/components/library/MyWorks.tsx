@@ -9,7 +9,7 @@
  * Community's Publish (lib/community-share askPublishKind), its steps in a window over this page (PublishFlows).
  */
 import React from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, Clapperboard, Copy, EllipsisVertical, FileText, Heart, Loader2, MessageCircle, PencilLine, Puzzle, RefreshCw, Search, Trash2, Upload, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, Clapperboard, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, MessageCircle, PencilLine, Puzzle, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
 import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { wordsApi, type EditedField, type WorkWords, type WordsBy } from '@/lib/community-words';
 import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
@@ -17,7 +17,9 @@ import { tutorialAgain, type TutorialDraft } from '@/lib/community-tutorials';
 import { useOwnPacks } from '@/lib/own-packs';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { MenuSelect } from '../MenuSelect';
-import { CommentsSection } from './CommunitySocial';
+import { Card, CommentThreads, Metrics, Quiet, useCommentsOn } from './StudioParts';
+import { Toast, useToast } from '../Toast';
+import studio from './CreatorStudio.module.css';
 import { useSocial } from '@/lib/community-social';
 import { useCached } from '@/lib/community-cache';
 import { useMyName } from '@/lib/community-profiles';
@@ -315,9 +317,11 @@ function Withdraw({ work, listed, onDone, onCancel }: { work: Work; listed: stri
 }
 
 /**
- * One work's own page in 作品管理, as a studio's details page is: its picture large, its name, how it stands and its
- * version, what to do (a new version, its page in the Community, more); what needs changing and why; then tabs: its
- * overview (its numbers and facts), its versions with how each review went, and its comments.
+ * One work's own page in 作品管理, as YouTube Studio's page of one video is: the way back; a head card (its picture,
+ * what sort it is, its name, how it stands, its version and when it changed; a new version, its page in the Community,
+ * more); what needs changing and why; then tabs: its overview (its numbers as a strip, its facts, the latest said on
+ * it), its versions as a timeline with how each review went, its words in every language, and what was said on it, in
+ * threads answered here.
  */
 function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged }: {
   work: Work; look: WorkLook; when: (iso: string) => string; ownSkills: Array<{ uid: string; name: string; title: string }>; onShareSkill: (uid: string) => void;
@@ -329,102 +333,122 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
   const [tab, setTab] = React.useState<'overview' | 'versions' | 'words' | 'comments'>('overview');
   /* the work as the Community's pages name it: its words are written there */
   const entry = look.entry ?? work.entry;
+  const listed = work.state === 'listed';
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [sure, setSure] = React.useState(false);
-  const [said, setSaid] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [stamp, setStamp] = React.useState(0);
+  const toast = useToast();
+  const me = useMyName();
+  const said = useCommentsOn(listed && entry ? [work] : [], () => look, stamp);
   const Icon = KIND_ICON[work.kind];
-  const say = (text: string) => { setSaid(text); window.setTimeout(() => setSaid(null), 2400); };
-  const startAgain = () => { setBusy(true); void again.start().catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false)); };
+  const startAgain = () => { setBusy(true); void again.start().catch((e) => toast.showError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false)); };
   const current = work.versions.findIndex((v) => v.state === 'approved');
+  /* first listed: the oldest version's day */
+  const first = work.versions[work.versions.length - 1]?.at ?? work.at;
+  const tabs = ['overview', 'versions', ...(entry && listed ? ['words' as const, 'comments' as const] : [])] as const;
+  const threads = (items: NonNullable<typeof said>) => (
+    <CommentThreads items={items} me={me} look={() => look} showWork={false} onChanged={() => setStamp((n) => n + 1)} onProblem={(x) => toast.showError(x)} />
+  );
   return (
     <div data-work-page={work.key}>
-      <button type="button" onClick={onBack} className="-ml-1.5 mb-5 inline-flex h-8 items-center gap-1.5 rounded-md px-1.5 text-[13.5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]" data-work-back="">
+      <button type="button" onClick={onBack} className={studio.back} data-work-back="">
         <ArrowLeft size={15} aria-hidden />{t('works.title')}
       </button>
-      <header className="flex flex-wrap items-start gap-6">
-        <span className="relative aspect-video w-[300px] shrink-0 overflow-hidden rounded-[12px] bg-[var(--bg-field)]">{look.cover}</span>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-[12.5px] text-[var(--text-faint)]"><Icon size={13} aria-hidden />{t(`works.kind_${kindOf(work)}`)}{look.meta ? <><span aria-hidden>·</span>{look.meta}</> : null}</p>
-          <h2 className="mt-1.5 text-[24px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]">{look.title}</h2>
-          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--text-muted)]">
+      <section className={studio.workHead}>
+        <span className={studio.workCover}>{look.cover}</span>
+        <div className={studio.workWords}>
+          <p className={studio.workKind}><Icon size={13} aria-hidden />{t(`works.kind_${kindOf(work)}`)}{look.meta ? <><span aria-hidden>·</span>{look.meta}</> : null}</p>
+          <h1>{look.title}</h1>
+          <p className={studio.workLine}>
             <span className={`inline-flex items-center gap-1.5 before:h-1.5 before:w-1.5 before:rounded-full ${TONE[work.state]}`}>{t(`works.${work.state}`)}</span>
             <span className="tabular-nums">v{work.version}</span>
             {work.pending ? <span className={work.pending === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--accent)]'}>{t(`works.pending${work.pending[0]!.toUpperCase()}${work.pending.slice(1)}`)}</span> : null}
             <span>{t('works.editedAgo').replace('{when}', when(work.at))}</span>
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className={studio.workActions}>
             {again.can ? (
-              <button type="button" disabled={busy} onClick={startAgain} data-work-again=""
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--text)] px-4 text-[13.5px] font-medium text-[var(--bg-raised)] disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={startAgain} className={studio.primary} data-work-again="">
                 {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <RefreshCw size={14} aria-hidden />}{work.state === 'changes' ? t('works.fix') : t('works.shareAgain')}
               </button>
             ) : null}
-            {look.onView && work.state === 'listed' ? (
-              <button type="button" onClick={look.onView} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border)] px-4 text-[13.5px] text-[var(--text)] hover:bg-[var(--bg-field)]">
-                <ArrowUpRight size={14} aria-hidden />{t('works.open')}
-              </button>
-            ) : null}
-            <button type="button" aria-label={t('communityHome.more')} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}
-              className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]"><EllipsisVertical size={15} aria-hidden /></button>
-            {said ? <span role="status" className="text-[13px] text-[var(--text-muted)]">{said}</span> : null}
+            {look.onView && listed ? <button type="button" onClick={look.onView} className={studio.ghost}><ArrowUpRight size={14} aria-hidden />{t('works.open')}</button> : null}
+            <button type="button" aria-label={t('communityHome.more')} title={t('communityHome.more')} aria-haspopup="menu" className={studio.round}
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}><Ellipsis size={16} aria-hidden /></button>
           </div>
         </div>
-      </header>
-      {sure ? <div className="mt-4 overflow-hidden rounded-[10px]"><Withdraw work={work} listed={again.listed} onDone={() => { setSure(false); onChanged(); }} onCancel={() => setSure(false)} /></div> : null}
+      </section>
+      {sure ? <div className="mt-4 overflow-hidden rounded-[12px]"><Withdraw work={work} listed={again.listed} onDone={() => { setSure(false); onChanged(); }} onCancel={() => setSure(false)} /></div> : null}
       {work.state === 'changes' || work.pending === 'changes' ? (
-        <div className="mt-5 rounded-[12px] border border-[color-mix(in_srgb,var(--warn)_40%,transparent)] bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] px-4 py-3" data-work-changes="">
-          <p className="text-[13.5px] font-medium text-[var(--text)]">{t('works.changesTitle')}</p>
-          <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{work.note ?? work.versions[0]?.note ?? t('works.changesNone')}</p>
+        <div className={studio.changes} data-work-changes="">
+          <b>{t('works.changesTitle')}</b>
+          <p>{work.note ?? work.versions[0]?.note ?? t('works.changesNone')}</p>
         </div>
       ) : null}
 
-      <div className="mt-7 flex items-center gap-6 border-b border-[var(--frame-line,var(--border))]" role="tablist">
-        {(['overview', 'versions', ...(entry && work.state === 'listed' ? ['words' as const, 'comments' as const] : [])] as const).map((k) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-work-tab={k}
-            className={`relative -mb-px h-10 text-[14px] font-semibold transition ${tab === k ? 'text-[var(--text)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-            {t(`works.tab_${k}`)}{k === 'versions' ? <span className="ml-1.5 text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{work.versions.length}</span> : k === 'comments' ? <span className="ml-1.5 text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{counted.comments}</span> : null}
+      <div className={studio.tabs} role="tablist">
+        {tabs.map((k) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-work-tab={k}>
+            <span>{t(`works.tab_${k}`)}{k === 'versions' ? <i>{work.versions.length}</i> : k === 'comments' ? <i>{counted.comments}</i> : null}</span>
           </button>
         ))}
       </div>
       <div className="pt-5">
         {tab === 'overview' ? (
-          <div className={`grid max-w-[720px] gap-3 ${look.gets != null ? 'grid-cols-3' : 'grid-cols-2'}`}>
-            <Stat icon={<Heart size={13} aria-hidden />} label={t('works.likes')} value={work.state === 'listed' ? counted.likes : null} />
-            <Stat icon={<MessageCircle size={13} aria-hidden />} label={t('works.comments')} value={work.state === 'listed' ? counted.comments : null} />
-            {look.gets != null ? <Stat icon={<UserRound size={13} aria-hidden />} label={t('works.gets')} value={look.gets} /> : null}
+          <div className={studio.board}>
+            <Metrics label={t('works.tab_overview')} items={[
+              { key: 'likes', label: t('works.likes'), value: listed ? counted.likes : null },
+              { key: 'comments', label: t('works.comments'), value: listed ? counted.comments : null, ...(listed && entry ? { go: () => setTab('comments') } : {}) },
+              { key: 'gets', label: t('works.gets'), value: listed && look.gets != null ? look.gets : null },
+            ]} />
+            <div className={studio.columns}>
+              <Card title={t('studio.workInfo')} data="info">
+                <dl className={studio.info}>
+                  <div><dt>{t('studio.infoKind')}</dt><dd>{t(`works.kind_${kindOf(work)}`)}{look.meta ? ` · ${look.meta}` : ''}</dd></div>
+                  <div><dt>{t('studio.infoVersion')}</dt><dd className="tabular-nums">v{work.version}</dd></div>
+                  <div><dt>{t('studio.infoFirst')}</dt><dd>{when(first)}</dd></div>
+                  <div><dt>{t('studio.infoUpdated')}</dt><dd>{when(work.at)}</dd></div>
+                  {work.items ? <div><dt>{t('studio.infoItems')}</dt><dd className="tabular-nums">{work.items.toLocaleString()}</dd></div> : null}
+                  <div><dt>{t('studio.infoLink')}</dt><dd><button type="button" className={studio.linkCopy} title={again.link}
+                    onClick={() => { void navigator.clipboard.writeText(again.link).then(() => toast.show(t('works.copied')), () => {}); }}>
+                    <span>{again.link.replace(/^https:\/\//, '')}</span><Copy size={13} aria-hidden /></button></dd></div>
+                </dl>
+              </Card>
+              {listed && entry ? (
+                <Card title={t('studio.latestComments')} data="comments" all={said && said.length > 3 ? () => setTab('comments') : undefined}>
+                  {said === null ? <p className={studio.quiet}>…</p> : said.length ? threads(said.slice(0, 3)) : <Quiet icon={MessageCircle} text={t('studio.noCommentsShort')} />}
+                </Card>
+              ) : null}
+            </div>
           </div>
         ) : tab === 'versions' ? (
-          <ol className="max-w-[720px]" data-work-versions="">
+          <ol className={studio.timeline} data-work-versions="">
             {work.versions.map((v, i) => (
-              <li key={v.id} className="flex gap-4 border-b border-[var(--border)] py-3 last:border-b-0">
-                <span className="w-12 shrink-0 text-[14px] font-semibold tabular-nums text-[var(--text)]">v{v.version}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="text-[13.5px] text-[var(--text)]">{t(`assetDrawer.submissionState_${v.state}`)}</span>
-                  {i === current ? <span className="ml-2 rounded-full bg-[var(--bg-field)] px-2 py-0.5 text-[11.5px] text-[var(--text-muted)]">{t('works.current')}</span> : null}
-                  {v.note ? <span className="mt-0.5 block text-[13px] leading-relaxed text-[var(--text-muted)]">{v.note}</span> : null}
-                </span>
-                <span className="shrink-0 text-[13px] tabular-nums text-[var(--text-faint)]">{when(v.at)}</span>
+              <li key={v.id} data-state={v.state} data-current={i === current || undefined}>
+                <span className={studio.timelineDot} aria-hidden />
+                <div className={studio.timelineBody}>
+                  <p className={studio.timelineHead}>
+                    <b className="tabular-nums">v{v.version}</b>
+                    <span>{t(`assetDrawer.submissionState_${v.state}`)}</span>
+                    {i === current ? <i>{t('works.current')}</i> : null}
+                    <time>{when(v.at)}</time>
+                  </p>
+                  {v.note ? <p className={studio.timelineNote}>{v.note}</p> : null}
+                </div>
               </li>
             ))}
           </ol>
-        ) : tab === 'words' && entry ? <WordsTab entry={entry} /> : entry ? <CommentsSection entry={entry} /> : null}
+        ) : tab === 'words' && entry ? <WordsTab entry={entry} />
+          : said === null ? <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>
+            : said.length ? threads(said) : <div className={studio.empty}><MessageCircle size={22} strokeWidth={1.6} aria-hidden /><p>{t('studio.noComments')}</p></div>}
       </div>
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} items={[
-          { id: 'link', label: t('works.copyLink'), icon: <Copy size={15} />, onSelect: () => { void navigator.clipboard.writeText(again.link).then(() => say(t('works.copied')), () => {}); } },
+          { id: 'link', label: t('works.copyLink'), icon: <Copy size={15} />, onSelect: () => { void navigator.clipboard.writeText(again.link).then(() => toast.show(t('works.copied')), () => {}); } },
           ...(again.listed ? [{ id: 'withdraw', label: t('works.withdraw'), icon: <Trash2 size={15} />, danger: true, onSelect: () => setSure(true) }] : []),
         ]} onClose={() => setMenu(null)} />
       ) : null}
-    </div>
-  );
-}
-
-function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: number | null }) {
-  return (
-    <div className="rounded-[12px] border border-[var(--border)] px-4 py-3">
-      <dt className="flex items-center gap-1.5 text-[12.5px] text-[var(--text-muted)]">{icon}{label}</dt>
-      <dd className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--text)]">{value ?? '—'}</dd>
+      <Toast toast={toast.current} />
     </div>
   );
 }
