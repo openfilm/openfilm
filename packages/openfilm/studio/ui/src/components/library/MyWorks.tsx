@@ -209,7 +209,7 @@ export function FirstWork() {
 }
 
 /** What publishing a work again starts from here: a film's project, a pack of one's own, a skill of one's own, a tutorial made a draft. */
-function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; title: string }>, onShareSkill: (uid: string) => void) {
+function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; title: string }>, onShareSkill: (uid: string) => void, listedAs: string | null = null) {
   const packs = useOwnPacks();
   const [owner = '', name = ''] = work.key.replace(/^(films|tutorials)\//, '').replace(/^skill:/, '').split('/');
   const project = work.kind === 'film' ? filmProject(name) : null;
@@ -224,7 +224,9 @@ function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; titl
   };
   /* taking it down: the listed version's submission; one only in review: that one */
   const listed = work.versions.find((v) => v.state === 'approved')?.id ?? (work.state === 'reviewing' || work.state === 'uploading' ? work.latest : null);
-  const link = work.entry?.startsWith('pack:') ? `https://openfilm.dev/packs/${work.entry.slice(5)}`
+  /* its page on openfilm.dev: by the entry the Community lists it under (a pack shared as its things: its pack's) */
+  const entry = listedAs ?? work.entry;
+  const link = entry?.startsWith('pack:') ? `https://openfilm.dev/packs/${entry.slice(5)}`
     : work.kind === 'tutorial' ? `https://openfilm.dev/tutorials/${owner}/${name}`
       : work.kind === 'film' ? `https://openfilm.dev/films/${owner}/${name}` : `https://openfilm.dev/@${owner}`;
   return { can, start, listed, link };
@@ -244,7 +246,7 @@ function WorkRow({ work: given, look, when, onOpen, onChanged, ownSkills, onShar
 }) {
   const t = useT();
   const work = useCounted(given, look);
-  const again = useAgain(work, ownSkills, onShareSkill);
+  const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [sure, setSure] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -329,7 +331,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
 }) {
   const t = useT();
   const counted = useCounted(work, look);
-  const again = useAgain(work, ownSkills, onShareSkill);
+  const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
   const [tab, setTab] = React.useState<'overview' | 'versions' | 'words' | 'comments'>('overview');
   /* the work as the Community's pages name it: its words are written there */
   const entry = look.entry ?? work.entry;
