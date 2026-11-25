@@ -463,3 +463,28 @@
 .library-drawer-row .library-edge::after { background: var(--frame-line); }
 .library-drawer-row .library-details-facts dt { color: var(--text-muted); }
 .library-drawer-toggle { height: 32px; }
+
+/* The Library, finer (its side as it is; the chat's Media and Assets keep their own look): one rhythm of corners (8 for
+   a picture, a field, a button), pictures held by a hair edge so a dark one does not melt into the page, a folder a card
+   as a file is (its box always faintly there, its name where a file's is), names a step larger than the facts under them */
+[data-library-page] :is([data-card-thumb], .folder-tile) { border-radius: 8px; }
+[data-library-page] [data-card-thumb]::after { content: ''; position: absolute; inset: 0; z-index: 5; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); pointer-events: none; }
+:root[data-theme='light'] [data-library-page] [data-card-thumb]::after { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+[data-library-page] .folder-tile { background: color-mix(in srgb, var(--text) 4%, transparent); }
+[data-library-page] .folder-tile:hover, [data-library-page] .folder-tile[data-on] { background: color-mix(in srgb, var(--text) 7%, transparent); }
+[data-library-page] [data-card-caption] { margin-top: 8px; padding: 0 1px; text-align: left; }
+[data-library-page] [data-card-caption] > div:first-child { font-size: 12.5px; line-height: 18px; }
+[data-library-page] [data-card-meta] { margin-top: 1px; font-size: 11.5px; }
+[data-library-page] .library-files [data-browser-grid]:not([class*='flex-col']) { gap: 28px 20px; }
+/* the list: rows a little taller, their pictures rounded as the tiles' */
+[data-library-page] .library-files [data-browser-grid][class*='flex-col'] > [data-media-key] { height: 40px; border-radius: 8px; }
+/* 素材 › a kind: its side wide enough for a pack's name and the Community's offer (never a word to a line), its search
+   as 文件's (at the left, as tall, as round) */
+[data-library-page] [data-drawer-rail] { min-width: 176px; }
+[data-library-page] [data-drawer-search] { flex: 0 1 320px; height: 32px; border-radius: 8px; }
+[data-library-page] [data-library-offer] { padding: 10px 10px 8px; border-radius: 8px; font-size: 12px; line-height: 1.5; }
+/* toolbars' fields and buttons at one height and one corner */
+[data-library-page] .files-commandbar :is(.side-page-search, .side-page-icon, .side-page-menu-button, .files-details-toggle) { height: 32px; border-radius: 8px; }
+[data-library-page] .files-commandbar :is(.side-page-icon, .files-details-toggle, .side-page-menu-icon) { width: 32px; }
+/* the details pane: its picture's corners as the tiles', a hair edge round it */
+[data-library-page] .library-details-picture { border-radius: 8px; }

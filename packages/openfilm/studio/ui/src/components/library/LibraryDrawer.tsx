@@ -1095,7 +1095,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ) : (
       <div className="flex min-h-0 flex-1">
         {/* as wide as the person dragged its edge (RAIL), kept for next time */}
-        <div className="relative flex shrink-0" style={{ width: rail }}>
+        <div className="relative flex shrink-0" data-drawer-rail="" style={{ width: rail }}>
           <RailEdge width={rail} onWidth={setRail} />
           <nav ref={railNav} data-studio-host-panel="" className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto border-r border-[var(--border)] px-2.5 pb-[var(--drawer-foot)] pt-2.5">
             {/* the side bar is the library's folders: this project's, the person's own (the library folder's), the packs
@@ -1136,9 +1136,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {offered.length ? (
               <div role="status" data-library-offer="" className="mt-1 flex flex-col gap-1 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
                 <span>{t('assetDrawer.defaultsOffer').replace('{n}', String(offered.length))}</span>
-                <span className="flex gap-1">
-                  <button type="button" onClick={() => answerDefaults(offered, true)} className="rounded px-1.5 py-0.5 text-[var(--accent)] hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsAdd')}</button>
-                  <button type="button" onClick={() => answerDefaults(offered, false)} className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsSkip')}</button>
+                <span className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => answerDefaults(offered, true)} className="whitespace-nowrap rounded px-1.5 py-0.5 text-[var(--accent)] hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsAdd')}</button>
+                  <button type="button" onClick={() => answerDefaults(offered, false)} className="whitespace-nowrap rounded px-1.5 py-0.5 hover:bg-[var(--bg-field)]">{t('assetDrawer.defaultsSkip')}</button>
                 </span>
               </div>
             ) : null}
@@ -1175,7 +1175,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               {partTabs()}
               {/* a page has its own way back instead */}
               <div className="flex gap-2 px-3 pb-2 pt-2.5">
-                <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-faint)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
+                <label data-drawer-search="" className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-faint)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
                   <Search size={14} />
                   <input
                     value={query}
