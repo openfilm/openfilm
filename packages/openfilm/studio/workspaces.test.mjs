@@ -11,7 +11,8 @@ import { startStudio } from './server/server.mjs';
 import { showWorkbench } from './show-workbench.mjs';
 
 const output = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
-async function withWorkspace(run, {hasChat=true, clips=[]}={}) {
+/* `plugins`: the person's choices of plugins before Studio starts (prefs.json), Screening got for one */
+async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-workspaces-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -26,6 +27,7 @@ async function withWorkspace(run, {hasChat=true, clips=[]}={}) {
     await writeFile(join(root, '.film', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'note', x: 0, y: 0, w: 350, h: 200, text: 'Keep this canvas' }], edges: [] }));
     await mkdir(process.env.OPENFILM_SAVED, { recursive: true });
     await writeFile(join(process.env.OPENFILM_SAVED, 'saved.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>');
+    if (plugins) { await mkdir(process.env.OPENFILM_SHARED_HOME, { recursive: true }); await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ plugins })); }
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
@@ -452,5 +454,5 @@ test('Screening picked over the canvas is shown, the canvas kept under it', {tim
     /* the canvas stays the one left for the project, under Screening, and comes back when picked */
     await showWorkbench(page, 'canvas');
     await page.locator('[data-workspace-canvas]:not([inert])').waitFor();
-  });
+  }, { plugins: { screening: true } });
 });

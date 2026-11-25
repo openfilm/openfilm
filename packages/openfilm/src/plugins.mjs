@@ -351,8 +351,8 @@ export function pluginsOffLine(home) {
      given to the agent: nothing of it to send them to) */
   const off = pluginStates(home).filter((p) => !p.on && !p.soon && (p.workbench || p.tab));
   if (!off.length) return null;
-  return `Plugins the person has turned off (Community › Added, in the OpenFilm menu, turns one on): ${off.map((p) => `${p.id} (${p.about})`).join('; ')}. `
-    + 'Their workbenches are not shown, so do not send the person to one; when a task would be better done there, say so in a line.';
+  return `OpenFilm plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): ${off.map((p) => `${p.id} (${p.about})`).join('; ')}. `
+    + 'Their workbenches are not shown, so do not send the person to one; when a task would be better done there, say so in a line, naming the plugin to get.';
 }
 
 /**

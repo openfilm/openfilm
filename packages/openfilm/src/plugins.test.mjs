@@ -10,14 +10,14 @@ import { readBlocks } from './plugin-blocks.mjs';
 const home = () => mkdtempSync(join(tmpdir(), 'of-plugins-'));
 const where = (h) => ({ home: h, mine: join(h, 'mine'), official: join(h, 'official') });
 
-test('the screening, the edit and the canvas are on until the person says, Color, Motion and 3D are not; the choice is kept by plugin', () => {
+test('the edit and the canvas are on until the person says; Screening, Color, Motion and 3D are got when wanted; the choice is kept by plugin', () => {
   const h = home();
-  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'canvas']);
+  assert.deepEqual(workbenchesOn(h), ['edit', 'canvas']);
   assert.deepEqual(pluginStates(h).filter((p) => p.workbench && !p.soon).map((p) => [p.id, p.on]),
-    [['screening', true], ['edit', true], ['canvas', true], ['color', false], ['motion', false], ['stage', false], ['browser', false]]);
+    [['screening', false], ['edit', true], ['canvas', true], ['color', false], ['motion', false], ['stage', false], ['browser', false]]);
   setPluginOn('color', true, h);
   setPluginOn('canvas', false, h);
-  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'color']);
+  assert.deepEqual(workbenchesOn(h), ['edit', 'color']);
   /* only what was chosen is kept: a default changed in a later version reaches those who did not choose */
   assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, { color: true, canvas: false });
   assert.throws(() => setPluginOn('colour', true, h), /no plugin/);
@@ -64,9 +64,10 @@ test('every plugin can be off at once: no workbench is shown then', () => {
 test('an agent is given the skills the plugins on bring and require, each after those it builds on', () => {
   const h = home();
   const names = () => offeredSkills(where(h)).given.map((s) => s.name);
-  /* as made: the edit, the canvas and Screening on; the film and the media are theirs to need, color is off */
+  /* as made: the edit and the canvas on; the film and the media are theirs to need; Screening and color are not got */
   assert.deepEqual(names(), ['film', 'media', 'canvas']);
-  assert.equal(pluginsOffLine(h).startsWith('Plugins the person has turned off (Community › Added, in the OpenFilm menu, turns one on): color ('), true);
+  assert.equal(pluginsOffLine(h).startsWith('OpenFilm plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): screening ('), true);
+  assert.match(pluginsOffLine(h), /; color \(/);
   assert.match(promptSkills(h), /^- `canvas` \(after `media`\):/m);
 
   setPluginOn('color', true, h);
@@ -98,18 +99,18 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
   setSkillOn('openfilm/canvas', false, h);
   assert.match(promptSkills(h), /^- `media`:/m);
   assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
-  /* the edit is a plugin like any other, and brings no skill: the film's is there while anything on needs it */
+  /* the edit is a plugin like any other, and brings no skill: the film's is there while anything on needs it (Color) */
   setPluginOn('edit', false, h);
-  assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
+  assert.deepEqual(names(), ['media', 'canvas', 'film', 'color']);
   assert.throws(() => setPluginOn('media', false, h), /no plugin/);
-  assert.match(pluginsOffLine(h), /turns one on\): edit \(the film itself and its timeline/);
+  assert.match(pluginsOffLine(h), /Community › Plugins\): screening \([^)]*\); edit \(the film itself and its timeline/);
 });
 
 test('every plugin made has a switch; what is not made yet is never on, and no agent hears of it', async () => {
   const h = home();
   const state = (id) => pluginStates(h).find((p) => p.id === id);
   /* Upcoming editors appear in the catalog alongside the available editors and connectors. */
-  assert.deepEqual(PLUGINS.map((p) => [p.id, p.on]), [['screening', true], ['edit', true], ['canvas', true], ['color', false],
+  assert.deepEqual(PLUGINS.map((p) => [p.id, p.on]), [['screening', false], ['edit', true], ['canvas', true], ['color', false],
     ['sound', false], ['motion', false], ['stage', false], ['browser', false], ['composite', false],
     ['dropbox', false], ['frameio', false], ['notion', false], ['adobe', false], ['canva', false], ['vimeo', false]]);
   const { CORE_SKILLS } = await import('./skills.mjs');
@@ -238,6 +239,7 @@ test('a plugin declares the blocks its workbench is laid out in, each checked', 
 test('the person puts the workbenches in their own order; what the order leaves out keeps its place after it', () => {
   const h = home();
   setPluginOn('color', true, h);
+  setPluginOn('screening', true, h);
   assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'canvas', 'color']);
   setWorkbenchOrder(['canvas', 'someone/bench', 'edit', 'canvas', 7, '../x'], h);
   assert.deepEqual(workbenchOrder(h), ['canvas', 'someone/bench', 'edit']);

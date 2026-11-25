@@ -9,13 +9,14 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, BadgeCheck, Check, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Check, ChevronLeft, ChevronRight, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
 import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
 import type { FeatureKind } from '../feature-kinds';
 import { KindIcon } from '../feature-kinds';
 import { MakerMark } from './CommunityHome';
+import { MakerPicture, SideRows } from './WorkPage';
 import { ReportButton } from './ReportDialog';
 import { packEntry } from '@/lib/community-social';
 import styles from './AssetDetail.module.css';
@@ -49,12 +50,13 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
   const kind = t(`assetDrawer.cat_${item.cat}`);
   const license = item.license ?? (pack?.license || t('assetDrawer.licenseFree'));
   const seconds = item.durationMs ? Math.round(item.durationMs / 100) / 10 : null;
-  const facts = [
-    { key: 'kind', name: t('assetDrawer.factKind'), value: kind },
-    { key: 'license', name: t('assetDrawer.factLicense'), value: license },
-    ...(item.w && item.h ? [{ key: 'size', name: t('desktopNavigation.libDimensions'), value: `${item.w} × ${item.h}` }] : []),
-    ...(seconds ? [{ key: 'length', name: t('desktopNavigation.libDuration'), value: `${seconds}s` }] : []),
-    ...(item.credit ? [{ key: 'credit', name: t('assetDrawer.factCredit'), value: item.credit }] : []),
+  /* its details as every work's page lists them (WorkPage SideRows): an icon, its words, what they mean under them */
+  const rows = [
+    { key: 'kind', icon: <KindIcon kind={item.cat as FeatureKind} size={16} />, text: kind, ...(pack ? { note: t('assetDrawer.inPackTitle') } : {}) },
+    { key: 'license', icon: Scale, text: license, note: t('work.licenseNote_assets') },
+    item.w && item.h ? { key: 'size', icon: Ruler, text: `${item.w} × ${item.h}`, note: t('desktopNavigation.libDimensions') } : null,
+    seconds ? { key: 'length', icon: Timer, text: `${seconds}s`, note: t('desktopNavigation.libDuration') } : null,
+    item.credit ? { key: 'credit', icon: Quote, text: item.credit, note: t('assetDrawer.factCredit') } : null,
   ];
   /* reported as the pack it is in, what the Community lists (one of OpenFilm's own is not reported from here) */
   const reportOn = pack && pack.by && !byOpenFilm(pack.by) ? packEntry(pack) : null;
@@ -77,7 +79,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
           <h2 className={styles.title}>{name}</h2>
           {by ? (
             <button type="button" className={styles.maker} disabled={!onAuthor} onClick={() => onAuthor?.(by)}>
-              <MakerMark name={by} size={28} /><span>{makerName(by)}</span>{byOpenFilm(by) ? <BadgeCheck size={14} strokeWidth={2} className={styles.tick} aria-hidden /> : null}
+              <MakerPicture name={by} size={28} fallback={<MakerMark name={by} size={28} />} /><span>{makerName(by)}</span>{byOpenFilm(by) ? <BadgeCheck size={14} strokeWidth={2} className={styles.tick} aria-hidden /> : null}
             </button>
           ) : null}
           {pack ? (
@@ -102,10 +104,8 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
             </button>
           ) : null}
           <section>
-            <h3 className={styles.label}>{t('assetDrawer.factsTitle')}</h3>
-            <dl className={styles.facts}>
-              {facts.map((f) => <div key={f.key}><dt>{f.name}</dt><dd title={f.value}>{f.value}</dd></div>)}
-            </dl>
+            <h3 className={styles.label}>{t('work.details')}</h3>
+            <SideRows rows={rows} />
           </section>
           {item.tags?.length ? (
             <section>
@@ -113,7 +113,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
               <ul className={styles.tags}>{item.tags.slice(0, 16).map((tag) => <li key={tag}>{tag}</li>)}</ul>
             </section>
           ) : null}
-          {reportOn ? <ReportButton entry={reportOn} className={styles.report}><Flag size={13} aria-hidden />{t('gallery.report')}</ReportButton> : null}
+          {reportOn ? <ReportButton entry={reportOn} className={styles.report}><Flag size={13} aria-hidden />{t('report.title')}</ReportButton> : null}
         </aside>
       </div>
     </div>,

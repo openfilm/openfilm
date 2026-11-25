@@ -5,10 +5,9 @@
  * Used by library/PluginsPane for plugins, skills and the library's packs alike.
  */
 import * as React from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Settings } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Settings } from 'lucide-react';
 import { useT } from '@/i18n';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
-import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { Own, opener } from './CommunityViews';
 import { useInSidePage } from '../SidePage';
 import detail from './DetailPage.module.css';
@@ -55,7 +54,7 @@ export function StoreCard({ icon, cover, title, badges, by, summary, meta, actio
   if (inPage) {
     const said = (
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className={`truncate font-medium ${cover ? 'text-[13px]' : 'text-[13.5px]'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{title}</span>
+        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14.5px] font-semibold tracking-[-0.005em]'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{title}</span>
         {badges}
       </div>
     );
@@ -83,12 +82,12 @@ export function StoreCard({ icon, cover, title, badges, by, summary, meta, actio
     );
     return (
       <div {...opener(onOpen)} data-store-card={title}
-        className="group -mx-3 flex min-w-0 cursor-pointer items-start gap-3.5 rounded-[12px] px-3 py-3.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
-        <span className={`shrink-0 [&>*]:!h-10 [&>*]:!w-10 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
+        className="group -mx-3 flex min-w-0 cursor-pointer items-start gap-4 rounded-[14px] px-3 py-4 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+        <span className={`shrink-0 transition-transform duration-200 group-hover:scale-[1.04] [&>*]:!h-12 [&>*]:!w-12 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {said}
           {line}
-          {summary ? <p className="line-clamp-2 text-[12.5px] leading-[1.5] text-[var(--text-muted)]">{summary}</p> : null}
+          {summary ? <p className="line-clamp-2 text-[13px] leading-[1.5] text-[var(--text-muted)]">{summary}</p> : null}
         </div>
         {action ? <Own className="mt-1 shrink-0">{action}</Own> : null}
       </div>
@@ -194,96 +193,6 @@ export function ManageButton({ label, items }: { label: string; items: readonly 
       </button>
       {at ? <ContextMenu x={at.x} y={at.y} align="end" flipTo={at.top} trigger={button} items={items} onClose={() => setAt(null)} /> : null}
     </>
-  );
-}
-
-/**
- * One thing's page: Back; its icon large, its name, whose it is, what it is for and what to do with it; then what it
- * is at the left and its facts at the right.
- */
-export function DetailShell({ onBack, icon, title, badges, byline, summary, actions, notice, hero, aside, children, data }: {
-  onBack: () => void; icon: React.ReactNode; title: string; badges?: React.ReactNode; byline?: React.ReactNode; summary?: React.ReactNode;
-  actions?: React.ReactNode; notice?: React.ReactNode;
-  /** a picture of it at work, across the page under its head (DocSections PreviewBand) */
-  hero?: React.ReactNode;
-  aside?: React.ReactNode; children?: React.ReactNode;
-  /** marks the page carries (data-skill-page, data-plugin-page) */
-  data?: Record<string, string>;
-}) {
-  const t = useT();
-  const inPage = useInSidePage();
-  /* in a desktop sidebar page (the Community's): a hero in the colours of its own icon (the icon large and blurred
-     behind it), its facts and sections as cards, its side beside them; the bar at the page's top goes back */
-  if (inPage) return (
-    <div className={`${detail.page} ${PAGE_INSET}`} {...data}>
-      <header className={detail.hero}>
-        <span className={detail.backdrop} aria-hidden>{icon}</span>
-        <div className={detail.heroInner}>
-          <span className={detail.icon}>{icon}</span>
-          <div className={detail.heroText}>
-            <div className={detail.titleRow}><h2>{title}</h2>{badges}</div>
-            {byline ? <div className={detail.byline}>{byline}</div> : null}
-            {summary ? <p className={detail.summary}>{summary}</p> : null}
-            {actions ? <div className={detail.actions} data-detail-actions="">{actions}</div> : null}
-          </div>
-        </div>
-      </header>
-      {notice}
-      {hero ? <div className={detail.preview}>{hero}</div> : null}
-      <div className={detail.body} data-aside={aside ? '' : undefined}>
-        <div className={detail.main}>{children}</div>
-        {aside ? <aside className={detail.aside} data-detail-aside="">{aside}</aside> : null}
-      </div>
-    </div>
-  );
-  return (
-    <>
-      {/* in a desktop sidebar page the bar at its top goes back (components/CommunityFrame) */}
-      {inPage ? <div className="h-5 shrink-0" /> : <div className={`flex shrink-0 ${PAGE_INSET} pb-2 pt-8`}>
-        <button type="button" onClick={onBack} className="-ml-1 flex h-8 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-[14px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-          <ArrowLeft size={14} />{t('gallery.back')}
-        </button>
-      </div>}
-      <div className={`min-h-0 flex-1 overflow-y-auto ${PAGE_INSET} pb-12 pt-3`} {...data}>
-        <header className="flex items-start gap-5">
-          <span className="shrink-0">{icon}</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="min-w-0 truncate text-[24px] font-bold leading-[1.2] tracking-[-0.02em] text-[var(--text)]">{title}</h2>
-              {badges}
-            </div>
-            {byline ? <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-faint)]">{byline}</div> : null}
-            {summary ? <p className="mt-2 max-w-[620px] text-[14.5px] leading-[21px] text-[var(--text-muted)]">{summary}</p> : null}
-            {actions ? <div className="mt-4 flex flex-wrap items-center gap-2" data-detail-actions="">{actions}</div> : null}
-          </div>
-        </header>
-        {notice}
-        {hero}
-        <div className={`${hero ? 'mt-8' : 'mt-7 border-t border-[var(--border)]'} ${aside ? 'grid gap-x-12 gap-y-8 pt-7 [grid-template-columns:minmax(0,1fr)] min-[1180px]:[grid-template-columns:minmax(0,1fr)_200px]' : ''}`}>
-          <div className="min-w-0">{children}</div>
-          {aside ? <aside className="min-w-0" data-detail-aside="">{aside}</aside> : null}
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** A page's facts at its side: each a name over its value. */
-export function Facts({ title, items }: { title: string; items: ReadonlyArray<{ key: string; name: string; value: React.ReactNode } | null | false> }) {
-  const shown = items.filter((f): f is { key: string; name: string; value: React.ReactNode } => Boolean(f));
-  if (!shown.length) return null;
-  return (
-    <section>
-      <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">{title}</h3>
-      <dl className="mt-3 flex flex-col gap-3.5">
-        {shown.map((f) => (
-          <div key={f.key} className="min-w-0" data-fact={f.key}>
-            <dt className="text-[12px] text-[var(--text-faint)]">{f.name}</dt>
-            <dd className="mt-0.5 break-words text-[13.5px] leading-[19px] text-[var(--text)]">{f.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   );
 }
 

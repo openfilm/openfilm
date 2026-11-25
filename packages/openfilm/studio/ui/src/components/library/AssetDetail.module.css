@@ -39,11 +39,6 @@
 .packWords span { color: var(--text-muted); font-size: 12.5px; }
 .packGo { flex: none; color: var(--text-muted); }
 .label { margin: 0 0 8px; color: var(--text); font-size: 13.5px; font-weight: 650; }
-.facts { display: flex; flex-direction: column; margin: 0; }
-.facts div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; border-top: 1px solid var(--frame-line, var(--border)); }
-.facts div:first-child { border-top: 0; }
-.facts dt { flex: none; color: var(--text-muted); font-size: 13px; }
-.facts dd { min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-size: 13px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .tags li { height: 26px; padding: 0 10px; border-radius: 999px; background: var(--bg-field); color: var(--text-muted); font-size: 12.5px; line-height: 26px; }
 .report { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: auto; color: var(--text-faint); font-size: 12.5px; }

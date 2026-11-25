@@ -15,7 +15,7 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { MakerMark } from './CommunityHome';
 
 /* what the service said, in the person's words when it is one of its own */
-function useSaid() {
+export function useSocialSaid() {
   const t = useT();
   return (e: unknown) => {
     const code = e instanceof SocialError ? e.code : null;
@@ -28,7 +28,7 @@ function useSaid() {
 export function SocialActions({ entry, comments = true }: { entry: string; comments?: boolean }) {
   const t = useT();
   const social = useSocial();
-  const said = useSaid();
+  const said = useSocialSaid();
   const service = useCommunityService();
   const [note, setNote] = React.useState<string | null>(null);
   const liked = social.liked.has(entry);
@@ -125,7 +125,7 @@ export function ago(iso: string, language: string): string {
 /** What people said about one thing, the newest first, each with its answers; the way to say something. */
 export function CommentsSection({ entry, inTab = false }: { entry: string; /** under a work page's Comments tab, which names them and counts them: no heading of its own */ inTab?: boolean }) {
   const t = useT();
-  const said = useSaid();
+  const said = useSocialSaid();
   const service = useCommunityService();
   const [list, setList] = React.useState<CommunityComment[] | null>(null);
   const [count, setCount] = React.useState(0);

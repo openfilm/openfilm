@@ -1224,7 +1224,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     /* a skill as a person reviews it before letting it in: its SKILL.md whole and its files (GET ?project=) */
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'text' && req.method === 'GET') {
-      const skill = await skillAt(decodeURIComponent(parts[1]));
+      /* Discover's not installed as well: read before it is got (its page's instructions) */
+      const skill = await skillAt(decodeURIComponent(parts[1]), { core: true });
       if (!skill) throw new HttpError(404, 'no such skill');
       let text = '';
       try { text = readFileSync(join(skill.folder, 'SKILL.md'), 'utf8').slice(0, 400_000); } catch { /* none */ }

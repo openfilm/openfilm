@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, BookOpenText, Boxes, Check, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Search, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -35,14 +35,14 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
 import type { ContextMenuEntry } from '../ContextMenu';
 import {
-  byOrder, TrustMark, hostOf, useScriptsConsent, inLanguage, SkillCover, SkillMark, SkillPage, useSkillWords,
+  byOrder, TrustMark, hostOf, useScriptsConsent, inLanguage, SkillMark, SkillPage, useSkillWords,
 } from '../SkillPage';
 import { CATEGORIES, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { Meter } from './PluginProfile';
 import { GhostPacks, GhostThings, SoonPill } from './StorePlaceholders';
 import { StoreAudio } from './StoreAudio';
 import { KindTile } from './StoreKinds';
-import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, InfoBar, sortDetails } from './DocSections';
+import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './DocSections';
 import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
@@ -59,10 +59,10 @@ export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
-import { CallOut, COVER_GRID, DetailShell, ManageButton, PageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
+import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
 import detail from './DetailPage.module.css';
 import { GUIDE_KINDS, PublishGuide, type GuideKind } from './PublishGuide';
-import { ReportButton } from './ReportDialog';
+import { ReportDialog } from './ReportDialog';
 import { AuthorHead, CodeShareFlow, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
@@ -72,7 +72,9 @@ import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
-import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './CommunitySocial';
+import { compactCount, MakerPicture, MediaGallery, MediaStage, PackMosaic, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkMaker, WorkMore, WorkPage, WorkSocial } from './WorkPage';
+import { workUrl } from '@/lib/work-links';
+import { CommentsSection, SaidIn } from './CommunitySocial';
 import { wordIn } from '@/lib/community-words';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
@@ -396,7 +398,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     if (entry?.startsWith('skill:')) {
       const k = skills.find((x) => skillEntry(x.uid) === entry);
       if (k) return { title: words(k).title, gets: stats[k.uid]?.installs ?? null, onView: () => open(k.uid),
-        cover: isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={36} /></span> : <SkillCover skill={k} title={words(k).title} playing={false} /> };
+        cover: <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={36} /> : <SkillMark size={36} />}</span> };
     }
     return { title: w.title, cover: <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Boxes size={20} aria-hidden /></span> };
   };
@@ -470,10 +472,20 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const waiting = discover === 'reading' && !offered.length && !q;
   /* whose it is: OpenFilm's own with its tick, else its maker and how far the community vouches for it */
   const publisher = (k?: SkillEntry) => (k && communityOf(k)
-    ? <span className="inline-flex min-w-0 items-center gap-1.5"><span className="truncate">{makerOf(k)}</span><TrustMark skill={k} /></span>
-    : <span className="inline-flex items-center gap-1">OpenFilm<BadgeCheck size={13} strokeWidth={2} aria-label={t('gallery.trustOfficial')} className="text-[var(--text-muted)]" /></span>);
-  /* how many use it, else what kind of thing it is */
-  const metaOf = (installs: number | undefined, kind: string) => (installs ? t('assetDrawer.installs').replace('{n}', installs.toLocaleString()) : kind);
+    ? <span className="inline-flex min-w-0 items-center gap-1.5"><MakerPicture name={ownerOf(k)} size={16} fallback={<MakerMark name={ownerOf(k)} size={16} />} /><span className="truncate">{makerOf(k)}</span><TrustMark skill={k} /></span>
+    : <span className="inline-flex items-center gap-1.5"><MakerMark name="openfilm" size={16} />OpenFilm<BadgeCheck size={13} strokeWidth={2} aria-label={t('gallery.trustOfficial')} className="text-[var(--text-muted)]" /></span>);
+  /* how many like it and use it, as Figma's rows say it (a heart, a person); with neither, its kind */
+  const statsOf = (k: SkillEntry, kind: string) => {
+    const likes = social.counts[skillEntry(k.uid)]?.likes ?? 0;
+    const users = stats[k.uid]?.installs ?? 0;
+    if (!likes && !users) return kind;
+    return (
+      <span className="inline-flex items-center gap-2.5">
+        {likes ? <span className="inline-flex items-center gap-1" title={t('social.likes')}><Heart size={12} strokeWidth={2} aria-hidden />{compactCount(likes, lang)}</span> : null}
+        {users ? <span className="inline-flex items-center gap-1" title={t('assetDrawer.installs').replace('{n}', users.toLocaleString())}><UserRound size={12} strokeWidth={2} aria-hidden />{compactCount(users, lang)}</span> : null}
+      </span>
+    );
+  };
   /* one of OpenFilm's own plugins in the store: Get, or said here (installed, or off) */
   const pluginCard = (p: Plugin) => {
     const { title, summary } = pluginWords(p);
@@ -489,12 +501,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* a plugin or a skill of the catalog (OpenFilm's or the community's): Get installs it, asked first when it brings
      scripts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
      large) and says what kind of thing it is */
-  const skillCard = (k: SkillEntry, onShelf: boolean, row = false) => (
-    <StoreCard key={k.uid} icon={isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={row ? 40 : 44} /> : <SkillMark skill={k} size={row ? 40 : 44} />}
-      cover={row ? undefined : !isPlugin(k) ? (hover) => <SkillCover skill={k} title={words(k).title} playing={hover} />
-        : onShelf ? () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span> : undefined}
+  const skillCard = (k: SkillEntry, onShelf: boolean, row = !onShelf) => (
+    <StoreCard key={k.uid} icon={isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={48} /> : <SkillMark size={48} />}
+      cover={row ? undefined : isPlugin(k) ? () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
+        : () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><SkillMark size={72} /></span>}
       title={words(k).title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)} dim={installedOf(k) && Boolean(k.off)}
-      meta={onShelf ? t(isPlugin(k) ? 'assetDrawer.featuredKind_plugin' : 'assetDrawer.featuredKind_skill') : metaOf(stats[k.uid]?.installs, t(`assetDrawer.skillCat_${categoryOfSkill(k)}`))}
+      meta={onShelf ? t(isPlugin(k) ? 'assetDrawer.featuredKind_plugin' : 'assetDrawer.featuredKind_skill') : statsOf(k, t(`assetDrawer.skillCat_${categoryOfSkill(k)}`))}
       action={installedOf(k) ? <StateMark off={Boolean(k.off)} />
         : <AddButton label={t('assetDrawer.getNamed').replace('{name}', words(k).title)} busy={installing === k.uid} disabled={installing != null} onClick={() => consent.ask(k, () => install(k))} />} />
   );
@@ -614,8 +626,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
           /* a row, as Figma lists plugins and skills: its mark, what it does */
           icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={56} /> : <SkillMark skill={k} size={56} />, summary: words(k).summary,
-          cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
-            : <SkillCover skill={k} title={words(k).title} playing={hover} />),
+          /* a skill has no picture of its own: the one mark every skill has, large, as a plugin its icon */
+          cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={64} /> : <SkillMark size={64} />}</span>,
         })),
         /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches and connectors, not those
            still to come) are its works too, on its page as anyone's plugins are on theirs, each opening its own page */
@@ -937,9 +949,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     /* the desktop page: laid out as a community of makers' work is browsed (library/CommunityHome) */
     if (inPage) {
       const packCard = (p: LibraryPack) => shelfCard({ kind: 'pack', key: `pack:${p.id}`, pack: p });
-      /* the banner's pictures: films, skills and packs by turns, those a maintainer picked first */
+      /* the banner's pictures: films and packs by turns, those a maintainer picked first (a skill has no picture: its
+         row says what it is, on its own shelf) */
       const filmTiles = examples.filter((e) => e.poster).map((e) => ({ key: `example:${e.id}`, label: e.title, picture: <img src={e.poster!} alt="" draggable={false} />, onOpen: () => openExample(e.id) }));
-      const skillTiles = byInstalls(catalogSkills).map((k) => ({ key: `skill:${k.uid}`, label: words(k).title, picture: <SkillCover skill={k} title={words(k).title} playing={false} />, onOpen: () => open(k.uid) }));
+      const skillTiles: Array<{ key: string; label: string; picture: React.ReactNode; onOpen: () => void }> = [];
       const packTiles = communityPacks.map((p) => ({ key: `pack:${p.id}`, label: nameOf(p.name, lang), picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) }));
       const pickedKeys = new Set(picked.flatMap((x) => x.things.map((thing) => thing.key)));
       const turns = Math.max(filmTiles.length, skillTiles.length, packTiles.length);
@@ -1001,7 +1014,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ) : null}
         {moreSkills.length ? (
           <StoreSection title={t('assetDrawer.tab_skills')} all={() => showPluginsLine('skills')}>
-            <div className="@container"><div className={COVER_ROW}>{moreSkills.slice(0, 4).map(catalogCard)}</div></div>
+            <div className={STORE_GRID}>{moreSkills.slice(0, 4).map(catalogCard)}</div>
           </StoreSection>
         ) : null}
         {morePlugins.length ? (
@@ -1070,12 +1083,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           items={inPage ? [{ key: null, label: t('assetDrawer.allItems') }, ...allShelves.map(({ c, list }) => ({ key: c, label: t(`assetDrawer.skillCat_${c}`), ...(list.length ? { count: list.length } : {}) }))]
             : shelves.length > 1 ? [{ key: null, label: t('assetDrawer.allItems') }, ...shelves.map(({ c, list }) => ({ key: c, label: t(`assetDrawer.skillCat_${c}`), count: list.length }))] : []} />
         {waiting ? (
-          <div role="status" aria-label={t('assetDrawer.discoverReading')} className={COVER_GRID}>
-            {Array.from({ length: 6 }, (_, i) => <StoreCardSkeleton key={i} cover />)}
+          <div role="status" aria-label={t('assetDrawer.discoverReading')} className={STORE_GRID}>
+            {Array.from({ length: 6 }, (_, i) => <StoreCardSkeleton key={i} />)}
           </div>
         ) : null}
         {shelves.filter((x) => !pick || x.c === pick).map(({ c, list }) => (
-          <StoreSection key={c} title={t(`assetDrawer.skillCat_${c}`)} note={t(`assetDrawer.skillCatNote_${c}`)}><div className={COVER_GRID}>{list.map(catalogCard)}</div></StoreSection>
+          <StoreSection key={c} title={t(`assetDrawer.skillCat_${c}`)} note={t(`assetDrawer.skillCatNote_${c}`)}><div className={STORE_GRID}>{list.map(catalogCard)}</div></StoreSection>
         ))}
         {!catalogSkills.length && !waiting ? <Empty text={t('assetDrawer.noSkillsFound')} />
           : pick && !waiting && !shelves.some((x) => x.c === pick) ? <Empty text={q ? t('assetDrawer.noSkillsFound') : t('communityHome.emptyCategory')} /> : null}
@@ -1272,69 +1285,85 @@ function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
 }) {
   const t = useT();
   const lang = useLanguage();
+  const inPage = useInSidePage();
   const { title, summary } = usePluginWords()(plugin);
   const keyHint = useKeyHint();
   const details = inLanguage(plugin.details, lang);
   const how = plugin.workbench ? 'assetDrawer.howWorkbench' : plugin.tab ? 'assetDrawer.howTab' : null;
   const got = isInstalled(plugin);
-  const kind = t(plugin.mcpServers ? 'assetDrawer.kind_connector' : plugin.workbench || plugin.tab ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill');
-  const actions = plugin.soon ? <SoonMark /> : !onTurn ? null : connector
+  const isConnector = Boolean(plugin.mcpServers);
+  const kind = t(isConnector ? 'assetDrawer.kind_connector' : plugin.workbench || plugin.tab ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill');
+  /* what to do: Get when it is not here; once here, Turn off (or on); a connector, its own (connect, sign in) */
+  const main = plugin.soon ? <SoonMark /> : !onTurn ? null : connector
     ? <ConnectorActions plugin={plugin} title={title} state={connector.state} got={got} onGet={connector.onGet} onTurn={onTurn} onRemove={onRemove} />
-    : !got
-    ? <PageButton kind="main" onClick={() => onTurn(true)}>{t('assetDrawer.get')}</PageButton>
-    : <>
-      {plugin.on ? <PageButton onClick={() => onTurn(false)}>{t('assetDrawer.manageOff')}</PageButton>
-        : <PageButton kind="main" onClick={() => onTurn(true)}>{t('assetDrawer.manageOn')}</PageButton>}
-      {onRemove ? <PageButton kind="danger" onClick={onRemove}><Trash2 size={13} aria-hidden />{t('assetDrawer.manageRemove')}</PageButton> : null}
-      <span className="ml-1 text-[13px] text-[var(--text-faint)]">{t(plugin.on ? 'assetDrawer.stateInstalled' : 'assetDrawer.stateOff')}</span>
-    </>;
+    : !got ? <WorkButton onClick={() => onTurn(true)}>{t('assetDrawer.get')}</WorkButton>
+    : plugin.on ? <WorkButton kind="secondary" onClick={() => onTurn(false)}>{t('assetDrawer.manageOff')}</WorkButton>
+    : <WorkButton onClick={() => onTurn(true)}>{t('assetDrawer.manageOn')}</WorkButton>;
+  const more: ContextMenuEntry[] = !connector && got && onRemove ? [{ id: 'remove', label: t('assetDrawer.manageRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : [];
+  const status = plugin.soon ? t('assetDrawer.pluginSoonNote') : !got ? t('work.comesWith') : t(plugin.on ? 'assetDrawer.stateInstalled' : 'assetDrawer.stateOff');
+  const highlights = plugin.showcase?.highlights?.[lang] ?? plugin.showcase?.highlights?.en ?? [];
+  const video = plugin.showcase?.video;
+  const sorted = sortDetails(details);
+  const steps = [...(how && !plugin.soon ? [t(how)] : []), ...sorted.how];
+  const examples = plugin.examples?.[lang] ?? plugin.examples?.en ?? [];
+  /* what its words say of working with the agent is said by the conversation below, when it has one */
+  const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
+  const keys = (plugin.showcase?.keys ?? []).flatMap((k) => {
+    if (typeof k !== 'string') return [{ keys: k.keys, label: inLanguage(k.label, lang) ?? '' }];
+    const hint = keyHint(k as ActionId);
+    return hint ? [{ keys: [hint], label: t(`settings.shortcuts.actions.${k}`) }] : [];
+  }).filter((k) => k.label);
+  const profile = plugin.profile;
+  const audience = inLanguage(profile?.audience, lang);
   return (
-    <DetailShell onBack={onBack} data={{ 'data-plugin-page': plugin.id }} icon={<WorkbenchMark plugin={plugin} size={88} />} title={title}
-      badges={plugin.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null}
-      byline={<><span className="inline-flex items-center gap-1 text-[var(--text-muted)]">OpenFilm<BadgeCheck size={13} strokeWidth={2} aria-hidden /></span><span aria-hidden>·</span><span>{kind}</span></>}
-      summary={summary} actions={actions}
-      notice={error ? <p role="alert" className="mt-4 text-[13.5px] text-[var(--warn)]">{error}</p> : null}
-      >
+    <WorkPage data={{ 'data-plugin-page': plugin.id }} scrollKey={plugin.id} {...(inPage ? {} : { onBack })}
+      head={{
+        name: title,
+        mark: <WorkbenchMark plugin={plugin} size={64} />,
+        title,
+        badges: plugin.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null,
+        facts: [{ key: 'kind', icon: isConnector ? Plug : Blocks, text: kind }, { key: 'free', text: t('work.free') }],
+        maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} />,
+        actions: <>{main}<WorkMore items={more} /></>,
+        status,
+        notice: error ? <p role="alert" className="text-[13.5px] text-[var(--warn)]">{error}</p> : undefined,
+      }}
+      media={video
+        ? <MediaGallery items={[{ key: 'video', kind: 'video', src: `/api/plugin-preview/${encodeURIComponent(plugin.id)}/${video.src.split('/').map(encodeURIComponent).join('/')}`, ...(video.poster ? { poster: `/api/plugin-preview/${encodeURIComponent(plugin.id)}/${video.poster.split('/').map(encodeURIComponent).join('/')}` } : {}) }]} />
+        : <MediaStage><PluginPoster mark={<WorkbenchMark plugin={plugin} size={128} />} glow={<WorkbenchMark plugin={plugin} size={128} />} points={highlights.map((h) => h.title)} /></MediaStage>}
+      bar={main && !connector ? main : undefined}
+      side={
+        <>
+          <SideBlock title={t('work.details')} data="details">
+            <SideRows rows={[
+              { key: 'kind', icon: isConnector ? Plug : Blocks, text: kind, note: t(isConnector ? 'work.connectorNote' : 'work.editorNote') },
+              { key: 'trust', icon: BadgeCheck, text: t('work.byOpenFilm') },
+              { key: 'comes', icon: Download, text: t('work.comesWith'), note: t('work.comesWithNote') },
+              profile?.difficulty ? { key: 'difficulty', icon: Gauge, text: <span className="inline-flex items-center gap-2"><Meter value={profile.difficulty} mark="dot" /></span>, note: `${t('assetDrawer.metric_difficulty')} · ${t(`assetDrawer.difficulty_${profile.difficulty}`)}` } : null,
+              profile?.ease ? { key: 'ease', icon: Sparkles, text: <span className="inline-flex items-center gap-2"><Meter value={profile.ease} mark="bolt" /></span>, note: `${t('assetDrawer.metric_ease')} · ${t(`assetDrawer.ease_${profile.ease}`)}` } : null,
+              audience ? { key: 'audience', icon: UsersRound, text: audience, note: t('assetDrawer.metric_audience') } : null,
+              connector ? { key: 'state', icon: connector.state?.connected ? Plug : Unplug, text: t(connector.state?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') } : null,
+            ]} />
+          </SideBlock>
+        </>
+      }>
       {/* a connector: connected or not, what to say, how it works and what it can do */}
-      {/* the page laid out as every editor's, connector's and skill's: what it does, with the agent, how, keys, off */}
-      <InfoBar items={[
-        { key: 'kind', name: t('assetDrawer.factKind'), value: kind },
-        plugin.profile?.difficulty ? { key: 'difficulty', name: t('assetDrawer.metric_difficulty'), value: <Meter value={plugin.profile.difficulty} mark="dot" />, note: t(`assetDrawer.difficulty_${plugin.profile.difficulty}`) } : null,
-        plugin.profile?.ease ? { key: 'ease', name: t('assetDrawer.metric_ease'), value: <Meter value={plugin.profile.ease} mark="bolt" />, note: t(`assetDrawer.ease_${plugin.profile.ease}`) } : null,
-        { key: 'maker', name: t('assetDrawer.factMaker'), value: <span className="inline-flex items-center gap-1">OpenFilm<BadgeCheck size={14} strokeWidth={2} aria-hidden /></span> },
-        connector ? { key: 'state', name: t('assetDrawer.factState'), value: t(connector.state?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') } : null,
-      ]} />
-      {connector ? <ConnectorBody plugin={plugin} title={title} state={connector.state} /> : (() => {
-        const sorted = sortDetails(details);
-        const steps = [...(how && !plugin.soon ? [t(how)] : []), ...sorted.how];
-        const examples = plugin.examples?.[lang] ?? plugin.examples?.en ?? [];
-        const highlights = plugin.showcase?.highlights?.[lang] ?? plugin.showcase?.highlights?.en ?? [];
-        /* what its words say of working with the agent is said by the conversation below, when it has one */
-        const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
-        const keys = (plugin.showcase?.keys ?? []).flatMap((k) => {
-          if (typeof k !== 'string') return [{ keys: k.keys, label: inLanguage(k.label, lang) ?? '' }];
-          const hint = keyHint(k as ActionId);
-          return hint ? [{ keys: [hint], label: t(`settings.shortcuts.actions.${k}`) }] : [];
-        }).filter((k) => k.label);
-        const profile = plugin.profile;
-        const audience = inLanguage(profile?.audience, lang);
-        return <>
-          <div className="mt-8">
-          {highlights.length || about.length || audience ? (
+      {connector ? <ConnectorBody plugin={plugin} title={title} state={connector.state} /> : (
+        <div className="flex max-w-[760px] flex-col" data-plugin-about="">
+          {summary ? <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{summary}</p> : null}
+          {highlights.length || about.length ? (
             <DocSection title={t('assetDrawer.docAbout')}>
               {about.length ? <DocLines lines={about} /> : null}
-              {audience ? <div className={about.length ? 'mt-2' : ''}><DocLines lines={[{ lead: t('assetDrawer.metric_audience'), text: audience }]} /></div> : null}
-              {highlights.length ? <div className={about.length || audience ? 'mt-6' : ''}><DocHighlights items={highlights} /></div> : null}
+              {highlights.length ? <div className={about.length ? 'mt-6' : ''}><DocHighlights items={highlights} /></div> : null}
             </DocSection>
           ) : null}
           {examples.length ? <DocSection title={t('assetDrawer.docAgent')} note={t('assetDrawer.docAgentNote')}><DocAgent examples={examples} put={t('assetDrawer.docPut')} /></DocSection> : null}
           {steps.length ? <DocSection title={t('assetDrawer.connectorHow')}><DocSteps steps={steps} /></DocSection> : null}
           {keys.length ? <DocSection title={t('assetDrawer.docKeys')}><DocKeys items={keys} /></DocSection> : null}
-          </div>
           <DocOff text={plugin.soon ? t('assetDrawer.pluginSoonNote') : sorted.off ?? t('assetDrawer.pluginOffNote')} />
-        </>;
-      })()}
-    </DetailShell>
+        </div>
+      )}
+    </WorkPage>
   );
 }
 
@@ -1545,42 +1574,64 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
   onBack: () => void; onAdd: () => void; onRemove: () => void; onUpdate: () => void; onAuthor?: () => void;
 }) {
   const t = useT();
+  const inPage = useInSidePage();
   const kinds = pack.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'));
-  const by = pack.by && onAuthor
-    ? <button type="button" onClick={onAuthor} className="inline-flex items-center gap-1 text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline">{makerName(pack.by)}{byOpenFilm(pack.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</button>
-    : <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">{pack.by ?? 'OpenFilm'}{pack.by ? null : <BadgeCheck size={13} strokeWidth={2} aria-hidden />}</span>;
   /* one the Community lists (not OpenFilm's own library, not a thing listed alone): liked, saved and talked about there */
   const entry = packEntry(pack);
-  const actions = !here ? <PageButton kind="main" onClick={onAdd}>{t('assetDrawer.get')}</PageButton> : (
-    <>
-      {newer ? <PageButton kind="main" onClick={onUpdate}><RefreshCw size={13} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</PageButton> : null}
-      {/* saved: where it is now, the Library (on its first kind) */}
-      {studioHost?.conversations && pack.cats[0] ? <PageButton kind="main" onClick={() => { closePlugins(); sideHistory.open({ page: 'library', place: (pack.cats[0] as string) === 'media' ? `cat:media:${pack.group}` : `cat:${pack.cats[0]}:${pack.group}`, at: '' }); }}>
-        <ArrowUpRight size={13} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</PageButton> : null}
-      <PageButton kind="danger" onClick={onRemove}><Trash2 size={13} aria-hidden />{t('assetDrawer.packRemove')}</PageButton>
-      <span className="ml-1 inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
-    </>
-  );
   const social = useSocial();
   const [tab, setTab] = React.useState<'items' | 'comments'>('items');
+  const [reporting, setReporting] = React.useState(false);
+  const tabsAt = React.useRef<HTMLDivElement>(null);
+  const seeInLibrary = studioHost?.conversations && pack.cats[0] ? () => { closePlugins(); sideHistory.open({ page: 'library', place: (pack.cats[0] as string) === 'media' ? `cat:media:${pack.group}` : `cat:${pack.cats[0]}:${pack.group}`, at: '' }); } : null;
+  /* what to do: get it into the Library; once there, see it there, and its update */
+  const main = !here ? <WorkButton onClick={onAdd}>{t('assetDrawer.get')}</WorkButton>
+    : newer ? <WorkButton onClick={onUpdate}><RefreshCw size={14} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</WorkButton>
+    : seeInLibrary ? <WorkButton onClick={seeInLibrary}><ArrowUpRight size={15} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</WorkButton> : null;
+  const more: ContextMenuEntry[] = [
+    ...(here && newer && seeInLibrary ? [{ id: 'library', label: t('desktopNavigation.libSeeInLibrary'), icon: <ArrowUpRight size={15} />, onSelect: seeInLibrary }] : []),
+    ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <Boxes size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
+    ...(entry && !own ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
+    ...(here ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('assetDrawer.packRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : []),
+  ];
+  const likes = entry ? social.counts[entry]?.likes ?? 0 : 0;
+  const toItems = () => { setTab('items'); tabsAt.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const name = nameOf(pack.name, lang);
   return (
-    <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about ? <SaidIn words={pack.words} field="about" text={pack.about} /> : undefined}
-      icon={<div className="relative h-[104px] w-[104px] overflow-hidden rounded-[18px] bg-[var(--bg-field)] shadow-[0_8px_24px_rgba(0,0,0,0.18)]"><PackCover pack={pack} first={items[0]} lang={lang} /></div>}
-      byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span>
-        {pack.version ? <><span aria-hidden>·</span><span className="tabular-nums">v{pack.version}</span></> : null}
-        <span aria-hidden>·</span><span>{pack.license ?? t('assetDrawer.licenseFree')}</span></>}
-      actions={own && entry ? <OwnWorkActions entry={entry} /> : entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} comments={false} /></> : actions}>
-      {here && !own ? <p className="text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t('assetDrawer.packSyncNote')}</p> : null}
-      {/* what it holds and what people said, apart (Figma's About | Comments): a pack of thousands no longer buries its comments */}
-      {entry ? <WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, { id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }]} at={tab} onAt={setTab} /> : null}
+    <WorkPage data={{ 'data-pack-page': pack.id }} scrollKey={pack.id} {...(inPage ? {} : { onBack })}
+      head={{
+        name,
+        title: name,
+        facts: [
+          { key: 'kind', icon: Boxes, text: kinds },
+          { key: 'count', text: t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString()) },
+          likes ? { key: 'likes', icon: Heart, text: compactCount(likes, lang) } : null,
+        ],
+        maker: <WorkMaker name={pack.by ?? 'openfilm'} mark={<MakerMark name={pack.by ?? 'openfilm'} size={24} />} {...(onAuthor ? { onOpen: onAuthor } : {})} />,
+        actions: <>{main}{entry && !own ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
+        status: here ? (own ? t('ownWork.yours') : t('assetDrawer.packSyncNote')) : undefined,
+        notice: pack.about ? <p className="max-w-[760px] text-[15px] leading-[1.7] text-[var(--text)]"><SaidIn words={pack.words} field="about" text={pack.about} /></p> : undefined,
+      }}
+      media={<MediaStage><PackMosaic pictures={items.slice(0, 5).map((it) => <AssetCover key={it.id} item={it} lang={lang} />)} all={t('work.allItems').replace('{n}', items.length.toLocaleString())} onAll={toItems} /></MediaStage>}
+      bar={<>{main}{entry && !own ? <WorkSocial entry={entry} compact /> : null}</>}
+      tabs={<div ref={tabsAt}><WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, ...(entry ? [{ id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }] : [])]} at={tab} onAt={setTab} /></div>}
+      side={
+        <>
+          <SideBlock title={t('work.details')} data="details">
+            <SideRows rows={[
+              { key: 'kind', icon: Boxes, text: kinds, note: t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString()) },
+              pack.by && !byOpenFilm(pack.by) ? { key: 'trust', icon: ShieldCheck, text: t('work.checked'), note: t('work.checkedNote') } : { key: 'trust', icon: BadgeCheck, text: t('work.byOpenFilm') },
+              { key: 'license', icon: Scale, text: pack.license ?? t('assetDrawer.licenseFree'), note: t('work.licenseNote_assets') },
+              pack.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${pack.version}` } : null,
+              here ? { key: 'here', icon: Check, text: t('assetDrawer.stateGot'), note: t('assetDrawer.packSyncNote') } : null,
+            ]} />
+          </SideBlock>
+          {entry ? <SideBlock title={t('work.share')} data="share"><ShareRow url={workUrl(entry)} title={name} /></SideBlock> : null}
+          {entry && !own ? <SideBlock data="report"><QuietLink onClick={() => setReporting(true)}><Flag size={13} aria-hidden />{t('report.title')}</QuietLink></SideBlock> : null}
+        </>
+      }>
       {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : <PackItems pack={pack} items={items} shape={shape} lang={lang} view={view} />}
-      {/* the quiet end: reporting one from the community, in a letter to OpenFilm that names it */}
-      {entry && !own ? (
-        <ReportButton entry={entry} className="mt-8 inline-flex items-center gap-1.5 self-start text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
-          <Flag size={13} aria-hidden />{t('gallery.report')}
-        </ReportButton>
-      ) : null}
-    </DetailShell>
+      {reporting && entry ? <ReportDialog entry={entry} onClose={() => setReporting(false)} /> : null}
+    </WorkPage>
   );
 }
 
@@ -1870,8 +1921,8 @@ export function QuickSearch({ anchor, term, projectId, onSeeAll, onClose }: {
   const groups = [
     { key: 'films', title: t('communityHome.examples'), rows: films.map((e) => ({ key: `film:${e.id}`, shape: 'wide' as const, title: e.title, by: by(e.owner),
       picture: e.poster ? <img src={e.poster} alt="" draggable={false} /> : <Clapperboard size={18} strokeWidth={1.6} />, onOpen: () => openExample(e.id) })) },
-    { key: 'skills', title: t('assetDrawer.tab_skills'), rows: skillsFound.map((k) => ({ key: k.uid, shape: 'wide' as const, title: words(k).title, by: communityOf(k) ? by(makerOf(k)) : 'OpenFilm',
-      picture: <SkillCover skill={k} title={words(k).title} playing={false} />, onOpen: () => showPluginsPage(k.uid) })) },
+    { key: 'skills', title: t('assetDrawer.tab_skills'), rows: skillsFound.map((k) => ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: communityOf(k) ? by(makerOf(k)) : 'OpenFilm',
+      picture: <SkillMark size={44} />, onOpen: () => showPluginsPage(k.uid) })) },
     { key: 'plugins', title: t('assetDrawer.tab_plugins'), rows: [
       ...ownPlugins.map((p) => ({ key: p.id, shape: 'square' as const, title: pluginWords(p).title, by: 'OpenFilm', picture: <WorkbenchMark plugin={p} size={44} />, onOpen: () => showPluginsPage(`${PLUGIN_PAGE}${p.id}`) })),
       ...theirPlugins.map((k) => ({ key: k.uid, shape: 'square' as const, title: words(k).title, by: by(makerOf(k)), picture: <WorkbenchMark plugin={pluginOfSkill(k)} size={44} />, onOpen: () => showPluginsPage(k.uid) })),

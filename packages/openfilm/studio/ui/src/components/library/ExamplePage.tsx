@@ -5,7 +5,6 @@
  * the film's, or how it was made asked. The examples are the Community's alone: no other window has pages of them.
  */
 import * as React from 'react';
-import { ArrowLeft } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
@@ -65,8 +64,6 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const example = examples?.find((e) => e.id === id) ?? null;
   /* "Start from this": the film got into a new project, which is then opened (the Community is left for it) */
   const [getting, setGetting] = React.useState<Example | null>(null);
-  const scroller = React.useRef<HTMLDivElement>(null);
-  React.useLayoutEffect(() => { scroller.current?.scrollTo({ top: 0 }); }, [id]);
   const kindLabel = (c: string) => { const key = `gallery.cat.${c === 'music-video' ? 'music' : c}`; const label = t(key); return label === key ? c : label; };
   const refOf = (e: Example) => ({ kind: 'example' as const, id: e.id, title: e.title, url: e.url, ...(e.description ? { description: e.description } : {}) });
   /* over a film (a project is open): the example, or a part of it, pointed at in its chat; how it was made asked there;
@@ -85,28 +82,20 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const layOnCanvas = layCanvas ? (e: Example) => { closePlugins(); layCanvas(e.id); } : undefined;
 
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-community-example-page={id}>
-      <div className="pb-12 pt-6" style={{ paddingInline: 'var(--page-x, 24px)' }}>
-        {/* the window's corner has the steps back (a window of its own has none: its way back is here) */}
-        {inPage ? null : (
-          <button type="button" onClick={onBack} className="mb-4 flex h-[30px] items-center gap-1.5 rounded-lg pl-1 pr-2.5 text-[13px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-            <ArrowLeft size={16} strokeWidth={1.75} />{t('gallery.back')}
-          </button>
-        )}
-        {example ? (
-          <ExampleDetail key={example.id} example={example} className="" categoryLabel={kindLabel}
-            onStart={(e) => setGetting(e)}
-            {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}
-            description={<FilmDescription id={example.id} title={example.title} />} />
-        ) : (
-          <p role="status" className="py-14 text-center text-[13px] text-[var(--text-muted)]">{examples ? t('gallery.empty') : t('gallery.loading')}</p>
-        )}
-      </div>
+    <>
+      {example ? (
+        <ExampleDetail key={example.id} example={example} categoryLabel={kindLabel} {...(inPage ? {} : { onBack })}
+          onStart={(e) => setGetting(e)}
+          {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}
+          description={<FilmDescription id={example.id} title={example.title} />} />
+      ) : (
+        <p role="status" className="py-14 text-center text-[13px] text-[var(--text-muted)]" data-community-example-page={id}>{examples ? t('gallery.empty') : t('gallery.loading')}</p>
+      )}
       {getting ? (
         <GitHubDialog url={getting.url} start title={getting.title}
           onDone={(made) => { setGetting(null); closePlugins(); openProject(made); }}
           onClose={() => setGetting(null)} />
       ) : null}
-    </div>
+    </>
   );
 }
