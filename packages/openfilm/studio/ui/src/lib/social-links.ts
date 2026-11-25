@@ -16,8 +16,15 @@ export interface SocialPlatform {
   id: string;
   /** its name in Chinese and in every other language */
   name: { zh: string; en: string };
-  /** the colour of its mark */
+  /** its mark's tile, as its own app icon is (a colour, or Instagram's gradient) */
   color: string;
+  /** its mark's colour on the tile (white when not said: YouTube's and Pinterest's are red on white) */
+  ink?: string;
+  /** TikTok's and Douyin's note: its cyan and red edges behind it */
+  glitch?: true;
+  /** what is written before the field (its page's address up to the name) and the rule a name there follows; a page
+      of its own pasted whole is taken too (its host's: another site's is not) */
+  input?: { prefix: string; name: RegExp; from: (url: URL) => string | null };
   /** its mark: the brand's (`logo`, components/SocialLogo), or a lucide icon */
   mark: { logo: BrandMark } | LucideIcon;
   /** the hosts of its addresses */
@@ -34,22 +41,22 @@ export interface SocialPlatform {
 const CONTACT = 'https://openfilm.dev/';
 const P = (p: SocialPlatform) => p;
 export const CHINA: readonly SocialPlatform[] = [
-  P({ id: 'wechat', name: { zh: '微信', en: 'WeChat' }, color: '#07c160', mark: { logo: 'wechat' }, host: /$^/, page: (n) => `${CONTACT}wechat/${n}`, contact: true }),
-  P({ id: 'bilibili', name: { zh: '哔哩哔哩', en: 'Bilibili' }, color: '#00aeec', mark: { logo: 'bilibili' }, host: /(^|\.)(bilibili\.com|b23\.tv)$/, page: (n) => `https://space.bilibili.com/${n}`, copied: true }),
-  P({ id: 'xiaohongshu', name: { zh: '小红书', en: 'RED (Xiaohongshu)' }, color: '#ff2442', mark: { logo: 'rednote' }, host: /(^|\.)(xiaohongshu\.com|xhslink\.com)$/, page: (n) => `https://www.xiaohongshu.com/user/profile/${n}`, copied: true }),
-  P({ id: 'douyin', name: { zh: '抖音', en: 'Douyin' }, color: '#161823', mark: { logo: 'douyin' }, host: /(^|\.)(douyin\.com|iesdouyin\.com)$/, page: (n) => `https://www.douyin.com/user/${n}`, copied: true }),
-  P({ id: 'channels', name: { zh: '视频号', en: 'WeChat Channels' }, color: '#fa9d3b', mark: { logo: 'channels' }, host: /$^/, page: (n) => `${CONTACT}channels/${n}`, contact: true }),
+  P({ id: 'wechat', name: { zh: '微信', en: 'WeChat' }, color: '#07c160', mark: { logo: 'wechat' }, host: /$^/, page: (n) => `${CONTACT}wechat/${n}`, contact: true , input: { prefix: '', name: /^[A-Za-z][A-Za-z0-9_-]{5,19}$/, from: () => null }}),
+  P({ id: 'bilibili', name: { zh: '哔哩哔哩', en: 'Bilibili' }, color: '#00aeec', mark: { logo: 'bilibili' }, host: /(^|\.)(bilibili\.com|b23\.tv)$/, page: (n) => `https://space.bilibili.com/${n}`, copied: true , input: { prefix: 'space.bilibili.com/', name: /^\d{1,16}$/, from: (u) => (u.hostname.startsWith('space.') ? u.pathname.split('/').filter(Boolean)[0] ?? null : null) }}),
+  P({ id: 'xiaohongshu', name: { zh: '小红书', en: 'RED (Xiaohongshu)' }, color: '#ff2442', mark: { logo: 'rednote' }, host: /(^|\.)(xiaohongshu\.com|xhslink\.com)$/, page: (n) => `https://www.xiaohongshu.com/user/profile/${n}`, copied: true , input: { prefix: 'xiaohongshu.com/user/profile/', name: /^[0-9a-f]{24}$/i, from: (u) => /^\/user\/profile\/([0-9a-f]{24})/i.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'douyin', name: { zh: '抖音', en: 'Douyin' }, color: '#161823', mark: { logo: 'douyin' }, glitch: true, host: /(^|\.)(douyin\.com|iesdouyin\.com)$/, page: (n) => `https://www.douyin.com/user/${n}`, copied: true , input: { prefix: 'douyin.com/user/', name: /^[A-Za-z0-9_-]{20,100}$/, from: (u) => /^\/user\/([A-Za-z0-9_-]{20,100})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'channels', name: { zh: '视频号', en: 'WeChat Channels' }, color: '#fa9d3b', mark: { logo: 'channels' }, host: /$^/, page: (n) => `${CONTACT}channels/${n}`, contact: true , input: { prefix: '', name: /^[\w.\-一-鿿]{1,30}$/, from: () => null }}),
 ];
 export const WORLD: readonly SocialPlatform[] = [
-  P({ id: 'github', name: { zh: 'GitHub', en: 'GitHub' }, color: '#181717', mark: { logo: 'github' }, host: /(^|\.)github\.com$/, page: (n) => `https://github.com/${n}` }),
-  P({ id: 'x', name: { zh: 'X', en: 'X' }, color: '#000000', mark: { logo: 'x' }, host: /(^|\.)(x\.com|twitter\.com)$/, page: (n) => `https://x.com/${n}` }),
-  P({ id: 'youtube', name: { zh: 'YouTube', en: 'YouTube' }, color: '#ff0000', mark: { logo: 'youtube' }, host: /(^|\.)(youtube\.com|youtu\.be)$/, page: (n) => `https://www.youtube.com/@${n}` }),
-  P({ id: 'tiktok', name: { zh: 'TikTok', en: 'TikTok' }, color: '#000000', mark: { logo: 'tiktok' }, host: /(^|\.)tiktok\.com$/, page: (n) => `https://www.tiktok.com/@${n}` }),
-  P({ id: 'instagram', name: { zh: 'Instagram', en: 'Instagram' }, color: '#ff0069', mark: { logo: 'instagram' }, host: /(^|\.)instagram\.com$/, page: (n) => `https://www.instagram.com/${n}` }),
+  P({ id: 'github', name: { zh: 'GitHub', en: 'GitHub' }, color: '#181717', mark: { logo: 'github' }, host: /(^|\.)github\.com$/, page: (n) => `https://github.com/${n}`, input: { prefix: 'github.com/', name: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'x', name: { zh: 'X', en: 'X' }, color: '#000000', mark: { logo: 'x' }, host: /(^|\.)(x\.com|twitter\.com)$/, page: (n) => `https://x.com/${n}`, input: { prefix: 'x.com/', name: /^[A-Za-z0-9_]{1,15}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'youtube', name: { zh: 'YouTube', en: 'YouTube' }, color: '#ffffff', ink: '#ff0000', mark: { logo: 'youtube' }, host: /(^|\.)(youtube\.com|youtu\.be)$/, page: (n) => `https://www.youtube.com/@${n}`, input: { prefix: 'youtube.com/@', name: /^[A-Za-z0-9._-]{3,30}$/, from: (u) => /^\/@([A-Za-z0-9._-]{3,30})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'tiktok', name: { zh: 'TikTok', en: 'TikTok' }, color: '#000000', mark: { logo: 'tiktok' }, glitch: true, host: /(^|\.)tiktok\.com$/, page: (n) => `https://www.tiktok.com/@${n}`, input: { prefix: 'tiktok.com/@', name: /^[A-Za-z0-9_.]{2,24}$/, from: (u) => /^\/@([A-Za-z0-9_.]{2,24})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'instagram', name: { zh: 'Instagram', en: 'Instagram' }, color: 'radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285aeb 90%)', mark: { logo: 'instagram' }, host: /(^|\.)instagram\.com$/, page: (n) => `https://www.instagram.com/${n}`, input: { prefix: 'instagram.com/', name: /^[A-Za-z0-9_.]{1,30}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
   P({ id: 'reel', name: { zh: 'Reel 作品集', en: 'Reel' }, color: '#6d4aff', mark: Clapperboard, host: /(^|\.)vimeo\.com$/, page: (n) => `https://vimeo.com/${n}` }),
-  P({ id: 'linkedin', name: { zh: 'LinkedIn', en: 'LinkedIn' }, color: '#0a66c2', mark: { logo: 'linkedin' }, host: /(^|\.)linkedin\.com$/, page: (n) => `https://www.linkedin.com/in/${n}` }),
-  P({ id: 'pinterest', name: { zh: 'Pinterest', en: 'Pinterest' }, color: '#bd081c', mark: { logo: 'pinterest' }, host: /(^|\.)(pinterest\.[a-z.]+|pin\.it)$/, page: (n) => `https://www.pinterest.com/${n}` }),
-  P({ id: 'reddit', name: { zh: 'Reddit', en: 'Reddit' }, color: '#ff4500', mark: { logo: 'reddit' }, host: /(^|\.)(reddit\.com|redd\.it)$/, page: (n) => `https://www.reddit.com/user/${n}` }),
+  P({ id: 'linkedin', name: { zh: 'LinkedIn', en: 'LinkedIn' }, color: '#0a66c2', mark: { logo: 'linkedin' }, host: /(^|\.)linkedin\.com$/, page: (n) => `https://www.linkedin.com/in/${n}`, input: { prefix: 'linkedin.com/in/', name: /^[A-Za-z0-9-]{3,100}$/, from: (u) => /^\/in\/([A-Za-z0-9-]{3,100})/.exec(u.pathname)?.[1] ?? null }}),
+  P({ id: 'pinterest', name: { zh: 'Pinterest', en: 'Pinterest' }, color: '#ffffff', ink: '#e60023', mark: { logo: 'pinterest' }, host: /(^|\.)(pinterest\.[a-z.]+|pin\.it)$/, page: (n) => `https://www.pinterest.com/${n}`, input: { prefix: 'pinterest.com/', name: /^[A-Za-z0-9_]{3,30}$/, from: (u) => u.pathname.split('/').filter(Boolean)[0] ?? null }}),
+  P({ id: 'reddit', name: { zh: 'Reddit', en: 'Reddit' }, color: '#ff4500', mark: { logo: 'reddit' }, host: /(^|\.)(reddit\.com|redd\.it)$/, page: (n) => `https://www.reddit.com/user/${n}`, input: { prefix: 'reddit.com/user/', name: /^[A-Za-z0-9_-]{3,20}$/, from: (u) => /^\/(?:user|u)\/([A-Za-z0-9_-]{3,20})/.exec(u.pathname)?.[1] ?? null }}),
 ];
 /** a page that is none of these: one's site */
 export const WEBSITE: SocialPlatform = { id: 'website', name: { zh: '个人网站', en: 'Website' }, color: '#5b6472', mark: Globe, host: /$^/, page: (n) => n };
@@ -90,8 +97,11 @@ export function linkWords(href: string): string {
 }
 
 /**
- * What was typed for a platform made its page's address: an address as it is (http made https), else a name there
- * (with or without @) made its page. → null when it can be neither.
+ * What was typed for a platform made its page's address, checked as the platform names its pages: a name there (with
+ * or without @, or after its address: `github.com/river`) by the platform's rule, made its page; or one of its own pages
+ * pasted whole (its host's, another site's is not), made the page of the name in it, else kept as it is without what a
+ * share adds (?xsec_token=…, ?si=…, #…): a short link (b23.tv, xhslink.com, v.douyin.com) is one. WeChat's and 视频号's
+ * ids by their rule; a website, or a reel, any https address. → null when it is none of these.
  */
 export function linkOf(platform: SocialPlatform, typed: string): string | null {
   const text = typed.trim();
@@ -100,22 +110,44 @@ export function linkOf(platform: SocialPlatform, typed: string): string | null {
   if (platform.contact) {
     if (contactOf(text)?.platform === platform) return text;
     const id = text.replace(/^@/, '');
-    return /^[\w.\-一-鿿]{1,60}$/.test(id) ? platform.page(encodeURIComponent(id)) : null;
+    return (platform.input?.name ?? /^[\w.\-一-鿿]{1,60}$/).test(id) ? platform.page(encodeURIComponent(id)) : null;
   }
-  /* a reel anywhere: as a website's address is taken, then said to be the reel (a Vimeo page is one already) */
-  if (platform === REEL && !/^(https?:\/\/)?(www\.)?vimeo\.com\//i.test(text)) {
-    const site = linkOf(WEBSITE, text.replace(/#reel$/i, ''));
-    return site ? `${site.replace(/#.*$/, '')}#reel` : null;
+  /* a site of one's own, or a reel anywhere: any address (a reel said to be one, a Vimeo page is one already) */
+  if (platform === WEBSITE || (platform === REEL && !/^(https?:\/\/)?(www\.)?vimeo\.com\//i.test(text))) {
+    const bare = text.replace(/#reel$/i, '');
+    const href = /^https?:\/\//i.test(bare) ? bare.replace(/^http:\/\//i, 'https://') : /^[^\s/@]+\.[a-z]{2,}(\/\S*)?$/i.test(bare) ? `https://${bare}` : null;
+    if (!href || !/^https:\/\/[^\s/]+\.[^\s]+$/i.test(href)) return null;
+    if (platform === WEBSITE) return href;
+    return `${href.replace(/#.*$/, '')}#reel`;
   }
-  if (/^https?:\/\//i.test(text)) {
-    if (!/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(text)) return null;
-    const https = text.replace(/^http:\/\//i, 'https://');
-    /* a platform's page needs none of what a share adds after it (?xsec_token=…, ?si=…, #…): kept short */
-    if (platform === WEBSITE && platformOf(https) === WEBSITE) return https;
-    try { const url = new URL(https); url.search = ''; url.hash = ''; return url.toString().replace(/\/$/, ''); } catch { return https; }
+  /* one of its pages, whole (or its address written without https://) */
+  const whole = /^https?:\/\//i.test(text) ? text : /^[^\s/@]+\.[a-z]{2,}\/\S+$/i.test(text) ? `https://${text}` : null;
+  if (whole) {
+    let url: URL;
+    try { url = new URL(whole.replace(/^http:\/\//i, 'https://')); } catch { return null; }
+    if (!platform.host.test(url.hostname.toLowerCase().replace(/^www\./, ''))) return null;
+    const name = platform.input?.from(url);
+    if (name && platform.input?.name.test(name)) return platform.page(name);
+    url.search = ''; url.hash = '';
+    const kept = url.toString().replace(/\/$/, '');
+    return url.pathname.length > 1 ? kept : null;
   }
-  if (platform === WEBSITE) return /^[^\s/]+\.[a-z]{2,}(\/\S*)?$/i.test(text) ? `https://${text}` : null;
-  if (/^[^\s/]+\.[a-z]{2,}\/\S+$/i.test(text) && platform.host.test(text.split('/')[0]!.replace(/^www\./, ''))) return `https://${text}`;
   const name = text.replace(/^@/, '');
+  if (platform.input) return platform.input.name.test(name) ? platform.page(name) : null;
   return /^[\w.\-一-鿿]{1,80}$/.test(name) ? platform.page(encodeURIComponent(name)) : null;
+}
+
+/**
+ * What the field for a kept link shows: the name in it after the platform's prefix when it is a page of the name
+ * (`github.com/` + `river`), WeChat's and 视频号's id, else the address whole.
+ */
+export function typedOf(platform: SocialPlatform, href: string): string {
+  const id = contactId(href);
+  if (id) return id;
+  if (platform === WEBSITE || platform === REEL) return href.replace(/#reel$/i, '').replace(/^https:\/\//, '');
+  try {
+    const name = platform.input?.from(new URL(href));
+    if (name && platform.input?.name.test(name) && platform.page(name) === href) return name;
+  } catch { /* not an address: as it is */ }
+  return href;
 }

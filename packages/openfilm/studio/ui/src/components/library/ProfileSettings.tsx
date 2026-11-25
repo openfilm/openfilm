@@ -11,10 +11,11 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Camera, ChevronDown, Loader2, Paintbrush, Plus, X } from 'lucide-react';
+import { ArrowLeft, Camera, Loader2, Paintbrush, Plus, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { nameTyped, worksApi, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
-import { WEBSITE, linkOf, platformName, platformOf, platformsFor, type SocialPlatform } from '@/lib/social-links';
+import { WEBSITE, linkOf, platformName, platformOf, platformsFor, typedOf, type SocialPlatform } from '@/lib/social-links';
+import { MenuSelect } from '../MenuSelect';
 import { backgroundOf, type Background } from '@/lib/profile-backgrounds';
 import { PROFILE_LIMITS, profileProblems, refusedField, type ProfileField } from '@/lib/profile-check';
 import { SourceError } from '@/lib/project-sources';
@@ -51,7 +52,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
   /* the pronouns: one of the language's, or written (`custom`) */
   const choices = pronounChoices(t('communityHome.pronounChoices'));
   const [pronounsWritten, setPronounsWritten] = React.useState(() => Boolean(profile.pronouns) && !choices.includes(profile.pronouns ?? ''));
-  const [accounts, setAccounts] = React.useState<Account[]>(() => (profile.links ?? []).map((href) => ({ key: accountKey++, platform: platformOf(href), typed: href })));
+  const [accounts, setAccounts] = React.useState<Account[]>(() => (profile.links ?? []).map((href) => { const platform = platformOf(href); return { key: accountKey++, platform, typed: typedOf(platform, href) }; }));
   const [avatar, setAvatar] = React.useState<string | null>(profile.avatar ?? null);
   const was = backgroundOf(profile.name, profile.banner);
   const [background, setBackground] = React.useState<Background>(was);
@@ -102,7 +103,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
   const bad = links.some((a) => a.typed.trim() && !a.link);
   const kept = [...new Set(links.map((a) => a.link).filter((l): l is string => Boolean(l)))];
   /* each word checked by its own rule (the @name by the @name's, the display name only by its length), as the Community will */
-  const problems: Partial<Record<ProfileField, true>> = { ...profileProblems(w, kept), ...(bad ? { links: true as const } : {}), ...(refused ? { [refused]: true } : {}) };
+  const problems: Partial<Record<ProfileField, true>> = { ...profileProblems(w, kept), ...(w.displayName.trim() ? {} : { displayName: true as const }), ...(bad ? { links: true as const } : {}), ...(refused ? { [refused]: true } : {}) };
   const nameOk = !problems.name;
   const ready = Object.keys(problems).length === 0 || (Object.keys(problems).length === 1 && refused === 'banner');
   /* what to say under a word that is wrong */
@@ -114,13 +115,18 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     /* from the page's "Change background": the background alone */
     const words: CommunityProfileWords = only ? { banner: only } : {
       ...(w.name !== profile.name ? { name: w.name } : {}),
-      displayName: w.displayName.trim() || profile.name, pronouns: w.pronouns.trim(), headline: w.headline.trim(), location: w.location.trim(), bio: w.bio.trim(),
+      displayName: w.displayName.trim(), pronouns: w.pronouns.trim(), headline: w.headline.trim(), location: w.location.trim(), bio: w.bio.trim(),
       links: kept.slice(0, MAX_LINKS),
       ...(background !== was && refused !== 'banner' ? { banner: background } : {}),
     };
     void onSave(words).then(onClose, failed).finally(() => setSaving(false));
   };
-  const placeholder = (p: SocialPlatform) => (p.contact ? t(`communityHome.socialId_${p.id}`) : p === WEBSITE || p.id === 'reel' ? 'https://' : p.copied ? t('communityHome.socialPaste') : t('communityHome.socialName'));
+  const placeholder = (p: SocialPlatform) => (p.contact ? t(`communityHome.socialId_${p.id}`) : p === WEBSITE || p.id === 'reel' ? 'example.com' : p.copied ? t('communityHome.socialPaste') : t('communityHome.socialName'));
+  /* what is written before a field: the platform's address up to the name (a site's https://), none once a whole address is typed */
+  const prefixOf = (p: SocialPlatform, typed: string) => (/^https?:\/\//i.test(typed.trim()) ? '' : p === WEBSITE || p.id === 'reel' ? 'https://' : p.input?.prefix ?? '');
+  /* why what was typed is not taken, in the platform's own terms */
+  const badOf = (p: SocialPlatform) => (p.contact ? t(`communityHome.socialBad_${p.id}`) : p === WEBSITE || p.id === 'reel' ? t('communityHome.socialBadSite')
+    : t(p.copied ? 'communityHome.socialBadCopied' : 'communityHome.socialBad').replace('{name}', platformName(p, language)).replace('{host}', (p.input?.prefix ?? '').split('/')[0] ?? ''));
   const footer = (main: React.ReactNode) => (
     <footer className="flex items-center gap-3 border-t border-[var(--border)] px-5 py-3.5">
       <p role="alert" className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--warn)]">{problem ?? ''}</p>
@@ -179,7 +185,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                       className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-[13px] text-[var(--text)] hover:bg-[var(--bg-field)] disabled:opacity-50"><Camera size={14} aria-hidden />{t('communityHome.avatarChange')}</button>
                     {avatar ? <button type="button" disabled={busy} onClick={unpicture} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50">{t('communityHome.avatarRemove')}</button> : null}
                   </div>
-                  <p className="mt-1.5 text-[12.5px] text-[var(--text-faint)]">{busy ? t('communityHome.avatarBusy') : t('communityHome.avatarNote')}</p>
+                  {busy ? <p className="mt-1.5 text-[12.5px] text-[var(--text-faint)]">{t('communityHome.avatarBusy')}</p> : null}
                 </div>
                 <input ref={avatarInput} type="file" accept="image/*" hidden onChange={(e) => { picture(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
               </div>
@@ -198,16 +204,10 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                     className={`${FIELD} ${warn('bio')} h-auto resize-none py-2 leading-relaxed`} />{fix('bio')}
                   <span className="mt-1 block text-right text-[12px] tabular-nums text-[var(--text-faint)]">{[...w.bio].length} / {PROFILE_LIMITS.bio}</span></label>
                 <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('communityHome.pronouns')}</span>
-                  <span className="relative block">
-                    <select value={pronounsWritten ? 'custom' : choices.includes(w.pronouns) ? w.pronouns : ''} data-profile-pronouns=""
-                      onChange={(e) => { const v = e.target.value; setPronounsWritten(v === 'custom'); setW({ ...w, pronouns: v === 'custom' ? (choices.includes(w.pronouns) ? '' : w.pronouns) : v }); }}
-                      className={`${FIELD} appearance-none pr-8`}>
-                      <option value="">{t('communityHome.pronounNone')}</option>
-                      {choices.map((c) => <option key={c} value={c}>{c}</option>)}
-                      <option value="custom">{t('communityHome.pronounCustom')}</option>
-                    </select>
-                    <ChevronDown size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" aria-hidden />
-                  </span>
+                  <MenuSelect label={t('communityHome.pronouns')} size="md" data-profile-pronouns=""
+                    value={pronounsWritten ? 'custom' : choices.includes(w.pronouns) ? w.pronouns : ''}
+                    groups={[{ choices: [{ value: '', label: t('communityHome.pronounNone') }, ...choices.map((c) => ({ value: c, label: c })), { value: 'custom', label: t('communityHome.pronounCustom') }] }]}
+                    onPick={(v) => { setPronounsWritten(v === 'custom'); setW({ ...w, pronouns: v === 'custom' ? (choices.includes(w.pronouns) ? '' : w.pronouns) : v }); }} />
                   {pronounsWritten ? <input value={w.pronouns} onChange={set('pronouns')} maxLength={PROFILE_LIMITS.pronouns} autoFocus className={`${FIELD} ${warn('pronouns')} mt-2`} /> : null}{fix('pronouns')}</label>
                 <span className="hidden sm:block" />
                 <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('communityHome.company')}</span>
@@ -218,18 +218,28 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
 
               <h3 className={`${HEADING} mt-5 flex items-baseline justify-between`}>{t('communityHome.sectionLinks')}<span className="text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{accounts.length} / {MAX_LINKS}</span></h3>
               <div className="flex flex-col gap-2">
-                {links.map((a) => (
-                  <div key={a.key} className="flex items-center gap-2" data-settings-account={a.platform.id}>
-                    <span className="flex h-9 w-[124px] shrink-0 items-center gap-2 text-[13px] font-medium text-[var(--text)]"><SocialMark platform={a.platform} size={22} /><span className="truncate">{platformName(a.platform, language)}</span></span>
-                    <input value={a.typed} ref={(el) => { if (el && newest.current === a.key) { newest.current = null; el.focus(); } }}
-                      onChange={(e) => setAccounts((now) => now.map((x) => (x.key === a.key ? { ...x, typed: e.target.value, platform: /^https?:\/\//i.test(e.target.value) && platformOf(e.target.value) !== WEBSITE ? platformOf(e.target.value) : x.platform } : x)))}
-                      placeholder={placeholder(a.platform)} spellCheck={false}
-                      className={`${FIELD} ${a.typed.trim() && !a.link ? 'border-[var(--warn)]' : ''}`} />
-                    <button type="button" onClick={() => setAccounts((now) => now.filter((x) => x.key !== a.key))} aria-label={t('communityHome.removeLink')}
-                      className="rounded-md p-1.5 text-[var(--text-faint)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]"><X size={15} aria-hidden /></button>
-                  </div>
-                ))}
-                {bad ? <p className="text-[12.5px] text-[var(--warn)]" data-profile-fix="links">{t('communityHome.linksNote')}</p> : problems.links ? fix('links') : null}
+                {links.map((a) => {
+                  const prefix = prefixOf(a.platform, a.typed);
+                  const wrong = Boolean(a.typed.trim() && !a.link);
+                  return (
+                    <div key={a.key} data-settings-account={a.platform.id}>
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-9 w-[124px] shrink-0 items-center gap-2 text-[13px] font-medium text-[var(--text)]"><SocialMark platform={a.platform} size={22} /><span className="truncate">{platformName(a.platform, language)}</span></span>
+                        <label className={`${FIELD} flex items-center ${wrong ? 'border-[var(--warn)]' : ''}`}>
+                          {prefix ? <span className="shrink-0 select-none whitespace-nowrap text-[var(--text-faint)]">{prefix}</span> : null}
+                          <input value={a.typed} ref={(el) => { if (el && newest.current === a.key) { newest.current = null; el.focus(); } }} aria-label={platformName(a.platform, language)}
+                            onChange={(e) => setAccounts((now) => now.map((x) => (x.key === a.key ? { ...x, typed: e.target.value, platform: /^https?:\/\//i.test(e.target.value) && platformOf(e.target.value) !== WEBSITE ? platformOf(e.target.value) : x.platform } : x)))}
+                            placeholder={placeholder(a.platform)} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                            className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--text-faint)]" />
+                        </label>
+                        <button type="button" onClick={() => setAccounts((now) => now.filter((x) => x.key !== a.key))} aria-label={t('communityHome.removeLink')}
+                          className="rounded-md p-1.5 text-[var(--text-faint)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]"><X size={15} aria-hidden /></button>
+                      </div>
+                      {wrong ? <p className="ml-[132px] mr-9 mt-1 text-[12.5px] leading-snug text-[var(--warn)]" data-profile-fix="links">{badOf(a.platform)}</p> : null}
+                    </div>
+                  );
+                })}
+                {!bad && problems.links ? fix('links') : null}
                 {accounts.length < MAX_LINKS ? (adding ? (
                   /* the platforms, the person's language's first, then a site of one's own */
                   <div className="mt-1 rounded-[12px] border border-[var(--border)] p-3" data-settings-platforms>

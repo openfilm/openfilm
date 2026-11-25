@@ -16,6 +16,7 @@ import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, 
 import { tutorialAgain, type TutorialDraft } from '@/lib/community-tutorials';
 import { useOwnPacks } from '@/lib/own-packs';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { MenuSelect } from '../MenuSelect';
 import { CommentsSection } from './CommunitySocial';
 import { useSocial } from '@/lib/community-social';
 import { useCached } from '@/lib/community-cache';
@@ -146,11 +147,8 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
           </button>
         ))}
         <span className="flex-1" />
-        <select value={sort} onChange={(e) => setSort(e.target.value as 'updated' | 'likes')} aria-label={t('works.sort')}
-          className="h-8 rounded-full border border-[var(--border)] bg-transparent px-3 text-[13px] text-[var(--text-muted)] outline-none">
-          <option value="updated">{t('works.sortUpdated')}</option>
-          <option value="likes">{t('works.sortLikes')}</option>
-        </select>
+        <MenuSelect label={t('works.sort')} size="md" block={false} menuWidth="content" value={sort} onPick={(v) => setSort(v as 'updated' | 'likes')}
+          groups={[{ choices: [{ value: 'updated', label: t('works.sortUpdated') }, { value: 'likes', label: t('works.sortLikes') }] }]} />
       </div>
       <div className="min-w-0 overflow-x-auto">
         <div className={`grid ${COLUMNS} min-w-[780px] items-center gap-x-4 border-b border-[var(--border)] px-3 pb-2 text-[12px] font-medium text-[var(--text-faint)]`} role="row">

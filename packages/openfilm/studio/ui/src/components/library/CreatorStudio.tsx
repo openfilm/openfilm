@@ -20,6 +20,7 @@ import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-s
 import { TUTORIALS, tutorialUrl } from '@/lib/community-tutorials';
 import { PublishMenu, usePublishItems } from '../CommunityFrame';
 import { MakerMark, PeopleList } from './CommunityHome';
+import { MenuSelect } from '../MenuSelect';
 import { Comment, ago } from './CommunitySocial';
 import { FirstWork, TONE, readDrafts, useMyWorks, type WorkLook } from './MyWorks';
 import styles from './CreatorStudio.module.css';
@@ -316,10 +317,8 @@ export function StudioComments({ profile, look }: { profile: CommunityProfile | 
   return (
     <div data-studio-comments="">
       <div className={styles.filters}>
-        <select value={only} onChange={(e) => setOnly(e.target.value)} aria-label={t('studio.allWorks')} className={styles.select}>
-          <option value="all">{t('studio.allWorks')}</option>
-          {live.map((w) => <option key={w.key} value={w.key}>{look(w).title}</option>)}
-        </select>
+        <MenuSelect label={t('studio.allWorks')} size="md" block={false} menuWidth="content" value={only} onPick={setOnly}
+          groups={[{ choices: [{ value: 'all', label: t('studio.allWorks') }, ...live.map((w) => ({ value: w.key, label: look(w).title }))] }]} />
       </div>
       {problem ? <p role="alert" className="mb-3 text-[13px] text-[var(--warn)]">{problem}</p> : null}
       {said === null ? <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p> : !shown.length ? (

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WEBSITE, contactId, linkOf, linkWords, platformById, platformOf, platformsFor } from './social-links.ts';
+import { WEBSITE, contactId, linkOf, linkWords, platformById, platformOf, platformsFor, typedOf } from './social-links.ts';
 
 test('Chinese speakers see China\'s platforms first, everyone else the world\'s', () => {
   assert.deepEqual(platformsFor('zh-CN').map((p) => p.id), ['wechat', 'bilibili', 'xiaohongshu', 'douyin', 'channels', 'github', 'x', 'youtube', 'tiktok', 'instagram', 'reel', 'linkedin', 'pinterest', 'reddit']);
@@ -59,4 +59,33 @@ test('a reel is a Vimeo page, or any address chosen as the reel', () => {
   assert.equal(linkWords(reel!), 'river.studio/reel');
   assert.equal(linkOf(platformById('reel'), 'https://vimeo.com/123456?share=copy'), 'https://vimeo.com/123456');
   assert.equal(platformOf('https://river.studio/reel').id, 'website', 'the same address not chosen as the reel is a website');
+});
+
+test('each platform takes its own names and pages only', () => {
+  const p = platformById;
+  assert.equal(linkOf(p('github'), 'https://x.com/river'), null, 'another site\'s page is not GitHub\'s');
+  assert.equal(linkOf(p('github'), 'river studio'), null);
+  assert.equal(linkOf(p('github'), '-river'), null, 'GitHub names start with a letter or a digit');
+  assert.equal(linkOf(p('github'), 'github.com/openfilm'), 'https://github.com/openfilm');
+  assert.equal(linkOf(p('x'), 'a_name_longer_than_15'), null);
+  assert.equal(linkOf(p('youtube'), 'https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'), 'https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv', 'a channel page is kept whole');
+  assert.equal(linkOf(p('tiktok'), '@openfilm'), 'https://www.tiktok.com/@openfilm');
+  assert.equal(linkOf(p('linkedin'), 'https://www.linkedin.com/in/river-chen/?trk=x'), 'https://www.linkedin.com/in/river-chen');
+  assert.equal(linkOf(p('reddit'), 'https://www.reddit.com/u/openfilm'), 'https://www.reddit.com/user/openfilm');
+  assert.equal(linkOf(p('bilibili'), '12345678'), 'https://space.bilibili.com/12345678');
+  assert.equal(linkOf(p('bilibili'), 'openfilm'), null, 'a Bilibili page is named by its number');
+  assert.equal(linkOf(p('bilibili'), 'https://b23.tv/AbCdEf'), 'https://b23.tv/AbCdEf', 'a short link is kept');
+  assert.equal(linkOf(p('xiaohongshu'), 'not-an-id'), null);
+  assert.equal(linkOf(p('douyin'), 'https://v.douyin.com/iAbCdEf/'), 'https://v.douyin.com/iAbCdEf');
+  assert.equal(linkOf(p('wechat'), '12345'), null, 'a WeChat id starts with a letter, six characters at least');
+  assert.equal(linkOf(p('wechat'), 'river_2026'), 'https://openfilm.dev/wechat/river_2026');
+  assert.equal(linkOf(WEBSITE, 'https://x.com/river'), 'https://x.com/river', 'a website may be anywhere');
+});
+
+test('a kept link shows in its field as what was typed for it', () => {
+  assert.equal(typedOf(platformById('github'), 'https://github.com/openfilm'), 'openfilm');
+  assert.equal(typedOf(platformById('youtube'), 'https://www.youtube.com/@river'), 'river');
+  assert.equal(typedOf(platformById('bilibili'), 'https://b23.tv/AbCdEf'), 'https://b23.tv/AbCdEf');
+  assert.equal(typedOf(platformById('wechat'), 'https://openfilm.dev/wechat/river_2026'), 'river_2026');
+  assert.equal(typedOf(WEBSITE, 'https://river.studio/'), 'river.studio/');
 });

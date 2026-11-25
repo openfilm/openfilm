@@ -26,6 +26,7 @@ import { wordIn } from '@/lib/community-words';
 import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
+import { MenuSelect } from '../MenuSelect';
 
 /* a name in the Community: 3 to 30 lowercase letters and digits, words joined by single underscores, a letter at least */
 const NAME = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/;
@@ -620,10 +621,8 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
           <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('tutorial.tags')} aria-label={t('tutorial.tags')} className={`${FIELD} mt-2 w-full`} />
           <label className="mt-1 flex items-center gap-2 text-[14px] text-[var(--text)]">
             {t('tutorial.license')}
-            <select value={w.license} onChange={(e) => set({ license: e.target.value as Draft['license'] })} className={`${FIELD} h-8`}>
-              <option value="CC0-1.0">CC0 1.0</option>
-              <option value="CC-BY-4.0">CC BY 4.0</option>
-            </select>
+            <MenuSelect label={t('tutorial.license')} size="md" block={false} menuWidth="content" value={w.license} onPick={(v) => set({ license: v as Draft['license'] })}
+              groups={[{ choices: [{ value: 'CC0-1.0', label: 'CC0 1.0' }, { value: 'CC-BY-4.0', label: 'CC BY 4.0' }] }]} />
           </label>
           <textarea value={w.notes} onChange={(e) => set({ notes: e.target.value })} maxLength={500} rows={2} placeholder={t('assetDrawer.shareNotes')} aria-label={t('assetDrawer.shareNotes')} className={`${FIELD} h-auto w-full resize-y py-2`} />
           <p className="text-[13px] text-[var(--text-faint)]">{t('assetDrawer.shareDraft')}</p>

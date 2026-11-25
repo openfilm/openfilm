@@ -1,7 +1,8 @@
 import React from 'react';
-import { ArrowRight, ArrowUp, ChevronDown, Clapperboard, ImageIcon, LoaderCircle, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Clapperboard, ImageIcon, LoaderCircle, X } from 'lucide-react';
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '../canvas/composer-style';
 import { ProviderMark } from '../settings/ProviderMark';
+import { MenuSelect, type MenuChoice } from '../MenuSelect';
 import { useT } from '@/i18n';
 import { openSettings } from '@/studio';
 import { IMAGE_RATIOS, MAKE_SECONDS, VIDEO_RATIOS } from '@/lib/canvas';
@@ -11,17 +12,14 @@ import { useProviders } from '@/lib/providers';
 import { GENERATION_VERBS, generationModels, type GenerationActions, type GenerationCategory, type GenerationKind } from '@/lib/asset-generation';
 
 const field = 'relative flex min-w-0 max-w-full items-center gap-1.5 rounded-[9px] px-2 text-[12px] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)]';
-const selectClass = 'h-8 min-w-0 flex-1 appearance-none truncate rounded-md bg-transparent pr-4 text-[var(--cv-ink)] outline-none focus-visible:ring-1 focus-visible:ring-[var(--cv-ring)]';
 
-function Select({ label, icon, value, children, onChange }: { label: string; icon?: React.ReactNode; value: string; children: React.ReactNode; onChange: (value: string) => void }) {
+/* a choice of the pane's: its mark (a provider's) or its name, then the app's own menu of choices (MenuSelect) */
+function Select({ label, icon, value, choices, onChange }: { label: string; icon?: React.ReactNode; value: string; choices: MenuChoice[]; onChange: (value: string) => void }) {
   return (
-    <label className={field}>
+    <span className={field}>
       {icon ?? <span className="shrink-0">{label}</span>}
-      <select className={selectClass} aria-label={label} title={label} value={value} onChange={(event) => onChange(event.target.value)}>
-        {children}
-      </select>
-      <ChevronDown size={13} className="pointer-events-none absolute right-2 text-[var(--text-faint)]" aria-hidden />
-    </label>
+      <MenuSelect label={label} title={label} size="sm" block={false} menuWidth="content" value={value} onPick={onChange} groups={[{ choices }]} />
+    </span>
   );
 }
 
@@ -116,9 +114,8 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
             {verb ? (
               models.length ? (
-                <Select label={t('assetGeneration.model')} icon={selected ? <ProviderMark id={selected.via} size={15} /> : undefined} value={selected ? keyOf(selected) : ''} onChange={(key) => setChosen((was) => ({ ...was, [kind]: key }))}>
-                  {models.map((model) => <option key={keyOf(model)} value={keyOf(model)}>{model.name}</option>)}
-                </Select>
+                <Select label={t('assetGeneration.model')} icon={selected ? <ProviderMark id={selected.via} size={15} /> : undefined} value={selected ? keyOf(selected) : ''} onChange={(key) => setChosen((was) => ({ ...was, [kind]: key }))}
+                  choices={models.map((model) => ({ value: keyOf(model), label: model.name }))} />
               ) : (
                 <button type="button" onClick={() => openSettings('models')}
                   className={`${field} min-h-8 justify-between text-left hover:bg-[var(--bg-hover)] hover:text-[var(--text)]`}>
@@ -132,9 +129,7 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
             )}
             {kind === 'voice' && selected ? (
               voiceOptions.length ? (
-                <Select label={t('assetGeneration.voice')} value={voiceId ?? ''} onChange={setVoice}>
-                  {voiceOptions.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </Select>
+                <Select label={t('assetGeneration.voice')} value={voiceId ?? ''} onChange={setVoice} choices={voiceOptions.map((v) => ({ value: v.id, label: v.name }))} />
               ) : (
                 <label className={field}>
                   <span>{t('assetGeneration.voice')}</span>
@@ -146,14 +141,10 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
             {((wantsRatio && ratios.length > 0) || lengths.length > 0) ? (
               <>
                 {wantsRatio && ratios.length ? (
-                  <Select label={t('assetGeneration.ratio')} value={shape ?? ''} onChange={setRatio}>
-                    {ratios.map((r) => <option key={r} value={r}>{r}</option>)}
-                  </Select>
+                  <Select label={t('assetGeneration.ratio')} value={shape ?? ''} onChange={setRatio} choices={ratios.map((r) => ({ value: r, label: r }))} />
                 ) : null}
                 {lengths.length ? (
-                  <Select label={t('assetGeneration.duration')} value={String(seconds)} onChange={setDuration}>
-                    {lengths.map((n) => <option key={n} value={n}>{n}{t('assetGeneration.seconds')}</option>)}
-                  </Select>
+                  <Select label={t('assetGeneration.duration')} value={String(seconds)} onChange={setDuration} choices={lengths.map((n) => ({ value: String(n), label: `${n}${t('assetGeneration.seconds')}` }))} />
                 ) : null}
               </>
             ) : null}

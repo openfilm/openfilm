@@ -448,10 +448,18 @@ type MakerWords = CommunityProfileWords;
 /** A platform's mark: its colour, its sign in white, in a rounded square. */
 export function SocialMark({ platform, size = 18 }: { platform: SocialPlatform; size?: number }) {
   const mark = platform.mark;
-  return (
-    <span className={styles.socialMark} style={{ width: size, height: size, background: platform.color }} aria-hidden>
-      {'logo' in mark ? <SocialLogo platform={mark.logo} size={Math.round(size * 0.6)} /> : React.createElement(mark, { size: Math.round(size * 0.62), strokeWidth: 2.1 })}
+  const glyph = Math.round(size * 0.6);
+  /* TikTok's and Douyin's note: cyan up and left, red down and right, white over them, as their icons draw it */
+  const edge = Math.max(0.5, size * 0.03);
+  const logo = 'logo' in mark ? (platform.glitch ? (
+    <span className={styles.socialGlitch} style={{ width: glyph, height: glyph }}>
+      <span style={{ color: '#25f4ee', transform: `translate(${-edge}px, ${-edge}px)` }}><SocialLogo platform={mark.logo} size={glyph} /></span>
+      <span style={{ color: '#fe2c55', transform: `translate(${edge}px, ${edge}px)` }}><SocialLogo platform={mark.logo} size={glyph} /></span>
+      <span><SocialLogo platform={mark.logo} size={glyph} /></span>
     </span>
+  ) : <SocialLogo platform={mark.logo} size={glyph} />) : React.createElement(mark, { size: Math.round(size * 0.62), strokeWidth: 2.1 });
+  return (
+    <span className={styles.socialMark} style={{ width: size, height: size, background: platform.color, color: platform.ink ?? '#fff' }} aria-hidden>{logo}</span>
   );
 }
 
@@ -666,11 +674,7 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
             {profile || official ? <span data-creator-handle>@{name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
             {profile?.pronouns ? <span>{profile.pronouns}</span> : null}
           </p>
-          {bio ? (
-            <button type="button" className={styles.profileBio} onClick={() => setAbout(true)} title={t('communityHome.aboutOpen')}>
-              <span>{bio}</span><b>{t('communityHome.aboutMore')}</b>
-            </button>
-          ) : own && profile ? (
+          {bio ? <p className={styles.profileBio} data-creator-bio="">{bio}</p> : own && profile ? (
             <button type="button" className={styles.profileFill} onClick={() => setEditing('profile')}><Plus size={14} aria-hidden />{t('communityHome.profileFill')}</button>
           ) : null}
           {company || profile?.location || links.length ? (
@@ -695,11 +699,13 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
         {resources.length ? (
           <div className={styles.profileTabs}>
             <div role="tablist" aria-label={shownName} className={styles.profileTabList}>
-              <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span>{t('communityHome.profileAll')}<i>{compact(resources.length, language)}</i></span></button>
+              <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span>{t('communityHome.profileAll')}</span></button>
               {kinds.length > 1 ? kinds.map((k) => (
-                <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span>{label(k)}<i>{compact(resources.filter((r) => r.kind === k).length, language)}</i></span></button>
+                <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span>{label(k)}</span></button>
               )) : null}
             </div>
+            {/* how many the tab shown has, beside the order */}
+            <span className={styles.profileCount} data-creator-count={shown.length}>{(shown.length === 1 ? t('communityHome.searchWorksOne') : t('communityHome.searchWorks').replace('{n}', compact(shown.length, language)))}</span>
             <div className={styles.profileSort} role="radiogroup" aria-label={t('communityHome.sort')}>
               {(['latest', 'popular'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={sort === s} onClick={() => setSort(s)} data-creator-sort={s}>{t(`communityHome.sort_${s}`)}</button>)}
             </div>

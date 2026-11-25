@@ -79,7 +79,6 @@ button.stat:hover { border-color: color-mix(in srgb, var(--text) 24%, transparen
 
 /* comments */
 .filters { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
-.select { height: 34px; max-width: 320px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font-size: 13.5px; outline: none; }
 .commentRows { display: flex; flex-direction: column; margin: 0; padding: 0; border-top: 1px solid var(--frame-line); list-style: none; }
 .commentRow { display: flex; align-items: flex-start; gap: 24px; padding: 18px 4px; border-bottom: 1px solid var(--frame-line); }
 .commentMain { flex: 1; min-width: 0; }

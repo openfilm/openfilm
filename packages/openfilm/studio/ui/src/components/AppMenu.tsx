@@ -32,9 +32,9 @@ const SIDE_GAP = 2;
 const SIDE_CLOSE_MS = 120;
 
 /**
- * Who the person is, on the account menu's button: signed in with a Community page, that page's picture, name and
- * @name (as the menu's head and X's account button say it), drawn at once from what was kept and read again under it;
- * else the OpenFilm account's; signed out, this computer's.
+ * Who the person is, on the account menu's button: signed in with a Community page, that page's picture and name (its
+ * @name is the menu's head's), drawn at once from what was kept and read again under it; else the OpenFilm account's;
+ * signed out, this computer's.
  */
 function AccountMark({ sidebar }: { sidebar: boolean }) {
   const t = useT();
@@ -48,10 +48,7 @@ function AccountMark({ sidebar }: { sidebar: boolean }) {
   if (!sidebar) return avatar;
   return <>
     <span className={styles.sidebarAvatar}>{avatar}</span>
-    <span className={styles.sidebarWho}>
-      <span className={styles.sidebarName}>{name || t('settings.account.local')}</span>
-      {profile ? <span className={styles.sidebarHandle} data-account-handle={profile.name}>@{profile.name}</span> : null}
-    </span>
+    <span className={styles.sidebarName}>{name || t('settings.account.local')}</span>
   </>;
 }
 
