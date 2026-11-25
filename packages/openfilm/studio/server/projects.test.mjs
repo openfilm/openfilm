@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { spawn } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, unlistProject, ProjectError } from './projects.mjs';
+import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, setOnSidebar, unlistProject, ProjectError } from './projects.mjs';
 import { chooseFolder } from '../../src/locations.mjs';
 import { readFilmFile } from '../../src/film-doc.mjs';
 
@@ -308,6 +308,19 @@ test('a project removed from the list keeps its files and can be added back by o
   assert.deepEqual(await deleteFolder(folder.id), [], 'deleting a list folder cannot delete an unlisted project');
   assert.deepEqual(await listProjects({ listedOnly: true }), []);
   assert.equal(readFileSync(file, 'utf8'), original);
+});
+
+test('a project taken off the desktop sidebar stays on the projects list, and is back on the sidebar once opened', async () => {
+  const p = await createProject('Off the sidebar');
+  await setOnSidebar(p.id, false);
+  const [listed] = await listProjects({ listedOnly: true });
+  assert.equal(listed.id, p.id, 'still on the projects list');
+  assert.equal(listed.offSidebar, true);
+  await markOpened(p.id);
+  assert.equal((await listProjects({ listedOnly: true }))[0].offSidebar, undefined, 'opened again: back on the sidebar');
+  await setOnSidebar(p.id, false);
+  await setOnSidebar(p.id, true);
+  assert.equal((await projectById(p.id)).offSidebar, undefined);
 });
 
 test('taking an unavailable project off the list preserves its remaining assets and history', async () => {

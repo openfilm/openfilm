@@ -77,7 +77,8 @@ export const agentKeyOf = (key) => createHmac('sha256', key).update('openfilm-ag
 export { libraryRoot };
 
 /**
- * @typedef {{ id: string, path: string, openedAt: number, folderId?: string, unlisted?: boolean }} Recent
+ * @typedef {{ id: string, path: string, openedAt: number, folderId?: string, unlisted?: boolean, offSidebar?: boolean }} Recent
+ *   `unlisted`: taken off the projects list; `offSidebar`: taken off the desktop sidebar's list only (still listed)
  * @typedef {{ id: string, name: string, createdAt: number, parentId?: string }} ProjectFolder   a folder of the Projects
  *   list (not on disk); `parentId` the folder it is in (none: the top level)
  * @typedef {{ recent: Recent[], folders: ProjectFolder[] }} StudioState
@@ -356,6 +357,7 @@ const describe = (/** @type {Recent} */ r) => {
     ...(duration != null ? { duration } : {}),
     ...(r.folderId ? { folderId: r.folderId } : {}),
     ...(cover != null ? { cover } : {}),
+    ...(r.offSidebar ? { offSidebar: true } : {}),
   };
 };
 
@@ -526,7 +528,10 @@ export async function markOpened(/** @type {string} */ id) {
     const state = await readState();
     const entry = state.recent.find((r) => r.id === id);
     if (!entry) throw new ProjectError('no such project', 404);
-    if (entry.unlisted) return describe(entry);
+    /* opened again: back on the desktop sidebar's list */
+    const back = Boolean(entry.offSidebar);
+    delete entry.offSidebar;
+    if (entry.unlisted) { if (back) await writeState(state); return describe(entry); }
     entry.openedAt = Date.now();
     state.recent = [entry, ...state.recent.filter((r) => r !== entry)];
     await writeState(state);
@@ -624,6 +629,21 @@ export async function unlistProject(/** @type {string} */ id) {
     if (!entry) throw new ProjectError('no such project', 404);
     if (entry.unlisted) return;
     entry.unlisted = true;
+    await writeState(state);
+  });
+}
+
+/**
+ * Take a project off the desktop sidebar's list, or put it back. Only the sidebar's: it stays on the projects list, and
+ * opening it again (markOpened, openProject) puts it back.
+ */
+export async function setOnSidebar(/** @type {string} */ id, /** @type {boolean} */ on) {
+  return exclusive(async () => {
+    const state = await readState();
+    const entry = state.recent.find((r) => r.id === id);
+    if (!entry) throw new ProjectError('no such project', 404);
+    if (!entry.offSidebar === on) return;
+    if (on) delete entry.offSidebar; else entry.offSidebar = true;
     await writeState(state);
   });
 }

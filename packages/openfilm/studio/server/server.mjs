@@ -43,7 +43,7 @@ import { HttpError, cookie, json, readJson } from './http.mjs';
 import { acceptWebSocket } from './websocket.mjs';
 import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
-  agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, studioHome, studioKey, TOOL_DIR, unlistProject,
+  agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
 import { FetchError, createFetches, fetchFilm, parseRepoUrl } from './fetch-repo.mjs';
 import { sealKeysWith, sealPlainKeys } from './keys.mjs';
@@ -1338,6 +1338,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts.length === 3 && parts[2] === 'listing' && req.method === 'DELETE') {
       await unlistProject(parts[1]);
+      return json(res, 200, {});
+    }
+    /* the desktop sidebar's list only: off (DELETE) or back (PUT); the projects list stays as it is */
+    if (parts.length === 3 && parts[2] === 'sidebar' && (req.method === 'DELETE' || req.method === 'PUT')) {
+      await setOnSidebar(parts[1], req.method === 'PUT');
       return json(res, 200, {});
     }
     const project = await projectById(parts[1]);

@@ -4,7 +4,8 @@
  * it; the account at its foot.
  *
  * A project's row shows its folder (open while its conversations show); a click on it folds or unfolds them, and
- * pointed at, the folder gives way to the triangle, and More (rename, show its folder, take it off the list) and New
+ * pointed at, the folder gives way to the triangle, and More (rename, show its folder, take it off this list: the
+ * sidebar's only, the projects list keeps it, and opening it again brings it back here) and New
  * chat come at its right. A conversation's row is its name, lit while it is the one shown (its project is not); pointed
  * at, More (pin, rename, archive, delete) comes at its right. A new conversation is listed once a message is sent in it;
  * until then it is a New chat row while it is shown, and a project with none listed has a New chat row of its own, the
@@ -214,7 +215,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
   /* the projects read again when the tabs change (one opened or closed elsewhere) and when this page is shown again:
      every page's list is the same, so going from one to another never changes it */
   const tabProjects = tabs.map(tab => tab.projectId).join('\n');
-  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.missing || project.missingReason === 'film')), []);
+  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.offSidebar && (!project.missing || project.missingReason === 'film'))), []);
   React.useEffect(() => {
     let live = true;
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
@@ -287,13 +288,13 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
       setError(t('desktopNavigation.renameFailed'));
     }
   };
-  /* off the list, its tab closed; the project shown here too: its page goes once it is off (the next tab, or the
-     projects, in its place) */
+  /* off this list (the sidebar's only: the projects list keeps it), its tab closed; the project shown here too: its page
+     goes once it is off (the next tab, or the projects, in its place) */
   const unlist = async (id: string, tab?: HostTab) => {
     const here = tab !== undefined && tab.id === self;
     try {
       if (tab && !here) studioHost?.tabs?.close(tab.id);
-      await api.unlistProject(id);
+      await api.offSidebar(id);
       setProjects(list => list.filter(item => item.id !== id));
       if (here) { onDismiss(); studioHost?.tabs?.close(tab.id); }
     } catch {

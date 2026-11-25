@@ -14,7 +14,9 @@ export interface StudioVersion { version: string; latest: string | null; newer: 
   update?: { status: 'updating' | 'failed'; version: string; error?: string } }
 
 /** `cover`: when the person set a cover of its own (studio/server/cover.mjs), absent when it has none. */
-export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder' | 'film'; working?: boolean; cover?: number };
+export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder' | 'film'; working?: boolean; cover?: number;
+  /** taken off the desktop sidebar's list (still on the projects list) */
+  offSidebar?: boolean };
 export type Clip = { src: string; id: string; at?: number; time?: [number] | [number, number]; disabled?: true;
   box?: { x: number; y: number; w?: number; h?: number; r?: number }; volume?: number; speed?: number; overrides?: unknown[];
   /** a page that sets no size of its own: the px it is laid out at (the stage's without it) */
@@ -207,6 +209,8 @@ export const api = {
   }),
   deleteProject: (id: string) => call<object>(p(id), { method: 'DELETE' }),
   unlistProject: (id: string) => call<object>(`${p(id)}/listing`, { method: 'DELETE' }),
+  /** off the desktop sidebar's list only: the projects list keeps it, and opening it puts it back there */
+  offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }),
   film: async (id: string, signal?: AbortSignal) => {
     const film = await call<ProjectFilm>(p(id), { signal });
     if (typeof film?.rev !== 'string' || !film.project) throw new Error('Studio did not return the project film.');
