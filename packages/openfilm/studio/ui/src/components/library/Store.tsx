@@ -5,7 +5,7 @@
  * Used by library/PluginsPane for plugins, skills and the library's packs alike.
  */
 import * as React from 'react';
-import { ArrowLeft, Check, ChevronRight, Settings } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Settings } from 'lucide-react';
 import { useT } from '@/i18n';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
@@ -284,6 +284,47 @@ export function Facts({ title, items }: { title: string; items: ReadonlyArray<{ 
         ))}
       </dl>
     </section>
+  );
+}
+
+/**
+ * A work page's parts as tabs, as Figma's resource pages have About | Comments: each its name and how many it holds
+ * when that is counted; pressed, its part is shown under them. The one shown is bold with a line under it, and the
+ * others keep their places (each keeps the width it has bold).
+ */
+export function WorkTabs<K extends string>({ tabs, at, onAt }: { tabs: ReadonlyArray<{ id: K; label: string; count?: number | null | undefined }>; at: K; onAt: (id: K) => void }) {
+  return (
+    <div role="tablist" className={detail.tabs} data-work-tabs="">
+      {tabs.map((tab) => (
+        <button key={tab.id} type="button" role="tab" aria-selected={tab.id === at} onClick={() => onAt(tab.id)} data-work-tab={tab.id}>
+          <span data-label={tab.label}><b>{tab.label}</b></span>
+          {tab.count ? <small>{tab.count.toLocaleString()}</small> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Pages of a long list, as a gallery's foot has them: the one before, the first, those round this one, the last (… between), the one after. */
+export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
+  const t = useT();
+  if (pages < 2) return null;
+  const near = new Set([0, pages - 1, page - 1, page, page + 1].filter((n) => n >= 0 && n < pages));
+  /* a gap of one page is that page, not a … */
+  if (page - 2 === 1) near.add(1);
+  if (page + 2 === pages - 2) near.add(pages - 2);
+  const shown = [...near].sort((x, y) => x - y);
+  return (
+    <nav className={detail.pager} aria-label={t('assetDrawer.pagerLabel')} data-pager="">
+      <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label={t('assetDrawer.pagerPrev')}><ChevronLeft size={16} aria-hidden /></button>
+      {shown.map((n, i) => (
+        <React.Fragment key={n}>
+          {i > 0 && n - (shown[i - 1] ?? n) > 1 ? <span aria-hidden>…</span> : null}
+          <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)} data-pager-page={n + 1}>{(n + 1).toLocaleString()}</button>
+        </React.Fragment>
+      ))}
+      <button type="button" disabled={page === pages - 1} onClick={() => onPage(page + 1)} aria-label={t('assetDrawer.pagerNext')}><ChevronRight size={16} aria-hidden /></button>
+    </nav>
   );
 }
 

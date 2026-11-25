@@ -36,6 +36,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   /* the name of the page shown (a pack's, a film's), the way's last word */
   const [pageTitle, setPageTitle] = React.useState<string | null>(null);
+  /* the name of the work opened in the creator studio's Works (`publish` and a work), the last level of the way to it */
+  const [workTitle, setWorkTitle] = React.useState<string | null>(null);
   const search = React.useRef<HTMLInputElement>(null);
   /* the search: what is typed (`query`, its quick results under the field while `menuOpen`), and what was asked for
      with Enter or "See all results" (`committed`: the page of everything that matches) */
@@ -83,7 +85,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     setMenu({ x: r.left, y: r.top, items: addItems() });
   };
   /* drawn afresh for another account in use: who the person is, what they follow and like are that account's */
-  const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle}
+  const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
     {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */
@@ -112,9 +114,15 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       'kind:template': t('communityHome.templates'), assets: t('communityHome.assets'), 'kind:music': t('communityHome.music'),
       creators: t('communityHome.creators'), sources: t('assetDrawer.sourcesManage'),
     };
-    /* the person's own pages are not places of the Community: their bar says their name alone (个人主页, 创作者中心), as
-       the projects' and the library's bars do, with no search and no Publish over them (the page has its own) */
-    const own = line === 'me' ? t('communityHome.profile') : line === 'studio' || line === 'publish' ? t('studio.title') : null;
+    /* the person's own pages are not places of the Community: their bar is the way down from their profile alone, as
+       the projects' and the library's bars are, with no search and no Publish over them (the page has its own). The
+       creator studio is entered from the profile, so it hangs under it: 个人主页 › 创作者中心 › 作品 › a work */
+    const own = line === 'me' || line === 'studio' || line === 'publish' ? t('communityHome.profile') : null;
+    const studioWay = line === 'studio' || line === 'publish' ? [
+      { label: t('studio.title'), onPick: () => showPluginsLine('studio') },
+      ...(line === 'publish' ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }] : []),
+      ...(line === 'publish' && sub ? [{ label: workTitle ?? t('desktopNavigation.libDetails'), onPick: () => showPluginsLine('publish', sub) }] : []),
+    ] : [];
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
     const subNames: Record<string, string> = { editors: t('assetDrawer.shelfEditors'), connectors: t('assetDrawer.shelfConnectors') };
@@ -148,8 +156,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
         <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null}
           /* one's own page: back to it from a work opened in it (a film, a pack, a skill), which stays in it */
-          onHome={() => { leaveSearch(); if (own !== null) showPluginsPage(null); else showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
-          crumbs={own !== null ? (page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])
+          onHome={() => { leaveSearch(); if (own !== null) { if (line === 'me') showPluginsPage(null); else showPluginsLine('me'); } else showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
+          crumbs={own !== null ? [...studioWay, ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])]
             : committed && !page ? [{ label: t('communityHome.searchCrumb') }]
             : [
               /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */

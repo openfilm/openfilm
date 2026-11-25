@@ -122,7 +122,7 @@ export function ago(iso: string, language: string): string {
 }
 
 /** What people said about one thing, the newest first, each with its answers; the way to say something. */
-export function CommentsSection({ entry }: { entry: string }) {
+export function CommentsSection({ entry, inTab = false }: { entry: string; /** under a work page's Comments tab, which names them and counts them: no heading of its own */ inTab?: boolean }) {
   const t = useT();
   const said = useSaid();
   const service = useCommunityService();
@@ -144,8 +144,8 @@ export function CommentsSection({ entry }: { entry: string }) {
   };
   if (service === 'unavailable') return null;
   return (
-    <section id={`comments-${entry}`} className="mt-10 scroll-mt-6" data-comments={entry}>
-      <h2 className="mb-3 text-[15px] font-semibold text-[var(--text)]">{t('social.comments')}{count ? <span className="ml-2 font-normal text-[var(--text-faint)]">{count.toLocaleString()}</span> : null}</h2>
+    <section id={`comments-${entry}`} className={inTab ? 'mt-6 max-w-[760px]' : 'mt-10 scroll-mt-6'} data-comments={entry}>
+      {inTab ? null : <h2 className="mb-3 text-[15px] font-semibold text-[var(--text)]">{t('social.comments')}{count ? <span className="ml-2 font-normal text-[var(--text-faint)]">{count.toLocaleString()}</span> : null}</h2>}
       {signedIn && me ? <Composer onPost={(body) => post(body)} placeholder={t('social.commentPlaceholder')} />
         : <p className="rounded-[10px] bg-[var(--bg-field)] px-3 py-2.5 text-[13px] text-[var(--text-muted)]">{signedIn ? t('social.nameFirst') : t('social.signInToComment')}</p>}
       {error ? <p role="status" className="mt-2 text-[13px] text-[var(--warn)]">{error}</p> : null}

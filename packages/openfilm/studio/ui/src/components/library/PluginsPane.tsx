@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, BookOpenText, Boxes, Check, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, BookOpenText, Boxes, Check, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Search, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -54,13 +54,13 @@ import { dropCached } from '@/lib/community-cache';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
-import { isClipMotion } from '@/lib/clip-presets';
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
-import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
+import { CallOut, COVER_GRID, DetailShell, ManageButton, PageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
+import detail from './DetailPage.module.css';
 import { AuthorHead, CodeShareFlow, reportHref, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
@@ -117,7 +117,7 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false, state = 'all', onPageTitle }: {
+export function PluginsPane({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, bare = false, state = 'all', onPageTitle, onWorkTitle }: {
   line: PluginsLine;
   /** the place's sub-level asked for (a kind of plugin, a category of skill), from the desktop page's chip menus */
   sub?: string | null;
@@ -136,6 +136,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   state?: 'all' | 'on' | 'off';
   /** the name of the page opened (a plugin's, a skill's), none: the list; the Library's bar shows it */
   onPageTitle?: (title: string | null) => void;
+  /** the name of the work opened in the creator studio's Works (`publish` and its entry), for the way to it at the top */
+  onWorkTitle?: (title: string | null) => void;
 }) {
   const t = useT();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
@@ -410,7 +412,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title }));
     const body = (
       <>
-        <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} />
+        <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />
         {coding ? (
           <CodeWindow onClose={closed}>
             {coding === 'github' ? <CodeShareFlow onDone={ended} /> : <SkillShare skill={coding} title={words(coding).title} about={words(coding).summary} onDone={ended} />}
@@ -518,13 +520,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const assetTile = (it: LibraryItem, i: number, list: readonly LibraryItem[], maker = true) => (
     <AssetTile key={it.id} item={it} lang={lang} maker={maker} onOpen={() => setPreview({ items: list, at: i })} />
   );
-  /* a pack's things on its own page: its maker is said once, at its head */
-  const assetsView = (cat: string, list: readonly LibraryItem[], maker = true) => {
-    const shape = shapeOf(cat);
-    if (shape !== 'sound') return <div className={ASSET_GRID[shape]}>{list.map((it, i) => assetTile(it, i, list, maker))}</div>;
-    /* sounds and music heard in place, as the library drawer hears them; got with their pack */
-    return <StoreAudio items={list} lang={lang} />;
-  };
   const status = (
     <>
       {note ? (
@@ -569,11 +564,16 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* a pack: what it holds, each seen or heard large; got whole, removed, or got again when the Community has a newer one (`pack:<id>`) */
   const packPage = opened?.startsWith(PACK_PAGE) ? library?.packs?.find((p) => p.id === opened.slice(PACK_PAGE.length)) : undefined;
   if (packPage) {
-    const things = packItems(library, packPage).filter((it) => !isClipMotion(it) && it.kind !== 'textmotion');
+    const things = packItems(library, packPage);
+    const shape = shapeOf(things[0]?.cat ?? packPage.cats[0] ?? '');
+    /* a page of its things: moving pictures, stickers and words in a grid, its maker said once at its head; sounds and
+       music in a list, heard in place as the library drawer hears them */
     return (
       <>
         <PackPage pack={packPage} items={things} lang={lang} here={packIn(packPage)} newer={packNewer(packPage)} own={Boolean(myName && packPage.by?.toLowerCase() === myName.toLowerCase())}
-          view={assetsView(things[0]?.cat ?? '', things, false)} onBack={() => open(null)}
+          shape={shape} view={(shown, all, from) => (shape === 'sound' ? <StoreAudio items={shown} lang={lang} />
+            : <div className={ASSET_GRID[shape]}>{shown.map((it, i) => assetTile(it, from + i, all, false))}</div>)}
+          onBack={() => open(null)}
           onAdd={() => addPack(packPage)} onRemove={() => removePack(packPage)} onUpdate={() => updatePack(packPage)}
           {...(packPage.by ? { onAuthor: () => showPluginsLine(`author:${(packPage.by ?? '').toLowerCase()}`) } : {})} />
         {lightbox}
@@ -1466,12 +1466,65 @@ export function PackCover({ pack, first, lang }: { pack: LibraryPack; first: Lib
   return <AssetCover item={first} lang={lang} />;
 }
 
+/* how many of a pack's things a page of it shows: small squares more, a list of sounds fewer */
+const PACK_PAGE_SIZE: Record<ReturnType<typeof shapeOf>, number> = { sticker: 120, video: 60, words: 48, sound: 50 };
+
 /**
- * A pack's page, laid out as a plugin's: its picture, name, whose it is, what it holds; what to do (Get; once got,
- * Remove; Get the new version when the Community has one); its facts at the side; then what it holds, each opening large.
+ * What a pack holds, on its page: its parts (二级, as its maker named them) as chips, All first, each with how many;
+ * a search over its things' names and words; the page of them shown (PACK_PAGE_SIZE), each opening among all that are
+ * found (`view`: the page, all found, where the page starts among them); its pages under them.
  */
-function PackPage({ pack, items, view, lang, here, newer, own = false, onBack, onAdd, onRemove, onUpdate, onAuthor }: {
-  pack: LibraryPack; items: LibraryItem[]; view: React.ReactNode; lang: ReturnType<typeof useLanguage>; here: boolean; newer: boolean;
+function PackItems({ pack, items, shape, lang, view }: {
+  pack: LibraryPack; items: LibraryItem[]; shape: ReturnType<typeof shapeOf>; lang: ReturnType<typeof useLanguage>;
+  view: (shown: LibraryItem[], all: LibraryItem[], from: number) => React.ReactNode;
+}) {
+  const t = useT();
+  const held = new Set(items.map((it) => it.id));
+  const parts = (pack.sections ?? []).map((sec) => ({ id: sec.id, name: nameOf(sec.name, lang), ids: new Set(sec.items.filter((id) => held.has(id))) })).filter((sec) => sec.ids.size);
+  const [part, setPart] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState('');
+  const [page, setPage] = React.useState(0);
+  const top = React.useRef<HTMLDivElement>(null);
+  const ids = part ? parts.find((sec) => sec.id === part)?.ids : undefined;
+  const words = query.trim().toLowerCase();
+  const found = items.filter((it) => (!ids || ids.has(it.id)) && (!words || [...Object.values(it.name), ...(it.tags ?? [])].some((w) => typeof w === 'string' && w.toLowerCase().includes(words))));
+  const size = PACK_PAGE_SIZE[shape];
+  const pages = Math.max(1, Math.ceil(found.length / size));
+  const at = Math.min(page, pages - 1);
+  const go = (n: number) => { setPage(n); top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const chip = (id: string | null, label: string, count: number) => (
+    <button key={id ?? ''} type="button" role="tab" aria-selected={part === id} onClick={() => { setPart(id); setPage(0); }} data-pack-part={id ?? ''}
+      className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 text-[13px] text-[var(--text)] outline-none transition-colors focus-visible:shadow-[0_0_0_1px_var(--accent)] ${part === id ? 'border-[color-mix(in_srgb,var(--text)_32%,transparent)] bg-[color-mix(in_srgb,var(--text)_10%,transparent)]' : 'border-[color-mix(in_srgb,var(--text)_16%,transparent)] hover:border-[color-mix(in_srgb,var(--text)_26%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]'}`}>
+      {label}<span className="text-[12px] tabular-nums text-[var(--text-faint)]">{count.toLocaleString()}</span>
+    </button>
+  );
+  return (
+    <div ref={top} className="scroll-mt-4" data-pack-items="">
+      <div className={detail.toolbar}>
+        <div role="tablist" aria-label={t('assetDrawer.packTabItems')} className={detail.parts}>
+          {parts.length > 1 ? [chip(null, t('assetDrawer.all'), items.length), ...parts.map((sec) => chip(sec.id, sec.name, sec.ids.size))] : null}
+        </div>
+        {items.length > 12 ? (
+          <label className={detail.find}>
+            <Search size={15} aria-hidden />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder={t('assetDrawer.packSearch')} aria-label={t('assetDrawer.packSearch')} spellCheck={false} data-pack-search="" />
+          </label>
+        ) : null}
+      </div>
+      {found.length ? view(found.slice(at * size, at * size + size), found, at * size) : <p className={detail.empty}>{t('assetDrawer.packNoMatch')}</p>}
+      <Pager page={at} pages={pages} onPage={go} />
+    </div>
+  );
+}
+
+/**
+ * A pack's page, laid out as every work's (Figma's resource page): its picture, name, whose it is, what it holds, its
+ * version and licence; what to do (Get; once got, where it is in the Library and Remove; Get the new version when the
+ * Community has one), liking and saving it; then its parts as tabs: what it holds (PackItems), and what people said.
+ */
+function PackPage({ pack, items, shape, view, lang, here, newer, own = false, onBack, onAdd, onRemove, onUpdate, onAuthor }: {
+  pack: LibraryPack; items: LibraryItem[]; shape: ReturnType<typeof shapeOf>; view: (shown: LibraryItem[], all: LibraryItem[], from: number) => React.ReactNode;
+  lang: ReturnType<typeof useLanguage>; here: boolean; newer: boolean;
   /** the person's own pack: what its maker does in place of what a visitor does (OwnWorkActions) */
   own?: boolean;
   onBack: () => void; onAdd: () => void; onRemove: () => void; onUpdate: () => void; onAuthor?: () => void;
@@ -1493,26 +1546,21 @@ function PackPage({ pack, items, view, lang, here, newer, own = false, onBack, o
       <span className="ml-1 inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
     </>
   );
+  const social = useSocial();
+  const [tab, setTab] = React.useState<'items' | 'comments'>('items');
   return (
     <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about ? <SaidIn words={pack.words} field="about" text={pack.about} /> : undefined}
       icon={<div className="relative h-[104px] w-[104px] overflow-hidden rounded-[18px] bg-[var(--bg-field)] shadow-[0_8px_24px_rgba(0,0,0,0.18)]"><PackCover pack={pack} first={items[0]} lang={lang} /></div>}
-      byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span></>}
-      actions={own && entry ? <OwnWorkActions entry={entry} /> : entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions}
-      aside={(
-        <Facts title={t('assetDrawer.factsTitle')} items={[
-          { key: 'maker', name: t('assetDrawer.factMaker'), value: pack.by ? makerName(pack.by) : t('assetDrawer.skillsOfficial') },
-          { key: 'kind', name: t('assetDrawer.factKind'), value: kinds },
-          { key: 'count', name: t('assetDrawer.factCount'), value: items.length.toLocaleString() },
-          pack.version ? { key: 'version', name: t('assetDrawer.factVersion'), value: `v${pack.version}` } : null,
-          { key: 'license', name: t('assetDrawer.factLicense'), value: pack.license ?? t('assetDrawer.licenseFree') },
-          { key: 'state', name: t('assetDrawer.factState'), value: own ? t('ownWork.yours') : t(!here ? 'assetDrawer.stateNotGot' : newer ? 'assetDrawer.packNewer' : 'assetDrawer.stateGot') },
-        ]} />
-      )}>
-      {here && !own ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t('assetDrawer.packSyncNote')}</p> : null}
-      {view}
-      {entry ? <CommentsSection entry={entry} /> : null}
+      byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span>
+        {pack.version ? <><span aria-hidden>·</span><span className="tabular-nums">v{pack.version}</span></> : null}
+        <span aria-hidden>·</span><span>{pack.license ?? t('assetDrawer.licenseFree')}</span></>}
+      actions={own && entry ? <OwnWorkActions entry={entry} /> : entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} comments={false} /></> : actions}>
+      {here && !own ? <p className="text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t('assetDrawer.packSyncNote')}</p> : null}
+      {/* what it holds and what people said, apart (Figma's About | Comments): a pack of thousands no longer buries its comments */}
+      {entry ? <WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, { id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }]} at={tab} onAt={setTab} /> : null}
+      {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : <PackItems pack={pack} items={items} shape={shape} lang={lang} view={view} />}
       {/* the quiet end: reporting one from the community, in a letter to OpenFilm that names it */}
-      <a href={reportHref(`the pack ${pack.id}`)} data-pack-report="" className="mt-8 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
+      <a href={reportHref(`the pack ${pack.id}`)} data-pack-report="" className="mt-8 inline-flex items-center gap-1.5 self-start text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
         <Flag size={13} aria-hidden />{t('gallery.report')}
       </a>
     </DetailShell>

@@ -84,7 +84,7 @@ export function useMyWorks(stamp = 0): { read: { signedIn: boolean; works: Work[
   return { read: value ?? (failed ? 'failed' : null), reload };
 }
 
-export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFocus }: {
+export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFocus, onTitle }: {
   /** a share ended: read again */
   stamp: number;
   /** the work to open at once (its Community entry or key), from its page's "Manage" */
@@ -95,6 +95,8 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   onShareSkill: (uid: string) => void;
   /** a work opened or closed here (its entry or key; null: the list) */
   onFocus: (key: string | null) => void;
+  /** the name of the work open here (null: none), for the way to it at the top */
+  onTitle?: (title: string | null) => void;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -108,6 +110,8 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   const works = read && read !== 'failed' ? read.works : [];
   const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' }); };
   const open = focus ? works.find((w) => w.entry === focus || w.key === focus || look(w).entry === focus) ?? null : null;
+  const openTitle = open ? look(open).title : null;
+  React.useEffect(() => { onTitle?.(openTitle); }, [openTitle, onTitle]);
   if (open) return <WorkPage work={open} look={look(open)} when={when} ownSkills={ownSkills} onShareSkill={onShareSkill} onBack={() => onFocus(null)} onChanged={reload} />;
   if (focus && read === null) return <p className="py-10"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
 
