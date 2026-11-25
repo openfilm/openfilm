@@ -478,9 +478,10 @@
 [data-library-page] .library-files [data-browser-grid]:not([class*='flex-col']) { gap: 28px 20px; }
 /* the list: rows a little taller, their pictures rounded as the tiles' */
 [data-library-page] .library-files [data-browser-grid][class*='flex-col'] > [data-media-key] { height: 40px; border-radius: 8px; }
-/* 素材 › a kind: its side wide enough for a pack's name, its search as 文件's (at the left, as tall, as round) */
+/* 素材 › a kind: its side wide enough for a pack's name; its search as tall and as round as 文件's, the whole width but
+   the details pane's switch at its end */
 [data-library-page] [data-drawer-rail] { min-width: 176px; }
-[data-library-page] [data-drawer-search] { flex: 0 1 320px; height: 32px; border-radius: 8px; }
+[data-library-page] [data-drawer-search] { height: 32px; border-radius: 8px; }
 /* toolbars' fields and buttons at one height and one corner */
 [data-library-page] .files-commandbar :is(.side-page-search, .side-page-icon, .side-page-menu-button, .files-details-toggle) { height: 32px; border-radius: 8px; }
 [data-library-page] .files-commandbar :is(.side-page-icon, .files-details-toggle, .side-page-menu-icon) { width: 32px; }

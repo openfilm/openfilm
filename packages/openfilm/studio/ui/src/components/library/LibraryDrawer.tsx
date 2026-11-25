@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BadgeCheck, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, GripVertical, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, GripVertical, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -751,11 +751,20 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     addWhenHere(it);
   };
   const presetsLine = head.find((l) => l.kind === 'presets');
-  /* 一级: each pack; 二级: the parts its pack names, if it names any (all of it first) */
-  /* 一级: each pack, a line of its own; its 二级 (the parts it names) are tabs over what it holds (partTabs) */
-  const packNode = (line: Line, name = line.name): RailNode => ({
-    key: line.key, name, line, on: lineOn(line) || Boolean(line.group && group.startsWith(`${line.group}#`)), onPick: () => pickLine(line),
-  });
+  /* 一级: each pack, a line of the side; its 二级 (the parts it names, if it names any) under it in the side, all of it
+     first (River, 2026-11-25: as before, not tabs over what it holds) */
+  const packNode = (line: Line, name = line.name): RailNode => {
+    const parts = partsOf(line);
+    const whole = lineOn(line) && !group.includes('#');
+    return {
+      key: line.key, name, line, on: whole, onPick: () => pickLine(line),
+      ...(parts.length ? { children: [
+        { key: `${line.key}#`, name: t('assetDrawer.all'), on: whole, onPick: () => pickLine(line) },
+        ...parts.map((part) => ({ key: `${line.key}#${part.id}`, name: part.name, on: group === `${line.group}#${part.id}`,
+          onPick: () => { pickLine(line); SHOWN.group[cat] = `${line.group}#${part.id}`; setGroup(`${line.group}#${part.id}`); } })),
+      ] } : {}),
+    };
+  };
   /* above the packs: the kind's own (本片, the new line), the starred, making some */
   const railTop: RailNode[] = [
     ...head.filter((l) => l.kind === 'project' || l.kind === 'new').map(ofLine),
@@ -767,7 +776,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const packOrder = (line: Line) => (line.kind === 'pack' ? line.key : line.kind === 'presets' ? 'pack:mine/presets' : `pack:mine/${orderId(line.key.slice(OWN_LINE.length))}`);
   const ownOf = (line: Line) => (line.key.startsWith(OWN_LINE) && !line.key.slice(OWN_LINE.length).includes('/') ? ownOfKind.find((p) => p.id === line.key.slice(OWN_LINE.length)) ?? null : null);
   /* one of the person's own: its parts (its folders) under it, all of it first */
-  const ownNode = (line: Line): RailNode => ({ ...ofLine(line), on: lineOn(line) || current.key.startsWith(`${line.key}/`) });
+  const ownNode = (line: Line): RailNode => {
+    const pack = ownOf(line);
+    const parts = partLines.filter((l) => l.key.startsWith(`${line.key}/`));
+    return { ...ofLine(line), ...(pack && parts.length ? { children: [{ ...ofLine(line), key: `${line.key}#`, name: t('assetDrawer.all') }, ...parts.map(ofLine)] } : {}) };
+  };
   /* a pack's facts: whose, how many, its version and licence, where it came from, its own name and the one shown (the
      person may name others' packs as they like, for themselves: prefs' packNames, by the pack's id) */
   const packNames = usePackNames();
@@ -864,25 +877,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ...(facts && (alike.get(facts.shown.toLocaleLowerCase()) ?? 0) > 1 && by ? { by } : {}),
       ...(facts ? { tip: [facts.shown, by, t('assetDrawer.countItems').replace('{n}', facts.count.toLocaleString())].filter(Boolean).join(' · ') } : {}) };
   });
-  /* the pack shown and the parts it names (its 二级): tabs over what it holds, 全部 first */
-  const shownPack = packLines.find((l) => l.kind === 'pack' && l.group && (group === l.group || group.startsWith(`${l.group}#`)));
-  const shownOwn = ownOfKind.find((p) => current.key === `${OWN_LINE}${p.id}` || current.key.startsWith(`${OWN_LINE}${p.id}/`));
-  const partTabs = () => {
-    const tab = (key: string, label: string, on: boolean, pick: () => void) => (
-      <button key={key} type="button" role="tab" aria-selected={on} onClick={pick} className={chipOn(on)}>{label}</button>
-    );
-    let tabs: React.ReactNode[] = [];
-    if (shownOwn) {
-      const packLine = minePacks.find((l) => l.key === `${OWN_LINE}${shownOwn.id}`);
-      const parts = partLines.filter((l) => l.key.startsWith(`${OWN_LINE}${shownOwn.id}/`));
-      if (packLine && parts.length) tabs = [tab('all', t('assetDrawer.all'), current.key === packLine.key, () => pickLine(packLine)), ...parts.map((l) => tab(l.key, l.name, current.key === l.key, () => pickLine(l)))];
-    } else if (shownPack) {
-      const parts = partsOf(shownPack);
-      if (parts.length) tabs = [tab('all', t('assetDrawer.all'), group === shownPack.group, () => pickLine(shownPack)),
-        ...parts.map((part) => tab(part.id, part.name, group === `${shownPack.group}#${part.id}`, () => { pickLine(shownPack); SHOWN.group[cat] = `${shownPack.group}#${part.id}`; setGroup(`${shownPack.group}#${part.id}`); }))];
-    }
-    return tabs.length ? <div role="tablist" data-pack-parts="" className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2.5 [scrollbar-width:none]">{tabs}</div> : null;
-  };
   /* a pack of one's own being named (a new one, `new`), renamed, or given a part */
   const [naming, setNaming] = React.useState<{ what: 'new' } | { what: 'rename' | 'part' | 'alias'; id: string } | null>(null);
   /* a name one of the person's own packs of this kind has already (in any case): not taken twice */
@@ -987,7 +981,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           {/* the name first: whose gives way sooner when the side is narrow (all of it under the pointer) */}
           <span className="min-w-[2em] shrink truncate">{node.name}</span>
           {node.by ? <span data-rail-by="" className="min-w-0 shrink-[4] truncate font-normal text-[var(--text-faint)]">{node.by}</span> : null}
-          {node.line?.mark ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} className="shrink-0 text-[var(--text-faint)]" /> : null}
           {node.retired ? <span data-retired="" className="shrink-0 rounded-full bg-[var(--bg-pressed)] px-1.5 py-[1px] text-[10px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.retiredMark')}</span> : null}
           <span className="flex-1" />
           {node.grip ? <GripVertical size={13} aria-hidden className="-mr-1 shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
@@ -1027,7 +1020,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 onContextMenu={child.line ? (e) => { e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items: lineMenu(child.line!) }); } : undefined}
                 className={`${RAIL_CHILD} ${child.on ? RAIL_ON : RAIL_OFF}`}>
                 <span className="min-w-0 flex-1 truncate">{child.name}</span>
-                {child.line?.mark ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} className="shrink-0 text-[var(--text-faint)]" /> : null}
               </button>
             ))}
           </div>
@@ -1144,7 +1136,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? <>{chipRow}{partTabs()}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
+          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group as CoversLine} /> : null)
             : (
             <>
@@ -1161,7 +1153,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               ) : (
             <>
               {chipRow}
-              {partTabs()}
               {/* a page has its own way back instead */}
               <div className="flex gap-2 px-3 pb-2 pt-2.5">
                 <label data-drawer-search="" className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-faint)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
