@@ -146,7 +146,6 @@ export const zhCN: Words = {
     addAccountHint: '请在浏览器里用要添加的账号确认。如果显示的是别的账号，点那里的“使用其他账号”。',
     addAccountCancel: '取消添加账号',
     switchAccount: '切换账号',
-    noCommunityPage: '还没有社区主页',
   },
   gallery: {
     verTitle: "版本记录",

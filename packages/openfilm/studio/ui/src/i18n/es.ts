@@ -140,7 +140,6 @@ export const es: Words = {
     addAccountHint: 'Acepta en tu navegador con la cuenta que quieres añadir. Si aparece otra, elige «Usar otra cuenta» allí.',
     addAccountCancel: 'Dejar de añadir la cuenta',
     switchAccount: 'Cambiar de cuenta',
-    noCommunityPage: 'Aún sin página en la Comunidad',
   },
   gallery: {
     verTitle: "Versiones",

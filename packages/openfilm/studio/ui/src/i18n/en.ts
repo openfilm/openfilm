@@ -147,7 +147,6 @@ export const en = {
     addAccountHint: 'Say yes in your browser as the account to add. If it shows another one, choose “Use another account” there.',
     addAccountCancel: 'Cancel adding account',
     switchAccount: 'Switch account',
-    noCommunityPage: 'No Community page yet',
   },
   gallery: {
     verTitle: "Versions",

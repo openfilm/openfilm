@@ -57,21 +57,18 @@
 /* another account signed in here: its picture where a row's icon is */
 .otherMark { display: flex; flex: none; align-items: center; justify-content: center; width: var(--menu-icon-box); height: var(--menu-icon-box); }
 
-/* As Manus's account menu: the account in use a card (its picture, name and email, ⇅ at its end), pressed, the accounts
-   at the menu's side; under it a card of who the person is in the Community with their profile in a white button */
+/* As Manus's account menu: the account in use a card (its picture, name and @name, ⇅ at its end), pressed, the accounts
+   at the menu's side; under it their profile, a rounded button as wide as the menu, drawn unlike its lines (an outline,
+   its words in the middle), as the menu's head had it before */
 .accountCard { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: 9px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); text-align: start; outline: none; }
 .accountCard:hover, .accountCard[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .accountCard:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .cardStill, .cardStill:hover { background: color-mix(in srgb, var(--text) 5%, transparent); cursor: default; }
 .cardMark { flex: none; width: 16px; height: 16px; color: var(--menu-muted); }
 .accountCard:hover .cardMark, .accountCard[aria-expanded='true'] .cardMark { color: var(--text); }
-.profileCard { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 4px; padding: 8px 8px 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--text) 5%, transparent); }
-.profileWords { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.profileWords b { color: var(--text); font-size: 14px; font-weight: 600; }
-.profileWords small { color: var(--menu-muted); font-size: 12.5px; }
-.profileButton { flex: none; height: 30px; padding: 0 13px; border-radius: 8px; background: var(--text); color: var(--menu-bg); font-size: 13px; font-weight: 600; white-space: nowrap; outline: none; }
-.profileButton:hover { opacity: .9; }
-.profileButton:focus-visible { box-shadow: 0 0 0 2px var(--menu-bg), 0 0 0 3px var(--accent); }
+.profileButton { display: flex; flex: none; align-items: center; justify-content: center; height: 34px; margin: 6px 0 2px; border: 1px solid var(--border-strong); border-radius: 9px; color: var(--text); font-size: 13.5px; font-weight: 500; outline: none; transition: background-color 120ms ease, border-color 120ms ease; }
+.profileButton:hover { border-color: color-mix(in srgb, var(--text) 30%, transparent); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.profileButton:focus-visible { border-color: var(--accent); }
 /* the accounts at the side: each a picture, a name and its email, the one in use ticked */
 .accountsFlyout { composes: of-menu from global; position: absolute; width: 264px; max-width: calc(100vw - 20px); outline: none; }
 .accountsFlyout { --menu-sep-margin: 4px 8px 4px 6px; }

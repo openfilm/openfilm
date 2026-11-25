@@ -2,10 +2,10 @@
  * The app menu opens on click: Settings; where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
  * feedback; a star.
  *
- * As the account's menu (the sidebar's foot, the account button), it opens as Manus's does, on two cards: the account in
- * use (its picture, its name, its email, and ⇅), pressed, the accounts signed in on this computer at its side, the one
- * in use ticked, each other switched to with one press, then adding one; under it, who the person is in the Community
- * (their @name) with the way to their profile there in a button of its own (made there when they have none; their
+ * As the account's menu (the sidebar's foot, the account button), it opens as Manus's does, on a card of the account
+ * in use (its picture, its name, its @name in the Community, and ⇅), pressed, the accounts signed in on this computer at
+ * its side, the one in use ticked, each other switched to with one press, then adding one; under it, their profile in
+ * the Community, a rounded button the width of the menu, unlike its lines (made there when they have none; their
  * creator studio is reached from it). Then the rest, and signing out of the account in use (the last used other one is
  * used then). What they saved is the Community's (its Saved).
  */
@@ -248,9 +248,9 @@ type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, 
 
 /**
  * Who the person is, at the account menu's top, as Manus's: signed in, a card of the account in use (its picture, its
- * name, its email), pressed, the accounts at the menu's side (⇅ says so; a key from the environment is the one account,
- * no ⇅); under it a card of who they are in the Community, their @name and the way to their profile in a button of its
- * own (to make one when they have none). Signed out (the app is used without an account too), the way to sign in.
+ * name, its @name in the Community), pressed, the accounts at the menu's side (⇅ says so; a key from the environment is
+ * the one account, no ⇅); under it their profile, a rounded button the menu's width (to make one when they have none).
+ * Signed out (the app is used without an account too), the way to sign in.
  */
 function AccountHead({ onPick, onPointerIn, switcher }: {
   onPick: () => void;
@@ -278,11 +278,10 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
     );
   }
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
-  const email = own?.account && own.account !== name ? own.account : null;
   const canSwitch = own?.source === 'file';
   const words = <>
     <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={36} />
-    <span className={styles.whoWords}><b>{name}</b>{email ? <small>{email}</small> : null}</span>
+    <span className={styles.whoWords}><b>{name}</b>{profile ? <small data-account-handle={profile.name}>@{profile.name}</small> : null}</span>
   </>;
   return (
     <>
@@ -295,14 +294,13 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
           {words}<ChevronsUpDown className={styles.cardMark} aria-hidden />
         </button>
       ) : <div className={`${styles.accountCard} ${styles.cardStill}`} data-account-head="one">{words}</div>}
-      {/* who they are in the Community, and their profile there in a button of its own (none where the service has no Community) */}
+      {/* their profile in the Community: a rounded button the menu's width, unlike its lines (none where the service has
+          no Community) */}
       {service === 'unavailable' ? null : (
-        <div className={styles.profileCard} data-account-profile={profile?.name ?? ''} onMouseEnter={onPointerIn}>
-          <span className={styles.profileWords}>{profile ? <b data-account-handle={profile.name}>@{profile.name}</b> : <small>{t('appMenu.noCommunityPage')}</small>}</span>
-          <button type="button" role="menuitem" tabIndex={-1} className={styles.profileButton} data-account-row="profile" onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
-            {t(profile ? 'communityHome.profile' : 'communityHome.makeProfile')}
-          </button>
-        </div>
+        <button type="button" role="menuitem" tabIndex={-1} className={styles.profileButton} data-account-row="profile" onMouseEnter={onPointerIn}
+          onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
+          {t(profile ? 'communityHome.profile' : 'communityHome.makeProfile')}
+        </button>
       )}
       <div className="of-menu-sep" role="separator" />
     </>
@@ -325,21 +323,22 @@ function AccountsList({ onPick, toast }: { onPick: () => void; toast: ReturnType
   const current = useOwnCommunityProfile(accountOf(own));
   const others = own?.others ?? [];
   const adding = hook.signingIn?.provider === 'openfilm' && hook.signingIn.adding === true;
-  const line = (key: string, picture: string | null | undefined, name: string, email: string | null | undefined, on: boolean, run: () => void, title?: string) => (
+  /* each its picture, its name and its @name in the Community (none: no page there yet) */
+  const line = (key: string, picture: string | null | undefined, name: string, handle: string | null | undefined, on: boolean, run: () => void, title?: string) => (
     <button key={key} type="button" role="menuitemradio" aria-checked={on} tabIndex={-1} className={styles.accountRow} data-account-other={on ? undefined : key} title={title} onClick={run}>
       <Avatar src={picture} name={name} size={32} />
-      <span className={styles.whoWords}><b>{name}</b>{email && email !== name ? <small>{email}</small> : null}</span>
+      <span className={styles.whoWords}><b>{name}</b>{handle ? <small>@{handle}</small> : null}</span>
       {on ? <Check className={styles.accountTick} aria-hidden /> : null}
     </button>
   );
   const currentName = current?.displayName || own?.profile?.name || own?.account || 'OpenFilm';
   return (
     <>
-      {line('current', current?.avatar ?? own?.profile?.avatar, currentName, own?.account, true, onPick)}
+      {line('current', current?.avatar ?? own?.profile?.avatar, currentName, current?.name, true, onPick)}
       {others.map((other) => {
         const page = other.account ? profilesSeen.ownOf(other.account) : null;
         const name = page?.displayName || page?.name || other.profile?.name || other.account || 'OpenFilm';
-        return line(other.account ?? other.id, page?.avatar ?? other.profile?.avatar, name, other.account, false, async () => {
+        return line(other.account ?? other.id, page?.avatar ?? other.profile?.avatar, name, page?.name, false, async () => {
           onPick();
           if (await hook.switchAccount('openfilm', other.id)) toast.show(t('appMenu.switchedTo').replace('{name}', name));
           else toast.showError(t('appMenu.switchFailed'));
