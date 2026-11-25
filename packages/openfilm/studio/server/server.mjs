@@ -1282,7 +1282,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
 
     if (parts[0] !== 'projects') throw new HttpError(404, 'no such API');
     if (parts.length === 1) {
-      if (req.method === 'GET') return json(res, 200, { projects: (await listProjects({ listedOnly: true })).map((p) => (agentIn(p.path) ? { ...p, working: true } : p)) });
+      /* the list the person sees; `?all=1`, every project Studio knows, those taken off the list too: the desktop app's
+         tabs, its sidebar's conversations and its agents still work in them */
+      if (req.method === 'GET') return json(res, 200, { projects: (await listProjects({ listedOnly: url.searchParams.get('all') !== '1' })).map((p) => (agentIn(p.path) ? { ...p, working: true } : p)) });
       /* `create` false: only a folder holding a film opens (the editor asks before starting one in a folder) */
       if (req.method === 'POST') {
         const body = /** @type {{ path?: string, name?: string, create?: boolean, subtitleStyle?: unknown }} */ (await readJson(req));

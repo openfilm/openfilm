@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto';
 
 /**
- * Whether the project `projectId` is gone, by Studio's list of projects (`/api/projects`): off the list (deleted), or
+ * Whether the project `projectId` is gone, by every project Studio knows (`/api/projects?all=1`, those taken off the projects list too): not there (deleted), or
  * its folder missing. One whose folder is there but film.html is not stays: an agent at work in it may be writing the
  * film again (a tool that deletes the file, then adds it whole), and closing its tab would stop that agent for good.
  * @param {Array<{ id: string, missing?: boolean, missingReason?: string }>} projects @param {string} projectId

@@ -267,6 +267,12 @@ function makeView(tabId) {
   return v;
 }
 
+/**
+ * Every project Studio knows, those the person took off the projects list too (`?all=1`): a tab, the sidebar's
+ * conversations and an agent's folder are a project's whether or not it is listed. Taken off the list is not gone.
+ */
+const ALL_PROJECTS = '/api/projects?all=1';
+
 /** The page shown when no tab is open: Studio's projects (`/` with tabs). */
 const HOME = 'home';
 /** Where a tab's page opens: its project (no tab: the projects). */
@@ -457,7 +463,7 @@ function openInTabs(to) {
  * first time, the last project's; none: the projects.
  */
 async function openTabs() {
-  const listed = (await studioApi('/api/projects').catch(() => null))?.projects;
+  const listed = (await studioApi(ALL_PROJECTS).catch(() => null))?.projects;
   const projects = listed?.filter((p) => !projectGone(listed, p.id)) ?? [];
   tabs = createTabs({ saved: state.tabs ?? null });
   /* A failed project-list request leaves the saved tabs available for another try. */
@@ -525,7 +531,7 @@ async function tellTabsWorking({ working = agentFolders.working, asking = agentF
   Object.assign(agentFolders, { working, asking });
   if (!tabs) return;
   if ([...working, ...asking].some((f) => !projectPaths.has(f))) {
-    projectPaths = new Map((await studioApi('/api/projects').catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
+    projectPaths = new Map((await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
   }
   const ids = (folders) => folders.map((f) => projectPaths.get(f)).filter(Boolean);
   if (tabs.setAgents(ids(agentFolders.working), ids(agentFolders.asking))) tellTabs();
@@ -631,7 +637,7 @@ async function noticeTurn({ kind, agent, cwd, meta, error }) {
     done();
     focusWindow();
     void (async () => {
-      if (!projectPaths.has(cwd)) projectPaths = new Map((await studioApi('/api/projects').catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
+      if (!projectPaths.has(cwd)) projectPaths = new Map((await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
       newTab(projectPaths.get(cwd));
     })();
   });
@@ -885,14 +891,14 @@ async function start() {
   /* the chat's record of each project (in the project's .film/chat and .film/logs) and the app's own preferences */
   registerChatIpc(ipcMain, {
     trusted: fromPage,
-    projects: async () => { const { projects } = await studioApi('/api/projects'); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
+    projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
     dataDir: DATA,
     reveal: (path) => shell.showItemInFolder(path),
     trash: (path) => shell.trashItem(path),
     tell: (channel, value) => broadcast(channel, value),
     log,
     filmPutBack: async (dir, done = false) => {
-      const { projects } = await studioApi('/api/projects');
+      const { projects } = await studioApi(ALL_PROJECTS);
       const found = projects.find((p) => p.path === dir);
       if (found) await studioApi(`/api/projects/${encodeURIComponent(found.id)}/history/put-back${done ? '/done' : ''}`, 'POST');
     },
@@ -903,7 +909,7 @@ async function start() {
     return fn(tabOf(event.sender), opts ?? {});
   });
   const navigationProject = async projectId => {
-    const { projects } = await studioApi('/api/projects');
+    const { projects } = await studioApi(ALL_PROJECTS);
     const project = projects.find(p => p.id === projectId);
     if (!project || projectGone(projects, projectId)) throw new Error('Project is unavailable.');
     return project;
@@ -976,7 +982,7 @@ async function start() {
     if (gone === true) {
       const tab = tabs.get(self);
       if (tab) {
-        void studioApi('/api/projects').then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
+        void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
       }
       return { ok: true };
     }
@@ -1132,7 +1138,7 @@ async function start() {
   /* the composer's Skills button */
   registerSkillsIpc(ipcMain, {
     trusted: fromPage,
-    projects: async () => { const { projects } = await studioApi('/api/projects'); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
+    projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
     dataDir: DATA,
     mine: mySkills,
     prefsHome,
