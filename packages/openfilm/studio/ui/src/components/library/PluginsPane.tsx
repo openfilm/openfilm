@@ -423,7 +423,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       </>
     );
     /* in the desktop's page: the creator studio's Works (its side, Publish in it) */
-    if (inPage) return <CreatorStudio section="works" profile={me.profile} note={t('works.note')} noHead={Boolean(sub)}>{body}</CreatorStudio>;
+    if (inPage) return <CreatorStudio section="works" profile={me.profile} noHead={Boolean(sub)}>{body}</CreatorStudio>;
     return <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>{body}</PluginsPage>;
   }
 
@@ -435,7 +435,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
     const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : 'overview';
     return (
-      <CreatorStudio section={section} profile={me.profile} note={section === 'comments' ? t('studio.commentsNote') : section === 'followers' ? t('studio.followersNote') : undefined}>
+      <CreatorStudio section={section} profile={me.profile}>
         {section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
           : section === 'followers' ? <StudioFollowers profile={me.profile} />
             : <StudioOverview profile={me.profile} look={lookOfWork} />}

@@ -124,10 +124,10 @@ function useCommentsOn(works: Work[], look: (w: Work) => WorkLook, stamp = 0): S
 }
 
 /** A section of the dashboard: its name, the way to all of it, what it holds. */
-function Card({ title, all, wide = false, children, data }: { title: string; all?: () => void; wide?: boolean; children: React.ReactNode; data?: string }) {
+function Card({ title, all, children, data }: { title: string; all?: () => void; children: React.ReactNode; data?: string }) {
   const t = useT();
   return (
-    <section className={`${styles.card} ${wide ? styles.cardWide : ''}`} data-studio-card={data}>
+    <section className={styles.card} data-studio-card={data}>
       <header>
         <h2>{title}</h2>
         {all ? <button type="button" onClick={all}>{t('communityHome.seeAll')}<ChevronRight size={15} aria-hidden /></button> : null}
@@ -172,124 +172,139 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   const waiting = works.filter((w) => !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'));
   const latest = [...(live.length ? live : works)].sort((a, b) => (a.at < b.at ? 1 : -1))[0] ?? null;
   const latestComments = (said ?? []).filter((x) => x.comment.author.name !== profile?.name).slice(0, 4);
-  const stat = (key: string, label: string, value: number, go?: () => void) => {
+  /* a number of the summary: its word over it; pressed, where it comes from */
+  const metric = (key: string, label: string, value: number, go?: () => void) => {
     const inner = <><span>{label}</span><b>{compact(value, language)}</b></>;
-    return go ? <button key={key} type="button" className={styles.stat} onClick={go} data-studio-stat={key}>{inner}</button>
-      : <div key={key} className={styles.stat} data-studio-stat={key}>{inner}</div>;
+    return go ? <button key={key} type="button" className={styles.metric} onClick={go} data-studio-stat={key}>{inner}</button>
+      : <div key={key} className={styles.metric} data-studio-stat={key}>{inner}</div>;
   };
+  const todo = asked.length || waiting.length || drafts.length ? (
+    <Card title={t('studio.todo')} data="todo" all={() => showPluginsLine('publish')}>
+      <ul className={styles.todo}>
+        {[...asked, ...waiting].map((w) => {
+          const l = look(w);
+          const state = asked.includes(w) ? 'changes' : 'reviewing';
+          return (
+            <li key={w.key}>
+              <button type="button" onClick={() => openWork(w)} data-studio-todo={w.key}>
+                <span className={styles.thumb}>{l.cover}</span>
+                <span className={styles.todoWords}>
+                  <b>{l.title}</b>
+                  <small>{state === 'changes' ? (w.note || t('works.changesNone')) : `v${w.versions[0]?.version ?? w.version} · ${when(w.versions[0]?.at ?? w.at)}`}</small>
+                </span>
+                <span className={`${STATE} ${TONE[state]}`}>{t(w.pending && w.state === 'listed' ? (state === 'changes' ? 'works.pendingChanges' : 'works.pendingReviewing') : `works.${state}`)}</span>
+              </button>
+            </li>
+          );
+        })}
+        {drafts.map((d) => (
+          <li key={d.key}>
+            <button type="button" onClick={d.start} data-studio-draft={d.key}>
+              <span className={`${styles.thumb} ${styles.thumbDraft}`}><FileText size={17} aria-hidden /></span>
+              <span className={styles.todoWords}><b>{d.title}</b><small>{t(`works.kind_${d.kind}`)} · {t('works.draft')}</small></span>
+              <span className={`${STATE} ${TONE.drafts}`}>{t('works.drafts')}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  ) : null;
   return (
-    <div data-studio-overview="">
-      <div className={styles.stats}>
-        {stat('followers', t('studio.statFollowers'), profile?.followers ?? 0, () => showPluginsLine('studio', 'followers'))}
-        {stat('likes', t('studio.statLikes'), likes)}
-        {stat('comments', t('studio.statComments'), comments, () => showPluginsLine('studio', 'comments'))}
-        {stat('works', t('studio.statWorks'), live.length, () => showPluginsLine('publish'))}
-        {gets ? stat('gets', t('studio.statGets'), gets) : null}
-      </div>
-      <div className={styles.cards}>
-        {asked.length || waiting.length || drafts.length ? (
-          <Card title={t('studio.todo')} wide data="todo" all={() => showPluginsLine('publish')}>
-            <ul className={styles.todo}>
-              {[...asked, ...waiting].map((w) => {
-                const l = look(w);
-                const state = asked.includes(w) ? 'changes' : 'reviewing';
-                return (
-                  <li key={w.key}>
-                    <button type="button" onClick={() => openWork(w)} data-studio-todo={w.key}>
-                      <span className={styles.thumb}>{l.cover}</span>
-                      <span className={styles.todoWords}>
-                        <b>{l.title}</b>
-                        <small>{state === 'changes' ? (w.note || t('works.changesNone')) : `v${w.versions[0]?.version ?? w.version} · ${when(w.versions[0]?.at ?? w.at)}`}</small>
+    <div className={styles.board} data-studio-overview="">
+      {/* the numbers, as a studio's key metrics: one strip, each its word over it */}
+      <section className={styles.metrics} aria-label={t('studio.summary')}>
+        {metric('followers', t('studio.statFollowers'), profile?.followers ?? 0, () => showPluginsLine('studio', 'followers'))}
+        {metric('likes', t('studio.statLikes'), likes)}
+        {metric('comments', t('studio.statComments'), comments, () => showPluginsLine('studio', 'comments'))}
+        {metric('gets', t('studio.statGets'), gets)}
+        {metric('works', t('studio.statWorks'), live.length, () => showPluginsLine('publish'))}
+      </section>
+      <div className={styles.columns}>
+        <div className={styles.stack}>
+          <Card title={t('studio.latestWork')} data="latest" all={latest ? () => showPluginsLine('publish') : undefined}>
+            {latest ? (() => {
+              const l = look(latest);
+              const c = counts(latest);
+              const listed = latest.state === 'listed';
+              return (
+                <div className={styles.latest}>
+                  <div className={styles.latestTop}>
+                    <button type="button" className={styles.latestCover} onClick={() => openWork(latest)} aria-label={l.title}>{l.cover}</button>
+                    <div className={styles.latestWords}>
+                      <b>{l.title}</b>
+                      <span className={styles.latestLine}>
+                        <span className={`${STATE} ${TONE[latest.state]}`}>{t(`works.${latest.state}`)}</span>
+                        <span>v{latest.version} · {when(latest.at)}</span>
                       </span>
-                      <span className={`${STATE} ${TONE[state]}`}>{t(w.pending && w.state === 'listed' ? (state === 'changes' ? 'works.pendingChanges' : 'works.pendingReviewing') : `works.${state}`)}</span>
-                      <span className={styles.todoGo}>{state === 'changes' ? t('works.fix') : t('works.details')}<ChevronRight size={15} aria-hidden /></span>
+                      <span className={styles.latestActions}>
+                        <button type="button" className={styles.ghost} onClick={() => openWork(latest)}>{t('works.details')}</button>
+                        {l.onView && listed ? <button type="button" className={styles.ghost} onClick={l.onView}>{t('works.open')}<ArrowUpRight size={14} aria-hidden /></button> : null}
+                      </span>
+                    </div>
+                  </div>
+                  <dl className={styles.numbers}>
+                    <div><dt>{t('works.likes')}</dt><dd>{listed ? compact(c.likes, language) : '—'}</dd></div>
+                    <div><dt>{t('works.comments')}</dt><dd>{listed ? compact(c.comments, language) : '—'}</dd></div>
+                    <div><dt>{t('works.gets')}</dt><dd>{listed && l.gets != null ? compact(l.gets, language) : '—'}</dd></div>
+                  </dl>
+                </div>
+              );
+            })() : <FirstWork />}
+          </Card>
+          {todo}
+        </div>
+        <div className={styles.stack}>
+          <Card title={t('studio.latestComments')} data="comments" all={() => showPluginsLine('studio', 'comments')}>
+            {said === null ? <p className={styles.quiet}>…</p> : latestComments.length ? (
+              <ol className={styles.saidList}>
+                {latestComments.map(({ comment, work }) => (
+                  <li key={comment.id}>
+                    <button type="button" onClick={() => showPluginsLine('studio', 'comments')}>
+                      <span className={styles.saidFace}>{comment.author.avatar ? <img src={comment.author.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={comment.author.name} size={32} />}</span>
+                      <span className={styles.saidWords}>
+                        <span className={styles.saidHead}><b>{comment.author.displayName || comment.author.name}</b><span>· {ago(comment.createdAt, language)}</span></span>
+                        <span className={styles.saidBody}>{comment.body}</span>
+                        <small>{look(work).title}</small>
+                      </span>
                     </button>
                   </li>
-                );
+                ))}
+              </ol>
+            ) : <Quiet icon={MessageSquare} text={t('studio.noCommentsShort')} />}
+          </Card>
+          <Card title={t('studio.newFollowers')} data="followers" all={() => showPluginsLine('studio', 'followers')}>
+            {followers === null ? <p className={styles.quiet}>…</p> : followers.length ? (
+              <ol className={styles.followers}>
+                {followers.slice(0, 5).map((p) => (
+                  <li key={p.name}>
+                    <button type="button" onClick={() => showPluginsLine(`author:${p.name}`)}>
+                      <span className={styles.saidFace}>{p.avatar ? <img src={p.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={p.name} size={32} />}</span>
+                      <span className={styles.saidWords}><b>{p.displayName || p.name}</b><small>@{p.name}{p.headline ? ` · ${p.headline}` : ''}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            ) : <Quiet icon={Users} text={t('communityHome.peopleNone')} />}
+          </Card>
+          <Card title={t('studio.guides')} data="guides">
+            <ul className={styles.guides}>
+              {GUIDES.map((id) => {
+                const guide = TUTORIALS.find((x) => x.id === id);
+                return guide ? (
+                  <li key={id}><a href={tutorialUrl(guide, language)} target="_blank" rel="noreferrer">{t(`communityHome.tutorial_${id}_title`)}<ArrowUpRight size={14} aria-hidden /></a></li>
+                ) : null;
               })}
-              {drafts.map((d) => (
-                <li key={d.key}>
-                  <button type="button" onClick={d.start} data-studio-draft={d.key}>
-                    <span className={`${styles.thumb} ${styles.thumbDraft}`}><FileText size={17} aria-hidden /></span>
-                    <span className={styles.todoWords}><b>{d.title}</b><small>{t(`works.kind_${d.kind}`)} · {t('works.draft')}</small></span>
-                    <span className={`${STATE} ${TONE.drafts}`}>{t('works.drafts')}</span>
-                    <span className={styles.todoGo}>{t('works.continue')}<ChevronRight size={15} aria-hidden /></span>
-                  </button>
-                </li>
-              ))}
             </ul>
           </Card>
-        ) : null}
-        <Card title={t('studio.latestWork')} data="latest" all={latest ? () => showPluginsLine('publish') : undefined}>
-          {latest ? (() => {
-            const l = look(latest);
-            const c = counts(latest);
-            return (
-              <div className={styles.latest}>
-                <button type="button" className={styles.latestCover} onClick={() => openWork(latest)} aria-label={l.title}>{l.cover}</button>
-                <b className={styles.latestTitle}>{l.title}</b>
-                <span className={styles.latestLine}>
-                  <span className={`${STATE} ${TONE[latest.state]}`}>{t(`works.${latest.state}`)}</span>
-                  <span>v{latest.version} · {when(latest.at)}</span>
-                </span>
-                <dl className={styles.numbers}>
-                  <div><dt>{t('works.likes')}</dt><dd>{latest.state === 'listed' ? compact(c.likes, language) : '—'}</dd></div>
-                  <div><dt>{t('works.comments')}</dt><dd>{latest.state === 'listed' ? compact(c.comments, language) : '—'}</dd></div>
-                  {l.gets != null ? <div><dt>{t('works.gets')}</dt><dd>{compact(l.gets, language)}</dd></div> : null}
-                </dl>
-                <div className={styles.latestActions}>
-                  <button type="button" className={styles.ghost} onClick={() => openWork(latest)}>{t('works.details')}</button>
-                  {l.onView && latest.state === 'listed' ? <button type="button" className={styles.ghost} onClick={l.onView}>{t('works.open')}<ArrowUpRight size={14} aria-hidden /></button> : null}
-                </div>
-              </div>
-            );
-          })() : <FirstWork />}
-        </Card>
-        <Card title={t('studio.latestComments')} data="comments" all={() => showPluginsLine('studio', 'comments')}>
-          {said === null ? <p className={styles.quiet}>…</p> : latestComments.length ? (
-            <ol className={styles.saidList}>
-              {latestComments.map(({ comment, work }) => (
-                <li key={comment.id}>
-                  <button type="button" onClick={() => showPluginsLine('studio', 'comments')}>
-                    <span className={styles.saidFace}>{comment.author.avatar ? <img src={comment.author.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={comment.author.name} size={32} />}</span>
-                    <span className={styles.saidWords}>
-                      <span className={styles.saidHead}><b>{comment.author.displayName || comment.author.name}</b><span>· {ago(comment.createdAt, language)}</span></span>
-                      <span className={styles.saidBody}>{comment.body}</span>
-                      <small>{look(work).title}</small>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          ) : <p className={styles.quiet}>{t('studio.noComments')}</p>}
-        </Card>
-        <Card title={t('studio.newFollowers')} data="followers" all={() => showPluginsLine('studio', 'followers')}>
-          {followers === null ? <p className={styles.quiet}>…</p> : followers.length ? (
-            <ol className={styles.followers}>
-              {followers.slice(0, 5).map((p) => (
-                <li key={p.name}>
-                  <button type="button" onClick={() => showPluginsLine(`author:${p.name}`)}>
-                    <span className={styles.saidFace}>{p.avatar ? <img src={p.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={p.name} size={32} />}</span>
-                    <span className={styles.saidWords}><b>{p.displayName || p.name}</b><small>@{p.name}{p.headline ? ` · ${p.headline}` : ''}</small></span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          ) : <p className={styles.quiet}>{t('communityHome.peopleNone')}</p>}
-        </Card>
-        <Card title={t('studio.guides')} data="guides">
-          <ul className={styles.guides}>
-            {GUIDES.map((id) => {
-              const guide = TUTORIALS.find((x) => x.id === id);
-              return guide ? (
-                <li key={id}><a href={tutorialUrl(guide, language)} target="_blank" rel="noreferrer">{t(`communityHome.tutorial_${id}_title`)}<ArrowUpRight size={14} aria-hidden /></a></li>
-              ) : null;
-            })}
-          </ul>
-        </Card>
+        </div>
       </div>
     </div>
   );
+}
+
+/** Nothing here yet, in a card: its mark and a line. */
+function Quiet({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
+  return <p className={styles.quietBox}><Icon size={18} strokeWidth={1.6} aria-hidden /><span>{text}</span></p>;
 }
 
 /** Comments: everything said on the person's live works, the newest first, one work or all; each answered here. */

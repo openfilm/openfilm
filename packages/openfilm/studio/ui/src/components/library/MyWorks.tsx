@@ -34,7 +34,7 @@ export const TONE: Record<string, string> = {
   withdrawn: 'text-[var(--text-muted)] before:bg-[var(--text-faint)]',
   drafts: 'text-[var(--text-muted)] before:bg-[var(--text-faint)]',
 };
-const COLUMNS = 'grid-cols-[minmax(280px,1fr)_120px_150px_104px_64px_64px]';
+const COLUMNS = 'grid-cols-[minmax(280px,1fr)_120px_150px_104px_64px_64px_64px]';
 
 /** How a work looks where it is listed: its name in the person's language, its picture, a line of what it is, how
     many got it (when counted), and its page in the Community. Given by whoever knows the Community's lists (PluginsPane). */
@@ -126,14 +126,14 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   return (
     <div className="flex min-h-0 flex-col" data-my-works="">
       {/* the kinds of work, as a studio's tabs */}
-      <div className="mb-4 flex items-center gap-6 border-b border-[var(--frame-line,var(--border))]" role="tablist" aria-label={t('works.title')}>
+      {kinds.length > 1 ? <div className="mb-4 flex items-center gap-6 border-b border-[var(--frame-line,var(--border))]" role="tablist" aria-label={t('works.title')}>
         {(['all', ...kinds] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setState('all'); }} data-works-kind={k}
             className={`relative -mb-px h-10 text-[14px] font-semibold transition ${kind === k ? 'text-[var(--text)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
             {k === 'all' ? t('works.all') : t(`works.kind_${k}`)}
           </button>
         ))}
-      </div>
+      </div> : null}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="relative">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" aria-hidden />
@@ -151,12 +151,12 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
           groups={[{ choices: [{ value: 'updated', label: t('works.sortUpdated') }, { value: 'likes', label: t('works.sortLikes') }] }]} />
       </div>
       <div className="min-w-0 overflow-x-auto">
-        <div className={`grid ${COLUMNS} min-w-[780px] items-center gap-x-4 border-b border-[var(--border)] px-3 pb-2 text-[12px] font-medium text-[var(--text-faint)]`} role="row">
+        <div className={`grid ${COLUMNS} min-w-[850px] items-center gap-x-4 border-b border-[var(--border)] px-3 pb-2 text-[12px] font-medium text-[var(--text-faint)]`} role="row">
           <span>{t('works.colWork')}</span><span>{t('works.colState')}</span><span>{t('works.colVersion')}</span><span>{t('works.colUpdated')}</span>
-          <span className="text-right">{t('works.likes')}</span><span className="text-right">{t('works.comments')}</span>
+          <span className="text-right">{t('works.gets')}</span><span className="text-right">{t('works.likes')}</span><span className="text-right">{t('works.comments')}</span>
         </div>
         {!shown.length && !shownDrafts.length ? <p className="px-3 py-8 text-[14px] text-[var(--text-faint)]">{t('works.noneFiltered')}</p> : null}
-        <ul className="min-w-[780px]">
+        <ul className="min-w-[850px]">
           {shown.map((w) => { const l = look(w); return <WorkRow key={w.key} work={w} look={l} when={when} onOpen={() => onFocus(l.entry ?? w.entry ?? w.key)} onChanged={reload} ownSkills={ownSkills} onShareSkill={onShareSkill} />; })}
           {shownDrafts.map((d) => (
             <li key={d.key} className={`group grid ${COLUMNS} items-center gap-x-4 border-b border-[var(--border)] px-3 py-3`} data-work-draft={d.key}>
@@ -170,7 +170,7 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
               <span className={`inline-flex items-center gap-1.5 text-[13px] before:h-1.5 before:w-1.5 before:rounded-full ${TONE.drafts}`}>{t('works.drafts')}</span>
               <span className="text-[13px] text-[var(--text-faint)]">—</span>
               <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{when(d.at)}</span>
-              <span className="col-span-2 flex justify-end gap-1.5">
+              <span className="col-span-3 flex justify-end gap-1.5">
                 <button type="button" onClick={d.start} className="h-7 rounded-full border border-[var(--border)] px-3 text-[12.5px] text-[var(--text)] hover:bg-[var(--bg-field)]">{t('works.continue')}</button>
                 <button type="button" onClick={() => { try { localStorage.removeItem(d.key); } catch { /* off */ } setDrafts(readDrafts()); }} aria-label={t('works.deleteDraft')} title={t('works.deleteDraft')}
                   className="rounded-md p-1.5 text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={14} aria-hidden /></button>
@@ -277,6 +277,7 @@ function WorkRow({ work: given, look, when, onOpen, onChanged, ownSkills, onShar
           v{work.version}{work.pending ? <span className={`ml-1.5 text-[12px] ${work.pending === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--accent)]'}`}>· v{work.versions[0]?.version ?? ''} {t(`works.${work.pending}`)}</span> : null}
         </span>
         <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{when(work.at)}</span>
+        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' && look.gets != null ? look.gets.toLocaleString() : '—'}</span>
         <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' ? work.likes : '—'}</span>
         <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' ? work.comments : '—'}</span>
       </div>
