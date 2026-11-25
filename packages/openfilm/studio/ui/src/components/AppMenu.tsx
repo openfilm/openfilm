@@ -2,15 +2,15 @@
  * The app menu opens on click: Settings; where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
  * feedback; a star.
  *
- * As the account's menu (the sidebar's foot, the account button), it opens on who the person is: their picture and
- * name, their @name in the Community (who they are there), and the way to their profile there (where what they shared
- * is, and how its review goes; made there when they have none); then the other OpenFilm accounts signed in on this
- * computer, each switched to with one press, as X's and Notion's account menus have them, and adding one; then the
- * rest, and signing out of the account in use (the last used other one is used then). What they saved is the
- * Community's (its Saved).
+ * As the account's menu (the sidebar's foot, the account button), it opens as Manus's does, on two cards: the account in
+ * use (its picture, its name, its email, and ⇅), pressed, the accounts signed in on this computer at its side, the one
+ * in use ticked, each other switched to with one press, then adding one; under it, who the person is in the Community
+ * (their @name) with the way to their profile there in a button of its own (made there when they have none; their
+ * creator studio is reached from it). Then the rest, and signing out of the account in use (the last used other one is
+ * used then). What they saved is the Community's (its Saved).
  */
 import React from 'react';
-import { ChevronRight, LayoutDashboard, LogIn, LogOut, MessageSquare, Settings2, Star, UserPlus, UserRound, Users, X } from 'lucide-react';
+import { Check, ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Plus, Settings2, Star, UserRound, Users, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
 import { studioHost } from '@/lib/host';
@@ -33,6 +33,8 @@ import styles from './AppMenu.module.css';
 // Match the composer's side menus, including time to cross the small gap.
 const SIDE_GAP = 2;
 const SIDE_CLOSE_MS = 120;
+/** what opens at the menu's side: the Community's places (on hover), or the accounts (pressed, as Manus's) */
+type Side = 'community' | 'accounts';
 
 /**
  * Who the person is, on the account menu's button: signed in with a Community page, that page's picture and name (its
@@ -60,11 +62,13 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   const language = useLanguage();
   const popup = useClickOpen();
   const toast = useToast();
-  const [community, setCommunity] = React.useState(false);
+  const [side, setSide] = React.useState<Side | null>(null);
+  const community = side === 'community';
   const [position, setPosition] = React.useState<{ left: number; top: number } | null>(null);
   const trigger = React.useRef<HTMLButtonElement>(null);
   const panel = React.useRef<HTMLDivElement>(null);
   const communityTrigger = React.useRef<HTMLButtonElement>(null);
+  const accountsTrigger = React.useRef<HTMLButtonElement>(null);
   const flyout = React.useRef<HTMLDivElement>(null);
   const closeTimer = React.useRef<number | null>(null);
   const focused = React.useRef(false);
@@ -76,7 +80,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     if (closeTimer.current !== null) { window.clearTimeout(closeTimer.current); closeTimer.current = null; }
   }, []);
   React.useEffect(() => {
-    if (!popup.open) { stopTimer(); setCommunity(false); focused.current = false; }
+    if (!popup.open) { stopTimer(); setSide(null); focused.current = false; }
   }, [popup.open, stopTimer]);
   React.useEffect(() => stopTimer, [stopTimer]);
 
@@ -88,28 +92,39 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
   });
   const focusPanel = (sub = false) => requestAnimationFrame(() => (sub ? flyout.current : panel.current)?.focus({ preventScroll: true }));
   const dismiss = (restore = false) => {
-    stopTimer(); setCommunity(false); popup.dismiss();
+    stopTimer(); setSide(null); popup.dismiss();
     if (restore) trigger.current?.focus({ preventScroll: true });
     focused.current = false;
   };
-  const closeCommunity = (restore = false) => {
-    stopTimer(); setCommunity(false);
-    if (restore) communityTrigger.current?.focus({ preventScroll: true });
+  /* the side put away, focus back on what opened it */
+  const closeSide = (restore = false) => {
+    stopTimer();
+    const was = side;
+    setSide(null);
+    if (restore) (was === 'accounts' ? accountsTrigger : communityTrigger).current?.focus({ preventScroll: true });
   };
+  const closeCommunity = (restore = false) => { if (side === 'community') closeSide(restore); };
+  /* the Community's side, opened by the pointer, goes when it leaves for another line; the accounts' stay till pressed away */
   const hideCommunitySoon = () => {
     stopTimer();
-    closeTimer.current = window.setTimeout(() => { closeTimer.current = null; setCommunity(false); }, SIDE_CLOSE_MS);
+    closeTimer.current = window.setTimeout(() => { closeTimer.current = null; setSide((was) => (was === 'community' ? null : was)); }, SIDE_CLOSE_MS);
   };
   const openCommunity = (enter = false) => {
-    stopTimer(); setCommunity(true);
+    stopTimer(); setSide('community');
     if (enter) { popup.setOpen(true); focus(true); }
+  };
+  const openAccounts = (enter = false) => {
+    stopTimer();
+    if (side === 'accounts' && !enter) { setSide(null); return; }
+    setSide('accounts');
+    if (enter) focus(true);
   };
 
   React.useLayoutEffect(() => {
-    if (!community || !popup.open) { setPosition(null); return; }
+    if (!side || !popup.open) { setPosition(null); return; }
     const place = () => {
       const parent = panel.current?.getBoundingClientRect();
-      const row = communityTrigger.current?.getBoundingClientRect();
+      const row = (side === 'accounts' ? accountsTrigger : communityTrigger).current?.getBoundingClientRect();
       const child = flyout.current?.getBoundingClientRect();
       if (!parent || !row || !child) return;
       const edge = 8, gap = SIDE_GAP;
@@ -127,11 +142,11 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
-  }, [community, popup.open, language]);
+  }, [side, popup.open, language]);
 
   const onKeyDown = (event: React.KeyboardEvent, sub = false) => {
     if (event.key === 'Tab') { dismiss(); return; }
-    if (sub && event.key === 'ArrowLeft') { event.preventDefault(); event.stopPropagation(); closeCommunity(true); return; }
+    if (sub && event.key === 'ArrowLeft') { event.preventDefault(); event.stopPropagation(); closeSide(true); return; }
     if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     if (event.key === 'ArrowRight' && !sub) return;
     event.preventDefault(); event.stopPropagation();
@@ -181,7 +196,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     </button>
   );
   return <><Popover block={sidebar} placement={sidebar ? 'top' : account ? 'bottom' : 'auto'} clampToViewport={showsAccount} open={popup.open} onOpenChange={(next) => { if (next) popup.setOpen(true); else dismiss(focused.current); }} layer={10060}
-    onEscapeKeyDown={(event) => { event.stopPropagation(); if (community) closeCommunity(focused.current); else dismiss(focused.current); }}
+    onEscapeKeyDown={(event) => { event.stopPropagation(); if (side) closeSide(focused.current); else dismiss(focused.current); }}
     trigger={<button ref={trigger} data-account-trigger={showsAccount || undefined} data-sidebar-account={sidebar || undefined} type="button" aria-label={menuLabel} title={showsAccount ? menuLabel : undefined} aria-haspopup="menu" aria-expanded={popup.open} aria-controls={popup.open ? id : undefined}
       onClick={(event) => { event.stopPropagation(); popup.toggle(); if (!popup.open) { if (event.detail === 0) focus(); else focusPanel(); } }}
       onKeyDown={(event) => {
@@ -193,7 +208,8 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     </button>}>
     <div ref={panel} id={id} data-app-menu role="menu" tabIndex={-1} aria-label={menuLabel}
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
-      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} toast={toast} /> : null}
+      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} onPointerIn={hideCommunitySoon}
+        switcher={{ ref: accountsTrigger, open: side === 'accounts', onOpen: openAccounts, controls: `${id}-accounts` }} /> : null}
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
@@ -207,6 +223,11 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
       {showsAccount ? <AccountFoot row={row} /> : null}
     </div>
+    {side === 'accounts' ? <div ref={flyout} id={`${id}-accounts`} data-accounts-menu role="menu" tabIndex={-1} aria-label={t('appMenu.switchAccount')}
+      className={styles.accountsFlyout} style={{ left: position?.left ?? `calc(100% + ${SIDE_GAP}px)`, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+      onFocusCapture={() => { focused.current = true; popup.setOpen(true); }} onKeyDown={(event) => onKeyDown(event, true)} onBlur={onBlur}>
+      <AccountsList onPick={() => dismiss(true)} toast={toast} />
+    </div> : null}
     {community ? <div ref={flyout} id={`${id}-community`} data-community-menu role="menu" tabIndex={-1} aria-label={t('appMenu.community')}
       className={styles.flyout} style={{ left: position?.left ?? `calc(100% + ${SIDE_GAP}px)`, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
       onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
@@ -226,11 +247,17 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
 type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => React.ReactNode;
 
 /**
- * Who the person is, at the account menu's top, one line that is also the way on: signed in, their picture, their name
- * and their @name in the Community, and pressed, their profile there (made there when they have none); signed out (the
- * app is used without an account too), the way to sign in and what it is for. Read as the menu opens.
+ * Who the person is, at the account menu's top, as Manus's: signed in, a card of the account in use (its picture, its
+ * name, its email), pressed, the accounts at the menu's side (⇅ says so; a key from the environment is the one account,
+ * no ⇅); under it a card of who they are in the Community, their @name and the way to their profile in a button of its
+ * own (to make one when they have none). Signed out (the app is used without an account too), the way to sign in.
  */
-function AccountHead({ onPick, toast }: { onPick: () => void; toast: ReturnType<typeof useToast> }) {
+function AccountHead({ onPick, onPointerIn, switcher }: {
+  onPick: () => void;
+  /** the pointer on these cards: the Community's side, if open, goes */
+  onPointerIn: () => void;
+  switcher: { ref: React.RefObject<HTMLButtonElement | null>; open: boolean; onOpen: (enter?: boolean) => void; controls: string };
+}) {
   const t = useT();
   const service = useCommunityService();
   const { own } = useOpenFilmAccount();
@@ -242,7 +269,7 @@ function AccountHead({ onPick, toast }: { onPick: () => void; toast: ReturnType<
   if (!signedIn) {
     return (
       <>
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head="signed-out" onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
+        <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head="signed-out" onMouseEnter={onPointerIn} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
           <span className={styles.whoMark}><LogIn size={15} aria-hidden /></span>
           <span className={styles.whoWords}><b>{t('appMenu.signIn')}</b></span>
         </button>
@@ -251,85 +278,84 @@ function AccountHead({ onPick, toast }: { onPick: () => void; toast: ReturnType<
     );
   }
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
-  /* a service with no Community: who they are, and no way to a profile there is not */
-  if (service === 'unavailable') {
-    return (
-      <>
-        <div className={`${styles.who} ${styles.whoStill}`} data-account-head="no-community">
-          <Avatar src={own?.profile?.avatar} name={name} size={32} />
-          <span className={styles.whoWords}><b>{name}</b></span>
-        </div>
-        <div className="of-menu-sep" role="separator" />
-        <OtherAccounts onPick={onPick} toast={toast} />
-      </>
-    );
-  }
+  const email = own?.account && own.account !== name ? own.account : null;
+  const canSwitch = own?.source === 'file';
+  const words = <>
+    <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={36} />
+    <span className={styles.whoWords}><b>{name}</b>{email ? <small>{email}</small> : null}</span>
+  </>;
   return (
     <>
-      <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head={profile?.name ?? 'no-page'} onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
-        <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={32} />
-        <span className={styles.whoWords}>
-          <b>{name}</b>
-          {profile ? <small data-account-handle={profile.name}>@{profile.name}</small> : null}
-        </span>
-        <ChevronRight className={styles.whoGo} aria-hidden />
-      </button>
-      {/* their creator studio, as a social app's account menu has it under the profile (YouTube Studio, 创作中心) */}
-      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row="studio" onClick={() => { onPick(); openPlugins({ line: 'studio' }); }}>
-        <span className="of-menu-icon" aria-hidden><LayoutDashboard /></span><span className={styles.label}>{t('studio.title')}</span>
-      </button>
+      {canSwitch ? (
+        <button ref={switcher.ref} type="button" role="menuitem" tabIndex={-1} className={styles.accountCard} data-account-head="switch"
+          aria-haspopup="menu" aria-expanded={switcher.open} aria-controls={switcher.open ? switcher.controls : undefined} title={t('appMenu.switchAccount')}
+          onMouseEnter={onPointerIn}
+          onClick={(event) => switcher.onOpen(event.detail === 0)}
+          onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); switcher.onOpen(true); } }}>
+          {words}<ChevronsUpDown className={styles.cardMark} aria-hidden />
+        </button>
+      ) : <div className={`${styles.accountCard} ${styles.cardStill}`} data-account-head="one">{words}</div>}
+      {/* who they are in the Community, and their profile there in a button of its own (none where the service has no Community) */}
+      {service === 'unavailable' ? null : (
+        <div className={styles.profileCard} data-account-profile={profile?.name ?? ''} onMouseEnter={onPointerIn}>
+          <span className={styles.profileWords}>{profile ? <b data-account-handle={profile.name}>@{profile.name}</b> : <small>{t('appMenu.noCommunityPage')}</small>}</span>
+          <button type="button" role="menuitem" tabIndex={-1} className={styles.profileButton} data-account-row="profile" onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
+            {t(profile ? 'communityHome.profile' : 'communityHome.makeProfile')}
+          </button>
+        </div>
+      )}
       <div className="of-menu-sep" role="separator" />
-      <OtherAccounts onPick={onPick} toast={toast} />
     </>
   );
 }
 
 /**
- * The other OpenFilm accounts signed in on this computer, under the one in use: each its picture and name (its
- * Community page's, as kept from when it was last in use; else the website's; else its email), switched to with one
- * press (studio/server/accounts.mjs); then adding one, which opens the website in the browser, where the person says
- * yes as the account to add (its "use another account" when the browser is signed in as another).
+ * The accounts signed in on this computer, at the account menu's side (as Manus's): the one in use first, ticked; each
+ * other its picture and name (its Community page's, as kept from when it was last in use; else the website's; else
+ * its email), switched to with one press (studio/server/accounts.mjs); under a rule, adding one, which opens the website
+ * in the browser, where the person says yes as the account to add (its "use another account" when the browser is
+ * signed in as another).
  */
-function OtherAccounts({ onPick, toast }: { onPick: () => void; toast: ReturnType<typeof useToast> }) {
+function AccountsList({ onPick, toast }: { onPick: () => void; toast: ReturnType<typeof useToast> }) {
   const t = useT();
   const hook = useOpenFilmAccount();
   /* the kept Community pages, heard as they change */
   useOwnProfileSeen();
-  const others = hook.own?.others ?? [];
+  const own = hook.own;
+  const current = useOwnCommunityProfile(accountOf(own));
+  const others = own?.others ?? [];
   const adding = hook.signingIn?.provider === 'openfilm' && hook.signingIn.adding === true;
-  /* a key from the environment is not signed in here: no account to keep beside another */
-  if (hook.own?.source !== 'file') return null;
+  const line = (key: string, picture: string | null | undefined, name: string, email: string | null | undefined, on: boolean, run: () => void, title?: string) => (
+    <button key={key} type="button" role="menuitemradio" aria-checked={on} tabIndex={-1} className={styles.accountRow} data-account-other={on ? undefined : key} title={title} onClick={run}>
+      <Avatar src={picture} name={name} size={32} />
+      <span className={styles.whoWords}><b>{name}</b>{email && email !== name ? <small>{email}</small> : null}</span>
+      {on ? <Check className={styles.accountTick} aria-hidden /> : null}
+    </button>
+  );
+  const currentName = current?.displayName || own?.profile?.name || own?.account || 'OpenFilm';
   return (
     <>
-      <div role="group" aria-label={t('appMenu.otherAccounts')}>
-        {others.map((other) => {
-          const page = other.account ? profilesSeen.ownOf(other.account) : null;
-          const name = page?.displayName || page?.name || other.profile?.name || other.account || 'OpenFilm';
-          return (
-            <button key={other.id} type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-other={other.account ?? other.id}
-              title={other.account && other.account !== name ? `${t('appMenu.switchTo').replace('{name}', name)} · ${other.account}` : t('appMenu.switchTo').replace('{name}', name)}
-              onClick={async () => {
-                onPick();
-                if (await hook.switchAccount('openfilm', other.id)) toast.show(t('appMenu.switchedTo').replace('{name}', name));
-                else toast.showError(t('appMenu.switchFailed'));
-              }}>
-              <span className={styles.otherMark} aria-hidden><Avatar src={page?.avatar ?? other.profile?.avatar} name={name} size={20} /></span>
-              <span className={styles.label}>{name}</span>
-            </button>
-          );
-        })}
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={adding ? 'add-cancel' : 'add'}
-          onClick={() => {
-            onPick();
-            if (adding) { void hook.cancelSignIn('openfilm'); return; }
-            void hook.signIn('openfilm', { add: true });
-            toast.show(t('appMenu.addAccountHint'));
-          }}>
-          <span className="of-menu-icon" aria-hidden>{adding ? <X /> : <UserPlus />}</span>
-          <span className={styles.label}>{t(adding ? 'appMenu.addAccountCancel' : 'appMenu.addAccount')}</span>
-        </button>
-      </div>
+      {line('current', current?.avatar ?? own?.profile?.avatar, currentName, own?.account, true, onPick)}
+      {others.map((other) => {
+        const page = other.account ? profilesSeen.ownOf(other.account) : null;
+        const name = page?.displayName || page?.name || other.profile?.name || other.account || 'OpenFilm';
+        return line(other.account ?? other.id, page?.avatar ?? other.profile?.avatar, name, other.account, false, async () => {
+          onPick();
+          if (await hook.switchAccount('openfilm', other.id)) toast.show(t('appMenu.switchedTo').replace('{name}', name));
+          else toast.showError(t('appMenu.switchFailed'));
+        }, t('appMenu.switchTo').replace('{name}', name));
+      })}
       <div className="of-menu-sep" role="separator" />
+      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={adding ? 'add-cancel' : 'add'}
+        onClick={() => {
+          onPick();
+          if (adding) { void hook.cancelSignIn('openfilm'); return; }
+          void hook.signIn('openfilm', { add: true });
+          toast.show(t('appMenu.addAccountHint'));
+        }}>
+        <span className="of-menu-icon" aria-hidden>{adding ? <X /> : <Plus />}</span>
+        <span className={styles.label}>{t(adding ? 'appMenu.addAccountCancel' : 'appMenu.addAccount')}</span>
+      </button>
     </>
   );
 }

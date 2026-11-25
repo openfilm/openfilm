@@ -134,6 +134,8 @@ export const ko: Words = {
     addAccount: '계정 추가',
     addAccountHint: '브라우저에서 추가할 계정으로 허용하세요. 다른 계정이 보이면 그곳에서 ‘다른 계정 사용’을 누르세요.',
     addAccountCancel: '계정 추가 취소',
+    switchAccount: '계정 전환',
+    noCommunityPage: '아직 커뮤니티 페이지가 없습니다',
   },
   gallery: {
     verTitle: "버전 기록",

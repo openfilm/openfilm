@@ -139,6 +139,8 @@ export const ja: Words = {
     addAccount: 'アカウントを追加',
     addAccountHint: 'ブラウザーで、追加するアカウントとして許可してください。別のアカウントが表示されたら、そこで「別のアカウントを使う」を選びます。',
     addAccountCancel: 'アカウントの追加をキャンセル',
+    switchAccount: 'アカウントを切り替え',
+    noCommunityPage: 'コミュニティのページはまだありません',
   },
   gallery: {
     verTitle: "バージョン履歴",
