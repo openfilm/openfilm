@@ -8,8 +8,12 @@
  *   · updates: OpenFilm's own. Its news (the Community's, as the home page's banner has it) and a new version of the app
  *     downloaded and waiting for a restart.
  *
- * No messages, nothing live: how many are unread is asked every two minutes and when the window comes back to the front;
- * the lists when they are opened. What was read of the Community's is kept there; of the rest, on this computer.
+ * No messages, nothing live: the lists are read as a page starts, how many are unread is asked every two minutes and
+ * when the window comes back to the front (the lists read again when that changed), and the lists again when they are
+ * opened. What was read of the Community's is kept there; of the rest, on this computer.
+ *
+ * What was last told is kept on this computer too, so a page (each of the app's tabs is one) has it at once: opened,
+ * the panel shows it while the latest is read behind it; marked read in one page, it is read in the others.
  */
 import * as React from 'react';
 import { shareApi, type Submission } from './community-share';
@@ -39,6 +43,9 @@ const NEWS_NEW_MS = 14 * 86_400_000;
 const REVIEWS_KEY = 'openfilm.notices.reviews';
 const NEWS_KEY = 'openfilm.notices.news';
 const UPDATE_KEY = 'openfilm.notices.update';
+/* what was last told, for the next page to start from */
+const LAST_KEY = 'openfilm.notices.last';
+const LAST_SHAPE = 1;
 const TOLD: readonly Submission['state'][] = ['approved', 'declined', 'failed'];
 
 async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
@@ -53,20 +60,35 @@ function kept<T>(key: string): T | null {
 }
 function keep(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* read here, this time */ } }
 
+interface Last { shape: number; signedIn: boolean; unread: number; list: CommunityNotification[] | null; reviews: ReviewNotice[]; news: NewsNotice[] }
+function lastOf(raw: unknown): Last | null {
+  const l = raw as Partial<Last> | null;
+  if (!l || l.shape !== LAST_SHAPE || typeof l.signedIn !== 'boolean' || typeof l.unread !== 'number') return null;
+  if (!(l.list === null || Array.isArray(l.list)) || !Array.isArray(l.reviews) || !Array.isArray(l.news)) return null;
+  return l as Last;
+}
+const last = lastOf(kept(LAST_KEY));
+
 const store = {
   /** the Community's unread, and whether the person is signed in to it */
-  unread: 0,
-  signedIn: false,
+  unread: last?.unread ?? 0,
+  signedIn: last?.signedIn ?? false,
   /** the Community's latest (null: not read yet) */
-  list: null as CommunityNotification[] | null,
-  reviews: [] as ReviewNotice[],
-  news: [] as NewsNotice[],
+  list: last?.list ?? null as CommunityNotification[] | null,
+  reviews: last?.reviews ?? [] as ReviewNotice[],
+  news: last?.news ?? [] as NewsNotice[],
   update: null as UpdateNotice | null,
 };
 let version = 0;
 const listeners = new Set<() => void>();
-const changed = () => { version += 1; for (const l of listeners) l(); };
+const drawn = () => { version += 1; for (const l of listeners) l(); };
+const changed = () => {
+  keep(LAST_KEY, { shape: LAST_SHAPE, signedIn: store.signedIn, unread: store.unread, list: store.list, reviews: store.reviews, news: store.news } satisfies Last);
+  drawn();
+};
 let polling = false;
+/* the lists being read now, so that a page starting and the panel opening ask once */
+let reading: Promise<void> | null = null;
 
 /* the outcomes of the person's submissions not seen yet: the first time this computer reads them, all as seen */
 async function readReviews(): Promise<void> {
@@ -98,19 +120,36 @@ async function readNews(): Promise<void> {
 export async function checkNotifications(): Promise<void> {
   try {
     const r = await call<{ signedIn: boolean; unread: number }>('notifications/unread');
-    if (r.unread !== store.unread || r.signedIn !== store.signedIn) { store.unread = r.unread; store.signedIn = r.signedIn; changed(); }
+    if (r.unread !== store.unread || r.signedIn !== store.signedIn) {
+      store.unread = r.unread; store.signedIn = r.signedIn; changed();
+      /* something new, or someone signed in or out: the lists read again now, so they are there when opened */
+      await loadNotifications();
+      return;
+    }
   } catch { /* asked again later */ }
   await Promise.all([readReviews(), readNews()]);
 }
 
-/** Reads the latest of everything. */
-export async function loadNotifications(): Promise<void> {
-  try {
-    const r = await call<{ signedIn: boolean; notifications: CommunityNotification[]; unread: number }>('notifications');
-    store.list = r.notifications; store.unread = r.unread; store.signedIn = r.signedIn;
-  } catch { store.list = store.list ?? []; }
-  changed();
-  await Promise.all([readReviews(), readNews()]);
+/** Reads the latest of everything (once at a time: asked again while it is read, the same reading). */
+export function loadNotifications(): Promise<void> {
+  reading ??= (async () => {
+    try {
+      const r = await call<{ signedIn: boolean; notifications: CommunityNotification[]; unread: number }>('notifications');
+      store.list = r.notifications; store.unread = r.unread; store.signedIn = r.signedIn;
+    } catch { store.list = store.list ?? []; }
+    changed();
+    await Promise.all([readReviews(), readNews()]);
+  })().finally(() => { reading = null; });
+  return reading;
+}
+
+/* what another page of Studio was told (or marked read): this one shows the same */
+function fromAnotherPage(raw: string | null) {
+  let l: Last | null = null;
+  try { l = raw === null ? null : lastOf(JSON.parse(raw)); } catch { /* not one */ }
+  if (!l) return;
+  store.signedIn = l.signedIn; store.unread = l.unread; store.list = l.list; store.reviews = l.reviews; store.news = l.news;
+  drawn();
 }
 
 /** Marks these (none: all) read. */
@@ -134,13 +173,15 @@ export async function markNotificationsRead(ids?: string[]): Promise<void> {
   try { const r = await call<{ unread: number }>('notifications/read', 'POST', community ? { ids: community } : {}); store.unread = r.unread; changed(); } catch { /* shown read here; told again next time if not */ }
 }
 
-/* asked every two minutes while Studio is open, and as its window comes to the front; the app's update as it says */
+/* read as the page starts, asked every two minutes while Studio is open, and as its window comes to the front; the
+   app's update as it says */
 function poll() {
   if (polling || typeof window === 'undefined') return;
   polling = true;
-  void checkNotifications();
+  void loadNotifications();
   window.setInterval(() => { if (document.visibilityState === 'visible') void checkNotifications(); }, EVERY_MS);
   window.addEventListener('focus', () => { void checkNotifications(); });
+  window.addEventListener('storage', (e) => { if (e.key === LAST_KEY) fromAnotherPage(e.newValue); });
   studioHost?.update?.onChange((update) => {
     store.update = update ? { id: 'update', kind: 'update', createdAt: new Date().toISOString(), read: kept<string>(UPDATE_KEY) === update.version, update } : null;
     changed();

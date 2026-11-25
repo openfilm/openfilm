@@ -23,6 +23,3 @@
 .mark { display: grid; place-items: center; color: var(--text-muted); }
 .way:hover:not(:disabled) .mark { color: var(--text); }
 .label { overflow: hidden; max-width: 100%; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.examples { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 6px; color: var(--text-muted); font-size: 13px; }
-.examples:hover { background: var(--bg-hover); color: var(--text); }
-.examples:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

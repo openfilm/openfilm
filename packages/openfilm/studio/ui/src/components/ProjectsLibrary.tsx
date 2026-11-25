@@ -538,8 +538,7 @@ export function ProjectsPopover({
     <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
   );
   const ways: ProjectStartWays = {
-    busy: busy !== null, onNew: () => void newProject(null, 'edit'), onCanvas: () => void newProject(null, 'canvas'),
-    onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
+    busy: busy !== null, onNew: () => void newProject(null, 'edit'), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
   };
 
   const content = (

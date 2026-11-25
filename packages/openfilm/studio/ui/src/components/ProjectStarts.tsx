@@ -4,10 +4,11 @@
  *   `NewProjectButton`  the page's main button, at its head's right: its words make a blank film at once, the chevron
  *                       beside them opens the ways to bring one in (a folder of this computer, a repository, an
  *                       example film, which is the Community's: the examples are browsed and opened there, never here).
- *   `ProjectStarts`     while there is no project yet, in place of the list: the same ways, each a card to press.
+ *   `ProjectStarts`     while there is no project yet, in place of the list: the same four ways (an empty project, a
+ *                       folder, a repository, an example), each a card to press.
  */
 import * as React from 'react';
-import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Github, Plus, Shapes } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Github, Plus, SquarePlus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { openPlugins } from '@/lib/plugins-window';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -15,7 +16,7 @@ import styles from './ProjectStarts.module.css';
 
 export interface ProjectStartWays {
   busy: boolean;
-  onNew: () => void; onCanvas: () => void; onFolder: () => void; onGitHub: () => void;
+  onNew: () => void; onFolder: () => void; onGitHub: () => void;
 }
 
 /** The example films, in the Community (where each has its page: watched, copied into a project, pointed at). */
@@ -44,7 +45,7 @@ export function NewProjectButton({ busy, onNew, onFolder, onGitHub }: ProjectSta
   </>;
 }
 
-export function ProjectStarts({ busy, onNew, onCanvas, onFolder, onGitHub }: ProjectStartWays) {
+export function ProjectStarts({ busy, onNew, onFolder, onGitHub }: ProjectStartWays) {
   const t = useT();
   const mark = { size: 22, strokeWidth: 1.5, 'aria-hidden': true } as const;
   const way = (id: string, icon: React.ReactNode, label: string, run: () => void, making = false) => (
@@ -57,14 +58,11 @@ export function ProjectStarts({ busy, onNew, onCanvas, onFolder, onGitHub }: Pro
     <section className={styles.starts} aria-label={t('desktopNavigation.startTitle')} data-project-starts="">
       <h2>{t('projectBrowser.empty')}</h2>
       <div className={styles.row}>
-        {way('new', <Clapperboard {...mark} />, t('desktopNavigation.startBlank'), onNew, true)}
-        {way('canvas', <Shapes {...mark} />, t('desktopNavigation.startCanvas'), onCanvas, true)}
+        {way('new', <SquarePlus {...mark} />, t('desktopNavigation.startBlank'), onNew, true)}
         {way('folder', <FolderOpen {...mark} />, t('projects.openFolderShort'), onFolder)}
         {way('github', <Github {...mark} />, t('projects.githubShort'), onGitHub)}
+        {way('example', <Clapperboard {...mark} />, t('desktopNavigation.startExample'), openExampleFilms)}
       </div>
-      <button type="button" className={styles.examples} data-start="example" onClick={openExampleFilms}>
-        {t('desktopNavigation.startExample')}<ArrowUpRight size={14} strokeWidth={1.8} aria-hidden />
-      </button>
     </section>
   );
 }
