@@ -53,10 +53,11 @@ function ago(iso: string, language: string): string {
   return f.format(Math.round(s), 'second');
 }
 
-/* what a notification is about, opened: the maker's page, the thing (a skill's or plugin's page, a pack's, a film), one's
-   own profile (a review), the news's link */
+/* what a notification is about, opened: the maker's page, the thing (a skill's or plugin's page, a pack's, a film), the
+   work a review is of in the creator studio's 作品管理 (its note, its versions, what to do next), the news's link */
 function openWhat(n: Notice) {
-  if (n.kind === 'review' || (n.kind === 'featured' && !n.entry)) { showPluginsLine('me'); return; }
+  if (n.kind === 'review') { showPluginsLine('publish', n.work ?? null); return; }
+  if (n.kind === 'featured' && !n.entry) { showPluginsLine('me'); return; }
   if (n.kind === 'update') return;
   if (n.kind === 'news') {
     const link = n.news.link;

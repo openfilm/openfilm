@@ -667,9 +667,10 @@ export function readmePictures(text) {
  * A project's files by the part of a shared film each belongs to. A file the film plays is its edit's, even when a
  * board shows it too, and so are its description (README.md) and the pictures that shows, and the film's own render (`<folder>.mp4` beside film.html, as `openfilm render` writes
  * it), which its page in the Community plays; a file only a board shows is the canvas's; the rest is other media. `left`: what cannot go and
- * why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one file may be).
+ * why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one file may be),
+ * with the part it would have gone in (one the film plays stops it being shared: filmShareable).
  * @param {string} root
- * @returns {Promise<{ edit: FilmFile[], canvas: FilmFile[], media: FilmFile[], left: { path: string, why: 'empty' | 'name' | 'too-big' }[] }>}
+ * @returns {Promise<{ edit: FilmFile[], canvas: FilmFile[], media: FilmFile[], left: { path: string, why: 'empty' | 'name' | 'too-big', part: 'edit' | 'canvas' | 'media' }[] }>}
  */
 export async function filmParts(root) {
   /* everything an exported project takes (links followed to the media itself), without its history or conversations */
@@ -703,9 +704,9 @@ export async function filmParts(root) {
       : BOARD.test(file.name) || shown.has(file.name) ? 'canvas'
         : file.name.startsWith('.film/') ? null : 'media';
     if (!part) continue;
-    if (!filmPath(file.name)) out.left.push({ path: file.name, why: 'name' });
-    else if (!file.size) out.left.push({ path: file.name, why: 'empty' });
-    else if (file.size > FILM_LIMITS.fileBytes) out.left.push({ path: file.name, why: 'too-big' });
+    if (!filmPath(file.name)) out.left.push({ path: file.name, why: 'name', part });
+    else if (!file.size) out.left.push({ path: file.name, why: 'empty', part });
+    else if (file.size > FILM_LIMITS.fileBytes) out.left.push({ path: file.name, why: 'too-big', part });
     else out[part].push(file);
   }
   return out;
@@ -733,10 +734,14 @@ const sum = (/** @type {FilmFile[]} */ files) => ({ files: files.length, bytes: 
 export async function filmShareable(root) {
   const parts = await filmParts(root);
   const edit = sum(parts.edit), canvas = sum(parts.canvas), media = sum(parts.media);
-  /** @type {{ parts: { edit: { files: number, bytes: number }, canvas: { files: number, bytes: number } | null, media: { files: number, bytes: number } | null }, limits: typeof FILM_LIMITS, left: { path: string, why: string }[], problem?: string, file?: string }} */
+  /** @type {{ parts: { edit: { files: number, bytes: number }, canvas: { files: number, bytes: number } | null, media: { files: number, bytes: number } | null }, limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], problem?: string, file?: string }} */
   const out = { parts: { edit, canvas: canvas.files ? canvas : null, media: media.files ? media : null }, limits: FILM_LIMITS, left: parts.left };
   /* a film.html alone plays nothing: what it plays is what is shared */
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.film/')).length < 2) return { ...out, problem: 'no-film' };
+  /* a file the film plays that cannot go (empty, a name the Community does not take, too large): shared without it,
+     the film would not play, so it is said before anything is sent, with the file */
+  const played = parts.left.find((file) => file.part === 'edit');
+  if (played) return { ...out, problem: `left-${played.why}`, file: played.path };
   if (edit.bytes > FILM_LIMITS.bytes) return { ...out, problem: 'too-big' };
   if (edit.files > FILM_LIMITS.files) return { ...out, problem: 'too-many' };
   const secret = await secretIn(parts.edit);

@@ -35,7 +35,9 @@ export interface CommunityNotification {
   comment?: { id: string; excerpt: string };
 }
 /** A review of something the person shared, its outcome told once. */
-export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'failed'; title: string; note?: string }
+export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'failed' | 'withdrawn'; title: string; note?: string;
+  /** the work it is of, as 作品管理 knows it (its key there: the film's, the pack's, the code's, the first item's id) */
+  work?: string }
 export interface NewsNotice { id: string; kind: 'news'; createdAt: string; read: boolean; news: News }
 export interface UpdateNotice { id: string; kind: 'update'; createdAt: string; read: boolean; update: HostUpdate }
 export type Notice = CommunityNotification | ReviewNotice | NewsNotice | UpdateNotice;
@@ -108,12 +110,14 @@ async function readReviews(): Promise<void> {
   let submissions: Submission[];
   try { submissions = (await shareApi.submissions()).submissions; } catch { return; }
   if (began !== era) return;
-  const told = submissions.filter((s) => TOLD.includes(s.state));
+  /* taken back by its author: theirs, nothing to tell; taken down by the Community (its note says why): told */
+  const told = submissions.filter((s) => TOLD.includes(s.state) || (s.state === 'withdrawn' && Boolean(s.note)));
   let seen = kept<Record<string, string>>(reviewsKey());
   if (!seen) { seen = Object.fromEntries(told.map((s) => [s.id, s.state])); keep(reviewsKey(), seen); }
   store.reviews = told.map((s): ReviewNotice => ({
     id: `review:${s.id}`, kind: 'review', createdAt: s.updatedAt || s.createdAt, read: seen![s.id] === s.state,
     state: s.state as ReviewNotice['state'], title: s.film?.title ?? s.pack?.title ?? s.title, ...(s.note ? { note: s.note } : {}),
+    ...((s.film?.id ?? s.tutorial?.id ?? s.code?.id ?? s.pack?.id ?? s.items[0]?.id) ? { work: s.film?.id ?? s.tutorial?.id ?? s.code?.id ?? s.pack?.id ?? s.items[0]?.id } : {}),
   }));
   changed();
 }

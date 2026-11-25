@@ -16,7 +16,7 @@ import { keepFilmName, namesFor, shareApi, sharedFilmName, wordsOf, type AskedSh
 import { OWN_KINDS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, pickFromComputer, savedActions } from '@/lib/saved';
 import { api, type Project } from '@/api';
-import { AREA, FIELD, FILM_KINDS, FILM_PROBLEM, PROBLEM, YouStep, length, size, useDraft, useSaid, useSharing, useWho } from './CommunityShare';
+import { AREA, FIELD, FILM_KINDS, FILM_PROBLEM, PROBLEM, PublishBusy, YouStep, length, size, useDraft, useSaid, useSharing, useWho } from './CommunityShare';
 import { MakerMark } from './CommunityHome';
 import { ArticleBody, parseDoc } from './Article';
 
@@ -223,6 +223,9 @@ type PackWords = { titles: Record<string, string>; about: string; asPack: boolea
  * Files of the library published, as a pack when there are several (a pack of one's own always): its files, each with
  * its name (its folders the pack's parts); then its name, words, tags and where it comes from; then its rights.
  */
+/** The most one share of media holds (the Community's own limit): more is split into several packs. */
+const PACK_MAX_ITEMS = 40;
+
 export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const language = useLanguage();
@@ -254,8 +257,11 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
     : w.source === 'ai' ? (w.from.trim().length >= 2 ? { kind: 'ai', tool: w.from.trim() } : null)
       : /^https:\/\/\S+$/.test(w.from.trim()) ? { kind: 'cc0', url: w.from.trim() } : null);
   const about = w.about.trim();
+  /* the Community takes at most this many in one share (its own limit, studio/server community-share SHARE_MAX_ITEMS):
+     said at the first step, not found out at the last */
+  const over = good.length > PACK_MAX_ITEMS;
   const ok = {
-    files: good.length > 0 && good.every((it) => titleOf(it).trim()),
+    files: good.length > 0 && !over && good.every((it) => titleOf(it).trim()),
     title: !pack || w.packTitle.trim().length > 0,
     about: about.length >= 10 && about.length <= 300,
     source: Boolean(sourceOf()),
@@ -285,7 +291,7 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
       aside={signedIn && !sharing.done ? <Aside cover={cover} title={shownTitle} about={about}
         meta={pack ? `${t('works.kind_pack')} · ${t('works.items').replace('{n}', String(good.length))}` : t('works.kind_media')}
         checks={[
-          { key: 'files', ok: ok.files, text: found ? t('publish.checkFiles').replace('{n}', String(good.length)) : t('assetDrawer.shareChecking') },
+          { key: 'files', ok: ok.files, text: !found ? t('assetDrawer.shareChecking') : over ? t('publish.checkTooMany').replace('{n}', String(PACK_MAX_ITEMS)) : t('publish.checkFiles').replace('{n}', String(good.length)) },
           { key: 'title', ok: ok.title && Boolean(shownTitle), text: t('publish.checkTitle') },
           { key: 'about', ok: ok.about, text: t('publish.checkAbout') },
           { key: 'source', ok: ok.source, text: t('publish.checkSource') },
@@ -304,6 +310,11 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
             <p className="mt-6 inline-flex items-center gap-2 text-[14px] text-[var(--text-muted)]"><Loader2 size={14} className="animate-spin" aria-hidden />{t('assetDrawer.shareChecking')}</p>
           ) : (
             <>
+              {over ? (
+                <p role="alert" className="mt-5 flex items-start gap-2 rounded-[12px] bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--text)]" data-share-too-many={good.length}>
+                  <CircleAlert size={15} className="mt-[3px] shrink-0 text-[var(--warn)]" aria-hidden />{t('publish.tooMany').replace('{n}', good.length.toLocaleString()).replace('{max}', String(PACK_MAX_ITEMS))}
+                </p>
+              ) : null}
               {good.length > 1 ? (
                 <label className="mt-5 flex items-center gap-2 text-[14px] text-[var(--text)]">
                   <input type="checkbox" checked={w.asPack} onChange={(e) => setW({ ...w, asPack: e.target.checked })} />{t('assetDrawer.sharePack').replace('{n}', String(good.length))}
@@ -555,6 +566,15 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
           ) : (
             <>
               <div className="mt-5 flex flex-col gap-2.5">{(['edit', 'canvas', 'media'] as const).map(part)}</div>
+              {film.left.length ? (
+                <div className="mt-4 rounded-[12px] border border-[var(--border)] px-4 py-3" data-film-left={film.left.length}>
+                  <p className="text-[13px] font-medium text-[var(--text)]">{t('publish.filmLeft').replace('{n}', String(film.left.length))}</p>
+                  <ul className="mt-1 flex flex-col gap-0.5 text-[12.5px] text-[var(--text-muted)]">
+                    {film.left.slice(0, 8).map((f) => <li key={f.path} className="min-w-0 truncate">{f.path}: {t(`publish.filmLeft_${f.why.replace('-', '_')}`)}</li>)}
+                    {film.left.length > 8 ? <li>…</li> : null}
+                  </ul>
+                </div>
+              ) : null}
               <div className="mt-4">
                 <span className="block h-1.5 overflow-hidden rounded-full bg-[var(--bg-field)]"><span className={`block h-full rounded-full ${over ? 'bg-[var(--warn)]' : 'bg-[var(--text-muted)]'}`} style={{ width: `${Math.min(100, (total.bytes / film.limits.bytes) * 100)}%` }} /></span>
                 <p className={`mt-1.5 text-[12.5px] tabular-nums ${over ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`} data-film-total={total.files}>
@@ -794,12 +814,18 @@ export function PublishWindow({ asked, ownSkills, onShareSkill, onGithub, onClos
   }
   if ('paths' in now) return <PackPublish key={now.paths.join('\n')} paths={now.paths} onClose={onClose} onDone={onDone} />;
   if ('film' in now) return <FilmPublish key={now.film} projectId={now.film} onClose={onClose} onDone={onDone} />;
-  return <Shell kind="tutorial" title={t('publish.titleTutorial')} onClose={onClose}>{renderTutorial(onDone)}</Shell>;
+  return <BusyShell kind="tutorial" title={t('publish.titleTutorial')} onClose={onClose}>{renderTutorial(onDone)}</BusyShell>;
+}
+
+/* a window whose steps are another's (a tutorial's, a plugin's or skill's): not closed while what it shares is on its way */
+function BusyShell({ kind, title, onClose, children }: { kind: string; title: string; onClose: () => void; children: React.ReactNode }) {
+  const [busy, setBusy] = React.useState(false);
+  return <Shell kind={kind} title={title} onClose={onClose} closable={!busy}><PublishBusy.Provider value={setBusy}>{children}</PublishBusy.Provider></Shell>;
 }
 
 /** A plugin's or skill's own steps (library/CommunityShare CodeShareFlow, PluginsPane SkillShare) in the same window. */
 export function CodeWindow({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const t = useT();
-  return <Shell kind="code" title={t('publish.titleCode')} onClose={onClose}><div className="mx-auto max-w-[720px]">{children}</div></Shell>;
+  return <BusyShell kind="code" title={t('publish.titleCode')} onClose={onClose}><div className="mx-auto max-w-[720px]">{children}</div></BusyShell>;
 }
 

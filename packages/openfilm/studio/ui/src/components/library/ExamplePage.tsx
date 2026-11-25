@@ -35,7 +35,8 @@ function FilmDescription({ id, title }: { id: string; /** its name: a README's f
       const dot = id.indexOf('.');
       if (dot < 1) return;
       const film = `example:${id.slice(0, dot)}/${id.slice(dot + 1)}`;
-      const meta = (await tutorialsApi.list()).find((d) => d.film === film);
+      /* only the film's own maker's: anyone may name a film in a document, and its page shows its maker's words alone */
+      const meta = (await tutorialsApi.list()).find((d) => d.film === film && d.owner.toLowerCase() === id.slice(0, dot).toLowerCase());
       if (!meta || !live) return;
       const read = await tutorialsApi.read(meta.owner, meta.name);
       const pictures = new Map(read.pictures.map((p) => [p.path.toLowerCase(), p.url]));

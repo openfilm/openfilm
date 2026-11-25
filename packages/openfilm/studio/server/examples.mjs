@@ -43,8 +43,9 @@ import { fetchCommunityIndex } from './community-index.mjs';
 
 export const EXAMPLES_INDEX = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
 const DEFAULT_REPO = { owner: 'openfilm', repo: 'examples', branch: 'main' };
-/* an index read is kept a while; one that failed is tried again sooner */
-const KEEP_MS = 10 * 60 * 1000;
+/* an index read is kept a while (what the Community approves shows within it; the service keeps its index a minute),
+   one that failed is tried again sooner */
+const KEEP_MS = 2 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
 const NAME = /^[\w.-]+$/;
 /** The copy of GitHub's index and its posters that comes with OpenFilm (`pnpm examples:sync`). */

@@ -44,14 +44,15 @@ export interface Submission {
 }
 /** What of a project a shared film can hold: its edit always; its canvas and the rest of its media when chosen. */
 export type FilmPart = 'edit' | 'canvas' | 'media';
-export type FilmProblem = 'no-film' | 'too-big' | 'too-many' | 'secret';
+export type FilmProblem = 'no-film' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
   title: string; duration?: number;
   parts: { edit: Held; canvas: Held | null; media: Held | null };
   limits: { files: number; bytes: number; fileBytes: number };
-  left: { path: string; why: string }[];
+  /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
+  left: { path: string; why: 'empty' | 'name' | 'too-big'; part: 'edit' | 'canvas' | 'media' }[];
   problem?: FilmProblem; file?: string;
 }
 export interface FilmRequest { language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string }

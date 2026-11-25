@@ -103,7 +103,7 @@ test('a project\'s files by the part of a film each is: what it plays, what only
   /* the clip is on a board too, and is the edit's; a note's earlier words are not files */
   assert.deepEqual(parts.canvas.map((f) => f.name), ['.film/canvas.json', '.film/canvases/b2.json', 'assets/board only.png', 'assets/gen-1.png', 'assets/gen-2.png']);
   assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov']);
-  assert.deepEqual(parts.left, [{ path: 'assets/empty.txt', why: 'empty' }]);
+  assert.deepEqual(parts.left, [{ path: 'assets/empty.txt', why: 'empty', part: 'media' }]);
   const every = [...parts.edit, ...parts.canvas, ...parts.media].map((f) => f.name);
   assert.ok(!every.some((name) => /history|chat|logs|cache|\.film\/id/.test(name)));
   const shown = await filmShareable(root);
@@ -122,6 +122,14 @@ test('a film\'s description, its README.md, goes with its edit always, and so do
   assert.deepEqual(parts.edit.map((f) => f.name), ['.film/settings.json', '.film/subtitles.json', 'Readme.md', 'assets/clip.mp4', 'assets/still.png', 'film.html', 'pictures/sea.jpg', 'pictures/two boats.png']);
   assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov', 'pictures/unshown.jpg']);
   assert.deepEqual(readmePictures('![a](pictures/a.jpg) ![b](./b.png) ![c](data:image/png;base64,AA) ![d](/abs.png) ![e](pictures/a.jpg)'), ['pictures/a.jpg', 'b.png']);
+});
+
+test('a file the film plays that cannot go (empty, too large, a name not taken) stops it being shared, and says which', async (t) => {
+  const { root } = project(t, { more: { 'assets/still.png': '' } });
+  const shown = await filmShareable(root);
+  assert.equal(shown.problem, 'left-empty');
+  assert.equal(shown.file, 'assets/still.png');
+  assert.deepEqual(shown.left.find((f) => f.path === 'assets/still.png'), { path: 'assets/still.png', why: 'empty', part: 'edit' });
 });
 
 test('what stands in the way of sharing a film: none to share, or a key left in a file of it', async (t) => {

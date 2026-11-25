@@ -16,7 +16,11 @@ export function slugOf(words: string): string {
 export function namesFor(items: { title: string; media: string | null }[], stamp = Date.now().toString(36)): string[] {
   const taken = new Set<string>();
   return items.map((item, i) => {
-    const base = slugOf(item.title) || `${item.media ?? 'media'}-${stamp}${i ? i.toString(36) : ''}`;
+    /* a pack's name is at most 30 (the Community's rule for packs), cut where a word ends; an item's as it always was
+       (its name is what makes its next version its own, so it never changes) */
+    const full = slugOf(item.title);
+    const cut = item.media !== 'pack' || full.length <= 30 ? full : full[30] === '-' ? full.slice(0, 30) : full.slice(0, 30).replace(/-[^-]*$/, '') || full.slice(0, 30);
+    const base = cut.replace(/-+$/, '') || `${item.media ?? 'media'}-${stamp}${i ? i.toString(36) : ''}`;
     let name = base;
     for (let n = 2; taken.has(name); n += 1) name = `${base.slice(0, 36)}-${n}`;
     taken.add(name);

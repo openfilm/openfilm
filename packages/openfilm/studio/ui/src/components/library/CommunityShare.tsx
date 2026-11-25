@@ -29,6 +29,9 @@ import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 import { MenuSelect } from '../MenuSelect';
 
+/** How to make a skill or a plugin the Community takes (openfilm.dev's guide). */
+const GUIDE_CODE = 'https://openfilm.dev/docs/community/skills/';
+
 /* a name in the Community: 3 to 30 lowercase letters and digits, words joined by single underscores, a letter at least */
 const NAME = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/;
 export const FIELD = 'h-9 min-w-0 rounded-[8px] border border-[var(--border)] bg-transparent px-3 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
@@ -130,6 +133,12 @@ export function YouStep({ state }: { state: ReturnType<typeof useWho> }) {
   );
 }
 
+/**
+ * Whether a share is being sent in the window round it (PublishFlows' windows): told by every share as it starts and
+ * ends, so the window is not closed (Esc, a press beside it, its cross) while files are on their way, nor the step left.
+ */
+export const PublishBusy = React.createContext<(busy: boolean) => void>(() => {});
+
 /** A share started once, then asked how far it is until it ends. `said`: what went wrong, in the editor's words. */
 export function useSharing(said: (code: string | null | undefined, message: string) => string) {
   const [job, setJob] = React.useState<ShareJob | null>(null);
@@ -150,6 +159,8 @@ export function useSharing(said: (code: string | null | undefined, message: stri
     void asked.then(({ job: id }) => follow(id, onDone), (e) => setError(said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)))).finally(() => setStarting(false));
   };
   const busy = starting || (job !== null && job.state !== 'done' && job.state !== 'failed');
+  const tell = React.useContext(PublishBusy);
+  React.useEffect(() => { tell(busy); return () => tell(false); }, [busy, tell]);
   return { job, busy, done: job?.state === 'done', error, start };
 }
 
@@ -191,10 +202,10 @@ function SendStep({ agree, license, ready, sharing, doneText, onShare, onDone }:
   );
 }
 
-const Back = ({ onClick }: { onClick: () => void }) => {
+const Back = ({ onClick, disabled = false }: { onClick: () => void; /** a share on its way: not left until it ends */ disabled?: boolean }) => {
   const t = useT();
   return (
-    <button type="button" onClick={onClick} className="-ml-1 mb-4 flex h-8 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-[14px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+    <button type="button" onClick={onClick} disabled={disabled} className="-ml-1 mb-4 flex h-8 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-[14px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-40">
       <ArrowLeft size={14} />{t('gallery.back')}
     </button>
   );
@@ -223,6 +234,7 @@ export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) =
 export const FILM_KINDS = ['launch', 'explainer', 'slides', 'captions', 'ads', 'commerce', 'music'] as const;
 export const FILM_PROBLEM: Record<string, string> = {
   'no-film': 'shareFilmProblem_no_film', 'too-big': 'shareFilmProblem_too_big', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
+  'left-empty': 'shareFilmProblem_left_empty', 'left-name': 'shareFilmProblem_left_name', 'left-too-big': 'shareFilmProblem_left_too_big',
 };
 
 const STATE_TONE: Record<SubmissionState, string> = {
@@ -243,9 +255,11 @@ const TAKEN_BACK: readonly SubmissionState[] = ['uploading', 'reviewing', 'appro
  * who they are; what it is and where its files come from; their word and the button. What the checks here found
  * (`findings`, src/community-scan.mjs) is said before it goes; the service checks again and reviewers read it.
  */
-export function CodeShareFlow({ skill, findings = [], onDone }: {
+export function CodeShareFlow({ skill, findings = [], missing = [], onDone }: {
   skill?: { uid: string; name: string; title: string; about: string; kind: CodeKind };
   findings?: Array<{ severity: 'high' | 'medium' | 'low'; rule: string; file: string; line?: number; quote: string }>;
+  /** what its folder lacks that the Community's listing shows (the same check `openfilm publish` makes) */
+  missing?: ReadonlyArray<'description' | 'title' | 'version' | 'license'>;
   onDone: () => void;
 }) {
   const t = useT();
@@ -277,10 +291,18 @@ export function CodeShareFlow({ skill, findings = [], onDone }: {
   };
   return (
     <div data-code-share={skill?.uid ?? 'github'}>
-      <Back onClick={onDone} />
+      <Back onClick={onDone} disabled={sharing.busy} />
       <h3 className="mb-2 text-[18px] font-semibold text-[var(--text)]">{skill ? t('assetDrawer.publishOne').replace('{name}', skill.title) : t('assetDrawer.codeShareGithubTitle')}</h3>
       <YouStep state={you} />
       <Step n={2} title={t('assetDrawer.codeShareWhat')} done={written}>
+        {/* what its folder lacks, said as `openfilm publish` says it: a version above all, or its next one cannot follow */}
+        {missing.length ? (
+          <div className="mb-3 rounded-[8px] border border-[var(--border)] px-3 py-2 text-[13.5px] text-[var(--text)]" data-code-missing={missing.join(' ')}>
+            <p>{t('assetDrawer.codeShareMissing')}</p>
+            <ul className="mt-1 flex flex-col gap-0.5 text-[13px] text-[var(--text-muted)]">{missing.map((m) => <li key={m}>· {t(`assetDrawer.codeShareMissing_${m}`)}</li>)}</ul>
+            <a href={GUIDE_CODE} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[13px] text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text)]">{t('assetDrawer.codeShareGuide')}</a>
+          </div>
+        ) : null}
         {high.length ? (
           <div className="mb-3 rounded-[8px] bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-3 py-2 text-[13.5px] text-[var(--text)]">
             <p>{t('assetDrawer.codeShareHigh').replace('{n}', String(high.length))}</p>
@@ -559,7 +581,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
   };
   return (
     <div data-tutorial-share="">
-      <Back onClick={onDone} />
+      <Back onClick={onDone} disabled={sharing.busy} />
       <h3 className="mb-1 text-[18px] font-semibold text-[var(--text)]">{t(lesson ? 'tutorial.lessonTitle' : 'tutorial.shareTitle')}</h3>
       <p className="mb-2 text-[14px] leading-relaxed text-[var(--text-muted)]">{t(lesson ? 'tutorial.lessonNote' : 'tutorial.shareNote')}</p>
       <YouStep state={you} />

@@ -610,6 +610,14 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
             : <SkillCover skill={k} title={words(k).title} playing={hover} />),
         })),
+        /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches and connectors, not those
+           still to come) are its works too, on its page as anyone's plugins are on theirs, each opening its own page */
+        ...(byOpenFilm(who) ? own.filter((p) => !p.skill && ownBench(p) && !p.soon && matches(pluginWords(p).title, pluginWords(p).summary, p.id)).map((p): CreatorResource => ({
+          key: `plugin:${p.id}`, kind: 'plugins', title: pluginWords(p).title, summary: pluginWords(p).summary,
+          meta: t(p.mcpServers ? 'assetDrawer.shelfConnectors' : 'assetDrawer.shelfEditors'), icon: <WorkbenchMark plugin={p} size={56} />,
+          cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={p} size={64} /></span>,
+          onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
+        })) : []),
         /* a pack is one work: what it holds is its own page */
         ...theirPacks.map((p): CreatorResource => {
           const held = packItems(library, p);
@@ -1745,7 +1753,7 @@ function SkillShare({ skill, title, about, onDone }: { skill: SkillEntry; title:
   const found = check === 'failed' ? null : check;
   return (
     <CodeShareFlow skill={{ uid: skill.uid, name: skill.name, title, about: about || skill.description || '', kind: found?.kind ?? 'skill' }}
-      findings={found?.findings ?? []} onDone={onDone} />
+      findings={found?.findings ?? []} missing={found?.missing ?? []} onDone={onDone} />
   );
 }
 
