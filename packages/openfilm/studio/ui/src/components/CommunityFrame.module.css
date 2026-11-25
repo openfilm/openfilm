@@ -66,3 +66,17 @@
 .frame :global([data-get-button]) { height: 30px; min-width: 0; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; }
 .frame :global([data-get-button]):hover:not(:disabled) { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); filter: none; }
 .frame :global([data-state-mark]) { height: 30px; min-width: 0; padding: 0 4px; border: 0; background: transparent; color: var(--text-faint); font-size: 12.5px; font-weight: 400; }
+
+/* a page's own buttons in the bar (a profile's Share and More) */
+.barSlot { display: flex; flex: none; align-items: center; gap: 2px; margin-right: 6px; -webkit-app-region: no-drag; app-region: no-drag; }
+.barSlot:empty { display: none; }
+/* Publish's menu: what to publish, each with its mark and a line of what it is */
+.publishBox { position: relative; -webkit-app-region: no-drag; app-region: no-drag; }
+.publishMenu { right: 0; left: auto; top: calc(100% + 6px); min-width: 280px; padding: 6px; border-radius: 14px; }
+.publishItem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border-radius: 9px; color: var(--text); text-align: start; outline: none; }
+.publishItem:hover, .publishItem:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.publishMark { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.publishWords { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.publishWords b { font-size: 14px; font-weight: 600; }
+.publishWords span { color: var(--text-muted); font-size: 12.5px; }
+.publishMenu .menuRule { margin: 6px 4px; }

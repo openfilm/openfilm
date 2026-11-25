@@ -17,19 +17,26 @@ import styles from './CommunityFrame.module.css';
 /** The search's key (components/PluginsWindow), as the system writes it. */
 const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
 
-/** A line of a chip's menu: a sub-level to go to, a group's quiet name over the lines after it, or a rule. */
-export type CommunityMenuItem = { id: string; label: string; badge?: string; onPick: () => void } | { heading: string } | { rule: true };
+/** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), a group's quiet name over the lines after it, or a rule. */
+export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void } | { heading: string } | { rule: true };
+
+/**
+ * Where a page shown in the frame puts what it adds to the bar, at its right before the search (a profile's Share and
+ * More): the page draws them there (createPortal) while it is shown.
+ */
+const BarSlot = React.createContext<HTMLElement | null>(null);
+export const useCommunityBarSlot = () => React.useContext(BarSlot);
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
 
-export function CommunityFrame({ home, onHome, crumbs, search, onPublish, publishLabel, chips, trailing, bare = false, canPublish = true, children }: {
+export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publishLabel, chips, trailing, bare = false, canPublish = true, children }: {
   /** the Community's own name, the first word of the way: pressed, its first page (`bare`: the page's title) */
   home: string;
   onHome: () => void;
   /** where one is after it: a place, then one thing's page */
   crumbs: readonly string[];
   search: { value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; onFocus?: () => void };
-  /** Publish, at the bar's right after the search */
-  onPublish: () => void;
+  /** Publish, at the bar's right after the search: a menu of what to publish (as a studio's Create) */
+  publishMenu: readonly CommunityMenuItem[];
   publishLabel: string;
   chips: readonly CommunityChip[];
   /** what the place shown adds at its head's right (Saved: adding from a folder or a link) */
@@ -42,6 +49,8 @@ export function CommunityFrame({ home, onHome, crumbs, search, onPublish, publis
 }) {
   /* the chip whose menu is open */
   const [opened, setOpened] = React.useState<string | null>(null);
+  /* the place in the bar a page puts its own buttons */
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
   /* the places on the first page, going up with it as it is read (its banner over them); a chip with sub-levels opens
      a menu of them, as a community's top places do */
   const lead = (
@@ -68,16 +77,14 @@ export function CommunityFrame({ home, onHome, crumbs, search, onPublish, publis
           </>}
         </nav>
         <span className="side-page-fill" />
+        <span ref={setSlot} className={styles.barSlot} data-community-bar-slot="" />
         {bare ? null : <>
           <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} shortcut={SEARCH_SHORTCUT} {...(search.inputRef ? { inputRef: search.inputRef } : {})}
             {...(search.onKeyDown ? { onKeyDown: search.onKeyDown } : {})} {...(search.onFocus ? { onFocus: search.onFocus } : {})} />
-          {canPublish ? (
-            <button type="button" className="side-page-primary" data-community-publish onClick={onPublish}>
-              <Upload size={14} strokeWidth={2} aria-hidden />{publishLabel}
-            </button>
-          ) : null}
+          {canPublish ? <PublishMenu label={publishLabel} items={publishMenu} /> : null}
         </>}
       </SidePageBar>
+      <BarSlot.Provider value={slot}>
       <InSidePage.Provider value={true}>
         <SidePageLead.Provider value={lead}>
           <SidePageActions.Provider value={trailing ?? null}>
@@ -85,6 +92,39 @@ export function CommunityFrame({ home, onHome, crumbs, search, onPublish, publis
           </SidePageActions.Provider>
         </SidePageLead.Provider>
       </InSidePage.Provider>
+      </BarSlot.Provider>
+    </div>
+  );
+}
+
+/** Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is (Esc or a press elsewhere closes it). */
+function PublishMenu({ label, items }: { label: string; items: readonly CommunityMenuItem[] }) {
+  const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const away = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    requestAnimationFrame(() => box.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus());
+    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  return (
+    <div ref={box} className={styles.publishBox}>
+      <button type="button" className="side-page-primary" data-community-publish aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Upload size={14} strokeWidth={2} aria-hidden />{label}<ChevronDown size={12} strokeWidth={2.2} aria-hidden />
+      </button>
+      {open ? (
+        <div role="menu" aria-label={label} className={`${styles.menu} ${styles.publishMenu}`} data-community-publish-menu="">
+          {items.map((item, i) => 'rule' in item ? <div key={`rule-${i}`} role="separator" className={styles.menuRule} />
+            : 'heading' in item ? <div key={`heading-${i}`} className={styles.menuHeading}>{item.heading}</div>
+              : <button key={item.id} type="button" role="menuitem" className={styles.publishItem} data-community-publish-item={item.id} onClick={() => { setOpen(false); item.onPick(); }}>
+                  {item.icon ? <span className={styles.publishMark}>{item.icon}</span> : null}
+                  <span className={styles.publishWords}><b>{item.label}</b>{item.note ? <span>{item.note}</span> : null}</span>
+                </button>)}
+        </div>
+      ) : null}
     </div>
   );
 }

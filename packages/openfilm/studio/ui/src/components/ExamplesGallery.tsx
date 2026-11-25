@@ -17,7 +17,8 @@ import { readCanvasDoc, type CanvasDoc } from '@/lib/canvas';
 import { Tooltip } from './Tooltip';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { exampleEntry } from '@/lib/community-social';
-import { CommentsSection, SocialActions } from './library/CommunitySocial';
+import { CommentsSection, OwnWorkActions, SocialActions } from './library/CommunitySocial';
+import { useMyName } from '@/lib/community-profiles';
 
 /* an example's canvas, only looked at: the board's code is loaded when one is shown */
 const CanvasPreview = React.lazy(() => import('./canvas/CanvasView').then((m) => ({ default: m.CanvasPreview })));
@@ -267,6 +268,9 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
   const copy = { label: t('gallery.start'), run: () => onStart(example) };
   /* one the Community lists (each has an owner there): liked, saved and talked about there */
   const entry = example.owner ? exampleEntry({ id: example.id, owner: example.owner, ...(example.shared ? { shared: true as const } : {}) }) : null;
+  /* the person's own film: theirs to manage, not to like */
+  const myName = useMyName();
+  const own = Boolean(myName && example.owner?.toLowerCase() === myName.toLowerCase());
 
   return (
     <div className={className}>
@@ -351,7 +355,7 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
               </button>
             ) : null}
           </div>
-          {entry ? <div className="mt-4"><SocialActions entry={entry} /></div> : null}
+          {entry ? <div className="mt-4">{own ? <OwnWorkActions entry={entry} /> : <SocialActions entry={entry} />}</div> : null}
           <p className="mt-3 text-[12px] leading-[17px] text-[var(--text-faint)]">{t('gallery.startHow')}</p>
           {refer ? <p className="mt-1.5 text-[12px] leading-[17px] text-[var(--text-faint)]">{t('gallery.referenceHow')}</p> : null}
           {/* a film someone shared from OpenFilm is in no repository to look at: its quiet end is reporting it, a letter to OpenFilm that names it */}

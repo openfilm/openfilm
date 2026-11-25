@@ -16,10 +16,8 @@ import { SourceError } from './project-sources.ts';
 export interface CommunityProfile {
   name: string; displayName: string; bio: string; avatar: string | null; since: string;
   pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
-  /** the band at the top of their page, one of OpenFilm's (none: the one their name picks) */
+  /** the background at the top of their page, one OpenFilm draws, by name (lib/profile-backgrounds; none: the one their name picks) */
   banner?: string;
-  /** a picture of their own at the top of their page instead (three wide by one high) */
-  cover?: string;
 }
 /** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
@@ -102,8 +100,13 @@ export interface CodeShareRequest {
   minOpenFilm?: string;
 }
 
-/** What a menu asked to share: files of the library, a project as a film, or a tutorial (a draft to start from: its next version). */
-export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null };
+/** The kinds of work the Community's Publish offers. */
+export type PublishKind = 'pack' | 'film' | 'tutorial' | 'code';
+/**
+ * What was asked to be published: files of the library, a project as a film, a tutorial (a draft to start from: its
+ * next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
+ */
+export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'> };
 
 /* taken up by the Publish page */
 let asked: AskedShare | null = null;
@@ -168,9 +171,9 @@ export interface Work {
   versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;
 }
 
-/* any picture given to the page (its picture made square, its cover three by one): → the profile as it is now */
-async function givePicture(which: 'avatar' | 'cover', file: Blob): Promise<CommunityProfile> {
-  const res = await fetch(`/api/community/profile/${which}`, { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
+/* any picture given as the account's (made square): → the profile as it is now */
+async function givePicture(file: Blob): Promise<CommunityProfile> {
+  const res = await fetch('/api/community/profile/avatar', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
   const body = await res.json().catch(() => ({})) as { profile?: CommunityProfile; error?: string; code?: string };
   if (!res.ok || !body.profile) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
   return body.profile;
@@ -179,24 +182,14 @@ async function givePicture(which: 'avatar' | 'cover', file: Blob): Promise<Commu
 export const worksApi = {
   mine: () => call<{ signedIn: boolean; works: Work[] }>('community/mine'),
   /** any picture, made the account's (square, small): → the profile as it is now */
-  setAvatar: (file: Blob) => givePicture('avatar', file),
+  setAvatar: (file: Blob) => givePicture(file),
   removeAvatar: () => call<{ profile: CommunityProfile }>('community/profile/avatar', 'DELETE').then((r) => r.profile),
-  /** any picture, made the page's cover (its middle, three wide by one high) */
-  setCover: (file: Blob) => givePicture('cover', file),
-  removeCover: () => call<{ profile: CommunityProfile }>('community/profile/cover', 'DELETE').then((r) => r.profile),
 };
 
-/* the publish chooser (MyWorks), asked open from elsewhere: the profile's empty page, the Community's Publish */
-let choosing = false;
-const choosers = new Set<() => void>();
-/** Open the Community window's My works with what to publish to choose. */
-export function askPublish() {
-  choosing = true;
-  for (const fn of choosers) fn();
+/** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from
+    choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a tutorial). */
+export function askPublishKind(kind: PublishKind) {
+  asked = kind === 'tutorial' ? { tutorial: null } : { pick: kind };
+  tell();
   openPlugins({ line: 'publish' });
-}
-/** Whether the chooser was asked open, and the way to close it. */
-export function usePublishChooser(): [boolean, (open: boolean) => void] {
-  const open = React.useSyncExternalStore((fn) => { choosers.add(fn); return () => { choosers.delete(fn); }; }, () => choosing, () => choosing);
-  return [open, React.useCallback((next: boolean) => { choosing = next; for (const fn of choosers) fn(); }, [])];
 }

@@ -84,7 +84,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, setProfileCover, removeProfileCover } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
@@ -1171,13 +1171,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        a picture for one being written kept here (PUT tutorial-pictures: any picture → { id }, GET …/:id its JPEG);
        one shared (POST: in the background, as media is: → { job }) */
     /* the account's picture in the Community: any picture (PUT, its bytes), made square and given; DELETE takes it away */
-    if (parts[0] === 'community' && parts[1] === 'profile' && (parts[2] === 'avatar' || parts[2] === 'cover') && parts.length === 3 && (req.method === 'PUT' || req.method === 'DELETE')) {
-      const cover = parts[2] === 'cover';
-      if (req.method === 'DELETE') return json(res, 200, { profile: cover ? await removeProfileCover() : await removeAvatar() });
+    if (parts[0] === 'community' && parts[1] === 'profile' && parts[2] === 'avatar' && parts.length === 3 && (req.method === 'PUT' || req.method === 'DELETE')) {
+      if (req.method === 'DELETE') return json(res, 200, { profile: await removeAvatar() });
       const chunks = [];
       let size = 0;
       for await (const chunk of req) { size += chunk.length; if (size > 40 << 20) throw new HttpError(413, 'A picture of at most 40 MB.'); chunks.push(chunk); }
-      return json(res, 200, { profile: cover ? await setProfileCover(Buffer.concat(chunks)) : await setAvatar(Buffer.concat(chunks)) });
+      return json(res, 200, { profile: await setAvatar(Buffer.concat(chunks)) });
     }
     /* the person's works, by work: how each stands, its versions, its likes and comments (community-share.mjs myWorks) */
     if (parts[0] === 'community' && parts[1] === 'mine' && parts.length === 2 && req.method === 'GET') return json(res, 200, await myWorks());

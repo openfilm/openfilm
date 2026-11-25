@@ -24,7 +24,8 @@ import { ProfileStrip } from './library/PluginProfile';
 import { DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
 import { SettingsSwitch } from './settings/ui';
 import { DetailShell, Facts, PageButton } from './library/Store';
-import { CommentsSection, SocialActions } from './library/CommunitySocial';
+import { CommentsSection, OwnWorkActions, SocialActions } from './library/CommunitySocial';
+import { useMyName } from '@/lib/community-profiles';
 import { skillEntry } from '@/lib/community-social';
 
 /** OpenFilm's own by their order, then the community's as Discover's index lists them (an author's own order is not theirs to set). */
@@ -239,10 +240,13 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   );
   /* one the Community lists: liked, saved and talked about there */
   const entry = skill.source === 'official' && !skill.core ? skillEntry(skill.uid) : null;
+  /* the person's own plugin or skill, as the Community lists it: theirs to manage */
+  const myName = useMyName();
+  const own = Boolean(entry && myName && ownerOf(skill).toLowerCase() === myName.toLowerCase());
   return (
     <DetailShell onBack={onBack} data={{ 'data-skill-page': skill.uid }} title={words.title} summary={words.summary || undefined}
       icon={<AppIcon src={skill.appIcon} kind="skill" size={88} className="shadow-[0_8px_24px_rgba(0,0,0,0.18)]" />}
-      byline={byline} actions={entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions} notice={notice} aside={aside}
+      byline={byline} actions={own && entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><OwnWorkActions entry={entry} /></> : entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions} notice={notice} aside={aside}
       /* one with no preview of its own: it at work in the conversation, from its own words */>
       {/* what it looks like: its preview, or its cover */}
       {skill.preview || skill.cover || skill.source === 'mine' ? (

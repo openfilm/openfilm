@@ -9,7 +9,7 @@
 import { useCommunityService } from '@/lib/community-service';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Boxes, Clapperboard, BookOpenText, GraduationCap, Import, LayoutGrid, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -21,7 +21,7 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } fr
 import { PluginsPane, QuickSearch } from './library/PluginsPane';
 import { CommunityFrame, type CommunityMenuItem } from './CommunityFrame';
 import { CATEGORIES } from '@/lib/plugin-profile';
-import { askPublish } from '@/lib/community-share';
+import { askPublishKind } from '@/lib/community-share';
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -33,6 +33,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const host = useSidePageHost();
   const [query, setQuery] = React.useState('');
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
+  /* the name of the page shown (a pack's, a film's), the way's last word */
+  const [pageTitle, setPageTitle] = React.useState<string | null>(null);
   const search = React.useRef<HTMLInputElement>(null);
   /* the search: what is typed (`query`, its quick results under the field while `menuOpen`), and what was asked for
      with Enter or "See all results" (`committed`: the page of everything that matches) */
@@ -78,7 +80,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     const r = e.currentTarget.getBoundingClientRect();
     setMenu({ x: r.left, y: r.top, items: addItems() });
   };
-  const pane = <PluginsPane line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage}
+  const pane = <PluginsPane line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle}
     {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */
@@ -105,9 +107,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       mine: t('communityHome.saved'), tutorials: t('communityHome.tutorials'), examples: t('communityHome.examples'),
       skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'), benchmark: t('communityHome.benchmark'),
       'kind:template': t('communityHome.templates'), assets: t('communityHome.assets'), 'kind:music': t('communityHome.music'),
-      creators: t('communityHome.creators'), publish: t('communityHome.publish'), sources: t('assetDrawer.sourcesManage'), me: t('communityHome.profile'),
+      creators: t('communityHome.creators'), publish: t('works.title'), sources: t('assetDrawer.sourcesManage'), me: t('communityHome.profile'),
     };
-    const where = line.startsWith('author:') ? line.slice('author:'.length) : names[shown];
+    const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
     const subNames: Record<string, string> = { editors: t('assetDrawer.shelfEditors'), connectors: t('assetDrawer.shelfConnectors') };
     const below = line.startsWith('kind:') ? kindLabel(line.slice('kind:'.length))
@@ -138,11 +140,18 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
-        <CommunityFrame home={line === 'me' ? t('communityHome.profile') : t('assetDrawer.pluginsWindow')} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} bare={line === 'me'} canPublish={service !== 'unavailable'}
+        <CommunityFrame home={t('assetDrawer.pluginsWindow')} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
           crumbs={committed && !page ? [t('communityHome.searchCrumb')]
-            : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [t('desktopNavigation.libDetails')] : [])]}
+            : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [pageTitle ?? t('desktopNavigation.libDetails')] : [])]}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
-          onPublish={() => askPublish()} publishLabel={t('communityHome.publishShort')}
+          publishLabel={t('communityHome.publishShort')} publishMenu={[
+            { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('pack') },
+            { id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('film') },
+            { id: 'tutorial', label: t('works.choose_tutorial'), note: t('works.choose_tutorialNote'), icon: <GraduationCap size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('tutorial') },
+            { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('code') },
+            { rule: true },
+            { id: 'works', label: t('works.title'), note: t('works.manageNote'), icon: <LayoutGrid size={17} strokeWidth={1.7} aria-hidden />, onPick: () => showPluginsLine('publish') },
+          ]}
           chips={[
             chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('skills', <Sparkles {...mark} />, skillsMenu), chip('plugins', <Blocks {...mark} />, pluginsMenu),

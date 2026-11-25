@@ -70,7 +70,7 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const api = () => serviceUrl('API', 'https://openfilm.dev');
 
-/** @typedef {{ fetch?: typeof fetch, cover?: boolean }} Options */
+/** @typedef {{ fetch?: typeof fetch }} Options */
 /**
  * @typedef {{ name: string, displayName: string, bio: string, avatar: string | null, since: string, pronouns?: string,
  *   headline?: string, location?: string, links?: string[], followers?: number, following?: number }} Profile
@@ -1169,11 +1169,9 @@ export async function myWorks(o = {}) {
 }
 
 /** A picture made the account's: cut square from its middle, 512 pixels, a JPEG of at most 2 MB. @param {string} abs */
-async function squarePicture(abs, shape = 'square') {
-  /* a picture: its middle square at 512; a cover: its middle three wide by one high, at 1500 by 500 */
-  const cut = shape === 'square' ? "crop='min(iw,ih)':'min(iw,ih)',scale=512:512" : "crop='min(iw,ih*3)':'min(ih,iw/3)',scale=1500:500";
+async function squarePicture(abs) {
   for (const quality of ['3', '6', '10']) {
-    const args = ['-v', 'error', '-i', abs, '-frames:v', '1', '-vf', cut, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-pix_fmt', 'yuvj420p', '-q:v', quality, '-'];
+    const args = ['-v', 'error', '-i', abs, '-frames:v', '1', '-vf', "crop='min(iw,ih)':'min(iw,ih)',scale=512:512", '-f', 'image2pipe', '-vcodec', 'mjpeg', '-pix_fmt', 'yuvj420p', '-q:v', quality, '-'];
     const jpeg = await new Promise((resolve) => { execFile('ffmpeg', args, { encoding: 'buffer', maxBuffer: 16 * MIB, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)); });
     if (jpeg instanceof Buffer && jpeg.length > 0 && jpeg.length <= 2 * MIB) return jpeg;
   }
@@ -1184,7 +1182,7 @@ async function squarePicture(abs, shape = 'square') {
  * The account's picture in the Community, from any picture: made square, uploaded when the Community lacks it, then
  * the profile's. → the profile as it is now. @param {Uint8Array} bytes @param {Options} [o]
  */
-export async function setAvatar(bytes, { fetch: get = fetch, cover = false } = {}) {
+export async function setAvatar(bytes, { fetch: get = fetch } = {}) {
   const key = await accountKey();
   if (!key) throw signInFirst();
   if (!bytes.length || bytes.length > 40 * MIB) throw new HttpError(400, 'A picture of at most 40 MB.', { code: 'invalid' });
@@ -1193,21 +1191,11 @@ export async function setAvatar(bytes, { fetch: get = fetch, cover = false } = {
   const raw = join(dir, `.avatar-${randomUUID()}`);
   await writeFile(raw, bytes);
   let jpeg;
-  try { jpeg = await squarePicture(raw, cover ? 'cover' : 'square'); } finally { await rm(raw, { force: true }); }
+  try { jpeg = await squarePicture(raw); } finally { await rm(raw, { force: true }); }
   const sha256 = sha256Of(jpeg);
   const { upload } = await ask('POST', '/v1/community/profile/avatar', { key, body: { sha256, bytes: jpeg.length }, fetch: get });
   if (upload) await put(upload, { bytes: jpeg }, get, () => {});
-  return (await ask('POST', `/v1/community/profile/${cover ? 'cover' : 'avatar'}/commit`, { key, body: { sha256 }, fetch: get })).profile;
-}
-
-/** The page's cover from any picture: three wide by one high, given as its picture is. @param {Uint8Array} bytes @param {Options} [o] */
-export const setProfileCover = (bytes, o = {}) => setAvatar(bytes, { ...o, cover: true });
-
-/** The page without a cover of its own (a band again). → the profile. @param {Options} [o] */
-export async function removeProfileCover({ fetch: get } = {}) {
-  const key = await accountKey();
-  if (!key) throw signInFirst();
-  return (await ask('DELETE', '/v1/community/profile/cover', { key, fetch: get })).profile;
+  return (await ask('POST', '/v1/community/profile/avatar/commit', { key, body: { sha256 }, fetch: get })).profile;
 }
 
 /** The account's picture taken away (its page shows the first letter of its name). → the profile. @param {Options} [o] */

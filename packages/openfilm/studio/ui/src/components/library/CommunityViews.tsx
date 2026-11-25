@@ -7,6 +7,7 @@
  * its own folded into one line until opened. A page's parts share one header (Shelf, as library/Store StoreSection).
  */
 import * as React from 'react';
+import { backgroundCss } from '@/lib/profile-backgrounds';
 import { AudioLines, BadgeCheck, Check, ChevronDown, ChevronRight, Music, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { KindIcon, type FeatureKind } from '../feature-kinds';
@@ -228,7 +229,7 @@ const movingOf = (item: LibraryItem): string | null => (item.kind === 'file' ? (
  * someone sent it, whose; its star and its Add on the picture while pointed at (the star stays once starred). A click
  * opens its page.
  */
-export function AssetTile({ item, lang, onOpen }: { item: LibraryItem; lang: Lang; onOpen: () => void }) {
+export function AssetTile({ item, lang, onOpen, maker = true }: { item: LibraryItem; lang: Lang; onOpen: () => void; /** its maker's name under it (not on its pack's own page) */ maker?: boolean }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [seen, setSeen] = React.useState(false);
   const [still, setStill] = React.useState(false);
@@ -250,7 +251,7 @@ export function AssetTile({ item, lang, onOpen }: { item: LibraryItem; lang: Lan
         {moving ? <video key={moving} src={moving} autoPlay muted loop playsInline onError={() => setStill(true)} className="absolute inset-0 h-full w-full object-cover" /> : null}
       </div>
       <div className={`mt-1.5 truncate text-[13px] text-[var(--text)] ${shape === 'sticker' ? 'text-center text-[12px]' : ''}`}>{name}</div>
-      {item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}{byOpenFilm(item.by) ? <BadgeCheck size={11} strokeWidth={2} aria-hidden className="shrink-0" /> : null}</div> : null}
+      {maker && item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}{byOpenFilm(item.by) ? <BadgeCheck size={11} strokeWidth={2} aria-hidden className="shrink-0" /> : null}</div> : null}
     </div>
   );
 }
@@ -301,12 +302,37 @@ export const packGrid = (cat: string) => (cat === 'music' ? 'grid grid-cols-[rep
   : shapeOf(cat) === 'sound' || shapeOf(cat) === 'sticker' ? 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-6' : ASSET_GRID.video);
 
 /** A pack's picture when it has none: its kind's mark on a quiet field, in black and white. */
-export function KindCover({ cat }: { cat: string }) {
+export function KindCover({ cat, seed }: { cat: string; /** a pack's id: sounds and music drawn as its own (SoundCover) */ seed?: string }) {
+  if (seed && (cat === 'music' || cat === 'sound')) return <SoundCover cat={cat} seed={seed} />;
   return (
     <div aria-hidden className="absolute inset-0 grid place-items-center text-white/80"
       style={{ background: 'radial-gradient(120% 90% at 30% 20%, #2a2a2a 0%, #141414 55%, #0c0c0c 100%), #111' }}>
       <span className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: 'repeating-linear-gradient(135deg, #fff 0 1px, transparent 1px 9px)' }} />
       <span className="relative"><KindIcon kind={cat as FeatureKind} size={30} /></span>
+    </div>
+  );
+}
+
+/* the calm backgrounds a pack of sounds is drawn on */
+const SOUND_BACKGROUNDS = ['mesh-violet', 'mesh-ocean', 'mesh-rose', 'mesh-sunset', 'mesh-aurora', 'aurora-aurora', 'aurora-violet', 'bokeh-violet', 'bokeh-ocean'] as const;
+
+/** A pack of sounds or music with no picture: a background of its own (by its id) and a waveform across it, its kind's mark at its corner. */
+function SoundCover({ cat, seed }: { cat: string; seed: string }) {
+  let h = 2166136261;
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const at = (h >>> 0) % SOUND_BACKGROUNDS.length;
+  const ph = ((h >>> 8) % 628) / 100;
+  const bars = Array.from({ length: 56 }, (_, i) => {
+    const x = i / 55;
+    const env = Math.sin(Math.PI * x) ** 0.6;
+    const v = 0.25 + 0.75 * Math.abs(Math.sin(x * 9 + ph) * 0.6 + Math.sin(x * 23 + ph * 2) * 0.3 + Math.sin(x * 51 + ph * 3) * 0.1);
+    const height = Math.max(6, 120 * env * v);
+    return <rect key={i} x={60 + i * 6.45} y={135 - height / 2} width={3.4} height={height} rx={1.7} />;
+  });
+  return (
+    <div aria-hidden className="absolute inset-0" style={backgroundCss(SOUND_BACKGROUNDS[at]!)}>
+      <svg viewBox="0 0 480 270" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full"><g fill="#fff" opacity=".82">{bars}</g></svg>
+      <span className="absolute left-3 top-3 grid h-7 w-7 place-items-center rounded-full bg-black/35 text-white backdrop-blur"><KindIcon kind={cat as FeatureKind} size={15} /></span>
     </div>
   );
 }

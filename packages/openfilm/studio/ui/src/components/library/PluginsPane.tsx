@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, BookOpenText, Check, ChevronRight, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, BookOpenText, Boxes, Check, ChevronRight, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -59,14 +59,16 @@ import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, DetailShell, Facts, ManageButton, PageButton, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection } from './Store';
-import { AuthorHead, CodeShareFlow, FilmShareFlow, reportHref, ShareFlow, TutorialShareFlow } from './CommunityShare';
-import { MyWorksPage, PublishWindow } from './MyWorks';
-import { askPublish, askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
+import { AuthorHead, CodeShareFlow, reportHref, TutorialShareFlow } from './CommunityShare';
+import { MyWorksPage, type WorkLook } from './MyWorks';
+import { CodeWindow, PublishWindow } from './PublishFlows';
+import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
+import { tutorialsApi } from '@/lib/community-tutorials';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
-import { profilesSeen } from '@/lib/community-profiles';
+import { profilesSeen, useMyName } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
-import { CommentsSection, SocialActions } from './CommunitySocial';
+import { CommentsSection, OwnWorkActions, SocialActions } from './CommunitySocial';
 import { AddButton, ASSET_GRID, AssetCover, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackTile, packGrid, Shelf, shapeOf, type BenchTileItem, type GroupItem } from './CommunityViews';
 
 /** A plugin as people see it: its title and summary in the language shown, else its id. */
@@ -193,6 +195,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* one's own profile, for the account menu's way to it (`me`) */
   const providers = useProviders();
   const me = useOwnProfile(line === 'me');
+  /* the person's @name: their own works' pages are theirs to manage, not to get */
+  const myName = useMyName();
   /* how many use each community item (anonymous counts; none when unknown) */
   const [stats, setStats] = React.useState<Record<string, { installs: number }>>({});
   React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) setStats(r); }); return () => { live = false; }; }, []);
@@ -318,7 +322,9 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   };
 
   /* the page opened, by its name (the Library's bar shows it after the place) */
-  const openedTitle = !opened || opened.startsWith(EXAMPLE_PAGE) ? null : opened.startsWith(PLUGIN_PAGE)
+  const openedTitle = !opened ? null : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
+    : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
+    : opened.startsWith(PLUGIN_PAGE)
     ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
     : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
   React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
@@ -356,27 +362,58 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* a plugin, not a skill: it brings an editor (a workbench, a tab) or connects the agent to a service */
   const ownBench = (p: Plugin) => Boolean(p.workbench || p.tab || p.mcpServers);
 
+  /* a pack's line under its name: its kinds and how many things it holds */
+  const packMeta = (p: LibraryPack, n: number) => t('communityHome.packMeta').replace('{kinds}', p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'))).replace('{n}', String(n || p.count));
+  /* a work of the person's as the Community lists it (its name in their language, its picture, its page), for 作品管理 */
+  const lookOfWork = (w: Work): WorkLook => {
+    const entry = w.entry?.toLowerCase() ?? null;
+    if ((w.kind === 'pack' || w.kind === 'media') && entry) {
+      /* a pack, by its entry, or by the first of its things (one shared as things with their pack named by the review) */
+      /* the Community's id of a thing (`effect/snowfall`) is its library id's middle (`community/v1/effect/snowfall-v1-…`) */
+      const sub = entry.startsWith('asset:') ? entry.slice('asset:'.length) : null;
+      const thing = sub ? (library?.items ?? []).find((it) => { const id = it.id.toLowerCase(); return id === sub || id.startsWith(`community/v1/${sub}-v`) || id.startsWith(`community/v2/${sub}-v`); }) : undefined;
+      const p = (library?.packs ?? []).find((x) => packEntry(x) === entry) ?? (thing ? packOf(library, thing) : undefined);
+      if (p && !p.lone) { const held = packItems(library, p); return { title: nameOf(p.name, lang), entry: packEntry(p), cover: <PackCover pack={p} first={held[0]} lang={lang} />, meta: packMeta(p, held.length), gets: stats[p.id]?.installs ?? null, onView: () => open(`${PACK_PAGE}${p.id}`) }; }
+      if (thing) return { title: nameOf(thing.name, lang), cover: <AssetCover item={thing} lang={lang} />, meta: t(`assetDrawer.cat_${thing.cat}`) };
+    }
+    if (w.kind === 'film' && entry) {
+      const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
+      if (e) return { title: e.title, cover: <ExampleCover example={e} playing={false} />, meta: e.category ? t(`gallery.cat.${e.category}`) : undefined, onView: () => openExample(e.id) };
+    }
+    if (w.kind === 'tutorial' && entry?.startsWith('tutorial:')) {
+      const [owner = '', name = ''] = entry.slice('tutorial:'.length).split('/');
+      return { title: w.title, cover: <img src={tutorialsApi.cover({ owner, name })} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />, onView: () => showPluginsLine('tutorials') };
+    }
+    if (entry?.startsWith('skill:')) {
+      const k = skills.find((x) => skillEntry(x.uid) === entry);
+      if (k) return { title: words(k).title, gets: stats[k.uid]?.installs ?? null, onView: () => open(k.uid),
+        cover: isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={36} /></span> : <SkillCover skill={k} title={words(k).title} playing={false} /> };
+    }
+    return { title: w.title, cover: <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Boxes size={20} aria-hidden /></span> };
+  };
+
   /* Publish: library files a menu asked to share are shared here, with the person's OpenFilm account (ShareFlow);
      else what they shared so far with how each review went, then one's own plugins and skills published from here
      (SkillShare) and the other ways. The community's other indexes are under Sources (from Added's foot) */
   if (line === 'publish') {
-    /* My works: what the person published, by work, and the one way to publish (MyWorks); a share's own steps in a
-       window over it, which, ended, leaves the person among their works */
+    /* 作品管理: what the person published, by work (MyWorks), a work opened by its entry (`sub`); publishing's steps in a
+       window over it (PublishFlows), which, sent, leaves the person among their works, read again */
     const ownSkills = skills.filter((k) => k.source === 'mine' && !k.core);
     const ended = () => { endSharing(); setCodeShare(null); setShared((n) => n + 1); };
+    const closed = () => { endSharing(); setCodeShare(null); };
     const coding = codeShare === 'github' ? 'github' : ownSkills.find((k) => k.uid === codeShare) ?? null;
+    const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title }));
     return (
-      <PluginsPage title={t('works.title')} note={t('works.note')}>
-        <MyWorksPage stamp={shared} ownSkills={ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title }))}
-          onShareSkill={(uid) => setCodeShare(uid)} onGithub={() => setCodeShare('github')} />
-        {sharing || coding ? (
-          <PublishWindow onClose={ended}>
-            {coding === 'github' ? <CodeShareFlow onDone={ended} />
-              : coding ? <SkillShare skill={coding} title={words(coding).title} about={words(coding).summary} onDone={ended} />
-                : sharing && 'film' in sharing ? <FilmShareFlow key={sharing.film} projectId={sharing.film} onDone={ended} />
-                  : sharing && 'tutorial' in sharing ? <TutorialShareFlow key={sharing.tutorial?.name ?? 'new'} start={sharing.tutorial} onDone={ended} />
-                    : sharing ? <ShareFlow key={sharing.paths.join('\n')} paths={sharing.paths} onDone={ended} /> : null}
-          </PublishWindow>
+      <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>
+        <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} />
+        {coding ? (
+          <CodeWindow onClose={closed}>
+            {coding === 'github' ? <CodeShareFlow onDone={ended} /> : <SkillShare skill={coding} title={words(coding).title} about={words(coding).summary} onDone={ended} />}
+          </CodeWindow>
+        ) : sharing ? (
+          <PublishWindow asked={sharing} ownSkills={asOwn} onShareSkill={(uid) => { endSharing(); setCodeShare(uid); }} onGithub={() => { endSharing(); setCodeShare('github'); }}
+            onClose={closed} onDone={ended}
+            renderTutorial={(done) => <TutorialShareFlow key={'tutorial' in sharing ? sharing.tutorial?.name ?? 'new' : 'new'} start={'tutorial' in sharing ? sharing.tutorial : null} onDone={done} />} />
         ) : null}
       </PluginsPage>
     );
@@ -452,12 +489,13 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     .filter((p) => !p.retired && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
   /* the library's things as what they are: moving pictures, stickers, words in a grid; sounds and music in a list;
      each with one thing to do, adding it to the library */
-  const assetTile = (it: LibraryItem, i: number, list: readonly LibraryItem[]) => (
-    <AssetTile key={it.id} item={it} lang={lang} onOpen={() => setPreview({ items: list, at: i })} />
+  const assetTile = (it: LibraryItem, i: number, list: readonly LibraryItem[], maker = true) => (
+    <AssetTile key={it.id} item={it} lang={lang} maker={maker} onOpen={() => setPreview({ items: list, at: i })} />
   );
-  const assetsView = (cat: string, list: readonly LibraryItem[]) => {
+  /* a pack's things on its own page: its maker is said once, at its head */
+  const assetsView = (cat: string, list: readonly LibraryItem[], maker = true) => {
     const shape = shapeOf(cat);
-    if (shape !== 'sound') return <div className={ASSET_GRID[shape]}>{list.map(assetTile)}</div>;
+    if (shape !== 'sound') return <div className={ASSET_GRID[shape]}>{list.map((it, i) => assetTile(it, i, list, maker))}</div>;
     /* sounds and music heard in place, as the library drawer hears them; got with their pack */
     return <StoreAudio items={list} lang={lang} />;
   };
@@ -508,8 +546,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const things = packItems(library, packPage).filter((it) => !isClipMotion(it) && it.kind !== 'textmotion');
     return (
       <>
-        <PackPage pack={packPage} items={things} lang={lang} here={packIn(packPage)} newer={packNewer(packPage)}
-          view={assetsView(things[0]?.cat ?? '', things)} onBack={() => open(null)}
+        <PackPage pack={packPage} items={things} lang={lang} here={packIn(packPage)} newer={packNewer(packPage)} own={Boolean(myName && packPage.by?.toLowerCase() === myName.toLowerCase())}
+          view={assetsView(things[0]?.cat ?? '', things, false)} onBack={() => open(null)}
           onAdd={() => addPack(packPage)} onRemove={() => removePack(packPage)} onUpdate={() => updatePack(packPage)}
           {...(packPage.by ? { onAuthor: () => showPluginsLine(`author:${(packPage.by ?? '').toLowerCase()}`) } : {})} />
         {lightbox}
@@ -549,7 +587,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           const held = packItems(library, p);
           return {
             key: `pack:${p.id}`, kind: 'packs', title: nameOf(p.name, lang), entry: packEntry(p),
-            meta: t('communityHome.packMeta').replace('{kinds}', p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'))).replace('{n}', String(held.length || p.count)),
+            meta: packMeta(p, held.length),
             cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
           };
         }),
@@ -879,7 +917,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             panelPlugins={ownPlugins.filter((p) => !p.mcpServers && !p.soon).slice(0, 6).map((p) => ({ key: p.id, title: pluginWords(p).title, mark: <WorkbenchMark plugin={p} size={24} /> }))}
             onAssets={() => showPluginsLine('assets')} onMusic={() => showPluginsLine('kind:music')}
             makers={shownMakers} onMaker={(name) => showPluginsLine(`author:${name}`)} onMakers={() => showPluginsLine('creators')}
-            onTutorials={() => showPluginsLine('tutorials')} onBenchmark={() => showPluginsLine('benchmark')} onPublish={() => askPublish()}
+            onTutorials={() => showPluginsLine('tutorials')} onBenchmark={() => showPluginsLine('benchmark')} onPublish={() => showPluginsLine('publish')}
             results={q && morePacks.length ? <HomeShelf title={t('communityHome.assets')}><div className={COVER_GRID}>{morePacks.slice(0, 8).map(packCard)}</div></HomeShelf> : null} />
           {lightbox}
         </>
@@ -1282,14 +1320,14 @@ function Empty({ text, action }: { text: string; action?: { label: string; run: 
 }
 
 /** A list's page: its title, what the list is in one line, then the list, in the middle of the room the window gives. */
-function PluginsPage({ title, note, badge, bare = false, children }: { title: string; note?: string; badge?: string; bare?: boolean; children: React.ReactNode }) {
+function PluginsPage({ title, note, badge, bare = false, noHead = false, children }: { title: string; note?: string; badge?: string; bare?: boolean; /** a page of one thing within the place (a work in 作品管理): no head over it */ noHead?: boolean; children: React.ReactNode }) {
   /* a page of the Library's: its head is the page's */
   if (bare) return <div className="library-pane-body" data-library-pane-body="">{children}</div>;
   /* in the desktop's Community page: a place of its own, its name large over it (no row of places: those are the first
      page's, components/CommunityFrame), its own sub-levels the list's first chips */
   if (useInSidePage()) return (
     <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${PAGE_INSET} pb-14`} data-community-scroll="">
-      <CommunityPageHead title={title} note={note} badge={badge} />
+      {noHead ? <div className="h-8" /> : <CommunityPageHead title={title} note={note} badge={badge} />}
       {children}
     </div>
   );
@@ -1394,7 +1432,7 @@ export function PackCover({ pack, first, lang }: { pack: LibraryPack; first: Lib
   if (pack.cover) return <img src={libraryUrl(pack.cover)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
   if (first?.cover) return <img src={libraryUrl(first.cover)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
   /* sounds and music, or nothing to show: its kind's own cover */
-  if (!first || first.kind === 'sound' || (first.kind === 'file' && first.media === 'audio')) return <KindCover cat={pack.cats[0] ?? first?.cat ?? 'sound'} />;
+  if (!first || first.kind === 'sound' || (first.kind === 'file' && first.media === 'audio')) return <KindCover cat={pack.cats[0] ?? first?.cat ?? 'sound'} seed={pack.id} />;
   return <AssetCover item={first} lang={lang} />;
 }
 
@@ -1402,8 +1440,10 @@ export function PackCover({ pack, first, lang }: { pack: LibraryPack; first: Lib
  * A pack's page, laid out as a plugin's: its picture, name, whose it is, what it holds; what to do (Get; once got,
  * Remove; Get the new version when the Community has one); its facts at the side; then what it holds, each opening large.
  */
-function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemove, onUpdate, onAuthor }: {
+function PackPage({ pack, items, view, lang, here, newer, own = false, onBack, onAdd, onRemove, onUpdate, onAuthor }: {
   pack: LibraryPack; items: LibraryItem[]; view: React.ReactNode; lang: ReturnType<typeof useLanguage>; here: boolean; newer: boolean;
+  /** the person's own pack: what its maker does in place of what a visitor does (OwnWorkActions) */
+  own?: boolean;
   onBack: () => void; onAdd: () => void; onRemove: () => void; onUpdate: () => void; onAuthor?: () => void;
 }) {
   const t = useT();
@@ -1427,7 +1467,7 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
     <DetailShell onBack={onBack} data={{ 'data-pack-page': pack.id }} title={nameOf(pack.name, lang)} summary={pack.about}
       icon={<div className="relative h-[104px] w-[104px] overflow-hidden rounded-[18px] bg-[var(--bg-field)] shadow-[0_8px_24px_rgba(0,0,0,0.18)]"><PackCover pack={pack} first={items[0]} lang={lang} /></div>}
       byline={<>{by}<span aria-hidden>·</span><span>{kinds}</span><span aria-hidden>·</span><span className="tabular-nums">{t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString())}</span></>}
-      actions={entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions}
+      actions={own && entry ? <OwnWorkActions entry={entry} /> : entry ? <>{actions}<span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /><SocialActions entry={entry} /></> : actions}
       aside={(
         <Facts title={t('assetDrawer.factsTitle')} items={[
           { key: 'maker', name: t('assetDrawer.factMaker'), value: pack.by ? makerName(pack.by) : t('assetDrawer.skillsOfficial') },
@@ -1435,10 +1475,10 @@ function PackPage({ pack, items, view, lang, here, newer, onBack, onAdd, onRemov
           { key: 'count', name: t('assetDrawer.factCount'), value: items.length.toLocaleString() },
           pack.version ? { key: 'version', name: t('assetDrawer.factVersion'), value: `v${pack.version}` } : null,
           { key: 'license', name: t('assetDrawer.factLicense'), value: pack.license ?? t('assetDrawer.licenseFree') },
-          { key: 'state', name: t('assetDrawer.factState'), value: t(!here ? 'assetDrawer.stateNotGot' : newer ? 'assetDrawer.packNewer' : 'assetDrawer.stateGot') },
+          { key: 'state', name: t('assetDrawer.factState'), value: own ? t('ownWork.yours') : t(!here ? 'assetDrawer.stateNotGot' : newer ? 'assetDrawer.packNewer' : 'assetDrawer.stateGot') },
         ]} />
       )}>
-      {here ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t('assetDrawer.packSyncNote')}</p> : null}
+      {here && !own ? <p className="mb-5 text-[13.5px] leading-[20px] text-[var(--text-faint)]">{t('assetDrawer.packSyncNote')}</p> : null}
       {view}
       {entry ? <CommentsSection entry={entry} /> : null}
       {/* the quiet end: reporting one from the community, in a letter to OpenFilm that names it */}

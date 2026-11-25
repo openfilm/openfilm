@@ -5,7 +5,7 @@
  */
 import { useCommunityService } from '@/lib/community-service';
 import * as React from 'react';
-import { Bookmark, Flag, Heart, MessageCircle, Trash2, Reply } from 'lucide-react';
+import { Bookmark, Flag, Heart, LayoutGrid, MessageCircle, Trash2, Reply } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { shareApi } from '@/lib/community-share';
 import { commentsApi, setLiked, setSaved, SocialError, useSocial, type CommunityComment } from '@/lib/community-social';
@@ -57,6 +57,33 @@ export function SocialActions({ entry, comments = true }: { entry: string; comme
         </a>
       ) : null}
       {note ? <span role="status" className="text-[12.5px] text-[var(--text-muted)]">{note}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * One's own work, on its page: what its maker does there in place of Get, Save and Like, as YouTube shows a video's
+ * owner Analytics and Edit video: managing it in 作品管理 (its details, versions, a new version, taking it down), its
+ * likes and comments counted beside it, read only.
+ */
+export function OwnWorkActions({ entry }: { entry: string }) {
+  const t = useT();
+  const social = useSocial();
+  const counts = social.counts[entry];
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-own-work={entry}>
+      <button type="button" onClick={() => showPluginsLine('publish', entry)} data-own-work-manage=""
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--text)] px-3.5 text-[13px] font-medium text-[var(--bg-raised)] transition hover:opacity-90">
+        <LayoutGrid size={14} aria-hidden />{t('ownWork.manage')}
+      </button>
+      <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-[13px] tabular-nums text-[var(--text-muted)]" title={t('social.likes')}>
+        <Heart size={14} strokeWidth={2} aria-hidden />{(counts?.likes ?? 0).toLocaleString()}
+      </span>
+      <a href={`#comments-${entry}`} onClick={(e) => { e.preventDefault(); document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+        className="inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">
+        <MessageCircle size={14} strokeWidth={2} aria-hidden />{(counts?.comments ?? 0).toLocaleString()}
+      </a>
+      <span className="ml-1 rounded-full bg-[var(--bg-field)] px-2.5 py-1 text-[12px] text-[var(--text-muted)]">{t('ownWork.yours')}</span>
     </div>
   );
 }
