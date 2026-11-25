@@ -18,6 +18,8 @@ export interface CommunityProfile {
   pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
   /** the band at the top of their page, one of OpenFilm's (none: the one their name picks) */
   banner?: string;
+  /** a picture of their own at the top of their page instead (three wide by one high) */
+  cover?: string;
 }
 /** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
@@ -166,16 +168,22 @@ export interface Work {
   versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;
 }
 
+/* any picture given to the page (its picture made square, its cover three by one): → the profile as it is now */
+async function givePicture(which: 'avatar' | 'cover', file: Blob): Promise<CommunityProfile> {
+  const res = await fetch(`/api/community/profile/${which}`, { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
+  const body = await res.json().catch(() => ({})) as { profile?: CommunityProfile; error?: string; code?: string };
+  if (!res.ok || !body.profile) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
+  return body.profile;
+}
+
 export const worksApi = {
   mine: () => call<{ signedIn: boolean; works: Work[] }>('community/mine'),
   /** any picture, made the account's (square, small): → the profile as it is now */
-  setAvatar: async (file: Blob): Promise<CommunityProfile> => {
-    const res = await fetch('/api/community/profile/avatar', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
-    const body = await res.json().catch(() => ({})) as { profile?: CommunityProfile; error?: string; code?: string };
-    if (!res.ok || !body.profile) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
-    return body.profile;
-  },
+  setAvatar: (file: Blob) => givePicture('avatar', file),
   removeAvatar: () => call<{ profile: CommunityProfile }>('community/profile/avatar', 'DELETE').then((r) => r.profile),
+  /** any picture, made the page's cover (its middle, three wide by one high) */
+  setCover: (file: Blob) => givePicture('cover', file),
+  removeCover: () => call<{ profile: CommunityProfile }>('community/profile/cover', 'DELETE').then((r) => r.profile),
 };
 
 /* the publish chooser (MyWorks), asked open from elsewhere: the profile's empty page, the Community's Publish */

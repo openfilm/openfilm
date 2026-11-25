@@ -535,6 +535,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     if (inPage) {
       const mine = found.filter((k) => ownerOf(k) === who);
       const theirPacks = (library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone && matches(nameOf(p.name, lang), p.by));
+      const packed = new Set((library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone).flatMap((p) => packItems(library, p).map((it) => it.id)));
+      const alone = theirThings.filter((it) => !packed.has(it.id));
       const resources: CreatorResource[] = [
         ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: e.title, entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
         ...mine.map((k): CreatorResource => ({
@@ -542,8 +544,17 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
             : <SkillCover skill={k} title={words(k).title} playing={hover} />),
         })),
-        ...theirPacks.map((p): CreatorResource => ({ key: `pack:${p.id}`, kind: 'things', title: nameOf(p.name, lang), entry: packEntry(p), cover: () => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) })),
-        ...theirThings.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'things', title: nameOf(it.name, lang), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
+        /* a pack is one work: what it holds is its own page */
+        ...theirPacks.map((p): CreatorResource => {
+          const held = packItems(library, p);
+          return {
+            key: `pack:${p.id}`, kind: 'packs', title: nameOf(p.name, lang), entry: packEntry(p),
+            meta: t('communityHome.packMeta').replace('{kinds}', p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'))).replace('{n}', String(held.length || p.count)),
+            cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
+          };
+        }),
+        /* and what they shared on its own, in no pack of theirs */
+        ...alone.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'things', title: nameOf(it.name, lang), meta: t(`assetDrawer.cat_${it.cat}`), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
       ];
       return (
         <>
