@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, GripVertical, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -751,15 +751,14 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     addWhenHere(it);
   };
   const presetsLine = head.find((l) => l.kind === 'presets');
-  /* 一级: each pack, a line of the side; its 二级 (the parts it names, if it names any) under it in the side, all of it
-     first (River, 2026-11-25: as before, not tabs over what it holds) */
+  /* 一级: each pack, a line of the side (pressed, all of it); its 二级 (the parts it names, if it names any) under it in
+     the side, as CapCut's filter library has them: no 全部 among them, the pack's own line is all of it (River, 2026-11-25) */
   const packNode = (line: Line, name = line.name): RailNode => {
     const parts = partsOf(line);
     const whole = lineOn(line) && !group.includes('#');
     return {
       key: line.key, name, line, on: whole, onPick: () => pickLine(line),
       ...(parts.length ? { children: [
-        { key: `${line.key}#`, name: t('assetDrawer.all'), on: whole, onPick: () => pickLine(line) },
         ...parts.map((part) => ({ key: `${line.key}#${part.id}`, name: part.name, on: group === `${line.group}#${part.id}`,
           onPick: () => { pickLine(line); SHOWN.group[cat] = `${line.group}#${part.id}`; setGroup(`${line.group}#${part.id}`); } })),
       ] } : {}),
@@ -775,11 +774,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
      order the person dragged them to (OpenFilm's, others', their own until then); kept by a key the shelf keeps */
   const packOrder = (line: Line) => (line.kind === 'pack' ? line.key : line.kind === 'presets' ? 'pack:mine/presets' : `pack:mine/${orderId(line.key.slice(OWN_LINE.length))}`);
   const ownOf = (line: Line) => (line.key.startsWith(OWN_LINE) && !line.key.slice(OWN_LINE.length).includes('/') ? ownOfKind.find((p) => p.id === line.key.slice(OWN_LINE.length)) ?? null : null);
-  /* one of the person's own: its parts (its folders) under it, all of it first */
+  /* one of the person's own: its parts (its folders) under it; its own line all of it */
   const ownNode = (line: Line): RailNode => {
     const pack = ownOf(line);
     const parts = partLines.filter((l) => l.key.startsWith(`${line.key}/`));
-    return { ...ofLine(line), ...(pack && parts.length ? { children: [{ ...ofLine(line), key: `${line.key}#`, name: t('assetDrawer.all') }, ...parts.map(ofLine)] } : {}) };
+    return { ...ofLine(line), ...(pack && parts.length ? { children: parts.map(ofLine) } : {}) };
   };
   /* a pack's facts: whose, how many, its version and licence, where it came from, its own name and the one shown (the
      person may name others' packs as they like, for themselves: prefs' packNames, by the pack's id) */
@@ -983,7 +982,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           {node.by ? <span data-rail-by="" className="min-w-0 shrink-[4] truncate font-normal text-[var(--text-faint)]">{node.by}</span> : null}
           {node.retired ? <span data-retired="" className="shrink-0 rounded-full bg-[var(--bg-pressed)] px-1.5 py-[1px] text-[10px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.retiredMark')}</span> : null}
           <span className="flex-1" />
-          {node.grip ? <GripVertical size={13} aria-hidden className="-mr-1 shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
         </button>
         </Tooltip>
       );
@@ -999,13 +997,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             if (arrow) { if (node.children?.length) fold(node.key); return; }
             if (!node.children?.length) { node.onPick?.(); return; }
             if (!open) fold(node.key, false);
-            const first = node.children[0];
-            if (!first?.on) first?.onPick?.();
+            /* the pack's own line: all of it (a section with no line of its own: its first part) */
+            if (node.onPick) node.onPick(); else if (!node.children[0]?.on) node.children[0]?.onPick?.();
           }}
           onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
           className={`group ${RAIL_BOX} ${lit ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
-          {node.grip ? <GripVertical size={13} aria-hidden className="shrink-0 text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100" /> : null}
           {node.children.length ? (
             <span data-rail-fold="" className="-mr-1 grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-[var(--bg-hover)]">
               <ChevronDown size={13} aria-hidden className={`transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
