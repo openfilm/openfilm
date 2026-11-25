@@ -1,5 +1,8 @@
 .header {
-  --corner-width: calc(var(--titlebar-logo-x) + 32px);
+  /* the corner (shell/top-bar): room for the window's controls (macOS), the sidebar's button, then, while the sidebar
+     is put away, the steps back and on (three 26 px buttons, 2 px apart) */
+  --corner-inset: calc(var(--titlebar-logo-x) + 6px);
+  --corner-width: calc(var(--corner-inset) + 82px);
   position: fixed;
   inset: 0 0 auto;
   z-index: 61;
@@ -31,13 +34,18 @@
 .header[data-chat-right] .chatHeader { order: 1; padding-inline-end: var(--titlebar-right-x); }
 .header[data-chat-right] .chatHeader[data-edge]::after { left: var(--edge-offset, 0px); right: auto; }
 .editorHeader { flex: 1; gap: 4px; padding-inline-end: 6px; }
-.windowInset { flex: none; width: calc(var(--titlebar-logo-x) + 6px); align-self: stretch; }
+/* docked, the steps are at the sidebar's top right: the corner is the window's controls and the sidebar's button */
+.header[data-sidebar-docked] { --corner-width: calc(var(--corner-inset) + 26px); }
+/* full screen (no window controls at the left; Windows too): the docked sidebar's button 13 px from its left */
+:global([data-host-titlebar-inset='none']) .header[data-sidebar-docked] { --corner-inset: 13px; }
+.windowInset { flex: none; width: var(--corner-inset); align-self: stretch; }
 .sidebarCorner { position: absolute; inset: 0 auto 0 0; z-index: 2; -webkit-app-region: no-drag; app-region: no-drag; }
 .cornerHole { position: absolute; inset: 0 auto 0 0; width: var(--corner-width); pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
-.sidebarCorner[data-docked] .windowInset { display: none; }
-.cornerHole[data-docked] { width: 26px; }
-/* full screen (no window controls at the left; Windows too): the docked sidebar's button at its top left */
-:global([data-host-titlebar-inset='none']) :is(.sidebarCorner, .cornerHole)[data-docked] { left: 13px !important; }
+/* the steps back and on (components/SidePage SideSteps): right of the sidebar's button, or at the docked sidebar's top
+   right (placed where they are drawn) */
+.steps { position: absolute; inset-block: 0; left: calc(var(--corner-inset) + 28px); display: flex; align-items: center; gap: 2px; }
+/* as the corner's hole, over the docked sidebar's steps: the sidebar's top drags the window, they do not */
+.stepsHole { position: absolute; inset-block: 0; width: 54px; pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
 .sidebarDrag { position: absolute; inset: 0 0 auto; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
 .cornerButton {
   position: relative;

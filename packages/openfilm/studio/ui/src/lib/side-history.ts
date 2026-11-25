@@ -1,8 +1,9 @@
 /**
  * Where one has been among the desktop sidebar's pages, one history for all of them (as a browser's): the projects
  * (a folder, the recycle bin), the library (a folder of it), the Community (a place, a thing's page; the person's own
- * profile among them). Every page's bar has Back and Forward (components/SidePage `SidePageSteps`), and they go across
- * pages: from a skill's page back to the library folder one came from.
+ * profile among them). Back and Forward are in the window's corner beside the sidebar's button (components/SidePage
+ * `SideSteps`, drawn by shell/top-bar), and they go across pages: from a skill's page back to the library folder one came
+ * from. With no page shown (a project's chat and editor), Back shows the page left last, where one was on it.
  *
  * A page says where it is as it changes (`here`); Back and Forward go to a place: the page shown already is told to go
  * there (`register`), another is shown (shell/top-bar `setShow`) and takes the place as it opens (`pending`).
@@ -23,9 +24,10 @@ let pendingSpot: SideSpot | null = null;
 let show: ((page: Page | null) => void) | null = null;
 const appliers = new Map<Page, (spot: SideSpot) => void>();
 const listeners = new Set<() => void>();
-let snapshot = { back: false, forward: false };
+/* `been`: there is a place one was (the page left last, when none is shown) */
+let snapshot = { back: false, forward: false, been: false };
 const emit = () => {
-  snapshot = { back: index > 0, forward: index < entries.length - 1 };
+  snapshot = { back: index > 0, forward: index < entries.length - 1, been: index >= 0 };
   for (const listener of listeners) listener();
 };
 const same = (a: SideSpot | undefined, b: SideSpot) => Boolean(a) && JSON.stringify(a) === JSON.stringify(b);
@@ -64,6 +66,13 @@ export const sideHistory = {
   },
   back: () => go(-1),
   forward: () => go(1),
+  /** the page left last shown again, where one was on it (Back with no page shown); not a new step */
+  again(): void {
+    const spot = entries[index];
+    if (!spot) return;
+    settlingUntil = Date.now() + 600;
+    sideHistory.open(spot);
+  },
   /** how a page not shown is shown (the shell's) */
   setShow(fn: ((page: Page | null) => void) | null): void { show = fn; },
   /** back to the film (the chat and the editor), the page put away */
@@ -82,7 +91,10 @@ export const sideHistory = {
   },
 };
 
-export function useSideHistory(): { back: (() => void) | undefined; forward: (() => void) | undefined } {
+/** Back and Forward, each there when there is somewhere to go. `page`: one of the pages is shown; with none, Back is to the
+    page left last and there is nowhere on. */
+export function useSideHistory(page = true): { back: (() => void) | undefined; forward: (() => void) | undefined } {
   const can = React.useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => snapshot);
+  if (!page) return { back: can.been ? sideHistory.again : undefined, forward: undefined };
   return { back: can.back ? sideHistory.back : undefined, forward: can.forward ? sideHistory.forward : undefined };
 }

@@ -53,7 +53,7 @@ import { ProjectCoverContext } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
+import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
 
 /**
@@ -702,7 +702,6 @@ export function ProjectsView({
         {/* the page's head, as the library's (components/SidePage): where one is as its title (the projects, then the
             folders opened, each a way back; the results of a search), what the page is, and New at its right */}
         <SidePageBar>
-          <SidePageSteps />
           <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
             {folderId || query ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span aria-current="page">{t('projects.sideProjects')}</span>}
             {trail.map((folder, index) => {

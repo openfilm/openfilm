@@ -88,7 +88,7 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-community-example-page={id}>
       <div className="pb-12 pt-6" style={{ paddingInline: 'var(--page-x, 24px)' }}>
-        {/* the Community's bar has the steps back (a window of its own has none: its way back is here) */}
+        {/* the window's corner has the steps back (a window of its own has none: its way back is here) */}
         {inPage ? null : (
           <button type="button" onClick={onBack} className="mb-4 flex h-[30px] items-center gap-1.5 rounded-lg pl-1 pr-2.5 text-[13px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
             <ArrowLeft size={16} strokeWidth={1.75} />{t('gallery.back')}

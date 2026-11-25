@@ -40,7 +40,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const [committed, setCommitted] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
   React.useEffect(() => { if (open) { setQuery(asked ?? ''); setCommitted(asked ?? ''); setMenuOpen(false); } }, [open, asked]);
-  /* where it is, for the sidebar pages' one history (lib/side-history: their bars' Back and Forward); taken back to
+  /* where it is, for the sidebar pages' one history (lib/side-history: Back and Forward in the window's corner); taken back to
      a place by it */
   React.useEffect(() => { if (open && host) sideHistory.here({ page: 'community', line, item: page, sub: sub ?? null }); }, [open, host, line, page, sub]);
   React.useEffect(() => sideHistory.register('community', (spot) => {

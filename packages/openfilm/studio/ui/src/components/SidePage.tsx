@@ -3,9 +3,10 @@
  * runs to the window's top, in the editor's panel colour.
  *
  * Every page has the same bar on the window's title bar line (`SidePageBar`, 36 px and drawn as the chat's bar on a
- * project's page, lib/workspaces DESKTOP_TITLEBAR_HEIGHT): the steps back and on (one history for all the pages,
- * lib/side-history), where one is (each step a way back), and what the page puts at its right (the Community's search
- * and Publish). The bar drags the window; what is pressed in it does not.
+ * project's page, lib/workspaces DESKTOP_TITLEBAR_HEIGHT): where one is (each step a way back), and what the page puts
+ * at its right (the Community's search and Publish). The bar drags the window; what is pressed in it does not. The steps
+ * back and on (one history for all the pages, lib/side-history) are not in it: they are in the window's corner, by the
+ * sidebar's button (`SideSteps`, shell/top-bar).
  *
  * Under it, the person's own things (the projects, the library: `SidePageFrame` + `SidePageHead` + `SidePageToolbar`)
  * have a head (the place's name large, a line saying what it is, its main buttons at the right), then a toolbar (the
@@ -15,7 +16,7 @@
  * bar says it (`useInSidePage`).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, LayoutGrid, List, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { useT } from '@/i18n';
@@ -72,16 +73,22 @@ export function SidePageBar({ children, className = '', ...rest }: React.HTMLAtt
 }
 
 /**
- * The steps back and on, first in every page's bar: one history for all the sidebar's pages (lib/side-history), so
- * they go across pages; there even with nowhere to go, so the bars start alike.
+ * The steps back and on: one history for all the sidebar's pages (lib/side-history), so they go across pages. Drawn
+ * once, in the window's corner (shell/top-bar): at the docked sidebar's top right, or right of the sidebar's button
+ * while it is put away. Thin chevrons, there even with nowhere to go, the one with none faint (as Codex's). `page`: one
+ * of the sidebar's pages is shown; with none (a project's chat and editor), Back shows the page left last.
  */
-export function SidePageSteps() {
+export function SideSteps({ page, disabled = false, className = '', style }: {
+  page: boolean; disabled?: boolean; className?: string; style?: React.CSSProperties | undefined;
+}) {
   const t = useT();
-  const { back, forward } = useSideHistory();
-  return <>
-    <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityBack')} title={t('desktopNavigation.communityBack')} disabled={!back} onClick={back}><ArrowLeft size={15} aria-hidden /></button>
-    <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityForward')} title={t('desktopNavigation.communityForward')} disabled={!forward} onClick={forward}><ArrowRight size={15} aria-hidden /></button>
-  </>;
+  const { back, forward } = useSideHistory(page);
+  return (
+    <div className={className} style={style} data-side-steps="">
+      <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityBack')} title={t('desktopNavigation.communityBack')} disabled={disabled || !back} onClick={back}><ChevronLeft size={18} strokeWidth={1.65} aria-hidden /></button>
+      <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityForward')} title={t('desktopNavigation.communityForward')} disabled={disabled || !forward} onClick={forward}><ChevronRight size={18} strokeWidth={1.65} aria-hidden /></button>
+    </div>
+  );
 }
 
 /**

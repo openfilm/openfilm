@@ -44,15 +44,19 @@
 .side-page-bar .side-page-primary { gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 .side-page-bar .side-page-way > [aria-current] { font-weight: 500; }
 .side-page-bar :is(button, label, input, nav, a) { -webkit-app-region: no-drag; app-region: no-drag; }
-/* The sidebar put away: the window's buttons and the sidebar's button are at the page's top left (the corner's
-   26 px button ends 32 px after the window's buttons, shell/top-bar), the bar starts 8 px after them. */
-[data-side-page-host]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 40px); }
+/* The sidebar put away: the window's buttons, the sidebar's button and the steps back and on are at the page's top left
+   (the corner's three 26 px buttons, 2 px apart, end 88 px after the window's buttons, shell/top-bar), the bar starts
+   8 px after them. */
+[data-side-page-host]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 96px); }
 
-.side-page-step { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 6px; color: var(--text-muted); }
-.side-page-step:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.side-page-step:disabled { opacity: .35; }
+/* Back and Forward (SideSteps, in the window's corner): thin chevrons in the sidebar button's colour, the one with
+   nowhere to go faint */
+.side-page-step { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 6px; color: var(--text); }
+.side-page-step:hover:not(:disabled) { background: var(--bg-hover); }
+.side-page-step:active:not(:disabled) { background: var(--bg-pressed); }
+.side-page-step:disabled { opacity: .3; }
 /* where one is: the page's name, then the places in it, the last one where one is */
-.side-page-way { display: flex; align-items: center; gap: 1px; min-width: 0; margin-left: 6px; overflow: hidden; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.side-page-way { display: flex; align-items: center; gap: 1px; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
 .side-page-way > :is(button, span) { overflow: hidden; flex: 0 1 auto; min-width: 0; padding: 3px 6px; border-radius: 5px; color: inherit; text-overflow: ellipsis; }
 .side-page-way > button:hover { background: var(--bg-hover); color: var(--text); }
 .side-page-way > [aria-current] { color: var(--text); font-weight: 600; }

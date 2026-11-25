@@ -1,7 +1,7 @@
 /**
  * The Community as the desktop sidebar's page (lib/side-page), laid out as a community of makers' work is browsed: a
- * bar at the window's top with where one is (back, forward, the way back to its first page), the search, the bell of
- * what the person is told about, and Publish;
+ * bar at the window's top with where one is (the way back to its first page; back and forward are in the window's
+ * corner, shell/top-bar), the search, the bell of what the person is told about, and Publish;
  * then the first page (library/CommunityHome): its banner, its places as a row of chips under it (what the person saved
  * first, then each kind; a kind with sub-levels opens a menu of them). A place is a page of its own: its name large, what
  * it is in a line, its own sub-levels as chips under them (`CommunityPageHead`), no row of places over it.
@@ -14,7 +14,7 @@ import { Blocks, BookOpen, Boxes, ChevronDown, ChevronRight, Clapperboard, Layou
 import { useT } from '@/i18n';
 import { askPublishKind } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
-import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, SidePageSteps, useSidePageActions } from './SidePage';
+import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
 
 /** The search's key (components/PluginsWindow), as the system writes it. */
@@ -38,8 +38,8 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
   chips: readonly CommunityChip[];
   /** what the place shown adds at its head's right (Saved: adding from a folder or a link) */
   trailing?: React.ReactNode;
-  /** a page of the person's own shown here (their profile, their creator studio): the bar has its title alone, with the
-      steps back and on, as the projects' and the library's bars (no search, no Publish: the page has its own) */
+  /** a page of the person's own shown here (their profile, their creator studio): the bar has its title alone, as the
+      projects' and the library's bars (no search, no Publish: the page has its own) */
   bare?: boolean;
   /** whether there is somewhere to publish to (a service with a Community): none, no Publish */
   canPublish?: boolean;
@@ -63,7 +63,6 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
   return (
     <div className={styles.frame} data-side-page-frame="community" data-community-page="">
       <SidePageBar data-community-bar="">
-        <SidePageSteps />
         <nav className="side-page-way" aria-label={home}>
           {bare ? <span aria-current="page">{home}</span> : <>
             <button type="button" aria-current={crumbs.length ? undefined : 'page'} onClick={onHome}>{home}</button>

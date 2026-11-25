@@ -16,7 +16,7 @@ import { formatFileSize } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import shared from './ProjectsView.module.css';
-import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageSteps, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
+import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
 import bin from './RecycleBin.module.css';
 
 interface Recycled { id: string; name: string; from: string; at: string; kind: 'file' | 'folder' | 'project' | 'skill' | 'voice' | 'subject'; size: number }
@@ -252,7 +252,6 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
           if (picked.length) setPicked([]); else onBack?.();
         }}>
         <SidePageBar>
-          <SidePageSteps />
           <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
             {onBack ? <button type="button" onClick={onBack}>{t('projects.sideProjects')}</button> : <span>{t('projects.sideProjects')}</span>}
             <ChevronRight size={12} aria-hidden /><span aria-current="page">{t('recycleBin.title')}</span>

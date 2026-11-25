@@ -36,7 +36,7 @@ import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
 import resourceStyles from './ProjectsView.module.css';
 import { RecycleBinView } from './RecycleBinView';
 import { ProjectsSidebar } from './ProjectsSidebar';
-import { SidePageBar, SidePageFrame, SidePageHead, SidePageSteps } from './SidePage';
+import { SidePageBar, SidePageFrame, SidePageHead } from './SidePage';
 import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
 import { openOn } from '@/lib/workbench-start';
@@ -622,7 +622,7 @@ export function ProjectsPopover({
               ) : view !== 'projects' ? null : <>{embedded ? (
                 /* the page's head while the projects are read (they draw it once they are) */
 <>
-                  <SidePageBar><SidePageSteps /><nav className="side-page-way"><span aria-current="page">{t('projects.sideProjects')}</span></nav></SidePageBar>
+                  <SidePageBar><nav className="side-page-way"><span aria-current="page">{t('projects.sideProjects')}</span></nav></SidePageBar>
                   <SidePageHead title={<span>{t('projects.sideProjects')}</span>} note={t('desktopNavigation.projectsNote')} />
                 </>
               ) : null}{lib.loadFailed ? (

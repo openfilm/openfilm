@@ -9,7 +9,8 @@
  * the switch, what it knows of the film for the project's card, and the picture at the playhead made the cover.
  * Without it the bar has the page's parts alone, the card says what the project says of itself, and no cover is made
  * from a frame. Any plugin's element puts buttons of its own there too, as a list the bar draws (openfilm/studio
- * `topBar`), after the edit's. The desktop project navigator opens from the corner of the title bar.
+ * `topBar`), after the edit's. The desktop project navigator opens from the corner of the title bar, the steps back and
+ * on through the sidebar's pages beside its button.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -32,6 +33,7 @@ import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation'
 import { LibraryPage } from '@/components/LibraryPage';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
+import { SideSteps } from '@/components/SidePage';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS } from '@/components/library/PluginsPane';
@@ -234,8 +236,8 @@ function PluginTools() {
   }));
 }
 
-/** how far the docked sidebar's button starts from the sidebar's right edge: its 26px and 10px of margin */
-const DOCKED_CORNER_INSET = 36;
+/** how far the docked sidebar's steps back and on start from the sidebar's right edge: their 54px and 10px of margin */
+const DOCKED_STEPS_INSET = 64;
 
 type ProjectFrameState = ReturnType<typeof useProjectFrame>;
 /**
@@ -332,10 +334,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     : frame.workspacePrefs.chatSide === 'right');
   const sideColumn = !geometry || (box && box.width < geometry.root.width && (box.left === geometry.root.left || rightChat));
   const joinsChat = chatOpen && (!geometry || box?.top === geometry.root.top);
-  /* Docked, the button sits at the sidebar's top right, never over the window's controls. */
-  const cornerPlace = docked ? { left: `max(calc(var(--titlebar-logo-x) + 6px), ${workspaceLeft - DOCKED_CORNER_INSET}px)` } : undefined;
-  /* the corner's button docks the sidebar and puts it away: a click, never a pointer passing over it */
-  const corner = <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined} style={cornerPlace}>
+  /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
+     the button. */
+  const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
+  /* the corner: after the window's controls, the button that docks the sidebar and puts it away (a click, never a
+     pointer passing over it), then the steps back and on through the sidebar's pages (lib/side-history) */
+  const corner = <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
     <div aria-hidden className={tabStyles.windowInset} />
     <button ref={sidebar.trigger} type="button" data-project-sidebar-trigger aria-controls={open ? id : undefined}
       aria-label={t('projectBrowser.sidebar')} title={t('projectBrowser.sidebar')} aria-expanded={open}
@@ -349,6 +353,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       }}>
       <span className={tabStyles.cornerIcon} aria-hidden />
     </button>
+    <SideSteps page={page !== null} disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
@@ -377,9 +382,10 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       {docked && <SidebarEdge width={workspaceLeft} top={DESKTOP_TITLEBAR_HEIGHT} />}
     </aside>}
     {/* Every strip above inherits the header's drag, and Electron applies regions in DOM order: the chat strip (under
-        the corner while the chat is on the left) and the sidebar's top would cover the corner's no-drag again, so this
-        hole over the corner comes last. */}
-    <div aria-hidden className={tabStyles.cornerHole} data-docked={docked || undefined} style={cornerPlace} />
+        the corner while the chat is on the left) and the sidebar's top would cover the corner's no-drag again, so these
+        holes over the corner (and over the steps at the docked sidebar's top right) come last. */}
+    <div aria-hidden className={tabStyles.cornerHole} />
+    {docked && <div aria-hidden className={tabStyles.stepsHole} style={stepsPlace} />}
   </header>;
   /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the editor;
      Esc not taken in the page closes it */
