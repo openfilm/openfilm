@@ -247,10 +247,11 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
 type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => React.ReactNode;
 
 /**
- * Who the person is, at the account menu's top, as Manus's: signed in, a card of the account in use (its picture, its
- * name, its @name in the Community), pressed, the accounts at the menu's side (⇅ says so; a key from the environment is
- * the one account, no ⇅); under it their profile, a rounded button the menu's width (to make one when they have none).
- * Signed out (the app is used without an account too), the way to sign in.
+ * Who the person is, at the account menu's top: one panel, in the menu's own measures (its contents start where the
+ * lines' icons do, its corners the menu's less its padding, its words the lines' size). Signed in, the account in use
+ * (its picture, its name, its @name in the Community), a line of the panel that opens the accounts at the menu's side
+ * (⇅ says so; a key from the environment is the one account, no ⇅), and under it their profile, a button of the panel's
+ * own (to make one when they have none). Signed out (the app is used without an account too), the way to sign in.
  */
 function AccountHead({ onPick, onPointerIn, switcher }: {
   onPick: () => void;
@@ -269,10 +270,11 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
   if (!signedIn) {
     return (
       <>
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.who} data-account-head="signed-out" onMouseEnter={onPointerIn} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
-          <span className={styles.whoMark}><LogIn size={15} aria-hidden /></span>
-          <span className={styles.whoWords}><b>{t('appMenu.signIn')}</b></span>
-        </button>
+        <div className={styles.panel} data-account-head="signed-out">
+          <button type="button" role="menuitem" tabIndex={-1} className={`${styles.panelButton} ${styles.panelButtonMain}`} onMouseEnter={onPointerIn} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
+            <LogIn size={14} aria-hidden />{t('appMenu.signIn')}
+          </button>
+        </div>
         <div className="of-menu-sep" role="separator" />
       </>
     );
@@ -280,28 +282,28 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
   const canSwitch = own?.source === 'file';
   const words = <>
-    <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={36} />
+    <Avatar src={profile?.avatar ?? own?.profile?.avatar} name={name} size={32} />
     <span className={styles.whoWords}><b>{name}</b>{profile ? <small data-account-handle={profile.name}>@{profile.name}</small> : null}</span>
   </>;
   return (
     <>
-      {canSwitch ? (
-        <button ref={switcher.ref} type="button" role="menuitem" tabIndex={-1} className={styles.accountCard} data-account-head="switch"
-          aria-haspopup="menu" aria-expanded={switcher.open} aria-controls={switcher.open ? switcher.controls : undefined} title={t('appMenu.switchAccount')}
-          onMouseEnter={onPointerIn}
-          onClick={(event) => switcher.onOpen(event.detail === 0)}
-          onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); switcher.onOpen(true); } }}>
-          {words}<ChevronsUpDown className={styles.cardMark} aria-hidden />
-        </button>
-      ) : <div className={`${styles.accountCard} ${styles.cardStill}`} data-account-head="one">{words}</div>}
-      {/* their profile in the Community: a rounded button the menu's width, unlike its lines (none where the service has
-          no Community) */}
-      {service === 'unavailable' ? null : (
-        <button type="button" role="menuitem" tabIndex={-1} className={styles.profileButton} data-account-row="profile" onMouseEnter={onPointerIn}
-          onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
-          {t(profile ? 'communityHome.profile' : 'communityHome.makeProfile')}
-        </button>
-      )}
+      <div className={styles.panel} data-account-panel="" onMouseEnter={onPointerIn}>
+        {canSwitch ? (
+          <button ref={switcher.ref} type="button" role="menuitem" tabIndex={-1} className={styles.switch} data-account-head="switch"
+            aria-haspopup="menu" aria-expanded={switcher.open} aria-controls={switcher.open ? switcher.controls : undefined} title={t('appMenu.switchAccount')}
+            onClick={(event) => switcher.onOpen(event.detail === 0)}
+            onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); switcher.onOpen(true); } }}>
+            {words}<ChevronsUpDown className={styles.switchMark} aria-hidden />
+          </button>
+        ) : <div className={`${styles.switch} ${styles.switchStill}`} data-account-head="one">{words}</div>}
+        {/* their profile in the Community, a button of the panel's own (none where the service has no Community) */}
+        {service === 'unavailable' ? null : (
+          <button type="button" role="menuitem" tabIndex={-1} className={styles.panelButton} data-account-row="profile"
+            onClick={() => { onPick(); openPlugins({ line: 'me' }); }}>
+            {t(profile ? 'communityHome.profile' : 'communityHome.makeProfile')}
+          </button>
+        )}
+      </div>
       <div className="of-menu-sep" role="separator" />
     </>
   );
