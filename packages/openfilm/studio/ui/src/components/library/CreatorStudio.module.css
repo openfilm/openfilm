@@ -77,8 +77,8 @@ button.metric:hover { background: var(--bg-hover); }
 .saidHead { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--text-faint); font-size: 12.5px; }
 .saidBody { display: -webkit-box; overflow: hidden; color: var(--text); font-size: 13.5px; line-height: 19px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .guides { display: flex; flex-direction: column; margin: -4px -10px; padding: 0; list-style: none; }
-.guides a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-radius: 10px; color: var(--text); font-size: 14px; }
-.guides a:hover { background: var(--bg-hover); }
+.guides a, .guides button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px; border-radius: 10px; color: var(--text); font-size: 14px; text-align: start; }
+.guides a:hover, .guides button:hover { background: var(--bg-hover); }
 .guides svg { flex: none; color: var(--text-muted); }
 
 /* comments: All or not answered yet, the search and the work, then the threads */

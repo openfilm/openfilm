@@ -26,6 +26,7 @@ import { createPagePresentation, paintPage, preparePage, revealPage, syncPagePoi
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
+import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, readSessions, saveSessions } from './chat-store.mjs';
@@ -1355,7 +1356,24 @@ app.on('child-process-gone', (_event, details) => {
   const { reason, exitCode, systemErrorCode } = details;
   studioProblem('Electron utility process', `Studio process lost (${reason}, ${exitCode}${systemErrorCode == null ? '' : `, system error ${systemErrorCode}`})`, String(exitCode));
 });
+/* quitting while Studio exports or sends a work to the Community would stop it: asked once, the person's word decides */
+let quitAsked = false;
 app.on('before-quit', (event) => {
+  if (!quitting && !quitAsked && studio) {
+    event.preventDefault();
+    void studioBusy().catch(() => false).then(async (busy) => {
+      if (busy) {
+        const language = appLanguage(state.language, app.getPreferredSystemLanguages());
+        const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
+        const options = { type: /** @type {const} */ ('warning'), title: PRODUCT_NAME, message, detail, buttons: [quitAnyway, keepWorking], defaultId: 1, cancelId: 1 };
+        const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+        if (response !== 0) return;
+      }
+      quitAsked = true;
+      app.quit();
+    });
+    return;
+  }
   quitAfterStudio(event, {
     quitting, markQuitting, studio,
     /* and the ones opened only to ask (signed in? its options?), which belong to no chat */

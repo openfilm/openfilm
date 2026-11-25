@@ -355,8 +355,13 @@ test('a pack of one\'s own shared whole: each folder in it a part (a tab over wh
   const { lib } = fixture(t);
   mkdirSync(join(lib, 'Rain', 'Night'), { recursive: true });
   copyFileSync(join(lib, 'Rain', '水洼.png'), join(lib, 'Rain', 'Night', 'puddle-night.png'));
+  /* what cannot go is said, not left out: a file that is no media, a folder deeper than a part */
+  writeFileSync(join(lib, 'Rain', 'notes.txt'), 'where each was taken');
+  mkdirSync(join(lib, 'Rain', 'Night', 'Older'), { recursive: true });
   const found = await shareables(lib, ['saved/Rain']);
-  assert.deepEqual(found.items.filter((it) => it.part).map((it) => [it.path, it.part]), [['saved/Rain/Night/puddle-night.png', 'Night']]);
+  assert.deepEqual(found.items.filter((it) => it.part && !it.problem).map((it) => [it.path, it.part]), [['saved/Rain/Night/puddle-night.png', 'Night']]);
+  assert.deepEqual(found.items.filter((it) => it.problem === 'not-media' || it.problem === 'nested').map((it) => [it.path, it.problem]),
+    [['saved/Rain/Night/Older', 'nested'], ['saved/Rain/notes.txt', 'not-media']]);
   let asked;
   const cloud = service({ 'POST /v1/community/submissions': (call) => { asked = call.body; return { submission: { id: 'sub-2', state: 'uploading', title: 'Rainy Day', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' }, uploads: [] }; },
     'POST /v1/community/submissions/sub-2/commit': { submission: { id: 'sub-2', state: 'approved', title: 'Rainy Day', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' } } });
@@ -370,6 +375,10 @@ test('a pack of one\'s own shared whole: each folder in it a part (a tab over wh
   }, { fetch: cloud.get });
   await done(job);
   assert.deepEqual([asked.pack.sections, asked.notes, asked.items.some((it) => 'part' in it)], [[{ id: 'night', title: 'Night', items: ['puddle-night'] }], 'A night part.', false]);
+  /* what it went out as is kept beside it: shared again (from any computer the folder is on), under the same names */
+  const again = await shareables(lib, ['saved/Rain']);
+  assert.equal(again.pack, 'rainy-day');
+  assert.deepEqual(again.items.filter((it) => it.shared).map((it) => [it.path, it.shared]), [['saved/Rain/Night/puddle-night.png', 'puddle-night'], ['saved/Rain/水洼.png', 'puddle']]);
 });
 
 test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 with its Markdown; one refused before anything is sent', async (t) => {

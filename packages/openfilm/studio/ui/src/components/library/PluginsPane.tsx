@@ -61,6 +61,7 @@ import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, DetailShell, ManageButton, PageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
 import detail from './DetailPage.module.css';
+import { GUIDE_KINDS, PublishGuide, type GuideKind } from './PublishGuide';
 import { AuthorHead, CodeShareFlow, reportHref, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
@@ -435,10 +436,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
     if (!me.profile) return <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
       onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
-    const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : 'overview';
+    const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : sub?.startsWith('guide') ? 'guide' : 'overview';
+    const guideKind = sub?.startsWith('guide:') ? sub.slice('guide:'.length) as GuideKind : undefined;
     return (
-      <CreatorStudio section={section} profile={me.profile}>
-        {section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
+      <CreatorStudio section={section} profile={me.profile} {...(section === 'guide' ? { note: t('studio.guideNote') } : {})}>
+        {section === 'guide' ? <PublishGuide {...(guideKind && GUIDE_KINDS.includes(guideKind) ? { kind: guideKind } : {})} />
+          : section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
           : section === 'followers' ? <StudioFollowers profile={me.profile} />
             : <StudioOverview profile={me.profile} look={lookOfWork} />}
       </CreatorStudio>

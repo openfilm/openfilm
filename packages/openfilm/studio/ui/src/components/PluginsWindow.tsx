@@ -121,7 +121,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     const own = line === 'me' || line === 'studio' || line === 'publish' ? t('communityHome.profile') : null;
     const studioWay = line === 'studio' || line === 'publish' ? [
       { label: t('studio.title'), onPick: () => showPluginsLine('studio') },
-      ...(line === 'publish' ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }] : []),
+      ...(line === 'publish' ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }]
+        : sub?.startsWith('guide') ? [{ label: t('studio.guide'), onPick: () => showPluginsLine('studio', 'guide') }] : []),
       ...(line === 'publish' && sub ? [{ label: workTitle ?? t('desktopNavigation.libDetails'), onPick: () => showPluginsLine('publish', sub) }] : []),
     ] : [];
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];

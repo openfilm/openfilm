@@ -79,7 +79,7 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
 /** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
  * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
- *   problem?: 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string }} Shareable
+ *   problem?: 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string, shared?: string }} Shareable
  *   `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds)
  */
 
@@ -357,6 +357,28 @@ export function slugOf(/** @type {string} */ words) {
   return words.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 }
 
+/*
+ * What a folder of the library was shared under, kept in it (hidden: never shared itself): its pack's name and its
+ * files' names, so that sharing it again, from any computer it is on, is its next version, whatever its titles say now
+ * (a name made from a title in no Latin letters, or from a title changed since, would be another work).
+ */
+const SHARED_AS = '.openfilm-community.json';
+/** @returns {Promise<{ pack?: string, items: Record<string, string> }>} */
+async function sharedAs(/** @type {string} */ dir) {
+  try {
+    const kept = JSON.parse(await readFile(join(dir, SHARED_AS), 'utf8'));
+    const items = kept?.items && typeof kept.items === 'object' ? Object.fromEntries(Object.entries(kept.items).filter(([, v]) => typeof v === 'string' && SLUG.test(v))) : {};
+    return { ...(typeof kept?.pack === 'string' && SLUG.test(kept.pack) ? { pack: kept.pack } : {}), items };
+  } catch { return { items: {} }; }
+}
+/* what a share went out as, kept beside its files (a folder that cannot be written keeps nothing: it is only shared
+   again as a new work) */
+async function keepSharedAs(/** @type {string} */ dir, /** @type {{ pack?: string, items?: Record<string, string> }} */ patch) {
+  const was = await sharedAs(dir);
+  const next = { ...was, ...(patch.pack ? { pack: patch.pack } : {}), items: { ...was.items, ...(patch.items ?? {}) } };
+  await writeFile(join(dir, SHARED_AS), `${JSON.stringify(next, null, 2)}\n`).catch(() => {});
+}
+
 /**
  * A file of the library as it would be shared: what kind of media it is, its size and length, and a name and a title
  * from its file's. `problem` says why the Community would not take it as it is.
@@ -389,8 +411,11 @@ export async function shareable(library, path) {
 
 /**
  * What a share was asked for, as it would be shared: each file, and for a folder of the library the media files in it
- * (not its folders, nor the clips saved in it). `folder`: the one folder asked for, a pack's name to start from.
- * @param {string} library @param {string[]} paths @returns {Promise<{ items: Shareable[], folder?: string }>}
+ * and in its folders a level down (a part each). What cannot go is said, not left out: a file that is no picture, video
+ * or sound (`not-media`), a folder deeper than that (`nested`); the clips saved in it are not the pack's and are passed
+ * over. `folder`: the one folder asked for, a pack's name to start from.
+ * `shared`, `pack`: the names they went out as before (SHARED_AS), to go out as again.
+ * @param {string} library @param {string[]} paths @returns {Promise<{ items: Shareable[], folder?: string, pack?: string }>}
  */
 export async function shareables(library, paths) {
   /** @type {Shareable[]} */
@@ -406,17 +431,36 @@ export async function shareables(library, paths) {
       if (name.startsWith('.')) continue;
       const one = await shareable(library, `${path}/${name}`);
       if (one.problem !== 'not-media') { items.push(one); continue; }
-      /* the folder asked for alone (a pack of one's own): each folder in it is a part of the pack, its media in it */
       const inner = join(abs, name);
-      if (paths.length !== 1 || !(await stat(inner).catch(() => null))?.isDirectory() || (await stat(join(inner, 'saved.json')).catch(() => null))) continue;
+      const innerIs = await stat(inner).catch(() => null);
+      /* a file that is no picture, video or sound: said, so nothing is left out unseen */
+      if (!innerIs?.isDirectory()) { items.push(one); continue; }
+      /* a clip saved here (its bundle) is not the pack's */
+      if (await stat(join(inner, 'saved.json')).catch(() => null)) continue;
+      /* several asked for at once: a folder among them is not looked into */
+      if (paths.length !== 1) { items.push({ ...one, problem: 'nested' }); continue; }
+      /* the folder asked for alone (a pack of one's own): each folder in it is a part of the pack, its media in it */
       for (const each of (await readdir(inner)).sort()) {
         if (each.startsWith('.')) continue;
         const part = await shareable(library, `${path}/${name}/${each}`);
-        if (part.problem !== 'not-media') items.push({ ...part, part: name });
+        if (part.problem !== 'not-media') { items.push({ ...part, part: name }); continue; }
+        const deeper = await stat(join(inner, each)).catch(() => null);
+        if (deeper?.isDirectory() && await stat(join(inner, each, 'saved.json')).catch(() => null)) continue;
+        items.push({ ...part, part: name, ...(deeper?.isDirectory() ? { problem: 'nested' } : {}) });
       }
     }
   }
-  return { items: items.slice(0, 200), ...(folder ? { folder } : {}) };
+  /* what each was shared as before (kept beside it), and the pack's, so that this share is their next version */
+  const kept = new Map();
+  for (const it of items) {
+    const rel = libraryRel(it.path);
+    const dir = rel ? join(library, rel, '..') : library;
+    if (!kept.has(dir)) kept.set(dir, await sharedAs(dir));
+    const name = kept.get(dir).items[basename(rel)];
+    if (name) it.shared = name;
+  }
+  const asked = paths.length === 1 && folder ? await sharedAs(readable(library, libraryRel(paths[0] ?? ''))) : null;
+  return { items: items.slice(0, 200), ...(folder ? { folder } : {}), ...(asked?.pack ? { pack: asked.pack } : {}) };
 }
 
 /** A JPEG of a video's frame a second in (or its first), or of a picture, small enough to be a poster or a cover. */
@@ -448,6 +492,9 @@ async function sha256OfFile(/** @type {string} */ abs) {
 /** @type {Map<string, ShareJob & { at: number }>} */
 const jobs = new Map();
 const JOB_KEPT_MS = 60 * 60_000;
+
+/** How many shares are on their way now (preparing, sending, handing over): quitting or restarting Studio would stop them. */
+export const sharesRunning = () => [...jobs.values()].filter((job) => job.state !== 'done' && job.state !== 'failed').length;
 
 /** How far a share is; null for one this Studio does not know (it was restarted since: the submissions say the rest). */
 export function shareJob(/** @type {string} */ id) {
@@ -511,7 +558,11 @@ function readRequest(/** @type {unknown} */ raw) {
   return { language: /** @type {string} */ (r.language), items, pack, ...(notes ? { notes } : {}) };
 }
 
-/** One file to the address the service gave for it: streamed, cut when it stops moving, tried three times. */
+/* how long a file waits before its next try: a connection dropping for half a minute (a network changing, a laptop
+   waking) costs a pause, not the share */
+const PUT_WAITS = [1000, 2000, 4000, 8000, 16000];
+
+/** One file to the address the service gave for it: streamed, cut when it stops moving, tried again after each of PUT_WAITS. */
 async function put(/** @type {{ url: string, headers: Record<string, string> }} */ to, /** @type {{ abs?: string, bytes?: Uint8Array }} */ file, /** @type {typeof fetch} */ get, /** @type {(n: number) => void} */ sent) {
   for (let attempt = 0; ; attempt += 1) {
     const idle = idleSignal(new AbortController().signal);
@@ -526,8 +577,8 @@ async function put(/** @type {{ url: string, headers: Record<string, string> }} 
     } catch (e) {
       /* what this try counted as sent was not: the next try counts it again */
       sent(-moved);
-      if (attempt >= 2) throw new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' });
-      await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+      if (attempt >= PUT_WAITS.length) throw new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' });
+      await new Promise((r) => setTimeout(r, PUT_WAITS[attempt]));
     } finally { idle.clear(); }
   }
 }
@@ -600,6 +651,20 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
     }));
     job.state = 'handing';
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 120_000 })).submission;
+    /* what it went out as, kept beside its files: each file's name in its folder, the pack's in the folder they share */
+    /** @type {Map<string, Record<string, string>>} */
+    const byDir = new Map();
+    for (const it of asked.items) {
+      const rel = libraryRel(it.path);
+      const dir = join(library, rel, '..');
+      byDir.set(dir, { ...(byDir.get(dir) ?? {}), [basename(rel)]: it.name });
+    }
+    for (const [dir, names] of byDir) await keepSharedAs(dir, { items: names });
+    if (asked.pack) {
+      const dirs = asked.items.map((it) => libraryRel(it.path).split('/').slice(0, -1));
+      const common = dirs.reduce((a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n += 1; return a.slice(0, n); });
+      await keepSharedAs(common.length ? join(library, ...common) : library, { pack: asked.pack.name });
+    }
     job.state = 'done';
   })().catch((e) => {
     job.state = 'failed';
@@ -621,6 +686,9 @@ export async function mySubmissions({ fetch: get } = {}) {
 }
 
 /* ── a film ──────────────────────────────────────────────────────────────── */
+
+/** Where a project keeps the name it was shared under (in Studio's own folder of it, never shared itself). */
+const FILM_SHARED_AS = '.film/community.json';
 
 /** What of a project a shared film can hold. */
 export const FILM_PARTS = /** @type {const} */ (['edit', 'canvas', 'media']);
@@ -734,8 +802,18 @@ const sum = (/** @type {FilmFile[]} */ files) => ({ files: files.length, bytes: 
 export async function filmShareable(root) {
   const parts = await filmParts(root);
   const edit = sum(parts.edit), canvas = sum(parts.canvas), media = sum(parts.media);
-  /** @type {{ parts: { edit: { files: number, bytes: number }, canvas: { files: number, bytes: number } | null, media: { files: number, bytes: number } | null }, limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], problem?: string, file?: string }} */
-  const out = { parts: { edit, canvas: canvas.files ? canvas : null, media: media.files ? media : null }, limits: FILM_LIMITS, left: parts.left };
+  /* its render (`<folder>.mp4` beside film.html, as `openfilm render` and Publish write it), the film its page plays:
+     when it was made, and whether the film changed since (what it plays, made after it) */
+  const own = basename(root);
+  const made = parts.edit.find((f) => !f.name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(f.name) && f.name.replace(/\.[^.]+$/, '') === own);
+  const at = made ? (await stat(made.file).catch(() => null))?.mtimeMs ?? 0 : 0;
+  const newest = Math.max(0, ...(await Promise.all(parts.edit.filter((f) => f !== made && !f.name.startsWith('.film/') && !README.test(f.name)).map((f) => stat(f.file).then((s) => s.mtimeMs, () => 0)))));
+  const render = made ? { name: made.name, bytes: made.size, at: new Date(at).toISOString(), stale: newest > at + 1000 } : null;
+  /* the name it was shared under before, kept in the project (FILM_SHARED_AS): shared again, its next version */
+  const before = await readFile(join(root, FILM_SHARED_AS), 'utf8').then((text) => JSON.parse(text)?.name, () => null);
+  const shared = typeof before === 'string' && SLUG.test(before) && before.length <= 40 ? { name: before } : null;
+  /** @type {{ parts: { edit: { files: number, bytes: number }, canvas: { files: number, bytes: number } | null, media: { files: number, bytes: number } | null }, limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string } | null, problem?: string, file?: string }} */
+  const out = { parts: { edit, canvas: canvas.files ? canvas : null, media: media.files ? media : null }, limits: FILM_LIMITS, left: parts.left, render, shared };
   /* a film.html alone plays nothing: what it plays is what is shared */
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.film/')).length < 2) return { ...out, problem: 'no-film' };
   /* a file the film plays that cannot go (empty, a name the Community does not take, too large): shared without it,
@@ -827,6 +905,8 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     }));
     job.state = 'handing';
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 180_000 })).submission;
+    /* the name it went out under, kept in the project (its next share, from any computer, is its next version) */
+    await mkdir(join(root, '.film'), { recursive: true }).then(() => writeFile(join(root, FILM_SHARED_AS), `${JSON.stringify({ name: asked.name }, null, 2)}\n`)).catch(() => {});
     job.state = 'done';
   })().catch((e) => {
     job.state = 'failed';

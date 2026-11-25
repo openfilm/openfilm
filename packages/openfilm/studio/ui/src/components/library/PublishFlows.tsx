@@ -19,6 +19,7 @@ import { api, type Project } from '@/api';
 import { AREA, FIELD, FILM_KINDS, FILM_PROBLEM, PROBLEM, PublishBusy, YouStep, length, size, useDraft, useSaid, useSharing, useWho } from './CommunityShare';
 import { MakerMark } from './CommunityHome';
 import { ArticleBody, parseDoc } from './Article';
+import { GuideBrief } from './PublishGuide';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -232,7 +233,7 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
   const said = useSaid();
   const you = useWho();
   const sharing = useSharing(said);
-  const [found, setFound] = React.useState<{ items: Shareable[]; folder?: string } | null>(null);
+  const [found, setFound] = React.useState<{ items: Shareable[]; folder?: string; pack?: string } | null>(null);
   const [foundError, setFoundError] = React.useState<string | null>(null);
   const key = paths.join('\n');
   React.useEffect(() => {
@@ -270,11 +271,15 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
   const share = () => {
     const src = sourceOf();
     if (!src || !you.who?.profile) return;
-    const names = namesFor(good.map((it) => ({ title: titleOf(it), media: it.media })));
+    /* what each went out as before (kept beside it) stays its name: shared again, the next version of the same work,
+       whatever its title says now; a new one's from its title */
+    const made = namesFor(good.map((it) => ({ title: titleOf(it), media: it.media })));
+    const taken = new Set(good.flatMap((it) => (it.shared ? [it.shared] : [])));
+    const names = good.map((it, i) => it.shared ?? (taken.has(made[i] ?? '') ? `${(made[i] ?? 'media').slice(0, 33)}-${i + 2}` : made[i] ?? ''));
     sharing.start(shareApi.share({
       language, agreed: true,
       items: good.map((it, i) => ({ path: it.path, name: names[i] ?? '', title: titleOf(it).trim(), about, tags: wordsOf(w.tags), source: src, ...(pack && it.part ? { part: it.part } : {}) })),
-      ...(pack ? { pack: { name: namesFor([{ title: w.packTitle, media: 'pack' }])[0] ?? '', title: w.packTitle.trim(), about } } : {}),
+      ...(pack ? { pack: { name: found?.pack ?? namesFor([{ title: w.packTitle, media: 'pack' }])[0] ?? '', title: w.packTitle.trim(), about } } : {}),
       ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
     }));
   };
@@ -304,6 +309,7 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
       </> : undefined}>
       {!signedIn ? <Gate you={you} /> : sharing.done ? <Sent title={t('publish.sentTitle')} text={t('assetDrawer.shareDone')} onDone={onDone} /> : step === 0 ? (
         <section data-publish-step="content">
+          <GuideBrief kind="assets" />
           <h3 className="text-[18px] font-semibold text-[var(--text)]">{t('publish.contentTitle')}</h3>
           <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{t('publish.contentNote')}</p>
           {foundError ? <p role="alert" className="mt-5 text-[14px] text-[var(--warn)]">{foundError}</p> : !found ? (
@@ -504,20 +510,48 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
   const [chosen, setChosen] = React.useState<Record<'canvas' | 'media', boolean>>({ canvas: false, media: false });
   const [step, setStep] = React.useState(0);
   const [agreed, setAgreed] = React.useState(false);
-  const again = Boolean(sharedFilmName(projectId));
+  /* shared before: under the name kept in the project, else (from before that was kept there) on this computer */
+  const sharedName = (film: FilmShareable | null) => film?.shared?.name ?? sharedFilmName(projectId);
+  /* read again once a render is made here */
+  const [read, setRead] = React.useState(0);
   React.useEffect(() => {
     let live = true;
-    setFilm(null); setFilmError(null);
+    if (!read) setFilm(null);
+    setFilmError(null);
     void shareApi.film(projectId).then((r) => { if (live) { setFilm(r); setTitle((now) => now || r.title.slice(0, 80)); } }, (e) => { if (live) setFilmError(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
-  }, [projectId]);
+  }, [projectId, read]);
+  /* its render, made here when it has none or the film changed since: its page in the Community plays it */
+  const [rendering, setRendering] = React.useState<{ progress: number } | null>(null);
+  const [renderError, setRenderError] = React.useState<string | null>(null);
+  const base = `/api/projects/${encodeURIComponent(projectId)}`;
+  const makeRender = async () => {
+    setRenderError(null); setRendering({ progress: 0 });
+    try {
+      const res = await fetch(`${base}/community/render`, { method: 'POST' });
+      const body = await res.json().catch(() => ({})) as { export?: { id: string }; error?: string };
+      if (!res.ok || !body.export) throw new Error(body.error ?? `Studio answered ${res.status}`);
+      const id = body.export.id;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 800));
+        const queue = await fetch(`${base}/exports?view=queue`).then((r) => r.json() as Promise<{ exports: Array<{ id: string; status: string; progress: number; error?: string }> }>);
+        const job = queue.exports.find((x) => x.id === id);
+        if (!job || job.status === 'cancelled') throw new Error(t('publish.renderStopped'));
+        if (job.status === 'failed') throw new Error(job.error ?? t('publish.renderStopped'));
+        if (job.status === 'done') break;
+        setRendering({ progress: Math.max(0, Math.min(1, job.progress ?? 0)) });
+      }
+      setRendering(null); setRead((n) => n + 1);
+    } catch (e) { setRendering(null); setRenderError(e instanceof Error ? e.message : String(e)); }
+  };
   const parts: FilmPart[] = film ? ['edit', ...(chosen.canvas && film.parts.canvas ? ['canvas' as const] : []), ...(chosen.media && film.parts.media ? ['media' as const] : [])] : ['edit'];
   const total = film ? parts.reduce((n, part) => ({ files: n.files + (film.parts[part]?.files ?? 0), bytes: n.bytes + (film.parts[part]?.bytes ?? 0) }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
   const over = Boolean(film) && (total.bytes > (film?.limits.bytes ?? Infinity) || total.files > (film?.limits.files ?? Infinity));
-  const ok = { content: Boolean(film) && !film?.problem && !over, title: title.trim().length > 0, about: about.trim().length >= 10 && about.trim().length <= 300 };
+  /* a film goes with its render, the film its Community page plays: without one, there would be nothing to watch */
+  const ok = { content: Boolean(film) && !film?.problem && !over && Boolean(film?.render) && !rendering, title: title.trim().length > 0, about: about.trim().length >= 10 && about.trim().length <= 300 };
   const share = () => {
     if (!film || !you.who?.profile) return;
-    const name = sharedFilmName(projectId) ?? namesFor([{ title, media: 'film' }])[0] ?? '';
+    const name = sharedName(film) ?? namesFor([{ title, media: 'film' }])[0] ?? '';
     sharing.start(shareApi.shareFilm(projectId, { language, agreed: true, name, title: title.trim(), about: about.trim(), ...(kind ? { category: kind } : {}), parts, ...(notes.trim() ? { notes: notes.trim() } : {}) }), () => keepFilmName(projectId, name));
   };
   const steps = [t('publish.stepContent'), t('publish.stepDetails'), t('publish.stepPublish')];
@@ -545,7 +579,8 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
     <Shell kind="film" title={t('publish.titleFilm')} steps={signedIn && !sharing.done ? steps : undefined} step={step} onStep={setStep} onClose={onClose} closable={!sharing.busy}
       aside={signedIn && !sharing.done ? <Aside cover={poster} title={title.trim()} about={about.trim()} meta={kind ? t(`gallery.cat.${kind}`) : t('works.kind_film')}
         checks={[
-          { key: 'content', ok: ok.content, text: film ? t('publish.checkFilm') : t('assetDrawer.shareFilmChecking') },
+          { key: 'content', ok: Boolean(film) && !film?.problem && !over, text: film ? t('publish.checkFilm') : t('assetDrawer.shareFilmChecking') },
+          { key: 'render', ok: Boolean(film?.render) && !rendering, text: t('publish.checkRender') },
           { key: 'title', ok: ok.title, text: t('publish.checkTitle') },
           { key: 'about', ok: ok.about, text: t('publish.checkAbout') },
           { key: 'rights', ok: agreed, text: t('publish.checkRights') },
@@ -557,6 +592,7 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
       </> : undefined}>
       {!signedIn ? <Gate you={you} /> : sharing.done ? <Sent title={t('publish.sentTitle')} text={t('assetDrawer.shareFilmDone')} onDone={onDone} /> : step === 0 ? (
         <section className="max-w-[680px]" data-publish-step="content">
+          <GuideBrief kind="film" />
           <h3 className="text-[18px] font-semibold text-[var(--text)]">{t('publish.filmContentTitle')}</h3>
           <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{t('assetDrawer.shareFilmNote')}</p>
           {filmError ? <p role="alert" className="mt-5 text-[14px] text-[var(--warn)]">{filmError}</p> : !film ? (
@@ -565,7 +601,28 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
             <p role="alert" className="mt-5 rounded-[12px] bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] px-4 py-3 text-[14px] text-[var(--text)]" data-film-problem={film.problem}>{t(`assetDrawer.${FILM_PROBLEM[film.problem as FilmProblem]}`).replace('{file}', () => film.file ?? '')}</p>
           ) : (
             <>
-              <div className="mt-5 flex flex-col gap-2.5">{(['edit', 'canvas', 'media'] as const).map(part)}</div>
+              {/* its render: the film its Community page plays, made here when it has none or the film changed since */}
+              <div className={`mt-5 flex items-center gap-3 rounded-[12px] border px-4 py-3 ${film.render && !film.render.stale ? 'border-[var(--border)]' : 'border-[color-mix(in_srgb,var(--warn)_45%,transparent)] bg-[color-mix(in_srgb,var(--warn)_6%,transparent)]'}`} data-film-render={rendering ? 'making' : film.render ? (film.render.stale ? 'stale' : 'ready') : 'none'}>
+                {rendering ? <Loader2 size={16} className="shrink-0 animate-spin text-[var(--text-muted)]" aria-hidden />
+                  : film.render && !film.render.stale ? <Check size={16} className="shrink-0 text-[#2fbf71]" aria-hidden /> : <CircleAlert size={16} className="shrink-0 text-[var(--warn)]" aria-hidden />}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px] font-medium text-[var(--text)]">{t('publish.renderTitle')}</span>
+                  <span className="mt-0.5 block text-[13px] text-[var(--text-muted)]">
+                    {rendering ? t('publish.renderRunning').replace('{n}', String(Math.round(rendering.progress * 100)))
+                      : renderError ? t('publish.renderFailed').replace('{why}', renderError)
+                        : film.render ? (film.render.stale ? t('publish.renderStale') : t('publish.renderReady')).replace('{size}', size(film.render.bytes)).replace('{date}', new Date(film.render.at).toLocaleString(language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
+                          : t('publish.renderNone')}
+                  </span>
+                  {rendering ? <span className="mt-2 block h-1 overflow-hidden rounded-full bg-[var(--bg-field)]"><span className="block h-full rounded-full bg-[var(--text-muted)] transition-[width]" style={{ width: `${Math.round(rendering.progress * 100)}%` }} /></span> : null}
+                </span>
+                {rendering ? null : (
+                  <button type="button" onClick={() => void makeRender()} data-film-render-make=""
+                    className={film.render && !film.render.stale ? 'h-8 shrink-0 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]' : 'h-8 shrink-0 rounded-full bg-[var(--text)] px-3.5 text-[13px] font-semibold text-[var(--bg-raised)] hover:opacity-90'}>
+                    {t(film.render ? 'publish.renderAgain' : 'publish.renderMake')}
+                  </button>
+                )}
+              </div>
+              <div className="mt-2.5 flex flex-col gap-2.5">{(['edit', 'canvas', 'media'] as const).map(part)}</div>
               {film.left.length ? (
                 <div className="mt-4 rounded-[12px] border border-[var(--border)] px-4 py-3" data-film-left={film.left.length}>
                   <p className="text-[13px] font-medium text-[var(--text)]">{t('publish.filmLeft').replace('{n}', String(film.left.length))}</p>
@@ -603,7 +660,7 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
             <p className={HINT}>{t('publish.filmAboutHint')}</p></label>
           {/* its 说明: the README.md of the project, the long part of its description (FilmNotes) */}
           <FilmNotes projectId={projectId} />
-          {again ? (
+          {sharedName(film) ? (
             <label className="mt-5 block"><span className={LABEL}>{t('publish.notes')}</span>
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder={t('publish.notesHint')} className={AREA} /></label>
           ) : null}
@@ -664,6 +721,9 @@ function PickPack({ onPicked, onClose }: { onPicked: (paths: string[]) => void; 
 }
 
 const kindName = (t: (key: string) => string, kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
+/* the kinds of a pack made here to publish: those that hold pictures, videos and sounds, all the Community takes from a
+   person (a template's, a text style's, an effect's, a transition's or a filter's pages are not shared yet) */
+const PUBLISHABLE_KINDS = OWN_KINDS.filter((k) => k === 'media' || k === 'sticker' || k === 'music' || k === 'sound');
 
 /**
  * A new pack made from files of this computer: its name, what kind of things it holds, and its files (dropped here, or
@@ -706,7 +766,7 @@ function NewPack({ onMade, onBack }: { onMade: (path: string) => void; onBack: (
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t('assetDrawer.sharePackTitle')} className={`${FIELD} w-full`} /></label>
       <div className="mt-5"><span className={LABEL}>{t('publish.newPackKind')}</span>
         <div className="flex flex-wrap gap-1.5">
-          {OWN_KINDS.map((k) => (
+          {PUBLISHABLE_KINDS.map((k) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
               className={`h-8 rounded-full px-3.5 text-[13px] transition ${kind === k ? 'bg-[var(--text)] font-medium text-[var(--bg-raised)]' : 'border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{kindName(t, k)}</button>
           ))}

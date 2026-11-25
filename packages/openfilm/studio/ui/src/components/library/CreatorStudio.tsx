@@ -11,13 +11,12 @@
  * Community keeps totals, not days.
  */
 import React from 'react';
-import { ArrowUpRight, FileText, LayoutDashboard, Loader2, MessageSquare, Search, SquareLibrary, UserRound, Users, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Loader2, MessageSquare, Search, SquareLibrary, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { shareApi, type CommunityPerson, type CommunityProfile, type Work } from '@/lib/community-share';
 import { cached, readCached } from '@/lib/community-cache';
 import { useSocial } from '@/lib/community-social';
-import { TUTORIALS, tutorialUrl } from '@/lib/community-tutorials';
 import { PublishMenu, usePublishItems } from '../CommunityFrame';
 import { MakerMark, PeopleList } from './CommunityHome';
 import { MenuSelect } from '../MenuSelect';
@@ -25,17 +24,17 @@ import { ago } from './CommunitySocial';
 import { Card, CommentThreads, Metrics, Quiet, answered, compact, useCommentsOn } from './StudioParts';
 import { Toast, useToast } from '../Toast';
 import { FirstWork, TONE, readDrafts, useMyWorks, type WorkLook } from './MyWorks';
+import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
-export type StudioSection = 'overview' | 'works' | 'comments' | 'followers';
+export type StudioSection = 'overview' | 'works' | 'comments' | 'followers' | 'guide';
 const SECTIONS: ReadonlyArray<{ id: StudioSection; icon: LucideIcon; go: () => void }> = [
   { id: 'overview', icon: LayoutDashboard, go: () => showPluginsLine('studio') },
   { id: 'works', icon: SquareLibrary, go: () => showPluginsLine('publish') },
   { id: 'comments', icon: MessageSquare, go: () => showPluginsLine('studio', 'comments') },
   { id: 'followers', icon: Users, go: () => showPluginsLine('studio', 'followers') },
+  { id: 'guide', icon: BookOpen, go: () => showPluginsLine('studio', 'guide') },
 ];
-/* the guides a maker reads before publishing, on the dashboard */
-const GUIDES = ['sharing', 'skills', 'quickstart'] as const;
 /* how a work stands, as 作品管理 writes it (its dot in its colour) */
 const STATE = 'inline-flex items-center gap-1.5 text-[13px] before:h-1.5 before:w-1.5 before:rounded-full';
 
@@ -237,14 +236,12 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
               </ol>
             ) : <Quiet icon={Users} text={t('communityHome.peopleNone')} />}
           </Card>
-          <Card title={t('studio.guides')} data="guides">
+          {/* how to publish each kind, in OpenFilm itself (the creator studio's 发布指南), not on a site */}
+          <Card title={t('studio.guide')} data="guides" all={() => showPluginsLine('studio', 'guide')}>
             <ul className={styles.guides}>
-              {GUIDES.map((id) => {
-                const guide = TUTORIALS.find((x) => x.id === id);
-                return guide ? (
-                  <li key={id}><a href={tutorialUrl(guide, language)} target="_blank" rel="noreferrer">{t(`communityHome.tutorial_${id}_title`)}<ArrowUpRight size={14} aria-hidden /></a></li>
-                ) : null;
-              })}
+              {GUIDE_KINDS.map((kind) => (
+                <li key={kind}><button type="button" onClick={() => showPluginsLine('studio', `guide:${kind}`)} data-studio-guide={kind}>{t(`publishGuide.publish_${kind}`)}<ChevronRight size={14} aria-hidden /></button></li>
+              ))}
             </ul>
           </Card>
         </div>

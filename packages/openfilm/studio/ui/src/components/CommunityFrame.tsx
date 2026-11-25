@@ -109,7 +109,9 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
     { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code') },
     { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack') },
     ...(me && byOpenFilm(me) ? [{ id: 'tutorial', label: t('works.choose_lesson'), note: t('works.choose_lessonNote'), icon: <BookOpen {...mark} />, onPick: () => askPublishKind('tutorial') }] : []),
-    ...(studio ? [{ rule: true } as const, { id: 'studio', label: t('studio.title'), note: t('studio.menuNote'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
+    { rule: true } as const,
+    { id: 'guide', label: t('studio.guide'), note: t('publishGuide.menuNote'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },
+    ...(studio ? [{ id: 'studio', label: t('studio.title'), note: t('studio.menuNote'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
   ];
 }
 

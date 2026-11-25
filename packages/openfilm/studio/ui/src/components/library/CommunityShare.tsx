@@ -28,16 +28,14 @@ import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 import { MenuSelect } from '../MenuSelect';
-
-/** How to make a skill or a plugin the Community takes (openfilm.dev's guide). */
-const GUIDE_CODE = 'https://openfilm.dev/docs/community/skills/';
+import { GuideBrief, GuideSheet } from './PublishGuide';
 
 /* a name in the Community: 3 to 30 lowercase letters and digits, words joined by single underscores, a letter at least */
 const NAME = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/;
 export const FIELD = 'h-9 min-w-0 rounded-[8px] border border-[var(--border)] bg-transparent px-3 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
 export const AREA = 'min-h-[72px] w-full resize-y rounded-[8px] border border-[var(--border)] bg-transparent px-3 py-2 text-[14px] leading-relaxed text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
 export const PROBLEM: Record<ShareProblem, string> = {
-  'not-media': 'shareProblemNotMedia', format: 'shareProblemFormat', 'too-big': 'shareProblemTooBig', 'too-long': 'shareProblemTooLong', codec: 'shareProblemCodec', 'too-large': 'shareProblemTooLarge',
+  'not-media': 'shareProblemNotMedia', nested: 'shareProblemNested', format: 'shareProblemFormat', 'too-big': 'shareProblemTooBig', 'too-long': 'shareProblemTooLong', codec: 'shareProblemCodec', 'too-large': 'shareProblemTooLarge',
 };
 /** The refusals the editor says in its own words; any other is said as the service said it. */
 const REFUSALS = new Set(['sign-in', 'network', 'name_taken', 'profile_required', 'not_yours', 'in_progress', 'rate_limited', 'not_configured', 'too-long', 'too-big', 'format', 'codec', 'too-large', 'not-media']);
@@ -161,6 +159,14 @@ export function useSharing(said: (code: string | null | undefined, message: stri
   const busy = starting || (job !== null && job.state !== 'done' && job.state !== 'failed');
   const tell = React.useContext(PublishBusy);
   React.useEffect(() => { tell(busy); return () => tell(false); }, [busy, tell]);
+  /* the computer kept awake while files are on their way (a sleeping one drops them), let go when they arrive */
+  React.useEffect(() => {
+    if (!busy || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return undefined;
+    let held: WakeLockSentinel | null = null;
+    let live = true;
+    void navigator.wakeLock.request('screen').then((lock) => { if (live) held = lock; else void lock.release(); }, () => { /* refused: the share goes on */ });
+    return () => { live = false; void held?.release().catch(() => {}); };
+  }, [busy]);
   return { job, busy, done: job?.state === 'done', error, start };
 }
 
@@ -271,6 +277,8 @@ export function CodeShareFlow({ skill, findings = [], missing = [], onDone }: {
   const [title, setTitle] = React.useState(skill?.title ?? '');
   const [about, setAbout] = React.useState(skill?.about.slice(0, 300) ?? '');
   const [kind, setKind] = React.useState<CodeKind>(skill?.kind ?? 'skill');
+  /* how to make one the Community takes, over the form (PublishGuide) */
+  const [guide, setGuide] = React.useState(false);
   const [source, setSource] = React.useState<'upload' | 'github'>(skill ? 'upload' : 'github');
   const [repo, setRepo] = React.useState('');
   const [path, setPath] = React.useState(skill ? `skills/${skill.name}` : '');
@@ -293,6 +301,7 @@ export function CodeShareFlow({ skill, findings = [], missing = [], onDone }: {
     <div data-code-share={skill?.uid ?? 'github'}>
       <Back onClick={onDone} disabled={sharing.busy} />
       <h3 className="mb-2 text-[18px] font-semibold text-[var(--text)]">{skill ? t('assetDrawer.publishOne').replace('{name}', skill.title) : t('assetDrawer.codeShareGithubTitle')}</h3>
+      <GuideBrief kind={kind === 'skill' ? 'skill' : 'plugin'} />
       <YouStep state={you} />
       <Step n={2} title={t('assetDrawer.codeShareWhat')} done={written}>
         {/* what its folder lacks, said as `openfilm publish` says it: a version above all, or its next one cannot follow */}
@@ -300,7 +309,8 @@ export function CodeShareFlow({ skill, findings = [], missing = [], onDone }: {
           <div className="mb-3 rounded-[8px] border border-[var(--border)] px-3 py-2 text-[13.5px] text-[var(--text)]" data-code-missing={missing.join(' ')}>
             <p>{t('assetDrawer.codeShareMissing')}</p>
             <ul className="mt-1 flex flex-col gap-0.5 text-[13px] text-[var(--text-muted)]">{missing.map((m) => <li key={m}>· {t(`assetDrawer.codeShareMissing_${m}`)}</li>)}</ul>
-            <a href={GUIDE_CODE} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[13px] text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text)]">{t('assetDrawer.codeShareGuide')}</a>
+            <button type="button" onClick={() => setGuide(true)} className="mt-1.5 inline-block text-[13px] text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text)]">{t('assetDrawer.codeShareGuide')}</button>
+            {guide ? <GuideSheet kind={kind === 'skill' ? 'skill' : 'plugin'} onClose={() => setGuide(false)} /> : null}
           </div>
         ) : null}
         {high.length ? (
@@ -317,7 +327,8 @@ export function CodeShareFlow({ skill, findings = [], missing = [], onDone }: {
           <textarea value={about} onChange={(e) => setAbout(e.target.value)} placeholder={t('assetDrawer.codeShareAbout')} aria-label={t('assetDrawer.codeShareAbout')} maxLength={300} className={AREA} />
           <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t('assetDrawer.codeShareKind')}>
             <span className="text-[13px] text-[var(--text-faint)]">{t('assetDrawer.codeShareKind')}</span>
-            {(['skill', 'workbench', 'connector'] as const).map((k) => (
+            {/* a connector someone else makes cannot be installed yet (OpenFilm runs its own only): not offered until it can */}
+            {(['skill', 'workbench'] as const).map((k) => (
               <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
                 className={`h-8 rounded-full px-3 text-[13px] ring-1 ring-inset transition ${kind === k ? 'bg-[var(--text)] text-[var(--dialog-main)] ring-transparent' : 'text-[var(--text-muted)] ring-[var(--border)] hover:text-[var(--text)]'}`}>{t(`assetDrawer.codeKind_${k}`)}</button>
             ))}

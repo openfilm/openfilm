@@ -163,6 +163,9 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   assert.ok(cloud.puts.get(sha(files['assets/clip.mp4'])).equals(Buffer.from(files['assets/clip.mp4'])));
   assert.ok(cloud.puts.get(sha(JPEG)).equals(JPEG));
   assert.ok(cloud.calls.every((c) => c.authorization === 'Bearer ofk_test_key'));
+  /* the name it went out under is kept in the project, never shared: shared again (from any computer), its next version */
+  assert.deepEqual((await filmShareable(root)).shared, { name: 'rain-night' });
+  assert.ok(!(await filmParts(root)).edit.some((f) => f.name === '.film/community.json'));
 });
 
 test('with its canvas and the rest of its media, a film says so and holds them; a part with nothing in it is not said', async (t) => {

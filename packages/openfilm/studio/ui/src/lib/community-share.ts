@@ -23,10 +23,12 @@ export interface CommunityProfile {
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
 /** What a page says that its owner writes (`PUT community/profile`): '' clears one. */
 export interface CommunityProfileWords { name?: string; displayName?: string; avatar?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[]; banner?: string }
-export type ShareProblem = 'not-media' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
+export type ShareProblem = 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
 /** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
 /** `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds) */
-export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string }
+export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string;
+  /** the name it went out under before (kept beside it): shared again under it, its next version */
+  shared?: string }
 export type ShareSource = { kind: 'own' } | { kind: 'ai'; tool: string } | { kind: 'cc0'; url: string };
 export interface ShareRequest {
   language: string;
@@ -53,6 +55,10 @@ export interface FilmShareable {
   limits: { files: number; bytes: number; fileBytes: number };
   /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
   left: { path: string; why: 'empty' | 'name' | 'too-big'; part: 'edit' | 'canvas' | 'media' }[];
+  /** its render beside film.html (the film its Community page plays): when it was made, and whether the film changed since */
+  render: { name: string; bytes: number; at: string; stale: boolean } | null;
+  /** the name it was shared under before (kept in the project): shared again under it, its next version */
+  shared: { name: string } | null;
   problem?: FilmProblem; file?: string;
 }
 export interface FilmRequest { language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string }
@@ -81,7 +87,8 @@ export const shareApi = {
     call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
   author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
-  check: (paths: string[]) => call<{ items: Shareable[]; folder?: string }>('community/share/check', 'POST', { paths }),
+  /** what would go, and for a folder shared before, the pack's name it went out under (`pack`) */
+  check: (paths: string[]) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths }),
   share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),
   job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`),
   /** One of the person's own skills shared: its folder uploaded, or read from a public GitHub repository. */
