@@ -330,20 +330,20 @@
 .makerKinds button[aria-selected='true'] { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .resources { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px 22px; }
 .resource { display: flex; flex-direction: column; min-width: 0; text-align: start; color: inherit; }
-.resourceTitle { margin-top: 10px; color: var(--text); font-size: 14.5px; font-weight: 600; line-height: 1.35; }
-.resourceMeta { min-width: 0; margin-top: 2px; color: var(--text-muted); font-size: 13px; line-height: 1.4; }
-/* its numbers, always there: likes, gets, comments */
-.resourceStats { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
-.resourceStat { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.resourceStat[data-on] { color: #ff5c76; }
+.resourceTitle { display: -webkit-box; margin-top: 10px; overflow: hidden; color: var(--text); font-size: 14.5px; font-weight: 600; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .resourceFrame { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--frame-line); border-radius: 12px; background: var(--bg-field); transition: border-color .15s ease; }
 .resourceFrame img, .resourceFrame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .resource:hover .resourceFrame { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
 .resource:focus-visible .resourceFrame { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* what sort it is, and its length or count, in its picture's corners (a video site's way) */
-.resourceKind, .resourceCorner { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 1; backdrop-filter: blur(6px); }
-.resourceKind { top: 8px; left: 8px; }
-.resourceCorner { right: 8px; bottom: 8px; font-variant-numeric: tabular-nums; }
+/* what sort it is, in the picture's top corner */
+.resourceKind { position: absolute; top: 8px; left: 8px; z-index: 1; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 1; backdrop-filter: blur(6px); }
+/* its numbers on the picture: white on a shade at its foot, the length or count at the right */
+.resourceFoot { position: absolute; right: 0; bottom: 0; left: 0; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 28px 10px 8px; background: linear-gradient(to top, rgba(0, 0, 0, .72), rgba(0, 0, 0, .35) 55%, transparent); color: #fff; pointer-events: none; }
+.resourceStats { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.resourceStat { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); pointer-events: auto; }
+.resourceStat svg { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45)); }
+.resourceStat[data-on] { color: #ff6b84; }
+.resourceCorner { flex: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
 .profileEmpty { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 24px 0; padding: 48px 24px; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); border-radius: 16px; color: var(--text-muted); font-size: 14px; line-height: 1.55; text-align: center; }
 .profileEmpty p { max-width: 420px; margin: 0; }
 .profileEmptyMark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }

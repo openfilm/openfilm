@@ -11,7 +11,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Camera, Loader2, Paintbrush, Plus, X } from 'lucide-react';
+import { ArrowLeft, Camera, GripVertical, Loader2, Paintbrush, Plus, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { nameTyped, worksApi, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { WEBSITE, linkOf, platformName, platformOf, platformsFor, typedOf, type SocialPlatform } from '@/lib/social-links';
@@ -99,6 +99,17 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     void worksApi.removeAvatar().then((next) => { setAvatar(null); onPicture(next); }, failed).finally(() => setBusy(false));
   };
 
+  /* the accounts in the order the page shows them: one dragged by its grip goes where it is over; ↑ ↓ on the grip
+     move it a place */
+  const [dragging, setDragging] = React.useState<number | null>(null);
+  const moveTo = (key: number, at: number) => setAccounts((now) => {
+    const from = now.findIndex((a) => a.key === key);
+    if (from < 0 || at < 0 || at >= now.length || from === at) return now;
+    const next = [...now];
+    const [moved] = next.splice(from, 1);
+    next.splice(at, 0, moved!);
+    return next;
+  });
   const add = (platform: SocialPlatform) => {
     const key = accountKey++;
     newest.current = key;
@@ -224,12 +235,23 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
 
               <h3 className={`${HEADING} mt-5 flex items-baseline justify-between`}>{t('communityHome.sectionLinks')}<span className="text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{accounts.length} / {MAX_LINKS}</span></h3>
               <div className="flex flex-col gap-2">
-                {links.map((a) => {
+                {links.map((a, index) => {
                   const prefix = prefixOf(a.platform, a.typed);
                   const wrong = Boolean(a.typed.trim() && !a.link);
                   return (
-                    <div key={a.key} data-settings-account={a.platform.id}>
-                      <div className="flex items-center gap-2">
+                    <div key={a.key} data-settings-account={a.platform.id} className={dragging === a.key ? 'opacity-40' : undefined}
+                      onDragOver={(e) => { if (dragging === null) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dragging !== a.key) moveTo(dragging, index); }}
+                      onDrop={(e) => { e.preventDefault(); setDragging(null); }}>
+                      <div className="flex items-center gap-1">
+                        {links.length > 1 ? (
+                          <button type="button" draggable aria-label={t('communityHome.linkMove')} title={t('communityHome.linkMove')} data-settings-account-grip=""
+                            className="-ml-1.5 grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded-md text-[var(--text-faint)] hover:bg-[var(--bg-field)] hover:text-[var(--text)] active:cursor-grabbing"
+                            onDragStart={(e) => { setDragging(a.key); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(a.key)); const row = e.currentTarget.closest('[data-settings-account]'); if (row) e.dataTransfer.setDragImage(row, 16, 18); }}
+                            onDragEnd={() => setDragging(null)}
+                            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); moveTo(a.key, index + (e.key === 'ArrowUp' ? -1 : 1)); } }}>
+                            <GripVertical size={15} aria-hidden />
+                          </button>
+                        ) : null}
                         <span className="flex h-9 w-[124px] shrink-0 items-center gap-2 text-[13px] font-medium text-[var(--text)]"><SocialMark platform={a.platform} size={22} /><span className="truncate">{platformName(a.platform, language)}</span></span>
                         <label className={`${FIELD} flex items-center ${wrong ? 'border-[var(--warn)]' : ''}`}>
                           {prefix ? <span className="shrink-0 select-none whitespace-nowrap text-[var(--text-faint)]">{prefix}</span> : null}
@@ -241,7 +263,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                         <button type="button" onClick={() => setAccounts((now) => now.filter((x) => x.key !== a.key))} aria-label={t('communityHome.removeLink')}
                           className="rounded-md p-1.5 text-[var(--text-faint)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]"><X size={15} aria-hidden /></button>
                       </div>
-                      {wrong ? <p className="ml-[132px] mr-9 mt-1 text-[12.5px] leading-snug text-[var(--warn)]" data-profile-fix="links">{badOf(a.platform)}</p> : null}
+                      {wrong ? <p className={`${links.length > 1 ? 'ml-[150px]' : 'ml-[128px]'} mr-9 mt-1 text-[12.5px] leading-snug text-[var(--warn)]`} data-profile-fix="links">{badOf(a.platform)}</p> : null}
                     </div>
                   );
                 })}

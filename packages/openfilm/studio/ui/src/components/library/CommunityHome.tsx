@@ -517,10 +517,11 @@ export function VerifiedTick({ size = 16, className }: { size?: number; classNam
 const KIND_MARK: Record<CreatorKind, LucideIcon> = { packs: Boxes, films: Clapperboard, tutorials: FileText, plugins: Puzzle, skills: Sparkles, things: Shapes };
 
 /**
- * One of a maker's works, as Figma's and Dribbble's cards are: its picture large (what sort it is in its top corner
- * where sorts are mixed, `kindShown`; a film's length or a pack's count in its bottom corner), its name, what it is,
- * then its numbers, always there (zero too) for judging it at a glance: how many like it, how many got it (what is
- * got: packs, skills, plugins), how many said something; each says its word when pointed at.
+ * One of a maker's works, as a maker's grid shows them on TikTok, Instagram and Bilibili's 空间: the picture with its
+ * numbers on it (how many like it, how many got it where a work is got: packs, skills, plugins; how many said
+ * something), always there, zero too, white on a shade at its foot, a film's length or a pack's count at the foot's
+ * right; what sort it is in its top corner where sorts are mixed (`kindShown`); then its name alone. Each number says
+ * its word when pointed at.
  */
 function ResourceCard({ resource, kindShown = false }: { resource: CreatorResource; kindShown?: boolean }) {
   const t = useT();
@@ -532,10 +533,9 @@ function ResourceCard({ resource, kindShown = false }: { resource: CreatorResour
   const comments = counted?.comments ?? 0;
   const liked = resource.entry ? social.liked.has(resource.entry) : false;
   const Kind = KIND_MARK[resource.kind];
-  const what = resource.meta ?? t(`communityHome.creatorKind_${resource.kind}`);
   const stat = (key: string, Icon: LucideIcon, n: number, word: string, on = false) => (
     <span key={key} className={styles.resourceStat} data-on={on || undefined} title={t(word).replace('{n}', n.toLocaleString(language))} data-stat={key}>
-      <Icon size={14} strokeWidth={1.9} fill={on ? 'currentColor' : 'none'} aria-hidden />{compact(n, language)}
+      <Icon size={14} strokeWidth={2} fill={on ? 'currentColor' : 'none'} aria-hidden />{compact(n, language)}
     </span>
   );
   return (
@@ -543,15 +543,16 @@ function ResourceCard({ resource, kindShown = false }: { resource: CreatorResour
       <span className={styles.resourceFrame}>
         {resource.cover(hover)}
         {kindShown ? <span className={styles.resourceKind}><Kind size={12} strokeWidth={2} aria-hidden />{t(`communityHome.creatorKind_${resource.kind}`)}</span> : null}
-        {resource.corner ? <span className={styles.resourceCorner}>{resource.corner}</span> : null}
+        <span className={styles.resourceFoot}>
+          <span className={styles.resourceStats}>
+            {stat('likes', Heart, likes, 'communityHome.statLikesTip', liked)}
+            {resource.users !== undefined ? stat('gets', Download, resource.users ?? 0, 'communityHome.statGetsTip') : null}
+            {stat('comments', MessageCircle, comments, 'communityHome.statCommentsTip')}
+          </span>
+          {resource.corner ? <span className={styles.resourceCorner}>{resource.corner}</span> : null}
+        </span>
       </span>
-      <span className={`${styles.resourceTitle} ${styles.ellipsis}`}>{resource.title}</span>
-      <span className={`${styles.resourceMeta} ${styles.ellipsis}`}>{what}</span>
-      <span className={styles.resourceStats}>
-        {stat('likes', Heart, likes, 'communityHome.statLikesTip', liked)}
-        {resource.users !== undefined ? stat('gets', Download, resource.users ?? 0, 'communityHome.statGetsTip') : null}
-        {stat('comments', MessageCircle, comments, 'communityHome.statCommentsTip')}
-      </span>
+      <span className={styles.resourceTitle}>{resource.title}</span>
     </button>
   );
 }
