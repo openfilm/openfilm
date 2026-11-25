@@ -14,31 +14,43 @@ import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
 import { ExampleDetail, type ExamplePart } from '../ExamplesGallery';
 import { GitHubDialog } from '../ProjectSources';
 import { useInSidePage } from '../SidePage';
-import { tutorialsApi, type CommunityTutorial, type CommunityTutorialRead } from '@/lib/community-tutorials';
-import { ArticleBody, ArticleLayout, ArticleToc, articleStyles, parseDoc, readingMinutes } from './Article';
+import { tutorialsApi } from '@/lib/community-tutorials';
+import { ArticleBody, parseDoc } from './Article';
+
+/* a picture its description names, as a path in its folder: `./` and %-escapes undone (none from elsewhere) */
+const inFolder = (path: string) => { let p = path.replace(/^<|>$/g, '').replace(/^\.\//, ''); try { p = decodeURI(p); } catch { /* written plain */ } return p; };
 
 /**
- * A shared film's notes (作品说明: the Community's document naming it as its film), set under it as its page's text,
- * said to be its notes over their title, their contents beside them.
+ * A film's 说明, the long part of its description under its 简介 (Figma's About, a repository's README): the README.md
+ * it was shared with, its pictures its own files; one shared before that has its notes instead (the Community's
+ * document naming it as its film), shown the same way. Nothing while neither is read.
  */
-function FilmDocument({ meta, read }: { meta: CommunityTutorial; read: CommunityTutorialRead }) {
-  const t = useT();
-  const doc = React.useMemo(() => parseDoc(read.body), [read.body]);
-  const pictures = React.useMemo(() => new Map(read.pictures.map((p) => [p.path.toLowerCase(), p.url])), [read.pictures]);
-  return (
-    <section className="mt-14 border-t border-[var(--border)] pt-11" data-film-document={`${meta.owner}/${meta.name}`}>
-      <ArticleLayout aside={<ArticleToc headings={doc.headings} />}>
-        <p className={articleStyles.kicker}>
-          <span>{t('article.label')}</span>
-          <span aria-hidden>·</span>
-          <span>{t('article.minutes').replace('{n}', String(readingMinutes(read.body)))}</span>
-        </p>
-        <h2 className={articleStyles.title} style={{ fontSize: 27 }}>{read.title}</h2>
-        {read.about ? <p className={articleStyles.lede}>{read.about}</p> : null}
-        <div className="mt-8"><ArticleBody blocks={doc.blocks} picture={(path) => pictures.get(path.toLowerCase()) ?? null} /></div>
-      </ArticleLayout>
-    </section>
-  );
+function FilmDescription({ id }: { id: string }) {
+  const [said, setSaid] = React.useState<{ body: string; picture: (path: string) => string | null } | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    setSaid(null);
+    const notes = async () => {
+      /* from before README.md: the Community's document whose film is this one (`<owner>.<name>` here, `example:<owner>/<name>` there) */
+      const dot = id.indexOf('.');
+      if (dot < 1) return;
+      const film = `example:${id.slice(0, dot)}/${id.slice(dot + 1)}`;
+      const meta = (await tutorialsApi.list()).find((d) => d.film === film);
+      if (!meta || !live) return;
+      const read = await tutorialsApi.read(meta.owner, meta.name);
+      const pictures = new Map(read.pictures.map((p) => [p.path.toLowerCase(), p.url]));
+      if (live) setSaid({ body: read.body, picture: (path) => pictures.get(path.toLowerCase()) ?? null });
+    };
+    void sourcesApi.exampleReadme(id).then((readme) => {
+      if (!live) return undefined;
+      if (readme?.text.trim()) { setSaid({ body: readme.text, picture: (path) => (/^[a-z][\w+.-]*:/i.test(path) ? null : sourcesApi.exampleFileUrl(id, inFolder(path))) }); return undefined; }
+      return notes();
+    }).catch(() => notes().catch(() => {}));
+    return () => { live = false; };
+  }, [id]);
+  const doc = React.useMemo(() => (said ? parseDoc(said.body) : null), [said]);
+  if (!said || !doc) return null;
+  return <div className="mt-8 max-w-[760px]" data-film-description=""><ArticleBody blocks={doc.blocks} picture={said.picture} /></div>;
 }
 
 export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: string | null; onBack: () => void }) {
@@ -47,23 +59,6 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const [examples, setExamples] = React.useState<Example[] | null>(() => seenExamples());
   React.useEffect(() => { let live = true; void sourcesApi.examples().then((list) => { if (live) setExamples(list); }); return () => { live = false; }; }, []);
   const example = examples?.find((e) => e.id === id) ?? null;
-  /* its notes (作品说明): the Community's document whose film is this one (an example shared from OpenFilm,
-     `<owner>.<name>` here, `example:<owner>/<name>` there) */
-  const [doc, setDoc] = React.useState<{ meta: CommunityTutorial; read: CommunityTutorialRead } | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    setDoc(null);
-    const dot = id.indexOf('.');
-    if (dot < 1) return () => { live = false; };
-    const film = `example:${id.slice(0, dot)}/${id.slice(dot + 1)}`;
-    void tutorialsApi.list().then(async (list) => {
-      const meta = list.find((d) => d.film === film);
-      if (!meta || !live) return;
-      const read = await tutorialsApi.read(meta.owner, meta.name);
-      if (live) setDoc({ meta, read });
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [id]);
   /* "Start from this": the film got into a new project, which is then opened (the Community is left for it) */
   const [getting, setGetting] = React.useState<Example | null>(null);
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -97,9 +92,8 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
         {example ? (
           <ExampleDetail key={example.id} example={example} className="" categoryLabel={kindLabel}
             onStart={(e) => setGetting(e)}
-            {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}>
-            {doc ? <FilmDocument meta={doc.meta} read={doc.read} /> : null}
-          </ExampleDetail>
+            {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}
+            description={<FilmDescription id={example.id} />} />
         ) : (
           <p role="status" className="py-14 text-center text-[13px] text-[var(--text-muted)]">{examples ? t('gallery.empty') : t('gallery.loading')}</p>
         )}

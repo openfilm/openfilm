@@ -14,8 +14,9 @@ import { dirname } from 'node:path';
 import { FileError, inside, trashFile } from './files.mjs';
 import { filesWritten } from './person-edits.mjs';
 
-/* a page, and a color transform file (src/color): what Studio writes as text into a project */
-const PAGE = /\.(html?|ctf|clf|cube)$/i;
+/* a page, a color transform file (src/color), and the film's description (README.md at the project's top, its 说明
+   in the Community, written in Publish's Details): what Studio writes as text into a project */
+const PAGE = /\.(html?|ctf|clf|cube)$|^readme\.md$/i;
 
 /** A page's rev: what a write names to say which page it was made from (its bytes, whatever they say). */
 export const revOf = (/** @type {string | Buffer} */ bytes) => createHash('sha1').update(bytes).digest('hex');
@@ -42,7 +43,7 @@ function encode(text, bytewise, rel) {
 
 /** @param {string} root @param {unknown} rel */
 function pagePath(root, rel) {
-  if (typeof rel !== 'string' || !PAGE.test(rel)) throw new FileError('a page (.html) or a color file (.ctf, .clf, .cube) of the project, please');
+  if (typeof rel !== 'string' || !PAGE.test(rel)) throw new FileError('a page (.html), a color file (.ctf, .clf, .cube) or the README.md of the project, please');
   return inside(root, rel);
 }
 

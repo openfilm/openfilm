@@ -21,7 +21,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { pipeline } from 'node:stream';
-import { mkdir, readFile, symlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { EditError, editProjectFilm, pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
@@ -84,7 +84,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, filmShareable, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, README, startCodeShare, startFilmShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
@@ -845,6 +845,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the film an example renders to (examples.mjs filmVideo), played on its page: its path in its folder, or null */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'video' && req.method === 'GET') {
       return json(res, 200, { path: filmVideo(await exampleFolderHere(decodeURIComponent(parts[1]))) });
+    }
+    /* an example's description (README.md at its top, any case), read on its page; its pictures are its `files` below */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'readme' && req.method === 'GET') {
+      const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
+      const name = (await readdir(folder).catch(() => [])).find((n) => README.test(n));
+      return json(res, 200, { readme: name ? { path: name, text: await readFile(join(folder, name), 'utf8').catch(() => '') } : null });
     }
     /* an example's canvas, when it has one (null: none), and the files it shows: looked at, not changed */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'canvas' && req.method === 'GET') {
@@ -1787,6 +1793,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { path: source, mode } = await readJson(req) ?? {};
       const binding = await savedCall(() => addLibraryAsset(project.path, source, mode));
       return json(res, 200, binding);
+    }
+    /* the film's description, its README.md at the top (any case): what Publish's Details shows and writes (through
+       `page` below, by the path said here), which goes with the film (community-share filmParts). None yet: its text
+       empty, no rev, the name it will have */
+    if (rest === 'readme' && req.method === 'GET') {
+      const name = (await readdir(project.path).catch(() => [])).find((n) => README.test(n));
+      return json(res, 200, name ? { path: name, ...(await readPage(project.path, name)) } : { path: 'README.md', text: '', rev: null });
     }
     /* a page as text, read and written by what Studio writes into a page (layers pasted, page-text.mjs) */
     if (rest === 'page' && req.method === 'GET') return json(res, 200, await readPage(project.path, url.searchParams.get('path')));

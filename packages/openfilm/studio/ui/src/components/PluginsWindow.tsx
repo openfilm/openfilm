@@ -104,8 +104,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   };
 
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way, the search and
-     Publish in a bar at the top; the places as chips, what the person saved first, then the tutorials, the films, the
-     skills, the plugins, the model leaderboard, the templates, the library's things, music and the makers */
+     Publish in a bar at the top; the places as chips, what the person saved first, then the tutorials, then what people
+     publish in the order the Community lists it everywhere (films, plugins, skills, assets), the makers, the model
+     leaderboard */
   if (host) {
     const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line;
     const names: Record<string, string> = {
@@ -169,7 +170,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           publishLabel={t('communityHome.publishShort')} publishMenu={publishItems}
           chips={[
             chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
-            chip('skills', <Sparkles {...mark} />, skillsMenu), chip('plugins', <Blocks {...mark} />, pluginsMenu),
+            chip('plugins', <Blocks {...mark} />, pluginsMenu), chip('skills', <Sparkles {...mark} />, skillsMenu),
             chip('assets', <Boxes {...mark} />, assetsMenu), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
           ]}
           trailing={line === 'mine' || line === 'sources' ? (

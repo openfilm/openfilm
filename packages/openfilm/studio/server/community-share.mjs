@@ -644,9 +644,28 @@ function filmPath(/** @type {string} */ path) {
 
 /** @typedef {{ name: string, file: string, size: number }} FilmFile a file by its path in the film, where it is on disk, and its size */
 
+/** A film's description (说明): the README.md at the top of its project, in any case, as GitHub shows a repository's. */
+export const README = /^readme\.md$/i;
+
+/**
+ * The pictures a description shows that are files of its project, by their paths there: `![…](pictures/a.jpg)`, its
+ * path as written (`./`, `<…>` and %-escapes undone); one from elsewhere (a link, data, a path out of the project) is
+ * not among them. @param {string} text @returns {string[]}
+ */
+export function readmePictures(text) {
+  const out = new Set();
+  for (const m of String(text).matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g)) {
+    let path = (m[1] ?? '').replace(/^<|>$/g, '').replace(/^\.\//, '');
+    try { path = decodeURI(path); } catch { /* written plain */ }
+    if (!path || /^[a-z][\w+.-]*:/i.test(path) || path.startsWith('/') || path.split('/').includes('..')) continue;
+    out.add(path);
+  }
+  return [...out];
+}
+
 /**
  * A project's files by the part of a shared film each belongs to. A file the film plays is its edit's, even when a
- * board shows it too, and so is the film's own render (`<folder>.mp4` beside film.html, as `openfilm render` writes
+ * board shows it too, and so are its description (README.md) and the pictures that shows, and the film's own render (`<folder>.mp4` beside film.html, as `openfilm render` writes
  * it), which its page in the Community plays; a file only a board shows is the canvas's; the rest is other media. `left`: what cannot go and
  * why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one file may be).
  * @param {string} root
@@ -661,6 +680,10 @@ export async function filmParts(root) {
     if (info?.isFile()) all.set(path, { name: path, file: join(root, '.film', 'canvases', name), size: info.size });
   }
   const played = await filmClosure(folderView(root));
+  /* its description and the pictures it shows go with its edit, always: its page in the Community reads them there */
+  const readme = [...all.keys()].find((name) => README.test(name));
+  const described = new Set(readme ? [readme] : []);
+  if (readme) for (const path of readmePictures(await readFile(/** @type {FilmFile} */ (all.get(readme)).file, 'utf8').catch(() => ''))) if (all.has(path)) described.add(path);
   /* what the boards show: a node's file, and the files a node made */
   const shown = new Set();
   for (const [name, board] of all) {
@@ -676,7 +699,7 @@ export async function filmParts(root) {
   const own = basename(root);
   const isRender = (/** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === own;
   for (const file of [...all.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-    const part = file.name === 'film.html' || played.has(file.name) || EDIT_STATE.has(file.name) || isRender(file.name) ? 'edit'
+    const part = file.name === 'film.html' || played.has(file.name) || described.has(file.name) || EDIT_STATE.has(file.name) || isRender(file.name) ? 'edit'
       : BOARD.test(file.name) || shown.has(file.name) ? 'canvas'
         : file.name.startsWith('.film/') ? null : 'media';
     if (!part) continue;

@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, Boxes, Check, CircleAlert, FilePlus2, FolderOpen, Github, Loader2, Plus, Puzzle, SquareTerminal, Upload, X } from 'lucide-react';
+import { AudioLines, Boxes, Check, CircleAlert, FilePlus2, FolderOpen, Github, ImagePlus, Loader2, Plus, Puzzle, SquareTerminal, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { keepFilmName, namesFor, shareApi, sharedFilmName, wordsOf, type AskedShare, type FilmPart, type FilmProblem, type FilmShareable, type ShareProblem, type ShareSource, type Shareable } from '@/lib/community-share';
 import { OWN_KINDS, packTitle, useOwnPacks } from '@/lib/own-packs';
@@ -18,6 +18,7 @@ import { importIntoSaved, pickFromComputer, savedActions } from '@/lib/saved';
 import { api, type Project } from '@/api';
 import { AREA, FIELD, FILM_KINDS, FILM_PROBLEM, PROBLEM, YouStep, length, size, useDraft, useSaid, useSharing, useWho } from './CommunityShare';
 import { MakerMark } from './CommunityHome';
+import { ArticleBody, parseDoc } from './Article';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -380,6 +381,102 @@ export function PackPublish({ paths, onClose, onDone }: { paths: string[]; onClo
 /* —— a film —— */
 
 /** A project published as a film others open as their own: what of it goes, then its name and words, then its rights. */
+/* a picture the 说明 names, as a path in the project: `./`, `<…>` and %-escapes undone */
+const inProject = (path: string) => { let p = path.replace(/^<|>$/g, '').replace(/^\.\//, ''); try { p = decodeURI(p); } catch { /* written plain */ } return p; };
+
+/**
+ * A film's 说明, the long part of its description, as GitHub has a repository's README beside its About: the README.md
+ * at its project's top, written here in Markdown (or by the agent, or by hand, as any file of it), its pictures put in
+ * the project's pictures/ folder. It is saved as it is left, over the file as it was read (one written meanwhile is read
+ * again, and said), goes with the film always, and is read under its 简介 on its page in the Community.
+ */
+function FilmNotes({ projectId }: { projectId: string }) {
+  const t = useT();
+  const base = `/api/projects/${encodeURIComponent(projectId)}`;
+  const [kept, setKept] = React.useState<{ path: string; text: string; rev: string | null } | null>(null);
+  const [text, setText] = React.useState('');
+  const [preview, setPreview] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const area = React.useRef<HTMLTextAreaElement>(null);
+  const input = React.useRef<HTMLInputElement>(null);
+  const read = React.useCallback(() => fetch(`${base}/readme`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((r: { path: string; text: string; rev: string | null }) => { setKept(r); setText(r.text); }, () => setProblem(t('publish.readmeUnread'))), [base, t]);
+  React.useEffect(() => { void read(); }, [read]);
+  /* what is written now, for saving it as the window closes */
+  const now = React.useRef({ kept, text });
+  now.current = { kept, text };
+  /* one save at a time (leaving the field and the step both save): each after the one before, from what it left */
+  const saving = React.useRef<Promise<void>>(Promise.resolve());
+  const save = React.useCallback(() => {
+    const run = async () => {
+      const { kept: was, text: next } = now.current;
+      if (!was || next === was.text || (!was.rev && !next.trim())) return;
+      const res = await fetch(`${base}/page`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: was.path, text: next, expect: was.rev }) }).catch(() => null);
+      if (res?.ok) {
+        const { rev } = await res.json() as { rev: string | null };
+        const saved = { ...was, text: next, rev };
+        now.current = { kept: saved, text: now.current.text };
+        setKept(saved); setProblem(null);
+        return;
+      }
+      /* written meanwhile (by the agent, or by hand): what is there now, read again */
+      if (res?.status === 409) { setProblem(t('publish.readmeChanged')); void read(); return; }
+      setProblem(t('publish.readmeUnsaved'));
+    };
+    saving.current = saving.current.then(run, run);
+    return saving.current;
+  }, [base, read, t]);
+  React.useEffect(() => () => { void save(); }, [save]);
+  /* pictures put in the project's pictures/ folder, each named in it where the cursor is */
+  const insert = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true);
+    const lines: string[] = [];
+    for (const file of [...files].filter((f) => f.type.startsWith('image/')).slice(0, 12)) {
+      const ending = (/\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1] ?? 'jpg').toLowerCase();
+      const stem = file.name.replace(/\.[^.]+$/, '').normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 40) || 'picture';
+      const res = await fetch(`${base}/files?path=${encodeURIComponent(`pictures/${stem}.${ending}`)}`, { method: 'PUT', body: file }).catch(() => null);
+      if (res?.ok) { const { path } = await res.json() as { path: string }; lines.push(`![](${path.includes(' ') ? `<${path}>` : path})`); }
+      else setProblem(t('publish.readmeUnsaved'));
+    }
+    setBusy(false);
+    if (!lines.length) return;
+    const el = area.current;
+    const at = el ? el.selectionEnd : text.length;
+    const add = `${at && !text.slice(0, at).endsWith('\n') ? '\n\n' : ''}${lines.join('\n\n')}\n`;
+    setText(text.slice(0, at) + add + text.slice(at));
+  };
+  const blocks = React.useMemo(() => (preview ? parseDoc(text).blocks : []), [preview, text]);
+  const tab = (on: boolean) => `rounded-md px-2.5 py-1 text-[13px] ${on ? 'bg-[var(--bg-field)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`;
+  return (
+    <div className="mt-6" data-film-readme={kept?.path ?? ''}>
+      <span className={`${LABEL} flex items-baseline justify-between`}>{t('publish.readmeTitle')}<span className="text-[12px] font-normal text-[var(--text-faint)]">{t('publish.readmeOptional')}</span></span>
+      <div className="mb-1.5 flex items-center gap-1">
+        <button type="button" onClick={() => setPreview(false)} aria-pressed={!preview} className={tab(!preview)}>{t('publish.readmeWrite')}</button>
+        <button type="button" onClick={() => { void save(); setPreview(true); }} aria-pressed={preview} className={tab(preview)}>{t('publish.readmePreview')}</button>
+        <span className="flex-1" />
+        <button type="button" onClick={() => input.current?.click()} disabled={busy || preview || !kept}
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-field)] hover:text-[var(--text)] disabled:opacity-50">
+          {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('publish.readmePicture')}
+        </button>
+        <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { const files = e.currentTarget.files; void insert(files); e.currentTarget.value = ''; }} />
+      </div>
+      {preview ? (
+        <div className="min-h-[220px] rounded-[8px] border border-[var(--border)] px-5 py-4">
+          {text.trim() ? <ArticleBody blocks={blocks} picture={(path) => (/^[a-z][\w+.-]*:/i.test(path) ? null : `${base}/media?path=${encodeURIComponent(inProject(path))}&what=poster`)} />
+            : <p className="text-[13px] text-[var(--text-faint)]">{t('publish.readmeEmpty')}</p>}
+        </div>
+      ) : (
+        <textarea ref={area} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void save()} disabled={!kept} maxLength={50_000} rows={12}
+          placeholder={t('publish.readmePlaceholder')} aria-label={t('publish.readmeTitle')} className={`${AREA} font-mono text-[13px] leading-[20px]`} />
+      )}
+      <p className={HINT}>{t('publish.readmeHint')}</p>
+      {problem ? <p role="status" className="mt-1.5 text-[12.5px] text-[var(--warn)]">{problem}</p> : null}
+    </div>
+  );
+}
+
 export function FilmPublish({ projectId, onClose, onDone }: { projectId: string; onClose: () => void; onDone: () => void }) {
   const t = useT();
   const language = useLanguage();
@@ -482,8 +579,10 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
             </div>
           </div>
           <label className="mt-5 block"><span className={`${LABEL} flex items-baseline justify-between`}>{t('publish.about')}<Counter n={about.trim().length} max={300} min={10} /></span>
-            <textarea value={about} onChange={(e) => setAbout(e.target.value)} maxLength={300} rows={4} placeholder={t('assetDrawer.shareFilmAbout')} className={AREA} />
-            <p className={HINT}>{t('publish.aboutHint')}</p></label>
+            <textarea value={about} onChange={(e) => setAbout(e.target.value)} maxLength={300} rows={3} placeholder={t('assetDrawer.shareFilmAbout')} className={AREA} />
+            <p className={HINT}>{t('publish.filmAboutHint')}</p></label>
+          {/* its 说明: the README.md of the project, the long part of its description (FilmNotes) */}
+          <FilmNotes projectId={projectId} />
           {again ? (
             <label className="mt-5 block"><span className={LABEL}>{t('publish.notes')}</span>
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder={t('publish.notesHint')} className={AREA} /></label>

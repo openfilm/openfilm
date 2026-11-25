@@ -218,6 +218,10 @@ export const sourcesApi = {
   /** the film an example renders to, to play on its page: its address here, or null when it has none (fetched with its folder) */
   exampleVideo: (id: string) => call<{ path: string | null }>(`examples/${encodeURIComponent(id)}/video`)
     .then((r) => (r.path ? `/api/examples/${encodeURIComponent(id)}/files/${r.path.split('/').map(encodeURIComponent).join('/')}` : null)),
+  /** an example's description, the README.md at its top (null: it has none), fetched with its folder; its pictures are its files */
+  exampleReadme: (id: string) => call<{ readme: { path: string; text: string } | null }>(`examples/${encodeURIComponent(id)}/readme`).then((r) => r.readme),
+  /** where an example's file is fetched from here (a picture its description shows) */
+  exampleFileUrl: (id: string, path: string) => `/api/examples/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
   skills: (projectId?: string | null) => {
     const key = projectId ?? '', revision = (skillReads.get(key) ?? 0) + 1;
     skillReads.set(key, revision);

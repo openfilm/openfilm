@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../../src/film-doc.mjs';
-import { filmParts, filmShareable, shareJob, startFilmShare, withdrawSubmission } from './community-share.mjs';
+import { filmParts, filmShareable, readmePictures, shareJob, startFilmShare, withdrawSubmission } from './community-share.mjs';
 import { readExamples } from './examples.mjs';
 import { fetchHostedFilm, hostedAddress, manifestOf, parseHosted } from './fetch-hosted.mjs';
 import { personsSay } from './server.mjs';
@@ -109,6 +109,19 @@ test('a project\'s files by the part of a film each is: what it plays, what only
   const shown = await filmShareable(root);
   assert.deepEqual([shown.parts.edit.files, shown.parts.canvas?.files, shown.parts.media?.files, shown.problem], [5, 5, 1, undefined]);
   assert.equal(shown.parts.edit.bytes, parts.edit.reduce((n, f) => n + f.size, 0));
+});
+
+test('a film\'s description, its README.md, goes with its edit always, and so do the pictures it shows; the rest stays media', async (t) => {
+  const { root } = project(t, { more: {
+    'Readme.md': '# How it was made\n\n![The sea](pictures/sea.jpg)\n\n![](<./pictures/two%20boats.png> "boats")\n\n![away](https://example.com/a.png) ![up](../up.png)',
+    'pictures/sea.jpg': 'a picture of the sea',
+    'pictures/two boats.png': 'a picture of two boats',
+    'pictures/unshown.jpg': 'a picture the description does not show',
+  } });
+  const parts = await filmParts(root);
+  assert.deepEqual(parts.edit.map((f) => f.name), ['.film/settings.json', '.film/subtitles.json', 'Readme.md', 'assets/clip.mp4', 'assets/still.png', 'film.html', 'pictures/sea.jpg', 'pictures/two boats.png']);
+  assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov', 'pictures/unshown.jpg']);
+  assert.deepEqual(readmePictures('![a](pictures/a.jpg) ![b](./b.png) ![c](data:image/png;base64,AA) ![d](/abs.png) ![e](pictures/a.jpg)'), ['pictures/a.jpg', 'b.png']);
 });
 
 test('what stands in the way of sharing a film: none to share, or a key left in a file of it', async (t) => {

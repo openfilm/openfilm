@@ -17,7 +17,11 @@ test('a page is written only over the text it was made from, a new one only wher
   await assert.rejects(writePage(root, 'title.html', 'x', null), /there already/);
   await writePage(root, 'scenes/title-2.html', '<p>own</p>', null);
   assert.equal(readFileSync(join(root, 'scenes/title-2.html'), 'utf8'), '<p>own</p>');
-  await assert.rejects(readPage(root, 'notes.txt'), /a page \(\.html\) or a color file/);
+  await assert.rejects(readPage(root, 'notes.txt'), /a page \(\.html\), a color file/);
+  /* the film's description, its README.md at the top (as Publish writes it); one in a folder is not it */
+  const readme = await writePage(root, 'README.md', '# Rain\n\nHow it was made.', null);
+  assert.equal((await readPage(root, 'README.md')).rev, readme.rev);
+  await assert.rejects(writePage(root, 'docs/README.md', 'x', null), /README\.md of the project/);
   /* a color file, as the inspector writes a clip's grade */
   const color = await writePage(root, 'looks/shot-s1.ctf', '<ProcessList version="2.5" id="shot-s1"/>', null);
   assert.equal((await readPage(root, 'looks/shot-s1.ctf')).rev, color.rev);

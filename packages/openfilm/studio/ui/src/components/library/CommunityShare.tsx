@@ -23,6 +23,7 @@ import { SourceError, sourcesApi } from '@/lib/project-sources';
 import { tutorialAgain, tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/community-tutorials';
 import { exampleEntry } from '@/lib/community-social';
 import { wordIn } from '@/lib/community-words';
+import { byOpenFilm } from '@/lib/library';
 import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
@@ -514,7 +515,10 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
   React.useEffect(() => { draft.keep(w); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (sharing.done) draft.clear(); }, [sharing.done]); // eslint-disable-line react-hooks/exhaustive-deps
   const me = you.who?.profile?.name ?? null;
-  const films = useOwnFilms(me);
+  /* OpenFilm's own account writes a tutorial, a page of the Community's Tutorials, with no film; anyone else the notes
+     of a film of theirs (from before a film's description was its README.md: a new version of notes shared then) */
+  const lesson = Boolean(me && byOpenFilm(me));
+  const films = useOwnFilms(lesson ? null : me);
   /* a film whose notes are another document's than these (these: the same name, the next version) */
   const taken = (f: OwnFilm) => Boolean(f.notes) && f.notes !== `${f.at.split('/')[0]}/${w.name}`.toLowerCase();
   const chosen = Array.isArray(films) ? films.find((f) => f.at === w.film.trim().replace(/^@/, '').toLowerCase() && !taken(f)) ?? null : null;
@@ -542,27 +546,27 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
   });
   const shown = new Map(w.pictures.map((p) => [p.as.toLowerCase(), tutorialsApi.pictureUrl(p.id)]));
   const used = w.pictures.filter((p) => w.body.toLowerCase().includes(`(${p.as.toLowerCase()})`));
-  const written = Boolean(chosen) && w.title.trim().length > 0 && w.title.trim().length <= 80 && w.about.trim().length >= 10 && w.about.trim().length <= 300
+  const written = (lesson || Boolean(chosen)) && w.title.trim().length > 0 && w.title.trim().length <= 80 && w.about.trim().length >= 10 && w.about.trim().length <= 300
     && w.body.trim().length >= 50 && Boolean(w.cover);
   const share = () => {
-    if (!written || !chosen || !w.cover || !you.who?.profile) return;
+    if (!written || (!chosen && !lesson) || !w.cover || !you.who?.profile) return;
     const name = w.name || namesFor([{ title: w.title, media: 'tutorial' }])[0] || `tutorial-${Date.now().toString(36)}`;
     if (!w.name) set({ name });
     sharing.start(tutorialsApi.share({
       language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body: w.body.trim(), tags: wordsOf(w.tags), license: w.license,
-      cover: w.cover, pictures: used, film: `example:${chosen.at}`, ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
+      cover: w.cover, pictures: used, ...(chosen && !lesson ? { film: `example:${chosen.at}` } : {}), ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
     }));
   };
   return (
     <div data-tutorial-share="">
       <Back onClick={onDone} />
-      <h3 className="mb-1 text-[18px] font-semibold text-[var(--text)]">{t('tutorial.shareTitle')}</h3>
-      <p className="mb-2 text-[14px] leading-relaxed text-[var(--text-muted)]">{t('tutorial.shareNote')}</p>
+      <h3 className="mb-1 text-[18px] font-semibold text-[var(--text)]">{t(lesson ? 'tutorial.lessonTitle' : 'tutorial.shareTitle')}</h3>
+      <p className="mb-2 text-[14px] leading-relaxed text-[var(--text-muted)]">{t(lesson ? 'tutorial.lessonNote' : 'tutorial.shareNote')}</p>
       <YouStep state={you} />
       <Step n={2} title={t('tutorial.write')} done={written}>
         <fieldset disabled={sharing.busy || sharing.done} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-          {/* the film they are about, first: one of the person's own the Community lists */}
-          <div className="mb-3 flex flex-col gap-2" data-tutorial-film={chosen?.at ?? ''}>
+          {/* the film they are about, first: one of the person's own the Community lists (a tutorial has none) */}
+          {lesson ? null : <div className="mb-3 flex flex-col gap-2" data-tutorial-film={chosen?.at ?? ''}>
             <span className="text-[13.5px] font-medium text-[var(--text)]">{t('tutorial.film')}</span>
             {!me ? null : films === null ? <Loader2 size={14} className="animate-spin text-[var(--text-faint)]" aria-hidden />
               : films === 'failed' ? <p role="alert" className="text-[13px] text-[var(--warn)]">{t('works.loadFailed')}</p>
@@ -594,7 +598,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
                   </ul>
                 )}
             <p className="text-[12.5px] leading-relaxed text-[var(--text-faint)]">{t('tutorial.filmNote')}</p>
-          </div>
+          </div>}
           <input value={w.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder={t('tutorial.title')} aria-label={t('tutorial.title')} className={`${FIELD} w-full`} />
           <textarea value={w.about} onChange={(e) => set({ about: e.target.value })} maxLength={300} rows={2} placeholder={t('tutorial.about')} aria-label={t('tutorial.about')} className={`${FIELD} h-auto w-full resize-y py-2`} />
           <div className="mt-2 flex items-center gap-2">

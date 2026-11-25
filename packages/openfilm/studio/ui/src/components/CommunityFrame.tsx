@@ -13,6 +13,8 @@ import * as React from 'react';
 import { Blocks, BookOpen, Boxes, ChevronDown, ChevronRight, Clapperboard, LayoutDashboard, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
 import { askPublishKind } from '@/lib/community-share';
+import { useMyName } from '@/lib/community-profiles';
+import { byOpenFilm } from '@/lib/library';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
@@ -94,16 +96,19 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
 
 /**
  * What Publish offers, the same wherever it is (the Community's bar, the creator studio): each kind of work with its mark
- * and what it is, then the creator studio (what was published, and how it does).
+ * and what it is, in the order the Community lists them everywhere (films, plugins and skills, assets), then the
+ * creator studio (what was published, and how it does). A film's description is written as it is published (its
+ * README.md), not published apart; tutorials are OpenFilm's own for now, so only its account is offered one.
  */
 export function usePublishItems(studio = true): CommunityMenuItem[] {
   const t = useT();
+  const me = useMyName();
   const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
   return [
-    { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack') },
     { id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') },
-    { id: 'tutorial', label: t('works.choose_tutorial'), note: t('works.choose_tutorialNote'), icon: <BookOpen {...mark} />, onPick: () => askPublishKind('tutorial') },
     { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code') },
+    { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack') },
+    ...(me && byOpenFilm(me) ? [{ id: 'tutorial', label: t('works.choose_lesson'), note: t('works.choose_lessonNote'), icon: <BookOpen {...mark} />, onPick: () => askPublishKind('tutorial') }] : []),
     ...(studio ? [{ rule: true } as const, { id: 'studio', label: t('studio.title'), note: t('studio.menuNote'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
   ];
 }

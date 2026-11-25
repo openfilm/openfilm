@@ -118,7 +118,8 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   const ofKind = (w: Work) => kind === 'all' || kindOf(w) === kind;
   const inState = (w: Work, s: State) => s === 'all' || w.state === s || (s === 'reviewing' && w.state === 'uploading');
   const matches = (title: string) => !query.trim() || title.toLowerCase().includes(query.trim().toLowerCase());
-  const kinds = (['pack', 'film', 'tutorial', 'workbench', 'skill'] as const).filter((k) => works.some((w) => kindOf(w) === k) || drafts.some((d) => d.kind === k));
+  /* in the order the Community lists them everywhere: films, plugins, skills, assets (notes from before, a tutorial last) */
+  const kinds = (['film', 'workbench', 'skill', 'pack', 'tutorial'] as const).filter((k) => works.some((w) => kindOf(w) === k) || drafts.some((d) => d.kind === k));
   const count = (s: State) => (s === 'drafts' ? drafts.filter((d) => kind === 'all' || d.kind === kind).length : works.filter((w) => ofKind(w) && inState(w, s)).length + (s === 'all' ? drafts.filter((d) => kind === 'all' || d.kind === kind).length : 0));
   const shown = works.filter((w) => ofKind(w) && inState(w, state) && matches(look(w).title))
     .sort((a, b) => (sort === 'likes' ? b.likes - a.likes : 0) || (a.at < b.at ? 1 : -1));
