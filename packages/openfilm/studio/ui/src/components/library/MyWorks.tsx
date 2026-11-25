@@ -477,7 +477,7 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
     <section className="rounded-[12px] border border-[var(--border)] px-4 py-3.5" data-words-lang={lang} data-words-by={state}>
       <header className="mb-3 flex items-center gap-2">
         <h3 className="text-[14px] font-semibold text-[var(--text)]">{name}</h3>
-        <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${BADGE[state]}`}>{t(`words.by_${state}`)}</span>
+        {state === 'source' ? <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${BADGE.source}`}>{t('words.by_source')}</span> : null}
         <span className="flex-1" />
         {state === 'author' ? (
           <button type="button" disabled={busy} onClick={() => write(Object.fromEntries(words.fields.filter((f) => by(f) === 'author').map((f) => [f, ''])))}
@@ -491,7 +491,9 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
           const field = 'w-full rounded-[8px] border border-[var(--border)] bg-transparent px-3 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)]';
           return (
             <label key={f} className="block">
-              <span className="mb-1 flex items-baseline justify-between text-[12px] text-[var(--text-muted)]">{t(`words.field_${f}`)}<span className={`tabular-nums ${[...value].length > LIMITS[f] ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{[...value].length} / {LIMITS[f]}</span></span>
+              <span className="mb-1 flex items-baseline justify-between text-[12px] text-[var(--text-muted)]">
+                {/* whose this word is in this language: theirs, OpenFilm's translation, or none yet */}
+                <span className="inline-flex items-center gap-2">{t(`words.field_${f}`)}{state !== 'source' ? <span className={`rounded-full px-1.5 py-px text-[11px] font-medium ${BADGE[by(f)]}`}>{t(`words.by_${by(f)}`)}</span> : null}</span><span className={`tabular-nums ${[...value].length > LIMITS[f] ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{[...value].length} / {LIMITS[f]}</span></span>
               {long ? <textarea value={value} rows={2} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} resize-y py-2 leading-relaxed`} />
                 : <input value={value} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} h-9`} />}
             </label>
