@@ -64,9 +64,15 @@ async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T>
   return body as T;
 }
 
+/* the person's own profile as it is now, saved here: told to whoever shows who they are (lib/community-profiles) */
+const tellOwn = (profile: CommunityProfile): CommunityProfile => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('openfilm:own-profile', { detail: profile }));
+  return profile;
+};
+
 export const shareApi = {
   profile: () => call<{ signedIn: boolean; profile: CommunityProfile | null; suggested?: string }>('community/profile'),
-  saveProfile: (body: CommunityProfileWords) => call<{ profile: CommunityProfile }>('community/profile', 'PUT', body),
+  saveProfile: (body: CommunityProfileWords) => call<{ profile: CommunityProfile }>('community/profile', 'PUT', body).then((r) => { tellOwn(r.profile); return r; }),
   /** whether the person follows them (`on` null), or follow them / stop: how many follow them, after */
   follow: (name: string, on: boolean | null = null) => call<{ signedIn: boolean; following?: boolean; followers?: number }>(`community/follows/${encodeURIComponent(name)}`, on === null ? 'GET' : on ? 'PUT' : 'DELETE'),
   /** Who follows someone (`followers`) or whom they follow (`following`), 50 at a time from `before`; signed in, whether the person follows each. */
@@ -182,8 +188,8 @@ async function givePicture(file: Blob): Promise<CommunityProfile> {
 export const worksApi = {
   mine: () => call<{ signedIn: boolean; works: Work[] }>('community/mine'),
   /** any picture, made the account's (square, small): → the profile as it is now */
-  setAvatar: (file: Blob) => givePicture(file),
-  removeAvatar: () => call<{ profile: CommunityProfile }>('community/profile/avatar', 'DELETE').then((r) => r.profile),
+  setAvatar: (file: Blob) => givePicture(file).then(tellOwn),
+  removeAvatar: () => call<{ profile: CommunityProfile }>('community/profile/avatar', 'DELETE').then((r) => tellOwn(r.profile)),
 };
 
 /** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from

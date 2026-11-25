@@ -42,7 +42,9 @@
   background: var(--bg-field);
   color: var(--text-muted);
 }
-.sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+.sidebarWho { display: flex; flex-direction: column; min-width: 0; }
+.sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; line-height: 17px; }
+.sidebarHandle { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 11.5px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the account's menu: who the person is at its top, one two-line row that is also the way to their profile (or to sign in) */
 .accountMenu { width: 228px; }

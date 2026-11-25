@@ -15,7 +15,7 @@ import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
 import { communityChannels, CREATOR_CHANNELS, CREATOR_HANDLE, PRODUCT_LINKS } from '@/lib/product-links';
-import { shareApi, type CommunityProfile } from '@/lib/community-share';
+import { useOwnCommunityProfile } from '@/lib/community-profiles';
 import { useCommunityService } from '@/lib/community-service';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { BrandLogo } from './BrandLogo';
@@ -31,17 +31,27 @@ import styles from './AppMenu.module.css';
 const SIDE_GAP = 2;
 const SIDE_CLOSE_MS = 120;
 
+/**
+ * Who the person is, on the account menu's button: signed in with a Community page, that page's picture, name and
+ * @name (as the menu's head and X's account button say it), drawn at once from what was kept and read again under it;
+ * else the OpenFilm account's; signed out, this computer's.
+ */
 function AccountMark({ sidebar }: { sidebar: boolean }) {
   const t = useT();
   const { own } = useOpenFilmAccount();
-  const name = own?.profile?.name || own?.account;
-  const avatar = name || own?.profile?.avatar
-    ? <Avatar src={own?.profile?.avatar} name={name ?? ''} size={sidebar ? 28 : 24} />
+  const profile = useOwnCommunityProfile(own?.source ? own.account ?? own.profile?.name ?? 'openfilm' : null);
+  const name = profile?.displayName || profile?.name || own?.profile?.name || own?.account;
+  const picture = profile?.avatar ?? own?.profile?.avatar;
+  const avatar = name || picture
+    ? <Avatar src={picture} name={name ?? ''} size={sidebar ? 28 : 24} />
     : <UserRound size={sidebar ? 16 : 14} aria-hidden />;
   if (!sidebar) return avatar;
   return <>
     <span className={styles.sidebarAvatar}>{avatar}</span>
-    <span className={styles.sidebarName}>{name || t('settings.account.local')}</span>
+    <span className={styles.sidebarWho}>
+      <span className={styles.sidebarName}>{name || t('settings.account.local')}</span>
+      {profile ? <span className={styles.sidebarHandle} data-account-handle={profile.name}>@{profile.name}</span> : null}
+    </span>
   </>;
 }
 
@@ -227,13 +237,8 @@ function AccountHead({ onPick }: { onPick: () => void }) {
   const providers = useProviders();
   /* signed in, or a key from the environment (accountState) */
   const signedIn = Boolean(own?.source);
-  const [community, setCommunity] = React.useState<{ profile: CommunityProfile | null } | null>(null);
-  React.useEffect(() => {
-    if (!signedIn) return;
-    let live = true;
-    void shareApi.profile().then((r) => { if (live) setCommunity({ profile: r.profile }); }, () => {});
-    return () => { live = false; };
-  }, [signedIn]);
+  /* their Community page as kept (the sidebar's button shows the same), read again under it at most once a minute */
+  const profile = useOwnCommunityProfile(signedIn ? own?.account ?? own?.profile?.name ?? 'openfilm' : null);
   if (!signedIn) {
     return (
       <>
@@ -245,7 +250,6 @@ function AccountHead({ onPick }: { onPick: () => void }) {
       </>
     );
   }
-  const profile = community?.profile ?? null;
   const name = profile?.displayName || own?.profile?.name || own?.account || '';
   /* a service with no Community: who they are, and no way to a profile there is not */
   if (service === 'unavailable') {
