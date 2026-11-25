@@ -33,6 +33,7 @@ import { BackgroundView } from './ProfileBackgrounds';
 import { useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { BenchmarkPanel } from './ModelBenchmark';
+import { ReportButton, ReportDialog } from './ReportDialog';
 import styles from './CommunityHome.module.css';
 
 export interface HeroTile { key: string; label: string; picture: React.ReactNode; onOpen: () => void }
@@ -157,15 +158,17 @@ export function FilmCard({ film, kind, onOpen }: { film: Example; kind: string; 
 /* each tutorial's mark on its picture */
 const TUTORIAL_ICON: Record<Tutorial['id'], LucideIcon> = { quickstart: Rocket, intro: Clapperboard, studio: Film, manual: Bot, cli: SquareTerminal, sharing: Share2, skills: PenLine };
 
-/** A tutorial: its picture (its mark on a stage of its colour), its title, how far along it is. */
+/** A tutorial: its picture (its mark on a stage of its colour), its title, how far along it is; one of the site's opens
+    there, how to publish opens in OpenFilm (`inApp`). */
 export function TutorialCard({ tutorial }: { tutorial: Tutorial }) {
   const t = useT();
   const language = useLanguage();
   const index = TUTORIALS.indexOf(tutorial) + 1;
   const accent = tutorial.accent;
   const Icon = TUTORIAL_ICON[tutorial.id];
-  return (
-    <a className={styles.tutorial} href={tutorialUrl(tutorial, language)} target="_blank" rel="noreferrer" data-community-tutorial={tutorial.id}>
+  const inApp = tutorial.inApp;
+  const body = (
+    <>
       <span className={styles.tutorialFrame}>
         <span className={styles.cover} style={{ '--accent': accent } as React.CSSProperties} aria-hidden>
           <span className={styles.coverRings} />
@@ -177,11 +180,14 @@ export function TutorialCard({ tutorial }: { tutorial: Tutorial }) {
         <span className={styles.title}>{t(`communityHome.tutorial_${tutorial.id}_title`)}</span>
         <span className={styles.meta}>
           <span className={styles.level}>{t(tutorial.level === 'start' ? 'communityHome.levelStart' : 'communityHome.levelAdvanced')}</span>
-          <span>{t('communityHome.tutorialKind')}</span><span aria-hidden>·</span><span>openfilm.dev</span>
+          <span>{t('communityHome.tutorialKind')}</span>{inApp ? null : <><span aria-hidden>·</span><span>openfilm.dev</span></>}
         </span>
       </span>
-    </a>
+    </>
   );
+  return inApp
+    ? <button type="button" className={styles.tutorial} onClick={() => showPluginsLine('studio', inApp)} data-community-tutorial={tutorial.id}>{body}</button>
+    : <a className={styles.tutorial} href={tutorialUrl(tutorial, language)} target="_blank" rel="noreferrer" data-community-tutorial={tutorial.id}>{body}</a>;
 }
 
 /** Someone who shares their work: their mark large, their name, how many things of theirs are here, the way to them. */
@@ -616,6 +622,8 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   const [editing, setEditing] = React.useState<'profile' | 'background' | null>(null);
   const [about, setAbout] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  /* reporting them to the Community's reviewers (their name, picture or words) */
+  const [reporting, setReporting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   /* the list of their followers, or of those they follow, open over the page */
   const [peopleOpen, setPeopleOpen] = React.useState<'followers' | 'following' | null>(null);
@@ -777,9 +785,10 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
           { id: 'about', label: t('communityHome.aboutTitle').replace('{name}', shownName), icon: <Info size={15} />, onSelect: () => setAbout(true) },
           { id: 'link', label: t('communityHome.copyProfileLink'), icon: <Link2 size={15} />, onSelect: () => void copy(link, t('communityHome.profileLinkCopied')) },
           ...(own && profile ? [{ id: 'background', label: t('communityHome.backgroundChange'), icon: <Paintbrush size={15} />, onSelect: () => setEditing('background') }] : []),
-          ...(!own && profile ? [{ id: 'rule', separator: true } as const, { id: 'report', label: t('communityHome.reportMaker'), icon: <Flag size={15} />, onSelect: () => { window.open(`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report @${name}`)}&body=${encodeURIComponent(link)}`); } }] : []),
+          ...(!own && !official && profile ? [{ id: 'rule', separator: true } as const, { id: 'report', label: t('communityHome.reportMaker'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
         ]} />
       ) : null}
+      {reporting ? <ReportDialog entry={`user:${name}`} onClose={() => setReporting(false)} /> : null}
     </div>
   );
 }
@@ -839,7 +848,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
         </div>
         <footer className={styles.aboutFoot}>
           <button type="button" className={styles.makerEdit} onClick={onCopy}><Share2 size={14} aria-hidden />{t('communityHome.shareProfile')}</button>
-          {!own && !official && profile ? <a className={styles.aboutReport} href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report @${name}`)}&body=${encodeURIComponent(`https://openfilm.dev/@${name}`)}`}><Flag size={14} aria-hidden />{t('communityHome.reportMaker')}</a> : null}
+          {!own && !official && profile ? <ReportButton entry={`user:${name}`} className={styles.aboutReport}><Flag size={14} aria-hidden />{t('communityHome.reportMaker')}</ReportButton> : null}
         </footer>
       </div>
       {leave.dialog}

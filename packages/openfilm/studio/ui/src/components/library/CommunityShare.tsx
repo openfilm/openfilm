@@ -24,6 +24,8 @@ import { tutorialAgain, tutorialsApi, type CommunityTutorial, type TutorialDraft
 import { exampleEntry } from '@/lib/community-social';
 import { wordIn } from '@/lib/community-words';
 import { byOpenFilm } from '@/lib/library';
+import { useMyName } from '@/lib/community-profiles';
+import { ReportButton } from './ReportDialog';
 import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
@@ -456,15 +458,13 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
   );
 }
 
-/** Where a report of something in the Community goes: a letter to OpenFilm with its name in it, the person's own to send. */
-export const reportHref = (what: string) => `mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report: ${what}`)}&body=${encodeURIComponent(`What is wrong with ${what}?\n\n`)}`;
-
 /**
  * The head of an author's page: who they are in the Community, when the name is an OpenFilm account's (one who shares
- * from OpenFilm); nothing of the kind for a GitHub author's name. Reporting them is a letter, as for anything there.
+ * from OpenFilm), with the way to report them to its reviewers; nothing of the kind for a GitHub author's name.
  */
 export function AuthorHead({ name }: { name: string }) {
   const t = useT();
+  const mine = useMyName();
   const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
   React.useEffect(() => {
     let live = true;
@@ -486,7 +486,9 @@ export function AuthorHead({ name }: { name: string }) {
           </div>
         </>
       ) : <div className="flex-1" />}
-      <a href={reportHref(`@${name}`)} className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]"><Flag size={13} aria-hidden />{t('gallery.report')}</a>
+      {profile && profile.name !== mine && !byOpenFilm(profile.name)
+        ? <ReportButton entry={`user:${profile.name}`} className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]"><Flag size={13} aria-hidden />{t('gallery.report')}</ReportButton>
+        : null}
     </div>
   );
 }

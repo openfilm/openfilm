@@ -434,14 +434,17 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* the creator studio (创作者中心): its dashboard, the comments on the person's works, their followers (`sub`); its
      works are 'publish' above. It needs their Community page: with none, the way to make one, as their profile has */
   if (line === 'studio') {
-    if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
-    if (!me.profile) return <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
-      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
     const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : sub?.startsWith('guide') ? 'guide' : 'overview';
     const guideKind = sub?.startsWith('guide:') ? sub.slice('guide:'.length) as GuideKind : undefined;
+    const guide = <PublishGuide {...(guideKind && GUIDE_KINDS.includes(guideKind) ? { kind: guideKind } : {})} />;
+    if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
+    /* how to publish is read before deciding to: with no account or Community page yet, on a page of its own */
+    if (!me.profile && section === 'guide') return <PluginsPage title={t('studio.guide')} note={t('studio.guideNote')}>{guide}</PluginsPage>;
+    if (!me.profile) return <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
+      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
     return (
       <CreatorStudio section={section} profile={me.profile} {...(section === 'guide' ? { note: t('studio.guideNote') } : {})}>
-        {section === 'guide' ? <PublishGuide {...(guideKind && GUIDE_KINDS.includes(guideKind) ? { kind: guideKind } : {})} />
+        {section === 'guide' ? guide
           : section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
           : section === 'followers' ? <StudioFollowers profile={me.profile} />
             : <StudioOverview profile={me.profile} look={lookOfWork} />}

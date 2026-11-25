@@ -1,7 +1,8 @@
 /**
- * The Community's tutorials: OpenFilm's guides on openfilm.dev, in the page's language where the site has it. Each
- * is a card on the Community's first page and its Tutorials place (components/library/CommunityHome); its words are
- * the UI's (`communityHome.tutorial_<id>_title`, `_short`), its picture drawn from its number and colour.
+ * The Community's tutorials: OpenFilm's guides on openfilm.dev, in the page's language where the site has it, and how
+ * to publish, read in OpenFilm itself (the creator studio's 发布指南, components/library/PublishGuide). Each is a card
+ * on the Community's first page and its Tutorials place (components/library/CommunityHome); its words are the UI's
+ * (`communityHome.tutorial_<id>_title`), its picture drawn from its number and colour.
  */
 import type { Language } from '@/i18n';
 
@@ -9,6 +10,8 @@ export interface Tutorial {
   id: 'quickstart' | 'intro' | 'studio' | 'manual' | 'cli' | 'sharing' | 'skills';
   /** its page under the site's docs ('' is the docs' first page) */
   path: string;
+  /** read in OpenFilm instead of on the site: the creator studio's line it opens (its 发布指南, or one kind's) */
+  inApp?: 'guide' | 'guide:film' | 'guide:plugin' | 'guide:skill' | 'guide:assets';
   level: 'start' | 'advanced';
   /** the colour its picture is drawn in */
   accent: string;
@@ -20,8 +23,8 @@ export const TUTORIALS: readonly Tutorial[] = [
   { id: 'studio', path: 'studio/', level: 'start', accent: '#ff7a45' },
   { id: 'manual', path: 'manual/', level: 'advanced', accent: '#f5b700' },
   { id: 'cli', path: 'cli/', level: 'advanced', accent: '#34d399' },
-  { id: 'sharing', path: 'community/', level: 'start', accent: '#ff5fa2' },
-  { id: 'skills', path: 'community/skills/', level: 'advanced', accent: '#5b8cff' },
+  { id: 'sharing', path: 'community/', inApp: 'guide', level: 'start', accent: '#ff5fa2' },
+  { id: 'skills', path: 'community/skills/', inApp: 'guide:skill', level: 'advanced', accent: '#5b8cff' },
 ];
 
 /* the languages the site is written in besides English, by its own folder names */

@@ -85,7 +85,7 @@ export function PublishGuide({ kind = 'film' }: { kind?: GuideKind }) {
       <section className={styles.faq}>
         <h2>{t('publishGuide.faqTitle')}</h2>
         <dl>
-          {[1, 2, 3, 4, 5].map((n) => (
+          {[1, 2, 3, 4, 5, 6].map((n) => (
             <div key={n}>
               <dt>{t(`publishGuide.q${n}`)}</dt>
               <dd>{t(`publishGuide.a${n}`)}</dd>

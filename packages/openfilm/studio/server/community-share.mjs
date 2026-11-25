@@ -316,14 +316,16 @@ export async function addComment(body, { fetch: get } = {}) {
 const REPORT_REASONS = ['rights', 'harmful', 'impersonation', 'spam', 'broken', 'other'];
 
 /**
- * A report of something the Community lists, or of one comment on it, why and in the person's words, sent with their
- * account; a reviewer reads it within a working day (the Community's admin console).
+ * A report of something the Community lists, or of one comment on it, or of someone in it (`user:<name>`: their name,
+ * picture or words), why and in the person's words, sent with their account; a reviewer reads it within a working day
+ * (the Community's admin console).
  * @param {unknown} raw @param {Options} [o]
  */
 export async function reportEntry(raw, { fetch: get } = {}) {
   const r = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});
-  if (typeof r.id !== 'string' || !/^(?:skill|example|pack|asset|tutorial):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/i.test(r.id)) throw wrong('id: something the Community lists');
-  if (r.comment !== undefined && (typeof r.comment !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.comment))) throw wrong('comment: one of its comments');
+  const someone = typeof r.id === 'string' && /^user:[a-z0-9][a-z0-9_-]{0,99}$/.test(r.id);
+  if (typeof r.id !== 'string' || !(someone || /^(?:skill|example|pack|asset|tutorial):[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/i.test(r.id))) throw wrong('id: something the Community lists, or user:<name>');
+  if (r.comment !== undefined && (someone || typeof r.comment !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.comment))) throw wrong('comment: one of its comments');
   if (typeof r.reason !== 'string' || !REPORT_REASONS.includes(r.reason)) throw wrong('reason: rights, harmful, impersonation, spam, broken or other');
   const note = typeof r.note === 'string' ? r.note.trim().slice(0, 1000) : '';
   const key = await accountKey();

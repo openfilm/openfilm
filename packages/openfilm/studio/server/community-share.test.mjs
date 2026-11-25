@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, startTutorialShare, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, startTutorialShare, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -197,6 +197,23 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   for (const bad of ['../x', 'skill:', 'film:a/b']) await assert.rejects(setLike(bad, true, { fetch: cloud.get }), (e) => e.status === 400);
   /* the comments are read with no key */
   assert.equal(cloud.calls.find((c) => c.what.startsWith('GET /v1/community/comments'))?.authorization, null);
+});
+
+test('a report: of an entry, a comment on it or someone (user:<name>), why, with the person\'s key; anything else refused here', async (t) => {
+  fixture(t);
+  const cloud = service({ 'POST /v1/community/reports': { report: { id: 'r1', state: 'open' } } });
+  const id = 'example:openfilm/one-prompt';
+  const comment = '0b3f4c3e-2a4b-4c55-9a0e-0123456789ab';
+  assert.deepEqual(await reportEntry({ id, comment, reason: 'spam', note: '  Links to a shop.  ', extra: 1 }, { fetch: cloud.get }), { report: { id: 'r1', state: 'open' } });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/reports', authorization: 'Bearer ofk_test_key', body: { id, comment, reason: 'spam', note: 'Links to a shop.' } });
+  await reportEntry({ id: 'user:mika_films', reason: 'impersonation' }, { fetch: cloud.get });
+  assert.deepEqual(cloud.calls.at(-1)?.body, { id: 'user:mika_films', reason: 'impersonation' });
+  const refused = [
+    { id: 'user:mika', comment, reason: 'spam' }, // a comment is reported with its entry, not its writer
+    { id: 'user:Mika!', reason: 'spam' }, { id: 'film:a/b', reason: 'spam' }, { id, reason: 'boring' }, { id, comment: 'x', reason: 'spam' },
+  ];
+  for (const bad of refused) await assert.rejects(reportEntry(bad, { fetch: cloud.get }), (e) => e.status === 400, JSON.stringify(bad));
+  assert.equal(cloud.calls.length, 2, 'nothing refused was sent');
 });
 
 test('notifications: read with the person\'s key, how many unread, read one or all; signed out, none', async (t) => {
