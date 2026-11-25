@@ -1152,7 +1152,8 @@ async function start() {
   const openfilmAgent = createOpenFilmAgent({
     dataDir: DATA,
     readAccount: (options) => studio.readAccount(options),
-    signIn: () => studioApi('/api/providers/openfilm/sign-in', 'POST'),
+    /* `add`: the account in use stays signed in beside the new one (Switch account in Settings → Agents) */
+    signIn: (options) => studioApi('/api/providers/openfilm/sign-in', 'POST', options?.add ? { add: true } : undefined),
     cancelSignIn: () => studioApi('/api/providers/openfilm/sign-in/cancel', 'POST'),
     signOut: () => studioApi('/api/providers/openfilm/key', 'DELETE'),
     closeSessions: () => localAgents?.closeAgent('openfilm'),

@@ -14,9 +14,13 @@
  *
  * What was last told is kept on this computer too, so a page (each of the app's tabs is one) has it at once: opened,
  * the panel shows it while the latest is read behind it; marked read in one page, it is read in the others.
+ *
+ * The activity is the OpenFilm account's in use (lib/community-profiles): another switched to, what was told of the
+ * one before goes and the new one's is read; which reviews were seen is kept per account.
  */
 import * as React from 'react';
 import { shareApi, type Submission } from './community-share';
+import { currentAccount, onAccountChange } from './community-profiles';
 import { studioHost, type HostUpdate } from './host';
 import { sourcesApi, type News } from './project-sources';
 
@@ -60,14 +64,21 @@ function kept<T>(key: string): T | null {
 }
 function keep(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* read here, this time */ } }
 
-interface Last { shape: number; signedIn: boolean; unread: number; list: CommunityNotification[] | null; reviews: ReviewNotice[]; news: NewsNotice[] }
+/** `account`: whose it is (lib/community-profiles `currentAccount`) */
+interface Last { shape: number; account: string | null; signedIn: boolean; unread: number; list: CommunityNotification[] | null; reviews: ReviewNotice[]; news: NewsNotice[] }
 function lastOf(raw: unknown): Last | null {
   const l = raw as Partial<Last> | null;
   if (!l || l.shape !== LAST_SHAPE || typeof l.signedIn !== 'boolean' || typeof l.unread !== 'number') return null;
   if (!(l.list === null || Array.isArray(l.list)) || !Array.isArray(l.reviews) || !Array.isArray(l.news)) return null;
+  /* another account's: not this one's to show */
+  if ((l.account ?? null) !== currentAccount()) return null;
   return l as Last;
 }
 const last = lastOf(kept(LAST_KEY));
+/* which outcomes of the account's submissions were seen, kept per account */
+const reviewsKey = () => `${REVIEWS_KEY}:${currentAccount() ?? ''}`;
+/* one more each time the account changes: what was being read for the one before is not taken */
+let era = 0;
 
 const store = {
   /** the Community's unread, and whether the person is signed in to it */
@@ -83,7 +94,7 @@ let version = 0;
 const listeners = new Set<() => void>();
 const drawn = () => { version += 1; for (const l of listeners) l(); };
 const changed = () => {
-  keep(LAST_KEY, { shape: LAST_SHAPE, signedIn: store.signedIn, unread: store.unread, list: store.list, reviews: store.reviews, news: store.news } satisfies Last);
+  keep(LAST_KEY, { shape: LAST_SHAPE, account: currentAccount(), signedIn: store.signedIn, unread: store.unread, list: store.list, reviews: store.reviews, news: store.news } satisfies Last);
   drawn();
 };
 let polling = false;
@@ -93,11 +104,13 @@ let reading: Promise<void> | null = null;
 /* the outcomes of the person's submissions not seen yet: the first time this computer reads them, all as seen */
 async function readReviews(): Promise<void> {
   if (!store.signedIn) { if (store.reviews.length) { store.reviews = []; changed(); } return; }
+  const began = era;
   let submissions: Submission[];
   try { submissions = (await shareApi.submissions()).submissions; } catch { return; }
+  if (began !== era) return;
   const told = submissions.filter((s) => TOLD.includes(s.state));
-  let seen = kept<Record<string, string>>(REVIEWS_KEY);
-  if (!seen) { seen = Object.fromEntries(told.map((s) => [s.id, s.state])); keep(REVIEWS_KEY, seen); }
+  let seen = kept<Record<string, string>>(reviewsKey());
+  if (!seen) { seen = Object.fromEntries(told.map((s) => [s.id, s.state])); keep(reviewsKey(), seen); }
   store.reviews = told.map((s): ReviewNotice => ({
     id: `review:${s.id}`, kind: 'review', createdAt: s.updatedAt || s.createdAt, read: seen![s.id] === s.state,
     state: s.state as ReviewNotice['state'], title: s.film?.title ?? s.pack?.title ?? s.title, ...(s.note ? { note: s.note } : {}),
@@ -119,7 +132,9 @@ async function readNews(): Promise<void> {
 /** Asks how many are unread now (the Community's, and what became of the person's submissions, and the news). */
 export async function checkNotifications(): Promise<void> {
   try {
+    const began = era;
     const r = await call<{ signedIn: boolean; unread: number }>('notifications/unread');
+    if (began !== era) return;
     if (r.unread !== store.unread || r.signedIn !== store.signedIn) {
       store.unread = r.unread; store.signedIn = r.signedIn; changed();
       /* something new, or someone signed in or out: the lists read again now, so they are there when opened */
@@ -132,20 +147,35 @@ export async function checkNotifications(): Promise<void> {
 
 /** Reads the latest of everything (once at a time: asked again while it is read, the same reading). */
 export function loadNotifications(): Promise<void> {
-  reading ??= (async () => {
+  if (reading) return reading;
+  const began = era;
+  const read: Promise<void> = (async () => {
     try {
       const r = await call<{ signedIn: boolean; notifications: CommunityNotification[]; unread: number }>('notifications');
+      if (began !== era) return;
       store.list = r.notifications; store.unread = r.unread; store.signedIn = r.signedIn;
-    } catch { store.list = store.list ?? []; }
+    } catch { if (began !== era) return; store.list = store.list ?? []; }
     changed();
     await Promise.all([readReviews(), readNews()]);
-  })().finally(() => { reading = null; });
-  return reading;
+  })().finally(() => { if (reading === read) reading = null; });
+  reading = read;
+  return read;
 }
+
+/* another account in use: what was told of the one before goes (OpenFilm's news and the app's update stay), and the
+   new one's is read */
+onAccountChange(() => {
+  era += 1;
+  reading = null;
+  store.list = null; store.unread = 0; store.signedIn = false; store.reviews = [];
+  changed();
+  if (polling) void loadNotifications();
+});
 
 /* what another page of Studio was told (or marked read): this one shows the same */
 function fromAnotherPage(raw: string | null) {
   let l: Last | null = null;
+  /* another account's (that page switched first): this page reads its own when it hears of the switch */
   try { l = raw === null ? null : lastOf(JSON.parse(raw)); } catch { /* not one */ }
   if (!l) return;
   store.signedIn = l.signedIn; store.unread = l.unread; store.list = l.list; store.reviews = l.reviews; store.news = l.news;
@@ -156,9 +186,9 @@ function fromAnotherPage(raw: string | null) {
 export async function markNotificationsRead(ids?: string[]): Promise<void> {
   const has = (id: string) => !ids || ids.includes(id);
   /* this computer's: the reviews' outcomes, the news, the update */
-  const reviews = kept<Record<string, string>>(REVIEWS_KEY) ?? {};
+  const reviews = kept<Record<string, string>>(reviewsKey()) ?? {};
   for (const r of store.reviews) if (has(r.id)) { reviews[r.id.slice('review:'.length)] = r.state; r.read = true; }
-  keep(REVIEWS_KEY, reviews);
+  keep(reviewsKey(), reviews);
   const news = new Set(kept<string[]>(NEWS_KEY) ?? []);
   for (const n of store.news) if (has(n.id)) { news.add(n.news.id); n.read = true; }
   keep(NEWS_KEY, [...news]);

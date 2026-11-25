@@ -8,6 +8,11 @@
  * once from what was kept, the same in every tab of the window (each page hears another's change), read again under it
  * at most once a minute (`refreshOwnProfile`), and changed the moment they save their profile or picture
  * (community-share tells of it).
+ *
+ * Kept per OpenFilm account (lib/account `accountOf`): several can be signed in and switched between (the account
+ * menu). The account in use is told by lib/providers (`openfilm:account`) and by every tab to the others; switched, the
+ * new account's own is shown at once (as kept from when it was last in use), whether a page is theirs and whether they
+ * follow its maker are read again, and whatever else keeps things per account hears of it (`onAccountChange`).
  */
 import * as React from 'react';
 import { shareApi, type CommunityProfile } from './community-share.ts';
@@ -19,29 +24,69 @@ const KEPT = 60;
 /** `account`: the OpenFilm account it was read for (another signed in: not theirs) */
 export interface OwnProfileSeen { signedIn: boolean; profile: CommunityProfile | null; suggested: string; account?: string }
 export interface ProfileSeen { profile: CommunityProfile; own: boolean; signedIn: boolean; following: boolean | null }
+interface Kept { account?: string | null; owns?: [string, OwnProfileSeen][]; theirs?: [string, ProfileSeen][] }
 
+/* the OpenFilm account in use (null: none; undefined: not heard yet), each account's own as last read, and the one in use's */
+let current: string | null | undefined;
+const owns = new Map<string, OwnProfileSeen>();
 let own: OwnProfileSeen | null = null;
 const theirs = new Map<string, ProfileSeen>();
+const isOwn = (seen: OwnProfileSeen | undefined): seen is OwnProfileSeen => Boolean(seen && typeof seen.signedIn === 'boolean');
 
+function takeOwns(kept: Kept | null): void {
+  owns.clear();
+  for (const [account, seen] of kept?.owns ?? []) if (isOwn(seen)) owns.set(account, { ...seen, account });
+}
 try {
-  const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { own?: OwnProfileSeen | null; theirs?: [string, ProfileSeen][] } | null;
-  if (kept?.own && typeof kept.own.signedIn === 'boolean') own = kept.own;
+  const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null;
+  if (kept && kept.account !== undefined) current = kept.account;
+  takeOwns(kept);
+  own = current ? owns.get(current) ?? null : null;
   for (const [name, seen] of kept?.theirs ?? []) if (seen?.profile) theirs.set(name, seen);
 } catch { /* nothing kept, or not readable: read afresh */ }
 
 /* who hears the person's own change: this page's, and (through storage) the other tabs' */
 const ownListeners = new Set<() => void>();
 const ownChanged = () => { for (const l of ownListeners) l(); };
+/* who hears the account in use change (notifications, what the Community said) */
+const accountListeners = new Set<(account: string | null) => void>();
+/* one more each time the account changes: a read begun before is not taken as the new account's */
+let era = 0;
+
+/**
+ * Another account in use (`next`; null: signed out): its own shown at once as kept, what is told per viewer of others'
+ * pages (whether it is theirs, whether they follow) read again, and those that keep things per account told.
+ * `told`: heard from another tab, which wrote it down already.
+ */
+function switchTo(next: string | null, told = false): void {
+  if (next === current) return;
+  const first = current === undefined;
+  current = next;
+  era += 1;
+  readAt = 0;
+  own = next ? owns.get(next) ?? null : null;
+  for (const [name, seen] of theirs) theirs.set(name, { ...seen, own: own?.profile?.name === name, signedIn: next !== null, following: null });
+  ownChanged();
+  if (!told) keep();
+  /* the first heard is not a change: what was kept (none, here) was for no one yet */
+  if (!first) for (const l of accountListeners) l(next);
+  if (next) void refreshOwnProfile({ force: true });
+}
+
 /* another tab kept a newer one: taken up here, not written back */
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
     try {
-      const kept = JSON.parse(event.newValue ?? 'null') as { own?: OwnProfileSeen | null } | null;
-      own = kept?.own && typeof kept.own.signedIn === 'boolean' ? kept.own : null;
+      const kept = JSON.parse(event.newValue ?? 'null') as Kept | null;
+      takeOwns(kept);
+      if (kept && kept.account !== undefined && kept.account !== current) { switchTo(kept.account, true); return; }
+      own = current ? owns.get(current) ?? null : null;
       ownChanged();
     } catch { /* not readable: this page's own stays */ }
   });
+  /* the account in use, as lib/providers heard it */
+  window.addEventListener('openfilm:account', (event) => switchTo((event as CustomEvent<string | null>).detail ?? null));
   /* saved here (community-share: the profile, the picture): who they are now */
   window.addEventListener('openfilm:own-profile', (event) => {
     const profile = (event as CustomEvent<CommunityProfile>).detail;
@@ -51,22 +96,35 @@ if (typeof window !== 'undefined') {
 
 let writing = 0;
 function keep(): void {
-  if (writing) return;
+  if (writing || typeof window === 'undefined') return;
   writing = window.setTimeout(() => {
     writing = 0;
-    try { localStorage.setItem(KEY, JSON.stringify({ own, theirs: [...theirs].slice(-KEPT) })); } catch { /* full or private: kept for this run only */ }
+    const kept: Kept = { account: current ?? null, owns: [...owns], theirs: [...theirs].slice(-KEPT) };
+    try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* full or private: kept for this run only */ }
   }, 300);
+}
+
+/** The OpenFilm account in use as this page knows it (lib/account `accountOf`; null: none, or not heard yet). */
+export const currentAccount = (): string | null => current ?? null;
+
+/** Hear the account in use change (another switched to, signed in or out). */
+export function onAccountChange(listener: (account: string | null) => void): () => void {
+  accountListeners.add(listener);
+  return () => { accountListeners.delete(listener); };
 }
 
 export const profilesSeen = {
   own: (): OwnProfileSeen | null => own,
-  /** the person's own as read now (null: signed out, nothing of theirs kept) */
+  /** the person's own as read now (null: signed out, nothing of theirs kept), for the account in use */
   setOwn(next: OwnProfileSeen | null): void {
-    own = next ? { ...next, ...(next.account ?? own?.account ? { account: next.account ?? own?.account } : {}) } : null;
+    own = next ? { ...next, ...(current ? { account: current } : next.account ? { account: next.account } : {}) } : null;
+    if (current) { owns.delete(current); if (own) owns.set(current, own); }
     ownChanged();
     if (next?.profile) theirs.set(next.profile.name, { profile: next.profile, own: true, signedIn: true, following: theirs.get(next.profile.name)?.following ?? null });
     keep();
   },
+  /** another account's own as kept from when it was last in use (its page, its picture), for the account menu */
+  ownOf: (account: string): CommunityProfile | null => owns.get(account)?.profile ?? null,
   of: (name: string): ProfileSeen | undefined => theirs.get(name),
   set(name: string, seen: ProfileSeen): void {
     theirs.delete(name);
@@ -75,25 +133,27 @@ export const profilesSeen = {
   },
 };
 
-/* the person's own being read (one at a time), and when it was last read, for which account */
+/* the person's own being read (one at a time), and when it was last read */
 let reading: Promise<void> | null = null;
 let readAt = 0;
-let readFor: string | null = null;
 const AGAIN_MS = 60_000;
 /**
- * Read the person's own afresh (for `account`, the OpenFilm account signed in), unless it was read for it within the
- * last minute (`force`: anyway). What was kept stays shown meanwhile; not reached, it stays.
+ * Read the person's own afresh (for `account`, the OpenFilm account in use: another one is switched to first), unless
+ * it was read within the last minute (`force`: anyway). What was kept stays shown meanwhile; not reached, it stays. A
+ * read the account changed under is not kept (the new account's is read).
  */
-export function refreshOwnProfile({ account = null, force = false }: { account?: string | null; force?: boolean } = {}): Promise<void> {
-  const key = account ?? readFor;
+export function refreshOwnProfile({ account, force = false }: { account?: string | null; force?: boolean } = {}): Promise<void> {
+  if (account !== undefined && account !== current) switchTo(account);
   if (!force && reading) return reading;
-  if (!force && key === readFor && Date.now() - readAt < AGAIN_MS) return Promise.resolve();
-  reading = shareApi.profile().then((r) => {
+  if (!force && Date.now() - readAt < AGAIN_MS) return Promise.resolve();
+  const began = era;
+  const read: Promise<void> = shareApi.profile().then((r) => {
+    if (began !== era) return;
     readAt = Date.now();
-    readFor = key;
-    profilesSeen.setOwn(r.signedIn ? { signedIn: true, profile: r.profile, suggested: r.suggested ?? '', ...(key ? { account: key } : {}) } : null);
-  }, () => { /* not reached: what was kept stays */ }).finally(() => { reading = null; });
-  return reading;
+    profilesSeen.setOwn(r.signedIn ? { signedIn: true, profile: r.profile, suggested: r.suggested ?? '' } : null);
+  }, () => { /* not reached: what was kept stays */ }).finally(() => { if (reading === read) reading = null; });
+  reading = read;
+  return read;
 }
 
 /** The person's own profile, read once as the window opens: their page is there when they open it. */
@@ -102,6 +162,12 @@ export function prefetchOwnProfile(): void { void refreshOwnProfile(); }
 /** The person's own as last read (kept, then read again), heard as it changes. */
 export function useOwnProfileSeen(): OwnProfileSeen | null {
   return React.useSyncExternalStore((l) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; }, () => own, () => own);
+}
+
+const hearOwn = (l: () => void) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; };
+/** The OpenFilm account in use as this page knows it, heard as it changes: what keeps things per account is keyed by it. */
+export function useCurrentAccount(): string | null {
+  return React.useSyncExternalStore(hearOwn, currentAccount, currentAccount);
 }
 
 /**

@@ -1,4 +1,12 @@
-/** OpenFilm's built-in Pi agent: the Services account and the cloud's model catalog, with no separate credentials. */
+/**
+ * OpenFilm's built-in Pi agent: the Services account and the cloud's model catalog, with no separate credentials.
+ *
+ * The account is the one in use in Studio (several can be signed in, studio/server/accounts.mjs), read every few
+ * seconds. Each conversation's Pi process is given its key as it starts (OPENFILM_ACCOUNT_KEY). Switched to another
+ * account, idle conversations close at once and one in the middle of a turn finishes it on the account it began with
+ * (a switch revokes nothing), then closes; each takes up again on the new account at its next message. Signed out
+ * (no account left), they close at once: the key they hold was revoked.
+ */
 import { join } from 'node:path';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { contextLength, effortLevels } from './pi-config.mjs';
@@ -81,7 +89,8 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
       try {
         const next = await readAccount({ fresh });
         if (account?.key !== next.key || account?.baseUrl !== next.baseUrl) {
-          if (account) closeSessions();
+          if (account?.key && next.key && account.baseUrl === next.baseUrl) refreshSessions();
+          else if (account) closeSessions();
           offer = null;
           askAfter = 0;
           needsSignIn = false;
@@ -156,7 +165,8 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
     }),
     cancelSignIn: () => action(cancelSignIn),
     disconnect: () => action(async () => { closeSessions(); await cancelSignIn(); await signOut(); }),
-    switchAccount: () => action(async () => { closeSessions(); await cancelSignIn(); await signOut(); await signIn(); }),
+    /* signed out of this account, another signed in: an account signed in here besides stays (studio/server/accounts.mjs) */
+    switchAccount: () => action(async () => { closeSessions(); await cancelSignIn(); await signOut(); await signIn({ add: true }); }),
     async harness() {
       await refresh();
       if (!account?.key || needsSignIn) throw Object.assign(new Error('Sign in to OpenFilm in Settings → Agents or Services.'), { code: 'sign-in' });

@@ -50,13 +50,15 @@ export async function desktopAccount(options = {}) {
   const credential = providerKey(openfilm, settings);
   const signing = signInState();
   const baseUrl = agentBaseUrl();
-  const checked = credential?.key && signing.provider !== 'openfilm' ? await connection(credential.key, baseUrl, options) : null;
+  /* adding another account in the browser leaves the one in use working meanwhile */
+  const waiting = signing.provider === 'openfilm' && !(signing.adding && credential?.key);
+  const checked = credential?.key && !waiting ? await connection(credential.key, baseUrl, options) : null;
   return {
     key: credential?.key ?? null,
     email: credential?.source === 'file' ? settings.accounts.openfilm ?? null : null,
     baseUrl,
     connection: checked,
-    signingIn: signing.provider === 'openfilm',
+    signingIn: waiting,
     error: signing.errorFor === 'openfilm' ? signing.error : null,
   };
 }

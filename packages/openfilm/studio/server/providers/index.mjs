@@ -18,6 +18,7 @@ import { shownService, withService } from '../custom-services.mjs';
 import { cancelSignIn, signInState, signOut, startSignIn } from '../sign-in.mjs';
 import { desktopAccount, lastAccountConnection } from '../account.mjs';
 import { accountProfile, lastAccountProfile } from '../account-profile.mjs';
+import { accountId, forgetAccount, signedIn, signedInAccounts, useAccount } from '../accounts.mjs';
 import elevenlabs from './elevenlabs.mjs';
 import inworld from './inworld.mjs';
 import cartesia from './cartesia.mjs';
@@ -162,6 +163,21 @@ export function shownChoices(settings) {
 
 const INVALID_ACCOUNT = 'This OpenFilm connection is no longer valid. Connect again.';
 
+/**
+ * The other accounts signed in to a provider here (accounts.mjs), as the editor page shows them: an id for switching
+ * to or signing out of each, its email, and (OpenFilm's) its name and picture. `fresh`: the profiles asked of the
+ * service (kept ten minutes); else only those already read.
+ * @param {Provider} provider @param {ProviderSettings} settings @param {{ fresh?: boolean }} [options]
+ */
+async function otherAccounts(provider, settings, { fresh = false } = {}) {
+  if (!provider.signIn) return [];
+  const others = signedInAccounts(settings, provider.id).filter((a) => !a.current);
+  return Promise.all(others.map(async (a) => {
+    const profile = provider.id !== 'openfilm' ? null : fresh ? await accountProfile(a.key) : lastAccountProfile(a.key);
+    return { id: a.id, account: a.email, ...(profile ? { profile } : {}) };
+  }));
+}
+
 /** An account card can render from the local credential and cached details while Services is still loading. */
 async function localAccount() {
   const signingIn = signInState();
@@ -169,6 +185,7 @@ async function localAccount() {
   const key = providerKey(openfilm, settings);
   const invalid = lastAccountConnection(key?.key)?.status === 401;
   const profile = !invalid && key?.source === 'file' ? lastAccountProfile(key.key) : null;
+  const others = await otherAccounts(openfilm, settings);
   return {
     account: {
       source: invalid ? null : key?.source ?? null, env: key?.env ?? openfilm.env,
@@ -176,6 +193,7 @@ async function localAccount() {
       keysUrl: openfilm.keysUrl,
       ...(invalid ? { connectionError: INVALID_ACCOUNT } : {}),
       ...(profile ? { profile } : {}),
+      ...(others.length ? { others } : {}),
     },
     signingIn,
   };
@@ -186,9 +204,10 @@ async function state() {
   const signingIn = signInState();
   const settings = await readSettings(undefined, { strict: true });
   const signed = providerKey(openfilm, settings);
-  const [account, profile] = await Promise.all([
+  const [account, profile, others] = await Promise.all([
     desktopAccount({ settings }),
     signed?.source === 'file' && lastAccountConnection(signed.key)?.status !== 401 ? accountProfile(signed.key) : null,
+    otherAccounts(openfilm, settings, { fresh: true }),
     freshProviders(),
   ]);
   return {
@@ -207,6 +226,8 @@ async function state() {
         /* connected by signing in (sign-in.mjs), and as whom */
         signIn: Boolean(p.signIn), account: key?.source === 'file' ? settings.accounts[p.id] ?? null : null,
         ...(p.id === 'openfilm' && !invalid && profile ? { profile } : {}),
+        /* the other accounts signed in to it here, switched to at once (accounts.mjs) */
+        ...(p.id === 'openfilm' && others.length ? { others } : {}),
         /* one the person added (added.mjs), not built in */
         ...(p.added ? { added: true } : {}),
       };
@@ -222,9 +243,38 @@ async function state() {
 }
 
 /**
+ * Disconnect `provider`. One signed in to (`signIn`): signed out of the account `account` (accountId; null: the one in
+ * use), its key revoked there, then forgotten; the one in use, the last used other one takes its place (accounts.mjs).
+ * Once none is kept, it is not connected: what it served is served by another. Answers whether there was such an
+ * account (one with no key kept here, the environment's or none, is disconnected all the same).
+ * @param {Provider} provider @param {string | null} account
+ */
+async function signOutOf(provider, account) {
+  let gone = /** @type {string | null} */ (null);
+  await changeSettings((s) => {
+    const inUse = account === null || (Boolean(s.keys[provider.id]) && accountId(s.keys[provider.id]) === account);
+    if (provider.signIn) gone = forgetAccount(s, provider.id, account);
+    else { delete s.keys[provider.id]; delete s.accounts[provider.id]; }
+    /* one not in use signed out of, or another account of it used now: it stays connected */
+    if (!inUse || Object.hasOwn(s.keys, provider.id)) { fill(s); return; }
+    /* one connected without a kept key (the environment's, or none at all) stays off until connected again */
+    if ((envKey(provider) || provider.ready) && !s.off.includes(provider.id)) s.off.push(provider.id);
+    /* Disconnecting the selected audio generator stops paid generation until another is chosen. */
+    if (!providerKey(provider, s)) for (const [verb, id] of Object.entries(s.use)) {
+      if (id !== provider.id) continue;
+      if (isAudioGeneration(verb)) s.use[verb] = ''; else delete s.use[verb];
+    }
+    fill(s);
+  });
+  if (gone && provider.signIn) await signOut(/** @type {Provider & { signIn: NonNullable<Provider['signIn']> }} */ (provider), gone);
+  return account === null || gone !== null;
+}
+
+/**
  * Studio's `/api/providers/*` (the editor page, with the launch key like the rest of the API). Each answers the state:
  *   GET    /api/providers           → { providers: [{ id, name, verbs, models: { verb: [{ id, name }] }, keysUrl, pricingUrl, env,
- *                                       keyless?, noKey?, source: 'file' | 'env' | null, last4, account, profile? (OpenFilm: { name, avatar }) }],
+ *                                       keyless?, noKey?, source: 'file' | 'env' | null, last4, account, profile? (OpenFilm: { name, avatar }),
+ *                                       others? (OpenFilm: the other accounts signed in here, [{ id, account, profile? }]) }],
  *                                       use: { verb: provider id | null },
  *                                       model: { verb: model id | null },
  *                                       librarySearch: 'openfilm' | null }
@@ -238,12 +288,19 @@ async function state() {
  *   PUT    /api/providers/library-search { on }  the library searched by meaning at OpenFilm's service (on, the
  *                                       default) or by its words alone
  *   POST   /api/providers/:id/billing → {}, the provider's own page for its balance opened in the person's browser
- *   POST   /api/providers/:id/sign-in         a provider with `signIn`: its website opened in the person's browser to
+ *   POST   /api/providers/:id/sign-in  { add? }  a provider with `signIn`: its website opened in the person's browser to
  *                                       sign in (sign-in.mjs); the state's `signingIn` says who is waiting, and why
  *                                       the last one failed; the key it gives is kept like a pasted one, with
- *                                       `account` (the email it is connected as)
+ *                                       `account` (the email it is connected as), and is the account used from then
+ *                                       on. `add`: the account signed in before stays signed in (`others`); else it
+ *                                       is replaced, its key revoked (accounts.mjs)
  *   POST   /api/providers/:id/sign-in/cancel  the waiting sign-in dropped
- *   (DELETE /api/providers/:id/key signs a signed-in provider out: its key revoked there, then forgotten)
+ *   GET    /api/providers/:id/accounts → { accounts: [{ id, account, current, profile? }] }  the accounts signed in to
+ *                                       it here, the one in use first, then the last used
+ *   POST   /api/providers/:id/accounts/:account/use   that account used from now on (the one in use stays signed in)
+ *   DELETE /api/providers/:id/accounts/:account       signed out of that account: its key revoked there, then
+ *                                       forgotten; the one in use: the last used other one is used in its place
+ *   (DELETE /api/providers/:id/key signs a signed-in provider out of the account in use, the same way)
  *   POST   /api/providers/custom   { name, url, key?, auth?, note? }   one of the person's own services added
  *                                       (custom-services.mjs); the state has `custom: [{ id, name, url, auth, note,
  *                                       last4 }]`
@@ -282,20 +339,55 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
     if (parts[2] === 'cancel') cancelSignIn();
     else if (parts.length === 2) {
       const id = provider.id;
-      await startSignIn(/** @type {Provider & { signIn: NonNullable<Provider['signIn']> }} */ (provider), {
+      const { add } = /** @type {{ add?: unknown }} */ (await readJson(req));
+      const signing = /** @type {Provider & { signIn: NonNullable<Provider['signIn']> }} */ (provider);
+      await startSignIn(signing, {
         openBrowser,
+        add: add === true,
         done: async ({ key, email }) => {
           await provider.refresh?.({ force: true });
+          let dropped = /** @type {string[]} */ ([]);
           await changeSettings((s) => {
-            s.keys[id] = key;
-            if (email) s.accounts[id] = email; else delete s.accounts[id];
+            dropped = signedIn(s, id, { key, email }, { add: add === true });
             s.off = s.off.filter((x) => x !== id);
             fill(s);
           });
+          /* a key replaced (the same account signed in again, or the one before when not adding) is of no use now */
+          await Promise.all(dropped.map((old) => signOut(signing, old)));
         },
       });
     } else throw new HttpError(404, 'no such API');
     return json(res, 200, await state());
+  }
+  if (parts[1] === 'accounts' && parts.length <= 4) {
+    const provider = OWN.find((p) => p.id === parts[0]);
+    if (!provider?.signIn) throw new HttpError(404, 'no such provider to sign in to');
+    if (parts.length === 2 && req.method === 'GET') {
+      const settings = await readSettings(undefined, { strict: true });
+      const others = await otherAccounts(provider, settings, { fresh: true });
+      const current = signedInAccounts(settings, provider.id).find((a) => a.current);
+      const profile = current && provider.id === 'openfilm' ? await accountProfile(current.key) : null;
+      return json(res, 200, { accounts: [
+        ...(current ? [{ id: current.id, account: current.email, current: true, ...(profile ? { profile } : {}) }] : []),
+        ...others.map((a) => ({ ...a, current: false })),
+      ] });
+    }
+    const account = parts[2] ?? '';
+    if (parts.length === 4 && parts[3] === 'use' && req.method === 'POST') {
+      let found = false;
+      await changeSettings((s) => {
+        found = useAccount(s, provider.id, account);
+        if (found) s.off = s.off.filter((x) => x !== provider.id);
+        fill(s);
+      });
+      if (!found) throw new HttpError(404, 'That account is not signed in here.');
+      return json(res, 200, await state());
+    }
+    if (parts.length === 3 && req.method === 'DELETE') {
+      if (!await signOutOf(provider, account)) throw new HttpError(404, 'That account is not signed in here.');
+      return json(res, 200, await state());
+    }
+    throw new HttpError(404, 'no such API');
   }
   if (parts.length === 2 && parts[1] === 'key') {
     const provider = OWN.find((p) => p.id === parts[0]);
@@ -317,20 +409,7 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
       return json(res, 200, await state());
     }
     if (req.method === 'DELETE') {
-      const kept = (await readSettings()).keys[provider.id];
-      if (provider.signIn && kept) await signOut(/** @type {Provider & { signIn: NonNullable<Provider['signIn']> }} */ (provider), kept);
-      await changeSettings((s) => {
-        delete s.keys[provider.id];
-        delete s.accounts[provider.id];
-        /* one connected without a kept key (the environment's, or none at all) stays off until connected again */
-        if ((envKey(provider) || provider.ready) && !s.off.includes(provider.id)) s.off.push(provider.id);
-        /* Disconnecting the selected audio generator stops paid generation until another is chosen. */
-        if (!providerKey(provider, s)) for (const [verb, id] of Object.entries(s.use)) {
-          if (id !== provider.id) continue;
-          if (isAudioGeneration(verb)) s.use[verb] = ''; else delete s.use[verb];
-        }
-        fill(s);
-      });
+      await signOutOf(provider, null);
       return json(res, 200, await state());
     }
   }

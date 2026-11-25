@@ -4,18 +4,21 @@
  *
  * As the account's menu (the sidebar's foot, the account button), it opens on who the person is: their picture and
  * name, their @name in the Community (who they are there), and the way to their profile there (where what they shared
- * is, and how its review goes; made there when they have none); then the rest, and signing in or out. What they saved
- * is the Community's (its Saved).
+ * is, and how its review goes; made there when they have none); then the other OpenFilm accounts signed in on this
+ * computer, each switched to with one press, as X's and Notion's account menus have them, and adding one; then the
+ * rest, and signing out of the account in use (the last used other one is used then). What they saved is the
+ * Community's (its Saved).
  */
 import React from 'react';
-import { ChevronRight, LayoutDashboard, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
+import { ChevronRight, LayoutDashboard, LogIn, LogOut, MessageSquare, Settings2, Star, UserPlus, UserRound, Users, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
 import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
 import { communityChannels, CREATOR_CHANNELS, CREATOR_HANDLE, PRODUCT_LINKS } from '@/lib/product-links';
-import { useOwnCommunityProfile } from '@/lib/community-profiles';
+import { accountOf } from '@/lib/account';
+import { profilesSeen, useOwnCommunityProfile, useOwnProfileSeen } from '@/lib/community-profiles';
 import { useCommunityService } from '@/lib/community-service';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { BrandLogo } from './BrandLogo';
@@ -39,7 +42,7 @@ const SIDE_CLOSE_MS = 120;
 function AccountMark({ sidebar }: { sidebar: boolean }) {
   const t = useT();
   const { own } = useOpenFilmAccount();
-  const profile = useOwnCommunityProfile(own?.source ? own.account ?? own.profile?.name ?? 'openfilm' : null);
+  const profile = useOwnCommunityProfile(accountOf(own));
   const name = profile?.displayName || profile?.name || own?.profile?.name || own?.account;
   const picture = profile?.avatar ?? own?.profile?.avatar;
   const avatar = name || picture
@@ -190,7 +193,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     </button>}>
     <div ref={panel} id={id} data-app-menu role="menu" tabIndex={-1} aria-label={menuLabel}
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
-      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} /> : null}
+      {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} toast={toast} /> : null}
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
@@ -227,7 +230,7 @@ type Row = (key: string, icon: React.ReactNode, label: string, run: () => void, 
  * and their @name in the Community, and pressed, their profile there (made there when they have none); signed out (the
  * app is used without an account too), the way to sign in and what it is for. Read as the menu opens.
  */
-function AccountHead({ onPick }: { onPick: () => void }) {
+function AccountHead({ onPick, toast }: { onPick: () => void; toast: ReturnType<typeof useToast> }) {
   const t = useT();
   const service = useCommunityService();
   const { own } = useOpenFilmAccount();
@@ -235,7 +238,7 @@ function AccountHead({ onPick }: { onPick: () => void }) {
   /* signed in, or a key from the environment (accountState) */
   const signedIn = Boolean(own?.source);
   /* their Community page as kept (the sidebar's button shows the same), read again under it at most once a minute */
-  const profile = useOwnCommunityProfile(signedIn ? own?.account ?? own?.profile?.name ?? 'openfilm' : null);
+  const profile = useOwnCommunityProfile(accountOf(own));
   if (!signedIn) {
     return (
       <>
@@ -257,6 +260,7 @@ function AccountHead({ onPick }: { onPick: () => void }) {
           <span className={styles.whoWords}><b>{name}</b></span>
         </div>
         <div className="of-menu-sep" role="separator" />
+        <OtherAccounts onPick={onPick} toast={toast} />
       </>
     );
   }
@@ -274,6 +278,57 @@ function AccountHead({ onPick }: { onPick: () => void }) {
       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row="studio" onClick={() => { onPick(); openPlugins({ line: 'studio' }); }}>
         <span className="of-menu-icon" aria-hidden><LayoutDashboard /></span><span className={styles.label}>{t('studio.title')}</span>
       </button>
+      <div className="of-menu-sep" role="separator" />
+      <OtherAccounts onPick={onPick} toast={toast} />
+    </>
+  );
+}
+
+/**
+ * The other OpenFilm accounts signed in on this computer, under the one in use: each its picture and name (its
+ * Community page's, as kept from when it was last in use; else the website's; else its email), switched to with one
+ * press (studio/server/accounts.mjs); then adding one, which opens the website in the browser, where the person says
+ * yes as the account to add (its "use another account" when the browser is signed in as another).
+ */
+function OtherAccounts({ onPick, toast }: { onPick: () => void; toast: ReturnType<typeof useToast> }) {
+  const t = useT();
+  const hook = useOpenFilmAccount();
+  /* the kept Community pages, heard as they change */
+  useOwnProfileSeen();
+  const others = hook.own?.others ?? [];
+  const adding = hook.signingIn?.provider === 'openfilm' && hook.signingIn.adding === true;
+  /* a key from the environment is not signed in here: no account to keep beside another */
+  if (hook.own?.source !== 'file') return null;
+  return (
+    <>
+      <div role="group" aria-label={t('appMenu.otherAccounts')}>
+        {others.map((other) => {
+          const page = other.account ? profilesSeen.ownOf(other.account) : null;
+          const name = page?.displayName || page?.name || other.profile?.name || other.account || 'OpenFilm';
+          return (
+            <button key={other.id} type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-other={other.account ?? other.id}
+              title={other.account && other.account !== name ? `${t('appMenu.switchTo').replace('{name}', name)} · ${other.account}` : t('appMenu.switchTo').replace('{name}', name)}
+              onClick={async () => {
+                onPick();
+                if (await hook.switchAccount('openfilm', other.id)) toast.show(t('appMenu.switchedTo').replace('{name}', name));
+                else toast.showError(t('appMenu.switchFailed'));
+              }}>
+              <span className={styles.otherMark} aria-hidden><Avatar src={page?.avatar ?? other.profile?.avatar} name={name} size={20} /></span>
+              <span className={styles.label}>{name}</span>
+            </button>
+          );
+        })}
+        <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={adding ? 'add-cancel' : 'add'}
+          onClick={() => {
+            onPick();
+            if (adding) { void hook.cancelSignIn('openfilm'); return; }
+            void hook.signIn('openfilm', { add: true });
+            toast.show(t('appMenu.addAccountHint'));
+          }}>
+          <span className="of-menu-icon" aria-hidden>{adding ? <X /> : <UserPlus />}</span>
+          <span className={styles.label}>{t(adding ? 'appMenu.addAccountCancel' : 'appMenu.addAccount')}</span>
+        </button>
+      </div>
       <div className="of-menu-sep" role="separator" />
     </>
   );

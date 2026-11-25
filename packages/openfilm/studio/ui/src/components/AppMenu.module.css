@@ -54,3 +54,5 @@
 .whoWords small { color: var(--menu-muted); font-size: 12px; line-height: 16px; }
 .whoStill, .whoStill:hover { background: transparent; cursor: default; }
 .whoGo { flex: none; width: 14px; height: 14px; color: var(--menu-muted); }
+/* another account signed in here: its picture where a row's icon is */
+.otherMark { display: flex; flex: none; align-items: center; justify-content: center; width: var(--menu-icon-box); height: var(--menu-icon-box); }

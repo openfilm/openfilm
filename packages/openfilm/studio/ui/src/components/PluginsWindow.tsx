@@ -7,6 +7,7 @@
  * agent, the library drawer). Opened from the chat's Community button, the OpenFilm menu and links (lib/plugins-window).
  */
 import { useCommunityService } from '@/lib/community-service';
+import { useCurrentAccount } from '@/lib/community-profiles';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, Clapperboard, BookOpenText, Boxes, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
@@ -28,6 +29,7 @@ const ICON = { size: 18, strokeWidth: 1.6 } as const;
 export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string | null; onWorkbenchOn?: (plugin: Plugin) => void }) {
   const t = useT();
   const { open, line, page, query: asked, sub } = usePluginsWindow();
+  const account = useCurrentAccount();
   /* the desktop window draws it as a page right of its sidebar (lib/side-page), else it is a window of its own */
   const host = useSidePageHost();
   const [query, setQuery] = React.useState('');
@@ -80,7 +82,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     const r = e.currentTarget.getBoundingClientRect();
     setMenu({ x: r.left, y: r.top, items: addItems() });
   };
-  const pane = <PluginsPane line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle}
+  /* drawn afresh for another account in use: who the person is, what they follow and like are that account's */
+  const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle}
     {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */

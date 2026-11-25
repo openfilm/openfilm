@@ -52,7 +52,7 @@ test('the browser comes back with a code: traded with the verifier for the key a
   assert.deepEqual(got, { key: 'ofk_fromsignin', email: 'river@example.com' });
   assert.equal(back.status, 302);
   assert.equal(back.headers.get('location'), `${base}/account/connect?result=connected`);
-  assert.deepEqual(signInState(), { provider: null, error: null, errorFor: null });
+  assert.deepEqual(signInState(), { provider: null, adding: false, error: null, errorFor: null });
 });
 
 test('a wrong state is not answered; a no in the browser is said, and nothing is kept', async () => {
@@ -64,7 +64,7 @@ test('a wrong state is not answered; a no in the browser is said, and nothing is
   });
   assert.equal(got, null);
   assert.equal(back.headers.get('location'), `${base}/account/connect?result=failed`);
-  assert.deepEqual(signInState(), { provider: null, error: 'Signing in to OpenFilm was cancelled.', errorFor: 'openfilm' });
+  assert.deepEqual(signInState(), { provider: null, adding: false, error: 'Signing in to OpenFilm was cancelled.', errorFor: 'openfilm' });
 });
 
 test('cancelled while waiting; signing out revokes the key at the provider', async () => {

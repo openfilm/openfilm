@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
+import { useCurrentAccount } from '@/lib/community-profiles';
 import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
@@ -118,6 +119,8 @@ const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toU
 
 export function LibraryPage({ projectId }: { projectId: string | null }) {
   const t = useT();
+  /* the Community's part is drawn afresh for another account in use */
+  const account = useCurrentAccount();
   const { ready, folders } = useLibraryPlaces();
   const shelf = useLibraryShelf(true);
   const starred = useStarredSaved();
@@ -496,7 +499,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                   items={(['all', 'on', 'off'] as const).map((id) => ({ id, label: t(id === 'all' ? 'desktopNavigation.libShowAll' : id === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff'), checked: toolState === id, onSelect: () => setToolState(id) }))} />
               </div>}
               <div className="library-pane" data-library-pane={paneSpot}>
-                <PluginsPane line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
+                <PluginsPane key={account ?? ''} line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
               </div>
             </>
           ) : empty ? (

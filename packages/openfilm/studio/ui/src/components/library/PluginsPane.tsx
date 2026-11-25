@@ -1617,9 +1617,11 @@ function useOwnProfile(wanted: boolean) {
     if (service === 'unavailable') { setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: 'unavailable' }); return undefined; }
     let live = true;
     void shareApi.profile().then((r) => {
+      /* not kept once this page is gone (drawn afresh for another account: lib/community-profiles reads that one's) */
+      if (!live) return;
       const signedIn = r.signedIn || accountIn;
       profilesSeen.setOwn(r.signedIn ? { signedIn, profile: r.profile, suggested: r.suggested ?? '' } : null);
-      if (live) setState({ read: true, signedIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
+      setState({ read: true, signedIn, profile: r.profile, suggested: r.suggested ?? '', failed: !r.signedIn && accountIn ? 'offline' : null });
     }, (e) => {
       /* not reached: what was read before stays shown */
       if (live && !profilesSeen.own()) setState({ read: true, signedIn: accountIn, profile: null, suggested: '', failed: e instanceof SourceError && e.code === 'unavailable' ? 'unavailable' : 'offline' });

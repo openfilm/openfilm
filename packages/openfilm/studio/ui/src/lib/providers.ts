@@ -7,6 +7,7 @@
 import React from 'react';
 import { studioHost } from './host.ts';
 import { lookup, useLanguage, type Language } from '../i18n/index.ts';
+import { accountOf } from './account.ts';
 
 export type ProviderVerb = 'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
 
@@ -40,8 +41,17 @@ export interface OwnProvider {
   account: string | null;
   /** signed in to OpenFilm: the account's name and picture as its website shows them (studio/server/account-profile.mjs) */
   profile?: { name: string | null; avatar: string | null };
+  /** OpenFilm: the other accounts signed in on this computer, the last used first, switched to at once (studio/server/accounts.mjs) */
+  others?: OtherAccount[];
   /** The saved account credential was rejected by OpenFilm; reconnect in either Agents or Services. */
   connectionError?: string;
+}
+
+/** Another account signed in here: `id` names it for switching to or signing out of it; `account`, its email. */
+export interface OtherAccount {
+  id: string;
+  account: string | null;
+  profile?: { name: string | null; avatar: string | null };
 }
 
 /**
@@ -68,8 +78,8 @@ export interface ProvidersState {
   use: Record<string, string | null>;
   /** the model each kind of media is made with */
   model: Record<string, string | null>;
-  /** a sign-in waiting for the person's browser (`provider`), and why the last one failed */
-  signingIn: { provider: string | null; error: string | null; errorFor: string | null };
+  /** a sign-in waiting for the person's browser (`provider`; `adding`: another account, the one in use kept), and why the last one failed */
+  signingIn: { provider: string | null; adding?: boolean; error: string | null; errorFor: string | null };
   /** who searches the library by meaning: OpenFilm's service ('openfilm', the default), or none (its words alone) */
   librarySearch: string | null;
 }
@@ -162,10 +172,24 @@ function followSignIn() {
   }
 }
 
+/**
+ * The OpenFilm account in use as this page last heard it, told to whatever keeps things per account
+ * (lib/community-profiles, as the window's `openfilm:account`): another account signed in, switched to or signed out.
+ */
+let toldAccount: string | null | undefined;
+function tellAccount(own: Pick<OwnProvider, 'source' | 'account'> | undefined) {
+  if (!own || typeof window === 'undefined') return;
+  const account = accountOf(own);
+  if (account === toldAccount) return;
+  toldAccount = account;
+  window.dispatchEvent(new CustomEvent<string | null>('openfilm:account', { detail: account }));
+}
+
 function publish(next: ProvidersState) {
   if (!Array.isArray(next.providers)) throw new Error('Studio did not return the services.');
   const finished = snapshot?.signingIn?.provider && !next.signingIn?.provider;
   snapshot = next;
+  tellAccount(next.providers.find((p) => p.id === 'openfilm'));
   followSignIn();
   for (const notify of subscribers) notify();
   if (finished) announce();
@@ -226,9 +250,16 @@ export interface ProvidersHook {
   saveKey: (id: string, key: string) => Promise<boolean>;
   removeKey: (id: string) => Promise<void>;
   useEnvKey: (id: string) => Promise<boolean>;
-  /** a provider with `signIn`: its website opened in the person's browser to sign in; `cancelSignIn` drops it */
-  signIn: (id: string) => Promise<void>;
+  /**
+   * a provider with `signIn`: its website opened in the person's browser to sign in (`add`: another account, the one
+   * in use stays signed in); `cancelSignIn` drops it
+   */
+  signIn: (id: string, options?: { add?: boolean }) => Promise<void>;
   cancelSignIn: (id: string) => Promise<void>;
+  /** another account signed in here (OtherAccount's id) used from now on; resolves whether it is */
+  switchAccount: (id: string, account: string) => Promise<boolean>;
+  /** signed out of another account signed in here, the one in use staying */
+  signOutAccount: (id: string, account: string) => Promise<void>;
   /** who makes that kind of media: a provider id with its model, or '' (none) */
   choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
   /** the library searched by meaning at OpenFilm's service, or by its words alone */
@@ -293,7 +324,9 @@ export function useProviders(): ProvidersHook {
     saveKey: (id, key) => change(id, `/${encodeURIComponent(id)}/key`, { method: 'PUT', json: { key } }),
     removeKey: async (id) => { await change(id, `/${encodeURIComponent(id)}/key`, { method: 'DELETE' }); },
     useEnvKey: (id) => change(id, `/${encodeURIComponent(id)}/key`, { method: 'PUT', json: { env: true } }),
-    signIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in`, { method: 'POST' }); },
+    signIn: async (id, options) => { await change(id, `/${encodeURIComponent(id)}/sign-in`, { method: 'POST', ...(options?.add ? { json: { add: true } } : {}) }); },
+    switchAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}/use`, { method: 'POST' }),
+    signOutAccount: async (id, account) => { await change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }); },
     cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
     choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
@@ -308,7 +341,7 @@ export function useProviders(): ProvidersHook {
 }
 
 type LocalAccount = {
-  account: Pick<OwnProvider, 'source' | 'env' | 'account' | 'keysUrl' | 'profile' | 'connectionError'>;
+  account: Pick<OwnProvider, 'source' | 'env' | 'account' | 'keysUrl' | 'profile' | 'connectionError' | 'others'>;
   signingIn: ProvidersState['signingIn'];
 };
 
@@ -316,6 +349,8 @@ let readingAccount: Promise<LocalAccount> | null = null;
 function readLocalAccount() {
   readingAccount ??= call<LocalAccount>('/openfilm/account', { signal: AbortSignal.timeout(4000) }).then((next) => {
     if (!next.account || !next.signingIn) throw new Error('Studio did not return the OpenFilm account.');
+    /* the services' own read wins once it is there */
+    if (!snapshot) tellAccount(next.account);
     return next;
   }).finally(() => { readingAccount = null; });
   return readingAccount;

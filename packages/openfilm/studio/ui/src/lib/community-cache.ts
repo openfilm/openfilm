@@ -5,8 +5,13 @@
  * once to whoever asks for it again, and read again under them when it is older than `fresh`; the same read asked by two
  * at once is asked once. Something written (a work published, someone followed) drops what it changed (`dropCached`),
  * which is read again by whoever shows it.
+ *
+ * What the Community says depends on who asks (whether they liked, saved or follow something), so another OpenFilm
+ * account in use (lib/community-profiles `onAccountChange`) forgets it all, but for what is kept under the account's
+ * own @name (`works:mine:<name>`, that account's alone).
  */
 import * as React from 'react';
+import { onAccountChange } from './community-profiles.ts';
 
 interface Entry { value: unknown; at: number }
 
@@ -34,6 +39,18 @@ function keep(): void {
 }
 const tell = (key: string) => { for (const l of listeners.get(key) ?? []) l(); };
 
+/* reads kept under the account's own @name: right for whichever account is in use (not one read before its name was known) */
+const ACCOUNTS_OWN = 'works:mine:';
+const accountsOwn = (key: string) => key.startsWith(ACCOUNTS_OWN) && key.length > ACCOUNTS_OWN.length;
+onAccountChange(() => {
+  const gone = [...memory.keys()].filter((key) => !accountsOwn(key));
+  for (const key of gone) { memory.delete(key); persisted.delete(key); }
+  /* a read begun for the account before is not kept for this one */
+  for (const key of [...inflight.keys()]) if (!accountsOwn(key)) inflight.delete(key);
+  keep();
+  for (const key of gone) tell(key);
+});
+
 /** What was read last for `key` (undefined: never). */
 export function cached<T>(key: string): T | undefined {
   return memory.get(key)?.value as T | undefined;
@@ -50,7 +67,11 @@ export function setCached<T>(key: string, value: T, persist = persisted.has(key)
 export function readCached<T>(key: string, load: () => Promise<T>, persist = false): Promise<T> {
   const going = inflight.get(key);
   if (going) return going as Promise<T>;
-  const reading = load().then((value) => { setCached(key, value, persist); return value; }).finally(() => { inflight.delete(key); });
+  const reading: Promise<T> = load().then((value) => {
+    /* kept only while it is still the read for this key (not one the account changed under) */
+    if (inflight.get(key) === reading) setCached(key, value, persist);
+    return value;
+  }).finally(() => { if (inflight.get(key) === reading) inflight.delete(key); });
   inflight.set(key, reading);
   return reading;
 }
