@@ -1,7 +1,7 @@
 /**
  * One of the Community's things, opened on its own (from a pack's page, a maker's page, a search), as Pinterest's and
- * Dribbble's pages of one piece are: a window over the page, the thing large on a dark stage at its left (playing when
- * it moves, heard when it sounds: components/viewer ItemStage), the arrows (and ← →) through the others it was opened
+ * Dribbble's pages of one piece are: a window over the page, the thing large on a dark stage at its left (Stage below),
+ * the arrows (and ← →) through the others it was opened
  * among with where it is among them; at its right, what it is and what to do with it: its kind, its name, whose, the
  * way to get it (the Community's unit is the pack: getting it gets its whole pack; got, where it is in the Library),
  * the pack it is in as a card of its own, its details (kind, licence, the credit a film using it gives, its size or
@@ -11,7 +11,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, BadgeCheck, Check, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
-import { byOpenFilm, makerName, nameOf, type LibraryItem, type LibraryPack } from '@/lib/library';
+import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
 import type { FeatureKind } from '../feature-kinds';
 import { KindIcon } from '../feature-kinds';
@@ -60,7 +60,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
       <div role="dialog" aria-modal="true" aria-label={name} className={styles.panel}>
         <div className={styles.stage}>
           {items.length > 1 ? <span className={styles.count}>{at + 1} / {items.length}</span> : null}
-          <div className={styles.room}><ItemStage key={item.id} item={item} lang={lang} /></div>
+          <div className={styles.room}><Stage key={item.id} item={item} lang={lang} live={got} /></div>
           {items.length > 1 ? <>
             <button type="button" className={`${styles.arrow} ${styles.left}`} aria-label={t('assetDrawer.previous')} onClick={() => step(-1)}><ChevronLeft size={22} aria-hidden /></button>
             <button type="button" className={`${styles.arrow} ${styles.right}`} aria-label={t('assetDrawer.next')} onClick={() => step(1)}><ChevronRight size={22} aria-hidden /></button>
@@ -116,4 +116,34 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
     </div>,
     document.body,
   );
+}
+
+/**
+ * The thing as large as the stage lets it be. A sticker whose pack is got is drawn by its own page (its files are here),
+ * sharp at any size, on a quiet ground as its preview is, as large as reads well, drawing itself in as it opens; the
+ * rest that moves or is a picture fills a 16:9 frame (its preview is a film's picture, drawn on one); a sound, a look
+ * (before and after) and a text style as the viewer shows them (components/viewer ItemStage).
+ */
+function Stage({ item, lang, live }: { item: LibraryItem; lang: Language; live: boolean }) {
+  const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
+  const seen = React.useRef<ResizeObserver | null>(null);
+  const measure = React.useCallback((el: HTMLDivElement | null) => {
+    seen.current?.disconnect();
+    if (!el) return;
+    const read = () => setSize((s) => (s && s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
+    read();
+    seen.current = new ResizeObserver(read);
+    seen.current.observe(el);
+  }, []);
+  const own = item.kind === 'sound' || (item.kind === 'file' && item.media === 'audio') || item.kind === 'look' || item.kind === 'textstyle' || item.id === TEXT_COMPONENT;
+  if (own) return <ItemStage item={item} lang={lang} />;
+  if (live && item.cat === 'sticker' && item.kind === 'page' && item.src) {
+    const box = size ? libraryBox({ ...item, fit: 0.6, low: false }, size) ?? { x: 0, y: 0, ...size } : null;
+    return (
+      <div ref={measure} className={`${styles.frame} ${styles.ground}`} data-asset-stage="live">
+        {box ? <iframe title={nameOf(item.name, lang)} src={pageUrl(item)} tabIndex={-1} className={styles.live} style={{ left: box.x, top: box.y, width: box.w, height: box.h }} /> : null}
+      </div>
+    );
+  }
+  return <div className={`${styles.frame} ${styles.fill}`} data-asset-stage="preview"><ItemStage item={item} lang={lang} /></div>;
 }

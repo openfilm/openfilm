@@ -2,7 +2,12 @@
 .back { position: fixed; inset: 0; z-index: 10050; display: grid; place-items: center; padding: 28px; background: rgba(0, 0, 0, .62); -webkit-app-region: no-drag; app-region: no-drag; }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr) 360px; width: min(1320px, 100%); height: min(860px, 100%); overflow: hidden; border: 1px solid var(--border-strong, var(--border)); border-radius: 18px; background: var(--bg-raised); box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
 .stage { position: relative; display: flex; min-width: 0; min-height: 0; align-items: center; justify-content: center; padding: 52px 72px; background: #0d0d0f; color: #fff; }
-.room { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; align-items: center; justify-content: center; }
+.room { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; align-items: center; justify-content: center; container-type: size; }
+/* the thing's 16:9 frame, as large as the room lets it be; a preview fills it; a sticker on the ground its preview has */
+.frame { position: relative; flex: none; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; }
+.fill > div > video, .fill > div > img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; border-radius: 0; box-shadow: none; }
+.ground { background: radial-gradient(ellipse 70% 80% at 50% 46%, #3a3a3f 0%, #26262a 58%, #1c1c1f 100%); }
+.live { position: absolute; border: 0; color-scheme: normal; pointer-events: none; }
 .count { position: absolute; top: 16px; left: 18px; color: rgba(255, 255, 255, .6); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .arrow { position: absolute; top: 50%; display: grid; width: 44px; height: 44px; place-items: center; transform: translateY(-50%); border-radius: 50%; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .85); transition: background .15s ease; }
 .arrow:hover { background: rgba(255, 255, 255, .16); color: #fff; }
