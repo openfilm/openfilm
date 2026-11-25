@@ -4,10 +4,14 @@
  * a comment, a reply, likes on one thing told as one line, OpenFilm featuring what they shared or them, what became of
  * what they shared) and Updates (OpenFilm's news, a new version waiting). Each opens what it is about and is read; a
  * new version is restarted into from where it is told.
+ *
+ * The panel keeps one size whatever a tab holds (as GitHub's and Linear's inboxes do): its head and tabs stay put, the
+ * list under them scrolls, and a tab with nothing says so in the list's middle. The tabs are one control of three equal
+ * parts, each with how many in it are unread; ← and → go between them.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CheckCheck, CircleAlert, CircleCheck, Download } from 'lucide-react';
+import { Bell, CheckCheck, CircleAlert, CircleCheck, Download, Inbox } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
@@ -17,6 +21,9 @@ import { BrandLogo } from './BrandLogo';
 import styles from './Notifications.module.css';
 
 type Tab = 'all' | 'activity' | 'updates';
+const TABS: readonly Tab[] = ['all', 'activity', 'updates'];
+/** the panel's height: the same for every tab, less in a short window */
+const PANEL_HEIGHT = 560;
 /** a line of the panel: one thing told, or the likes on one thing (the latest first, and how many more) */
 interface Row { notice: Notice; ids: string[]; others: number; read: boolean }
 
@@ -83,13 +90,15 @@ export function NotificationsButton() {
   const [place, setPlace] = React.useState<{ left: number; bottom: number; height: number } | null>(null);
   const button = React.useRef<HTMLButtonElement>(null);
   const panel = React.useRef<HTMLDivElement>(null);
+  const list = React.useRef<HTMLDivElement>(null);
+  const ids = React.useId();
   const placeIt = React.useCallback(() => {
     const box = button.current?.getBoundingClientRect();
     if (!box) return;
     const sidebar = button.current?.closest('[data-project-sidebar]')?.getBoundingClientRect();
     const bottom = Math.max(8, window.innerHeight - box.bottom - 2);
     /* against the sidebar, over its edge's line: no gap between them */
-    setPlace({ left: sidebar ? sidebar.right - 1 : box.right + 8, bottom, height: Math.min(680, window.innerHeight - bottom - 48) });
+    setPlace({ left: sidebar ? sidebar.right - 1 : box.right + 8, bottom, height: Math.min(PANEL_HEIGHT, window.innerHeight - bottom - 48) });
   }, []);
   React.useEffect(() => {
     if (!open) return undefined;
@@ -105,7 +114,18 @@ export function NotificationsButton() {
     window.addEventListener('resize', placeIt);
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); window.removeEventListener('resize', placeIt); };
   }, [open, placeIt]);
-  const shown = rowsOf(all.filter((n) => tab === 'all' || (tab === 'activity') === isActivity(n)));
+  const rowsIn = (id: Tab) => rowsOf(all.filter((n) => id === 'all' || (id === 'activity') === isActivity(n)));
+  const shown = rowsIn(tab);
+  /* another tab: its list from its top */
+  const pickTab = (id: Tab) => { setTab(id); if (list.current) list.current.scrollTop = 0; };
+  const tabKeys = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!by) return;
+    event.preventDefault();
+    const next = TABS[(TABS.indexOf(tab) + by + TABS.length) % TABS.length]!;
+    pickTab(next);
+    document.getElementById(`${ids}-tab-${next}`)?.focus();
+  };
   const wordsOf = (record: Record<string, string>) => record[language] ?? record[language.split('-')[0]] ?? record.en ?? Object.values(record)[0] ?? '';
   /* the sentence in the person's language, who and what in bold */
   const sentence = (key: string, names: Record<string, string>) => t(key).split(/(\{name\}|\{title\}|\{version\}|\{n\})/).map((part, i) =>
@@ -184,25 +204,36 @@ export function NotificationsButton() {
       </button>
       {open && place ? createPortal(
         <div ref={panel} role="dialog" aria-label={t('notifications.title')} className={styles.panel} data-notifications-panel
-          style={{ left: place.left, bottom: place.bottom, maxHeight: place.height }}>
+          style={{ left: place.left, bottom: place.bottom, height: place.height }}>
           <header className={styles.head}>
             <h2>{t('notifications.title')}</h2>
-            {unread ? (
-              <button type="button" className={styles.allRead} onClick={() => void markNotificationsRead()} title={t('notifications.allRead')} aria-label={t('notifications.allRead')}>
-                <CheckCheck size={16} aria-hidden />
-              </button>
-            ) : null}
+            {/* always there (faint with nothing unread), so the head never changes as things are read */}
+            <button type="button" className={styles.allRead} disabled={!unread} onClick={() => void markNotificationsRead()} title={t('notifications.allRead')} aria-label={t('notifications.allRead')}>
+              <CheckCheck size={16} aria-hidden />
+            </button>
           </header>
           <div className={styles.tabs} role="tablist" aria-label={t('notifications.title')}>
-            {(['all', 'activity', 'updates'] as const).map((id) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-notifications-tab={id}>
-                {t(`notifications.tab_${id}`)}
-              </button>
-            ))}
+            {TABS.map((id) => {
+              const count = rowsIn(id).filter((row) => !row.read).length;
+              return (
+                <button key={id} id={`${ids}-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`${ids}-list`} tabIndex={tab === id ? 0 : -1}
+                  onClick={() => pickTab(id)} onKeyDown={tabKeys} data-notifications-tab={id}>
+                  <span>{t(`notifications.tab_${id}`)}</span>
+                  {count ? <span className={styles.count} aria-label={`${count} ${t('notifications.unread')}`}>{count > 99 ? '99+' : count}</span> : null}
+                </button>
+              );
+            })}
           </div>
-          <div className={styles.list}>
-            {told.list === null && tab !== 'updates' && told.signedIn ? <p className={styles.empty}>…</p>
-              : shown.length ? <ol>{shown.map((row) => item(row))}</ol> : <p className={styles.empty}>{empty}</p>}
+          <div ref={list} id={`${ids}-list`} role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`} className={styles.list}>
+            {told.list === null && tab !== 'updates' && told.signedIn ? (
+              /* read for the first time on this computer: the rows' shape while they come */
+              <div className={styles.ghosts} aria-busy="true">{[0, 1, 2, 3].map((n) => <div key={n} className={styles.ghost}><i /><span><b /><b /></span></div>)}</div>
+            ) : shown.length ? <ol>{shown.map((row) => item(row))}</ol> : (
+              <div className={styles.empty}>
+                <span className={styles.emptyMark}><Inbox size={22} strokeWidth={1.6} aria-hidden /></span>
+                <p>{empty}</p>
+              </div>
+            )}
           </div>
         </div>, document.body) : null}
     </>

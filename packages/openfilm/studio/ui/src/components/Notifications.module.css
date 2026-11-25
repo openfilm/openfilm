@@ -4,7 +4,8 @@
 .bell:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .bellDot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border: 1.5px solid var(--bg-raised); border-radius: 50%; background: #ff3b5c; box-sizing: content-box; }
 
-/* the panel against the sidebar (no gap: it covers the sidebar's edge), its foot on the bell's line */
+/* the panel against the sidebar (no gap: it covers the sidebar's edge), its foot on the bell's line; one height for
+   every tab (set where it is placed), so nothing moves as the tabs change */
 .panel {
   position: fixed;
   z-index: 10060;
@@ -23,19 +24,38 @@
   .panel { animation: rise 140ms ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 18px 0 20px; }
-.head h2 { margin: 0; color: var(--text); font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+.head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; height: 54px; padding: 8px 14px 0 20px; }
+.head h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .allRead { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text-muted); }
-.allRead:hover { background: var(--bg-hover); color: var(--text); }
-.tabs { display: flex; gap: 4px; padding: 14px 20px 6px; }
-.tabs button { height: 30px; padding: 0 13px; border-radius: 9px; color: var(--text-muted); font-size: 13.5px; font-weight: 500; }
+.allRead:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.allRead:disabled { opacity: .35; }
+.allRead:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+/* the tabs: one control of three equal parts on a faint track, the one shown raised; each with its unread count */
+.tabs { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 6px 16px 8px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; color: var(--text-muted); font-size: 13px; font-weight: 500; transition: background-color 120ms ease, color 120ms ease; }
+.tabs button > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs button:hover { color: var(--text); }
-.tabs button[aria-selected='true'] { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.tabs button[aria-selected='true'] { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .22); }
+.count { flex: none; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: #0d99ff; color: #fff; font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
 .tabs button:focus-visible, .item:focus-visible, .news:focus-visible, .restart:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.list { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 10px; }
+/* the list fills what is left and scrolls; its room for a scroll bar kept, so rows never shift as one comes */
+.list { position: relative; min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 2px 4px 10px 8px; border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); }
 .list ol { margin: 0; padding: 0; list-style: none; }
 .list li + li { border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); }
-.empty { margin: 0; padding: 22px 12px 26px; color: var(--text-muted); font-size: 13px; line-height: 1.55; }
+/* nothing here: a mark and what will be here, in the middle of the list */
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; padding: 24px 40px 48px; text-align: center; }
+.empty p { max-width: 260px; margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+.emptyMark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-muted); }
+/* read for the first time: the rows' shape, breathing */
+.ghost { display: flex; align-items: flex-start; gap: 11px; padding: 12px; }
+.ghost i { flex: none; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ghost span { display: flex; flex: 1; flex-direction: column; gap: 8px; padding-top: 4px; }
+.ghost b { display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ghost b + b { width: 40%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ghosts { animation: breathe 1.2s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
+}
 
 /* one thing told: who or what (a face, a mark), what happened, when; a dot while unread */
 .item { display: flex; align-items: flex-start; gap: 11px; width: 100%; padding: 12px; border-radius: 10px; text-align: start; }
