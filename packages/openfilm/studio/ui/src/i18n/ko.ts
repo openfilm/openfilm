@@ -406,7 +406,6 @@ export const ko: Words = {
     newProjectNote: "빈 프로젝트입니다. 만들고 싶은 영상을 대화에서 말해 보세요",
     listTitle: "모든 프로젝트",
     sideProjects: "프로젝트",
-    sideExamples: "예제",
     sideStart: "시작하기",
     sideEdit: "편집",
     sideCanvas: "캔버스",

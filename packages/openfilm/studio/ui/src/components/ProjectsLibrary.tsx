@@ -1,11 +1,10 @@
 /**
- * The Projects popover (the top bar's Projects button; with the app's tabs, their `+`, and the window with no tab open):
- * a large centered dialog to switch project, start one, open a folder, get a film from GitHub, rename, delete, or
- * file projects in folders of the list; or, with "Examples" picked in its side, to start from an example
- * (ExamplesGallery). Its projects are ProjectsView; this file holds the data and actions.
+ * The projects: Studio in a browser's projects window (its top bar's project name, and `/` with no project), a large
+ * centered dialog to switch project, start one, open a folder, get a film from GitHub, rename, delete, or file projects
+ * in folders of the list. Its projects are ProjectsView; this file holds the data and actions.
  *
- * In the desktop sidebar's page (`embedded`) it is the projects alone: the example films are the Community's (where
- * each has its page), so the page's New menu and its empty state lead there, and nothing of them is drawn here.
+ * In the desktop app it is the sidebar's Projects page (`embedded`), the projects alone; the example films are the
+ * Community's (where each has its page), so the page's New menu and its empty state lead there.
  *
  * Studio's projects are folders on disk. Deleting one moves its folder to the Recycle Bin. Removing it from the list
  * keeps the folder. One whose folder or film file is gone (`missing`) can be located or removed from the list.
@@ -26,13 +25,12 @@ import { useT } from '@/i18n';
 import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder } from '@/lib/project-folders';
 import { stillThere } from '@/lib/project-delete';
 import { studioHost } from '@/lib/host';
-import { SourceError, sourcesApi, type Example } from '@/lib/project-sources';
+import { SourceError, sourcesApi } from '@/lib/project-sources';
 import { LIST_WAIT_MS, within } from '@/lib/projects-page';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProjectsView, type LibraryProject } from './ProjectsView';
 import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
-import { ExamplesGallery, type ExamplePart } from './ExamplesGallery';
 import { ProjectCoverContext, posterUrl, useProjectCover } from './ProjectCover';
 import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
 import resourceStyles from './ProjectsView.module.css';
@@ -280,8 +278,8 @@ function useProjectLibrary(open: boolean) {
   return { projects, folders, loaded, loadFailed, retryLoad, error, flash, reload: reloadFolders, agentRunning, workingIn, removeFromList, deleteProjects, renameProject, createFolder, renameFolder, moveFolder, moveProject, deleteFolder, coverChanged };
 }
 
-/** The resource center's project, asset-library, and example views, picked in its sidebar. */
-export type LauncherView = 'projects' | 'examples' | 'recycle';
+/** The projects, or OpenFilm's recycle bin (the projects' toolbar opens it). */
+export type LauncherView = 'projects' | 'recycle';
 
 /** How long the projects window waits for the tab it opened to cover it before it closes anyway. */
 const COVER_WAIT_MS = 4000;
@@ -293,11 +291,9 @@ export function ProjectsPopover({
   onOpen,
   onCurrentRemoved,
   onClose,
-  examples,
-  onUseCanvas, coverFromFrame, embedded = false, standalone = false,
+  coverFromFrame, embedded = false,
 }: {
   embedded?: boolean;
-  standalone?: boolean;
   coverFromFrame?: () => void;
   open: boolean;
   /** The project open in the editor ("" when none: Studio has no project to show, and this window is all there is). */
@@ -311,16 +307,12 @@ export function ProjectsPopover({
   onCurrentRemoved: () => void;
   /** Missing: the window cannot be closed (there is no project behind it). */
   onClose?: () => void;
-  /** open on the examples (the app's chat asked for them), and on this one's page */
-  examples?: { example?: string };
-  /** over a film: an example's canvas laid down on its own */
-  onUseCanvas?: (example: Example) => void;
 }) {
   const t = useT();
   const lib = useProjectLibrary(open);
   const { flash } = lib;
   const cover = useProjectCover(lib.coverChanged, React.useCallback(() => flash(t('projects.coverFailed')), [flash, t]));
-  /* each time it opens: the projects (the examples are a project tab away), or the examples when asked for */
+  /* each time it opens: the projects */
   const [view, setView] = React.useState<LauncherView>('projects');
   React.useLayoutEffect(() => {
     if (!open || embedded) return;
@@ -336,12 +328,11 @@ export function ProjectsPopover({
   const [folderShown, setFolderShown] = React.useState<string | null>(null);
   React.useLayoutEffect(() => {
     if (!open) return;
-    if (examples && !embedded) { setView('examples'); return; }
     /* opened by Back or Forward: where it was then */
     const back = embedded ? sideHistory.pending('projects') : null;
     navigateProjects(back?.folder ?? null);
     if (back?.bin) setView('recycle');
-  }, [open, Boolean(examples), examples?.example]);
+  }, [open]);
   React.useEffect(() => {
     if (open && embedded) sideHistory.here({ page: 'projects', folder: view === 'recycle' ? null : folderShown, bin: view === 'recycle' });
   }, [open, embedded, view, folderShown]);
@@ -541,36 +532,6 @@ export function ProjectsPopover({
   /* what deleting it takes: its projects and those of the folders inside it */
   const folderHeld = pendingFolder ? (folderCounts(lib.projects, lib.folders)[pendingFolder.id] ?? 0) : 0;
 
-  /* the examples in the project tab (alone while the projects have not been read) */
-  const gallery = (
-    <ExamplesGallery
-      key={examples?.example ?? ''}
-      heading={null}
-      embedded
-      {...(examples?.example ? { initial: examples.example } : {})}
-      onStart={(example) => setGithub({ url: example.url, start: true, title: example.title })}
-      /* over a film: the example pointed at in its chat, for the agent to follow (as the Community does) */
-      {...(currentProjectId && studioHost?.refer ? { onReference: (example: Example, part: ExamplePart) => {
-        void sourcesApi.exampleFolder(example.id).catch(() => {});
-        studioHost?.refer?.({
-          kind: 'example', id: example.id, title: example.title, url: example.url, ...(example.description ? { description: example.description } : {}),
-          ...(part ? { start: part.from, end: part.to, ...(part.segment ? { segment: part.segment } : {}) } : {}),
-        });
-        onClose?.();
-      } } : {})}
-      {...(currentProjectId && onUseCanvas ? { onUseCanvas } : {})}
-      /* over a film: how it was made, asked in its chat */
-      {...(currentProjectId && studioHost?.ask ? { onExplain: (example: Example, canvas: boolean) => {
-        void sourcesApi.exampleFolder(example.id).catch(() => {});
-        studioHost?.ask?.({
-          text: t(canvas ? 'gallery.explainAskCanvas' : 'gallery.explainAsk'),
-          refs: [{ kind: 'example', id: example.id, title: example.title, url: example.url, ...(example.description ? { description: example.description } : {}), ...(canvas ? { canvas: true } : {}) }],
-        });
-        onClose?.();
-      } } : {})}
-    />
-  );
-
   /* in the desktop sidebar's page: the page's frame (components/SidePage), whose bar the projects draw (ProjectsView);
      the ways to start are New's menu at the bar's end, and the cards of the empty page (ProjectStarts) */
   const framed = (node: React.ReactNode) => !embedded ? node : (
@@ -594,13 +555,11 @@ export function ProjectsPopover({
       >
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           {cover.picker}
-          {framed(<div className={`${resourceStyles.resourceFrame}${standalone ? ` ${resourceStyles.standalone}` : ''}`}>
+          {framed(<div className={resourceStyles.resourceFrame}>
             {!embedded && <ProjectsSidebar
-              place={view === 'recycle' ? 'projects' : view}
-              onPlace={(place) => (place === 'projects' ? navigateProjects(null) : setView(place))}
+              onPlace={() => navigateProjects(null)}
               onStart={(workbench) => void newProject(null, workbench)}
               starting={busy !== null}
-              showAccount={!standalone}
             />}
             <div className={resourceStyles.resourceContent}>
           {/* OpenFilm's recycle bin (the projects' toolbar opens it): back to the projects from it */}
@@ -608,12 +567,11 @@ export function ProjectsPopover({
             <>
               {/* the place's name and the way out of the window */}
               {!embedded && <header className={sideStyles.pageHead}>
-                <h2>{t(view === 'examples' ? 'projects.sideExamples' : 'projects.sideProjects')}</h2>
+                <h2>{t('projects.sideProjects')}</h2>
                 <span className={sideStyles.pageTools}>
                   {onClose ? <button type="button" className={sideStyles.pageClose} aria-label={t('project.close')} onClick={onClose}><X size={17} /></button> : null}
                 </span>
               </header>}
-              {view === 'examples' ? gallery : null}
               {lib.loaded ? (
             <ProjectCoverContext.Provider value={cover.actions}>
               <ProjectsView

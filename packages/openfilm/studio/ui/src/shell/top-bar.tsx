@@ -65,8 +65,8 @@ export function usePageWindows(loaded: ProjectFilm | null) {
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
   React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
   React.useEffect(() => { if (title) studioHost?.tabs?.report({ title }); }, [title]);
-  /* the projects window: closed, open on the projects (true), or on the examples (and one example's page) */
-  const [projectsOpen, setProjectsOpen] = React.useState<boolean | { example?: string }>(false);
+  /* the projects (the desktop's Projects page, the browser's projects window): open or not */
+  const [projectsOpen, setProjectsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
   const [desktopOpen, setDesktopOpen] = React.useState(false);
   /* Studio in a browser has no Community: every way into it says what the desktop app adds (lib/plugins-window) */
@@ -237,11 +237,28 @@ function PluginTools() {
 /** how far the docked sidebar's button starts from the sidebar's right edge: its 26px and 10px of margin */
 const DOCKED_CORNER_INSET = 36;
 
-/** The project navigator previews over the workspace and can dock beside it. */
-function DesktopHeader({ frame, navigation, menu, children }: {
-  frame: ReturnType<typeof useProjectFrame>;
+type ProjectFrameState = ReturnType<typeof useProjectFrame>;
+/**
+ * What the desktop's chrome reads of the page it is drawn for: a project's page (shell/ProjectFrame), or the window's
+ * home with no project open (shell/desktop-home: no project, no chat, the projects shown).
+ */
+export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar' | 'workspaceLeft' | 'layoutEditing' | 'projectsOpen' | 'setProjectsOpen'
+  | 'setLoaded' | 'toast' | 'settingsOpen' | 'setSettingsOpen'> & {
+  chat?: Pick<NonNullable<ProjectFrameState['chat']>, 'open'> | null | undefined;
+  freeGeometry: ProjectFrameState['freeGeometry'] | null;
+  workspacePrefs: Pick<ProjectFrameState['workspacePrefs'], 'chatSide'>;
+};
+
+/**
+ * The project navigator previews over the workspace and can dock beside it. `home`: the window with no project open
+ * (shell/desktop-home): one of the sidebar's pages is always shown (the projects, when none is asked for), as there is
+ * no project behind them to go back to, and a new conversation starts a new project.
+ */
+export function DesktopHeader({ frame, navigation, menu, home = false, children }: {
+  frame: DesktopFrame;
   navigation: NonNullable<StudioHost['conversations']>;
   menu?: React.ReactNode;
+  home?: boolean;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -257,11 +274,12 @@ function DesktopHeader({ frame, navigation, menu, children }: {
   /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
      place is lit for them */
   const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
-  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : null;
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : home ? 'projects' : null;
   const { setProjectsOpen, setLoaded } = frame;
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); } }, [community, setProjectsOpen]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); } }, [frame.projectsOpen]);
-  const showPage = (next: SidePage | null) => {
+  const showPage = (asked: SidePage | null) => {
+    const next = asked ?? (home ? 'projects' : null);
     if (next === 'community') openPlugins(); else closePlugins();
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
@@ -283,7 +301,6 @@ function DesktopHeader({ frame, navigation, menu, children }: {
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, []);
-  const newChat = () => { showPage(null); void navigation.open(frame.projectId, null); };
   const newProject = async () => {
     try {
       const project = await api.newProject(t('project.untitled'), readLastSubtitleStyle() ?? undefined);
@@ -293,6 +310,8 @@ function DesktopHeader({ frame, navigation, menu, children }: {
       frame.toast.showError(t('projects.localProjectFailed'));
     }
   };
+  /* a conversation needs a project: with none open (the home), a new project */
+  const newChat = () => { if (home) { void newProject(); return; } showPage(null); void navigation.open(frame.projectId, null); };
   /* a project renamed from the sidebar: the one open here through its page's own state, so its title and folder follow */
   const renameProject = async (id: string, name: string) => {
     const project = await api.rename(id, name);
@@ -373,7 +392,7 @@ function DesktopHeader({ frame, navigation, menu, children }: {
       if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       event.preventDefault();
       showPage(null);
-    }}>{page === 'library' && <LibraryPage projectId={frame.projectId} />}</div>;
+    }}>{page === 'library' && <LibraryPage projectId={frame.projectId || null} />}</div>;
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
     {createPortal(<>{pageHost}{header}</>, document.body)}
@@ -391,7 +410,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   const { projectId, loaded, failure, toast, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, setCanvasOpen } = frame;
   /* the desktop window shows the projects as a page right of its sidebar (lib/side-page) */
   const host = useSidePageHost();
-  /* an example's canvas laid down on this film's, from the example's page (the Community's, or the projects window's) */
+  /* an example's canvas laid down on this film's, from the example's page (the Community's) */
   const layExampleCanvas = React.useCallback((id: string) => {
     void api.exampleCanvasInto(projectId, id).then((raw) => {
       setCanvasOpen(true);
@@ -402,13 +421,11 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   React.useEffect(() => { setExampleCanvas(layExampleCanvas); return () => setExampleCanvas(null); }, [layExampleCanvas]);
   if (!loaded || failure) return null;
   const projects = (
-      <ProjectsPopover coverFromFrame={topBar?.coverFromFrame} open={projectsOpen !== false} currentProjectId={projectId} embedded={Boolean(host)}
-        {...(typeof projectsOpen === 'object' ? { examples: projectsOpen } : {})}
+      <ProjectsPopover coverFromFrame={topBar?.coverFromFrame} open={projectsOpen} currentProjectId={projectId} embedded={Boolean(host)}
         onOpen={(id) => {
           if (!studioHost?.tabs || host) setProjectsOpen(false);
           if (id !== projectId) openProject(id);
-        }} onCurrentRemoved={leaveProject} onClose={() => setProjectsOpen(false)}
-        onUseCanvas={(example) => { setProjectsOpen(false); layExampleCanvas(example.id); }} />
+        }} onCurrentRemoved={leaveProject} onClose={() => setProjectsOpen(false)} />
   );
   return (
     <>

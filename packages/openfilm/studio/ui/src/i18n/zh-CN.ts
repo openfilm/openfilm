@@ -417,7 +417,6 @@ export const zhCN: Words = {
     newProjectNote: "一个空白项目，在对话里说出你想做的片子",
     listTitle: "全部项目",
     sideProjects: "项目",
-    sideExamples: "示例",
     sideStart: "开始创作",
     sideEdit: "剪辑",
     sideCanvas: "画布",

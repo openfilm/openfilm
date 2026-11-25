@@ -411,7 +411,6 @@ export const es: Words = {
     newProjectNote: "Un proyecto en blanco. Cuéntale al agente en el chat qué película quieres",
     listTitle: "Todos los proyectos",
     sideProjects: "Proyectos",
-    sideExamples: "Ejemplos",
     sideStart: "Empezar con",
     sideEdit: "Edición",
     sideCanvas: "Lienzo",

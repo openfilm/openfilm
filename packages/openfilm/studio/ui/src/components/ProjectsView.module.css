@@ -539,8 +539,6 @@
 }
 
 .resourceFrame { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.standalone { padding: 10px clamp(12px, 2vw, 28px) 16px 12px; }
-.standalone > nav { flex-basis: clamp(160px, 18vw, 216px); border: 1px solid var(--border); border-radius: 12px; background: var(--bg-raised); }
 .resourceContent { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .resourceNotice { display: flex; align-items: center; gap: 10px; padding: 5px 20px; background: var(--bg-hover); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-muted); }
 .resourceNotice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

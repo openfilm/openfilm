@@ -411,7 +411,6 @@ export const ja: Words = {
     newProjectNote: "空のプロジェクト。作りたい映像をチャットで伝えましょう",
     listTitle: "すべてのプロジェクト",
     sideProjects: "プロジェクト",
-    sideExamples: "サンプル",
     sideStart: "ここから始める",
     sideEdit: "編集",
     sideCanvas: "キャンバス",

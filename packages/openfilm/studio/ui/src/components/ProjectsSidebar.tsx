@@ -1,9 +1,11 @@
 /**
- * The projects window's side bar: the person's account at the top; then the projects (the window's home) and, in the
- * app, the examples; ways to start a project on a workbench (the edit, the canvas); and at its foot the Community's news and this version, with what is new in it and an update when there is one.
+ * Studio in a browser's projects window, its side bar: the person's account at the top; then the projects (the
+ * window's home); ways to start a project on a workbench (the edit, the canvas); and at its foot the way to the desktop
+ * app, the Community's news and this version, with what is new in it and an update when there is one. (The desktop app
+ * has its own sidebar, components/DesktopNavigation.)
  */
 import React from 'react';
-import { Clapperboard, House, MonitorDown, Scissors, Shapes, User, X } from 'lucide-react';
+import { House, MonitorDown, Scissors, Shapes, User, X } from 'lucide-react';
 import { api, type StudioVersion } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { accountState } from '@/lib/account';
@@ -16,21 +18,18 @@ import { Avatar } from './settings/AccountGroup';
 import { BRAND_FILL, DesktopDialog } from './DesktopDialog';
 import styles from './ProjectsSidebar.module.css';
 
-export type ProjectsPlace = 'projects' | 'examples';
-
 const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 
-export function ProjectsSidebar({ place, onPlace, onStart, starting, showAccount = true }: {
-  place: ProjectsPlace;
-  onPlace: (place: ProjectsPlace) => void;
+export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true }: {
+  onPlace: () => void;
   /** a new project, opened on this workbench */
   onStart: (workbench: 'edit' | 'canvas') => void;
   starting: boolean;
   showAccount?: boolean;
 }) {
   const t = useT();
-  const row = (id: ProjectsPlace, icon: React.ReactNode, label: string) => (
-    <button type="button" className={styles.row} aria-current={place === id ? 'page' : undefined} data-projects-place={id} onClick={() => onPlace(id)}>
+  const row = (icon: React.ReactNode, label: string) => (
+    <button type="button" className={styles.row} aria-current="page" data-projects-place="projects" onClick={onPlace}>
       {icon}<span>{label}</span>
     </button>
   );
@@ -43,10 +42,7 @@ export function ProjectsSidebar({ place, onPlace, onStart, starting, showAccount
     <nav className={styles.side} aria-label={t('projects.sideProjects')}>
       {showAccount && <AccountCard />}
       <div className={styles.group}>
-        {row('projects', <House {...ICON} />, t('projects.sideProjects'))}
-        {/* the example films are the Community's, which Studio in a browser does not have (the app with no project
-            open, its window here, keeps them) */}
-        {studioHost ? row('examples', <Clapperboard {...ICON} />, t('projects.sideExamples')) : null}
+        {row(<House {...ICON} />, t('projects.sideProjects'))}
       </div>
       <div className={styles.heading}>{t('projects.sideStart')}</div>
       <div className={styles.group}>

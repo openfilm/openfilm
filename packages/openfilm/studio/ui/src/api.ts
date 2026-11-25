@@ -493,7 +493,8 @@ export function projectEvents(id: string, on: (event: FolderEvent) => void): () 
     const stop = listen(`${p(id)}/events`, tell, {
       onBack: () => { tell({ type: 'film', rev: '' }); tell({ type: 'files' }); tell({ type: 'history' }); },
       /* off the list, or missing its folder: gone (an unreadable list says nothing). Missing only film.html is not */
-      gone: () => call<{ projects: Project[] }>('projects').then((r) => { const found = r.projects.find((x) => x.id === id); return !found || (found.missing && found.missingReason !== 'film'); }),
+      /* every project Studio knows: one taken off the projects list is not gone */
+      gone: () => call<{ projects: Project[] }>('projects?all=1').then((r) => { const found = r.projects.find((x) => x.id === id); return !found || (found.missing && found.missingReason !== 'film'); }),
     });
     stream = { stop, listeners };
     streams.set(id, stream);

@@ -14,9 +14,9 @@ import { useT } from './i18n';
 import { ProjectPage } from './components/ProjectPage';
 import { BrandLoadingScreen } from './components/BrandLoadingScreen';
 import { ProjectsPopover } from './components/ProjectsLibrary';
-import { Launcher } from './components/Launcher';
+import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
-import { go, openProject } from './lib/navigate';
+import { go } from './lib/navigate';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, within } from './lib/projects-page';
@@ -67,7 +67,7 @@ export function App() {
   }, [id]);
 
   const page = id ? <ProjectPage key={id} projectId={id} />
-    : tabs ? <Launcher onOpen={openProject} />
+    : tabs ? <DesktopHome />
     : !none ? <BrandLoadingScreen labelKey="projects.opening" />
       : (
         <div className="workspace-shell bg-[var(--bg-app)]">

@@ -418,7 +418,6 @@ export const en = {
     newProjectNote: "A blank project. Tell the agent in the chat what film you want",
     listTitle: "All projects",
     sideProjects: "Projects",
-    sideExamples: "Examples",
     sideStart: "Start with",
     sideEdit: "Edit",
     sideCanvas: "Canvas",

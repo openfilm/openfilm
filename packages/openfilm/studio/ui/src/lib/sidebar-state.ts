@@ -89,8 +89,9 @@ export function useOpenProjects(current: string): [ReadonlySet<string>, (id: str
   React.useEffect(() => {
     if (came.current === current) return;
     came.current = current;
-    if (!openStore.get().includes(current)) set(current, true);
+    /* the window's home has no project ('') */
+    if (current && !openStore.get().includes(current)) set(current, true);
   }, [current, set]);
-  const open = React.useMemo(() => new Set(came.current === current ? list : [...list, current]), [list, current]);
+  const open = React.useMemo(() => new Set(came.current === current || !current ? list : [...list, current]), [list, current]);
   return [open, set];
 }
