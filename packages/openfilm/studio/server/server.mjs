@@ -88,7 +88,6 @@ import { addComment, communityProfile, communityService, entryComments, filmShar
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
-import { communityRegion, communityServices, setCommunityRegion } from './community-index.mjs';
 import { freshProviders, providersRoute } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
@@ -1151,13 +1150,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         try { setCommunitySources(sources); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
       }
       return json(res, 200, { sources: communitySources() });
-    }
-    /* where the Community is read from (GET: { region, services }; PUT { region }: auto, global or cn), community-index.mjs */
-    if (parts[0] === 'community' && parts[1] === 'region' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
-      if (req.method === 'PUT') {
-        try { setCommunityRegion(String((await readJson(req))?.region ?? '')); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
-      }
-      return json(res, 200, { region: communityRegion(), services: communityServices() });
     }
     /* one of the person's own shared with the Community (POST { language, agreed, kind, title, about, from: { kind: 'upload' }
        or { kind: 'github', repo, path, ref? } }): its folder's files uploaded, or read from the repository; answers with a

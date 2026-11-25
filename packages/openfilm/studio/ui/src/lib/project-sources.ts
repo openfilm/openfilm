@@ -290,9 +290,6 @@ export const sourcesApi = {
   /** one of Discover's installed (downloaded, at the version it shows) or uninstalled; whoever lists skills reads them again */
   /** the other community indexes the person added, read after OpenFilm's own (Discover is read again after a change) */
   communitySources: () => call<{ sources: string[] }>('community/sources').then((r) => r.sources),
-  /** Where the Community is read from: auto (by this computer's time zone), global, or mainland China's nearer address. */
-  communityRegion: () => call<{ region: 'auto' | 'global' | 'cn'; services: string[] }>('community/region'),
-  setCommunityRegion: (region: 'auto' | 'global' | 'cn') => call<{ region: 'auto' | 'global' | 'cn'; services: string[] }>('community/region', 'PUT', { region }),
   setCommunitySources: (sources: string[]) => call<{ sources: string[] }>('community/sources', 'PUT', { sources }).then((r) => r.sources),
   /** how many use each community item, by uid (none when unknown) */
   communityStats: () => call<{ stats: Record<string, { installs: number }> }>('community/stats').then((r) => r.stats, () => ({} as Record<string, { installs: number }>)),

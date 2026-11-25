@@ -1711,13 +1711,7 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
   const [draft, setDraft] = React.useState('');
   const [asking, setAsking] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [region, setRegion] = React.useState<'auto' | 'global' | 'cn' | null>(null);
   React.useEffect(() => { void sourcesApi.communitySources().then(setSources, () => setSources([])); }, []);
-  React.useEffect(() => { void sourcesApi.communityRegion().then((r) => setRegion(r.region), () => setRegion('auto')); }, []);
-  const pickRegion = (next: 'auto' | 'global' | 'cn') => {
-    setRegion(next);
-    void sourcesApi.setCommunityRegion(next).then((r) => { setRegion(r.region); onChanged(); }, (e) => setError(e instanceof Error ? e.message : String(e)));
-  };
   const save = (next: string[]) => {
     setError(null);
     void sourcesApi.setCommunitySources(next).then((kept) => { setSources(kept); setDraft(''); onChanged(); }, (e) => setError(e instanceof Error ? e.message : String(e)));
@@ -1726,17 +1720,6 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
     <>
       <SettingsGroup title={t('assetDrawer.sourcesOfficial')}>
         <PluginRow mark={<KindMark kind="plugins" icon={COMMUNITY_ICON} />} title={t('assetDrawer.sourcesOfficial')} note={t('gallery.trustReviewed')} summary={t('assetDrawer.sourcesOfficialNote')} control={null} />
-        <PluginRow mark={<KindMark kind="plugins" icon={Globe} />} title={t('assetDrawer.regionTitle')} summary={t('assetDrawer.regionNote')}
-          control={(
-            <div role="radiogroup" aria-label={t('assetDrawer.regionTitle')} className="flex shrink-0 rounded-[8px] border border-[var(--border)] p-0.5" data-community-region={region ?? undefined}>
-              {(['auto', 'global', 'cn'] as const).map((r) => (
-                <button key={r} type="button" role="radio" aria-checked={region === r} disabled={!region} onClick={() => pickRegion(r)}
-                  className={`h-7 rounded-[6px] px-2.5 text-[12.5px] transition ${region === r ? 'bg-[var(--bg-pressed)] font-medium text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-                  {t(`assetDrawer.region_${r}`)}
-                </button>
-              ))}
-            </div>
-          )} />
       </SettingsGroup>
       <SettingsGroup title={t('assetDrawer.sourcesAdded')} footnote={t('assetDrawer.sourcesWarning')}>
         {(sources ?? []).map((address) => (
