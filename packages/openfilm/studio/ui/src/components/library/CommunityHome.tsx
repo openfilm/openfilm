@@ -9,7 +9,7 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Download, Ellipsis, FileText, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
@@ -27,7 +27,6 @@ import { useSocial } from '@/lib/community-social';
 import { useMyName } from '@/lib/community-profiles';
 import { cached, readCached, setCached } from '@/lib/community-cache';
 import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './CommunitySocial';
-import { wordIn } from '@/lib/community-words';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -424,8 +423,7 @@ export function CreatorsPage({ makers, onMaker }: { makers: ReadonlyArray<{ name
 /** One thing a maker shared, as their page shows it: its picture, its name, what it is, how many added it, and what opens it. */
 export interface CreatorResource {
   key: string;
-  /** what sort of work: their packs, films, films' notes (`tutorials`, the Community's name for them), plugins,
-      skills, or a thing shared on its own */
+  /** what sort of work: a film, a plugin, a skill, or assets (a pack, or a thing shared on its own) */
   kind: CreatorKind;
   title: string;
   /** what it is in a few words under its name (a pack: its kinds; a film: its kind; a skill: its category) */
@@ -438,10 +436,13 @@ export interface CreatorResource {
   users?: number | null;
   /** it as the Community names it (its likes are counted under it); none: not the Community's */
   entry?: string | null;
+  /** a plugin's or a skill's mark, its row's (they are rows, as Figma lists plugins), and what it does in a line */
+  icon?: React.ReactNode;
+  summary?: string;
   onOpen: () => void;
 }
-/* the sorts of work a page has, in the order its tabs list them */
-const CREATOR_KINDS = ['packs', 'films', 'tutorials', 'plugins', 'skills', 'things'] as const;
+/* the sorts of work a page has, in the order its tabs list them (a film's notes are read under their film) */
+const CREATOR_KINDS = ['films', 'plugins', 'skills', 'assets'] as const;
 export type CreatorKind = (typeof CREATOR_KINDS)[number];
 
 /** What a maker's page says, and what of it its owner writes. */
@@ -513,49 +514,68 @@ export function VerifiedTick({ size = 16, className }: { size?: number; classNam
   );
 }
 
-/* each sort's mark, on its card's picture where sorts are mixed */
-const KIND_MARK: Record<CreatorKind, LucideIcon> = { packs: Boxes, films: Clapperboard, tutorials: FileText, plugins: Puzzle, skills: Sparkles, things: Shapes };
+/* each sort's mark, at its card's foot (Figma's cards say their kind so) */
+const KIND_MARK: Record<CreatorKind, LucideIcon> = { films: Clapperboard, plugins: Puzzle, skills: Sparkles, assets: Shapes };
 
-/**
- * One of a maker's works, as a maker's grid shows them on TikTok, Instagram and Bilibili's 空间: the picture with its
- * numbers on it (how many like it, how many got it where a work is got: packs, skills, plugins; how many said
- * something), always there, zero too, white on a shade at its foot, a film's length or a pack's count at the foot's
- * right; what sort it is in its top corner where sorts are mixed (`kindShown`); then its name alone. Each number says
- * its word when pointed at.
- */
-function ResourceCard({ resource, kindShown = false }: { resource: CreatorResource; kindShown?: boolean }) {
+/** A work's numbers in a line, each its mark and count, its word when pointed at: likes, how many got it, comments. */
+function WorkStats({ resource }: { resource: CreatorResource }) {
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
-  const [hover, setHover] = React.useState(false);
   const counted = resource.entry ? social.counts[resource.entry] : undefined;
-  const likes = counted?.likes ?? 0;
-  const comments = counted?.comments ?? 0;
   const liked = resource.entry ? social.liked.has(resource.entry) : false;
-  const Kind = KIND_MARK[resource.kind];
   const stat = (key: string, Icon: LucideIcon, n: number, word: string, on = false) => (
-    <span key={key} className={styles.resourceStat} data-on={on || undefined} title={t(word).replace('{n}', n.toLocaleString(language))} data-stat={key}>
-      <Icon size={14} strokeWidth={2} fill={on ? 'currentColor' : 'none'} aria-hidden />{compact(n, language)}
+    <span key={key} className={styles.stat} data-on={on || undefined} title={t(word).replace('{n}', n.toLocaleString(language))} data-stat={key}>
+      <Icon size={13} strokeWidth={2} fill={on ? 'currentColor' : 'none'} aria-hidden />{compact(n, language)}
     </span>
   );
   return (
-    <button type="button" className={styles.resource} onClick={resource.onOpen} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} data-creator-resource={resource.key}>
-      <span className={styles.resourceFrame}>
+    <span className={styles.stats}>
+      {stat('likes', Heart, counted?.likes ?? 0, 'communityHome.statLikesTip', liked)}
+      {resource.users !== undefined ? stat('gets', UserRound, resource.users ?? 0, 'communityHome.statGetsTip')
+        : stat('comments', MessageCircle, counted?.comments ?? 0, 'communityHome.statCommentsTip')}
+    </span>
+  );
+}
+
+/**
+ * A film or assets, as Figma's file cards are: its picture (a film plays while pointed at; its length, or how many
+ * things, in its corner), then at its foot its kind's mark, its name, its numbers.
+ */
+function VisualCard({ resource }: { resource: CreatorResource }) {
+  const [hover, setHover] = React.useState(false);
+  const Kind = KIND_MARK[resource.kind];
+  return (
+    <button type="button" className={styles.vcard} onClick={resource.onOpen} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} data-creator-resource={resource.key}>
+      <span className={styles.vcardFrame}>
         {resource.cover(hover)}
-        {kindShown ? <span className={styles.resourceKind}><Kind size={12} strokeWidth={2} aria-hidden />{t(`communityHome.creatorKind_${resource.kind}`)}</span> : null}
-        <span className={styles.resourceFoot}>
-          <span className={styles.resourceStats}>
-            {stat('likes', Heart, likes, 'communityHome.statLikesTip', liked)}
-            {resource.users !== undefined ? stat('gets', Download, resource.users ?? 0, 'communityHome.statGetsTip') : null}
-            {stat('comments', MessageCircle, comments, 'communityHome.statCommentsTip')}
-          </span>
-          {resource.corner ? <span className={styles.resourceCorner}>{resource.corner}</span> : null}
+        {resource.corner ? <span className={styles.vcardCorner}>{resource.corner}</span> : null}
+      </span>
+      <span className={styles.vcardFoot}>
+        <span className={styles.vcardMark}><Kind size={14} strokeWidth={2} aria-hidden /></span>
+        <span className={styles.vcardWords}>
+          <b>{resource.title}</b>
+          <WorkStats resource={resource} />
         </span>
       </span>
-      <span className={styles.resourceTitle}>{resource.title}</span>
     </button>
   );
 }
+
+/** A plugin or a skill, as Figma lists plugins and skills: its mark in a tile, its name, its numbers, what it does in a line. */
+function RowCard({ resource }: { resource: CreatorResource }) {
+  return (
+    <button type="button" className={styles.rcard} onClick={resource.onOpen} data-creator-resource={resource.key}>
+      <span className={styles.rcardIcon}>{resource.icon ?? resource.cover(false)}</span>
+      <span className={styles.rcardWords}>
+        <b>{resource.title}</b>
+        <WorkStats resource={resource} />
+        {resource.summary ? <span className={styles.rcardSummary}>{resource.summary}</span> : null}
+      </span>
+    </button>
+  );
+}
+
 /* 1.2K, 38.4K: counts as people read them at a glance */
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
@@ -589,18 +609,7 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
-  /* their films' notes (作品说明), read from the Community's documents; one opened here, over the page */
-  const [tutorials, setTutorials] = React.useState<CommunityTutorial[]>([]);
-  const [reading, setReading] = React.useState<CommunityTutorial | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    void tutorialsApi.list().then((list) => { if (live) setTutorials(list.filter((x) => x.owner.toLowerCase() === name.toLowerCase())); }, () => {});
-    return () => { live = false; };
-  }, [name]);
-  const resources = React.useMemo(() => [...given, ...tutorials.map((x): CreatorResource => ({
-    key: `tutorial:${x.owner}/${x.name}`, kind: 'tutorials', title: wordIn(x.words, 'title', language, x.title), meta: t('tutorial.chars').replace('{n}', x.length.toLocaleString(language)),
-    entry: `tutorial:${x.owner}/${x.name}`.toLowerCase(), cover: () => <img src={tutorialsApi.cover(x)} alt="" loading="lazy" />, onOpen: () => setReading(x),
-  }))], [given, tutorials, t, language]);
+  const resources = given;
   const kinds = CREATOR_KINDS.filter((k) => resources.some((r) => r.kind === k));
   const [tab, setTab] = React.useState<CreatorKind | 'all'>('all');
   const [sort, setSort] = React.useState<'latest' | 'popular'>('latest');
@@ -636,7 +645,10 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   /* the tab shown: one gone (its last work taken down) is All again */
   const at: CreatorKind | 'all' = tab !== 'all' && kinds.includes(tab) ? tab : 'all';
   const shown = ordered(at === 'all' ? resources : resources.filter((r) => r.kind === at));
-  if (reading) return <TutorialReader tutorial={reading} onBack={() => setReading(null)} />;
+  /* a sort's works in its own cards: plugins and skills rows, films and assets pictures */
+  const works = (list: CreatorResource[], k: CreatorKind) => (k === 'plugins' || k === 'skills'
+    ? <div className={styles.rows} data-creator-grid={k}>{list.map((r) => <RowCard key={r.key} resource={r} />)}</div>
+    : <div className={styles.resources} data-creator-grid={k}>{list.map((r) => <VisualCard key={r.key} resource={r} />)}</div>);
   const more = (
     <button type="button" className={styles.makerMore} aria-label={t('communityHome.more')} title={t('communityHome.more')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-creator-more
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.right, y: r.bottom + 6 }); }}>
@@ -735,8 +747,18 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
               </div>
             )
           ) : (
-            /* All: one grid of everything, each card saying what sort of work it is (the sorts are the tabs) */
-            <div className={styles.resources} data-creator-grid={at}>{shown.map((r) => <ResourceCard key={r.key} resource={r} kindShown={at === 'all' && kinds.length > 1} />)}</div>
+            /* All: each sort its own section, in the tabs' order, its first few in its own cards (Figma's Community home);
+               a sort's tab, all of it */
+            at === 'all' && kinds.length > 1 ? kinds.map((k) => {
+              const list = ordered(resources.filter((r) => r.kind === k));
+              const rows = k === 'plugins' || k === 'skills';
+              return (
+                <section key={k} className={styles.kindSection} data-creator-section={k}>
+                  <h2><button type="button" onClick={() => setTab(k)}>{label(k)}<ChevronRight size={16} aria-hidden /></button></h2>
+                  {works(list.slice(0, rows ? 6 : 8), k)}
+                </section>
+              );
+            }) : works(shown, at === 'all' ? kinds[0]! : at)
           )}
         </div>
       </div>

@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, BookOpenText, Boxes, Check, ChevronRight, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, BookOpenText, Boxes, Check, Clapperboard, Flag, Globe, Loader2, Plug, Power, Puzzle, RefreshCw, Trash2, type LucideIcon, Unplug, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -49,12 +49,12 @@ import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { CommunityHome, CreatorCard, CreatorPage, MakerMark, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview } from './CreatorStudio';
+import { AssetDetail } from './AssetDetail';
 import { dropCached } from '@/lib/community-cache';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { isClipMotion } from '@/lib/clip-presets';
-import { AssetViewer, type Viewed } from '../viewer/AssetViewer';
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
@@ -504,9 +504,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   );
   /* one of the library's things large over the page: what to do with it is its pack's, got whole */
   const lightbox = preview ? (
-    <AssetLightbox items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
-      packOf={(it) => packOf(library, it)} packIn={packIn}
-      onGetPack={addPack} onPack={(p) => { setPreview(null); open(`${PACK_PAGE}${p.id}`); }} />
+    <AssetDetail items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
+      packOf={(it) => packOf(library, it)} packIn={packIn} packCover={(p) => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />}
+      onGetPack={addPack} onPack={(p) => { setPreview(null); open(`${PACK_PAGE}${p.id}`); }}
+      onAuthor={(who) => { setPreview(null); showPluginsLine(`author:${who.toLowerCase()}`); }}
+      {...(studioHost?.conversations ? { onSeeInLibrary: (p: LibraryPack) => { setPreview(null); closePlugins(); sideHistory.open({ page: 'library', place: (p.cats[0] as string) === 'media' ? `cat:media:${p.group}` : `cat:${p.cats[0]}:${p.group}`, at: '' }); } } : {})} />
   ) : null;
   /* the Community's packs of a kind (none: of every kind); a thing listed alone is among the things, not here */
   const packsOf = (kind: FeatureKind | null) => (library?.packs ?? [])
@@ -603,6 +605,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) })),
         ...mine.map((k): CreatorResource => ({
           key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
+          /* a row, as Figma lists plugins and skills: its mark, what it does */
+          icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={56} /> : <SkillMark skill={k} size={56} />, summary: words(k).summary,
           cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
             : <SkillCover skill={k} title={words(k).title} playing={hover} />),
         })),
@@ -610,7 +614,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ...theirPacks.map((p): CreatorResource => {
           const held = packItems(library, p);
           return {
-            key: `pack:${p.id}`, kind: 'packs', title: nameOf(p.name, lang), entry: packEntry(p),
+            key: `pack:${p.id}`, kind: 'assets', title: nameOf(p.name, lang), entry: packEntry(p),
             meta: p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep')),
             corner: t('communityHome.cardItems').replace('{n}', String(held.length || p.count)),
             users: stats[p.id]?.installs ?? null,
@@ -618,7 +622,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           };
         }),
         /* and what they shared on its own, in no pack of theirs */
-        ...alone.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'things', title: nameOf(it.name, lang), meta: t(`assetDrawer.cat_${it.cat}`), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
+        ...alone.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'assets', title: nameOf(it.name, lang), meta: t(`assetDrawer.cat_${it.cat}`), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
       ];
       return (
         <>
@@ -1512,47 +1516,6 @@ function PackPage({ pack, items, view, lang, here, newer, own = false, onBack, o
         <Flag size={13} aria-hidden />{t('gallery.report')}
       </a>
     </DetailShell>
-  );
-}
-
-/**
- * One of the library's things large, over the page it was opened from (the asset viewer, components/viewer, the same
- * one the Library and the chat's Assets open): its name, whose, its kind and its pack; what to do with it: its pack,
- * got whole (the Community's unit).
- */
-function AssetLightbox({ items, at, lang, onAt, onClose, packOf: packOfItem, packIn, onGetPack, onPack }: {
-  items: readonly LibraryItem[]; at: number; lang: ReturnType<typeof useLanguage>; onAt: (at: number) => void; onClose: () => void;
-  packOf: (item: LibraryItem) => LibraryPack | undefined; packIn: (pack: LibraryPack) => boolean;
-  onGetPack: (pack: LibraryPack) => void; onPack: (pack: LibraryPack) => void;
-}) {
-  const t = useT();
-  const list = React.useMemo(() => items.map((item): Viewed => ({ kind: 'item', item })), [items]);
-  return (
-    <AssetViewer list={list} at={at} lang={lang} onAt={onAt} onClose={onClose} inPlace
-      about={(v) => {
-        if (v.kind !== 'item') return null;
-        const item = v.item;
-        const pack = packOfItem(item);
-        return <>
-          <span className="inline-flex items-center gap-1">{item.by ? makerName(item.by) : t('assetDrawer.skillsOfficial')}{byOpenFilm(item.by) ? <BadgeCheck size={13} strokeWidth={2} aria-hidden /> : null}</span>
-          <span aria-hidden>·</span>
-          <span className="inline-flex items-center gap-1.5"><KindIcon kind={item.cat} size={13} />{t(`assetDrawer.cat_${item.cat}`)}</span>
-          {pack ? <><span aria-hidden>·</span>
-            <button type="button" onClick={() => onPack(pack)} className="inline-flex items-center gap-0.5 underline-offset-2 hover:text-[var(--text)] hover:underline">
-              {t('assetDrawer.inPackLine').replace('{name}', nameOf(pack.name, lang))}<ChevronRight size={13} aria-hidden /></button></> : null}
-          <span aria-hidden>·</span>
-          <span>{item.license ?? (pack?.license || t('assetDrawer.licenseFree'))}</span>
-          {/* what a film using it credits, when its licence asks (it is written in the film's CREDITS.md as it goes in) */}
-          {item.credit ? <><span aria-hidden>·</span><span data-asset-credit="">{item.credit}</span></> : null}
-        </>;
-      }}
-      actions={(v) => {
-        if (v.kind !== 'item') return null;
-        const pack = packOfItem(v.item);
-        /* the Community's unit is the pack: what is got from here is always the whole pack this thing is in */
-        return !pack ? null : packIn(pack) ? <span className="inline-flex h-8 items-center gap-1 text-[13px] text-[var(--text-faint)]"><Check size={13} aria-hidden />{t('assetDrawer.stateGot')}</span>
-          : <PageButton kind="main" onClick={() => onGetPack(pack)}>{t('assetDrawer.getPack')}</PageButton>;
-      }} />
   );
 }
 
