@@ -33,6 +33,8 @@ export interface WorkWords {
   source: string;
   fields: EditedField[];
   langs: Record<string, Partial<Record<EditedField, string>> & { by: Partial<Record<EditedField, WordsBy>> }>;
+  /** whether the Community translates what no one wrote (false: a language no one wrote shows the author's words, nothing waits) */
+  translating?: boolean;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {

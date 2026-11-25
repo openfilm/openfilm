@@ -441,7 +441,8 @@ function WordsTab({ entry }: { entry: string }) {
   const order = [words.source, ...LANGUAGES.map((l) => l.code).filter((c) => c !== words.source)];
   return (
     <div className="max-w-[760px]" data-work-words={entry}>
-      <p className="mb-5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{t('words.note')}</p>
+      {/* a Community that translates nothing (no model) promises no translation */}
+      <p className="mb-5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{t(words.translating === false ? 'words.noteOff' : 'words.note')}</p>
       <div className="flex flex-col gap-3">
         {order.map((lang) => <LangWords key={`${lang}:${JSON.stringify(words.langs[lang] ?? {})}`} entry={entry} lang={lang} words={words} onSaved={setWords} />)}
       </div>
@@ -473,6 +474,7 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
     void wordsApi.write(entry, lang, what).then(onSaved, (e) => setProblem(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
   };
   const name = LANGUAGES.find((l) => l.code === lang)?.name ?? lang;
+  const off = words.translating === false;
   return (
     <section className="rounded-[12px] border border-[var(--border)] px-4 py-3.5" data-words-lang={lang} data-words-by={state}>
       <header className="mb-3 flex items-center gap-2">
@@ -481,7 +483,7 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
         <span className="flex-1" />
         {state === 'author' ? (
           <button type="button" disabled={busy} onClick={() => write(Object.fromEntries(words.fields.filter((f) => by(f) === 'author').map((f) => [f, ''])))}
-            className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50">{t('words.giveBack')}</button>
+            className="text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50">{t(off ? 'words.giveBackOff' : 'words.giveBack')}</button>
         ) : null}
       </header>
       <div className="flex flex-col gap-2.5">
@@ -493,7 +495,7 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
             <label key={f} className="block">
               <span className="mb-1 flex items-baseline justify-between text-[12px] text-[var(--text-muted)]">
                 {/* whose this word is in this language: theirs, OpenFilm's translation, or none yet */}
-                <span className="inline-flex items-center gap-2">{t(`words.field_${f}`)}{state !== 'source' ? <span className={`rounded-full px-1.5 py-px text-[11px] font-medium ${BADGE[by(f)]}`}>{t(`words.by_${by(f)}`)}</span> : null}</span><span className={`tabular-nums ${[...value].length > LIMITS[f] ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{[...value].length} / {LIMITS[f]}</span></span>
+                <span className="inline-flex items-center gap-2">{t(`words.field_${f}`)}{state !== 'source' ? <span className={`rounded-full px-1.5 py-px text-[11px] font-medium ${BADGE[by(f)]}`}>{t(off && by(f) === 'none' ? 'words.by_untranslated' : `words.by_${by(f)}`)}</span> : null}</span><span className={`tabular-nums ${[...value].length > LIMITS[f] ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{[...value].length} / {LIMITS[f]}</span></span>
               {long ? <textarea value={value} rows={2} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} resize-y py-2 leading-relaxed`} />
                 : <input value={value} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} h-9`} />}
             </label>
@@ -502,7 +504,7 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
       </div>
       {changed.length || problem ? (
         <footer className="mt-3 flex items-center gap-3">
-          <p className={`min-w-0 flex-1 text-[12.5px] ${problem ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{problem ?? (lang === words.source ? t('words.sourceNote') : t('words.authorNote'))}</p>
+          <p className={`min-w-0 flex-1 text-[12.5px] ${problem ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{problem ?? (lang === words.source ? t(off ? 'words.sourceNoteOff' : 'words.sourceNote') : t('words.authorNote'))}</p>
           {changed.length ? <button type="button" onClick={() => setDraft(Object.fromEntries(words.fields.map((f) => [f, said[f] ?? ''])))} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button> : null}
           {changed.length ? (
             <button type="button" disabled={busy || !valid} onClick={() => write(Object.fromEntries(changed.map((f) => [f, (draft[f] ?? '').trim()])))}
