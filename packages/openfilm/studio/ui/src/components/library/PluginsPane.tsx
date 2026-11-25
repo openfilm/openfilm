@@ -25,7 +25,7 @@ import { sideHistory } from '@/lib/side-history';
 import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useKeyHint } from '@/lib/keymap-store';
 import type { ActionId } from '@/lib/keymap';
-import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
+import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
 import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
@@ -381,9 +381,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
       if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: e.category ? t(`gallery.cat.${e.category}`) : undefined, onView: () => openExample(e.id) };
     }
+    /* a film's notes: read as people read them on their own (the Tutorials place lists none) */
     if (w.kind === 'tutorial' && entry?.startsWith('tutorial:')) {
       const [owner = '', name = ''] = entry.slice('tutorial:'.length).split('/');
-      return { title: w.title, cover: <img src={tutorialsApi.cover({ owner, name })} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />, onView: () => showPluginsLine('tutorials') };
+      return { title: w.title, cover: <img src={tutorialsApi.cover({ owner, name })} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />, onView: () => openTutorial(owner, name) };
     }
     if (entry?.startsWith('skill:')) {
       const k = skills.find((x) => skillEntry(x.uid) === entry);

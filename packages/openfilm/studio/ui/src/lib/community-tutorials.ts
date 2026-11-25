@@ -34,8 +34,9 @@ export function tutorialUrl(tutorial: Tutorial, language: Language): string {
 }
 
 /**
- * A tutorial the Community lists, as its index gives it (studio/server/examples.mjs readTutorials): its words, licence,
- * length and pictures, the film it goes with (`example:<owner>/<name>`). Its cover is `/api/community/tutorials/<owner>/<name>/cover`.
+ * A document the Community lists, as its index gives it (studio/server/examples.mjs readTutorials): a film's notes
+ * (作品说明), kept by the Community as a `tutorial` naming its film (`example:<owner>/<name>`); its words, licence,
+ * length and pictures. Its cover is `/api/community/tutorials/<owner>/<name>/cover`.
  */
 export interface CommunityTutorial {
   owner: string; name: string; title: string; description: string; language: string; tags: string[]; license: string;
@@ -72,12 +73,13 @@ export const tutorialsApi = {
   share: (request: TutorialRequest) => call<{ job: string }>('community/tutorials', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }),
 };
 
-/** A tutorial being written, as its form keeps it: its pictures kept here by id, each named in its Markdown. */
+/**
+ * A film's notes being written, as their form keeps them: their pictures kept here by id, each named in their
+ * Markdown; `film`, the film they are about (`@<owner>/<name>`, one of the person's own the Community lists).
+ */
 export interface TutorialDraft {
   name: string; title: string; about: string; body: string; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
   cover: string | null; pictures: Array<{ id: string; as: string }>; film: string; notes: string;
-  /** what it is (library/Article DocKind), kept as its first tag when shared; none: read from its tags */
-  kind?: 'tutorial' | 'notes' | 'tips' | 'essay';
 }
-/** One of the person's listed tutorials made a draft again (its pictures fetched and kept here), to share its next version. */
+/** One of the person's listed films' notes made a draft again (its pictures fetched and kept here), to share its next version. */
 export const tutorialAgain = (owner: string, name: string) => call<{ draft: TutorialDraft }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/again`, { method: 'POST' }).then((r) => r.draft);

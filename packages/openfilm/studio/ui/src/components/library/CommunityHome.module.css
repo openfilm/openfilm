@@ -213,7 +213,7 @@
 .profileSort button[aria-checked='true'] { background: var(--bg-raised); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
 .barButton { display: grid; place-items: center; width: 28px; height: 26px; border-radius: 6px; color: var(--text-muted); }
 .barButton:hover { background: var(--bg-hover); color: var(--text); }
-.profileEmptyKinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 680px; margin-top: 8px; }
+.profileEmptyKinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 520px; margin-top: 8px; }
 .profileEmptyKinds button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 10px; border: 1px solid var(--frame-line); border-radius: 12px; color: var(--text); }
 .profileEmptyKinds button:hover { border-color: color-mix(in srgb, var(--text) 30%, transparent); background: var(--bg-hover); }
 .profileEmptyKinds b { font-size: 13.5px; font-weight: 600; }

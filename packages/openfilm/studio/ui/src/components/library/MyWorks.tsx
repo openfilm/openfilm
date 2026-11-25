@@ -178,16 +178,16 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   );
 }
 
-/** No work yet: what one may publish, each its own way in. */
+/** No work yet: what one may publish, each its own way in (a film's notes once a film of theirs is listed: not yet). */
 function FirstWork() {
   const t = useT();
-  const kinds: Array<[PublishKind, typeof Boxes]> = [['pack', Boxes], ['film', Clapperboard], ['tutorial', BookOpen], ['code', Puzzle]];
+  const kinds: Array<[PublishKind, typeof Boxes]> = [['pack', Boxes], ['film', Clapperboard], ['code', Puzzle]];
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center" data-works-first="">
       <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]"><Upload size={22} aria-hidden /></span>
       <h2 className="mt-4 text-[18px] font-semibold text-[var(--text)]">{t('works.firstTitle')}</h2>
       <p className="mt-1.5 max-w-[420px] text-[14px] leading-relaxed text-[var(--text-muted)]">{t('works.firstNote')}</p>
-      <div className="mt-6 grid w-full max-w-[640px] grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-6 grid w-full max-w-[520px] grid-cols-3 gap-3">
         {kinds.map(([k, Icon]) => (
           <button key={k} type="button" onClick={() => askPublishKind(k)} data-publish-choice={k}
             className="flex flex-col items-center gap-2 rounded-[12px] border border-[var(--border)] px-3 py-4 transition hover:border-[var(--text-muted)] hover:bg-[var(--bg-hover)]">

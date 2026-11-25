@@ -12,16 +12,18 @@
  * Also the head of an author's page: their name and words in the Community, for one who shares from OpenFilm.
  */
 import React from 'react';
-import { ArrowLeft, ArrowUpRight, Check, Flag, Loader2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Flag, Loader2, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import {
-  askShareFilm, askShareTutorial, filmProject, namesFor, shareApi, wordsOf,
+  askPublishKind, askShareFilm, askShareTutorial, filmProject, namesFor, shareApi, wordsOf, worksApi,
   type CommunityProfile, type ShareJob, type ShareProblem, type Submission, type SubmissionState,
   nameTyped,
 } from '@/lib/community-share';
-import { SourceError } from '@/lib/project-sources';
-import { tutorialAgain, tutorialsApi, type TutorialDraft } from '@/lib/community-tutorials';
-import { ArticleBody, DOC_KINDS, docKindOf, parseDoc, tagsWithKind, type DocKind } from './Article';
+import { SourceError, sourcesApi } from '@/lib/project-sources';
+import { tutorialAgain, tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/community-tutorials';
+import { exampleEntry } from '@/lib/community-social';
+import { wordIn } from '@/lib/community-words';
+import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 
@@ -453,10 +455,49 @@ export function AuthorHead({ name }: { name: string }) {
   );
 }
 
+/** One of the person's own films the Community lists, as its notes are written for it. */
+interface OwnFilm {
+  /** `<owner>/<name>`, as the Community names it (`example:<owner>/<name>`) */
+  at: string;
+  title: string; poster: string | null;
+  /** its notes already listed (`<owner>/<name>` of the document), or null */
+  notes: string | null;
+}
+
 /**
- * A tutorial written and shared: its title and what it teaches, its Markdown (pictures put in at the cursor, each kept
- * here as a JPEG and named `pictures/<name>.jpg`; a preview shows it as the Community will), its cover, the film of the
- * Community it goes with, tags and licence, then shared. What is written is kept as a draft until it is shared.
+ * The person's films the Community lists (作品管理's works: a film, live), newest change first: each as its page shows
+ * it (its picture, its title in the person's language), and the notes it has already. Read again once they are signed
+ * in (`me`); null while read, and while no one is.
+ */
+function useOwnFilms(me: string | null): OwnFilm[] | 'failed' | null {
+  const language = useLanguage();
+  const [films, setFilms] = React.useState<OwnFilm[] | 'failed' | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    setFilms(null);
+    if (!me) return () => { live = false; };
+    void Promise.all([worksApi.mine(), sourcesApi.examples(), tutorialsApi.list().catch((): CommunityTutorial[] => [])]).then(([mine, examples, docs]) => {
+      if (!live) return;
+      setFilms(mine.works.filter((w) => w.kind === 'film' && w.state === 'listed' && w.entry?.startsWith('example:')).map((w) => {
+        const entry = (w.entry ?? '').toLowerCase();
+        const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
+        const doc = docs.find((d) => d.film?.toLowerCase() === entry);
+        return { at: entry.slice('example:'.length), title: e ? wordIn(e.words, 'title', language, e.title) : w.title, poster: e?.poster ?? null, notes: doc ? `${doc.owner}/${doc.name}`.toLowerCase() : null };
+      }));
+    }, () => { if (live) setFilms('failed'); });
+    return () => { live = false; };
+  }, [me, language]);
+  return films;
+}
+
+/**
+ * A film's notes (作品说明) written and shared: the page its author writes for the people who watch one of their films
+ * (how it was made, a tip, a thought, anything: no kinds), shown under the film on its page. First the film they are
+ * about, one of the person's own the Community lists, chosen (none, nothing is shared; one a film: a film with its
+ * notes listed already is not chosen again, their next version is shared from 作品管理); then their title and what they
+ * say, their Markdown (pictures put in at the cursor, each kept here as a JPEG and named `pictures/<name>.jpg`; a
+ * preview shows it as the Community will), their cover, tags as typed and licence. What is written is kept as a draft
+ * until it is shared. The Community keeps them as a `tutorial` naming its film.
  */
 export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDraft | null; onDone: () => void }) {
   const t = useT();
@@ -468,10 +509,14 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
   /* a new one's draft, or the listed one's own (its next version: the same name) */
   const draft = useDraft<Draft>(start ? `tutorial:${start.name}` : 'tutorial');
   const [w, setW] = React.useState<Draft>(() => draft.kept ?? start ?? { title: '', about: '', body: '', tags: '', license: 'CC0-1.0', cover: null, pictures: [], film: '', notes: '', name: '' });
-  const kind: DocKind = w.kind ?? docKindOf(wordsOf(w.tags));
   const set = (patch: Partial<Draft>) => setW((now) => ({ ...now, ...patch }));
   React.useEffect(() => { draft.keep(w); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (sharing.done) draft.clear(); }, [sharing.done]); // eslint-disable-line react-hooks/exhaustive-deps
+  const me = you.who?.profile?.name ?? null;
+  const films = useOwnFilms(me);
+  /* a film whose notes are another document's than these (these: the same name, the next version) */
+  const taken = (f: OwnFilm) => Boolean(f.notes) && f.notes !== `${f.at.split('/')[0]}/${w.name}`.toLowerCase();
+  const chosen = Array.isArray(films) ? films.find((f) => f.at === w.film.trim().replace(/^@/, '').toLowerCase() && !taken(f)) ?? null : null;
   const [preview, setPreview] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -496,16 +541,15 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
   });
   const shown = new Map(w.pictures.map((p) => [p.as.toLowerCase(), tutorialsApi.pictureUrl(p.id)]));
   const used = w.pictures.filter((p) => w.body.toLowerCase().includes(`(${p.as.toLowerCase()})`));
-  const film = /^@?([a-z0-9][\w.-]*)\/([a-z0-9][\w.-]*)$/i.exec(w.film.trim());
-  const written = w.title.trim().length > 0 && w.title.trim().length <= 80 && w.about.trim().length >= 10 && w.about.trim().length <= 300
-    && w.body.trim().length >= 50 && Boolean(w.cover) && (!w.film.trim() || Boolean(film));
+  const written = Boolean(chosen) && w.title.trim().length > 0 && w.title.trim().length <= 80 && w.about.trim().length >= 10 && w.about.trim().length <= 300
+    && w.body.trim().length >= 50 && Boolean(w.cover);
   const share = () => {
-    if (!written || !w.cover || !you.who?.profile) return;
+    if (!written || !chosen || !w.cover || !you.who?.profile) return;
     const name = w.name || namesFor([{ title: w.title, media: 'tutorial' }])[0] || `tutorial-${Date.now().toString(36)}`;
     if (!w.name) set({ name });
     sharing.start(tutorialsApi.share({
-      language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body: w.body.trim(), tags: tagsWithKind(kind, wordsOf(w.tags)), license: w.license,
-      cover: w.cover, pictures: used, ...(film ? { film: `example:${film[1]!.toLowerCase()}/${film[2]!.toLowerCase()}` } : {}), ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
+      language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body: w.body.trim(), tags: wordsOf(w.tags), license: w.license,
+      cover: w.cover, pictures: used, film: `example:${chosen.at}`, ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
     }));
   };
   return (
@@ -516,12 +560,39 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
       <YouStep state={you} />
       <Step n={2} title={t('tutorial.write')} done={written}>
         <fieldset disabled={sharing.busy || sharing.done} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t('article.formKind')}>
-            <span className="mr-1 text-[13px] text-[var(--text-muted)]">{t('article.formKind')}</span>
-            {DOC_KINDS.map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => set({ kind: k })}
-                className={`h-7 rounded-full px-3 text-[13px] transition ${kind === k ? 'bg-[var(--text)] text-[var(--bg-app)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t(`article.kind_${k}`)}</button>
-            ))}
+          {/* the film they are about, first: one of the person's own the Community lists */}
+          <div className="mb-3 flex flex-col gap-2" data-tutorial-film={chosen?.at ?? ''}>
+            <span className="text-[13.5px] font-medium text-[var(--text)]">{t('tutorial.film')}</span>
+            {!me ? null : films === null ? <Loader2 size={14} className="animate-spin text-[var(--text-faint)]" aria-hidden />
+              : films === 'failed' ? <p role="alert" className="text-[13px] text-[var(--warn)]">{t('works.loadFailed')}</p>
+                : !films.length ? (
+                  <div className="rounded-[8px] border border-dashed border-[var(--border)] px-4 py-3" data-tutorial-film-none="">
+                    <p className="text-[13.5px] leading-relaxed text-[var(--text-muted)]">{t('tutorial.filmNone')}</p>
+                    <button type="button" onClick={() => askPublishKind('film')} className="mt-2 rounded-md border border-[var(--border)] px-2.5 py-1 text-[13px] text-[var(--text)] hover:bg-[var(--bg-field)]">{t('tutorial.filmPublish')}</button>
+                  </div>
+                ) : (
+                  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="radiogroup" aria-label={t('tutorial.film')}>
+                    {films.map((f) => {
+                      const on = chosen?.at === f.at;
+                      const has = taken(f);
+                      return (
+                        <li key={f.at} className="min-w-0">
+                          <button type="button" role="radio" aria-checked={on} disabled={has} onClick={() => set({ film: `@${f.at}` })} data-tutorial-film-choice={f.at}
+                            className="group w-full text-left disabled:cursor-not-allowed disabled:opacity-50">
+                            <span className={`relative block aspect-video overflow-hidden rounded-[8px] bg-[var(--bg-field)] ${on ? 'ring-2 ring-[var(--text)]' : 'ring-1 ring-[var(--border)] group-hover:ring-[var(--text-muted)]'}`}>
+                              {f.poster ? <img src={f.poster} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                                : <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Clapperboard size={18} aria-hidden /></span>}
+                              {on ? <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-[var(--text)] text-[var(--bg-app)]"><Check size={12} strokeWidth={3} aria-hidden /></span> : null}
+                            </span>
+                            <span className="mt-1.5 block truncate text-[13px] text-[var(--text)]">{f.title}</span>
+                            {has ? <span className="block truncate text-[12px] text-[var(--text-faint)]">{t('tutorial.filmTaken')}</span> : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+            <p className="text-[12.5px] leading-relaxed text-[var(--text-faint)]">{t('tutorial.filmNote')}</p>
           </div>
           <input value={w.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder={t('tutorial.title')} aria-label={t('tutorial.title')} className={`${FIELD} w-full`} />
           <textarea value={w.about} onChange={(e) => set({ about: e.target.value })} maxLength={300} rows={2} placeholder={t('tutorial.about')} aria-label={t('tutorial.about')} className={`${FIELD} h-auto w-full resize-y py-2`} />
@@ -546,8 +617,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
             <button type="button" onClick={() => coverInput.current?.click()} disabled={busy} className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[13px] text-[var(--text)] hover:bg-[var(--bg-field)] disabled:opacity-50">{t('tutorial.pickCover')}</button>
             <input ref={coverInput} type="file" accept="image/*" hidden onChange={(e) => { const files = e.currentTarget.files; void keep(files, ({ id }) => set({ cover: id })); e.currentTarget.value = ''; }} />
           </div>
-          <input value={w.film} onChange={(e) => set({ film: e.target.value })} placeholder={t('tutorial.film')} aria-label={t('tutorial.film')} spellCheck={false} className={`${FIELD} mt-2 w-full`} />
-          <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('tutorial.tags')} aria-label={t('tutorial.tags')} className={`${FIELD} w-full`} />
+          <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('tutorial.tags')} aria-label={t('tutorial.tags')} className={`${FIELD} mt-2 w-full`} />
           <label className="mt-1 flex items-center gap-2 text-[14px] text-[var(--text)]">
             {t('tutorial.license')}
             <select value={w.license} onChange={(e) => set({ license: e.target.value as Draft['license'] })} className={`${FIELD} h-8`}>

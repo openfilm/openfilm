@@ -1,40 +1,17 @@
 /**
- * A document of the Community as it is read: a tutorial, the notes on how a film was made, a tip or an essay, on its
- * own page or under the film it goes with (library/CommunityHome TutorialReader, ExamplePage). Its Markdown is made
- * into elements, never HTML, so nothing in it runs: headings (the contents beside it are made of them), paragraphs,
- * lists, quotes (a note to the reader), code (its language coloured, a copy button), tables, pictures (their words
- * under them), links (https only), emphasis and code in a line.
+ * A film's notes (作品说明) as they are read: the page its author writes for the people who watch it (how it was made,
+ * a tip, a thought, anything; no kinds), under the film on its page or on its own (library/ExamplePage,
+ * library/CommunityHome TutorialReader). The Community keeps them as its `tutorial`s, each naming its film. Its
+ * Markdown is made into elements, never HTML, so nothing in it runs: headings (the contents beside it are made of
+ * them), paragraphs, lists, quotes (a note to the reader), code (its language coloured, a copy button), tables,
+ * pictures (their words under them), links (https only), emphasis and code in a line.
  */
 import * as React from 'react';
 import { BadgeCheck, Check, Copy, Info } from 'lucide-react';
 import { useT } from '@/i18n';
 import styles from './Article.module.css';
 
-/* ------------------------------------------------------------------------------------------- what a document is */
-
-/** A document's kind, said in its tags: what it is for, so a reader knows what they are opening. */
-export type DocKind = 'tutorial' | 'notes' | 'tips' | 'essay';
-export const DOC_KINDS: readonly DocKind[] = ['tutorial', 'notes', 'tips', 'essay'];
-/* the tags each kind is known by, in the Community's languages as authors write them */
-const KIND_TAGS: Record<DocKind, readonly string[]> = {
-  tutorial: ['tutorial', '教程', 'チュートリアル', '튜토리얼', 'tutorial-es'],
-  notes: ['notes', 'making-of', '制作心得', '幕后', 'メイキング', '제작기', 'notas'],
-  tips: ['tips', 'tip', '技巧', 'ヒント', '팁', 'consejos'],
-  essay: ['essay', 'blog', '随笔', '想法', 'エッセイ', '에세이', 'ensayo'],
-};
-/** A document's kind from its tags (the first that names one); a tutorial when none does. */
-export function docKindOf(tags: readonly string[]): DocKind {
-  for (const tag of tags) {
-    const t = tag.trim().toLowerCase();
-    for (const kind of DOC_KINDS) if (KIND_TAGS[kind].includes(t)) return kind;
-  }
-  return 'tutorial';
-}
-/** The tags of a document of this kind: its kind's own first, the rest as they were, none twice. */
-export function tagsWithKind(kind: DocKind, tags: readonly string[]): string[] {
-  const others = tags.filter((tag) => !DOC_KINDS.some((k) => KIND_TAGS[k].includes(tag.trim().toLowerCase())));
-  return [kind, ...others].slice(0, 8);
-}
+/* ------------------------------------------------------------------------------------------- how long it is */
 
 /** Minutes to read it: Chinese, Japanese and Korean at about 450 characters a minute, other words at about 230. */
 export function readingMinutes(text: string): number {
@@ -318,19 +295,24 @@ export function ArticleToc({ headings }: { headings: readonly Heading[] }) {
   );
 }
 
-/** A document's head: its kind (and the series it is in), title, what it is, whose, when, how long, its licence. */
-export function ArticleHead({ kind, series, title, lede, owner, official, date, minutes, license, onOwner }: {
-  kind: DocKind; series?: string | null | undefined; title: React.ReactNode; lede?: React.ReactNode; owner: string; official?: boolean;
+/**
+ * A document's head: what it is, in words over its title (`label`: a film's notes, never a kind), the series it is
+ * in, its title, what it says, whose, when, how long, its licence.
+ */
+export function ArticleHead({ label, series, title, lede, owner, official, date, minutes, license, onOwner }: {
+  label?: string | undefined; series?: string | null | undefined; title: React.ReactNode; lede?: React.ReactNode; owner: string; official?: boolean;
   date?: string | null | undefined; minutes: number; license: string; onOwner?: (() => void) | undefined;
 }) {
   const t = useT();
   const when = date ? new Date(date) : null;
   return (
     <header data-article-head="">
-      <p className={styles.kicker}>
-        <span className={styles.kind}>{t(`article.kind_${kind}`)}</span>
-        {series ? <span className={styles.series}>{series}</span> : null}
-      </p>
+      {label || series ? (
+        <p className={styles.kicker}>
+          {label ? <span>{label}</span> : null}
+          {series ? <span className={styles.series}>{series}</span> : null}
+        </p>
+      ) : null}
       <h1 className={styles.title}>{title}</h1>
       {lede ? <p className={styles.lede}>{lede}</p> : null}
       <p className={styles.byline}>

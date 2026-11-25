@@ -6,9 +6,8 @@
 .main { min-width: 0; }
 .aside { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 
-/* the head of a document: its kind, title, what it is, whose and how long */
+/* the head of a document: what it is in a word (a film's notes), title, what it says, whose and how long */
 .kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12.5px; font-weight: 500; color: var(--text-muted); letter-spacing: .02em; }
-.kind { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--accent-soft, color-mix(in srgb, var(--accent) 16%, transparent)); color: var(--accent); }
 .series { font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); }
 .title { margin: 0; color: var(--text); font-size: 34px; font-weight: 650; line-height: 1.22; letter-spacing: -.015em; text-wrap: balance; word-break: keep-all; }
 .lede { margin: 14px 0 0; max-width: 62ch; color: var(--text-muted); font-size: 16.5px; line-height: 1.7; text-wrap: pretty; }

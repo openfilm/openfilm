@@ -9,7 +9,7 @@
 import { useCommunityService } from '@/lib/community-service';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Boxes, Clapperboard, BookOpenText, GraduationCap, Import, LayoutGrid, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, BookOpen, Boxes, Clapperboard, BookOpenText, GraduationCap, Import, LayoutGrid, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -147,7 +147,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           publishLabel={t('communityHome.publishShort')} publishMenu={[
             { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('pack') },
             { id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('film') },
-            { id: 'tutorial', label: t('works.choose_tutorial'), note: t('works.choose_tutorialNote'), icon: <GraduationCap size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('tutorial') },
+            { id: 'tutorial', label: t('works.choose_tutorial'), note: t('works.choose_tutorialNote'), icon: <BookOpen size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('tutorial') },
             { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('code') },
             { rule: true },
             { id: 'works', label: t('works.title'), note: t('works.manageNote'), icon: <LayoutGrid size={17} strokeWidth={1.7} aria-hidden />, onPick: () => showPluginsLine('publish') },

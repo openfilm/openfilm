@@ -100,11 +100,11 @@ export interface CodeShareRequest {
   minOpenFilm?: string;
 }
 
-/** The kinds of work the Community's Publish offers. */
+/** The kinds of work the Community's Publish offers (`tutorial`: a film's notes, 作品说明). */
 export type PublishKind = 'pack' | 'film' | 'tutorial' | 'code';
 /**
- * What was asked to be published: files of the library, a project as a film, a tutorial (a draft to start from: its
- * next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
+ * What was asked to be published: files of the library, a project as a film, a film's notes (a draft to start from:
+ * their next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
  */
 export type AskedShare = { paths: string[] } | { film: string } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'> };
 
@@ -127,7 +127,7 @@ export function askShareFilm(projectId: string) {
   openPlugins({ line: 'publish' });
 }
 
-/** Write a tutorial (from a draft: one listed, its next version): opens the Community window's Publish page on it. */
+/** Write a film's notes (from a draft: ones listed, their next version): opens the Community window's Publish page on them. */
 export function askShareTutorial(start: import('./community-tutorials').TutorialDraft | null = null) {
   asked = { tutorial: start };
   tell();
@@ -187,7 +187,8 @@ export const worksApi = {
 };
 
 /** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from
-    choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a tutorial). */
+    choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a film's notes,
+    their film chosen first). */
 export function askPublishKind(kind: PublishKind) {
   asked = kind === 'tutorial' ? { tutorial: null } : { pick: kind };
   tell();

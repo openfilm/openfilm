@@ -9,16 +9,16 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Bot, Boxes, CalendarDays, Check, ChevronRight, Clapperboard, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Share2, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, CalendarDays, Check, ChevronRight, Clapperboard, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Share2, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
-import { ArticleBody, ArticleFilmCard, ArticleHead, ArticleHero, ArticleLayout, ArticleToc, DOC_KINDS, docKindOf, parseDoc, readingMinutes, type DocKind } from './Article';
+import { ArticleBody, ArticleFilmCard, ArticleHead, ArticleHero, ArticleLayout, ArticleToc, parseDoc, readingMinutes } from './Article';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import type { Example } from '@/lib/project-sources';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
-import { openExample, openTutorial, showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
+import { openExample, showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
@@ -271,19 +271,16 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
 }) {
   const t = useT();
   const lead = useSidePageLead();
-  const docs = useCommunityDocs();
   return (
     <div className={styles.page} data-community-scroll="" data-community-home="">
       <div className={styles.column}>
         {!searching && heroTiles.length ? <Hero tiles={heroTiles} /> : null}
         {lead}
         {status}
+        {/* the Tutorials place's: OpenFilm's guides (a film's notes are read under their film, never here) */}
         {!searching ? (
           <Shelf title={t('communityHome.tutorials')} all={onTutorials}>
-            <div className={styles.gridTutorials}>
-              {docs.slice(0, 5).map((doc) => <CommunityTutorialCard key={`${doc.owner}/${doc.name}`} tutorial={doc} onOpen={() => openTutorial(doc.owner, doc.name)} />)}
-              {TUTORIALS.slice(0, Math.max(0, 5 - docs.length) || (docs.length ? 0 : TUTORIALS.length)).map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}
-            </div>
+            <div className={styles.gridTutorials}>{TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
           </Shelf>
         ) : null}
         {films.length ? (
@@ -318,78 +315,41 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
   );
 }
 
-/** The Community's documents (its tutorials, notes, tips and essays), read once each time a page that shows them opens. */
-function useCommunityDocs(): CommunityTutorial[] {
-  const [list, setList] = React.useState<CommunityTutorial[]>([]);
-  React.useEffect(() => { let live = true; void tutorialsApi.list().then((l) => { if (live) setList(l); }, () => {}); return () => { live = false; }; }, []);
-  return list;
-}
-
 /**
- * The Tutorials place: every document the Community wrote, by kind (tutorials, notes on how a film was made, tips,
- * essays), then OpenFilm's own guides to using it. One is read here, by its maker and name as the place's sub-level
- * (lib/plugins-window openTutorial), so a link or a card anywhere opens it.
+ * The Tutorials place: OpenFilm's guides to using it. (The Community's own tutorials, pages to try things in as one
+ * reads, are a kind still to come.) A film's notes (作品说明) are not listed here: they are read under their film, on its
+ * page (library/ExamplePage). One opened on its own by its maker and name (lib/plugins-window openTutorial: 作品管理's
+ * "See in the Community", a link) is read here, as the place's sub-level.
  */
 export function TutorialsPage() {
   const t = useT();
   const win = usePluginsWindow();
-  const [docs, setDocs] = React.useState<CommunityTutorial[] | null>(null);
-  const [kind, setKind] = React.useState<DocKind | 'all'>('all');
-  React.useEffect(() => { let live = true; void tutorialsApi.list().then((list) => { if (live) setDocs(list); }, () => { if (live) setDocs([]); }); return () => { live = false; }; }, []);
   const asked = win.line === 'tutorials' && win.sub ? win.sub : null;
+  const [docs, setDocs] = React.useState<CommunityTutorial[] | null>(null);
+  React.useEffect(() => {
+    if (!asked) return undefined;
+    let live = true;
+    void tutorialsApi.list().then((list) => { if (live) setDocs(list); }, () => { if (live) setDocs([]); });
+    return () => { live = false; };
+  }, [asked]);
   const open = asked && docs ? docs.find((d) => `${d.owner}/${d.name}` === asked) ?? null : null;
   if (open) return <TutorialReader tutorial={open} onBack={() => showPluginsLine('tutorials')} />;
-  const kinds = DOC_KINDS.filter((k) => docs?.some((d) => docKindOf(d.tags) === k));
-  const shown = (docs ?? []).filter((d) => kind === 'all' || docKindOf(d.tags) === kind);
+  /* the notes asked for, being found: nothing shown for that moment rather than the guides */
+  if (asked && docs === null) return <div className={styles.page} data-community-scroll="" />;
   return (
     <div className={styles.page} data-community-scroll="" data-community-tutorials="">
       <div className={styles.column}>
-        <CommunityPageHead title={t('communityHome.tutorials')} note={t('article.placeNote')} />
-        {kinds.length > 1 ? (
-          <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label={t('article.kinds')}>
-            {(['all', ...kinds] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
-                className={`h-8 rounded-full px-3.5 text-[13px] transition ${kind === k ? 'bg-[var(--text)] text-[var(--bg-app)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-                {k === 'all' ? t('article.all') : t(`article.kind_${k}`)}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {docs === null ? null : shown.length ? (
-          <div className={styles.gridTutorialsWide}>{shown.map((doc) => <CommunityTutorialCard key={`${doc.owner}/${doc.name}`} tutorial={doc} onOpen={() => openTutorial(doc.owner, doc.name)} />)}</div>
-        ) : <p className="text-[14px] text-[var(--text-faint)]">{t('tutorial.none')}</p>}
-        <h3 className="mb-3 mt-12 text-[15px] font-semibold text-[var(--text)]">{t('article.guides')}</h3>
+        <CommunityPageHead title={t('communityHome.tutorials')} note={t('communityHome.tutorialsNote')} />
         <div className={styles.gridTutorialsWide}>{TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
       </div>
     </div>
   );
 }
 
-/** A document of the Community as a card: its cover, its kind, its title, whose it is and how long it takes to read. */
-function CommunityTutorialCard({ tutorial, onOpen }: { tutorial: CommunityTutorial; onOpen: () => void }) {
-  const t = useT();
-  const language = useLanguage();
-  const kind = docKindOf(tutorial.tags);
-  return (
-    <button type="button" className={styles.tutorial} onClick={onOpen} data-community-tutorial={`${tutorial.owner}/${tutorial.name}`}>
-      <span className={styles.tutorialFrame}>
-        <img src={tutorialsApi.cover(tutorial)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-        <span className="absolute left-2.5 top-2.5 rounded-full bg-black/55 px-2 py-0.5 text-[11.5px] font-medium text-white backdrop-blur-sm">{t(`article.kind_${kind}`)}</span>
-      </span>
-      <span className={styles.caption}>
-        <span className={styles.title}>{wordIn(tutorial.words, 'title', language, tutorial.title)}</span>
-        <span className={styles.meta}>
-          <span>@{tutorial.owner}</span>{byOpenFilm(tutorial.owner) ? <BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.official')} /> : null}
-          <span aria-hidden>·</span><span>{t('article.minutes').replace('{n}', String(Math.max(1, Math.round(tutorial.length / 450))))}</span>
-        </span>
-      </span>
-    </button>
-  );
-}
-
 /**
- * A document opened: its head (kind, title, what it is, whose, when, how long), the film it goes with playing at its
- * top (else its cover), the article with its contents beside it and the film's card, then what people said.
+ * A film's notes opened on their own: their head (said to be its notes, the title, what they say, whose, when, how
+ * long), the film they are about playing at their top (else their cover), the article with its contents beside it and
+ * the film's card, then what people said.
  */
 function TutorialReader({ tutorial, onBack }: { tutorial: CommunityTutorial; onBack: () => void }) {
   const t = useT();
@@ -420,14 +380,14 @@ function TutorialReader({ tutorial, onBack }: { tutorial: CommunityTutorial; onB
   return (
     <div className={styles.page} data-community-scroll="" data-community-tutorial-read={`${tutorial.owner}/${tutorial.name}`}>
       <div className={styles.column}>
-        <button type="button" onClick={onBack} className="mb-6 inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-muted)] hover:text-[var(--text)]"><ArrowLeft size={15} aria-hidden />{t('tutorial.back')}</button>
+        <button type="button" onClick={onBack} className="mb-6 inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-muted)] hover:text-[var(--text)]"><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button>
         <ArticleLayout aside={(
           <>
             {doc ? <ArticleToc headings={doc.headings} /> : null}
             {film && filmId ? <ArticleFilmCard poster={film.poster} title={film.title} meta={t('article.filmMeta')} action={t('article.openFilm')} onOpen={() => openExample(filmId)} /> : null}
           </>
         )}>
-          <ArticleHead kind={docKindOf(tutorial.tags)} title={<SaidIn words={tutorial.words} field="title" text={tutorial.title} />}
+          <ArticleHead label={t('article.label')} title={<SaidIn words={tutorial.words} field="title" text={tutorial.title} />}
             lede={tutorial.description ? <SaidIn words={tutorial.words} field="description" text={tutorial.description} /> : null}
             owner={tutorial.owner} official={byOpenFilm(tutorial.owner)} date={read && read !== 'failed' ? read.at : null} minutes={minutes} license={tutorial.license}
             onOwner={() => showPluginsLine(`author:${tutorial.owner}`)} />
@@ -460,7 +420,8 @@ export function CreatorsPage({ makers, onMaker }: { makers: ReadonlyArray<{ name
 /** One thing a maker shared, as their page shows it: its picture, its name, what it is, how many added it, and what opens it. */
 export interface CreatorResource {
   key: string;
-  /** what sort of work: their packs, films, tutorials, plugins, skills, or a thing shared on its own */
+  /** what sort of work: their packs, films, films' notes (`tutorials`, the Community's name for them), plugins,
+      skills, or a thing shared on its own */
   kind: CreatorKind;
   title: string;
   /** what it is in a few words under its name (a pack: its kinds and how many things) */
@@ -552,7 +513,7 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   const language = useLanguage();
   const social = useSocial();
   const slot = useCommunityBarSlot();
-  /* their tutorials, read from the Community's; one opened here, over the page */
+  /* their films' notes (作品说明), read from the Community's documents; one opened here, over the page */
   const [tutorials, setTutorials] = React.useState<CommunityTutorial[]>([]);
   const [reading, setReading] = React.useState<CommunityTutorial | null>(null);
   React.useEffect(() => {
@@ -680,7 +641,8 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
                 <h2>{t('works.firstTitle')}</h2>
                 <p>{t('works.firstNote')}</p>
                 <div className={styles.profileEmptyKinds}>
-                  {([['pack', Boxes], ['film', Clapperboard], ['tutorial', BookOpen], ['code', Puzzle]] as const).map(([k, Icon]) => (
+                  {/* a film's notes need a film of theirs the Community lists: not among the first things */}
+                  {([['pack', Boxes], ['film', Clapperboard], ['code', Puzzle]] as const).map(([k, Icon]) => (
                     <button key={k} type="button" onClick={() => askPublishKind(k)} data-publish-choice={k}><Icon size={18} aria-hidden /><b>{t(`works.choose_${k}`)}</b><span>{t(`works.choose_${k}Note`)}</span></button>
                   ))}
                 </div>
