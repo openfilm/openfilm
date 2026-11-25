@@ -111,6 +111,28 @@ export type FilmSummary = {
   badges?: readonly string[];
 };
 
+/**
+ * Several clips' speed (ProjectView manySpeedOf, lib/clip-retime planSpeeds): what the inspector's Speed shows for
+ * them, and how it writes one speed to all of them at once.
+ */
+export interface ManySpeed {
+  /** A key of the clips, for the slider's keyboard (SpeedField `id`). */
+  id: string;
+  /** How many of the clips selected take a speed (videos and sounds), and how many do not (pictures, pages, captions). */
+  count: number;
+  skipped: number;
+  /** Their speed, or MIXED where they differ. */
+  speed: number | Mixed;
+  /** How slow they can go without the magnet (0: nothing stops them), and whether the magnet moves what follows. */
+  floor: number;
+  ripple: boolean;
+  /** How long they last together now, first start to last end (ms), and at a speed. */
+  spanMs: number;
+  spanAt: (speed: number) => number;
+  /** Writes it; what comes back says why not (null: written). */
+  onCommit: (speed: number) => Promise<string | null>;
+}
+
 /** Several layers' overrides written at once (one write, one undo step). */
 export type LayerEdit = { element: StageElement; patch: OverrideGeometry | null };
 
@@ -162,6 +184,8 @@ export const FilmInspector = React.memo(function FilmInspector({
   clips,
   mainTrack,
   speedFloorOf,
+  manySpeedOf,
+  onRetimeFilm,
   onEditClips,
   width,
   onEditStyle,
@@ -222,6 +246,10 @@ export const FilmInspector = React.memo(function FilmInspector({
    * stop at the clip after them. 0 when nothing stops it.
    */
   speedFloorOf?: (block: TimelineBlock) => number;
+  /** Several clips' speed, set on all of them at once; null when none of them takes one. */
+  manySpeedOf?: (blocks: readonly TimelineBlock[]) => ManySpeed | null;
+  /** Opens the whole film's speed (nothing selected): Change film speed. */
+  onRetimeFilm?: () => void;
   /** Writes clip properties, through the same queue as dragging on the timeline. Resolves to an error when refused. */
   onEditClips?: (edits: ClipEdit[]) => Promise<string | null>;
   /** The pane's width (dragged at the divider beside the viewer). */
@@ -380,6 +408,7 @@ export const FilmInspector = React.memo(function FilmInspector({
         ) : many ? (
           <MultiClipPanel
             blocks={many}
+            {...(manySpeedOf ? { manySpeedOf } : {})}
             onEdit={onEditClips}
             stage={stageSize}
             {...(fades ? { fades } : {})}
@@ -393,7 +422,7 @@ export const FilmInspector = React.memo(function FilmInspector({
         ) : geometry?.kind === 'group' && geometry.group ? (
           <GroupPanel geometry={geometry} group={geometry.group} layers={layers} onEditLayers={onEditLayers} {...(onPlaceLayers ? { onPlace: onPlaceLayers } : {})} t={t} />
         ) : (
-          <FilmPanel t={t} stage={stageSize} draft={canvasDraft} film={film ?? null} onCanvas={onCanvas} onCanvasPreview={onCanvasPreview} original={canvasOriginal ?? null} rate={rate ?? null} exportMotionBlur={exportMotionBlur} />
+          <FilmPanel t={t} stage={stageSize} draft={canvasDraft} film={film ?? null} onCanvas={onCanvas} onCanvasPreview={onCanvasPreview} original={canvasOriginal ?? null} rate={rate ?? null} exportMotionBlur={exportMotionBlur} {...(onRetimeFilm ? { onRetime: onRetimeFilm } : {})} />
         )}
       </div>
     </InspectorReadOnly.Provider>
@@ -444,9 +473,11 @@ function RedesignHint({ t, stage }: { t: T; stage: { w: number; h: number } }) {
  * out again for it is the agent's (RedesignHint). "Original" takes the shape of the first picture.
  */
 function FilmPanel({
-  t, stage: kept, draft, film, onCanvas, onCanvasPreview, original, rate, exportMotionBlur,
+  t, stage: kept, draft, film, onCanvas, onCanvasPreview, original, rate, exportMotionBlur, onRetime,
 }: {
   t: T;
+  /** Change film speed: every track faster or slower at once (ProjectView's dialog). */
+  onRetime?: () => void;
   stage: { w: number; h: number };
   /** The canvas size shown while W or H is dragged, not kept yet. */
   draft?: { w: number; h: number } | null;
@@ -550,6 +581,14 @@ function FilmPanel({
             {info(t('inspector.tracks'), String(film.tracks))}
             {info(t('inspector.clipsCount'), String(film.clips))}
           </div>
+          {/* the whole film faster or slower, picture and sound in sync (⌘R with nothing selected) */}
+          {onRetime && placed ? (
+            <button type="button" onClick={onRetime} data-retime-film=""
+              className="flex h-7 items-center gap-1.5 self-start rounded-md px-1.5 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+              <Gauge size={12} />
+              {t('retime.open')}
+            </button>
+          ) : null}
         </Section>
       ) : null}
       <InspectorCategory tab="properties"><div className="flex flex-col items-center px-6 pt-8 text-center">
@@ -1823,19 +1862,24 @@ let speedKeyed: { id: string; at: number } | null = null;
  * and writes nothing; let go, it is written once (one undo step), and shown until the clip has it. A click on the
  * slider alone moves nothing (a stop is a click away); a double-click puts it back to 1×, as the reset does. Its keys
  * (arrows, Page Up / Down, Home, End) write 400 ms after the last. Never slower than `min` (the clip after it, or after
- * a clip linked to it, without the magnet).
+ * a clip linked to it, without the magnet). For several clips, their speed is MIXED where they differ, and what it
+ * says is how long they last together (`lengthAt`).
  */
-function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
+function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: {
   t: T;
   /**
    * The clip's id in film.html (it stays when the timeline numbers its tracks again): the keyboard comes back to the
    * slider of the same clip (speedKeyed).
    */
   id: string;
-  speed: number;
+  speed: number | Mixed;
   min: number;
   /** How long the clip lasts on the film now (ms). */
   lengthMs: number;
+  /** How long it lasts at a speed (ms); by default its source over that speed. */
+  lengthAt?: (speed: number) => number;
+  /** What the field is called, Speed by default. */
+  label?: string;
   /** Writes it; what comes back says why not (null: it was written). */
   onCommit: (speed: number) => Promise<string | null> | void;
 }) {
@@ -1854,9 +1898,11 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
   React.useEffect(() => { writing.current = null; setSlide(null); }, [speed]);
   const fit = (n: number) => Math.min(FILM_SPEED_MAX, Math.max(min, roundSpeed(n)));
   const fitTyped = (n: number) => Math.min(FILM_SPEED_MAX, Math.max(min, exactSpeed(n)));
+  /* the speed the clips have, all of them; null where they differ */
+  const known = speed === MIXED ? null : speed;
   const settle = (n: number | null) => {
     if (keyTimer.current) { clearTimeout(keyTimer.current); keyTimer.current = null; }
-    if (n == null || Math.abs(n - speed) < 1e-9) { setSlide(null); return; }
+    if (n == null || (known != null && Math.abs(n - known) < 1e-9)) { setSlide(null); return; }
     setSlide(n);
     writing.current = n;
     void Promise.resolve(onCommit(n)).then(() => {
@@ -1865,13 +1911,16 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
       setSlide(null);
     });
   };
-  const shown = slide ?? speed;
-  const clip = { startMs: 0, endMs: lengthMs, speed };
+  const shown = slide ?? known ?? 1;
+  const clip = { startMs: 0, endMs: lengthMs, speed: known ?? 1 };
+  const lengthFor = lengthAt ?? ((n: number) => lengthAtSpeed(clip, n));
   const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
   const at = (n: number) => `${speedPosition(n) * 100}%`;
   const one = speedPosition(1);
   const pos = speedPosition(shown);
   const floor = speedPosition(min);
+  /* the bar from 1× to the speed: none while the clips' speeds differ and none is in hand */
+  const filled = slide != null || known != null;
   return (
     <div data-speed-field="" className="flex flex-col gap-1">
       <SubLabel
@@ -1879,17 +1928,17 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
           <span className="flex items-center gap-1">
             {/* how long the clip lasts: now, and at the speed in hand */}
             <span data-speed-length="" className="tabular-nums">
-              {slide != null && Math.abs(slide - speed) > 1e-9 ? (
-                <>{secs(lengthMs)} → <span className="text-[var(--text)]">{secs(lengthAtSpeed(clip, slide))}</span></>
+              {slide != null && (known == null || Math.abs(slide - known) > 1e-9) ? (
+                <>{secs(lengthMs)} → <span className="text-[var(--text)]">{secs(lengthFor(slide))}</span></>
               ) : secs(lengthMs)}
             </span>
-            {speed !== 1 && slide == null ? (
+            {known !== 1 && slide == null ? (
               <SectionAction label={t('inspector.speedReset')} onClick={() => settle(fit(1))}><RotateCcw size={11} /></SectionAction>
             ) : null}
           </span>
         )}
       >
-        <span className="flex items-center gap-1"><Gauge size={11} />{t('inspector.speed')}</span>
+        <span className="flex items-center gap-1"><Gauge size={11} />{label ?? t('inspector.speed')}</span>
       </SubLabel>
       <div className="grid items-center gap-2" style={{ gridTemplateColumns: 'minmax(0,1fr) 56px' }}>
         <div className="relative pb-[13px]">
@@ -1897,7 +1946,7 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
             <div className="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[var(--border-strong)]">
               {/* slower than the clip after it lets it be: out of reach */}
               {floor > 0 ? <div className="absolute inset-y-0 left-0 rounded-l-full bg-[var(--bg-field)]" style={{ width: `${floor * 100}%` }} /> : null}
-              <div className="absolute inset-y-0 rounded-full bg-[var(--text-muted)]" style={{ left: `${Math.min(one, pos) * 100}%`, width: `${Math.abs(pos - one) * 100}%` }} />
+              {filled ? <div className="absolute inset-y-0 rounded-full bg-[var(--text-muted)]" style={{ left: `${Math.min(one, pos) * 100}%`, width: `${Math.abs(pos - one) * 100}%` }} /> : null}
               {SPEED_STOPS.map((s) => (
                 <div key={s} className="absolute -top-[3px] h-[9px] w-px bg-[var(--text-faint)]" style={{ left: at(s) }} />
               ))}
@@ -1910,7 +1959,7 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
               step={1}
               value={Math.round(pos * SPEED_PLACES)}
               aria-label={t('inspector.speed')}
-              aria-valuetext={speedText(shown)}
+              aria-valuetext={filled ? speedText(shown) : t('inspector.mixed')}
               onChange={(e) => setSlide(fit(speedAtPosition(Number(e.target.value) / SPEED_PLACES)))}
               onPointerDown={(e) => { pressX.current = e.clientX; }}
               /* dragged: written. A click alone moves nothing: the first click of a double-click (back to 1×) must not
@@ -1923,7 +1972,7 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
               }}
               onPointerCancel={() => { pressX.current = null; setSlide(null); }}
               onKeyDown={(e) => {
-                const to = sliderKeyPosition(e.key, speedPosition(slide ?? speed), e.shiftKey);
+                const to = sliderKeyPosition(e.key, speedPosition(shown), e.shiftKey);
                 if (to == null) return;
                 e.preventDefault();
                 speedKeyed = { id, at: performance.now() };
@@ -1962,7 +2011,7 @@ function SpeedField({ t, id, speed, min, lengthMs, onCommit }: {
           <NumField
             bare
             label={t('inspector.speed')}
-            value={shown}
+            value={slide ?? speed}
             unit="×"
             step={0.1}
             min={min}
@@ -2188,8 +2237,10 @@ function placedOf(block: TimelineBlock, stage: { w: number; h: number }): Placed
  * "Mixed" where they differ.
  */
 function MultiClipPanel({
-  blocks, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
+  blocks, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
 }: {
+  /** Their speed, set on all of them at once (FilmInspector manySpeedOf). */
+  manySpeedOf?: (blocks: readonly TimelineBlock[]) => ManySpeed | null;
   colorHost?: ColorHost;
   fades?: ReadonlyMap<string, FadeMs>;
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
@@ -2222,6 +2273,13 @@ function MultiClipPanel({
   const look = targets.length === blocks.length ? clipsLook(targets, commit, onPreviewLook) : null;
   const volumeAll = Boolean(onEdit) && blocks.every((b) => b.loc && blockHasVolume(b));
   const volume = volumeAll && blocks.every((b) => linearVolumeOf(b) === linearVolumeOf(blocks[0]!)) ? linearVolumeOf(blocks[0]!) : MIXED;
+  /* the magnet and linkage decide what follows the clips: worked out again when they are switched */
+  const { magnet, linkage } = useTimelinePrefs();
+  const speeds = React.useMemo(
+    () => (onEdit && manySpeedOf ? manySpeedOf(blocks) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read through readTimelinePrefs by manySpeedOf
+    [onEdit, manySpeedOf, blocks, magnet, linkage],
+  );
 
   const boxEdits = (each: (p: Placed) => Partial<MgTransform>): ClipEdit[] => (allPlaced ?? []).flatMap((p) => {
     const next = compactBox({ ...p.value, ...each(p) }, p.own);
@@ -2307,6 +2365,33 @@ function MultiClipPanel({
               onCommit={(_, apply) => commit(boxEdits((p) => ({ rotate: wrapDeg(apply(p.value.rotate)) })))} />
             <span />
           </Row>
+        </Section>
+      ) : null}
+      {speeds ? (
+        <Section id="speed" title={t('inspector.speed')}>
+          <SpeedField
+            key={speeds.id}
+            t={t}
+            id={speeds.id}
+            label={t('inspector.speedMany').replace('{n}', String(speeds.count))}
+            speed={speeds.speed}
+            min={speeds.ripple ? FILM_SPEED_MIN : Math.max(FILM_SPEED_MIN, speeds.floor)}
+            lengthMs={speeds.spanMs}
+            lengthAt={speeds.spanAt}
+            onCommit={(next) => speeds.onCommit(next).then((failed) => {
+              if (failed) setRefusal(plainClipRefusal(failed));
+              return failed;
+            })}
+          />
+          <p data-speed-many="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
+            {t(speeds.ripple ? 'inspector.speedManyRipple' : 'inspector.speedManyHeld')}
+            {speeds.skipped ? ` ${t('inspector.speedManySkipped').replace('{n}', String(speeds.skipped))}` : ''}
+          </p>
+          {!speeds.ripple && speeds.floor > FILM_SPEED_MIN ? (
+            <p data-speed-limit="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
+              {t('inspector.speedLimit').replace('{n}', String(speeds.floor))}
+            </p>
+          ) : null}
         </Section>
       ) : null}
       {onEdit && blocks.every((b) => b.clipId && b.loc && parseFilmDocLoc(b.loc) != null) ? <FadeSection t={t} blocks={blocks} fades={fades} commit={commit} /> : null}

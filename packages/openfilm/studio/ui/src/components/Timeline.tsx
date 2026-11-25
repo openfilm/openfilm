@@ -644,6 +644,8 @@ export interface TimelineProps {
   trackMenuExtra?: (track: TimelineTrack) => ContextMenuEntry[];
   /** Optional workspace action in the menu of empty track space. */
   emptyMenuItem?: ContextMenuItem;
+  /** The film's own entry (Change film speed), last on the menu of empty track space. */
+  filmMenuItem?: ContextMenuItem;
   onOrganizeTracks?: () => void;
   /** The media files whose words the film's captions come from (a voice with its transcript): their clips say so by their name. */
   transcribed?: ReadonlySet<string>;
@@ -1060,6 +1062,7 @@ export const Timeline = React.memo(function Timeline({
   blockMenuExtra,
   trackMenuExtra,
   emptyMenuItem,
+  filmMenuItem,
   onOrganizeTracks,
   transcribed,
   captionPick,
@@ -4390,6 +4393,10 @@ export const Timeline = React.memo(function Timeline({
           if (result.length) result.push({ id: 'empty-extra-sep', separator: true });
           result.push(emptyMenuItem);
         }
+        if (filmMenuItem) {
+          if (result.length) result.push({ id: 'film-sep', separator: true });
+          result.push(filmMenuItem);
+        }
         return result;
       };
       /* a caption track: a caption put in here (its words typed in the inspector) */
@@ -4662,7 +4669,7 @@ export const Timeline = React.memo(function Timeline({
     menu, t, keyHint, onSplit, onDetachAudio, onRemove, onRemoveMany, onCopy, onPaste, onExportBlock, mediaTrouble, relinkCandidates,
     onRelink, hasClipboard, runSplit, removeMany, rippleRemove, magnetRemove, onEditOps, onAddCaption, tracks, blockMenuExtra, headEntries, withLinked,
     runPlan, closeGapOn, rippleTrimToPlayhead, linkBlocks, unlinkBlocks, transitions, onTransition, onPickTransition, transitionEntries,
-    speedOn, selectedKey, onEditBlocks, onDuplicate, onCompound, onUncompound, withTrackOrganizer, withSkimming, trackControls, timeRangeItem, emptyMenuItem,
+    speedOn, selectedKey, onEditBlocks, onDuplicate, onCompound, onUncompound, withTrackOrganizer, withSkimming, trackControls, timeRangeItem, emptyMenuItem, filmMenuItem,
   ]);
 
   inHandRef.current = Boolean(drag.preview || assetHint || marquee || rangeDraft || referDraft || scrubbing || markerGuide?.held || laneOrder || fadeDrag || volumeDrag || transitionDrag);
@@ -4969,7 +4976,7 @@ export const Timeline = React.memo(function Timeline({
             onPointerDownCapture={grabPlayhead}
             onPointerMove={hotPlayhead}
             onPointerLeave={coldPlayhead}
-            onContextMenu={emptyMenuItem || (hasLanes && (onOrganizeTracks || onSkimPreview || canOpenRangeMenu)) ? (e) => openLaneMenu(e, null) : undefined}>
+            onContextMenu={emptyMenuItem || filmMenuItem || (hasLanes && (onOrganizeTracks || onSkimPreview || canOpenRangeMenu)) ? (e) => openLaneMenu(e, null) : undefined}>
             {trackInset ? (
               <div data-timeline-pan="" className={`absolute inset-x-0 top-0 touch-none${panCursor}`}
                 style={{ height: trackInset }} onPointerDown={(e) => startMarquee(e, true)} />

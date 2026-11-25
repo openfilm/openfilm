@@ -16,6 +16,7 @@ import {
   addMarker, changeMarker, markerClip, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker, type PlacedMarker,
 } from '@/lib/markers';
 import type { ClipEdit } from '@/lib/film-clip-edits';
+import { retimeMarkers } from '@/lib/clip-retime';
 import { historyMoved } from '@/lib/project-history';
 import { heardClips, placeSolo, toggleSolo } from '@/lib/solo';
 import type { EditModel } from '@/lib/timeline-edit';
@@ -109,6 +110,16 @@ export function useEditorTools({
     void writeMarkers(next).then((err) => { if (err) toast.showError(err); });
     record('history.stepMarker', { undo: () => writeMarkers(was), redo: () => writeMarkers(next) });
   }, [writeMarkers, record, toast]);
+  /**
+   * The film's markers when the whole film is sped up `factor` times (lib/clip-retime): a step to make with that edit,
+   * its own undo with it, not written yet (its `redo` writes it). Null when no marker is on the film's time.
+   */
+  const retimeMarkersStep = React.useCallback((factor: number): OutsideStep | null => {
+    const was = markersRef.current;
+    if (!was.some((m) => !m.clip)) return null;
+    const next = retimeMarkers(was, factor);
+    return { undo: () => writeMarkers(was), redo: () => writeMarkers(next) };
+  }, [writeMarkers]);
   const placed = React.useMemo(() => placeMarkers(markers, tracks), [markers, tracks]);
   const [naming, setNaming] = React.useState<string | null>(null);
   const onNamed = React.useCallback(() => setNaming(null), []);
@@ -421,5 +432,7 @@ export function useEditorTools({
     headMenuExtra,
     onKey,
     levels,
+    /** the film's markers retimed with the whole film (Change film speed) */
+    retimeMarkersStep,
   };
 }

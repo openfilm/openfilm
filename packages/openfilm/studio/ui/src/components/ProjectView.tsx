@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
-import { BookmarkPlus, ChartSpline, Columns2, ChevronDown, ChevronRight, ClipboardCopy, ClipboardPaste, Diamond, Eye, EyeOff, FolderOpen, Layers, LibraryBig, Lock, LockOpen, MessageSquarePlus, Plus, Settings2, Spline, TriangleAlert, Upload } from 'lucide-react';
+import { BookmarkPlus, ChartSpline, Columns2, ChevronDown, ChevronRight, ClipboardCopy, ClipboardPaste, Diamond, Eye, EyeOff, FolderOpen, Gauge, Layers, LibraryBig, Lock, LockOpen, MessageSquarePlus, Plus, Settings2, Spline, TriangleAlert, Upload } from 'lucide-react';
 import { applyOps } from '../../../server/ops.mjs';
 import { EFFECTS, MOTION_PROPS, animationsOf, effectsOf, readMotion, valueAt, withAnimations, withEffects, withPreset, type EffectProp, type KeyedProp, type Motion, type MotionProp } from '../../../../src/clip-motion.mjs';
 import { copiedKeys, easeOfBezier, easedMotion, effectsModel, type EffectsChange, keyId, keyedBox, movedKeys, parseKeyId, pastedKeys, poseAt, withoutKeys, type CopiedKeys, type EaseCommand } from '@/lib/motion-keys';
@@ -74,6 +74,9 @@ import {
   planCutRange,
 } from '@/lib/timeline-edit';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
+import { planRetime, planSpeeds, retimeRange, retimeVtt, slowestSpeeds } from '@/lib/clip-retime';
+import { canChangeSpeed } from '@/lib/clip-speed';
+import { MIXED } from '@/lib/mixed';
 import { fadeMsOf, type FadeMs } from '@/lib/clip-fade';
 import { hasSoundToDetach } from '@/lib/clip-volume';
 import {
@@ -127,7 +130,7 @@ import { LayersPanel } from './LayersPanel';
 import type { LayerRow, LayerSelection } from '@/lib/layers-tree';
 import { SourcePreview } from './SourcePreview';
 import { ResourceInspector, type MadeProps } from './ResourceInspector';
-import { FilmInspector } from './FilmInspector';
+import { FilmInspector, type ManySpeed } from './FilmInspector';
 import { Timeline, timelineFitHeight, timelineMinimumHeight, type TimelineCommands, type TimelineHistory } from './Timeline';
 import { trackHeightsOf } from '@/lib/track-heights';
 import { useEditorTools } from './use-editor-tools';
@@ -139,6 +142,7 @@ import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
+import { RetimeFilmDialog } from './RetimeFilmDialog';
 import { ExportTray, type ExportTrayHandle } from './export/ExportTray';
 import { FilmStageSelect, type FilmStageControl, type FilmStageSelectRequest, type LayerGeometry, type StageClipEdit, type StagePick } from './FilmStageSelect';
 import { openSection } from './inspector-fields';
@@ -1553,6 +1557,46 @@ export function ProjectView({ projectId, onProject }: {
     const plan = planRippleTrim(model, ids, 'end', deltaMs, switches);
     return plan.ops.length ? edit(plan.ops, `history.stepRippleTrimmed|${block.clipId}`, true) : Promise.resolve(null);
   }, [editBlocks, editModel, edit, t]);
+  /**
+   * Several clips' speed, for the inspector (lib/clip-retime planSpeeds): one speed for every video and sound among
+   * them and the clips linked to them, in one write. With the magnet, when one of them is on the main track, what
+   * follows on their tracks moves (as one clip's speed does there); else each run of them keeps its start and the
+   * speed goes no slower than fits.
+   */
+  const manySpeedOf = React.useCallback((blocks: readonly TimelineBlock[]): ManySpeed | null => {
+    const picked = blocks.filter((b) => b.clipId && canChangeSpeed(b));
+    if (!picked.length) return null;
+    const model = editModel();
+    const speedable = new Set(blocksRef.current.filter((b) => b.clipId && canChangeSpeed(b)).map((b) => b.clipId!));
+    const ids = linkedIds(model, picked.map((b) => b.clipId!)).filter((id) => speedable.has(id));
+    const idSet = new Set(ids);
+    const prefs = readTimelinePrefs();
+    const switches = switchesOf(prefs);
+    const main = mainTrackOf(model);
+    const ripple = prefs.magnet && model.some((tr) => tr.index === main && !tr.locked && tr.clips.some((c) => idSet.has(c.id)));
+    const first = picked[0]!.speed ?? 1;
+    /* how long they last together, first start to last end: now, and at a speed */
+    const inHand = model.flatMap((tr) => (tr.locked ? [] : tr.clips.filter((c) => idSet.has(c.id) && !c.still)));
+    const spanMs = inHand.length ? Math.max(...inHand.map((c) => c.endMs)) - Math.min(...inHand.map((c) => c.startMs)) : 0;
+    const spanAt = (speed: number) => planSpeeds(model, ids, speed, { ripple, ...switches }).span?.afterMs ?? spanMs;
+    return {
+      id: ids.slice().sort().join('|'),
+      count: picked.length,
+      skipped: blocks.length - picked.length,
+      speed: picked.every((b) => (b.speed ?? 1) === first) ? first : MIXED,
+      floor: ripple ? 0 : slowestSpeeds(model, ids),
+      ripple,
+      spanMs,
+      spanAt,
+      onCommit: async (speed) => {
+        const plan = planSpeeds(editModel(), ids, speed, { ripple, ...switches });
+        if (plan.slowest != null) return t('inspector.speedTooSlow').replace('{n}', String(plan.slowest));
+        if (!plan.ops.length) return null;
+        const named = picked.map((b) => b.clipId!);
+        return edit(plan.ops, named.length <= 2 ? clipStep('history.stepSpeed', named) : 'history.stepSpeedMany', true);
+      },
+    };
+  }, [editModel, edit, t]);
   const removeBlock = React.useCallback((block: TimelineBlock): Promise<string | null> => {
     if (!block.clipId) return Promise.resolve(t('timeline.removeFail'));
     return edit([{ op: 'remove', clip: block.clipId }], clipStep('history.stepRemoved', [block.clipId]));
@@ -2647,6 +2691,74 @@ export function ProjectView({ projectId, onProject }: {
     projectId, tracks: timelineTracks, heights: trackHeights, film: film.film, settings, patchSettings, player, timeRef, seek: scrubCommit, edit: editOps, record: film.record,
     editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement,
   });
+  /*
+   * ── Change film speed (lib/clip-retime planRetime): every track faster or slower by one factor, picture and sound in
+   * sync. film.html, the caption tracks' files and the film's markers change in one undo step. ──
+   */
+  const [retimeOpen, setRetimeOpen] = React.useState(false);
+  const openRetime = React.useCallback(() => setRetimeOpen(true), []);
+  const closeRetime = React.useCallback(() => setRetimeOpen(false), []);
+  const retimeMarkersStep = tools.retimeMarkersStep;
+  const retimeFacts = React.useCallback(() => ({
+    speedable: new Set(blocksRef.current.filter((b) => b.clipId && canChangeSpeed(b)).map((b) => b.clipId!)),
+    fades: clipFades,
+    styleOf: (id: string) => filmClipOf(id)?.style,
+  }), [clipFades, filmClipOf]);
+  const retimeInfo = React.useMemo(() => {
+    if (!retimeOpen) return null;
+    const model = editModel();
+    const facts = retimeFacts();
+    return {
+      range: retimeRange(model, facts.speedable),
+      lengthAt: (factor: number) => planRetime(model, factor, facts).lengthMs,
+      lockedTracks: (filmRef.current?.tracks ?? []).filter((tr) => tr.locked && tr.clips.length).length,
+      /* pages have no speed: they are made shorter or longer, their own animation at its own pace */
+      pages: (filmRef.current?.tracks ?? []).filter((tr) => !tr.locked).flatMap((tr) => tr.clips).filter((c) => filmSrcIsPage(c.src)).length,
+    };
+  }, [retimeOpen, editModel, retimeFacts]);
+  const retimeFilm = React.useCallback(async (factor: number): Promise<string | null> => {
+    const current = filmRef.current;
+    if (!current) return t('timeline.editFail');
+    const plan = planRetime(editModel(), factor, retimeFacts());
+    /* the caption tracks' cues are on the film's time: their files, retimed, are written first (put back if refused) */
+    const files = current.tracks.flatMap((tr) => {
+      const vtt = tr.captions && !tr.locked ? captionTrackNow(projectId, tr.captions.src) : null;
+      return vtt && tr.captions ? [{ src: tr.captions.src, next: retimeVtt(vtt, factor) }] : [];
+    });
+    const cues = files.length ? await writeCaptionTracksWith(projectId, files) : null;
+    if (typeof cues === 'string') return cues;
+    /* the film's markers too, made before the film's edit as the caption files are (and put back with them) */
+    const markers = retimeMarkersStep(factor);
+    const marked = markers ? await markers.redo() : null;
+    if (marked) { await cues?.undo(); return marked; }
+    const steps = [cues, markers].filter((s): s is OutsideStep => Boolean(s));
+    const outside: OutsideStep | undefined = steps.length ? {
+      undo: async () => { for (const s of [...steps].reverse()) { const why = await s.undo(); if (why) return why; } return null; },
+      redo: async () => { for (const s of steps) { const why = await s.redo(); if (why) return why; } return null; },
+    } : undefined;
+    const label = 'history.stepRetimeFilm';
+    if (!plan.ops.length) {
+      if (outside) filmRecord(label, outside);
+      return null;
+    }
+    const why = await edit(plan.ops, label, true, outside);
+    if (why) { await markers?.undo(); await cues?.undo(); }
+    return why;
+  }, [editModel, retimeFacts, projectId, retimeMarkersStep, edit, filmRecord, t]);
+  const applyRetime = React.useCallback(async (factor: number) => {
+    const why = await retimeFilm(factor);
+    if (!why) setRetimeOpen(false);
+    return why;
+  }, [retimeFilm]);
+  /* the timeline's menus offer it too: on the ruler, and on empty space (a film with clips) */
+  const filmHasClips = Boolean(film.film?.tracks.some((tr) => tr.clips.length));
+  const timelineFilmItem = React.useMemo(() => (filmHasClips ? {
+    id: 'retime-film', label: t('retime.open'), icon: <Gauge size={14} />, shortcut: keyHint('speed'), onSelect: openRetime,
+  } : undefined), [filmHasClips, t, keyHint, openRetime]);
+  const toolsRulerMenu = tools.timeline.rulerMenu;
+  const timelineRulerMenu = React.useCallback((atMs: number): ContextMenuEntry[] => (
+    timelineFilmItem ? [...toolsRulerMenu(atMs), { id: 'film-sep', separator: true }, timelineFilmItem] : toolsRulerMenu(atMs)
+  ), [toolsRulerMenu, timelineFilmItem]);
   const [showMeters, setShowMeters] = React.useState(() => {
     try { return localStorage.getItem(AUDIO_METERS_KEY) !== 'hidden'; }
     catch { return true; }
@@ -5241,8 +5353,15 @@ export function ProjectView({ projectId, onProject }: {
       case 'copy-attrs': if (!selectedBlocks.length) return; take(); if (once) copyAttrs(selectedClips); return;
       case 'paste-attrs': if (!selectedBlocks.length) return; take(); if (once) askPasteAttrs(selectedClips); return;
       case 'speed': {
-        /* ⌘R: the selected clip's speed, in the inspector */
-        if (selectedBlocks.length !== 1 || !once) return;
+        /* ⌘R: with nothing selected, the whole film's speed; else the selected clips' speed, in the inspector (one
+           clip's, or many at once) */
+        if (!once) return;
+        if (!selectedBlocks.length) {
+          if (!filmRef.current?.tracks.some((tr) => tr.clips.length)) return;
+          take();
+          setRetimeOpen(true);
+          return;
+        }
         take();
         setInspectorContent('selection');
         setInspectorOpen(true);
@@ -5943,6 +6062,8 @@ export function ProjectView({ projectId, onProject }: {
                       clips={selectedClips}
                       mainTrack={mainTrack}
                       speedFloorOf={speedFloorOf}
+                      manySpeedOf={manySpeedOf}
+                      onRetimeFilm={openRetime}
                       onEditClips={editClips}
                       width={inspectorShownWidth}
                       onEditStyle={editStageStyle}
@@ -6106,6 +6227,8 @@ export function ProjectView({ projectId, onProject }: {
                     waveUrl={waveUrl}
                     history={timelineHistory}
                     {...tools.timeline}
+                    rulerMenu={timelineRulerMenu}
+                    filmMenuItem={timelineFilmItem}
                     onReplaceDrop={replaceDroppedAsset}
                   />
                   )}
@@ -6179,6 +6302,16 @@ export function ProjectView({ projectId, onProject }: {
         missingFiles={[...mediaTrouble].flatMap(([src, why]) => (why === 'missing' ? [src] : []))}
       />
       <PasteAttrsDialog attrs={pasteAttrsOpen ? copiedAttrs : null} onPaste={doPasteAttrs} onCancel={() => setPasteAttrsOpen(false)} />
+      <RetimeFilmDialog
+        open={Boolean(retimeInfo)}
+        lengthMs={totalMs}
+        lengthAt={retimeInfo?.lengthAt ?? (() => totalMs)}
+        range={retimeInfo?.range ?? { min: 0.1, max: 100 }}
+        lockedTracks={retimeInfo?.lockedTracks ?? 0}
+        pages={retimeInfo?.pages ?? 0}
+        onApply={applyRetime}
+        onCancel={closeRetime}
+      />
       </>, slots.overLibrary)}
     </>
   );
