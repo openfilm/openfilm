@@ -9,8 +9,9 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, CalendarDays, ChevronRight, Clapperboard, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Share2, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
-import { WEBSITE, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Share2, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
+import { SocialLogo } from '../SocialLogo';
 import { useLanguage, useT } from '@/i18n';
 import { TUTORIALS, tutorialUrl, tutorialsApi, type CommunityTutorial, type CommunityTutorialRead, type Tutorial } from '@/lib/community-tutorials';
 import { ArticleBody, ArticleFilmCard, ArticleHead, ArticleHero, ArticleLayout, ArticleToc, parseDoc, readingMinutes } from './Article';
@@ -71,12 +72,13 @@ export function MakerMark({ name, size = 16 }: { name: string; size?: number }) 
 
 /** Whose it is, as a card's foot says it: their mark, their name, OpenFilm's tick. */
 export function Byline({ owner }: { owner?: string | undefined }) {
+  const t = useT();
   if (!owner) return null;
   return (
     <span className={styles.byline}>
       <MakerMark name={owner} />
       <span className={styles.ellipsis}>{makerName(owner)}</span>
-      {byOpenFilm(owner) ? <BadgeCheck size={12} strokeWidth={2} aria-label="OpenFilm" className={styles.tick} /> : null}
+      {byOpenFilm(owner) ? <span title={t('communityHome.officialTitle')} className="inline-flex"><BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.officialTitle')} className={styles.tick} /></span> : null}
     </span>
   );
 }
@@ -188,7 +190,7 @@ export function CreatorCard({ name, count, onOpen }: { name: string; count: numb
     <div className={styles.creator} data-community-creator={name} style={{ '--hue': hueOf(name) } as React.CSSProperties}>
       <span className={styles.creatorBanner} style={backgroundCss(backgroundOf(name))} aria-hidden />
       <span className={styles.creatorMark}><MakerMark name={name} size={52} /></span>
-      <span className={styles.creatorName}>{makerName(name)}{byOpenFilm(name) ? <BadgeCheck size={13} strokeWidth={2} aria-label="OpenFilm" className={styles.tick} /> : null}</span>
+      <span className={styles.creatorName}>{makerName(name)}{byOpenFilm(name) ? <span title={t('communityHome.officialTitle')} className="inline-flex"><BadgeCheck size={13} strokeWidth={2} aria-label={t('communityHome.officialTitle')} className={styles.tick} /></span> : null}</span>
       {count ? <span className={styles.creatorCount}>{t('communityHome.creatorWorks').replace('{n}', count.toLocaleString())}</span> : null}
       <button type="button" className={styles.ghost} onClick={onOpen}>{t('communityHome.creatorOpen')}</button>
     </div>
@@ -444,10 +446,73 @@ type MakerWords = CommunityProfileWords;
 
 /** A platform's mark: its colour, its sign in white, in a rounded square. */
 export function SocialMark({ platform, size = 18 }: { platform: SocialPlatform; size?: number }) {
-  const Mark = platform.mark;
+  const mark = platform.mark;
   return (
-    <span className={styles.socialMark} style={{ width: size, height: size, background: platform.color, fontSize: size * (typeof Mark === 'string' && Mark.length > 1 ? 0.48 : 0.62) }} aria-hidden>
-      {typeof Mark === 'string' ? Mark : <Mark size={size * 0.62} strokeWidth={2.2} />}
+    <span className={styles.socialMark} style={{ width: size, height: size, background: platform.color }} aria-hidden>
+      {'logo' in mark ? <SocialLogo platform={mark.logo} size={Math.round(size * 0.6)} /> : React.createElement(mark, { size: Math.round(size * 0.62), strokeWidth: 2.1 })}
+    </span>
+  );
+}
+
+/** An organisation as GitHub shows a company: an @name in it is that maker's page here. */
+function companyWords(company: string): React.ReactNode {
+  return company.split(/(@[a-z0-9_]{3,30})/g).map((part, i) => (part.startsWith('@')
+    ? <button key={i} type="button" className={styles.mention} onClick={() => showPluginsLine(`author:${part.slice(1)}`)}>{part}</button>
+    : <React.Fragment key={i}>{part}</React.Fragment>));
+}
+
+/**
+ * One of a maker's accounts elsewhere, its mark and what people know it by: a page opens in the browser; WeChat's and
+ * 视频号's ids (no page to open) are copied, said in `onCopied`.
+ */
+function SocialLink({ href, platform, onCopied, wide = false }: { href: string; platform: SocialPlatform; onCopied: (said: string) => void; wide?: boolean }) {
+  const t = useT();
+  const language = useLanguage();
+  const id = contactId(href);
+  const name = platformName(platform, language);
+  const words = platform === WEBSITE || platform.id === 'reel' || id ? linkWords(href) : name;
+  const inner = wide
+    ? <><SocialMark platform={platform} size={28} /><span><b>{name}</b><span>{id ?? href.replace(/^https:\/\/(www\.)?/, '').replace(/#reel$/, '')}</span></span>{id ? <Copy size={15} aria-hidden className={styles.copyMark} /> : null}</>
+    : <><SocialMark platform={platform} size={16} /><span>{id ? `${name} ${words}` : words}</span></>;
+  if (id) {
+    return (
+      <button type="button" title={t('communityHome.copyContact').replace('{name}', name)} data-social={platform.id}
+        onClick={() => { void navigator.clipboard.writeText(id).then(() => onCopied(t('communityHome.contactCopied').replace('{name}', name).replace('{id}', id)), () => {}); }}>
+        {inner}
+      </button>
+    );
+  }
+  return <a href={href} target="_blank" rel="noreferrer nofollow" title={href} data-social={platform.id}>{inner}</a>;
+}
+
+/**
+ * The tick of an account OpenFilm vouches for, as X's is: pointed at, what it means in a word; pressed, a card saying
+ * who it is and why it has it (Esc or a press elsewhere puts it away). OpenFilm's own accounts are the only kind yet.
+ */
+export function VerifiedTick({ size = 16, className }: { size?: number; className?: string }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  return (
+    <span ref={box} className={styles.verified}>
+      <button type="button" className={styles.verifiedButton} aria-label={t('communityHome.officialTitle')} title={open ? undefined : t('communityHome.officialTitle')}
+        aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }} data-verified="official">
+        <BadgeCheck size={size} strokeWidth={2} className={className} aria-hidden />
+      </button>
+      {open ? (
+        <span role="dialog" aria-label={t('communityHome.officialTitle')} className={styles.verifiedCard}>
+          <b><BadgeCheck size={18} strokeWidth={2} className={styles.makerTick} aria-hidden />{t('communityHome.officialTitle')}</b>
+          <span>{t('communityHome.officialNote')}</span>
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -548,6 +613,8 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   };
   const links = (profile?.links ?? []).map((href) => ({ href, platform: platformOf(href) }));
   const bio = profile?.bio || (official ? t('communityHome.officialBio') : '');
+  /* their organisation (kept in the profile's headline, ProfileSettings), an @name in it their page, as GitHub's company */
+  const company = profile?.headline?.trim() ?? '';
   const background = backgroundOf(name, profile?.banner);
   /* the tab shown: one gone (its last work taken down) is All again */
   const at: CreatorKind | 'all' = tab !== 'all' && kinds.includes(tab) ? tab : 'all';
@@ -593,38 +660,33 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
           </div>
         </div>
         <header className={styles.profileWho} aria-label={shownName}>
-          <h1 className={styles.makerName}>{shownName}{official ? <BadgeCheck size={22} strokeWidth={2} className={styles.makerTick} aria-label={t('communityHome.official')} /> : null}</h1>
+          <h1 className={styles.makerName}>{shownName}{official ? <VerifiedTick size={22} className={styles.makerTick} /> : null}</h1>
           <p className={styles.profileHandle}>
             {profile || official ? <span data-creator-handle>@{name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
             {profile?.pronouns ? <span>{profile.pronouns}</span> : null}
           </p>
-          {profile?.headline ? <p className={styles.profileSignature} data-creator-signature>{profile.headline}</p> : null}
           {bio ? (
             <button type="button" className={styles.profileBio} onClick={() => setAbout(true)} title={t('communityHome.aboutOpen')}>
               <span>{bio}</span><b>{t('communityHome.aboutMore')}</b>
             </button>
-          ) : own && profile && !profile.headline ? (
+          ) : own && profile ? (
             <button type="button" className={styles.profileFill} onClick={() => setEditing('profile')}><Plus size={14} aria-hidden />{t('communityHome.profileFill')}</button>
           ) : null}
-          {profile?.location || links.length ? (
+          {company || profile?.location || links.length ? (
             <ul className={styles.profileFacts} aria-label={t('communityHome.aboutDetails')}>
-              {profile?.location ? <li><MapPin size={16} strokeWidth={1.8} aria-hidden />{profile.location}</li> : null}
+              {company ? <li data-creator-company=""><Building2 size={16} strokeWidth={1.8} aria-hidden />{companyWords(company)}</li> : null}
+              {profile?.location ? <li data-creator-location=""><MapPin size={16} strokeWidth={1.8} aria-hidden />{profile.location}</li> : null}
               {links.slice(0, LINKS_SHOWN).map(({ href, platform }) => (
-                <li key={href}>
-                  <a href={href} target="_blank" rel="noreferrer nofollow" title={href} data-social={platform.id}>
-                    <SocialMark platform={platform} size={16} />
-                    <span>{platform === WEBSITE ? linkWords(href) : platformName(platform, language)}</span>
-                  </a>
-                </li>
+                <li key={href}><SocialLink href={href} platform={platform} onCopied={say} /></li>
               ))}
               {links.length > LINKS_SHOWN ? <li><button type="button" onClick={() => setAbout(true)}>{t('communityHome.linksMore').replace('{n}', String(links.length - LINKS_SHOWN))}</button></li> : null}
             </ul>
           ) : null}
           {profile ? (
             <p className={styles.profileStats}>
-              <button type="button" onClick={() => setPeopleOpen('following')} data-creator-stat="following"><b>{compact(profile.following ?? 0, language)}</b>{t('studio.statFollowing')}</button>
-              <button type="button" onClick={() => setPeopleOpen('followers')} data-creator-stat="followers"><b>{compact(profile.followers ?? 0, language)}</b>{t('studio.statFollowers')}</button>
-              {likes ? <span data-creator-stat="likes"><b>{compact(likes, language)}</b>{t('studio.statLikes')}</span> : null}
+              <button type="button" onClick={() => setPeopleOpen('following')} data-creator-stat="following"><b>{compact(profile.following ?? 0, language)}</b> {t('studio.statFollowing')}</button>
+              <button type="button" onClick={() => setPeopleOpen('followers')} data-creator-stat="followers"><b>{compact(profile.followers ?? 0, language)}</b> {t('studio.statFollowers')}</button>
+              {likes ? <span data-creator-stat="likes"><b>{compact(likes, language)}</b> {t('studio.statLikes')}</span> : null}
             </p>
           ) : null}
           {said ? <p role="status" className={styles.makerSaid}>{said}</p> : null}
@@ -632,9 +694,9 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
         {resources.length ? (
           <div className={styles.profileTabs}>
             <div role="tablist" aria-label={shownName} className={styles.profileTabList}>
-              <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span>{t('communityHome.profileAll')}</span></button>
+              <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span>{t('communityHome.profileAll')}<i>{compact(resources.length, language)}</i></span></button>
               {kinds.length > 1 ? kinds.map((k) => (
-                <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span>{label(k)}</span></button>
+                <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span>{label(k)}<i>{compact(resources.filter((r) => r.kind === k).length, language)}</i></span></button>
               )) : null}
             </div>
             <div className={styles.profileSort} role="radiogroup" aria-label={t('communityHome.sort')}>
@@ -698,6 +760,9 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
 }) {
   const t = useT();
   const language = useLanguage();
+  /* an id copied (WeChat's, 视频号's), said for a moment */
+  const [said, setSaid] = React.useState<string | null>(null);
+  React.useEffect(() => { if (!said) return undefined; const timer = window.setTimeout(() => setSaid(null), 2400); return () => window.clearTimeout(timer); }, [said]);
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
     window.addEventListener('keydown', key, true);
@@ -709,6 +774,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
     ...(profile ? [{ key: 'followers', icon: UserRound, text: t('communityHome.followersMany').replace('{n}', compact(profile.followers ?? 0, language)) }] : []),
     { key: 'works', icon: Clapperboard, text: t('communityHome.worksMany').replace('{n}', compact(works, language)) },
     { key: 'likes', icon: Heart, text: t('communityHome.likesMany').replace('{n}', compact(likes, language)) },
+    ...(profile?.headline?.trim() ? [{ key: 'company', icon: Building2, text: profile.headline.trim() }] : []),
     ...(profile?.location ? [{ key: 'where', icon: MapPin, text: profile.location }] : []),
     ...(joined && Number.isFinite(joined.getTime()) ? [{ key: 'since', icon: CalendarDays, text: t('communityHome.joined').replace('{date}', joined.toLocaleDateString(language, { year: 'numeric', month: 'long' })) }] : []),
   ];
@@ -726,8 +792,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
               <h3>{t('communityHome.sectionLinks')}</h3>
               <ul className={styles.aboutLinks}>
                 {links.map(({ href, platform }) => (
-                  <li key={href}><a href={href} target="_blank" rel="noreferrer nofollow"><SocialMark platform={platform} size={28} />
-                    <span><b>{platformName(platform, language)}</b><span>{href.replace(/^https:\/\/(www\.)?/, '')}</span></span></a></li>
+                  <li key={href}><SocialLink href={href} platform={platform} wide onCopied={setSaid} /></li>
                 ))}
               </ul>
             </>
@@ -739,6 +804,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
         </div>
         <footer className={styles.aboutFoot}>
           <button type="button" className={styles.makerEdit} onClick={onCopy}><Share2 size={14} aria-hidden />{t('communityHome.shareProfile')}</button>
+          {said ? <span role="status" className={styles.aboutSaid}>{said}</span> : null}
           {!own && !official && profile ? <a className={styles.aboutReport} href={`mailto:support@openfilm.dev?subject=${encodeURIComponent(`Report @${name}`)}&body=${encodeURIComponent(`https://openfilm.dev/@${name}`)}`}><Flag size={14} aria-hidden />{t('communityHome.reportMaker')}</a> : null}
         </footer>
       </div>

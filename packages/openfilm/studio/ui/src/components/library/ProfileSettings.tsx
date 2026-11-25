@@ -1,13 +1,17 @@
 /**
  * The account's page edited, in one window over it, laid out as the page is: its background at the top (one OpenFilm
  * draws, chosen from all of them in the window's second view), its picture under it (any picture, made square; or none,
- * the first letter of the name); then who it is (its shown name, its @name, its signature, its pronouns, where it is),
- * about it (its words) and its accounts elsewhere: each a row of its platform (小红书, YouTube… the person's language's
- * first) and one's name or page there, up to ten. The picture is saved as soon as it is picked; the rest saved together.
+ * the first letter of the name); then who it is, as GitHub's profile asks it: its shown name and @name, its words (one
+ * bio, 160 characters), its pronouns (picked, or written), its organisation and where it is; then its accounts
+ * elsewhere: each a row of its platform (微信, 哔哩哔哩… the person's language's first) and one's name, page or id there,
+ * up to ten. The picture is saved as soon as it is picked; the rest saved together.
+ *
+ * The organisation is kept in the profile's `headline` (the Community's 60-character line, once a signature: one bio
+ * says what a signature did).
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Camera, Loader2, Paintbrush, Plus, X } from 'lucide-react';
+import { ArrowLeft, Camera, ChevronDown, Loader2, Paintbrush, Plus, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { nameTyped, worksApi, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { WEBSITE, linkOf, platformName, platformOf, platformsFor, type SocialPlatform } from '@/lib/social-links';
@@ -21,6 +25,8 @@ const FIELD = 'h-9 w-full min-w-0 rounded-[8px] border border-[var(--border)] bg
 const LABEL = 'mb-1.5 block text-[12.5px] font-medium text-[var(--text-muted)]';
 const HEADING = 'mb-3 mt-7 text-[13px] font-semibold text-[var(--text)]';
 const MAX_LINKS = 10;
+/** the pronouns to pick from, in the person's language (GitHub's: none, three, or written) */
+const pronounChoices = (said: string) => said.split('|').map((x) => x.trim()).filter(Boolean);
 
 /** an account elsewhere being written: its platform and what was typed (a name there, or its page's address) */
 interface Account { key: number; platform: SocialPlatform; typed: string }
@@ -42,6 +48,9 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     displayName: profile.displayName, name: profile.name, pronouns: profile.pronouns ?? '', headline: profile.headline ?? '',
     location: profile.location ?? '', bio: profile.bio ?? '',
   });
+  /* the pronouns: one of the language's, or written (`custom`) */
+  const choices = pronounChoices(t('communityHome.pronounChoices'));
+  const [pronounsWritten, setPronounsWritten] = React.useState(() => Boolean(profile.pronouns) && !choices.includes(profile.pronouns ?? ''));
   const [accounts, setAccounts] = React.useState<Account[]>(() => (profile.links ?? []).map((href) => ({ key: accountKey++, platform: platformOf(href), typed: href })));
   const [avatar, setAvatar] = React.useState<string | null>(profile.avatar ?? null);
   const was = backgroundOf(profile.name, profile.banner);
@@ -67,7 +76,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     return () => window.removeEventListener('keydown', key);
   }, [saving, adding, view, choosing, onClose]);
 
-  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value }); if (refused === k) setRefused(null); };
+  const set = (k: keyof typeof w) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => { setW({ ...w, [k]: k === 'name' ? nameTyped(e.target.value) : e.target.value }); if (refused === k) setRefused(null); };
   const failed = (e: unknown) => {
     const field = e instanceof SourceError ? refusedField(e.code) : null;
     if (field) { setRefused(field); setProblem(t(field === 'banner' ? 'communityHome.fix_banner' : 'communityHome.fixSome')); return; }
@@ -111,7 +120,7 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
     };
     void onSave(words).then(onClose, failed).finally(() => setSaving(false));
   };
-  const placeholder = (p: SocialPlatform) => (p === WEBSITE ? 'https://' : p.copied ? t('communityHome.socialPaste') : t('communityHome.socialName'));
+  const placeholder = (p: SocialPlatform) => (p.contact ? t(`communityHome.socialId_${p.id}`) : p === WEBSITE || p.id === 'reel' ? 'https://' : p.copied ? t('communityHome.socialPaste') : t('communityHome.socialName'));
   const footer = (main: React.ReactNode) => (
     <footer className="flex items-center gap-3 border-t border-[var(--border)] px-5 py-3.5">
       <p role="alert" className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--warn)]">{problem ?? ''}</p>
@@ -184,19 +193,28 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                     <input value={w.name} onChange={set('name')} maxLength={30} spellCheck={false} className="h-full min-w-0 flex-1 bg-transparent outline-none" /></span></label>
                 {!nameOk ? <p className="col-span-2 -mt-1 text-[12.5px] text-[var(--warn)]" data-profile-fix="name">{t('assetDrawer.shareNameRule')}</p>
                   : w.name !== profile.name ? <p className="col-span-2 -mt-1 text-[12.5px] text-[var(--text-faint)]">{t('communityHome.renameNote')}</p> : null}
-                <label className="col-span-2"><span className={LABEL}>{t('communityHome.headline')}</span>
-                  <input value={w.headline} onChange={set('headline')} maxLength={PROFILE_LIMITS.headline} placeholder={t('communityHome.headlinePlaceholder')} className={`${FIELD} ${warn('headline')}`} />{fix('headline')}</label>
-                <label><span className={LABEL}>{t('communityHome.location')}</span>
-                  <input value={w.location} onChange={set('location')} maxLength={PROFILE_LIMITS.location} className={`${FIELD} ${warn('location')}`} />{fix('location')}</label>
-                <label><span className={LABEL}>{t('communityHome.pronouns')}</span>
-                  <input value={w.pronouns} onChange={set('pronouns')} maxLength={PROFILE_LIMITS.pronouns} placeholder={t('communityHome.pronounsPlaceholder')} className={`${FIELD} ${warn('pronouns')}`} />{fix('pronouns')}</label>
+                <label className="col-span-2"><span className={LABEL}>{t('communityHome.bio')}</span>
+                  <textarea value={w.bio} onChange={set('bio')} maxLength={PROFILE_LIMITS.bio} rows={3} placeholder={t('communityHome.bioPlaceholder')}
+                    className={`${FIELD} ${warn('bio')} h-auto resize-none py-2 leading-relaxed`} />{fix('bio')}
+                  <span className="mt-1 block text-right text-[12px] tabular-nums text-[var(--text-faint)]">{[...w.bio].length} / {PROFILE_LIMITS.bio}</span></label>
+                <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('communityHome.pronouns')}</span>
+                  <span className="relative block">
+                    <select value={pronounsWritten ? 'custom' : choices.includes(w.pronouns) ? w.pronouns : ''} data-profile-pronouns=""
+                      onChange={(e) => { const v = e.target.value; setPronounsWritten(v === 'custom'); setW({ ...w, pronouns: v === 'custom' ? (choices.includes(w.pronouns) ? '' : w.pronouns) : v }); }}
+                      className={`${FIELD} appearance-none pr-8`}>
+                      <option value="">{t('communityHome.pronounNone')}</option>
+                      {choices.map((c) => <option key={c} value={c}>{c}</option>)}
+                      <option value="custom">{t('communityHome.pronounCustom')}</option>
+                    </select>
+                    <ChevronDown size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" aria-hidden />
+                  </span>
+                  {pronounsWritten ? <input value={w.pronouns} onChange={set('pronouns')} maxLength={PROFILE_LIMITS.pronouns} autoFocus className={`${FIELD} ${warn('pronouns')} mt-2`} /> : null}{fix('pronouns')}</label>
+                <span className="hidden sm:block" />
+                <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('communityHome.company')}</span>
+                  <input value={w.headline} onChange={set('headline')} maxLength={PROFILE_LIMITS.headline} placeholder={t('communityHome.companyPlaceholder')} className={`${FIELD} ${warn('headline')}`} />{fix('headline')}</label>
+                <label className="col-span-2 sm:col-span-1"><span className={LABEL}>{t('communityHome.location')}</span>
+                  <input value={w.location} onChange={set('location')} maxLength={PROFILE_LIMITS.location} placeholder={t('communityHome.locationPlaceholder')} className={`${FIELD} ${warn('location')}`} />{fix('location')}</label>
               </div>
-
-              <h3 className={HEADING}>{t('communityHome.sectionAbout')}</h3>
-              <label className="block"><span className={LABEL}>{t('communityHome.bio')}</span>
-                <textarea value={w.bio} onChange={set('bio')} maxLength={PROFILE_LIMITS.bio} rows={3} placeholder={t('communityHome.bioPlaceholder')}
-                  className={`${FIELD} ${warn('bio')} h-auto resize-none py-2 leading-relaxed`} />{fix('bio')}</label>
-              <p className="mt-1 text-right text-[12px] tabular-nums text-[var(--text-faint)]">{w.bio.length} / 160</p>
 
               <h3 className={`${HEADING} mt-5 flex items-baseline justify-between`}>{t('communityHome.sectionLinks')}<span className="text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{accounts.length} / {MAX_LINKS}</span></h3>
               <div className="flex flex-col gap-2">

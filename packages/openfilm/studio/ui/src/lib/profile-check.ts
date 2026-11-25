@@ -4,7 +4,8 @@
  */
 export type ProfileField = 'name' | 'displayName' | 'headline' | 'pronouns' | 'location' | 'bio' | 'links' | 'banner' | 'avatar';
 
-/** The Community's own limits (cloud: COMMUNITY_LINKS_MAX and the profile schema). */
+/** The Community's own limits (cloud: COMMUNITY_LINKS_MAX and the profile schema). `headline` holds the organisation
+    (机构, ProfileSettings): the Community's 60-character line, once a signature. */
 export const PROFILE_LIMITS = { displayName: 60, headline: 60, pronouns: 24, location: 40, bio: 160, links: 10 } as const;
 /** A name in the Community: 3 to 30 lowercase letters and digits, words joined by single underscores, a letter at least. */
 export const PROFILE_NAME = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/;

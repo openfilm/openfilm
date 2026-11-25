@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WEBSITE, linkOf, linkWords, platformById, platformOf, platformsFor } from './social-links.ts';
+import { WEBSITE, contactId, linkOf, linkWords, platformById, platformOf, platformsFor } from './social-links.ts';
 
 test('Chinese speakers see China\'s platforms first, everyone else the world\'s', () => {
-  assert.equal(platformsFor('zh-CN')[0]!.id, 'xiaohongshu');
-  assert.equal(platformsFor('en')[0]!.id, 'youtube');
-  assert.equal(platformsFor('ja')[0]!.id, 'youtube');
+  assert.deepEqual(platformsFor('zh-CN').map((p) => p.id), ['wechat', 'bilibili', 'xiaohongshu', 'douyin', 'channels', 'github', 'x', 'youtube', 'tiktok', 'instagram', 'reel', 'linkedin', 'pinterest', 'reddit']);
+  assert.equal(platformsFor('en')[0]!.id, 'github');
+  assert.equal(platformsFor('ja')[0]!.id, 'github');
   assert.equal(platformsFor('zh-CN').length, platformsFor('en').length);
 });
 
@@ -19,7 +19,7 @@ test('a link is known by its host', () => {
 test('a name there or an address becomes a page\'s https address', () => {
   assert.equal(linkOf(platformById('youtube'), '@riverisbuilding'), 'https://www.youtube.com/@riverisbuilding');
   assert.equal(linkOf(platformById('github'), 'openfilm'), 'https://github.com/openfilm');
-  assert.equal(linkOf(platformById('weibo'), 'http://weibo.com/u/1'), 'https://weibo.com/u/1');
+  assert.equal(linkOf(platformById('bilibili'), 'http://space.bilibili.com/1'), 'https://space.bilibili.com/1');
   assert.equal(linkOf(platformById('x'), 'x.com/river'), 'https://x.com/river');
   assert.equal(linkOf(WEBSITE, 'river.studio'), 'https://river.studio');
   assert.equal(linkOf(WEBSITE, 'not a site'), null);
@@ -35,4 +35,28 @@ test('a link shows one\'s name there, or a site its host', () => {
   assert.equal(linkWords('https://x.com/river'), '@river');
   assert.equal(linkWords('https://www.youtube.com/@river'), '@river');
   assert.equal(linkWords('https://river.studio/'), 'river.studio');
+});
+
+test('WeChat and 视频号 are ids, kept under OpenFilm\'s address and shown as they are', () => {
+  const wechat = linkOf(platformById('wechat'), 'river_film');
+  assert.equal(wechat, 'https://openfilm.dev/wechat/river_film');
+  assert.equal(platformOf(wechat!).id, 'wechat');
+  assert.equal(contactId(wechat!), 'river_film');
+  assert.equal(linkWords(wechat!), 'river_film');
+  assert.equal(linkOf(platformById('wechat'), wechat!), wechat, 'one kept already stays as it is');
+  const channels = linkOf(platformById('channels'), '河流在做片');
+  assert.equal(platformOf(channels!).id, 'channels');
+  assert.equal(contactId(channels!), '河流在做片');
+  assert.equal(linkOf(platformById('wechat'), 'two words'), null);
+  assert.equal(contactId('https://river.studio/'), null);
+});
+
+test('a reel is a Vimeo page, or any address chosen as the reel', () => {
+  assert.equal(platformOf('https://vimeo.com/123456').id, 'reel');
+  const reel = linkOf(platformById('reel'), 'river.studio/reel');
+  assert.equal(reel, 'https://river.studio/reel#reel');
+  assert.equal(platformOf(reel!).id, 'reel');
+  assert.equal(linkWords(reel!), 'river.studio/reel');
+  assert.equal(linkOf(platformById('reel'), 'https://vimeo.com/123456?share=copy'), 'https://vimeo.com/123456');
+  assert.equal(platformOf('https://river.studio/reel').id, 'website', 'the same address not chosen as the reel is a website');
 });
