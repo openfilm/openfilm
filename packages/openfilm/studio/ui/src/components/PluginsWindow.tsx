@@ -143,8 +143,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
-        <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
-          crumbs={committed && !page ? [{ label: t('communityHome.searchCrumb') }]
+        <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null}
+          /* one's own page: back to it from a work opened in it (a film, a pack, a skill), which stays in it */
+          onHome={() => { leaveSearch(); if (own !== null) showPluginsPage(null); else showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
+          crumbs={own !== null ? (page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])
+            : committed && !page ? [{ label: t('communityHome.searchCrumb') }]
             : [
               /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */
               ...(where && line !== 'featured' ? [{ label: where, onPick: () => { leaveSearch(); showPluginsLine(line.startsWith('author:') ? line : shown); } }] : []),

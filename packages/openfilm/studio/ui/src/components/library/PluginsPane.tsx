@@ -600,7 +600,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       const packed = new Set((library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone).flatMap((p) => packItems(library, p).map((it) => it.id)));
       const alone = theirThings.filter((it) => !packed.has(it.id));
       const resources: CreatorResource[] = [
-        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => openExample(e.id) })),
+        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) })),
         ...mine.map((k): CreatorResource => ({
           key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
           cover: (hover) => (isPlugin(k) ? <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={pluginOfSkill(k)} size={64} /></span>
@@ -613,6 +613,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             key: `pack:${p.id}`, kind: 'packs', title: nameOf(p.name, lang), entry: packEntry(p),
             meta: p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep')),
             corner: t('communityHome.cardItems').replace('{n}', String(held.length || p.count)),
+            users: stats[p.id]?.installs ?? null,
             cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
           };
         }),

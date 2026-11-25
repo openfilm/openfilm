@@ -1,6 +1,8 @@
 /* The Community's pages in the desktop sidebar (CommunityHome, ModelBenchmark): one column, the window's lines and
    the text's own shades; the pictures carry the colour. */
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* the scrollbar's room kept whether or not the page is long enough to scroll: what is shown never moves sideways
+   (a tab with fewer works, a page that loads) */
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .column { width: 100%; max-width: 1240px; margin: 0 auto; padding: 4px 32px 72px; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -310,12 +312,15 @@
 .profileTabs { display: flex; align-items: stretch; gap: 12px; margin: 18px 0 0; padding-right: 4px; border-bottom: 1px solid var(--frame-line); }
 .profileTabList { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .profileTabs button[role='tab'] { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; height: 53px; padding: 0 20px; color: var(--text-muted); font-size: 15px; font-weight: 500; transition: background .15s ease; }
-.profileTabs button[role='tab'] > span { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 100%; }
+.profileTabs button[role='tab'] > span { position: relative; display: inline-grid; align-content: center; height: 100%; }
+/* each tab as wide as its word in bold, shown or not: picking one moves none of the others */
+.profileTabs button[role='tab'] > span::before { grid-area: 1 / 1; height: 0; overflow: hidden; font-weight: 700; visibility: hidden; content: attr(data-label); }
+.profileTabs button[role='tab'] > span > b { grid-area: 1 / 1; font-weight: inherit; }
 .profileCount { flex: none; align-self: center; margin-left: auto; color: var(--text-muted); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .profileCount + .profileSort { margin-left: 0; }
 .profileTabs button[role='tab']:hover { background: var(--bg-hover); }
 .profileTabs button[aria-selected='true'] { color: var(--text); font-weight: 700; }
-.profileTabs button[aria-selected='true'] > span::after { position: absolute; right: 0; bottom: 0; left: 0; min-width: 40px; height: 4px; border-radius: 999px; background: var(--accent); content: ''; }
+.profileTabs button[aria-selected='true'] > span::after { position: absolute; bottom: 0; left: 50%; width: max(100%, 40px); height: 4px; transform: translateX(-50%); border-radius: 999px; background: var(--accent); content: ''; }
 .profileTabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .profileBody { padding: 22px 4px 0; }
 .profileBody .makerKinds { margin-bottom: 18px; }
@@ -326,7 +331,11 @@
 .resources { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px 22px; }
 .resource { display: flex; flex-direction: column; min-width: 0; text-align: start; color: inherit; }
 .resourceTitle { margin-top: 10px; color: var(--text); font-size: 14.5px; font-weight: 600; line-height: 1.35; }
-.resourceMeta { min-width: 0; margin-top: 3px; color: var(--text-muted); font-size: 13px; line-height: 1.4; }
+.resourceMeta { min-width: 0; margin-top: 2px; color: var(--text-muted); font-size: 13px; line-height: 1.4; }
+/* its numbers, always there: likes, gets, comments */
+.resourceStats { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
+.resourceStat { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.resourceStat[data-on] { color: #ff5c76; }
 .resourceFrame { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--frame-line); border-radius: 12px; background: var(--bg-field); transition: border-color .15s ease; }
 .resourceFrame img, .resourceFrame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .resource:hover .resourceFrame { border-color: color-mix(in srgb, var(--text) 30%, transparent); }

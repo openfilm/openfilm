@@ -9,7 +9,7 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, FileText, Film, Flag, Globe, Heart, Info, Link2, MapPin, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Download, Ellipsis, FileText, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
@@ -434,7 +434,7 @@ export interface CreatorResource {
   corner?: string | null;
   /** its picture; `hover`: the pointer is over it (a film plays) */
   cover: (hover: boolean) => React.ReactNode;
-  /** how many people added it, when the Community counts it */
+  /** how many got it (a pack, a skill, a plugin: what is got; null: not counted yet); none for what is not got */
   users?: number | null;
   /** it as the Community names it (its likes are counted under it); none: not the Community's */
   entry?: string | null;
@@ -517,22 +517,27 @@ export function VerifiedTick({ size = 16, className }: { size?: number; classNam
 const KIND_MARK: Record<CreatorKind, LucideIcon> = { packs: Boxes, films: Clapperboard, tutorials: FileText, plugins: Puzzle, skills: Sparkles, things: Shapes };
 
 /**
- * One of a maker's works, as a video site's and Figma's cards are: its picture large (what sort it is in its top
- * corner where sorts are mixed, `kindShown`; a film's length or a pack's count in its bottom corner), its name, then
- * one line in words: what it is, how many like it, how many installed it (none said when none).
+ * One of a maker's works, as Figma's and Dribbble's cards are: its picture large (what sort it is in its top corner
+ * where sorts are mixed, `kindShown`; a film's length or a pack's count in its bottom corner), its name, what it is,
+ * then its numbers, always there (zero too) for judging it at a glance: how many like it, how many got it (what is
+ * got: packs, skills, plugins), how many said something; each says its word when pointed at.
  */
 function ResourceCard({ resource, kindShown = false }: { resource: CreatorResource; kindShown?: boolean }) {
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
   const [hover, setHover] = React.useState(false);
-  const likes = resource.entry ? social.counts[resource.entry]?.likes ?? 0 : 0;
+  const counted = resource.entry ? social.counts[resource.entry] : undefined;
+  const likes = counted?.likes ?? 0;
+  const comments = counted?.comments ?? 0;
+  const liked = resource.entry ? social.liked.has(resource.entry) : false;
   const Kind = KIND_MARK[resource.kind];
-  const line = [
-    resource.meta ?? (kindShown ? null : t(`communityHome.creatorKind_${resource.kind}`)),
-    likes ? t('communityHome.cardLikes').replace('{n}', compact(likes, language)) : null,
-    resource.users ? t('communityHome.cardInstalls').replace('{n}', compact(resource.users, language)) : null,
-  ].filter(Boolean).join(' · ');
+  const what = resource.meta ?? t(`communityHome.creatorKind_${resource.kind}`);
+  const stat = (key: string, Icon: LucideIcon, n: number, word: string, on = false) => (
+    <span key={key} className={styles.resourceStat} data-on={on || undefined} title={t(word).replace('{n}', n.toLocaleString(language))} data-stat={key}>
+      <Icon size={14} strokeWidth={1.9} fill={on ? 'currentColor' : 'none'} aria-hidden />{compact(n, language)}
+    </span>
+  );
   return (
     <button type="button" className={styles.resource} onClick={resource.onOpen} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} data-creator-resource={resource.key}>
       <span className={styles.resourceFrame}>
@@ -541,7 +546,12 @@ function ResourceCard({ resource, kindShown = false }: { resource: CreatorResour
         {resource.corner ? <span className={styles.resourceCorner}>{resource.corner}</span> : null}
       </span>
       <span className={`${styles.resourceTitle} ${styles.ellipsis}`}>{resource.title}</span>
-      {line ? <span className={`${styles.resourceMeta} ${styles.ellipsis}`}>{line}</span> : null}
+      <span className={`${styles.resourceMeta} ${styles.ellipsis}`}>{what}</span>
+      <span className={styles.resourceStats}>
+        {stat('likes', Heart, likes, 'communityHome.statLikesTip', liked)}
+        {resource.users !== undefined ? stat('gets', Download, resource.users ?? 0, 'communityHome.statGetsTip') : null}
+        {stat('comments', MessageCircle, comments, 'communityHome.statCommentsTip')}
+      </span>
     </button>
   );
 }
@@ -692,9 +702,9 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
         {resources.length ? (
           <div className={styles.profileTabs}>
             <div role="tablist" aria-label={shownName} className={styles.profileTabList}>
-              <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span>{t('communityHome.profileAll')}</span></button>
+              <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span data-label={t('communityHome.profileAll')}><b>{t('communityHome.profileAll')}</b></span></button>
               {kinds.length > 1 ? kinds.map((k) => (
-                <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span>{label(k)}</span></button>
+                <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span data-label={label(k)}><b>{label(k)}</b></span></button>
               )) : null}
             </div>
             {/* how many the tab shown has, beside the order */}
