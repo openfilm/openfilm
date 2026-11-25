@@ -575,7 +575,8 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   /* the list of their followers, or of those they follow, open over the page */
   const [peopleOpen, setPeopleOpen] = React.useState<'followers' | 'following' | null>(null);
   const official = byOpenFilm(name);
-  const shownName = official ? 'OpenFilm' : profile?.displayName || makerName(name);
+  /* the name its owner gave the page, OpenFilm's own too (it is an account its owner edits); else its @name */
+  const shownName = profile?.displayName || makerName(name);
   const link = `https://openfilm.dev/@${name}`;
   const say = (text: string) => { setSaid(text); window.setTimeout(() => setSaid(null), 2400); };
   const copy = async (text: string, done: string) => { try { await navigator.clipboard.writeText(text); say(done); } catch { /* not copied */ } };
