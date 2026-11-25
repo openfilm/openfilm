@@ -40,6 +40,9 @@
 :global([data-host-titlebar-inset='none']) .header[data-sidebar-docked] { --corner-inset: 13px; }
 .windowInset { flex: none; width: var(--corner-inset); align-self: stretch; }
 .sidebarCorner { position: absolute; inset: 0 auto 0 0; z-index: 2; -webkit-app-region: no-drag; app-region: no-drag; }
+/* placed from the bar's top, not its padding: under macOS's 1px outline, as the bar's own content is (padding-top
+   above), so the sidebar's button and the steps are on the middle the page's title and the window's controls are on */
+:global([data-host-titlebar-inset='controls']) .sidebarCorner { top: 1px; }
 .cornerHole { position: absolute; inset: 0 auto 0 0; width: var(--corner-width); pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
 /* the steps back and on (components/SidePage SideSteps): right of the sidebar's button, or at the docked sidebar's top
    right (placed where they are drawn) */

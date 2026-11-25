@@ -19,6 +19,7 @@ import * as React from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
+import { shortcutHint } from '@/lib/shortcut-hint';
 import { useT } from '@/i18n';
 import { useSideHistory } from '@/lib/side-history';
 import './SidePage.css';
@@ -73,20 +74,24 @@ export function SidePageBar({ children, className = '', ...rest }: React.HTMLAtt
 }
 
 /**
- * The steps back and on: one history for all the sidebar's pages (lib/side-history), so they go across pages. Drawn
- * once, in the window's corner (shell/top-bar): at the docked sidebar's top right, or right of the sidebar's button
- * while it is put away. Thin chevrons, there even with nowhere to go, the one with none faint (as Codex's). `page`: one
- * of the sidebar's pages is shown; with none (a project's chat and editor), Back shows the page left last.
+ * The steps back and on (⌘[ and ⌘]): one history for the whole window, its conversations and the sidebar's pages
+ * (lib/side-history), so they go across all of it. Drawn once, in the window's corner (shell/top-bar): at the docked
+ * sidebar's top right, or right of the sidebar's button while it is put away. Thin chevrons, there even with nowhere to
+ * go, the one with none faint (as Codex's); pointed at, each says its name and its key.
  */
-export function SideSteps({ page, disabled = false, className = '', style }: {
-  page: boolean; disabled?: boolean; className?: string; style?: React.CSSProperties | undefined;
+export function SideSteps({ disabled = false, className = '', style }: {
+  disabled?: boolean; className?: string; style?: React.CSSProperties | undefined;
 }) {
   const t = useT();
-  const { back, forward } = useSideHistory(page);
+  const { back, forward } = useSideHistory();
   return (
     <div className={className} style={style} data-side-steps="">
-      <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityBack')} title={t('desktopNavigation.communityBack')} disabled={disabled || !back} onClick={back}><ChevronLeft size={18} strokeWidth={1.65} aria-hidden /></button>
-      <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityForward')} title={t('desktopNavigation.communityForward')} disabled={disabled || !forward} onClick={forward}><ChevronRight size={18} strokeWidth={1.65} aria-hidden /></button>
+      <Tooltip label={t('desktopNavigation.communityBack')} shortcut={shortcutHint('[', { mod: true })} side="bottom">
+        <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityBack')} aria-keyshortcuts="Meta+BracketLeft" disabled={disabled || !back} onClick={back}><ChevronLeft size={18} strokeWidth={1.65} aria-hidden /></button>
+      </Tooltip>
+      <Tooltip label={t('desktopNavigation.communityForward')} shortcut={shortcutHint(']', { mod: true })} side="bottom">
+        <button type="button" className="side-page-step" aria-label={t('desktopNavigation.communityForward')} aria-keyshortcuts="Meta+BracketRight" disabled={disabled || !forward} onClick={forward}><ChevronRight size={18} strokeWidth={1.65} aria-hidden /></button>
+      </Tooltip>
     </div>
   );
 }

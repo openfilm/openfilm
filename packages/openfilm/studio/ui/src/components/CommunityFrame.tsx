@@ -30,7 +30,8 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
   home: string;
   onHome: () => void;
   /** where one is after it: a place, then one thing's page */
-  crumbs: readonly string[];
+  /** the levels under the Community's home: each one above where one is goes there (`onPick`); the last is where one is */
+  crumbs: readonly { label: string; onPick?: () => void }[];
   search: { value: string; onChange: (value: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; onFocus?: () => void };
   /** Publish, at the bar's right after the search: a menu of what to publish (as a studio's Create) */
   publishMenu: readonly CommunityMenuItem[];
@@ -66,8 +67,10 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
         <nav className="side-page-way" aria-label={home}>
           {bare ? <span aria-current="page">{home}</span> : <>
             <button type="button" aria-current={crumbs.length ? undefined : 'page'} onClick={onHome}>{home}</button>
-            {crumbs.map((crumb, index) => <React.Fragment key={`${index}:${crumb}`}>
-              <ChevronRight size={12} aria-hidden /><span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{crumb}</span>
+            {crumbs.map((crumb, index) => <React.Fragment key={`${index}:${crumb.label}`}>
+              <ChevronRight size={12} aria-hidden />
+              {index < crumbs.length - 1 && crumb.onPick ? <button type="button" onClick={crumb.onPick}>{crumb.label}</button>
+                : <span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{crumb.label}</span>}
             </React.Fragment>)}
           </>}
         </nav>

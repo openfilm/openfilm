@@ -144,8 +144,13 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
         <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
-          crumbs={committed && !page ? [t('communityHome.searchCrumb')]
-            : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [pageTitle ?? t('desktopNavigation.libDetails')] : [])]}
+          crumbs={committed && !page ? [{ label: t('communityHome.searchCrumb') }]
+            : [
+              /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */
+              ...(where && line !== 'featured' ? [{ label: where, onPick: () => { leaveSearch(); showPluginsLine(line.startsWith('author:') ? line : shown); } }] : []),
+              ...(below ? [{ label: below, onPick: () => { leaveSearch(); showPluginsLine(line, line.startsWith('kind:') ? null : sub ?? null); } }] : []),
+              ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : []),
+            ]}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
           publishLabel={t('communityHome.publishShort')} publishMenu={publishItems}
           chips={[

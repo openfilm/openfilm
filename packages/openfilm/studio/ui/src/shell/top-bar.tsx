@@ -47,6 +47,7 @@ import { SettingsModal } from '@/components/settings/SettingsModal';
 import { useSettings } from '@/components/settings/use-settings';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
+import { shortcutHint } from '@/lib/shortcut-hint';
 import { UpdateButton, WebUpdateButton } from '@/components/UpdateButton';
 import { commandTo, topBarTools } from '@/studio/hub';
 import type { useProjectFrame } from './ProjectFrame';
@@ -286,17 +287,47 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
   };
-  /* the sidebar pages' one history (lib/side-history): Back or Forward to a page not shown shows it */
+  /* the window's one history (lib/side-history): Back or Forward to a page not shown shows it; to a conversation, opens
+     it (in its project's tab) */
   const showRef = React.useRef(showPage);
   showRef.current = showPage;
-  React.useEffect(() => { sideHistory.setShow((to) => showRef.current(to)); return () => sideHistory.setShow(null); }, []);
+  React.useEffect(() => {
+    sideHistory.attach({
+      show: (to) => showRef.current(to),
+      project: frame.projectId,
+      openChat: (project, session) => {
+        if (project === frame.projectId && navigation.get()?.current === session) return;
+        void navigation.open(project, session);
+      },
+    });
+    return () => sideHistory.attach(null);
+  }, [frame.projectId, navigation]);
+  /* the conversation shown, with no page over it: where this page is, a step of the history (not known yet: undefined) */
+  const [session, setSession] = React.useState<string | null | undefined>(() => {
+    const now = navigation.get();
+    return now && now.projectId === frame.projectId ? now.current : undefined;
+  });
+  React.useEffect(() => navigation.subscribe(() => {
+    const now = navigation.get();
+    if (now && now.projectId === frame.projectId) setSession(now.current);
+  }), [navigation, frame.projectId]);
+  React.useEffect(() => {
+    if (!home && page === null && frame.projectId && session !== undefined) sideHistory.here({ page: 'chat', project: frame.projectId, session });
+  }, [home, page, frame.projectId, session]);
   /* the person's Community page read as the window opens: it is there at once when they open it */
   React.useEffect(() => { prefetchOwnProfile(); }, []);
-  /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window */
+  /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window; ⌘[ and ⌘] back and on (as Codex
+     and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
   const [searching, setSearching] = React.useState(false);
+  const toggleSidebar = React.useRef(() => {});
+  toggleSidebar.current = frame.layoutEditing ? () => {} : sidebar.toggle;
   React.useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented) return;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      const steps = event.code === 'BracketLeft' || event.key === '[' ? sideHistory.back : event.code === 'BracketRight' || event.key === ']' ? sideHistory.forward : null;
+      if (steps) { event.preventDefault(); steps(); return; }
+      if (event.code === 'Backslash' || event.key === '\\') { event.preventDefault(); toggleSidebar.current(); return; }
+      if (event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
       setSearching(open => !open);
     };
@@ -341,8 +372,9 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
      pointer passing over it), then the steps back and on through the sidebar's pages (lib/side-history) */
   const corner = <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
     <div aria-hidden className={tabStyles.windowInset} />
+    <Tooltip label={t(docked ? 'desktopNavigation.sidebarHide' : 'desktopNavigation.sidebarShow')} shortcut={shortcutHint('\\', { mod: true })} side="bottom">
     <button ref={sidebar.trigger} type="button" data-project-sidebar-trigger aria-controls={open ? id : undefined}
-      aria-label={t('projectBrowser.sidebar')} title={t('projectBrowser.sidebar')} aria-expanded={open}
+      aria-label={t('projectBrowser.sidebar')} aria-keyshortcuts="Meta+Backslash" aria-expanded={open}
       disabled={frame.layoutEditing} className={tabStyles.cornerButton}
       onClick={event => { sidebar.toggle(); if (!docked && event.detail === 0) sidebar.focusFirst(); }}
       onKeyDown={event => {
@@ -353,7 +385,8 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       }}>
       <span className={tabStyles.cornerIcon} aria-hidden />
     </button>
-    <SideSteps page={page !== null} disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
+    </Tooltip>
+    <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}

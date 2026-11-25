@@ -329,10 +329,15 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     : collection ? t(collection.rule ? 'desktopNavigation.libSmartNote' : 'desktopNavigation.libCollectionNote')
     : tag ? t('desktopNavigation.libTagNote') : spot === 'film' ? t('desktopNavigation.libInFilmNote') : spot === 'recent' ? t('desktopNavigation.libRecentNote') : spot === 'starred' ? t('desktopNavigation.libStarredNote')
     : spot === 'unused' ? t('desktopNavigation.libUnusedNote') : spot === 'duplicates' ? t('desktopNavigation.libDuplicatesNote') : kindPlace ? undefined : t('desktopNavigation.libraryNote');
+  /* 素材 › a kind › one of its packs (cat:<kind>:<group>): the pack's name after the kind's, the kind a way back to it */
+  const packGroup = kindSpot ? spot.split(':')[2] : undefined;
+  const packNames = packGroup ? libraryIndex?.groups[kindSpot!.cat as keyof typeof libraryIndex.groups]?.find((g) => g.id === packGroup)?.name : undefined;
+  const packName = packNames ? (packNames as Record<string, string | undefined>)[language] ?? packNames.en : null;
   const way = <>
     <button type="button" onClick={() => choose('all')}>{t('desktopNavigation.library')}</button>
     <ChevronRight size={12} aria-hidden />
-    {crumbs.length || (paneSpot && opened) ? <button type="button" onClick={() => (opened ? setOpened(null) : go(''))}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
+    {packName ? <><button type="button" onClick={() => choose(`cat:${kindSpot!.cat}`)}>{placeName}</button><ChevronRight size={12} aria-hidden /><span aria-current="page">{packName}</span></>
+      : crumbs.length || (paneSpot && opened) ? <button type="button" onClick={() => (opened ? setOpened(null) : go(''))}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
     {paneSpot && opened ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{openedTitle ?? '…'}</span></> : null}
     {crumbs.map((name, index) => {
       const path = crumbs.slice(0, index + 1).join('/');
