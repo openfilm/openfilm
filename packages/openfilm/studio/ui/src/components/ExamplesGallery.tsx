@@ -236,8 +236,10 @@ function ExampleCard({ example, label, onOpen }: { example: Example; label: stri
  * An example on its own: its preview with sound, its parts on a strip (one picked by a click, a stretch by dragging
  * across them; none: the whole film), and what to do with it.
  */
-export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, categoryLabel, className = 'px-6 pb-10' }: {
+export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, categoryLabel, className = 'px-6 pb-10', children }: {
   example: Example; onStart: (example: Example) => void;
+  /** what goes under it, before its comments: on its Community page, the document it goes with */
+  children?: React.ReactNode;
   /** the room round it (none in the Community's page, which has its own column) */
   className?: string;
   onReference?: (example: Example, part: ExamplePart) => void; categoryLabel: (c: string) => string;
@@ -255,6 +257,15 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
     return () => { live = false; };
   }, [example.id]);
   const fileUrl = React.useCallback((path: string) => `/api/examples/${encodeURIComponent(example.id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, [example.id]);
+  /* a film shared from OpenFilm has no preview of its own in the index: the film it renders to, kept in its folder, plays instead */
+  const [rendered, setRendered] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    setRendered(null);
+    if (!example.video && example.shared) sourcesApi.exampleVideo(example.id).then((url) => { if (live) setRendered(url); }, () => {});
+    return () => { live = false; };
+  }, [example.id, example.video, example.shared]);
+  const playable = example.video ?? rendered;
   const showCanvas = view === 'canvas' && board;
   const video = React.useRef<HTMLVideoElement>(null);
   const [part, setPart] = React.useState<ExamplePart>(null);
@@ -295,7 +306,7 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
             </div>
           ) : (
             <div className="relative aspect-video overflow-hidden rounded-[12px] bg-black ring-1 ring-[var(--border)]">
-              {example.video ? <video ref={video} src={example.video} poster={example.poster ?? undefined} controls playsInline className="absolute inset-0 h-full w-full object-contain" />
+              {playable ? <video ref={video} src={playable} poster={example.poster ?? undefined} controls playsInline className="absolute inset-0 h-full w-full object-contain" />
                 : <Picture example={example} playing={false} fit="contain" />}
             </div>
           )}
@@ -367,6 +378,7 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
             : <a href={example.url} target="_blank" rel="noreferrer" className="mt-auto flex items-center gap-1.5 pt-6 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]"><ExternalLink size={13} />{t('gallery.viewSource')}</a>}
         </div>
       </div>
+      {children}
       {entry ? <div className="max-w-[760px]"><CommentsSection entry={entry} /></div> : null}
     </div>
   );

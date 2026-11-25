@@ -50,7 +50,7 @@ import { sealKeysWith, sealPlainKeys } from './keys.mjs';
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
-import { exampleFile, exampleFolder, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
+import { exampleFile, exampleFolder, filmVideo, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { ensurePlayback, ensureProxies, playChecks, readyProxy } from './proxies.mjs';
@@ -850,6 +850,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* an example's folder on this computer, to point an agent at (examples.mjs exampleFolder) */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'folder' && req.method === 'POST') {
       return json(res, 200, { folder: await exampleFolderHere(decodeURIComponent(parts[1])) });
+    }
+    /* the film an example renders to (examples.mjs filmVideo), played on its page: its path in its folder, or null */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'video' && req.method === 'GET') {
+      return json(res, 200, { path: filmVideo(await exampleFolderHere(decodeURIComponent(parts[1]))) });
     }
     /* an example's canvas, when it has one (null: none), and the files it shows: looked at, not changed */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'canvas' && req.method === 'GET') {

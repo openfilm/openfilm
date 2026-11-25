@@ -65,6 +65,12 @@ export const EXAMPLE_PAGE = 'example:';
 export function openExample(id: string): void { openPlugins({ line: 'examples', page: `${EXAMPLE_PAGE}${id}` }); }
 
 /**
+ * A document of the Community opened (a tutorial, the notes on a film, a tip, an essay): the Tutorials place, read
+ * there (library/CommunityHome TutorialsPage), by its maker and name as the place's sub-level.
+ */
+export function openTutorial(owner: string, name: string): void { openPlugins({ line: 'tutorials', sub: `${owner}/${name}` }); }
+
+/**
  * An example's canvas laid down on the project's own, from its page: the page of a project says how (shell/top-bar
  * sets it); none, the page does not offer it.
  */

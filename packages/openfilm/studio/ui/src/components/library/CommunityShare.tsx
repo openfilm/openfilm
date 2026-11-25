@@ -21,7 +21,7 @@ import {
 } from '@/lib/community-share';
 import { SourceError } from '@/lib/project-sources';
 import { tutorialAgain, tutorialsApi, type TutorialDraft } from '@/lib/community-tutorials';
-import { Markdown } from './Markdown';
+import { ArticleBody, DOC_KINDS, docKindOf, parseDoc, tagsWithKind, type DocKind } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 
@@ -468,6 +468,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
   /* a new one's draft, or the listed one's own (its next version: the same name) */
   const draft = useDraft<Draft>(start ? `tutorial:${start.name}` : 'tutorial');
   const [w, setW] = React.useState<Draft>(() => draft.kept ?? start ?? { title: '', about: '', body: '', tags: '', license: 'CC0-1.0', cover: null, pictures: [], film: '', notes: '', name: '' });
+  const kind: DocKind = w.kind ?? docKindOf(wordsOf(w.tags));
   const set = (patch: Partial<Draft>) => setW((now) => ({ ...now, ...patch }));
   React.useEffect(() => { draft.keep(w); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (sharing.done) draft.clear(); }, [sharing.done]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -503,7 +504,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
     const name = w.name || namesFor([{ title: w.title, media: 'tutorial' }])[0] || `tutorial-${Date.now().toString(36)}`;
     if (!w.name) set({ name });
     sharing.start(tutorialsApi.share({
-      language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body: w.body.trim(), tags: wordsOf(w.tags), license: w.license,
+      language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body: w.body.trim(), tags: tagsWithKind(kind, wordsOf(w.tags)), license: w.license,
       cover: w.cover, pictures: used, ...(film ? { film: `example:${film[1]!.toLowerCase()}/${film[2]!.toLowerCase()}` } : {}), ...(w.notes.trim() ? { notes: w.notes.trim() } : {}),
     }));
   };
@@ -515,6 +516,13 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
       <YouStep state={you} />
       <Step n={2} title={t('tutorial.write')} done={written}>
         <fieldset disabled={sharing.busy || sharing.done} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t('article.formKind')}>
+            <span className="mr-1 text-[13px] text-[var(--text-muted)]">{t('article.formKind')}</span>
+            {DOC_KINDS.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => set({ kind: k })}
+                className={`h-7 rounded-full px-3 text-[13px] transition ${kind === k ? 'bg-[var(--text)] text-[var(--bg-app)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t(`article.kind_${k}`)}</button>
+            ))}
+          </div>
           <input value={w.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder={t('tutorial.title')} aria-label={t('tutorial.title')} className={`${FIELD} w-full`} />
           <textarea value={w.about} onChange={(e) => set({ about: e.target.value })} maxLength={300} rows={2} placeholder={t('tutorial.about')} aria-label={t('tutorial.about')} className={`${FIELD} h-auto w-full resize-y py-2`} />
           <div className="mt-2 flex items-center gap-2">
@@ -527,7 +535,7 @@ export function TutorialShareFlow({ start = null, onDone }: { start?: TutorialDr
             <input ref={pictureInput} type="file" accept="image/*" multiple hidden onChange={(e) => { const files = e.currentTarget.files; void keep(files, putPicture); e.currentTarget.value = ''; }} />
           </div>
           {preview ? (
-            <div className="min-h-[240px] rounded-[8px] border border-[var(--border)] px-4 py-2"><Markdown text={w.body} picture={(path) => shown.get(path.toLowerCase()) ?? null} /></div>
+            <div className="min-h-[240px] rounded-[8px] border border-[var(--border)] px-5 py-4"><ArticleBody blocks={parseDoc(w.body).blocks} picture={(path) => shown.get(path.toLowerCase()) ?? null} /></div>
           ) : (
             <textarea ref={area} value={w.body} onChange={(e) => set({ body: e.target.value })} maxLength={50_000} rows={14} placeholder={t('tutorial.body')} aria-label={t('tutorial.body')}
               className={`${FIELD} h-auto w-full resize-y py-2 font-mono text-[13px] leading-[20px]`} />

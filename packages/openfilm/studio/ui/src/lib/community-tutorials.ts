@@ -76,6 +76,8 @@ export const tutorialsApi = {
 export interface TutorialDraft {
   name: string; title: string; about: string; body: string; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
   cover: string | null; pictures: Array<{ id: string; as: string }>; film: string; notes: string;
+  /** what it is (library/Article DocKind), kept as its first tag when shared; none: read from its tags */
+  kind?: 'tutorial' | 'notes' | 'tips' | 'essay';
 }
 /** One of the person's listed tutorials made a draft again (its pictures fetched and kept here), to share its next version. */
 export const tutorialAgain = (owner: string, name: string) => call<{ draft: TutorialDraft }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/again`, { method: 'POST' }).then((r) => r.draft);

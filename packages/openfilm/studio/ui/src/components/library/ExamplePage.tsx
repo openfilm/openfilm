@@ -14,6 +14,29 @@ import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
 import { ExampleDetail, type ExamplePart } from '../ExamplesGallery';
 import { GitHubDialog } from '../ProjectSources';
 import { useInSidePage } from '../SidePage';
+import { tutorialsApi, type CommunityTutorial, type CommunityTutorialRead } from '@/lib/community-tutorials';
+import { ArticleBody, ArticleLayout, ArticleToc, articleStyles, docKindOf, parseDoc, readingMinutes } from './Article';
+
+/** The document a shared film goes with (a tutorial of the Community naming it as its film), set under it. */
+function FilmDocument({ meta, read }: { meta: CommunityTutorial; read: CommunityTutorialRead }) {
+  const t = useT();
+  const doc = React.useMemo(() => parseDoc(read.body), [read.body]);
+  const pictures = React.useMemo(() => new Map(read.pictures.map((p) => [p.path.toLowerCase(), p.url])), [read.pictures]);
+  const kind = docKindOf(meta.tags);
+  return (
+    <section className="mt-14 border-t border-[var(--border)] pt-11" data-film-document={`${meta.owner}/${meta.name}`}>
+      <ArticleLayout aside={<ArticleToc headings={doc.headings} />}>
+        <p className={articleStyles.kicker}>
+          <span className={articleStyles.kind}>{t(`article.kind_${kind}`)}</span>
+          <span>{t('article.minutes').replace('{n}', String(readingMinutes(read.body)))}</span>
+        </p>
+        <h2 className={articleStyles.title} style={{ fontSize: 27 }}>{read.title}</h2>
+        {read.about ? <p className={articleStyles.lede}>{read.about}</p> : null}
+        <div className="mt-8"><ArticleBody blocks={doc.blocks} picture={(path) => pictures.get(path.toLowerCase()) ?? null} /></div>
+      </ArticleLayout>
+    </section>
+  );
+}
 
 export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: string | null; onBack: () => void }) {
   const t = useT();
@@ -21,6 +44,23 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const [examples, setExamples] = React.useState<Example[] | null>(() => seenExamples());
   React.useEffect(() => { let live = true; void sourcesApi.examples().then((list) => { if (live) setExamples(list); }); return () => { live = false; }; }, []);
   const example = examples?.find((e) => e.id === id) ?? null;
+  /* the document it goes with: a tutorial of the Community whose film is this one (an example shared from OpenFilm,
+     `<owner>.<name>` here, `example:<owner>/<name>` there) */
+  const [doc, setDoc] = React.useState<{ meta: CommunityTutorial; read: CommunityTutorialRead } | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    setDoc(null);
+    const dot = id.indexOf('.');
+    if (dot < 1) return () => { live = false; };
+    const film = `example:${id.slice(0, dot)}/${id.slice(dot + 1)}`;
+    void tutorialsApi.list().then(async (list) => {
+      const meta = list.find((d) => d.film === film);
+      if (!meta || !live) return;
+      const read = await tutorialsApi.read(meta.owner, meta.name);
+      if (live) setDoc({ meta, read });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [id]);
   /* "Start from this": the film got into a new project, which is then opened (the Community is left for it) */
   const [getting, setGetting] = React.useState<Example | null>(null);
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -54,7 +94,9 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
         {example ? (
           <ExampleDetail key={example.id} example={example} className="" categoryLabel={kindLabel}
             onStart={(e) => setGetting(e)}
-            {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})} />
+            {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}>
+            {doc ? <FilmDocument meta={doc.meta} read={doc.read} /> : null}
+          </ExampleDetail>
         ) : (
           <p role="status" className="py-14 text-center text-[13px] text-[var(--text-muted)]">{examples ? t('gallery.empty') : t('gallery.loading')}</p>
         )}

@@ -34,7 +34,7 @@
  */
 import { wordsOf } from './community-words.mjs';
 import { hostedAddress } from './fetch-hosted.mjs';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -380,6 +380,23 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * The film an example renders to, to play on its page: a video at the top of its folder that film.html does not play
+ * itself (the project's own render, which `openfilm render` writes beside film.html), the largest if there are several;
+ * null when it has none. @param {string} folder @returns {string | null}
+ */
+export function filmVideo(folder) {
+  let film = '';
+  try { film = readFileSync(join(folder, 'film.html'), 'utf8'); } catch { return null; }
+  let best = null, bytes = 0;
+  for (const name of readdirSync(folder)) {
+    if (!/\.(mp4|webm|mov|m4v)$/i.test(name) || film.includes(name)) continue;
+    const size = statSync(join(folder, name)).size;
+    if (size > bytes) { best = name; bytes = size; }
+  }
+  return best;
+}
 
 /**
  * An example's folder on this computer, for an agent to read how it is made (a part of it pointed at from the chat):
