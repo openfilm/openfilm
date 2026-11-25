@@ -27,8 +27,9 @@ import styles from './DesktopNavigation.module.css';
 
 type OpenChat = (project: string, session: string | null) => void;
 /** A page the sidebar shows right of it, in place of the chat and the editor. */
-/** `profile`: the person's own Community profile (from the account menu), none of the sidebar's places lit */
-export type SidePage = 'projects' | 'community' | 'library' | 'profile';
+/** `profile`: the person's own Community profile (from the account menu); `studio`: their creator studio (its dashboard,
+    works, comments, followers); none of the sidebar's places lit for either */
+export type SidePage = 'projects' | 'community' | 'library' | 'profile' | 'studio';
 /* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** the search's key, as the system writes it */

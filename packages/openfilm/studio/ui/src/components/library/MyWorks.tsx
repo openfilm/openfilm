@@ -23,7 +23,7 @@ type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'drafts' | 'withdrawn'
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
 const KIND_ICON = { pack: Boxes, media: Boxes, film: Clapperboard, tutorial: BookOpen, skill: Puzzle, workbench: Puzzle, connector: Puzzle } as const;
 const kindOf = (w: Pick<Work, 'kind'>): Exclude<Kind, 'all'> => (w.kind === 'media' ? 'pack' : w.kind === 'connector' ? 'workbench' : w.kind);
-const TONE: Record<string, string> = {
+export const TONE: Record<string, string> = {
   listed: 'text-[#2fbf71] before:bg-[#2fbf71]',
   reviewing: 'text-[var(--accent)] before:bg-[var(--accent)]',
   uploading: 'text-[var(--accent)] before:bg-[var(--accent)]',
@@ -42,8 +42,8 @@ export interface WorkLook {
 }
 
 /** A draft of a share form kept on this computer (PublishFlows useDraft): what it is, its words, how to go on. */
-interface Draft { at: string; title: string; kind: 'pack' | 'tutorial'; key: string; start: () => void }
-function readDrafts(): Draft[] {
+export interface Draft { at: string; title: string; kind: 'pack' | 'tutorial'; key: string; start: () => void }
+export function readDrafts(): Draft[] {
   const out: Draft[] = [];
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -179,7 +179,7 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
 }
 
 /** No work yet: what one may publish, each its own way in (a film's notes once a film of theirs is listed: not yet). */
-function FirstWork() {
+export function FirstWork() {
   const t = useT();
   const kinds: Array<[PublishKind, typeof Boxes]> = [['pack', Boxes], ['film', Clapperboard], ['code', Puzzle]];
   return (

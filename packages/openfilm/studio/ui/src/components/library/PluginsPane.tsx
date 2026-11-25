@@ -48,6 +48,7 @@ import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { CommunityHome, CreatorCard, CreatorPage, MakerMark, CreatorsPage, ProfileStart, Shelf as HomeShelf, TutorialsPage, type CreatorResource } from './CommunityHome';
+import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview } from './CreatorStudio';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, KindIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -195,7 +196,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const agents = useAgentExtras(line === 'plugins' || line === 'skills');
   /* one's own profile, for the account menu's way to it (`me`) */
   const providers = useProviders();
-  const me = useOwnProfile(line === 'me');
+  /* the person's own Community page: theirs to show, and the creator studio's (who they are at its side, their followers) */
+  const me = useOwnProfile(line === 'me' || line === 'studio' || line === 'publish');
   /* the person's @name: their own works' pages are theirs to manage, not to get */
   const myName = useMyName();
   /* how many use each community item (anonymous counts; none when unknown) */
@@ -405,8 +407,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const closed = () => { endSharing(); setCodeShare(null); };
     const coding = codeShare === 'github' ? 'github' : ownSkills.find((k) => k.uid === codeShare) ?? null;
     const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title }));
-    return (
-      <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>
+    const body = (
+      <>
         <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} />
         {coding ? (
           <CodeWindow onClose={closed}>
@@ -417,7 +419,26 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             onClose={closed} onDone={ended}
             renderTutorial={(done) => <TutorialShareFlow key={'tutorial' in sharing ? sharing.tutorial?.name ?? 'new' : 'new'} start={'tutorial' in sharing ? sharing.tutorial : null} onDone={done} />} />
         ) : null}
-      </PluginsPage>
+      </>
+    );
+    /* in the desktop's page: the creator studio's Works (its side, Publish in it) */
+    if (inPage) return <CreatorStudio section="works" profile={me.profile} note={t('works.note')} noHead={Boolean(sub)}>{body}</CreatorStudio>;
+    return <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>{body}</PluginsPage>;
+  }
+
+  /* the creator studio (创作者中心): its dashboard, the comments on the person's works, their followers (`sub`); its
+     works are 'publish' above. It needs their Community page: with none, the way to make one, as their profile has */
+  if (line === 'studio') {
+    if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
+    if (!me.profile) return <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
+      onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
+    const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : 'overview';
+    return (
+      <CreatorStudio section={section} profile={me.profile} note={section === 'comments' ? t('studio.commentsNote') : section === 'followers' ? t('studio.followersNote') : undefined}>
+        {section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
+          : section === 'followers' ? <StudioFollowers profile={me.profile} />
+            : <StudioOverview profile={me.profile} look={lookOfWork} />}
+      </CreatorStudio>
     );
   }
 

@@ -8,7 +8,7 @@
  * is the Community's (its Saved).
  */
 import React from 'react';
-import { ChevronRight, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
+import { ChevronRight, LayoutDashboard, LogIn, LogOut, MessageSquare, Settings2, Star, UserRound, Users } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
 import { studioHost } from '@/lib/host';
@@ -268,6 +268,10 @@ function AccountHead({ onPick }: { onPick: () => void }) {
           {profile ? <small data-account-handle={profile.name}>@{profile.name}</small> : null}
         </span>
         <ChevronRight className={styles.whoGo} aria-hidden />
+      </button>
+      {/* their creator studio, as a social app's account menu has it under the profile (YouTube Studio, 创作中心) */}
+      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row="studio" onClick={() => { onPick(); openPlugins({ line: 'studio' }); }}>
+        <span className="of-menu-icon" aria-hidden><LayoutDashboard /></span><span className={styles.label}>{t('studio.title')}</span>
       </button>
       <div className="of-menu-sep" role="separator" />
     </>

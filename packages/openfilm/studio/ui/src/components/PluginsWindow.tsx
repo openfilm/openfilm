@@ -9,7 +9,7 @@
 import { useCommunityService } from '@/lib/community-service';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, BookOpen, Boxes, Clapperboard, BookOpenText, GraduationCap, Import, LayoutGrid, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Shapes, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -19,9 +19,8 @@ import { closePlugins, openPlugins, showPluginsLine, showPluginsPage, usePlugins
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
 import { PluginsPane, QuickSearch } from './library/PluginsPane';
-import { CommunityFrame, type CommunityMenuItem } from './CommunityFrame';
+import { CommunityFrame, usePublishItems, type CommunityMenuItem } from './CommunityFrame';
 import { CATEGORIES } from '@/lib/plugin-profile';
-import { askPublishKind } from '@/lib/community-share';
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -65,6 +64,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   const searchAnchor = React.useCallback(() => search.current?.closest('label') ?? null, []);
   /* what needs the Community's service is not offered where there is none */
   const service = useCommunityService();
+  const publishItems = usePublishItems();
   /* Studio in a browser has no Community (lib/plugins-window: its ways in say what the desktop app adds) */
   if (!open || !studioHost) return null;
   const importAny = studioHost?.skills?.add;
@@ -107,8 +107,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       mine: t('communityHome.saved'), tutorials: t('communityHome.tutorials'), examples: t('communityHome.examples'),
       skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'), benchmark: t('communityHome.benchmark'),
       'kind:template': t('communityHome.templates'), assets: t('communityHome.assets'), 'kind:music': t('communityHome.music'),
-      creators: t('communityHome.creators'), publish: t('works.title'), sources: t('assetDrawer.sourcesManage'), me: t('communityHome.profile'),
+      creators: t('communityHome.creators'), sources: t('assetDrawer.sourcesManage'),
     };
+    /* the person's own pages are not places of the Community: their bar says their name alone (个人主页, 创作者中心), as
+       the projects' and the library's bars do, with no search and no Publish over them (the page has its own) */
+    const own = line === 'me' ? t('communityHome.profile') : line === 'studio' || line === 'publish' ? t('studio.title') : null;
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
     const subNames: Record<string, string> = { editors: t('assetDrawer.shelfEditors'), connectors: t('assetDrawer.shelfConnectors') };
@@ -140,18 +143,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
-        <CommunityFrame home={t('assetDrawer.pluginsWindow')} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
+        <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null} onHome={() => { leaveSearch(); showPluginsLine('featured'); }} canPublish={service !== 'unavailable'}
           crumbs={committed && !page ? [t('communityHome.searchCrumb')]
             : [...(where && line !== 'featured' ? [where] : []), ...(below ? [below] : []), ...(page ? [pageTitle ?? t('desktopNavigation.libDetails')] : [])]}
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
-          publishLabel={t('communityHome.publishShort')} publishMenu={[
-            { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('pack') },
-            { id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('film') },
-            { id: 'tutorial', label: t('works.choose_tutorial'), note: t('works.choose_tutorialNote'), icon: <BookOpen size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('tutorial') },
-            { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks size={17} strokeWidth={1.7} aria-hidden />, onPick: () => askPublishKind('code') },
-            { rule: true },
-            { id: 'works', label: t('works.title'), note: t('works.manageNote'), icon: <LayoutGrid size={17} strokeWidth={1.7} aria-hidden />, onPick: () => showPluginsLine('publish') },
-          ]}
+          publishLabel={t('communityHome.publishShort')} publishMenu={publishItems}
           chips={[
             chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('skills', <Sparkles {...mark} />, skillsMenu), chip('plugins', <Blocks {...mark} />, pluginsMenu),

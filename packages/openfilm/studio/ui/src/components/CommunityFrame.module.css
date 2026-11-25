@@ -68,8 +68,6 @@
 .frame :global([data-state-mark]) { height: 30px; min-width: 0; padding: 0 4px; border: 0; background: transparent; color: var(--text-faint); font-size: 12.5px; font-weight: 400; }
 
 /* a page's own buttons in the bar (a profile's Share and More) */
-.barSlot { display: flex; flex: none; align-items: center; gap: 2px; margin-right: 6px; -webkit-app-region: no-drag; app-region: no-drag; }
-.barSlot:empty { display: none; }
 /* Publish's menu: what to publish, each with its mark and a line of what it is */
 .publishBox { position: relative; -webkit-app-region: no-drag; app-region: no-drag; }
 .publishMenu { right: 0; left: auto; top: calc(100% + 6px); min-width: 280px; padding: 6px; border-radius: 14px; }
@@ -80,3 +78,9 @@
 .publishWords b { font-size: 14px; font-weight: 600; }
 .publishWords span { color: var(--text-muted); font-size: 12.5px; }
 .publishMenu .menuRule { margin: 6px 4px; }
+/* the creator studio's: as wide as its side, a full button, its menu opening under it from its left */
+.publishWide { width: 100%; }
+.publishWideButton { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 38px; border-radius: 999px; background: var(--text); color: var(--bg-panel); font-size: 14px; font-weight: 650; transition: opacity .15s ease; }
+.publishWideButton:hover { opacity: .9; }
+.publishWideButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.publishMenuWide { right: auto; left: 0; z-index: 30; }

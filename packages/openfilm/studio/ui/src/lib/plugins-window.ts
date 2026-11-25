@@ -18,8 +18,9 @@ import { studioHost } from './host';
 export type PluginsLine = 'mine' | 'featured' |
   /* the Library page's own, drawn by the Community's pane: its Tools (plugins, skills, connectors) and its saved packs */
   'tools' | 'packs' | 'plugins' | 'skills' | 'assets' | 'examples' | `kind:${FeatureKind}` | 'publish' | 'sources' | `author:${string}`
-  /* the person's own profile (made there when they have none) */
-  | 'me'
+  /* the person's own profile (made there when they have none); their creator studio (its dashboard, comments and
+     followers by `sub`; its works are 'publish') */
+  | 'me' | 'studio'
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers (library/CommunityHome) */
   | 'tutorials' | 'benchmark' | 'creators';
 export interface PluginsWindowState { open: boolean; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }

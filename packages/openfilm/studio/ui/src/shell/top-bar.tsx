@@ -254,8 +254,10 @@ function DesktopHeader({ frame, navigation, menu, children }: {
   const pluginsWindow = usePluginsWindow();
   const community = pluginsWindow.open;
   const [library, setLibrary] = React.useState(false);
-  /* the person's own profile is shown in the Community's place, but is not the Community: no place is lit for it */
-  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : null;
+  /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
+     place is lit for them */
+  const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : null;
   const { setProjectsOpen, setLoaded } = frame;
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); } }, [community, setProjectsOpen]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); } }, [frame.projectsOpen]);

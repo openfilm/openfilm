@@ -10,7 +10,10 @@
  * window; what is pressed in it does not.
  */
 import * as React from 'react';
-import { ChevronDown, ChevronRight, Upload } from 'lucide-react';
+import { Blocks, BookOpen, Boxes, ChevronDown, ChevronRight, Clapperboard, LayoutDashboard, Upload } from 'lucide-react';
+import { useT } from '@/i18n';
+import { askPublishKind } from '@/lib/community-share';
+import { showPluginsLine } from '@/lib/plugins-window';
 import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, SidePageSteps, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
 
@@ -20,12 +23,6 @@ const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigato
 /** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), a group's quiet name over the lines after it, or a rule. */
 export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void } | { heading: string } | { rule: true };
 
-/**
- * Where a page shown in the frame puts what it adds to the bar, at its right before the search (a profile's Share and
- * More): the page draws them there (createPortal) while it is shown.
- */
-const BarSlot = React.createContext<HTMLElement | null>(null);
-export const useCommunityBarSlot = () => React.useContext(BarSlot);
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
 
 export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publishLabel, chips, trailing, bare = false, canPublish = true, children }: {
@@ -41,7 +38,8 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
   chips: readonly CommunityChip[];
   /** what the place shown adds at its head's right (Saved: adding from a folder or a link) */
   trailing?: React.ReactNode;
-  /** a page of the person's own shown here (their profile): the bar has its title alone, with the steps back and on */
+  /** a page of the person's own shown here (their profile, their creator studio): the bar has its title alone, with the
+      steps back and on, as the projects' and the library's bars (no search, no Publish: the page has its own) */
   bare?: boolean;
   /** whether there is somewhere to publish to (a service with a Community): none, no Publish */
   canPublish?: boolean;
@@ -49,8 +47,6 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
 }) {
   /* the chip whose menu is open */
   const [opened, setOpened] = React.useState<string | null>(null);
-  /* the place in the bar a page puts its own buttons */
-  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
   /* the places on the first page, going up with it as it is read (its banner over them); a chip with sub-levels opens
      a menu of them, as a community's top places do */
   const lead = (
@@ -77,14 +73,12 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
           </>}
         </nav>
         <span className="side-page-fill" />
-        <span ref={setSlot} className={styles.barSlot} data-community-bar-slot="" />
         {bare ? null : <>
           <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} shortcut={SEARCH_SHORTCUT} {...(search.inputRef ? { inputRef: search.inputRef } : {})}
             {...(search.onKeyDown ? { onKeyDown: search.onKeyDown } : {})} {...(search.onFocus ? { onFocus: search.onFocus } : {})} />
           {canPublish ? <PublishMenu label={publishLabel} items={publishMenu} /> : null}
         </>}
       </SidePageBar>
-      <BarSlot.Provider value={slot}>
       <InSidePage.Provider value={true}>
         <SidePageLead.Provider value={lead}>
           <SidePageActions.Provider value={trailing ?? null}>
@@ -92,13 +86,31 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
           </SidePageActions.Provider>
         </SidePageLead.Provider>
       </InSidePage.Provider>
-      </BarSlot.Provider>
     </div>
   );
 }
 
-/** Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is (Esc or a press elsewhere closes it). */
-function PublishMenu({ label, items }: { label: string; items: readonly CommunityMenuItem[] }) {
+/**
+ * What Publish offers, the same wherever it is (the Community's bar, the creator studio): each kind of work with its mark
+ * and what it is, then the creator studio (what was published, and how it does).
+ */
+export function usePublishItems(studio = true): CommunityMenuItem[] {
+  const t = useT();
+  const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
+  return [
+    { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack') },
+    { id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') },
+    { id: 'tutorial', label: t('works.choose_tutorial'), note: t('works.choose_tutorialNote'), icon: <BookOpen {...mark} />, onPick: () => askPublishKind('tutorial') },
+    { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code') },
+    ...(studio ? [{ rule: true } as const, { id: 'studio', label: t('studio.title'), note: t('studio.menuNote'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
+  ];
+}
+
+/**
+ * Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is (Esc or a press elsewhere
+ * closes it). `wide`: the creator studio's, the width of its side, its menu under it.
+ */
+export function PublishMenu({ label, items, wide = false }: { label: string; items: readonly CommunityMenuItem[]; wide?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const box = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -111,12 +123,12 @@ function PublishMenu({ label, items }: { label: string; items: readonly Communit
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
   }, [open]);
   return (
-    <div ref={box} className={styles.publishBox}>
-      <button type="button" className="side-page-primary" data-community-publish aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Upload size={14} strokeWidth={2} aria-hidden />{label}<ChevronDown size={12} strokeWidth={2.2} aria-hidden />
+    <div ref={box} className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
+      <button type="button" className={wide ? styles.publishWideButton : 'side-page-primary'} data-community-publish aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Upload size={wide ? 15 : 14} strokeWidth={2} aria-hidden />{label}<ChevronDown size={12} strokeWidth={2.2} aria-hidden />
       </button>
       {open ? (
-        <div role="menu" aria-label={label} className={`${styles.menu} ${styles.publishMenu}`} data-community-publish-menu="">
+        <div role="menu" aria-label={label} className={`${styles.menu} ${styles.publishMenu} ${wide ? styles.publishMenuWide : ''}`} data-community-publish-menu="">
           {items.map((item, i) => 'rule' in item ? <div key={`rule-${i}`} role="separator" className={styles.menuRule} />
             : 'heading' in item ? <div key={`heading-${i}`} className={styles.menuHeading}>{item.heading}</div>
               : <button key={item.id} type="button" role="menuitem" className={styles.publishItem} data-community-publish-item={item.id} onClick={() => { setOpen(false); item.onPick(); }}>

@@ -112,7 +112,7 @@ export function OwnWorkActions({ entry }: { entry: string }) {
 }
 
 /* "3 minutes ago", in the person's language */
-function ago(iso: string, language: string): string {
+export function ago(iso: string, language: string): string {
   const s = (Date.parse(iso) - Date.now()) / 1000;
   const f = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
   for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]] as const) {
@@ -192,7 +192,7 @@ function Composer({ onPost, placeholder, autoFocus = false, onCancel }: { onPost
   );
 }
 
-function Comment({ comment, mine, entry, onRemove, onReply }: {
+export function Comment({ comment, mine, entry, onRemove, onReply }: {
   comment: CommunityComment; mine: boolean; entry: string; onRemove: (id: string) => Promise<void>; onReply: ((body: string) => Promise<boolean>) | null;
 }) {
   const t = useT();
