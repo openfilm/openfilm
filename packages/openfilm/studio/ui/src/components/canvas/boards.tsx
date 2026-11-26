@@ -4,11 +4,9 @@
  */
 import React from 'react';
 import { Check, ChevronDown, MoreHorizontal, Plus } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
+import { ConfirmDialog, Popover, Tooltip } from 'openfilm/studio/ui';
 import type { CanvasBoard } from '@/api';
-import { ConfirmDialog } from '../ConfirmDialog';
-import { Popover } from '../Popover';
-import { Tooltip } from '../Tooltip';
 
 /** a board's name as shown: its own, or "Canvas n" by its place */
 export function boardName(boards: readonly CanvasBoard[], id: string, t: (key: string) => string): string {

@@ -7,9 +7,8 @@
  */
 import React from 'react';
 import { Pause, Play } from 'lucide-react';
-import { loadWavePeaks, type WorkspaceResource } from '@/lib/workspace-resources';
-import { normalizeWavePeaks } from '@/lib/waveform-columns';
-import { useT } from '@/i18n';
+import { loadWavePeaks, normalizeWavePeaks, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { useT } from 'openfilm/studio/react';
 import { useBoard } from './board';
 
 const BARS = 64;

@@ -10,9 +10,9 @@ import { ChevronLeft, ChevronRight, Images, LayoutTemplate, Search, Type as Type
 
 /** the nodes a menu adds, as a film is made: the words, the pictures, the clips, the sound (the edit takes the cut) */
 const ADD_KINDS = ['note', 'image', 'video', 'music'] as const;
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
+import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { CanvasTemplate } from '@/lib/canvas-templates';
-import type { WorkspaceResource } from '@/lib/workspace-resources';
 import type { SpawnKind } from './board';
 import { KIND_ICON, MAKE_ICON } from './nodes';
 import { MENU, MENU_ICON, MENU_ROW, MENU_TITLE } from './menu-style';

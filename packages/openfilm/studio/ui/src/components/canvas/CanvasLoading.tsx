@@ -1,5 +1,5 @@
 import { LoaderCircle } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 
 /** The board's surface while its code, document or first fitted layout is not ready yet. */
 export function CanvasLoading() {

@@ -6,7 +6,11 @@
 import { EFFECTS, STYLES } from './canvas-library.ts';
 import { cameraOf, cameraWords } from './canvas-camera.ts';
 import { presetOf } from './canvas-presets.ts';
-import { MAKE_KINDS, MAKE_COUNTS, GIF_FRAMES, GIF_FRAME_MS, VIDEO_MODES, MAKE_MEDIA, lengthOf, ratioOf, modeOf, type MakeKind, type MakeOptions, type VideoMode, type ModelSpec } from './make.ts';
+/* by its path, not `openfilm/studio`: Node runs this file too (its tests), where that name is Studio's server */
+import {
+  GIF_FRAME_MS, GIF_FRAMES, lengthOf, MAKE_COUNTS, MAKE_KINDS, MAKE_MEDIA, modeOf, ratioOf, VIDEO_MODES, type MakeKind,
+  type MakeOptions, type ModelSpec, type VideoMode,
+} from './make.ts';
 
 /* what is made with `get`'s models: Studio's (lib/make), as the canvas's nodes ask it */
 export {

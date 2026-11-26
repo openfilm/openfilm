@@ -8,8 +8,8 @@
  */
 import React from 'react';
 import { ArrowUp, Check, ChevronDown, Grid3x3, Link2, Link2Off } from 'lucide-react';
-import { ProviderMark } from '../settings/ProviderMark';
-import { useT } from '@/i18n';
+import { ProviderMark } from 'openfilm/studio/ui';
+import { useT } from 'openfilm/studio/react';
 import { CanvasModal } from './libraries';
 
 /** the shapes offered; `×1.5` and `×2` grow it round the picture, keeping its own shape */

@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { Check, FlipHorizontal2, FlipVertical2, LoaderCircle, RotateCcw, RotateCw } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { CanvasModal } from './libraries';
 
 /** a 2D affine transform as canvas and CSS take it: x' = a·x + c·y + e, y' = b·x + d·y + f */

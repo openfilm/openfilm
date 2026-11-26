@@ -24,7 +24,12 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
+import {
+  isComputerFileDrag, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, type ImportProgress, type MediaSources,
+  type ProjectFile as WorkspaceResource, type Ref as StudioRef,
+} from 'openfilm/studio';
+import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { ApiError, api, projectEvents, type CanvasBoard, type CanvasCharacter, type SubjectKind } from '@/api';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
@@ -32,15 +37,9 @@ import {
   nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
   type CanvasDoc, type CanvasHistory, type MediaOf,
 } from '@/lib/canvas';
-import { useProviders } from '@/lib/providers';
-import { useLibraryVoices } from '@/lib/library-voices';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
 import { builtInTemplates, type CanvasTemplate } from '@/lib/canvas-templates';
-import { RESOURCE_DRAG_TYPE, isComputerFileDrag, readResourceDragData } from '@/lib/resource-drag';
-import { resourceKindOf, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
-import { studioHost, type StudioRef } from '@/lib/host';
-import { useThemeChanges } from '@/lib/theme-changes';
-import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { studioHost } from '@/lib/host';
 import {
   BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
   numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
@@ -66,7 +65,6 @@ import { splitGrid } from './pixels';
 import { FRAME_COLOR, NODE_TYPES } from './nodes';
 import { SelectionToolbar } from './panels';
 import { CanvasLoading } from './CanvasLoading';
-import type { ImportProgress } from '../MediaPool';
 
 /** where the canvas keeps what it makes on the way to a picture: under assets/, in a dot folder the library never lists */
 const WORK = 'assets/.canvas';

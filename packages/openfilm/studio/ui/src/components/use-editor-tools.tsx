@@ -8,7 +8,7 @@ import * as React from 'react';
 import { AudioLines, HardDriveUpload, Replace, Snowflake } from 'lucide-react';
 
 import { api, projectEvents, type Clip, type Film, type Op, type ProjectSettings } from '@/api';
-import { useT } from 'openfilm/studio/react';
+import { useKeyHint, useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '@/lib/clip-replace';
 import { freezeSourceMs, planFreeze } from '@/lib/freeze-frame';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '@/lib/loudness';
@@ -22,7 +22,6 @@ import { heardClips, placeSolo, toggleSolo } from '@/lib/solo';
 import type { EditModel, Player, TimelineBlock, TimelineTrack } from 'openfilm/film';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
 import type { ActionId } from '@/lib/keymap';
-import { useKeyHint } from '@/lib/keymap-store';
 import type { MediaListing } from '@/lib/workspace-resources';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '@/lib/track-heights';
 import type { OutsideStep } from '@/editor/use-film';

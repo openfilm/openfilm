@@ -23,7 +23,7 @@ import { staticTransform, transformEdits } from '@/lib/clip-transform';
 import type { FilmValue } from '../../../server/ops.mjs';
 import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type MediaMade, type Op, type ProjectSettings, type SavedGroupClip } from '@/api';
 import { CoverDesigner } from './cover/CoverDesigner';
-import { useLanguage, useT } from 'openfilm/studio/react';
+import { useKeyHint, useLanguage, useT } from 'openfilm/studio/react';
 import {
   addCue, animationsOf, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipRef,
   compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick,
@@ -46,7 +46,11 @@ import {
   type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry,
   type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan,
 } from 'openfilm/film';
-import { parseLink, type Reference } from 'openfilm/studio';
+import {
+  isComputerFileDrag, parseLink, resourceKindOf, type LibraryVoice, type MediaSources,
+  type ProjectFile as WorkspaceResource, type Ref as StudioRef, type Reference, type ResourceDragItem,
+  type VoiceAccess, type VoiceSpeech,
+} from 'openfilm/studio';
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '@/editor/use-film';
 import { usePreviewRenders } from '@/editor/use-preview-renders';
 import { changesPicture, colorFiles } from '@/lib/picture-files';
@@ -62,7 +66,7 @@ import { TemplatePicker } from '@/components/TemplatePicker';
 import { organizeTracks } from '@/lib/organize-tracks';
 import { useAgentWorking } from '@/lib/agent-working';
 import { comboOf, parseCombo } from '@/lib/keymap';
-import { currentKeymap, keyAction, useKeyHint } from '@/lib/keymap-store';
+import { currentKeymap, keyAction } from '@/lib/keymap-store';
 import { attrsOf, pasteAttrs, type AttrGroup, type CopiedAttrs } from '@/lib/clip-attrs';
 import { cutPoints, nextCut } from '@/lib/timeline-nav';
 import { anyLocked, lockedEdits } from '@/lib/track-lock';
@@ -83,8 +87,6 @@ import { fadeMsOf, type FadeMs } from '@/lib/clip-fade';
 import { hasSoundToDetach } from '@/lib/clip-volume';
 import { splitHalves } from '@/lib/timeline-split';
 import { freezeSourceMs } from '@/lib/freeze-frame';
-import { isComputerFileDrag, type ResourceDragItem } from '@/lib/resource-drag';
-import type { LibraryVoice, VoiceAccess, VoiceSpeech } from '@/lib/library-voices';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '@/lib/thumb-cache';
 import { clipThumbId, overridesToken } from '@/lib/thumb-frame';
 import { useLoadedThumbs } from '@/lib/use-loaded-thumbs';
@@ -94,12 +96,12 @@ import { versionOf } from '@/lib/thumb-versions';
 import { droppedOverrides, overrideTarget, undoneFields, type DroppedEdits, type PersonEdit } from '@/lib/dropped-overrides';
 import { canvasFor, firstPictureSize, fitToCanvas } from '@/lib/canvas-fit';
 import { positionOf } from '@/lib/stage-crop';
-import { factsOfProbe, resourceKindOf, srcHitsAsset, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
+import { factsOfProbe, srcHitsAsset } from '@/lib/workspace-resources';
 import {
   ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
   MIN_VIEWER, Tooltip, type ContextMenuEntry,
 } from 'openfilm/studio/ui';
-import { studioHost, type StageBox, type StudioCommand, type StudioRef } from '../lib/host';
+import { studioHost, type StageBox, type StudioCommand } from '../lib/host';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '@/lib/chat-marks';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';

@@ -58,7 +58,7 @@ import {
   Plus,
   Captions as CaptionsIcon,
 } from 'lucide-react';
-import { useLanguage, useT } from 'openfilm/studio/react';
+import { useKeyHint, useLanguage, useT } from 'openfilm/studio/react';
 import {
   assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder,
   cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel,
@@ -75,24 +75,19 @@ import {
 } from 'openfilm/film';
 import { CcMark } from './CcMark';
 import type { ActionId } from '@/lib/keymap';
-import { currentKeyPrefs, keyAction, useKeyHint } from '@/lib/keymap-store';
+import { currentKeyPrefs, keyAction } from '@/lib/keymap-store';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '@/lib/track-heights';
 import type { Op } from '@/api';
 import type { ClipEdit } from '@/lib/film-clip-edits';
 import { canReplace } from '@/lib/clip-replace';
 import {
-  computerFileDragItem,
-  isComputerFileDrag,
-  hideDragPicture,
-  peekResourceDrag,
-  readResourceDragData,
-  RESOURCE_DRAG_TYPE,
-  type ResourceDragItem,
-} from '@/lib/resource-drag';
+  computerFileDragItem, hideDragPicture, isComputerFileDrag, peekResourceDrag, readResourceDragData,
+  RESOURCE_DRAG_TYPE, type Ref as StudioRef, type ResourceDragItem,
+} from 'openfilm/studio';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '@/lib/thumb-frame';
 import { THUMB_CELL_PX } from '@/lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '@/lib/timeline-prefs';
-import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
+import { STUDIO_REF_TYPE } from '@/lib/host';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '@/lib/chat-marks';
 import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '@/lib/timeline-nav';
 import {

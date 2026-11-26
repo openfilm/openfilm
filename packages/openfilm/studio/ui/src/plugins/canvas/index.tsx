@@ -11,19 +11,19 @@
 import * as React from 'react';
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { useT } from '../../i18n';
+import { useProject, useProvide, useT } from 'openfilm/studio/react';
+import { addTo, chat, open, openSettings, parseLink, project, toast } from 'openfilm/studio';
 import { readCanvasDoc, type CanvasDoc } from '../../lib/canvas';
-import { CANVAS_FILES, parseLink } from '../../lib/links';
 import CanvasView, { CanvasPreview } from '../../components/canvas/CanvasView';
 import { CanvasLoading } from '../../components/canvas/CanvasLoading';
 import { LoadBoundary } from '../../components/canvas/LoadBoundary';
-import { addTo, chat, open, openSettings, project, toast } from '../../studio';
-import { useProject, useProvide } from '../../studio/react';
 
+/** The files of the project its boards are kept in, as its manifest's `opens` says: the first board, then the others. */
+const BOARD_FILES = ['.film/canvas.json', '.film/canvases/*.json'] as const;
 /** The board a file of the project holds: `.film/canvas.json` the first, `.film/canvases/<id>.json` another; null: none. */
-const boardOfFile = (path: string) => (path === CANVAS_FILES[0] ? 'main' : /^\.film\/canvases\/([^/]+)\.json$/.exec(path)?.[1] ?? null);
+const boardOfFile = (path: string) => (path === BOARD_FILES[0] ? 'main' : /^\.film\/canvases\/([^/]+)\.json$/.exec(path)?.[1] ?? null);
 /** The file that holds a board. */
-const fileOfBoard = (board: string) => (board === 'main' ? CANVAS_FILES[0]! : `.film/canvases/${board}.json`);
+const fileOfBoard = (board: string) => (board === 'main' ? BOARD_FILES[0]! : `.film/canvases/${board}.json`);
 
 /** Said in the toast: an error, or a notice. */
 const showError = (message: string) => toast(message, { error: true });
@@ -47,7 +47,7 @@ function Canvas({ projectId }: { projectId: string }) {
       /* a board laid below what the board shown has (an example's, copied into the project, from its page), shown */
       if (command.type === 'lay-board') { showSelf(); setInsert({ doc: readCanvasDoc(command.board), n: Date.now() }); }
     },
-    opens: CANVAS_FILES,
+    opens: BOARD_FILES,
     show: (link) => {
       const read = parseLink(link);
       const board = read ? boardOfFile(read.path) : null;

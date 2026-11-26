@@ -19,7 +19,7 @@ import {
 } from '@/lib/component-props';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
 import { isLibraryClip } from '@/lib/library';
-import { readResourceDragData, RESOURCE_DRAG_TYPE } from '@/lib/resource-drag';
+import { readResourceDragData, RESOURCE_DRAG_TYPE } from 'openfilm/studio';
 import { ColorField, FIELD, INPUT, NumField, Section, SectionAction } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { ContextMenu, Tooltip, type ContextMenuEntry } from 'openfilm/studio/ui';

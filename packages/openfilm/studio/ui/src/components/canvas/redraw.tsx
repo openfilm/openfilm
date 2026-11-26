@@ -14,10 +14,8 @@ import {
   ArrowUp, Brush, Check, ChevronDown, Eraser, Expand as Grow, FlipHorizontal2, Lasso, Loader2, MapPin, Minus, MoreHorizontal, Plus, Redo2,
   Scan, Shrink, SquareDashed, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
-import { useT } from '@/i18n';
-import { ProviderMark } from '../settings/ProviderMark';
-import { Popover } from '../Popover';
-import { Tooltip } from '../Tooltip';
+import { useT } from 'openfilm/studio/react';
+import { Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
 import { CanvasModal } from './libraries';
 
 /** how the change is sent: the selection as a mask, the marks as a markup, or the words over the whole picture */

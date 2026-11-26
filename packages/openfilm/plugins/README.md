@@ -477,10 +477,21 @@ block drawn while the component is there: its `slot`, to draw into with `createP
 `useT()`, the person's language: `t('plugin.<id>.<key>')` says a word of the plugin's own, brought with
 `addPluginWords(id, files)` from `openfilm/studio` (its `i18n/<language>.json`, as a bundler's glob gives them; English
 where a language lacks one). `project(id).film.subscribe(listener)` tells it each time film.html changed, whoever wrote it.
+The services the person has and their models are `useProviders()` (and `useLocalModels()`, the models on this computer),
+the voices to speak with `useLibraryVoices()`, a keyboard action's keys as a hint says them `useKeyHint()`, a project's
+video played as the page can `useVideoPlayback(file, sources)`, and the theme changed `useThemeChanges()`.
+
+`openfilm/studio` also gives what making media with a model is asked, as the canvas's nodes and the library's
+generation pane ask it: the kinds made (`MAKE_KINDS`), the shapes (`IMAGE_RATIOS`, `VIDEO_RATIOS`) and lengths
+(`MAKE_SECONDS`, `lengthOf`, `lengthRange`), how a clip is made from what it is given (`VIDEO_MODES`, `modesFor`,
+`modeOf`), what a model makes as its service says (`ModelSpec`), and a run's receipt (`receiptOf`); a project's files
+(`ProjectFile`, its kind `resourceKindOf`, a sound's waveform `loadWavePeaks`); a file dragged between Studio's panes or
+from the computer (`RESOURCE_DRAG_TYPE`, `readResourceDragData`, `setResourceDragData`, `isComputerFileDrag`); and the
+voices (`LibraryVoice`, `sampleUrl`, `languageOf`, `voiceLook`).
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
-`MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers), so a workbench looks and behaves as the
-editor does; `openfilm/film` the film's player controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon`
+`MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the
+generation composer's look), so a workbench looks and behaves as the editor does; `openfilm/film` the film's player controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon`
 with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as the edit and Screening use them.
 
 OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with

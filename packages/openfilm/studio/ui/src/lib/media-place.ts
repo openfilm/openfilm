@@ -14,7 +14,7 @@ import {
   assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn, newTrackSide, planRoom, snapToFrame,
   soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type StageSize, type Switches, type TrackDest,
 } from 'openfilm/film';
-import type { ResourceDragItem } from './resource-drag';
+import type { ResourceDragItem } from 'openfilm/studio';
 
 export type PlaceFile = Pick<ResourceDragItem, 'path' | 'kind' | 'durationMs' | 'endless' | 'reflows' | 'w' | 'h'>;
 

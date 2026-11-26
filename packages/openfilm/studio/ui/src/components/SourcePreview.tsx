@@ -12,16 +12,14 @@ import {
   anchorTime, cuePlain, exactRate, formatTimecode, readVtt, snapToFrame, STILL_DROP_MS, useTimecodeFps,
   voiceTranscriptText, type Anchor,
 } from 'openfilm/film';
-import { useT } from 'openfilm/studio/react';
+import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import type { SourceRange } from '@/lib/media-place';
-import { type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
-import { useVideoPlayback } from '@/lib/video-playback';
+import { clearResourceDrag, dragPicture, setResourceDragData, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { keyAction } from '@/lib/keymap-store';
 import { isTypingTarget, Tooltip } from 'openfilm/studio/ui';
 import { CLEAR, KIND_ICON, MediaPreview } from './MediaPreview';
 import { PANE_BTN, PANE_ICON } from './dock-pane-bar';
 import { ViewerBar } from './ViewerBar';
-import { clearResourceDrag, dragPicture, setResourceDragData } from '@/lib/resource-drag';
 
 /** A file's in and out marks (its own seconds), kept while Studio is open: back on a file, its marks are there. */
 type Marks = { in: number | null; out: number | null };

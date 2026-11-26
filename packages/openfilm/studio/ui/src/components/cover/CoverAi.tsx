@@ -8,7 +8,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, Sparkles, X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { receiptOf } from '@/lib/make';
+import { receiptOf } from 'openfilm/studio';
 
 /** The words a picture made for a cover is asked with: OpenFilm's own, in English (every model reads it), then the person's. */
 export const COVER_PICTURE_LEAD = 'A striking video cover picture: a bold clear composition with one focal point, high contrast and rich light, readable at a small size, and no words, letters or logos anywhere in it. ';

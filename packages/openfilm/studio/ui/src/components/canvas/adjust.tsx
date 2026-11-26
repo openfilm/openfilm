@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { Check, Eye, Loader2, RotateCcw } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { CanvasModal } from './libraries';
 
 /** the preview copy's long side, and the look thumbnails' */

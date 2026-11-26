@@ -5,14 +5,13 @@
  */
 import React from 'react';
 import { ArrowUp, Check, ChevronDown, Music } from 'lucide-react';
-import { useT } from '@/i18n';
-import { useVideoPlayback } from '@/lib/video-playback';
-import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
+import { useT, useVideoPlayback } from 'openfilm/studio/react';
+import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { ProviderMark } from 'openfilm/studio/ui';
 import { lengthOf, lengthRange } from '@/lib/canvas';
 import { STYLES } from '@/lib/canvas-library';
 import type { ClipChoice, ClipTool } from '@/lib/canvas-clip';
 import { isOwn } from '@/lib/canvas-clip';
-import { ProviderMark } from '../settings/ProviderMark';
 import { CanvasModal, stylePicture } from './libraries';
 import { LengthPicker } from './panels';
 import { Filmstrip } from './trim';

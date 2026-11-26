@@ -6,7 +6,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { AudioLines, Box, ChevronLeft, Clock, FileX2, Film, Heart, Image as ImageIcon, Mountain, PenLine, Plus, Search, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { api, type CanvasCharacter, type CanvasMade, type SubjectKind } from '@/api';
 import { EFFECTS, EFFECT_GROUPS, STYLES, STYLE_GROUPS, libraryKept, noteUsed, toggleFavorite, type LibraryItem, type LibraryKind } from '@/lib/canvas-library';
 

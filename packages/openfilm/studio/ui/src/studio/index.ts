@@ -305,3 +305,22 @@ export { addTo, onCommand, open, pluginApi, provide };
  * `plugin.<id>.<key>` in the person's language (`useT` in `openfilm/studio/react`), English where one lacks a word.
  */
 export { addPluginWords } from '@/i18n';
+
+/**
+ * Making media with the models of the services the person has (`get`): the kinds made, what a run is asked (its shape,
+ * length, quality, how a clip is made from what it is given), what a model makes as its service says (`ModelSpec`),
+ * and a run's receipt (`receiptOf`), as the canvas's nodes and the library's generation pane ask it (lib/make). The
+ * services and their models are `useProviders` (`openfilm/studio/react`); a local model's size, `sizeText`.
+ */
+export * from '@/lib/make';
+export type { ProvidersState } from '@/lib/providers';
+export { sizeText } from '@/lib/local-models';
+/** The project's files: a file's kind by its path, and a sound's waveform (its peaks, read once and kept; made even). */
+export { loadWavePeaks, resourceKindOf } from '@/lib/workspace-resources';
+export { normalizeWavePeaks } from '@/lib/waveform-columns';
+/** A file dragged between Studio's panes (the library, a workbench) or from the computer, and what is said of it. */
+export * from '@/lib/resource-drag';
+/** The voices to speak with, as the library lists them: who each is, a sample of it, its language and its look. */
+export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
+/** A video the page cannot decode (`cannotDecode`), and its playable copy made (`prepareVideoCopy`). */
+export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';

@@ -15,7 +15,7 @@
 import * as React from 'react';
 import { waveBarPx, waveformColumns } from '@/lib/waveform-columns';
 import { mediaFetch } from '@/lib/media-queue';
-import { useThemeChanges } from '@/lib/theme-changes';
+import { useThemeChanges } from 'openfilm/studio/react';
 
 /** A sound's envelope: the whole file's peaks and its length (to turn peak indexes into ms). */
 interface Wave {

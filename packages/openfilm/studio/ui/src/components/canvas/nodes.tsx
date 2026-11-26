@@ -13,10 +13,10 @@ import {
   AudioLines, BookmarkPlus, Check, CircleAlert, Bot, Clapperboard, Download, FileQuestion, Image as ImageIcon, Layers, LayoutGrid, Loader2, Maximize2, Mic, Music, Play, Plus, Scissors,
   MessageSquareQuote, Square, Trash2, Type as TypeIcon, Ungroup, UserRound, Video,
 } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
+import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { Tooltip } from 'openfilm/studio/ui';
 import { CARD_H, MAKE_MEDIA, type CanvasNode, type GroupColor } from '@/lib/canvas';
-import type { WorkspaceResource } from '@/lib/workspace-resources';
-import { Tooltip } from '../Tooltip';
 import { fileCardWidth, modelTime, numberOf, useBoard, type BoardNode, type CutNode, type FileNode, type FrameNode, type MakeNode, type NoteNode, type UploadStatus } from './board';
 import { ActionBar, CutPanel, MakePanel, NotePanel } from './panels';
 import { DocSheet, DocView, FormatBar, saveText, useDoc } from './doc';

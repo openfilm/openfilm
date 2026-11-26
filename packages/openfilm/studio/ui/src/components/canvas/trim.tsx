@@ -4,9 +4,8 @@
  */
 import React from 'react';
 import { Check, LoaderCircle, Pause, Play } from 'lucide-react';
-import { useT } from '@/i18n';
-import { useVideoPlayback } from '@/lib/video-playback';
-import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
+import { useT, useVideoPlayback } from 'openfilm/studio/react';
+import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { CanvasModal } from './libraries';
 
 const MIN_PART = 0.2;

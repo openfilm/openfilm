@@ -1,8 +1,7 @@
 import React from 'react';
 import { Camera, Loader2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
-import { useT } from '@/i18n';
-import type { WorkspaceResource } from '@/lib/workspace-resources';
-import { useVideoPlayback } from '@/lib/video-playback';
+import { useT, useVideoPlayback } from 'openfilm/studio/react';
+import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { useBoard } from './board';
 import { frameOf } from './pixels';
 import styles from './video.module.css';

@@ -4,36 +4,32 @@
  * it, numbered in its wires' order; its words; with which model; its shape, length and how pictures are used; Make),
  * and a cut its own (onto the timeline). Floating, they keep their size however far the board is zoomed.
  */
-import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND } from '@/components/generation-style';
+import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
+import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
+import { voiceLook, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
 import {
   ArrowUp, ArrowUpRight, Camera, ChevronLeft, ChevronRight, FileText, AudioLines, Brush, Palette, UserRound, Film, Grid2x2, LayoutDashboard, Orbit, Check, ChevronDown, Clapperboard, CopyPlus, Download, FolderSearch, Group, Images, LayoutGrid, Maximize2, Mic, Minimize2, Music, Plus, Search, Sparkles, Square, Trash2, Ungroup, Video, X, Type as TypeIcon, MessageSquareQuote, Shapes, ChevronUp, AtSign, Scissors, Upload, Image as ImageIcon, SunMedium, Expand, Layers, Repeat, Wand2, Crop, SlidersHorizontal, MessageSquareText, Lightbulb, GalleryHorizontal, Settings2, SkipBack, SkipForward, ScissorsLineDashed, RectangleHorizontal, ChevronsRight, PersonStanding, GripVertical, RotateCcw,
 } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
 import { GIF_FRAMES, GIF_FRAME_MS, IMAGE_RATIOS, MAKE_COUNTS, MAKE_MEDIA, VIDEO_RATIOS, frameRatio, lengthOf, lengthRange, modeOf, modesFor, ratioOf, type VideoMode } from '@/lib/canvas';
 import { PRESETS, PRESET_GROUPS, presetOf, type CanvasPreset, type PresetGroup } from '@/lib/canvas-presets';
 
 /** each preset's picture of what it makes (made for OpenFilm), by its id */
 const PRESET_PICTURES: Record<string, string> = Object.fromEntries(Object.entries(import.meta.glob<string>('./presets/*.webp', { eager: true, import: 'default' }))
   .map(([path, url]) => [path.slice('./presets/'.length, -'.webp'.length), url]));
-import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { studioHost } from '@/lib/host';
 import { frameOf } from './pixels';
 import { CLIP_TOOLS, clipModels, type ClipToolKey } from '@/lib/canvas-clip';
-import { Popover } from '../Popover';
 import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
-import { Tooltip } from '../Tooltip';
 import { keepLastModel, lastModel, useBoard, type Choice, type MakeData } from './board';
-import { ProviderMark } from '../settings/ProviderMark';
 import { useDraft } from './words';
 import { DocSheet } from './doc';
 import { MoveClip, coverOf, stylePicture, useSubjects } from './libraries';
 import { GROUP, cameraLook } from './camera';
 import { cameraOf, picksAnything } from '@/lib/canvas-camera';
 import type { CanvasCharacter } from '@/api';
-import { useLibraryVoices, voiceLook } from '@/lib/library-voices';
 import { VoiceId, VoicePicker, defaultVoice, serviceOf, voicesOf } from './voices';
 import { WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../../../../src/canvas-attachments.mjs';
 

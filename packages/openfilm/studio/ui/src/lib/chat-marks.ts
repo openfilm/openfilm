@@ -3,7 +3,8 @@
  * hovered there stands for, lit while it is hovered, and the things the message being written references, numbered
  * as the agent will read them ([1], [2], …). Pure, so `node --test` runs it (chat-marks.test.ts).
  */
-import type { StageBox, StudioRef } from './host';
+import type { StageBox } from './host';
+import type { Ref as StudioRef } from 'openfilm/studio';
 import type { FilmRange } from 'openfilm/film';
 
 /** A clip as the timeline has it: its film.html id and its place (`film.html#<track>.<clip>`). */

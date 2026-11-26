@@ -21,8 +21,8 @@ import {
   AlignCenter, AlignLeft, AlignRight, Bold, Check, ChevronDown, Download, FileText, Italic, List, ListOrdered, Maximize2, Quote,
   Redo2, Strikethrough, Type as TypeIcon, Underline as UnderlineIcon, Undo2, X,
 } from 'lucide-react';
-import { useT } from '@/i18n';
-import { Tooltip } from '../Tooltip';
+import { useT } from 'openfilm/studio/react';
+import { Tooltip } from 'openfilm/studio/ui';
 import { MENU, MENU_ICON, MENU_ROW } from './menu-style';
 
 type JSONNode = { type?: string; attrs?: Record<string, unknown>; content?: JSONNode[] };

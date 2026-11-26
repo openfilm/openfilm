@@ -22,3 +22,7 @@ export { ColorPicker, ColorSwatch } from '@/components/ColorPicker';
 export { DEFAULT_INSPECTOR, DOCK_GAP, DockPaneDivider, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, MIN_VIEWER, PaneDivider, usePaneSize } from '@/components/PaneDivider';
 /** Whether a key went to something the person types in, not to the page's shortcuts. */
 export { inHostPanel, isTextField, isTypingTarget } from '@/components/typing-target';
+/* asking a model to make something: the composer's look, as the canvas's nodes and the library's generation pane have
+   it; a service's mark */
+export { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '@/components/generation-style';
+export { ProviderMark } from '@/components/settings/ProviderMark';

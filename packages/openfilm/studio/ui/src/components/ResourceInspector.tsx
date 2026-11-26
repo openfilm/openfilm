@@ -1,8 +1,9 @@
 import React from 'react';
+import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { Check, Copy, Download, File as FileIcon, RefreshCw, Unlink } from 'lucide-react';
 import type { MediaMade } from '@/api';
 import { useT } from 'openfilm/studio/react';
-import { formatClipDuration, formatFileSize, proxyText, type MediaSources, type WorkspaceResource, type WorkspaceResourceKind } from '@/lib/workspace-resources';
+import { formatClipDuration, formatFileSize, proxyText, type WorkspaceResourceKind } from '@/lib/workspace-resources';
 import { InspectorPanel } from './InspectorPanel';
 import { KIND_ICON, MediaPreview } from './MediaPreview';
 

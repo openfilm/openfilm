@@ -5,17 +5,14 @@
  * itself, what an empty board says, and a file seen whole over the board.
  */
 import React from 'react';
-import { useVideoPlayback } from '@/lib/video-playback';
 import { Background, BackgroundVariant, useReactFlow, useStore } from '@xyflow/react';
 import {
   AudioLines, Clapperboard, Grid3x3, Hand, History, Image as ImageIcon, Keyboard, LayoutTemplate, ListTree, Map as MapIcon, MousePointer2, Palette, Scissors, Search,
   Shapes, Spline, Type as TypeIcon, Upload, UserRound, Video, X,
 } from 'lucide-react';
-import { useT } from '@/i18n';
-import { useKeyHint } from '@/lib/keymap-store';
-import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
-import { Popover } from '../Popover';
-import { Tooltip } from '../Tooltip';
+import { useKeyHint, useT, useVideoPlayback } from 'openfilm/studio/react';
+import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { Popover, Tooltip } from 'openfilm/studio/ui';
 import type { BoardNode, MakeData, SpawnKind } from './board';
 import { KIND_ICON, MAKE_ICON } from './nodes';
 import { MENU, MENU_ICON, MENU_ROW, MENU_TITLE } from './menu-style';

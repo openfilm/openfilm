@@ -6,9 +6,8 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Cpu, Scissors, X } from 'lucide-react';
-import { useT } from '@/i18n';
-import { sizeText, useLocalModels } from '@/lib/local-models';
-import { useProviders } from '@/lib/providers';
+import { useLocalModels, useProviders, useT } from 'openfilm/studio/react';
+import { sizeText } from 'openfilm/studio';
 
 /** the model that cuts out on this computer */
 const MODEL = 'birefnet-lite';

@@ -18,11 +18,12 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Check, Download, Eye, EyeOff, Link2, MessageSquarePlus, Minus, Palette, Pipette, Plus, RotateCcw, Sparkles, Unlink, Upload, Wand2, X } from 'lucide-react';
-import { addPluginWords, useLanguage, useT } from '@/i18n';
+import { addPluginWords } from '@/i18n';
 import { blocks, chat, pluginApi, project as projectOf, toast } from '@/studio';
 import { useBlock } from '@/studio/react';
 import { MenuSelect } from '@/components/MenuSelect';
-import { Tooltip } from '@/components/Tooltip';
+import { useLanguage, useT } from 'openfilm/studio/react';
+import { Tooltip } from 'openfilm/studio/ui';
 import { nameOf, useLibraryIndex, type LibraryItem } from '@/lib/library';
 import { MIXED, type Mixed } from '@/lib/mixed';
 import {

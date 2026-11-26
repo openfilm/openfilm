@@ -54,3 +54,20 @@ export function useBlock(owner: string, id: string): { slot: HTMLElement; shown:
   const shown = React.useSyncExternalStore(blocks.subscribe, () => blocks.shown(owner, id));
   return { slot: blocks.slot(owner, id), shown };
 }
+
+/**
+ * The services the person has and the models each makes, as they change (`useProviders`); the models on this computer
+ * (`useLocalModels`); the voices to speak with (`useLibraryVoices`); a keyboard action's keys, as a hint says them
+ * (`useKeyHint`).
+ */
+export { useProviders } from '@/lib/providers';
+export { useLocalModels } from '@/lib/local-models';
+export { useLibraryVoices } from '@/lib/library-voices';
+export { useKeyHint } from '@/lib/keymap-store';
+/**
+ * A project's video played as the page can (`useVideoPlayback`: its playable copy made when the browser cannot decode
+ * it, and how far that is); the theme changed (`useThemeChanges`, a count that grows each time, for what draws with
+ * the theme's colors).
+ */
+export { useVideoPlayback } from '@/lib/video-playback';
+export { useThemeChanges } from '@/lib/theme-changes';

@@ -2,7 +2,7 @@
  * What the canvas does to a picture or a clip on this computer, without a service: a picture cut into the cells of a
  * grid (its panels found by their gutters), a clip's frame taken as a picture. Each gives files to bring into the project.
  */
-import { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
+import { cannotDecode, prepareVideoCopy } from 'openfilm/studio';
 
 const load = (src: string) => new Promise<HTMLImageElement>((done, fail) => {
   const img = new Image();

@@ -75,7 +75,7 @@ import { layerTarget } from '@/lib/stage-layers';
 import type { StageBox } from '@/lib/host';
 import { samePictureMarks, type PictureMarks } from '@/lib/chat-marks';
 import { trackLockedAt } from '@/lib/track-lock';
-import { peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE } from '@/lib/resource-drag';
+import { peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE } from 'openfilm/studio';
 
 export type { LayerGeometry } from '@/lib/stage-gesture';
 

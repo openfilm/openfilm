@@ -4,8 +4,8 @@
  */
 import React from 'react';
 import { Check, Pause, Play, Search } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
-import { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices } from '@/lib/library-voices';
+import { useLanguage, useT } from 'openfilm/studio/react';
+import { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices } from 'openfilm/studio';
 import type { Choice } from './board';
 import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
 
