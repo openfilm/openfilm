@@ -481,6 +481,7 @@ export const en = {
     setAsCover: 'Set as project cover',
     coverSet: 'Cover set',
     coverFailed: 'Couldn’t use that as the cover.',
+    linkedFileMissing: 'That file isn’t in the project any more.',
     creating: 'Creating project',
     opening: 'Opening project',
     missing: 'Folder not found',

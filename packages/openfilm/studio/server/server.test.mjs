@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { request } from 'node:http';
@@ -12,7 +12,7 @@ import { connect } from 'node:net';
 import { desktopInstaller, opener, startStudio } from './server.mjs';
 import { filmHtml } from '../../src/film-doc.mjs';
 
-let studio, scratch, opened;
+let studio, scratch, opened, openedFiles;
 before(async () => {
   scratch = mkdtempSync(join(tmpdir(), 'of-server-'));
   process.env.OPENFILM_HOME = join(scratch, 'home');
@@ -20,7 +20,8 @@ before(async () => {
   process.env.OPENFILM_TRASH_DIR = join(scratch, 'trash');
   mkdirSync(process.env.OPENFILM_TRASH_DIR);
   opened = [];
-  studio = await startStudio({ port: 0, openBrowser: (url) => opened.push(url), quietMs: 150 });
+  openedFiles = [];
+  studio = await startStudio({ port: 0, openBrowser: (url) => opened.push(url), openPath: (file, played) => openedFiles.push([file, played]), quietMs: 150 });
 });
 after(() => studio.close());
 
@@ -778,6 +779,25 @@ test('an export is shown in the file manager only while it is there', async () =
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Shown') } })).json();
   const res = await api(`/api/projects/${project.id}/exports/nope/reveal`, { method: 'POST', body: {} });
   assert.equal(res.status, 404);
+});
+
+test('a project file the library does not list opens from a link: media in its app, anything else only shown (#540)', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Outputs') } })).json();
+  mkdirSync(join(project.path, 'outputs', '例子'), { recursive: true });
+  writeFileSync(join(project.path, 'outputs', '例子', '成片 A.mp4'), 'mp4');
+  writeFileSync(join(project.path, 'outputs', 'run.command'), 'echo hi');
+  writeFileSync(join(scratch, 'elsewhere.mp4'), 'mp4');
+  const open = (path) => api(`/api/projects/${project.id}/open`, { method: 'POST', body: path === undefined ? {} : { path } });
+  openedFiles.length = 0;
+  assert.deepEqual(await (await open('outputs/例子/成片 A.mp4')).json(), { opened: true });
+  assert.deepEqual(await (await open('outputs/run.command')).json(), { opened: false }, 'a script is shown, never run');
+  assert.deepEqual(openedFiles.map(([file, played]) => [file.slice(project.path.length + 1).split(sep).join('/'), played]),
+    [['outputs/例子/成片 A.mp4', true], ['outputs/run.command', false]]);
+  assert.equal((await open('outputs/missing.mp4')).status, 404);
+  assert.equal((await open('outputs')).status, 404, 'a folder is not a file to open');
+  assert.equal((await open()).status, 400);
+  assert.notEqual((await open('../elsewhere.mp4')).status, 200, 'nothing outside the project');
+  assert.equal(openedFiles.length, 2);
 });
 
 test('the Desktop button opens the installer for this computer, or the project\'s website, in the person\'s browser', async () => {

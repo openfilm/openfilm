@@ -301,6 +301,12 @@ export function useProjectFrame(projectId: string) {
   const reveal = React.useCallback((path: string, original?: boolean) => {
     void fetch(`${projectApi}/reveal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, ...(original ? { original } : {}) }) });
   }, [projectApi]);
+  /* a file of the project the library does not list (an export kept outside assets/), as a link to it asks: opened
+     by the server in the app the system plays it with, or shown in the file manager; said when it is gone (#540) */
+  const openUnlisted = React.useCallback((path: string) => {
+    void fetch(`${projectApi}/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })
+      .then((r) => { if (!r.ok) toast.showError(t('projects.linkedFileMissing')); }, () => toast.showError(t('projects.linkedFileMissing')));
+  }, [projectApi, toast, t]);
 
   /* ── the workbench shown (shell/workbenches) ── */
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
@@ -332,7 +338,12 @@ export function useProjectFrame(projectId: string) {
     const claims = [...workbenchOpens()];
     const route = routeLink(link, [...claims.filter(([name]) => name === showing), ...claims.filter(([name]) => name !== showing)], shown.workModes);
     if (!route) return;
-    if ('file' in route) { library.showFile(route.file); return; }
+    if ('file' in route) {
+      /* one the library lists is pointed out there; one it does not (a video exported to outputs/) is opened */
+      const listed = !listing || [...listing.pages, ...listing.files].some((f) => f.path === route.file);
+      if (listed) library.showFile(route.file); else openUnlisted(route.file);
+      return;
+    }
     if (showing !== route.workbench || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
     showIn(route.workbench, route.link);
   };

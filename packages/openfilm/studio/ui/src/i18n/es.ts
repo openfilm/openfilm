@@ -474,6 +474,7 @@ export const es: Words = {
     setAsCover: 'Usar como portada del proyecto',
     coverSet: 'Portada establecida',
     coverFailed: 'No se pudo usar como portada.',
+    linkedFileMissing: 'Ese archivo ya no está en el proyecto.',
     creating: 'Creando proyecto',
     opening: 'Abriendo proyecto',
     missing: 'Carpeta no encontrada',

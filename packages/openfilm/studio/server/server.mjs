@@ -194,10 +194,10 @@ async function filmStripsSoon(root) {
  * are kept sealed with it (keys.mjs), those found plain sealed now. `keepKey`: Studio's own `key` is the app's, kept in
  * its memory only: run.json names the agents' key (projects.mjs agentKeyOf, `keyKind: 'agent'`), so no file holds a
  * key to the person's say. `release`: an app's own processes in a project folder (its agent between turns) let go of
- * it, before the folder is renamed. Resolves once both servers listen.
- * @param {{ port?: number, key?: string, openBrowser?: (url: string) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, release?: (path: string) => Promise<void> }} [options]
+ * it, before the folder is renamed. `openPath`: a project file opened in its app (`played`), or shown in the file manager. Resolves once both servers listen.
+ * @param {{ port?: number, key?: string, openBrowser?: (url: string) => void, openPath?: (file: string, played: boolean) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, release?: (path: string) => Promise<void> }} [options]
  */
-export async function startStudio({ port = 4747, key, openBrowser = systemBrowser, advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, sealer, keepKey = false, release } = {}) {
+export async function startStudio({ port = 4747, key, openBrowser = systemBrowser, openPath = (/** @type {string} */ file, /** @type {boolean} */ played) => (played ? openFile : reveal)(file), advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, sealer, keepKey = false, release } = {}) {
   void refreshCommunity();
   let COOKIE = cookieName(port);
   let FRAMED = framedCookieName(port);
@@ -2070,6 +2070,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (!existsSync(abs)) throw new HttpError(404, 'that is not there any more');
       reveal(abs);
       return json(res, 200, {});
+    }
+    /* a file of the project the library does not list (an export kept outside assets/), as a link to it in the chat
+       asks: a picture, a video or a sound opened in the app the system plays it with; anything else shown in the file
+       manager, never opened, so a link to a script runs nothing (#540) */
+    if (rest === 'open' && req.method === 'POST') {
+      const { path: rel } = /** @type {{ path?: unknown }} */ (await readJson(req));
+      if (typeof rel !== 'string' || !rel) throw new HttpError(400, 'a path, please');
+      const abs = readable(project.path, rel);
+      if (!existsSync(abs) || !statSync(abs).isFile()) throw new HttpError(404, 'that is not there any more');
+      const kind = clipKind(rel);
+      const played = kind === 'video' || kind === 'sound' || kind === 'still';
+      openPath(abs, played);
+      return json(res, 200, { opened: played });
     }
     if (rest === 'folders' && req.method === 'POST') {
       const { path: folder } = /** @type {{ path?: string }} */ (await readJson(req));

@@ -474,6 +474,7 @@ export const ja: Words = {
     setAsCover: 'プロジェクトのカバーにする',
     coverSet: 'カバーを設定しました',
     coverFailed: 'カバーにできませんでした。',
+    linkedFileMissing: 'そのファイルはもうプロジェクトにありません。',
     creating: 'プロジェクトを作成中',
     opening: 'プロジェクトを開いています',
     missing: 'フォルダーが見つかりません',
