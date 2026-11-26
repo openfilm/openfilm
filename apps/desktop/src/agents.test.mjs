@@ -143,7 +143,43 @@ test('the agents that sign out with a command of their own, run with no window, 
     claude: ['auth', 'logout'], cursor: ['logout'], minimax: ['logout'],
     /* Codex signs in in Codex (its app shares the sign-in); OpenCode's asks which account; the others have none */
     codex: null, copilot: null, opencode: null, codebuddy: null, qwen: null, kimi: null, deepseek: null, antigravity: null,
+    trae: ['logout'], grok: ['logout'], kiro: ['logout'], mimo: ['auth', 'logout'], devin: ['auth', 'logout'], muse: ['logout'],
+    /* Qoder signs out in a session (/logout); Hermes runs on the person's own providers */
+    qoder: null, hermes: null,
   });
+});
+
+test("the newer agents' own status commands, as they answer signed out, say so", () => {
+  /* as each program answered with no sign-in (Qoder 1.1.99, TRAE CLI 0.216.0, Kiro CLI 3.0.0, Devin 3000.14, MiMo Code 0.1.17) */
+  for (const [id, out] of [
+    ['qoder', 'Version: 1.1.99\nAccount: Not logged in\n'],
+    ['trae', 'Not logged in\n'],
+    ['kiro', 'Not logged in\n'],
+    ['devin', 'Not logged in.\n  Credentials path: ~/.local/share/devin/credentials.toml\nRun `devin auth login` to authenticate.\n'],
+    ['mimo', '┌  Current user\n│\n■  Not logged in. Run `mimo auth login` to log in.\n'],
+  ]) assert.deepEqual(readAgentStatus(id, out, out), { signedIn: false, account: null }, id);
+  /* Hermes Agent: a provider connected, as `hermes status` (0.23.4) lists them */
+  const hermes = '\n  Model:        anthropic/claude-opus-4.6\n  Provider:     Auto\n  Providers:    none connected\n  Gateway:      ✗ stopped\n';
+  assert.deepEqual(readAgentStatus('hermes', hermes, hermes), { signedIn: false, account: null });
+  const connected = hermes.replace('none connected', 'openrouter (API key)');
+  assert.deepEqual(readAgentStatus('hermes', connected, connected), { signedIn: true, account: null });
+  assert.deepEqual(readAgentStatus('hermes', 'Usage: hermes …', 'Usage: hermes …'), { signedIn: null, account: null });
+  /* Grok Build and Muse Code have no such command: a session they refuse says so (acpSignedIn) */
+  for (const id of ['grok', 'muse']) assert.equal(AGENTS[id].auth, undefined, id);
+});
+
+test('the newer agents start as their makers and the ACP registry start them, with the app answering their permission asks', () => {
+  assert.deepEqual(Object.fromEntries(['qoder', 'trae', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'].map((id) => [id, AGENTS[id].args])), {
+    qoder: ['--acp', '--permission-mode', 'bypass_permissions'],
+    trae: ['--permission-mode', 'bypass_permissions', 'acp', 'serve'],
+    grok: ['--always-approve', 'agent', 'stdio'],
+    kiro: ['acp', '--agent-engine=v3'],
+    mimo: ['acp'],
+    devin: ['--permission-mode', 'dangerous', 'acp'],
+    muse: ['acp'],
+    hermes: ['acp'],
+  });
+  for (const id of ['qoder', 'trae', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.equal(AGENTS[id].approve, true, id);
 });
 
 test('settings Codex cannot read: it cannot say whether it is signed in, and says why', () => {

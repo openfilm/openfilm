@@ -46,6 +46,14 @@ const AGENTS: { id: string; name: string }[] = [
   { id: 'minimax', name: 'MiniMax Code' },
   { id: 'deepseek', name: 'DeepSeek Harness' },
   { id: 'antigravity', name: 'Google Antigravity' },
+  { id: 'qoder', name: 'Qoder' },
+  { id: 'trae', name: 'TRAE CLI' },
+  { id: 'grok', name: 'Grok Build' },
+  { id: 'kiro', name: 'Kiro' },
+  { id: 'mimo', name: 'MiMo Code' },
+  { id: 'devin', name: 'Devin' },
+  { id: 'meta', name: 'Muse Code' },
+  { id: 'nousresearch', name: 'Hermes Agent' },
 ];
 
 const SYSTEM_NAMES = { mac: 'macOS', win: 'Windows' } as const;

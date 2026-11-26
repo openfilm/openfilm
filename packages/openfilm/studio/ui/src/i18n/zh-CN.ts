@@ -4097,6 +4097,8 @@ export const zhCN: Words = {
         codex: 'Codex 应用，或在终端运行 codex login',
         copilot: 'Copilot 本身：在终端运行 copilot，然后用 /user',
         antigravity: 'Google Antigravity 本身：在终端运行 agy，然后用 /logout',
+        qoder: 'Qoder 本身：在终端运行 qodercli，然后用 /logout',
+        hermes: 'Hermes Agent 本身：在终端运行 hermes model',
         opencode: 'OpenCode 应用，或在终端运行 opencode auth switch',
         codebuddy: 'CodeBuddy 本身：在终端运行 codebuddy',
         qwen: 'Qwen Code 本身：在终端运行 qwen，然后用 /auth',

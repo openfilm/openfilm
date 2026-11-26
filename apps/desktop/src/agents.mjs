@@ -1,7 +1,7 @@
 /**
  * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code,
- * Kimi, MiniMax Code or DeepSeek Harness, driven over the Agent Client Protocol (ACP): a child process speaking
- * JSON-RPC over stdin/stdout.
+ * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, TRAE CLI, Grok Build, Kiro, MiMo Code, Devin, Muse
+ * Code or Hermes Agent, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over stdin/stdout.
  * The app is the client: initialize, session/new (or session/resume for a conversation from before), session/prompt;
  * session/update draws the chat, and session/request_permission asks the person in the chat.
  *
@@ -113,6 +113,25 @@ export const AGENTS = Object.freeze({
     login: ['acp', '--login'],
     approve: true,
   },
+  /* Qoder CLI (Alibaba; `qodercn`, its China edition, the same): `status` says "Account: Not logged in" when signed
+     out. Signed out of in a session (`/logout`), so no sign-out here */
+  qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp', '--permission-mode', 'bypass_permissions'], auth: ['status'], login: ['login'], approve: true },
+  /* TRAE CLI 2.0 (ByteDance, China): an enterprise SSO sign-in or a personal access token, for TRAE's enterprise plan */
+  trae: { label: AGENT_DEFINITIONS.trae.name, args: ['--permission-mode', 'bypass_permissions', 'acp', 'serve'], auth: ['login', 'status'], login: ['login'], logout: ['logout'], approve: true },
+  /* Grok Build (xAI): no status command; a session it refuses says it is signed out */
+  grok: { label: AGENT_DEFINITIONS.grok.name, args: ['--always-approve', 'agent', 'stdio'], login: ['login'], logout: ['logout'], approve: true },
+  /* Kiro CLI (AWS) on its v3 engine, as the ACP registry starts it (v3 takes no --trust-all-tools) */
+  kiro: { label: AGENT_DEFINITIONS.kiro.name, args: ['acp', '--agent-engine=v3'], auth: ['whoami'], login: ['login'], logout: ['logout'], approve: true },
+  /* Xiaomi MiMo Code (built on OpenCode): opens a session signed out, so its own `auth whoami` is asked */
+  mimo: { label: AGENT_DEFINITIONS.mimo.name, args: ['acp'], auth: ['auth', 'whoami'], login: ['auth', 'login'], logout: ['auth', 'logout'], approve: true },
+  /* Devin CLI (Cognition): opens a session signed out, so `auth status` is asked; its ACP server is a daemon it shares */
+  devin: { label: AGENT_DEFINITIONS.devin.name, args: ['--permission-mode', 'dangerous', 'acp'], auth: ['auth', 'status'], login: ['auth', 'login'], logout: ['auth', 'logout'], approve: true },
+  /* Meta's Muse Code: a Meta account (a code approved in the browser) or META_API_KEY; approval is per session */
+  muse: { label: AGENT_DEFINITIONS.muse.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
+  /* Hermes Agent (Nous Research) on the person's own providers, chosen with `hermes model`. It opens a session with
+     none connected, so its `status` is read ("Providers: none connected"). Its ACP sessions run in a gateway of its
+     own, started as a background job the first time */
+  hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'], approve: true },
 });
 
 /**
@@ -482,6 +501,11 @@ export function readAgentStatus(id, stdout, out) {
       const text = (/** @type {unknown} */ v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
       return { signedIn: true, account: { method, email: text(s.email), org: text(s.orgName), plan: text(s.subscriptionType) } };
     } catch { /* not JSON: read the words */ }
+  }
+  /* Hermes Agent: signed in is a provider connected (`hermes status`) */
+  if (id === 'hermes') {
+    const providers = /^\s*Providers:\s*(.+)$/mi.exec(out)?.[1]?.trim();
+    return { signedIn: providers ? !/^none\b/i.test(providers) : null, account: null };
   }
   /* settings it cannot read (a value only a later version knows): it can't say, nor start a session, until fixed */
   const broken = /error loading config(?:uration)?\b[:\s]*(.*)/i.exec(out);

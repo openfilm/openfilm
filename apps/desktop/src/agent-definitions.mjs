@@ -14,6 +14,14 @@ const definitions = {
   minimax: { name: 'MiniMax Code', install: 'https://www.npmjs.com/package/@minimax-ai/code' },
   deepseek: { name: 'DeepSeek Harness', install: 'https://www.deepseek.com/harness/' },
   antigravity: { name: 'Google Antigravity', install: 'https://antigravity.google/docs/getting-started?tab=cli' },
+  qoder: { name: 'Qoder', install: 'https://docs.qoder.com/cli/quickstart' },
+  trae: { name: 'TRAE CLI', install: 'https://docs.trae.cn/cli_get-started-with-trae-cli-2' },
+  grok: { name: 'Grok Build', install: 'https://docs.x.ai/build/overview' },
+  kiro: { name: 'Kiro', install: 'https://kiro.dev/docs/cli/installation/' },
+  mimo: { name: 'MiMo Code', install: 'https://github.com/XiaomiMiMo/MiMo-Code' },
+  devin: { name: 'Devin', install: 'https://docs.devin.ai/cli' },
+  muse: { name: 'Muse Code', install: 'https://dev.meta.ai/docs/muse-code' },
+  hermes: { name: 'Hermes Agent', install: 'https://hermes-agent.nousresearch.com/docs/getting-started/installation' },
   byok: { name: 'Own key', install: null },
 };
 

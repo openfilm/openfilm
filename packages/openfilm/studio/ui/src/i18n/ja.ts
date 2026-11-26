@@ -4061,6 +4061,8 @@ export const ja: Words = {
         codex: 'Codex アプリ、またはターミナルの codex login',
         copilot: 'Copilot 自体（ターミナルで copilot を起動して /user）',
         antigravity: 'Google Antigravity 自体（ターミナルで agy を起動して /logout）',
+        qoder: 'Qoder 自体（ターミナルで qodercli を起動して /logout）',
+        hermes: 'Hermes Agent 自体（ターミナルで hermes model を実行）',
         opencode: 'OpenCode アプリ、またはターミナルの opencode auth switch',
         codebuddy: 'CodeBuddy 自体（ターミナルで codebuddy を起動）',
         qwen: 'Qwen Code 自体（ターミナルで qwen を起動して /auth）',
