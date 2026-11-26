@@ -1,10 +1,6 @@
 {
  "doors": {
-  "canvas": [
-   "studio/ui/src/api.ts",
-   "studio/ui/src/lib/host.ts",
-   "studio/ui/src/lib/make.ts"
-  ],
+  "canvas": [],
   "color": [
    "plugins/color/measure.mjs",
    "src/color/adjust.mjs",

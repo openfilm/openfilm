@@ -33,6 +33,9 @@
       "openfilm/film": [
         "src/film/index.ts"
       ],
+      "openfilm/make": [
+        "./src/lib/make.ts"
+      ],
       "openfilm/studio/ui": [
         "src/studio/ui.ts"
       ]

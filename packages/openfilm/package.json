@@ -44,6 +44,7 @@
     "./plugin-command": "./studio/plugin-command.mjs",
     "./desktop-account": "./studio/server/account.mjs",
     "./film": "./studio/ui/src/film/model.ts",
+    "./make": "./studio/ui/src/lib/make.ts",
     "./studio-ui/*": "./studio/ui/src/*",
     "./package.json": "./package.json"
   },

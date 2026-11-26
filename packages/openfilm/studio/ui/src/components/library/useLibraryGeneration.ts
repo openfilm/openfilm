@@ -9,9 +9,10 @@ import {
   GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot,
   type GenerationActions, type GenerationInput, type GenerationSlot, type GenerationStatus,
 } from '@/lib/asset-generation';
-import { receiptOf, type ResourceDragItem } from 'openfilm/studio';
+import { type ResourceDragItem } from 'openfilm/studio';
 import { studioHost } from '@/lib/host';
 import { BUILT_IN, builtInItem, itemByCid } from '@/lib/library';
+import { receiptOf } from 'openfilm/make';
 
 type Result =
   | { type: 'clip'; file: ResourceDragItem; seconds: number; style?: string }

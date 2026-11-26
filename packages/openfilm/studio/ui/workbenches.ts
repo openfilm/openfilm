@@ -97,6 +97,8 @@ const SHARED: Record<string, [string, string]> = {
   'openfilm/studio/ui': ['studio-ui', at('./src/studio/ui.ts')],
   /* the film library's page side (plugins/film), for a workbench that plays or changes a film */
   'openfilm/film': ['film', at('./src/film/index.ts')],
+  /* what making media with a model is asked (lib/make): Node loads the same module by this name (the package's ./make) */
+  'openfilm/make': ['make', at('./src/lib/make.ts')],
   ...Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].map((name) => [name, [`shared-${name.replace('/', '-')}`, `${PAGE_COPY}${name}`]])),
 };
 

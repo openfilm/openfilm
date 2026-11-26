@@ -106,7 +106,22 @@ export interface Project {
   importFiles(files: readonly File[], options?: { into?: string; onProgress?: ImportProgress }): Promise<string[]>;
   /** Open the library on a file of the project, the file pointed out there. */
   showFile(path: string): void;
+  /** A file of the project put in the trash. */
+  removeFile(path: string): Promise<void>;
+  /** A file of another project (`from`, its id) brought into this one; resolves with where it landed. */
+  fileFrom(from: string, path: string): Promise<string>;
+  /** A thing of Saved (its `saved/` path) used here: a file imported (its place), or a bundle's files brought in. */
+  takeSaved(path: string): ReturnType<typeof api.takeSaved>;
+  /**
+   * One of its clips worked on, on this computer (studio/server/clip-tools.mjs): trimmed (`trim`), its sound taken out
+   * (`audio`), cropped (`crop`), cut at its shots (`shots`), joined to the clip that continues it (`join`); resolves
+   * with the files made (and, for its shots, where each starts).
+   */
+  clipTool(body: ClipToolAsk): ReturnType<typeof api.clipTool>;
 }
+
+/** What a clip tool is asked (`project(id).clipTool`): the tool, the clip's path, and what that tool takes. */
+export type ClipToolAsk = Parameters<typeof api.clipTool>[1];
 
 /** The frame of the project `id`, when it is the one shown. */
 const frameOf = (id: string) => { const frame = frameStore.get(); return frame?.projectId === id ? frame : null; };
@@ -169,6 +184,10 @@ export function project(id: string): Project {
       return frame.onImport([...files], options.into ?? 'assets', options.onProgress ?? (() => {}));
     },
     showFile: (path) => { frameOf(id)?.showFile(path, true); },
+    removeFile: async (path) => { await api.removeFile(id, path); },
+    fileFrom: (from, path) => api.fromProject(id, from, path),
+    takeSaved: (path) => api.takeSaved(id, path),
+    clipTool: (body) => api.clipTool(id, body),
   };
   projects.set(id, made);
   return made;
@@ -307,12 +326,9 @@ export { addTo, onCommand, open, pluginApi, provide };
 export { addPluginWords } from '@/i18n';
 
 /**
- * Making media with the models of the services the person has (`get`): the kinds made, what a run is asked (its shape,
- * length, quality, how a clip is made from what it is given), what a model makes as its service says (`ModelSpec`),
- * and a run's receipt (`receiptOf`), as the canvas's nodes and the library's generation pane ask it (lib/make). The
- * services and their models are `useProviders` (`openfilm/studio/react`); a local model's size, `sizeText`.
+ * The services the person has and their models are `useProviders` (`openfilm/studio/react`); a local model's size,
+ * `sizeText`. What making media with a model is asked is `openfilm/make` (lib/make).
  */
-export * from '@/lib/make';
 export type { ProvidersState } from '@/lib/providers';
 export { sizeText } from '@/lib/local-models';
 /** The project's files: a file's kind by its path, and a sound's waveform (its peaks, read once and kept; made even). */
@@ -334,3 +350,22 @@ export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
 export const agentWrite = api.agentWrite;
 export const agentWriteStream = api.agentWriteStream;
 export { WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../../../src/writing-attachments.mjs';
+
+/**
+ * Something made with the person's services in the project at `folder`, as `openfilm get <verb>` makes it: answered
+ * once it is made with its receipt (`receiptOf`, `openfilm/make`, reads it), or why not; `pick` its service and model,
+ * `yes` when the person asked for it themselves (a video asks them first otherwise); `signal` stops it.
+ */
+export const makeMedia = api.make;
+/** What a refused request of Studio's (or a plugin's route) rejects with: its `status`, and what was said with it. */
+export { ApiError } from '@/api';
+/**
+ * The desktop app's writing model, when Studio is in it (null elsewhere): its composer's model picker (`Picker`) and the
+ * model picked for the next writing (`selection()`), which the agent's writing is asked with.
+ */
+export const writingModel = {
+  get Picker() { return studioHost?.canvasWriting?.Picker ?? null; },
+  selection: () => studioHost?.canvasWriting?.selection() ?? null,
+};
+/** Whether Studio is in the desktop app (its window, its chat), not in a browser. */
+export const inApp = Boolean(studioHost);

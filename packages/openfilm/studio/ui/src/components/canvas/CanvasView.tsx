@@ -25,9 +25,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import { agentWriteStream, type ImportProgress, isComputerFileDrag, type MediaSources, type ProjectFile as WorkspaceResource, readResourceDragData, type Ref as StudioRef, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT } from 'openfilm/studio';
+import { agentWriteStream, ApiError, inApp, isComputerFileDrag, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource, type Ref as StudioRef } from 'openfilm/studio';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
-import { ApiError, api } from '@/api';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
   CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
@@ -36,7 +35,6 @@ import {
 } from '@/lib/canvas';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
 import { builtInTemplates, type CanvasTemplate } from '@/lib/canvas-templates';
-import { studioHost } from '@/lib/host';
 import {
   BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
   numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
@@ -571,7 +569,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
    */
   const keepWork = async (blob: Blob, name: string) => (await onImportFiles([new File([blob], name, { type: 'image/png' })], undefined, WORK))[0];
   /** a file made only on the way (a subject cut out to select, a picture before it was cut to size): into the trash */
-  const dropWork = (path: string) => { void api.removeFile(projectId, path).catch(() => {}); };
+  const dropWork = (path: string) => { void project(projectId).removeFile(path).catch(() => {}); };
   const addFile = (path: string, placement: NodePlacement, size?: { w: number; h: number }, title?: string) => {
     const width = size?.w ?? (placement.wire ? fileCardWidth(byPath.get(path)) : FILE_W);
     place({ id: canvasId('n'), type: 'file', position: topLeft(placement, width, size?.h ?? CARD_H), data: { path, ...(title ? { title } : {}) }, ...(size ? { width: size.w, height: size.h } : {}) }, placement.from, placement.wire);
@@ -908,7 +906,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const put = (data: Partial<NoteData>) => setNodes((all) => all.map((n) => (n.id === id && n.type === 'note' ? { ...n, data: { ...n.data, ...data } } : n)));
     let said = '';
     try {
-      const model = studioHost?.canvasWriting?.selection();
+      const model = writingModel.selection();
       if (model === null) return t('canvas.write.noAgent');
       willChange();
       const { text } = await agentWriteStream(projectId, ask, mine ? [...inputs, `(the node's words now, to rework) ${mine}`] : inputs, model, attachments, (delta) => {
@@ -1106,7 +1104,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const picture = byPath.get(path);
     if (!folder || !picture) { reject(new Error(t('canvas.missing'))); return; }
     const go = () => {
-      void api.make(folder, 'cutout', { src: path, out: `${picture.name.replace(/\.[^.]+$/, '')}-subject` }, {}).then((text) => {
+      void makeMedia(folder, 'cutout', { src: path, out: `${picture.name.replace(/\.[^.]+$/, '')}-subject` }, {}).then((text) => {
         const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(text);
         const made = receipt.src ?? receipt.images?.[0]?.src;
         if (!made) throw new Error(t('canvas.make.nothing'));
@@ -1201,10 +1199,10 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   /** a frame of a clip at a time, small, as the timeline shows them (studio/server/derived.mjs) */
   const frameOf = (path: string) => (ms: number) => `/api/projects/${encodeURIComponent(projectId)}/media?path=${encodeURIComponent(path)}&what=frame&ms=${ms}&w=160`;
   /** a clip worked on this computer, what it made beside it, wired from it, named for the tool */
-  const runClip = async (sourceId: string, body: Parameters<typeof api.clipTool>[1], tool: string) => {
+  const runClip = async (sourceId: string, body: ClipToolAsk, tool: string) => {
     onNotice(t('canvas.clipTools.working'));
     try {
-      const { paths } = await api.clipTool(projectId, body);
+      const { paths } = await project(projectId).clipTool(body);
       for (const path of paths) addFile(path, { at: spotBeside(sourceId, 'source', FILE_W), from: { node: sourceId, side: 'source' }, corner: true }, undefined, nameFrom(sourceId, tool));
       return true;
     } catch (e) {
@@ -1224,7 +1222,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     /* a clip longer than a model takes: the part picked, cut here first (a clip of the project, as Trim makes) */
     let input = path;
     if (made.part) {
-      try { input = (await api.clipTool(projectId, { op: 'trim', path, from: made.part[0], to: made.part[1] })).paths[0]!; }
+      try { input = (await project(projectId).clipTool({ op: 'trim', path, from: made.part[0], to: made.part[1] })).paths[0]!; }
       catch (e) { onError(e instanceof Error ? e.message : String(e)); return; }
       /* known as a clip before it is sent as one */
       await listed(input);
@@ -1268,7 +1266,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const continued = node?.type === 'make' ? node.data.path : undefined;
     if (!continued) return;
     try {
-      const whole = (await api.clipTool(projectId, { op: 'join', path, then: continued })).paths[0]!;
+      const whole = (await project(projectId).clipTool({ op: 'join', path, then: continued })).paths[0]!;
       await listed(whole);
       setNodes((list) => list.map((n) => (n.id === id && n.type === 'make'
         ? { ...n, data: { ...n.data, versions: [...(n.data.versions ?? [continued]).filter((v) => v !== whole), whole], path: whole } } : n)));
@@ -1278,7 +1276,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const layShots = async (sourceId: string, path: string) => {
     onNotice(t('canvas.clipTools.working'));
     try {
-      const { paths } = await api.clipTool(projectId, { op: 'shots', path });
+      const { paths } = await project(projectId).clipTool({ op: 'shots', path });
       const clip = byPath.get(path);
       const H = 180, GAP = 20;
       const W = Math.round((H * (clip?.w ?? 16)) / (clip?.h ?? 9));
@@ -1308,7 +1306,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const dropNote = () => setNodes((list) => list.filter((n) => n.id !== note));
     try {
       /* as many shots as the writer takes attached */
-      const { paths, times = [] } = await api.clipTool(projectId, { op: 'shots', path, most: WRITING_ATTACHMENT_LIMIT, work: true });
+      const { paths, times = [] } = await project(projectId).clipTool({ op: 'shots', path, most: WRITING_ATTACHMENT_LIMIT, work: true });
       const when = times.map((s) => `${s}s`).join(', ');
       const ask = kind === 'shots'
         ? `The attached pictures are the shots of one video clip, in order, each where a shot begins (at ${when}). Write the clip's shot list: one numbered line per shot with its start time, shot size, camera angle, lens, camera movement, light and what happens; then one line on the cutting rhythm. No preamble. Write it in ${tongue}.`
@@ -1329,7 +1327,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const base = source.name.replace(/\.[^.]+$/, '');
     onNotice(t('canvas.marketing.parting'));
     try {
-      const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(await api.make(folder, 'cutout', { src: path, out: `${base}-subject` }, {}));
+      const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(await makeMedia(folder, 'cutout', { src: path, out: `${base}-subject` }, {}));
       const subject = receipt.src ?? receipt.images?.[0]?.src;
       if (!subject) return;
       const cut = await new Promise<HTMLImageElement>((done, fail) => {
@@ -1657,12 +1655,12 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       if (item.apply) { onNotice(t('layout.canvasEffectInEdit')); return; }
       /* one of another project's media: copied into this one's assets first */
       if (item.fromProject) {
-        void api.fromProject(projectId, item.fromProject, item.path).then(path => addFile(path, { at }), error => onError(error instanceof Error ? error.message : String(error)));
+        void project(projectId).fileFrom(item.fromProject, item.path).then(path => addFile(path, { at }), error => onError(error instanceof Error ? error.message : String(error)));
         return;
       }
       if (!item.saved) { addFile(item.path, { at }); return; }
       const board = boardRef.current;
-      void api.takeSaved(projectId, item.saved).then(taken => {
+      void project(projectId).takeSaved(item.saved).then(taken => {
         if (boardRef.current !== board) return;
         const paths = 'path' in taken ? [taken.path] : 'clip' in taken ? [taken.clip.src] : taken.clips.map(row => row.clip.src);
         for (const [i,path] of [...new Set(paths)].entries()) addFile(path, { at: { x: at.x + i*(FILE_W+24), y: at.y } });
@@ -2186,7 +2184,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
         <BoardSwitcher boards={boards} current={boardId}
           onPick={(id) => { void showBoard(id); }} onAdd={() => addBoard()} onRename={renameBoard} onCopy={(id) => { void addBoard(id); }}
           onRemove={(id) => { void removeBoard(id); }}
-          {...(studioHost ? {} : { onOpenApart: (id: string) => { const url = new URL(window.location.href); url.searchParams.set('canvas', id); window.open(url.toString(), '_blank'); } })} />
+          {...(inApp ? {} : { onOpenApart: (id: string) => { const url = new URL(window.location.href); url.searchParams.set('canvas', id); window.open(url.toString(), '_blank'); } })} />
         <ToolCorner tool={tool} onTool={setTool} />
         <CornerBar outline={outline} onOutline={() => setOutline((v) => !v)} map={map} onMap={() => setMap((v) => !v)}
           wires={wires} onWires={() => setWires((v) => !v)} snap={snap} onSnap={() => setSnap((v) => !v)} />

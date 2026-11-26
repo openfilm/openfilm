@@ -5,12 +5,12 @@
  */
 import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
-import { api } from '@/api';
 import type { RedrawStart } from './redraw';
 import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '@/lib/canvas';
 import type { MediaSources, ProjectFile as WorkspaceResource, ProvidersState } from 'openfilm/studio';
 import { pendingCanvasMedia } from '@/lib/canvas-media-recovery';
 import { canvasApi, type CanvasCharacter } from '@/lib/canvas-api';
+import { makeMedia } from 'openfilm/studio';
 
 export type UploadStatus = { name: string; kind: WorkspaceResource['kind']; progress: number };
 export function fileCardWidth(file?: WorkspaceResource | null) {
@@ -321,7 +321,7 @@ export async function startRun(project: string, folder: string, node: string, re
     if (pending?.resumed) recovery?.onResumed?.();
     /* the person pressed Make on it: what it costs is not asked again, as an agent's would be */
     const asked = pending?.request ?? request;
-    const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(await api.make(folder, asked.verb, asked.args, { ...pick, yes: true }, abort.signal));
+    const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(await makeMedia(folder, asked.verb, asked.args, { ...pick, yes: true }, abort.signal));
     const path = receipt.src ?? receipt.images?.[0]?.src;
     if (!path) throw new Error(say.nothing);
     /* stopped: it was paid for once it started, so it is kept in the project (and its history), not on the node */

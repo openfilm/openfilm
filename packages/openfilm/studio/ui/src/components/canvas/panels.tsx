@@ -6,7 +6,7 @@
  */
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
 import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
-import { type ProjectFile as WorkspaceResource, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from 'openfilm/studio';
+import { voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
@@ -19,7 +19,6 @@ import { PRESETS, PRESET_GROUPS, presetOf, type CanvasPreset, type PresetGroup }
 /** each preset's picture of what it makes (made for OpenFilm), by its id */
 const PRESET_PICTURES: Record<string, string> = Object.fromEntries(Object.entries(import.meta.glob<string>('./presets/*.webp', { eager: true, import: 'default' }))
   .map(([path, url]) => [path.slice('./presets/'.length, -'.webp'.length), url]));
-import { studioHost } from '@/lib/host';
 import { frameOf } from './pixels';
 import { CLIP_TOOLS, clipModels, type ClipToolKey } from '@/lib/canvas-clip';
 import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
@@ -1508,7 +1507,7 @@ export function NotePanel({ id }: { id: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const write = board.write;
   const upload = board.uploadWritingFiles;
-  const Picker = studioHost?.canvasWriting?.Picker;
+  const Picker = writingModel.Picker;
   const thumb = useThumb();
   /* what it says now goes with the ask, to rework: its panel says so */
   const said = useStore((s) => Boolean((s.nodeLookup.get(id)?.data as { text?: string } | undefined)?.text?.trim()));

@@ -496,13 +496,18 @@ The services the person has and their models are `useProviders()` (and `useLocal
 the voices to speak with `useLibraryVoices()`, a keyboard action's keys as a hint says them `useKeyHint()`, a project's
 video played as the page can `useVideoPlayback(file, sources)`, and the theme changed `useThemeChanges()`.
 
-`openfilm/studio` also gives what making media with a model is asked, as the canvas's nodes and the library's
-generation pane ask it: the kinds made (`MAKE_KINDS`), the shapes (`IMAGE_RATIOS`, `VIDEO_RATIOS`) and lengths
-(`MAKE_SECONDS`, `lengthOf`, `lengthRange`), how a clip is made from what it is given (`VIDEO_MODES`, `modesFor`,
-`modeOf`), what a model makes as its service says (`ModelSpec`), and a run's receipt (`receiptOf`); a project's files
-(`ProjectFile`, its kind `resourceKindOf`, a sound's waveform `loadWavePeaks`); a file dragged between Studio's panes or
-from the computer (`RESOURCE_DRAG_TYPE`, `readResourceDragData`, `setResourceDragData`, `isComputerFileDrag`); and the
-voices (`LibraryVoice`, `sampleUrl`, `languageOf`, `voiceLook`).
+`openfilm/studio` also gives what a workbench that makes media needs: something made with the person's services
+(`makeMedia(folder, verb, args, pick)`, as `openfilm get` makes it), words written by their own agent (`agentWrite`,
+`agentWriteStream`, with the desktop app's `writingModel` and what may be attached), a project's files (`ProjectFile`, its
+kind `resourceKindOf`, a sound's waveform `loadWavePeaks`; `project(id).removeFile`, `fileFrom` another project,
+`takeSaved`, and `clipTool`: a clip trimmed, its sound taken out, cropped, cut at its shots or joined), a file dragged
+between Studio's panes or from the computer (`RESOURCE_DRAG_TYPE`, `readResourceDragData`, `setResourceDragData`,
+`isComputerFileDrag`), the voices (`LibraryVoice`, `sampleUrl`, `languageOf`, `voiceLook`), whether Studio is in the
+desktop app (`inApp`), and `ApiError`, what a refused request rejects with. What making media with a model is asked is
+`openfilm/make`: the kinds made (`MAKE_KINDS`), the shapes (`IMAGE_RATIOS`, `VIDEO_RATIOS`) and lengths (`MAKE_SECONDS`,
+`lengthOf`, `lengthRange`), how a clip is made from what it is given (`VIDEO_MODES`, `modesFor`, `modeOf`), what a model
+makes as its service says (`ModelSpec`), and a run's receipt (`receiptOf`); Node loads it by the same name (the
+package's `./make`), so a workbench's code tested in Node imports it alike.
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the

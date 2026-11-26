@@ -92,7 +92,7 @@ const entriesOf = (/** @type {string} */ name) => {
 const ENTRIES = new Map(workbenches.map((name) => [name, entriesOf(name)]));
 const isEntry = (/** @type {string} */ file) => [...ENTRIES.values()].some((list) => list.includes(file));
 /* the public modules a plugin's element may import by name (workbenches.ts SHARED), as files */
-const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'studio/ui.ts', 'film/index.ts'].map((p) => join(UI, p));
+const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'studio/ui.ts', 'film/index.ts', 'lib/make.ts'].map((p) => join(UI, p));
 const isPublic = (/** @type {string} */ file) => PUBLIC.includes(file);
 
 /* the shell's own: from main.tsx, never into a workbench's entry (the shell loads those by name, as any plugin's), and
