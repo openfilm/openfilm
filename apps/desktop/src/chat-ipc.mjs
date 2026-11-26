@@ -2,7 +2,7 @@
  * The page's way to the chat's record (chat-store.mjs) and to the app's own preferences:
  *
  *   desktop:chat:load      { project } → { sessions, last, turns }   a turn the project's history keeps to undo
- *                          (Studio's history-turns.mjs) says so (`undoable`)
+ *                          (Studio's history-turns.mjs) says so (`undoable`), one undone there too (`changesUndone`)
  *   desktop:chat:sessions  { project, sessions, last }
  *   desktop:chat:delete    { project, sessionId } → { ok, trashed, failed }   the conversation's files to the system's
  *                          trash (chat-store.mjs deleteConversation; a file it refuses stays and is said, the others
@@ -107,7 +107,11 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     const kept = await Promise.race([turns.list(dir).catch(() => null), new Promise((done) => setTimeout(() => done(null), TURNS_WAIT_MS))]);
     if (Array.isArray(kept)) {
       const open = new Set(kept.filter((t) => !t.undone).map((t) => t.turn));
-      for (const entry of chat.turns) if (open.has(entry.turn.id)) entry.turn = { ...entry.turn, undoable: true };
+      const undone = new Set(kept.filter((t) => t.undone).map((t) => t.turn));
+      for (const entry of chat.turns) {
+        if (open.has(entry.turn.id)) entry.turn = { ...entry.turn, undoable: true };
+        else if (undone.has(entry.turn.id)) entry.turn = { ...entry.turn, changesUndone: true };
+      }
     }
     return chat;
   });

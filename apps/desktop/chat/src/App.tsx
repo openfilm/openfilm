@@ -12,7 +12,7 @@ import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, 
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
-import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
+import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
 import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
@@ -87,6 +87,7 @@ import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
 import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
+import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
 const NO_ITEMS: TranscriptItem[] = [];
@@ -1002,6 +1003,33 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   };
   const undoNow = React.useRef(undoTurn);
   undoNow.current = undoTurn;
+  /* the conversations where the person undid an earlier turn's changes, with its files: told to their agent next */
+  const reverted = React.useRef(new Map<string, string[]>());
+  const revertedNote = (conversation: string): string => {
+    const files = reverted.current.get(conversation);
+    if (!files) return '';
+    reverted.current.delete(conversation);
+    const named = files.slice(0, 8).join(', ') + (files.length > 8 ? ', …' : '');
+    return `\n\n<studio_note>The person undid what an earlier turn of yours changed in the project's files (${named}): they are back as that turn found them, with what changed since kept. Read them again before you change them.</studio_note>`;
+  };
+  /**
+   * Undo what an earlier turn changed in the files, the turn kept in the conversation (its file list's Undo these
+   * changes): Studio takes back that turn's changes, keeping what changed since, as for the last turn.
+   */
+  const revertTurn = async (entry: ProjectVersion): Promise<void> => {
+    const done = await app.chat.undo?.(project.path, entry.assetId).catch(() => null);
+    if (!done?.ok) { setFollowUpError(done?.code === 'failed' ? t('undo.failed').replace('{error}', done.error ?? '') : t('undo.gone')); return; }
+    setTurns((list) => list.map((item) => (item.id === entry.assetId ? { ...item, undoable: false, changesUndone: true } : item)));
+    reverted.current.set(sessionId, (entry.fileChanges ?? []).map((f) => f.path));
+    const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
+    const kept = done.kept ?? [];
+    setFollowUpError(done.missed.length ? t('undo.missed').replace('{names}', names(done.missed)) : kept.length ? t('undo.kept').replace('{names}', names(kept)) : null);
+  };
+  const revertNow = React.useRef(revertTurn);
+  revertNow.current = revertTurn;
+  const [revertAsk, setRevertAsk] = React.useState<ProjectVersion | null>(null);
+  const onRevert = React.useMemo(() => (active ? null : (entry: ProjectVersion) => setRevertAsk(entry)), [active]);
+  React.useEffect(() => { if (active) setRevertAsk(null); }, [active]);
   /* the last turn's Undo, for the conversation shown and none running: asked on the composer first */
   const [undoAsk, setUndoAsk] = React.useState<ProjectVersion | null>(null);
   const onUndo = React.useMemo(() => (
@@ -1020,11 +1048,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
+    /* what the person turned on or off since the conversation's last message: told with this one (lib/plugin-switches) */
+    const switched = (app.skills?.list(project.path, by).then((listing) => {
+      const { note, keep } = switchesNote(loadSessions(projectKey).find((s) => s.id === conversation)?.openfilmSkills, listing.openfilm);
+      touchSession(conversation, () => ({ openfilmSkills: keep }));
+      return note;
+    }) ?? Promise.resolve('')).catch(() => '');
     /* each finished by its workbench as it is sent (an example's folder fetched) */
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
-    const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation)])
-      .then(async ([{ pictures, images }, skills, kept]) => ({
-        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + undoneNote(conversation) + skills.map((s) => `\n\n${s.text}`).join('')),
+    const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation), switched])
+      .then(async ([{ pictures, images }, skills, kept, switches]) => ({
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + undoneNote(conversation) + revertedNote(conversation) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
@@ -1430,6 +1464,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                       <div ref={thread.contentRef} className="mx-auto w-full min-w-0 max-w-[var(--chat-column)] shrink-0">
                         <PromptPillRevealContext.Provider value={sentPills}>
                           <TurnUndoContext.Provider value={onUndo}>
+                          <TurnRevertContext.Provider value={onRevert}>
                           <ProjectFolderContext.Provider value={projectFolder}>
                             <LiveConversation
                               store={liveStore}
@@ -1440,6 +1475,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                               lastTurnRef={tail.lastTurnRef}
                             />
                           </ProjectFolderContext.Provider>
+                          </TurnRevertContext.Provider>
                           </TurnUndoContext.Provider>
                         </PromptPillRevealContext.Provider>
                       </div>
@@ -1508,6 +1544,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                         <CardButton weight="danger" onClick={() => { const entry = undoAsk; setUndoAsk(null); void undoNow.current(entry); }}>{t('undo.confirm')}</CardButton>
                       </>}>
                       {t('undo.description')}
+                    </Notice>
+                  ) : null}
+                  {revertAsk ? (
+                    <Notice tone="warn" role="alertdialog" title={t('undo.revertTitle')} onClose={() => setRevertAsk(null)}
+                      actions={<>
+                        <CardButton weight="quiet" onClick={() => setRevertAsk(null)}>{t('undo.cancel')}</CardButton>
+                        <CardButton weight="danger" onClick={() => { const entry = revertAsk; setRevertAsk(null); void revertNow.current(entry); }}>{t('undo.confirm')}</CardButton>
+                      </>}>
+                      {t('undo.revertDescription')}
                     </Notice>
                   ) : null}
                   {turnError && !closed.has(errorNoticeKey) ? (

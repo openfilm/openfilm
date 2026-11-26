@@ -60,7 +60,8 @@ test('a turn is undone after the app starts again: removed and changed back, foo
     assert.deepEqual(readFileSync(join(dir, 'media', 'shot.mp4')), FOOTAGE, 'footage from the record');
     assert.match(readFileSync(join(dir, 'title.html'), 'utf8'), /^<h1>Title<\/h1>/);
     assert.ok(!existsSync(join(dir, 'end.html')) && readdirSync(process.env.OPENFILM_TRASH_DIR).some((n) => n.startsWith('end')), 'what it made is in the trash');
-    assert.equal((await again('desktop:chat:load', { project: dir })).turns[0].turn.undoable, undefined, 'undone: not again');
+    const after = (await again('desktop:chat:load', { project: dir })).turns[0].turn;
+    assert.deepEqual([after.undoable, after.changesUndone], [undefined, true], 'undone: not again, and said so');
     assert.deepEqual(await again('desktop:chat:undo', { project: dir, turnId: 'local:t1' }), { ok: false, code: 'gone' });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

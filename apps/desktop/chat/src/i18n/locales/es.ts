@@ -448,6 +448,8 @@ export const es: Words = {
     added: 'Nuevo',
     removed: 'Eliminado',
     changed: 'Cambiado',
+    undo: 'Deshacer estos cambios',
+    undone: 'Estos cambios se deshicieron',
   },
   /** a turn undone from its footer: the files as it found them, its message back in the composer (App undoTurn) */
   undo: {
@@ -460,5 +462,7 @@ export const es: Words = {
     missed: 'Deshecho, salvo {names}: no se pudieron dejar como estaban.',
     kept: 'Deshecho. {names} cambiaron otra vez después de este turno: esos cambios se quedan.',
     failed: 'Este turno no se pudo deshacer: {error}',
+    revertTitle: '¿Deshacer lo que cambió este turno?',
+    revertDescription: 'Los archivos que cambió este turno vuelven a como estaban antes de él; lo que cambió después (lo tuyo en Studio, otros turnos) se queda. El turno sigue en el chat.',
   },
 };

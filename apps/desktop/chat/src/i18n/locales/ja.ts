@@ -448,6 +448,8 @@ export const ja: Words = {
     added: '新規',
     removed: '削除',
     changed: '変更',
+    undo: 'この変更を元に戻す',
+    undone: 'この変更は元に戻しました',
   },
   /** a turn undone from its footer: the files as it found them, its message back in the composer (App undoTurn) */
   undo: {
@@ -460,5 +462,7 @@ export const ja: Words = {
     missed: '元に戻しましたが、{names} は元の状態に戻せませんでした。',
     kept: '元に戻しました。{names} はこのターンの後にも変更されていたので、その変更は残しました。',
     failed: 'このターンを元に戻せませんでした：{error}',
+    revertTitle: 'このターンの変更を元に戻しますか？',
+    revertDescription: 'このターンが変えたファイルは、このターンの前の状態に戻ります。その後の変更（Studio でのあなたの変更や、後のターンの変更）は残ります。このターンはチャットに残ります。',
   },
 };

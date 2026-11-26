@@ -444,6 +444,8 @@ export const ko: Words = {
     added: '새 파일',
     removed: '삭제됨',
     changed: '변경됨',
+    undo: '이 변경 되돌리기',
+    undone: '이 변경은 되돌렸습니다',
   },
   /** a turn undone from its footer: the files as it found them, its message back in the composer (App undoTurn) */
   undo: {
@@ -456,5 +458,7 @@ export const ko: Words = {
     missed: '실행 취소했지만 {names}은(는) 원래대로 되돌리지 못했습니다.',
     kept: '실행 취소했습니다. {names}은(는) 이번 턴 뒤에도 바뀌어서 그 변경은 남겨 두었습니다.',
     failed: '이번 턴을 실행 취소하지 못했습니다: {error}',
+    revertTitle: '이번 턴의 변경을 되돌릴까요?',
+    revertDescription: '이번 턴이 바꾼 파일이 이번 턴 이전 상태로 돌아갑니다. 그 뒤의 변경(Studio에서 바꾼 내용, 이후 턴의 변경)은 남습니다. 이번 턴은 대화에 남습니다.',
   },
 };

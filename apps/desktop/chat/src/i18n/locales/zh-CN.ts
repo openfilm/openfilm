@@ -448,6 +448,8 @@ export const zhCN: Words = {
     added: '新增',
     removed: '已删除',
     changed: '已修改',
+    undo: '撤销这些改动',
+    undone: '这些改动已撤销',
   },
   /** a turn undone from its footer: the files as it found them, its message back in the composer (App undoTurn) */
   undo: {
@@ -460,5 +462,7 @@ export const zhCN: Words = {
     missed: '已撤销，但 {names} 没能恢复成原来的样子。',
     kept: '已撤销。{names} 在这一轮之后又被改过，那些修改保留了。',
     failed: '这一轮没能撤销：{error}',
+    revertTitle: '撤销这一轮的改动？',
+    revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',
   },
 };

@@ -449,6 +449,8 @@ export const enUS = {
     added: 'New',
     removed: 'Deleted',
     changed: 'Changed',
+    undo: 'Undo these changes',
+    undone: 'These changes were undone',
   },
   /** a turn undone from its footer: the files as it found them, its message back in the composer (App undoTurn) */
   undo: {
@@ -461,5 +463,7 @@ export const enUS = {
     missed: 'Undone, except {names}: they could not be put back as they were.',
     kept: 'Undone. {names} changed again after this turn: those changes stay.',
     failed: 'This turn could not be undone: {error}',
+    revertTitle: 'Undo what this turn changed?',
+    revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',
   },
 };

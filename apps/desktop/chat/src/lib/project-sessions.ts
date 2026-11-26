@@ -22,6 +22,8 @@ export interface ProjectSessionItem {
   agentSessions?: Record<string, string>;
   /** The skills whose SKILL.md each agent's session has had in this conversation (lib/skill-pages), by agent. */
   skillsGiven?: SkillsGiven;
+  /** OpenFilm's skills its agent had at its last message (lib/plugin-switches): what is turned on or off since is told. */
+  openfilmSkills?: string[];
   /** Kept on top of the history. */
   pinned?: boolean;
   /** Out of the history's list, under Archived at its foot; still opened from there. */
