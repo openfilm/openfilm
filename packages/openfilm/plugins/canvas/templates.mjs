@@ -5,21 +5,21 @@
  * every OpenFilm on this computer has them: `template.json` (its name and its board, the group's corner at 0, 0) and
  * `files/`, the files its file nodes show. What its making nodes made is not kept: a template keeps what they are asked.
  *
- *   GET    /api/canvas-templates                    → { templates: [{ id, name, nodes, created }] }
- *   DELETE /api/canvas-templates/:id                → {}
- *   POST   /api/projects/:id/canvas-templates      { name, nodes, edges } → { template }: kept from that project
- *   POST   /api/projects/:id/canvas-templates/:tid → { nodes, edges }: its files copied into the project's assets/,
- *                                                     ready to be laid down
+ * The canvas plugin's routes (server.mjs), under `/api/plugins/canvas/`:
+ *
+ *   GET    templates                         → { templates: [{ id, name, nodes, created }] }
+ *   DELETE templates/:id                     → {}
+ *   POST   projects/:id/templates { name, nodes, edges } → { template }: kept from that project
+ *   POST   projects/:id/templates/:tid       → { nodes, edges }: its files copied into the project's assets/, ready to
+ *                                              be laid down
  *
  * An example film's canvas is laid down the same way (copyBoardInto), what it made with it.
  */
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { sharedHome } from '../../src/locations.mjs';
-import { writeAtomic } from './atomic.mjs';
-import { parseCanvas } from './canvas.mjs';
-import { HttpError, json, readJson } from './http.mjs';
+import { HttpError, json, readJson, sharedHome, writeAtomic } from 'openfilm/plugin-server';
+import { parseCanvas } from './boards.mjs';
 
 const NAME_MAX = 80;
 const TEMPLATES_MAX = 200;
@@ -163,7 +163,7 @@ export async function useTemplate(root, id) {
   return copyBoardInto(root, dir, kept, `assets/templates/${slug(String(kept.name ?? id))}`);
 }
 
-/** `/api/canvas-templates[/:id]`: the list, and one removed. @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string[]} parts */
+/** `templates[/:id]`: the list, and one removed. @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string[]} parts */
 export async function templatesRoute(req, res, parts) {
   if (!parts.length && req.method === 'GET') return json(res, 200, { templates: await listTemplates() });
   if (parts.length === 1 && req.method === 'DELETE' && ID.test(parts[0])) {
@@ -175,7 +175,7 @@ export async function templatesRoute(req, res, parts) {
 
 /**
  * A project's `canvas-templates[/:tid]`: one kept from its canvas, one laid down on it. True when it was this route.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} root @param {string} rest
+ * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest
  */
 export async function projectTemplatesRoute(req, res, root, rest) {
   const [head, id, more] = rest.split('/');

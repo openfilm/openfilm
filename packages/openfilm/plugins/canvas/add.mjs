@@ -7,7 +7,7 @@
  */
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { applyCanvasOps } from '../../studio/server/canvas.mjs';
+import { applyCanvasOps } from './boards.mjs';
 
 /** a file card's width on the board, and the room between two side by side (studio/ui lib/canvas FILE_W, CanvasView) */
 const FILE_W = 622;
@@ -16,7 +16,7 @@ const BETWEEN = 24;
 /**
  * The steps that put `files` (paths, from `cwd`) of the project at `root` on `canvas`, in a row where the next node
  * would go. Throws an Error that says what is wrong with a file; nothing is laid down then.
- * @param {import('../../studio/server/canvas.mjs').Canvas} canvas @param {string} root @param {string[]} files
+ * @param {import('./boards.mjs').Canvas} canvas @param {string} root @param {string[]} files
  * @param {{ cwd?: string }} [how]
  * @returns {Promise<{ op: 'add', kind: 'file', path: string, x: number, y: number }[]>}
  */

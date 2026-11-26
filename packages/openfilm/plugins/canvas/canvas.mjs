@@ -2,14 +2,14 @@
 // @ts-check
 /**
  * `openfilm canvas [apply <steps> | add <file…>]`: the project's canvas read, or steps taken on it, through the Studio
- * running (started when needed; studio/client.mjs canvasCommand). `add` is steps too: files put in a row (add.mjs). The canvas plugin brings it (its package.json's `bin`), so it is
+ * running (started when needed), by the plugin's own route (`agent`, server.mjs). `add` is steps too: files put in a row (add.mjs). The canvas plugin brings it (its package.json's `bin`), so it is
  * there only while the plugin is on (src/plugin-commands.mjs). What it prints and its exit status are the same as when
  * it was one of OpenFilm's own commands: 0 done, 1 it failed, 2 not a project or a wrong command.
  */
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { canvasCommand } from '../../studio/client.mjs';
+import { UsageError, agentWho, ensureStudio, post } from 'openfilm/plugin-command';
 import { addSteps } from './add.mjs';
-import { UsageError } from '../../src/shared.mjs';
 
 /* how `openfilm` is typed here (src/plugin-commands.mjs gives it) */
 const RUN = process.env.OPENFILM_RUN || 'openfilm';
@@ -41,6 +41,33 @@ const HELP = `openfilm canvas [apply <steps> | add <file…>]
   ready words first: portrait, fullBody, expressions, turnaround16 (a character), storyboard, cameras9, scene,
   product… The person presses Make (a group's Make all makes it in wire order), or you make it with \`openfilm get\`
   and add the file as a version. The person sees each change on the board at once.`;
+
+/**
+ * The canvas of the project around the folder it was run in (`OPENFILM_PROJECT`), as JSON; `apply <steps>` takes an
+ * agent's steps on it (a JSON list, a .json file, or - for standard input; boards.mjs applyCanvasOps), all or none,
+ * and Studio shows them on the board at once. What it adds is marked as the agent's that runs it (agentWho).
+ * @param {string[]} args @param {(line: string) => void} [say] @returns {Promise<{ ok: boolean, usage?: boolean, lines: string[] }>}
+ */
+async function canvasCommand(args, say) {
+  const [verb, given] = args;
+  if (verb !== undefined && verb !== 'apply') return { ok: false, usage: true, lines: ['openfilm canvas: `canvas` shows the board, `canvas apply <steps>` changes it'] };
+  const folder = process.env.OPENFILM_PROJECT;
+  if (!folder) return { ok: false, usage: true, lines: [`openfilm canvas: ${process.cwd()} is not in a project; \`openfilm open\` makes one`] };
+  /** @type {unknown} */
+  let ops;
+  if (verb === 'apply') {
+    if (given === undefined) return { ok: false, usage: true, lines: ['openfilm canvas apply: the steps, as JSON: [{"op":"add","kind":"note","text":"…"}], a .json file, or - to read them'] };
+    const text = given === '-' ? readFileSync(0, 'utf8') : given.trim().startsWith('[') ? given : readFileSync(given, 'utf8');
+    try { ops = JSON.parse(text); } catch (e) { return { ok: false, usage: true, lines: [`openfilm canvas apply: the steps are not JSON: ${/** @type {Error} */ (e).message}`] }; }
+  }
+  const by = agentWho();
+  const run = await ensureStudio(say);
+  const answer = await post(run, '/api/plugins/canvas/agent', { folder, ...(ops === undefined ? {} : { ops }), ...(by ? { by } : {}) });
+  if (!answer?.ok) return { ok: false, usage: answer?.code === 2, lines: [`openfilm canvas: ${answer?.text ?? answer?.error ?? 'Studio did not say how it went'}`] };
+  if (ops === undefined) return { ok: true, lines: [JSON.stringify(answer.canvas, null, 1)] };
+  const { nodes, edges } = answer.canvas;
+  return { ok: true, lines: [`Done${answer.added.length ? `: added ${answer.added.join(', ')}` : ''}. The board has ${nodes.length} nodes and ${edges.length} wires; the person sees it now.`] };
+}
 
 /* the help speaks the name this was run as: `openfilm` or `npx openfilm` */
 const named = (/** @type {string} */ text) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${RUN}`);

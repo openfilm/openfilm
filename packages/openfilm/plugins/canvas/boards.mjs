@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * A project's canvas (`.film/canvas.json`): the board beside the edit where its material is laid out, notes written,
- * and what leads to what drawn. Studio's own, beside film.html, not in it (SPEC §1: an editor's own state lives in
- * `.film/`): nothing on it is in the film until it is put on the timeline.
+ * and what leads to what drawn. The canvas plugin's, beside film.html, not in it (SPEC §1: an editor's own state lives
+ * in `.film/`): nothing on it is in the film until it is put on the timeline. Its routes are the plugin's (server.mjs),
+ * under `/api/plugins/canvas/`.
  *
  * A node is a note (`text`, its `title`, a `color` tinting it, and its earlier words, `versions`), a file of the
  * project (`path`, project-relative), a group (`group`, its name, and a `color`) or a node that makes something with
@@ -12,34 +13,28 @@
  * from the group's corner; one an agent put there names it (`by`). A cut (`cut`) is the order what is wired into it
  * goes onto the timeline in. An edge goes from one node to another, `order` its place among those into that node.
  *
- *   GET canvas                    → { nodes, edges, name? }
- *   PUT canvas { nodes, edges }   → { nodes, edges, name? }: the whole board, as kept (the board in Studio writes it)
+ *   GET projects/<p>/boards/main                  → { nodes, edges, name? }
+ *   PUT projects/<p>/boards/main { nodes, edges } → { nodes, edges, name? }: the whole board, as kept (the board in
+ *                                                   Studio writes it)
  *
  * A project can have more boards than one: the first is `.film/canvas.json` (`main`), the others
  * `.film/canvases/<id>.json`, each with its `name` (none: "Canvas 1"…, as Studio numbers them).
  *
- *   GET canvas/<id>, PUT canvas/<id>  → one of the others, as above
- *   GET canvases                      → { boards: [{ id, name?, nodes }] }, the first first, then as made
- *   POST canvases { name?, from? }    → { id, name? }: a new board, empty or a copy of `from`
- *   PATCH canvases/<id> { name }      → { id, name }
- *   DELETE canvases/<id>              → { boards }: into the trash; the first gone, the next one made first
+ *   GET, PUT projects/<p>/boards/<id>        → one of the others, as above
+ *   GET projects/<p>/boards                  → { boards: [{ id, name?, nodes }] }, the first first, then as made
+ *   POST projects/<p>/boards { name?, from? } → { id, name? }: a new board, empty or a copy of `from`
+ *   PATCH projects/<p>/boards/<id> { name }  → { id, name }
+ *   DELETE projects/<p>/boards/<id>          → { boards }: into the trash; the first gone, the next one made first
  *
- * An agent changes it a step at a time (`openfilm canvas`, studio/client.mjs), each step checked and all of them kept
- * or none (applyCanvasOps): the board shown in Studio takes them at once (a `canvas` event).
+ * An agent changes it a step at a time (`openfilm canvas`, canvas.mjs), each step checked and all of them kept or none
+ * (applyCanvasOps): the board shown in Studio takes them at once (the plugin's event, `{ changed: true }`).
  *
- *   POST /api/canvas { folder, ops?, by? } → { ok: true, canvas, added } or { ok: false, text }
+ *   POST agent { folder, ops?, by? } → { ok: true, canvas, added } or { ok: false, text }
  */
-import { mkdir, open, readFile, readdir, rename, stat } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
-import { isProjectFolder } from '../../src/project-folder.mjs';
-import { WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../src/canvas-attachments.mjs';
-import { writeAtomic } from './atomic.mjs';
-import { HttpError, json, readJson } from './http.mjs';
-import { TOOL_DIR } from './projects.mjs';
-import { moveToTrash } from './trash.mjs';
-import { noteMade } from './canvas-history.mjs';
-import { frame, probe } from './derived.mjs';
-import { readable } from './files.mjs';
+import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
+import { noteMade } from './made.mjs';
 
 export const CANVAS_FILE = `${TOOL_DIR}/canvas.json`;
 /** the project's other boards, and the first one's id */
@@ -201,7 +196,7 @@ export async function writeCanvas(root, canvas, board = MAIN_BOARD) {
   }
   await mkdir(dirname(boardFile(root, board)), { recursive: true });
   await writeAtomic(boardFile(root, board), `${JSON.stringify(kept, null, 1)}\n`);
-  /* what it was given to show, noted for its history (canvas-history.mjs) */
+  /* what it was given to show, noted for its history (made.mjs) */
   await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)));
   return kept;
 }
@@ -224,7 +219,7 @@ const shown = new Map();
 
 /**
  * A project's `canvas[/<board>]` and `canvases[/<board>]`. True when it was this route.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} root @param {string} rest
+ * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest
  */
 export async function canvasRoute(req, res, root, rest) {
   const [head, id, more] = rest.split('/');
@@ -273,106 +268,6 @@ export async function canvasRoute(req, res, root, rest) {
     return true;
   }
   return false;
-}
-
-/** Read files through Studio's project path rules and describe visual attachments in prompt-image order.
- * @param {string} root @param {string[]} paths
- */
-async function writingReferences(root, paths) {
-  /** @type {import('./get.mjs').WritingImage[]} */
-  const images = [];
-  /** @type {string[]} */
-  const references = [];
-  for (const path of paths) {
-    const name = basename(path);
-    try {
-      const kind = writingAttachmentKind(path);
-      if (kind === 'text') {
-        const source = readable(root, path);
-        if (!(await stat(source)).isFile()) throw new Error('Expected a file.');
-        const file = await open(source, 'r');
-        try {
-          const limit = 64 << 10;
-          const data = Buffer.alloc(limit + 1);
-          const { bytesRead } = await file.read(data, 0, data.length, 0);
-          if (bytesRead > limit) throw new Error('Text attachments can be up to 64 KiB.');
-          const encoding = data[0] === 0xff && data[1] === 0xfe ? 'utf-16le' : data[0] === 0xfe && data[1] === 0xff ? 'utf-16be' : 'utf-8';
-          references.push(`Text attachment ${JSON.stringify(name)}:\n${new TextDecoder(encoding, { fatal: true }).decode(data.subarray(0, bytesRead))}`);
-        } finally { await file.close(); }
-      } else if (kind) {
-        const duration = kind === 'video' ? Number((await probe(root, path)).duration) : 0;
-        const times = duration >= 1 ? [0, duration / 2, duration * 0.85] : [0];
-        const frames = await Promise.all(times.map(async (seconds) => ({ seconds, bytes: await frame(root, path, seconds * 1000, 640) })));
-        const labels = [];
-        for (const { seconds, bytes } of frames) {
-          if (!bytes.length) continue;
-          if (bytes.length > (5 << 20)) throw new Error('The image is too large.');
-          images.push({ mimeType: 'image/jpeg', data: bytes.toString('base64') });
-          labels.push(kind === 'video' ? `image ${images.length} at ${seconds.toFixed(2)}s` : `image ${images.length}`);
-        }
-        if (!labels.length) throw new Error('No picture could be decoded.');
-        references.push(`${kind === 'video' ? 'Video reference frames from' : 'Image attachment'} ${JSON.stringify(name)}: ${labels.join(', ')}.`);
-      } else throw new Error('Unsupported attachment type.');
-    } catch (error) {
-      throw new HttpError(422, `Could not read attachment “${name}”: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  return { images, references };
-}
-
-/**
- * A text node's words written by the person's own agent (an app with a chat, `askAgent`): POST `canvas-write`
- * { prompt, inputs: [the words wired in], model?, attachments?: [project paths], stream? } → { text }; with `stream`, a
- * line of JSON for each piece as it comes, then the whole.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} rest
- * @param {import('./get.mjs').AskAgent | undefined} askAgent
- * @param {string} [root]
- */
-export async function canvasWriteRoute(req, res, rest, askAgent, root = '') {
-  if (rest !== 'canvas-write' || req.method !== 'POST') return false;
-  const body = /** @type {{ prompt?: unknown, inputs?: unknown, model?: unknown, attachments?: unknown, stream?: unknown }} */ (await readJson(req));
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, TEXT_MAX) : '';
-  const inputs = (Array.isArray(body.inputs) ? body.inputs : []).filter((i) => typeof i === 'string' && i.trim()).slice(0, 20).map((i) => /** @type {string} */ (i).slice(0, TEXT_MAX));
-  const paths = body.attachments ?? [];
-  if (!Array.isArray(paths) || paths.length > WRITING_ATTACHMENT_LIMIT || !paths.every(projectPath)) throw new HttpError(400, 'invalid writing attachments');
-  if (!prompt && !inputs.length && !paths.length) throw new HttpError(400, 'say what to write');
-  const model = body.model;
-  if (model !== undefined && (!isRecord(model) || !isId(model.agent) || !isRecord(model.options)
-    || !Object.values(model.options).every((value) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'))) {
-    throw new HttpError(400, 'invalid writing model');
-  }
-  if (!askAgent) throw new HttpError(409, 'Writing on the canvas is done by your agent, in the app with a chat.', { code: 'no-agent' });
-  const { images, references } = await writingReferences(root, [...new Set(paths)]);
-  const ask = ['Write what the person asks, for a text node on the canvas of their film project (a script, a shot list, a prompt, a description).',
-    'Answer with the text itself, in the language they ask in, with no preamble and no closing remark. Markdown headings, bold and lists are fine.',
-    ...(inputs.length ? ['', 'What is wired into it:', ...inputs.map((i, n) => `[${n + 1}] ${i}`)] : []),
-    ...(references.length ? ['', 'Reference attachments (image numbers are in the order supplied):', ...references] : []),
-    '', 'What they ask:', prompt || 'Write it from the provided references.'].join('\n');
-  const writingModel = /** @type {import('./get.mjs').WritingModel | undefined} */ (model);
-  if (body.stream === true) {
-    /* as it comes: a line of JSON for each piece ({ delta }), then the whole ({ text }) or why not ({ error, code? });
-       stopped when the person goes (the request closed) */
-    const stop = new AbortController();
-    res.on('close', () => { if (!res.writableFinished) stop.abort(); });
-    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
-    const line = (/** @type {Record<string, unknown>} */ value) => { if (!res.writableEnded) res.write(`${JSON.stringify(value)}\n`); };
-    try {
-      const text = await askAgent(ask, stop.signal, writingModel, images, (delta) => line({ delta }));
-      line({ text: text.trim() });
-    } catch (e) {
-      const code = /** @type {{ code?: unknown }} */ (e)?.code;
-      if (!stop.signal.aborted) line({ error: e instanceof Error ? e.message : String(e), ...(code ? { code: String(code) } : {}) });
-    }
-    res.end();
-    return true;
-  }
-  try {
-    json(res, 200, { text: (await askAgent(ask, undefined, writingModel, images)).trim() });
-  } catch (e) {
-    if (/** @type {{ code?: unknown }} */ (e)?.code === 'no-agent') throw new HttpError(409, e instanceof Error ? e.message : String(e), { code: 'no-agent' });
-    throw e;
-  }
-  return true;
 }
 
 /* ── an agent's steps ─────────────────────────────────────────────────────── */
@@ -597,9 +492,9 @@ function settle(nodes, added) {
 }
 
 /**
- * Studio's `/api/canvas` (the CLI, with the launch key): `{ folder, ops?, by? }` → the board after the steps, kept and
- * shown at once (`changed`), or why not. Without steps: the board as it is.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {(root: string) => void} changed
+ * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, by? }` → the board after the steps,
+ * kept and shown at once (`changed`), or why not. Without steps: the board as it is.
+ * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {(root: string) => void} changed
  */
 export async function agentCanvasRoute(req, res, changed) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');

@@ -154,7 +154,10 @@ and then `connectedCallback`; keep what the element holds across one (let it go 
 moment after `disconnectedCallback`, as OpenFilm's own elements do).
 
 `bin` gives commands: `"bin": { "look": "look.mjs" }` is `openfilm my-plugin look`, for an agent and for other plugins alike.
-A `bin` that is one file is one command, `openfilm my-plugin`.
+A `bin` that is one file is one command, `openfilm my-plugin`. A command of a plugin of OpenFilm's own reaches the
+Studio running by `openfilm/plugin-command`: `ensureStudio()`, `post(run, path, body)` (its own routes are
+`/api/plugins/<id>/…`), `agentWho()` (the agent running it, to mark what it adds) and `UsageError`; the project around
+the folder it was run in is `OPENFILM_PROJECT`. The canvas's `openfilm canvas` is written so (`plugins/canvas/canvas.mjs`).
 
 A film never depends on a plugin. What a plugin writes into `film.html` is standard HTML and CSS and files of the project,
 so the film plays and renders with the plugin off.
@@ -443,6 +446,13 @@ put in the page then, and kept there for the project), and one without takes the
 **A plugin's own server code.** A plugin of anyone's brings a program for it (an element with a program, above); a
 plugin of OpenFilm's own (`plugins/<id>/`) may bring a `server.mjs` instead, whose routes Studio
 answers under `/api/plugins/<id>/…` while the plugin is on (`studio/server/plugin-servers.mjs` says how to write one).
+Its code imports what it needs of Studio's server by one name, `openfilm/plugin-server` (a project's own folder, its
+files read and written as Studio's rules say, written whole, put in the trash or the recycle bin, a file's facts and a
+clip's frame, how its files were made, the person's shared folder, and answering a request), and nothing of the package
+by its path: a test holds OpenFilm's own to it. Each is a package of the workspace that names `openfilm` as what it
+builds on, so the name resolves in the repository as it does installed. The canvas's boards, what its nodes made, the
+person's characters and templates, an example's board laid down and an agent's steps are its routes so
+(`plugins/canvas/server.mjs`).
 `pluginApi(id, { project })` calls them from the element (`id`: an own plugin's id, or the uid of one someone made;
 `project`: the project the program is for, which a program needs): `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)` and
 `delete(path)` resolve with the route's JSON answer and reject with its error; `events(projectId, listener)` hears what the
@@ -467,7 +477,12 @@ merges three ways, and knows no plugin's files: a plugin's `server.mjs` says wha
 | `merge` | `{ [pattern]: (base, ours, theirs) => { text, clash } \| null }`: how a file it opens merges three ways (null: by its lines) | film.html by its clips; the canvas's boards by their nodes |
 
 With no plugin on, the kernel still keeps the folder (its files but media), saves a version on any change and merges a
-turn back by lines.
+turn back by lines. Its state put back (an agent's turn undone, a version restored) is told to the workbench that shows
+it, its `provide`'s `restored`, which reads it again.
+
+Beside `history`, a `server.mjs` may export `made(root)`: what it noted of the files it had made (`[{ path, make, at,
+prompt?, via?, model? }]`), so Studio can say how such a file came to be where it keeps no record of its own (the
+canvas's nodes).
 
 ### React
 

@@ -13,7 +13,7 @@ import { openProject } from '@/lib/navigate';
 import { historyMoved } from '@/lib/project-history';
 import { ProjectHistoryButton, ProjectHistoryControls } from '@/components/ProjectHistoryControls';
 import { useProjectHistory } from '@/components/use-project-history';
-import { settleWorkbenches, tellRestored } from '@/studio/hub';
+import { settleWorkbenches, tellRestored, tellRestoredOf } from '@/studio/hub';
 
 /** The version history of the project `projectId`: `button`, for the top bar, and `over`, its window over the page. */
 export function useHistoryWindow(projectId: string, { projectName, onError, className }: {
@@ -36,6 +36,8 @@ export function useHistoryWindow(projectId: string, { projectName, onError, clas
     let later: ReturnType<typeof setTimeout> | null = null;
     const stop = projectEvents(projectId, (e) => {
       if (historyMoved(e)) tellRestored();
+      /* an agent's turn undone put plugins' state back (a canvas's boards): the workbenches that show it read it again */
+      if (e.type === 'restored') tellRestoredOf(e.paths);
       if (e.type === 'history') { void refresh.current(); return; }
       if ((e.type === 'film' || e.type === 'files') && openRef.current) {
         if (later) clearTimeout(later);

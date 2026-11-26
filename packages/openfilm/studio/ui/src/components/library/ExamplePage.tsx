@@ -6,8 +6,7 @@
  */
 import * as React from 'react';
 import { useT } from '@/i18n';
-import { api } from '@/api';
-import { chat, toast } from '@/studio';
+import { chat } from '@/studio';
 import { commandTo } from '@/studio/hub';
 import { CANVAS_FILES, claimantOf } from '@/lib/links';
 import { usePluginsOf } from '@/lib/project-plugins';
@@ -82,17 +81,14 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
     chat.ask?.({ text: t(canvas ? 'gallery.explainAskCanvas' : 'gallery.explainAsk'), refs: [{ ...refOf(e), ...(canvas ? { canvas: true } : {}) }] });
     closePlugins();
   } : undefined;
-  /* its board laid down on the project's: copied into the project, then given to the workbench on that shows the
-     project's board (its plugin's `opens`), which lays it below what the board shown has and shows itself */
+  /* its board laid down on the project's: asked of the workbench on that shows the project's board (its plugin's
+     `opens`), which brings it into the project, lays it below what the board shown has and shows itself */
   const plugins = usePluginsOf(projectId);
   const boards = projectId ? claimantOf(CANVAS_FILES[0], plugins.flatMap((p) => (p.on && p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])),
     plugins.flatMap((p) => (p.on && p.workbench ? [p.workbench] : []))) : null;
   const layOnCanvas = projectId && boards ? (e: Example) => {
     closePlugins();
-    void api.exampleCanvasInto(projectId, e.id).then((board) => {
-      commandTo(boards, { type: 'lay-board', board });
-      toast(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${e.id}/`));
-    }, (err: unknown) => toast(err instanceof Error ? err.message : String(err), { error: true }));
+    commandTo(boards, { type: 'lay-board', example: e.id });
   } : undefined;
 
   return (

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { copyBoardInto, listTemplates, saveTemplate, templateBoard, useTemplate } from './canvas-templates.mjs';
+import { copyBoardInto, listTemplates, saveTemplate, templateBoard, useTemplate } from '../templates.mjs';
 
 test('a template keeps a part of the board from 0, 0, without what it made or who put it there', () => {
   const kept = templateBoard({

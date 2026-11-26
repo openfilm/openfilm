@@ -130,7 +130,7 @@ test('a chat turn undone: what the turn added goes, the person\'s edit made sinc
   await pause(300);
 
   const undone = await api(`/api/projects/${made.id}/history/turns/local%3Au1/undo`, { method: 'POST' });
-  assert.deepEqual(await undone.json(), { ok: true, restored: 1, missed: [], kept: [], state: false });
+  assert.deepEqual(await undone.json(), { ok: true, restored: 1, missed: [], kept: [], state: [] });
   await settleProjectFilm(made.path);
   await pause(500);
   assert.deepEqual(clips(made.path).map((c) => [c.id, c.at ?? 0]), [['title', 2]], 'the turn\'s clip gone, the person\'s edit kept');

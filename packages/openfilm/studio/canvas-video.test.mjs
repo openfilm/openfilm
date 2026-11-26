@@ -259,7 +259,7 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
       const frame = `assets/clip-${mode}-frame.png`;
       const kept = page.waitForResponse((response) => {
         const request = response.request();
-        return response.ok() && request.method() === 'PUT' && new URL(request.url()).pathname === `/api/projects/${project.id}/canvas`
+        return response.ok() && request.method() === 'PUT' && new URL(request.url()).pathname === `/api/plugins/canvas/projects/${project.id}/boards/main`
           && request.postDataJSON().nodes.some((item) => item.path === frame);
       }, { timeout: 20_000 });
       const camera = node.getByRole('button', { name: 'Take frame' });
@@ -283,7 +283,7 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
     const delta = madeBox.x + 80 - afterToolbar.x - afterToolbar.width;
     const savedOverlap = page.waitForResponse((response) => {
       const request = response.request();
-      if (!response.ok() || request.method() !== 'PUT' || new URL(request.url()).pathname !== `/api/projects/${project.id}/canvas`) return false;
+      if (!response.ok() || request.method() !== 'PUT' || new URL(request.url()).pathname !== `/api/plugins/canvas/projects/${project.id}/boards/main`) return false;
       const nodes = request.postDataJSON().nodes;
       const clip = nodes.find((item) => item.id === id);
       const text = nodes.find((item) => item.id === madeId);

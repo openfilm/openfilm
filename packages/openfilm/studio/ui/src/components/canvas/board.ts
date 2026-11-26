@@ -5,11 +5,12 @@
  */
 import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
-import { api, type CanvasCharacter } from '@/api';
+import { api } from '@/api';
 import type { RedrawStart } from './redraw';
 import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '@/lib/canvas';
 import type { MediaSources, ProjectFile as WorkspaceResource, ProvidersState } from 'openfilm/studio';
 import { pendingCanvasMedia } from '@/lib/canvas-media-recovery';
+import { canvasApi, type CanvasCharacter } from '@/lib/canvas-api';
 
 export type UploadStatus = { name: string; kind: WorkspaceResource['kind']; progress: number };
 export function fileCardWidth(file?: WorkspaceResource | null) {
@@ -330,8 +331,8 @@ export async function startRun(project: string, folder: string, node: string, re
     if (shown?.board === board) shown.take(node, made);
     else {
       /* the board closed, or another shown, meanwhile: written into it as kept */
-      const doc = readCanvasDoc(await api.canvas(project, board));
-      await api.putCanvas(project, { ...doc, nodes: doc.nodes.map((n) => (n.id === node ? withVersion(n, made) : n)) }, board);
+      const doc = readCanvasDoc(await canvasApi.canvas(project, board));
+      await canvasApi.putCanvas(project, { ...doc, nodes: doc.nodes.map((n) => (n.id === node ? withVersion(n, made) : n)) }, board);
     }
     pending?.finish();
     return true;

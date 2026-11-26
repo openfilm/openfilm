@@ -94,7 +94,7 @@ test('a turn kept as it settles is undone after a restart: changed, removed and 
   rmSync(join(root, '.film', 'cache', 'turn-files'), { recursive: true });
   let replaced = 0;
   const done = await undoTurn(root, 'local:t1', { replacing: (paths) => { if (paths.includes('film.html')) replaced += 1; } });
-  assert.deepEqual(done, { restored: 4, missed: [], kept: [], state: false });
+  assert.deepEqual(done, { restored: 4, missed: [], kept: [], state: [] });
   assert.equal(replaced, 1, 'Studio is told before film.html goes back');
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), film(clip('title')));
   assert.deepEqual(readFileSync(join(root, 'media', 'shot.mp4')), FOOTAGE, 'footage from the store');
@@ -117,7 +117,7 @@ test('undoing keeps what changed since: the person\'s edits of the film and of a
   writeFileSync(join(root, 'title.html'), 'line 1 by the agent\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8, the person\'s\n');
   writeFileSync(join(root, 'notes.md'), 'the agent\'s notes, and the person\'s');
   const done = await undoTurn(root, 'local:t2');
-  assert.deepEqual(done, { restored: 2, missed: [], kept: ['notes.md'], state: false });
+  assert.deepEqual(done, { restored: 2, missed: [], kept: ['notes.md'], state: [] });
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), film(clip('title', 0, ' style="opacity: 0.5"')), 'the turn\'s clip gone, the person\'s look kept');
   assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8, the person\'s\n');
   assert.equal(readFileSync(join(root, 'notes.md'), 'utf8'), 'the agent\'s notes, and the person\'s', 'a file it made, changed since: left');
@@ -128,7 +128,7 @@ test('a turn picked up again keeps its files as it first found them; one back as
   await runTurn(root, 'local:t3', async () => { writeFileSync(join(root, 'title.html'), 'first'); writeFileSync(join(root, 'a.txt'), 'a'); });
   await runTurn(root, 'local:t3', async () => { writeFileSync(join(root, 'title.html'), 'second'); writeFileSync(join(root, 'b.txt'), 'b'); rmSync(join(root, 'a.txt')); });
   const done = await undoTurn(root, 'local:t3');
-  assert.deepEqual(done, { restored: 2, missed: [], kept: [], state: false });
+  assert.deepEqual(done, { restored: 2, missed: [], kept: [], state: [] });
   assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\n', 'as the turn first found it');
   assert.ok(!existsSync(join(root, 'b.txt')) && !existsSync(join(root, 'a.txt')));
   const quiet = await runTurn(root, 'local:t4', async () => { writeFileSync(join(root, 'title.html'), 'x'); writeFileSync(join(root, 'title.html'), 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\n'); });
@@ -144,13 +144,13 @@ test('the boards are a turn\'s too; media not kept as it began is named, and a l
     writeFileSync(join(root, 'media', 'shot.mp4'), 'written in its place');
   });
   const done = await undoTurn(root, 'local:t5');
-  assert.deepEqual(done, { restored: 1, missed: ['media/shot.mp4'], kept: [], state: true });
+  assert.deepEqual(done, { restored: 1, missed: ['media/shot.mp4'], kept: [], state: ['.film/canvas.json'] });
   assert.equal(readFileSync(join(root, '.film', 'canvas.json'), 'utf8'), '{"nodes":[],"edges":[]}');
   const elsewhere = mkdtempSync(join(tmpdir(), 'of-turns-elsewhere-'));
   await runTurn(root, 'local:t6', async () => { writeFileSync(join(root, 'title.html'), 'changed'); });
   rmSync(join(root, 'title.html'));
   symlinkSync(join(elsewhere, 'x.html'), join(root, 'title.html'));
-  assert.deepEqual(await undoTurn(root, 'local:t6'), { restored: 0, missed: ['title.html'], kept: [], state: false });
+  assert.deepEqual(await undoTurn(root, 'local:t6'), { restored: 0, missed: ['title.html'], kept: [], state: [] });
   assert.ok(!existsSync(join(elsewhere, 'x.html')), 'nothing written through the link');
 });
 

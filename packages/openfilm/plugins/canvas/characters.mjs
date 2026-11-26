@@ -6,23 +6,21 @@
  * looks the same in every picture and clip made of it. Kept in the shared Studio home (`canvas-characters/<id>/`), as
  * the canvas templates are: `character.json` and `files/`. One kept before kinds is a character.
  *
- *   GET    /api/canvas-characters                        → { characters: [{ id, name, kind, about?, created, pictures: [{ role, url }] }] }
- *   GET    /api/canvas-characters/:id/files/:file         → the picture
- *   PATCH  /api/canvas-characters/:id { name?, kind?, about? } → { character }
- *   DELETE /api/canvas-characters/:id                     → {}: into the trash
- *   POST   /api/projects/:pid/canvas-characters { name, kind?, about?, pictures: [{ role, path }] } → { character }: kept from
- *          that project's files
- *   POST   /api/projects/:pid/canvas-characters/:id      → { name, about?, pictures: [{ role, path }] }: its pictures
- *          copied into the project's assets/characters/<name>/, ready to be laid down
+ * The canvas plugin's routes (server.mjs), under `/api/plugins/canvas/`:
+ *
+ *   GET    characters                        → { characters: [{ id, name, kind, about?, created, pictures: [{ role, url }] }] }
+ *   GET    characters/:id/files/:file         → the picture
+ *   PATCH  characters/:id { name?, kind?, about? } → { character }
+ *   DELETE characters/:id                     → {}: into the trash
+ *   POST   projects/:pid/characters { name, kind?, about?, pictures: [{ role, path }] } → { character }: kept from that
+ *          project's files
+ *   POST   projects/:pid/characters/:id      → { name, about?, pictures: [{ role, path }] }: its pictures copied into the
+ *          project's assets/characters/<name>/, ready to be laid down
  */
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { sharedHome } from '../../src/locations.mjs';
-import { writeAtomic } from './atomic.mjs';
-import { inProject } from './files.mjs';
-import { HttpError, json, readJson } from './http.mjs';
-import { recycle } from './recycle-bin.mjs';
+import { HttpError, inProject, json, readJson, recycle, sharedHome, writeAtomic } from 'openfilm/plugin-server';
 
 const NAME_MAX = 60;
 const ABOUT_MAX = 2000;
@@ -58,7 +56,7 @@ async function readKept(id) {
 /** @param {string} id @param {Kept} kept */
 const shown = (id, kept) => ({
   id, name: kept.name, kind: kept.kind, ...(kept.about ? { about: kept.about } : {}), created: kept.created,
-  pictures: kept.pictures.map((p) => ({ role: p.role, url: `/api/canvas-characters/${id}/files/${p.file}` })),
+  pictures: kept.pictures.map((p) => ({ role: p.role, url: `/api/plugins/canvas/characters/${id}/files/${p.file}` })),
 });
 
 export async function listCharacters() {
@@ -122,7 +120,7 @@ export async function useCharacter(root, id) {
   return { name: kept.name, kind: kept.kind, ...(kept.about ? { about: kept.about } : {}), pictures };
 }
 
-/** `/api/canvas-characters[/:id[/files/:file]]` @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string[]} parts */
+/** `characters[/:id[/files/:file]]` @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string[]} parts */
 export async function charactersRoute(req, res, parts) {
   const [id, files, file, more] = parts;
   if (id === undefined && req.method === 'GET') return json(res, 200, { characters: await listCharacters() });
@@ -157,7 +155,7 @@ export async function charactersRoute(req, res, parts) {
 
 /**
  * A project's `canvas-characters[/:id]`: one kept from its files, one's pictures brought into it. True when it was this route.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} root @param {string} rest
+ * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest
  */
 export async function projectCharactersRoute(req, res, root, rest) {
   const [head, id, more] = rest.split('/');

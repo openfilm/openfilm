@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { charactersRoute, listCharacters, saveCharacter, useCharacter } from './canvas-characters.mjs';
+import { charactersRoute, listCharacters, saveCharacter, useCharacter } from '../characters.mjs';
 
 test('a character is kept with its pictures, put on any project, renamed and moved to the trash', async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-characters-'));

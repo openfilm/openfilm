@@ -256,7 +256,7 @@ export async function turnsKept(root) {
  * those that could not (`missed`), and those that keep changes made since (`kept`). A turn not kept, or undone
  * already, is 'gone'.
  * @param {string} root @param {string} turn @param {{ replacing?: (paths: string[]) => void }} [o]
- * @returns {Promise<{ restored: number, missed: string[], kept: string[], state: boolean }>}
+ * @returns {Promise<{ restored: number, missed: string[], kept: string[], state: string[] }>}
  */
 export function undoTurn(root, turn, { replacing } = {}) {
   if (!TURN_ID.test(turn)) throw new HistoryError('which turn?', 400);
@@ -313,7 +313,7 @@ export function undoTurn(root, turn, { replacing } = {}) {
     /* undone: a commit on top saying so, the same files */
     const undone = (await git(root, ['commit-tree', `${commit}^{tree}`, '-p', commit, '-m', `undone ${turn}`])).trim();
     await git(root, ['update-ref', refOf(turn), undone, commit]);
-    return { restored, missed, kept, state: meta.files.some((f) => isState(f.path)) };
+    return { restored, missed, kept, state: meta.files.filter((f) => isState(f.path)).map((f) => f.path) };
   });
 }
 

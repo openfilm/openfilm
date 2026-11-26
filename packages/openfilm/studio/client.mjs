@@ -250,7 +250,7 @@ export async function openInStudio(folder, { fallback = 15, now = false, say } =
  * answer after five minutes).
  * @param {Running} run @param {string} path @param {unknown} payload @returns {Promise<any>}
  */
-function post(run, path, payload) {
+export function post(run, path, payload) {
   const body = Buffer.from(JSON.stringify(payload));
   return new Promise((done, fail) => {
     const req = request(`${run.origin}${path}`, {
@@ -318,43 +318,15 @@ export async function keptNote(from = '.') {
 }
 
 /**
- * Whose a node `openfilm canvas` adds is, as the board shows it: the agent by its name (OPENFILM_AGENT_NAME, which the
- * desktop app sets; else OPENFILM_AGENT) and its conversation (OPENFILM_SESSION, else the app's `app:<conversation>`).
- * None outside an agent. @param {Record<string, string | undefined>} [env]
+ * Who runs this command, when an agent does: the agent by its name (OPENFILM_AGENT_NAME, which the desktop app sets;
+ * else OPENFILM_AGENT) and its conversation (OPENFILM_SESSION, else the app's `app:<conversation>`), as what it adds is
+ * marked (a node `openfilm canvas` puts on the board). None outside an agent. @param {Record<string, string | undefined>} [env]
  */
-export function canvasBy(env = process.env) {
+export function agentWho(env = process.env) {
   const agent = env.OPENFILM_AGENT_NAME || env.OPENFILM_AGENT;
   if (!agent) return undefined;
   const session = env.OPENFILM_SESSION || (env.OPENFILM_AGENT?.startsWith('app:') ? env.OPENFILM_AGENT.slice(4) : '');
   return { agent, ...(session ? { session } : {}) };
-}
-
-/**
- * `openfilm canvas`: the canvas of the project around the current folder, as JSON; `openfilm canvas apply <steps>`
- * takes an agent's steps on it (a JSON list, a .json file, or - for standard input; see applyCanvasOps in
- * server/canvas.mjs), all or none, and Studio shows them on the board at once. What it adds is the agent's that runs it
- * (canvasBy).
- * @param {string[]} args @param {(line: string) => void} [say] @returns {Promise<{ ok: boolean, usage?: boolean, lines: string[] }>}
- */
-export async function canvasCommand(args, say) {
-  const [verb, given] = args;
-  if (verb !== undefined && verb !== 'apply') return { ok: false, usage: true, lines: ['openfilm canvas: `canvas` shows the board, `canvas apply <steps>` changes it'] };
-  const folder = projectAround('.');
-  if (!folder) return { ok: false, usage: true, lines: [`openfilm canvas: ${resolve('.')} is not in a project; \`openfilm open\` makes one`] };
-  /** @type {unknown} */
-  let ops;
-  if (verb === 'apply') {
-    if (given === undefined) return { ok: false, usage: true, lines: ['openfilm canvas apply: the steps, as JSON: [{"op":"add","kind":"note","text":"…"}], a .json file, or - to read them'] };
-    const text = given === '-' ? readFileSync(0, 'utf8') : given.trim().startsWith('[') ? given : readFileSync(given, 'utf8');
-    try { ops = JSON.parse(text); } catch (e) { return { ok: false, usage: true, lines: [`openfilm canvas apply: the steps are not JSON: ${/** @type {Error} */ (e).message}`] }; }
-  }
-  const by = canvasBy();
-  const run = await ensureStudio(say);
-  const answer = await post(run, '/api/canvas', { folder, ...(ops === undefined ? {} : { ops }), ...(by ? { by } : {}) });
-  if (!answer?.ok) return { ok: false, usage: answer?.code === 2, lines: [`openfilm canvas: ${answer?.text ?? answer?.error ?? 'Studio did not say how it went'}`] };
-  if (ops === undefined) return { ok: true, lines: [JSON.stringify(answer.canvas, null, 1)] };
-  const { nodes, edges } = answer.canvas;
-  return { ok: true, lines: [`Done${answer.added.length ? `: added ${answer.added.join(', ')}` : ''}. The board has ${nodes.length} nodes and ${edges.length} wires; the person sees it now.`] };
 }
 
 /**

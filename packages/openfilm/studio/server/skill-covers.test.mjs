@@ -227,7 +227,8 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   for (const [id, workbench] of [['canvas', 'canvas']]) {
     const own = ours.find((p) => p.id === id);
     assert.ok(own.element.startsWith(`${studio.pluginOrigin}/s/`) && own.element.endsWith('/ui.js'), own.element);
-    assert.ok((await (await fetch(own.element, { headers: { origin: studio.origin } })).text()).includes(`export { default } from 'openfilm/workbench/${workbench}';`));
+    /* its element, and what else its module gives (the canvas's Preview), from its workbench's entry */
+    assert.match(await (await fetch(own.element, { headers: { origin: studio.origin } })).text(), new RegExp(`export \\{ default\\b[^}]*\\} from 'openfilm/workbench/${workbench}';`));
   }
   /* OpenFilm's own are not plugins of this kind */
   assert.ok((await listed()).filter((k) => k.core).every((k) => k.surface === undefined && k.commands === undefined));

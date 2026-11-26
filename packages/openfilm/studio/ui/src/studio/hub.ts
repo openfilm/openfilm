@@ -6,7 +6,7 @@
  * writes these too (shell/ProjectFrame, shell/top-bar), as the one page module they share.
  */
 import type { StudioCommand } from '@/lib/host';
-import { claimantOf, parseLink } from '@/lib/links';
+import { claimantOf, matchesPattern, parseLink } from '@/lib/links';
 import { plainReference, type Reference } from '@/lib/references';
 
 /** Several told of a change, each until it stops listening. */
@@ -28,10 +28,10 @@ export const tellCommand = (command: StudioCommand): void => commands.tell(comma
 /* ── what a workbench takes from others ── */
 
 /**
- * What the shell asks of one workbench alone: a board to lay down (`lay-board`: an example's, copied into the
- * project). A thing of it to show is a link (`show`).
+ * What the shell asks of one workbench alone: a board to lay down (`lay-board`: an example's, by its id, which the
+ * workbench brings into the project itself, or one given whole). A thing of it to show is a link (`show`).
  */
-export type WorkbenchCommand = StudioCommand | { type: 'lay-board'; board: unknown };
+export type WorkbenchCommand = StudioCommand | { type: 'lay-board'; example?: string; board?: unknown };
 
 /** What a workbench lets others ask of it while it is in the page. Each is optional. */
 export interface Workbench {
@@ -286,6 +286,17 @@ export const settleWorkbenches = async (): Promise<void> => {
 
 /** The shell's: every workbench there told that the project's files were put back as a version had them. */
 export const tellRestored = (): void => { for (const workbench of [...provided.values()]) workbench.restored?.(); };
+/**
+ * The shell's: files in Studio's folder put back (an agent's turn undone, its plugins' state with it): each workbench
+ * in the page that shows one of them (its `opens`) is told, as for a version put back.
+ */
+export const tellRestoredOf = (paths: readonly string[]): void => {
+  const claims = workbenchOpens();
+  for (const [name, workbench] of [...provided]) {
+    const patterns = claims.get(name) ?? [];
+    if (paths.some((path) => patterns.some((pattern) => matchesPattern(pattern, path)))) workbench.restored?.();
+  }
+};
 
 /* ── the top bar's buttons of the workbenches ── */
 

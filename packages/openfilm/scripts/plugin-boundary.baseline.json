@@ -1,7 +1,6 @@
 {
  "doors": {
   "canvas": [
-   "src/canvas-attachments.mjs",
    "studio/ui/src/api.ts",
    "studio/ui/src/lib/host.ts",
    "studio/ui/src/lib/make.ts"
@@ -70,7 +69,6 @@
   "src/browser-color.mjs",
   "src/browser-pool.mjs",
   "src/burn.mjs",
-  "src/canvas-attachments.mjs",
   "src/clip-motion.mjs",
   "src/color/chain.mjs",
   "src/color/live-worker.mjs",
@@ -119,7 +117,6 @@
  "namesWorkbench": {
   "studio/ui/src/components/library/PublishFlows.tsx": 11,
   "studio/server/community-share.mjs": 9,
-  "studio/server/server.mjs": 8,
   "studio/ui/src/lib/own-references.ts": 8,
   "studio/ui/src/components/ProjectsSidebar.tsx": 6,
   "studio/ui/src/components/library/OnPicture.tsx": 5,
@@ -129,7 +126,6 @@
   "studio/server/providers/fal.mjs": 4,
   "studio/ui/src/components/ExamplesGallery.tsx": 4,
   "studio/ui/src/lib/community-share.ts": 4,
-  "studio/server/canvas.mjs": 3,
   "studio/server/providers/openrouter.mjs": 3,
   "studio/ui/src/components/ProjectsLibrary.tsx": 3,
   "studio/ui/src/lib/plugins.ts": 3,
@@ -139,7 +135,7 @@
   "src/skills.mjs": 2,
   "src/video-lut.mjs": 2,
   "studio/server/ops.mjs": 2,
-  "studio/server/watch.mjs": 2,
+  "studio/server/server.mjs": 2,
   "studio/ui/src/components/DesktopDialog.tsx": 2,
   "studio/ui/src/components/ProjectLayoutMenu.tsx": 2,
   "studio/ui/src/components/library/LibraryDrawer.tsx": 2,
@@ -155,7 +151,6 @@
   "src/video-effects.mjs": 1,
   "studio/server/keys.mjs": 1,
   "studio/server/library.mjs": 1,
-  "studio/ui/src/api.ts": 1,
   "studio/ui/src/components/MediaPool.tsx": 1,
   "studio/ui/src/components/PluginsWindow.tsx": 1,
   "studio/ui/src/lib/blocks.ts": 1,
@@ -166,11 +161,6 @@
   "studio/ui/src/shell/frame.ts": 1
  },
  "pluginImports": {
-  "canvas": [
-   "src/shared.mjs",
-   "studio/client.mjs",
-   "studio/server/canvas.mjs"
-  ],
   "color": [
    "src/color/adjust.mjs",
    "src/color/chain.mjs",

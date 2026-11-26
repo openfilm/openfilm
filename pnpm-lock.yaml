@@ -208,6 +208,24 @@ importers:
         specifier: ^7.3.6
         version: 7.3.7(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.15)(yaml@2.9.0)
 
+  packages/openfilm/plugins/browser: {}
+
+  packages/openfilm/plugins/canvas:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../..
+
+  packages/openfilm/plugins/color: {}
+
+  packages/openfilm/plugins/edit: {}
+
+  packages/openfilm/plugins/motion: {}
+
+  packages/openfilm/plugins/screening: {}
+
+  packages/openfilm/plugins/stage: {}
+
   packages/shared:
     dependencies:
       zod:

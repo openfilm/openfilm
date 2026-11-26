@@ -25,12 +25,9 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import {
-  isComputerFileDrag, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, type ImportProgress, type MediaSources,
-  type ProjectFile as WorkspaceResource, type Ref as StudioRef,
-} from 'openfilm/studio';
+import { agentWriteStream, type ImportProgress, isComputerFileDrag, type MediaSources, type ProjectFile as WorkspaceResource, readResourceDragData, type Ref as StudioRef, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT } from 'openfilm/studio';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
-import { ApiError, api, projectEvents, type CanvasBoard, type CanvasCharacter, type SubjectKind } from '@/api';
+import { ApiError, api } from '@/api';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
   CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
@@ -51,7 +48,6 @@ import { CharacterLibrary, HistoryModal, MaterialLibrary, SUBJECT_KINDS, SUBJECT
 import { CutoutSetup } from './cutout';
 import { CameraPicker } from './camera';
 import { TrimEditor } from './trim';
-import { WRITING_ATTACHMENT_LIMIT } from '../../../../../src/canvas-attachments.mjs';
 import { ClipToolEditor, type ClipMade } from './clip-tools';
 import { CLIP_TOOLS, clipModels, isOwn, type ClipTool, type ClipToolKey } from '@/lib/canvas-clip';
 import { cameraOf, cameraText, picksAnything } from '@/lib/canvas-camera';
@@ -65,6 +61,7 @@ import { splitGrid } from './pixels';
 import { FRAME_COLOR, NODE_TYPES } from './nodes';
 import { SelectionToolbar } from './panels';
 import { CanvasLoading } from './CanvasLoading';
+import { canvasApi, type CanvasBoard, type CanvasCharacter, type SubjectKind } from '@/lib/canvas-api';
 
 /** where the canvas keeps what it makes on the way to a picture: under assets/, in a dot folder the library never lists */
 const WORK = 'assets/.canvas';
@@ -118,7 +115,7 @@ type PendingUpload = UploadStatus & Pick<UploadTarget, 'from' | 'version'> & {
   path?: string;
 };
 
-function BoardView({ shown = true, projectId, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange }: CanvasViewProps) {
+function BoardView({ shown = true, projectId, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange, restored = 0 }: CanvasViewProps) {
   const t = useT();
   const flow = useReactFlow<BoardNode, Edge>();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -244,7 +241,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   };
 
   /* the project's boards; one gone (deleted elsewhere): the first */
-  const loadBoards = React.useCallback(() => api.canvasBoards(projectId).then((list) => {
+  const loadBoards = React.useCallback(() => canvasApi.canvasBoards(projectId).then((list) => {
     setBoards(list);
     if (!list.some((b) => b.id === boardRef.current)) { setReady(false); setBoardId(MAIN_BOARD); }
     return list;
@@ -255,7 +252,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (id === boardRef.current || switchingBoards.current) return;
     switchingBoards.current = true;
     const doc = docNow();
-    if (ready && canvasKey(doc) !== saved.current) await api.putCanvas(projectId, doc, boardRef.current).catch(() => {});
+    if (ready && canvasKey(doc) !== saved.current) await canvasApi.putCanvas(projectId, doc, boardRef.current).catch(() => {});
     setReady(false);
     setEditing(null);
     setBoardId(id);
@@ -266,8 +263,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     try {
       const list = await loadBoards();
       const name = from ? t('canvas.boards.copyName').replace('{name}', boardName(list, from, t)) : nextBoardName(list, t);
-      if (from === boardRef.current) await api.putCanvas(projectId, docNow(), from).catch(() => {});
-      const made = await api.newCanvasBoard(projectId, { name, ...(from ? { from } : {}) });
+      if (from === boardRef.current) await canvasApi.putCanvas(projectId, docNow(), from).catch(() => {});
+      const made = await canvasApi.newCanvasBoard(projectId, { name, ...(from ? { from } : {}) });
       await loadBoards();
       await showBoard(made.id);
       onNotice(t(from ? 'canvas.boards.copied' : 'canvas.boards.added'));
@@ -275,13 +272,13 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); return null; }
   };
   const renameBoard = (id: string, name: string) => {
-    void api.renameCanvasBoard(projectId, id, name).then(() => loadBoards(), (e: unknown) => onError(e instanceof Error ? e.message : String(e)));
+    void canvasApi.renameCanvasBoard(projectId, id, name).then(() => loadBoards(), (e: unknown) => onError(e instanceof Error ? e.message : String(e)));
   };
   const removeBoard = async (id: string) => {
     try {
       /* the one shown: written first, so what goes into the trash is all of it */
-      if (id === boardRef.current) await api.putCanvas(projectId, docNow(), id).catch(() => {});
-      const list = await api.removeCanvasBoard(projectId, id);
+      if (id === boardRef.current) await canvasApi.putCanvas(projectId, docNow(), id).catch(() => {});
+      const list = await canvasApi.removeCanvasBoard(projectId, id);
       setBoards(list);
       /* the first one deleted: the next one is the first now, under its id */
       const shownNow = boardRef.current;
@@ -297,7 +294,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
 
   /* Read once a board is mounted (possibly in the background), fitted before it is shown. */
   const [loads, setLoads] = React.useState(0);
-  const pendingBoard = React.useRef<{ key:string; promise:ReturnType<typeof api.canvas> } | null>(null);
+  const pendingBoard = React.useRef<{ key:string; promise:ReturnType<typeof canvasApi.canvas> } | null>(null);
   reloadBoard.current = () => setLoads((n) => n + 1);
   React.useEffect(() => {
     let live = true;
@@ -306,7 +303,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const key = `${projectId}/${boardId}/${loads}`;
     /* StrictMode replays setup before the first request resolves. Reuse only that in-flight read, never a stale board. */
     if (pendingBoard.current?.key !== key) {
-      const request = { key,promise:api.canvas(projectId,boardId) };
+      const request = { key,promise:canvasApi.canvas(projectId,boardId) };
       pendingBoard.current = request;
       const settled = () => { if (pendingBoard.current === request) pendingBoard.current = null; };
       void request.promise.then(settled,settled);
@@ -347,30 +344,40 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const toldBoard = React.useRef(onBoard);
   toldBoard.current = onBoard;
   React.useEffect(() => { toldBoard.current?.(boardId); }, [boardId]);
-  /* what an agent changed (`openfilm canvas apply`) comes onto the board at once, and ⌘Z takes it back as any change;
-     the canvas is shown on it (`onAgentChange`). A board put back (a version restored, the folder moved) is only read again */
+  /* what an agent changed (`openfilm canvas apply`, the plugin's `{ changed: true }`) comes onto the board at once, and
+     ⌘Z takes it back as any change; the canvas is shown on it (`onAgentChange`). A board put back (a version restored,
+     the folder moved, an agent's turn undone: `restored`) is only read again, its undo starting there */
   const agentChanged = React.useRef(onAgentChange);
   agentChanged.current = onAgentChange;
-  React.useEffect(() => projectEvents(projectId, (event) => {
-    if (event.type !== 'canvas') return;
-    if (!event.reset) agentChanged.current?.();
-    if (event.reset) {
+  const readAgain = React.useRef((_reset: boolean) => {});
+  readAgain.current = (reset) => {
+    if (!reset) agentChanged.current?.();
+    if (reset) {
       history.current = emptyHistory();
       void loadBoards();
     }
-    void api.canvas(projectId, boardRef.current).then((raw) => {
+    void canvasApi.canvas(projectId, boardRef.current).then((raw) => {
       const doc = readCanvasDoc(raw);
       const key = canvasKey(doc);
       saved.current = key;
       if (key === canvasKey(docNow())) return;
-      if (!event.reset) willChange();
+      if (!reset) willChange();
       const before = new Set(now.current.nodes.map((n) => n.id));
       show(doc, selectedIds());
       /* what it added, brought into view */
       const added = doc.nodes.filter((n) => !before.has(n.id) && !n.parent).map((n) => ({ id: n.id }));
-      if (added.length && !event.reset) requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: added, padding: 0.15, maxZoom: 1, duration: 300 }); }));
+      if (added.length && !reset) requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: added, padding: 0.15, maxZoom: 1, duration: 300 }); }));
     }, () => {});
-  }), [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  React.useEffect(() => canvasApi.events(projectId, (data) => {
+    if ((data as { changed?: unknown } | null)?.changed === true) readAgain.current(false);
+  }), [projectId]);
+  const restoredSeen = React.useRef(restored);
+  React.useEffect(() => {
+    if (restored === restoredSeen.current) return;
+    restoredSeen.current = restored;
+    readAgain.current(true);
+  }, [restored]);
 
   /* written a moment after the last change that says something new (a selection says nothing) */
   React.useEffect(() => {
@@ -379,7 +386,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const key = canvasKey(doc);
     if (key === saved.current) return undefined;
     const write = setTimeout(() => {
-      void api.putCanvas(projectId, doc, boardId).then(() => { saved.current = key; },
+      void canvasApi.putCanvas(projectId, doc, boardId).then(() => { saved.current = key; },
         (e: unknown) => onError(t('canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
     }, SAVE_AFTER_MS);
     return () => clearTimeout(write);
@@ -868,14 +875,14 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
 
   /* ── templates: the person's own, and OpenFilm's ── */
   const [ownTemplates, setOwnTemplates] = React.useState<CanvasTemplate[]>([]);
-  const loadTemplates = () => { void api.canvasTemplates().then(setOwnTemplates, () => {}); };
+  const loadTemplates = () => { void canvasApi.canvasTemplates().then(setOwnTemplates, () => {}); };
   React.useEffect(loadTemplates, []);
   const builtIns = React.useMemo(() => builtInTemplates((key) => t(`canvas.templates.${key}`)), [t]);
   const templates = React.useMemo(() => [...ownTemplates, ...builtIns], [ownTemplates, builtIns]);
   /** a template laid down with its corner at `at`: every node new */
   const layTemplate = async (template: CanvasTemplate, at: { x: number; y: number }) => {
     try {
-      const doc = template.builtIn ? builtIns.find((b) => b.id === template.id)!.doc : readCanvasDoc(await api.useCanvasTemplate(projectId, template.id));
+      const doc = template.builtIn ? builtIns.find((b) => b.id === template.id)!.doc : readCanvasDoc(await canvasApi.useCanvasTemplate(projectId, template.id));
       const laid = copyOf(doc, new Set(doc.nodes.filter((n) => !n.parent).map((n) => n.id)), at);
       /* nothing picked: the first words left to write are open to write in */
       add(laid, false);
@@ -904,7 +911,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const model = studioHost?.canvasWriting?.selection();
       if (model === null) return t('canvas.write.noAgent');
       willChange();
-      const { text } = await api.canvasWriteStream(projectId, ask, mine ? [...inputs, `(the node's words now, to rework) ${mine}`] : inputs, model, attachments, (delta) => {
+      const { text } = await agentWriteStream(projectId, ask, mine ? [...inputs, `(the node's words now, to rework) ${mine}`] : inputs, model, attachments, (delta) => {
         said += delta;
         put({ text: said.replace(/^\s+/, '') });
       }, stop.signal);
@@ -982,7 +989,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const target = into && now.current.nodes.some((n) => n.id === into) ? into : null;
       /* already wired into it: nothing more */
       if (target && now.current.edges.some((e) => e.target === target && (now.current.nodes.find((n) => n.id === e.source)?.data as { title?: string } | undefined)?.title === character.name)) return;
-      const used = await api.useCanvasCharacter(projectId, character.id);
+      const used = await canvasApi.useCanvasCharacter(projectId, character.id);
       if (target) {
         const main = used.pictures.find((p) => p.role === 'face') ?? used.pictures.find((p) => p.role === 'body') ?? used.pictures[0];
         const shape: Record<string, string> = { face: '1:1', body: '9:16', expressions: '1:1', turnaround: '16:9' };
@@ -1419,7 +1426,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     try {
       /* its kind as its pictures were made: a product's or a place's sheet, else a character */
       const kind = pictures.find((p) => p.kind)?.kind ?? 'person';
-      await api.saveCanvasCharacter(projectId, { name, kind, ...(about ? { about } : {}), pictures: pictures.map(({ role, path }) => ({ role, path })) });
+      await canvasApi.saveCanvasCharacter(projectId, { name, kind, ...(about ? { about } : {}), pictures: pictures.map(({ role, path }) => ({ role, path })) });
       loadSubjects();
       onNotice(t('canvas.characters.kept').replace('{name}', name));
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
@@ -1430,14 +1437,14 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const node = doc.nodes.find((n) => n.id === groupId);
     if (!node) return;
     try {
-      const kept = await api.saveCanvasTemplate(projectId, node.group || t('canvas.group'), copyOf(doc, new Set([groupId]), { x: 0, y: 0 }));
+      const kept = await canvasApi.saveCanvasTemplate(projectId, node.group || t('canvas.group'), copyOf(doc, new Set([groupId]), { x: 0, y: 0 }));
       onNotice(t('canvas.templateKept').replace('{name}', kept.name));
       loadTemplates();
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
   const removeTemplate = async (template: CanvasTemplate) => {
     setOwnTemplates((list) => list.filter((tp) => tp.id !== template.id));
-    await api.removeCanvasTemplate(template.id).catch((e: unknown) => { onError(e instanceof Error ? e.message : String(e)); loadTemplates(); });
+    await canvasApi.removeCanvasTemplate(template.id).catch((e: unknown) => { onError(e instanceof Error ? e.message : String(e)); loadTemplates(); });
   };
   /* what is made while this board is shown comes onto it (and can be undone, as any change) */
   React.useEffect(() => {
@@ -2253,6 +2260,8 @@ export interface CanvasViewProps {
   onBoard?: (board: string) => void;
   /** an agent changed the board (`openfilm canvas apply`): what is to show it */
   onAgentChange?: () => void;
+  /** how many times its boards were put back (a version restored, an agent's turn undone): each time, read again */
+  restored?: number;
   /** Files chosen in the independent project library, placed at the current board center. */
   addFiles?: { paths: string[]; n: number } | null;
   onError: (message: string) => void;

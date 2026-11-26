@@ -6,7 +6,7 @@
  */
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
 import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
-import { voiceLook, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { type ProjectFile as WorkspaceResource, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
@@ -29,9 +29,8 @@ import { DocSheet } from './doc';
 import { MoveClip, coverOf, stylePicture, useSubjects } from './libraries';
 import { GROUP, cameraLook } from './camera';
 import { cameraOf, picksAnything } from '@/lib/canvas-camera';
-import type { CanvasCharacter } from '@/api';
 import { VoiceId, VoicePicker, defaultVoice, serviceOf, voicesOf } from './voices';
-import { WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../../../../src/canvas-attachments.mjs';
+import { type CanvasCharacter } from '@/lib/canvas-api';
 
 const MOD = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘' : 'Ctrl+';
 /** the lengths offered for each kind, in seconds */

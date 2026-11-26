@@ -32,7 +32,7 @@ async function withBoard(nodes, run) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     try {
-      await run({ page, url: `${studio.origin}/projects/${project.id}?key=${studio.key}`, path: `/api/projects/${project.id}/canvas`, file, board });
+      await run({ page, url: `${studio.origin}/projects/${project.id}?key=${studio.key}`, path: `/api/plugins/canvas/projects/${project.id}/boards/main`, file, board });
     } catch (error) {
       console.error(await page.evaluate(() => ({
         ready: document.querySelector('[data-studio-canvas]')?.getAttribute('data-canvas-ready'),
@@ -149,7 +149,7 @@ test('new videos keep the ratio picked while the canvas stays open, including th
     await pickRatio('9:16', '1:1');
     const kept = page.waitForResponse((response) => {
       const request = response.request();
-      if (!response.ok() || request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/canvas')) return false;
+      if (!response.ok() || request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/boards/main')) return false;
       const videos = request.postDataJSON().nodes.filter((n) => n.make === 'video');
       return videos.length === 3 && videos.find((n) => n.id === 'video')?.opts?.ratio === '9:16'
         && videos.filter((n) => n.opts?.ratio === '1:1').length === 2;

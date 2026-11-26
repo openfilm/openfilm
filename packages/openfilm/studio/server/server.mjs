@@ -96,11 +96,8 @@ import { localModelsRoute } from './local-models.mjs';
 import { captionRoutes, writeSubtitleStyle } from './captions.mjs';
 import { projectSettingsRoute, readProjectSettings } from './project-settings.mjs';
 import { markersRoute } from './markers.mjs';
-import { CANVAS_FILE, agentCanvasRoute, canvasRoute, canvasWriteRoute, readCanvas } from './canvas.mjs';
+import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
-import { copyBoardInto, projectTemplatesRoute, templatesRoute } from './canvas-templates.mjs';
-import { canvasMadeRoute } from './canvas-history.mjs';
-import { charactersRoute, projectCharactersRoute } from './canvas-characters.mjs';
 import { transitionPageRoutes } from './transition-pages.mjs';
 import { createAsks, getRoute, subtitleTranscriber, subtitleTranslator } from './get.mjs';
 import { chosenFolder, locations, savedRoot, sharedPref } from '../../src/locations.mjs';
@@ -235,9 +232,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   };
   if (indexMedia) sweepCopiesIn(5 * 60_000);
   /* the routes OpenFilm's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */
-  const pluginServers = createPluginServers({ emit: (root, event) => watchers.emit(root, event) });
+  const pluginServers = createPluginServers({ emit: (root, event) => watchers.emit(root, event), exampleFolder: exampleFolderHere });
   /** Whether one of OpenFilm's plugins is on now (src/plugins.mjs: the person's switches, a library while one needs it). */
-  const pluginOn = (/** @type {string} */ id) => pluginStates().find((p) => p.id === id)?.on === true;
   /** questions about spending for the person, in the pages showing a project (see get.mjs) */
   const asks = createAsks({ emit: (root, event) => watchers.emit(root, event), roots: watchers.roots });
   /** the editor pages open right now, and whether each is in sight: `/open` switches them to a project */
@@ -255,9 +251,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   personEdits.configure({ keep: keepAside });
   /** The project at `root`'s history changed: its pages hear of it. `moved`: the folder's files changed with it. */
   const historyChanged = (/** @type {string} */ root, { moved = false } = {}) => watchers.emit(root, { type: 'history', ...(moved ? { moved: true } : {}) });
-  /* the whole folder put back as a version had it (discard, checkout): a version holds the canvas's boards too
-     (history.mjs workbenchState), so every open board reads its own again, its undo starting there */
-  const folderMoved = (/** @type {string} */ root) => { historyChanged(root, { moved: true }); watchers.emit(root, { type: 'canvas', reset: true }); };
+  /* the whole folder put back as a version had it (discard, checkout): a version holds the plugins' state too (a
+     canvas's boards, history.mjs workbenchState), so every workbench reads what it shows again (its `restored`), its
+     undo starting there */
+  const folderMoved = (/** @type {string} */ root) => { historyChanged(root, { moved: true }); };
   /* versions saved on their own (auto-versions.mjs), while the person has Auto versions on */
   const autoVersions = createAutoVersions({
     on: () => readPrefs().autoVersions,
@@ -559,14 +556,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       try { return await getRoute(req, res, parts.slice(1), asks, (root) => watchers.emit(root, { type: 'files', made: true })); } finally { making -= req.method === 'POST' ? 1 : 0; }
     }
 
-    /* ── `openfilm canvas`: an agent's steps on a project's canvas, shown on the board at once (canvas.mjs) ── */
-    /* the canvas's routes answer while its plugin is on, as its workbench shows, its skill is given and its command runs */
-    if (/^canvas(-[a-z]+)?$/.test(parts[0]) && !pluginOn('canvas')) throw new HttpError(404, 'the canvas plugin is off');
-    if (parts[0] === 'canvas' && parts.length === 1) return agentCanvasRoute(req, res, (root) => watchers.emit(root, { type: 'canvas' }));
-    /* the person's canvas templates, the same for every project (canvas-templates.mjs) */
-    if (parts[0] === 'canvas-templates') return templatesRoute(req, res, parts.slice(1));
-    /* the person's characters, the same for every project (canvas-characters.mjs) */
-    if (parts[0] === 'canvas-characters') return charactersRoute(req, res, parts.slice(1));
 
     /* the system's folder dialog, opened here for a page in a browser (folder-picker.mjs): { path } (null: cancelled);
        501 when this system has none Studio can open */
@@ -873,10 +862,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const name = (await readdir(folder).catch(() => [])).find((n) => README.test(n));
       return json(res, 200, { readme: name ? { path: name, text: await readFile(join(folder, name), 'utf8').catch(() => '') } : null });
     }
-    /* an example's canvas, when it has one (null: none), and the files it shows: looked at, not changed */
+    /* an example's board, as its file holds it (null: none), for the plugin that draws one to look at (its Preview),
+       and the files it shows (below): looked at, not changed */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'canvas' && req.method === 'GET') {
-      const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
-      return json(res, 200, { canvas: existsSync(join(folder, CANVAS_FILE)) ? await readCanvas(folder) : null });
+      const board = join(await exampleFolderHere(decodeURIComponent(parts[1])), TOOL_DIR, 'canvas.json');
+      return json(res, 200, { canvas: existsSync(board) ? await readFile(board, 'utf8').then(JSON.parse, () => null) : null });
     }
     if (parts[0] === 'examples' && parts[2] === 'files' && parts.length > 3 && req.method === 'GET') {
       const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
@@ -1398,22 +1388,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (await projectSettingsRoute(req, res, project.path, rest)) return;
     /* its markers (markers.mjs): Studio's own, beside film.html */
     if (await markersRoute(req, res, project.path, rest)) return;
-    /* its canvas (canvas.mjs): Studio's own board beside the edit, while the canvas plugin is on */
-    if (/^(canvas|canvases|canvas-[a-z]+|example-canvas)(\/|$)/.test(rest) && !pluginOn('canvas')) throw new HttpError(404, 'the canvas plugin is off');
-    if (await canvasRoute(req, res, project.path, rest)) return;
-    if (await canvasWriteRoute(req, res, rest, askAgent, project.path)) return;
+    /* words written by the person's own agent, for a canvas's note or a prompt (agent-write.mjs) */
+    if (await agentWriteRoute(req, res, rest, askAgent, project.path)) return;
     /* a clip trimmed, its sound or its shots taken out, cropped: on this computer (clip-tools.mjs) */
     if (await clipToolsRoute(req, res, project.path, rest)) return;
-    if (await canvasMadeRoute(req, res, project.path, rest, url)) return;
-    if (await projectCharactersRoute(req, res, project.path, rest)) return;
-    if (await projectTemplatesRoute(req, res, project.path, rest)) return;
-    /* an example's canvas laid down on this one: its files copied into assets/examples/<id>/ (canvas-templates.mjs) */
-    if (rest.startsWith('example-canvas/') && req.method === 'POST') {
-      const id = decodeURIComponent(rest.slice('example-canvas/'.length));
-      const folder = await exampleFolderHere(id);
-      if (!existsSync(join(folder, CANVAS_FILE))) throw new HttpError(404, 'This example has no canvas.');
-      return json(res, 200, await copyBoardInto(project.path, folder, await readCanvas(folder), `assets/examples/${id}`));
-    }
     /* the page under a dip to white, kept once (transition-pages.mjs) */
     if (await transitionPageRoutes(req, res, project.path, rest)) return;
     if (!rest) {
@@ -1568,8 +1546,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (history[0] === 'turns' && history.length === 3 && history[2] === 'undo' && req.method === 'POST') {
         /* film.html about to be put back: Studio takes what is written for its own, not an agent's write to merge */
         const done = await undoTurn(project.path, history[1], { replacing: (paths) => { if (paths.includes(FILM_FILE)) personEdits.filmReplaced(project.path); } });
-        /* the boards are outside the folder's watch: every open one reads its own again */
-        if (done.state) watchers.emit(project.path, { type: 'canvas', reset: true });
+        /* plugins' state put back (a canvas's boards) is outside the folder's watch: the workbenches that show it read it again */
+        if (done.state.length) watchers.emit(project.path, { type: 'restored', paths: done.state });
         return json(res, 200, { ok: true, ...done });
       }
       if (history[0] === 'copy' && req.method === 'POST') {

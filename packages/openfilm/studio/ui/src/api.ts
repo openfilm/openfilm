@@ -85,14 +85,6 @@ export type PropValue = number | string | boolean | readonly number[] | Record<s
 /** One property of one clip, by the clip's id (see studio/server/ops.mjs). */
 export type PropEdit = { clip: string; prop: string; value: PropValue };
 
-/** one of a project's canvases: the first is `main`; `nodes`, how many it has */
-export interface CanvasBoard { id: string; name?: string; nodes: number }
-/** one of the person's characters: its pictures by what they show */
-/** a subject kept to reuse: a character, an object or a place */
-export type SubjectKind = 'person' | 'object' | 'place';
-export interface CanvasCharacter { id: string; name: string; kind: SubjectKind; about?: string; created: number; pictures: Array<{ role: 'face' | 'body' | 'expressions' | 'turnaround' | 'other'; url: string }> }
-/** one thing a canvas made: in this project, or (`project`) another */
-export interface CanvasMade { path: string; make: 'image' | 'video' | 'sfx' | 'music'; prompt?: string; via?: string; model?: string; at: number; project?: string; projectName?: string }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly body: Record<string, unknown>) {
@@ -249,32 +241,12 @@ export const api = {
   /** its markers (`.film/markers.json`, lib/markers): the whole list, read and written */
   markers: (id: string) => call<{ markers: unknown }>(`${p(id)}/markers`).then((r) => r.markers),
   putMarkers: (id: string, markers: unknown[]) => call<{ markers: unknown }>(`${p(id)}/markers`, { method: 'PUT', json: { markers } }).then((r) => r.markers),
-  /** its canvas (`.film/canvas.json`, components/canvas): the whole board, read and written */
-  canvas: (id: string, board = 'main') => call<{ nodes: unknown; edges: unknown }>(`${p(id)}/canvas${board === 'main' ? '' : `/${encodeURIComponent(board)}`}`),
-  putCanvas: (id: string, canvas: { nodes: unknown[]; edges: unknown[] }, board = 'main') =>
-    call<{ nodes: unknown; edges: unknown }>(`${p(id)}/canvas${board === 'main' ? '' : `/${encodeURIComponent(board)}`}`, { method: 'PUT', json: canvas }),
-  /** a project's boards (studio/server/canvas.mjs): listed, made (empty or a copy), renamed, deleted into the trash */
-  canvasBoards: (id: string) => call<{ boards: CanvasBoard[] }>(`${p(id)}/canvases`).then((r) => r.boards),
-  newCanvasBoard: (id: string, body: { name?: string; from?: string }) => call<{ id: string; name?: string }>(`${p(id)}/canvases`, { method: 'POST', json: body }),
-  renameCanvasBoard: (id: string, board: string, name: string) => call<{ id: string; name?: string }>(`${p(id)}/canvases/${encodeURIComponent(board)}`, { method: 'PATCH', json: { name } }),
-  /** what the project's canvases made (studio/server/canvas-history.mjs), or every project's; one brought over from another */
-  canvasMade: (id: string, all = false) => call<{ made: CanvasMade[] }>(`${p(id)}/canvas-made${all ? '?all=1' : ''}`).then((r) => r.made),
-  canvasMadeFile: (id: string, made: CanvasMade) => `/api/${p(id)}/canvas-made/file?path=${encodeURIComponent(made.path)}${made.project ? `&project=${encodeURIComponent(made.project)}` : ''}`,
-  bringMade: (id: string, made: CanvasMade) => call<{ path: string }>(`${p(id)}/canvas-made/bring`, { method: 'POST', json: { project: made.project, path: made.path } }).then((r) => r.path),
-  /** the person's characters (studio/server/canvas-characters.mjs): listed, kept from this project's pictures, changed, removed, brought in */
-  canvasCharacters: () => call<{ characters: CanvasCharacter[] }>('canvas-characters').then((r) => r.characters),
-  saveCanvasCharacter: (id: string, body: { name: string; kind?: SubjectKind; about?: string; pictures: Array<{ role: string; path: string }> }) =>
-    call<{ character: CanvasCharacter }>(`${p(id)}/canvas-characters`, { method: 'POST', json: body }).then((r) => r.character),
-  updateCanvasCharacter: (id: string, body: { name?: string; kind?: SubjectKind; about?: string }) => call<{ character: CanvasCharacter }>(`canvas-characters/${encodeURIComponent(id)}`, { method: 'PATCH', json: body }),
-  removeCanvasCharacter: (id: string) => call<Record<string, never>>(`canvas-characters/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  useCanvasCharacter: (project: string, id: string) => call<{ name: string; kind: SubjectKind; about?: string; pictures: Array<{ role: string; path: string }> }>(`${p(project)}/canvas-characters/${encodeURIComponent(id)}`, { method: 'POST' }),
-  removeCanvasBoard: (id: string, board: string) => call<{ boards: CanvasBoard[] }>(`${p(id)}/canvases/${encodeURIComponent(board)}`, { method: 'DELETE' }).then((r) => r.boards),
-  /** a text node's words written by the person's own agent (studio/server/canvas.mjs canvasWriteRoute); 409 without one */
-  canvasWrite: (id: string, prompt: string, inputs: string[], model?: HostWritingModel, attachments: string[] = []) =>
-    call<{ text: string }>(`${p(id)}/canvas-write`, { method: 'POST', json: { prompt, inputs, model, attachments } }),
+  /** words written by the person's own agent (studio/server/agent-write.mjs): a canvas's note, a prompt; 409 without one */
+  agentWrite: (id: string, prompt: string, inputs: string[], model?: HostWritingModel, attachments: string[] = []) =>
+    call<{ text: string }>(`${p(id)}/agent-write`, { method: 'POST', json: { prompt, inputs, model, attachments } }),
   /** the same, each piece of the words to `onDelta` as the agent writes it; the whole at the end */
-  canvasWriteStream: async (id: string, prompt: string, inputs: string[], model: HostWritingModel | undefined, attachments: string[], onDelta: (delta: string) => void, signal?: AbortSignal): Promise<{ text: string }> => {
-    const res = await fetch(`/api/${p(id)}/canvas-write`, {
+  agentWriteStream: async (id: string, prompt: string, inputs: string[], model: HostWritingModel | undefined, attachments: string[], onDelta: (delta: string) => void, signal?: AbortSignal): Promise<{ text: string }> => {
+    const res = await fetch(`/api/${p(id)}/agent-write`, {
       method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, inputs, model, attachments, stream: true }),
     });
     if (res.status === 401) markLocked();
@@ -299,14 +271,6 @@ export const api = {
       if (done) throw new ApiError('The agent stopped without an answer.', 200, {});
     }
   },
-  /** the person's canvas templates (studio/server/canvas-templates.mjs): listed, kept from a project's board, laid down on one, removed */
-  canvasTemplates: () => call<{ templates: Array<{ id: string; name: string; nodes: number; created: number }> }>('canvas-templates').then((r) => r.templates),
-  saveCanvasTemplate: (id: string, name: string, board: { nodes: unknown[]; edges: unknown[] }) =>
-    call<{ template: { id: string; name: string; nodes: number } }>(`${p(id)}/canvas-templates`, { method: 'POST', json: { name, ...board } }).then((r) => r.template),
-  useCanvasTemplate: (id: string, template: string) => call<{ nodes: unknown; edges: unknown }>(`${p(id)}/canvas-templates/${encodeURIComponent(template)}`, { method: 'POST' }),
-  /** an example's canvas laid down on this project's: its files copied into assets/examples/<id>/, its board naming them */
-  exampleCanvasInto: (id: string, example: string) => call<{ nodes: unknown; edges: unknown }>(`${p(id)}/example-canvas/${encodeURIComponent(example)}`, { method: 'POST' }),
-  removeCanvasTemplate: (template: string) => call<Record<string, never>>(`canvas-templates/${encodeURIComponent(template)}`, { method: 'DELETE' }),
   /**
    * the loudness of a part of a file's sound (its own seconds): integrated LUFS (null: silent) and true peak; `stream`:
    * which of its sounds (film.html's #track=), the first without one
@@ -386,8 +350,8 @@ export type StudioNotice = { id: string; kind: 'balance'; provider: string; prov
 export type FolderEvent = { type: 'film'; rev: string } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'export'; job: ExportJob } | { type: 'open'; to: string }
   | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
   | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project }
-  /* an agent changed the canvas (`openfilm canvas apply`) */
-  | { type: 'canvas', reset?: boolean }
+  /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */
+  | { type: 'restored'; paths: string[] }
   /* its folder is there but film.html is not (an agent writing it again, or it lost): the project stays open and
      says so, until a `film` event says it is back */
   | { type: 'film-missing' }

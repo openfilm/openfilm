@@ -53,7 +53,7 @@ test('with no plugin, Studio keeps a folder: projects made and listed, versions 
   const kept = await call(`projects/${project.id}/history/turns/local%3Az1`, { method: 'POST', body: { files: [{ path: 'notes.md', before: { kind: 'text' } }, { path: 'plan.md', before: null }] } });
   assert.deepEqual(kept.json, { files: 2 });
   const undone = await call(`projects/${project.id}/history/turns/local%3Az1/undo`, { method: 'POST' });
-  assert.deepEqual(undone.json, { ok: true, restored: 2, missed: [], kept: [], state: false });
+  assert.deepEqual(undone.json, { ok: true, restored: 2, missed: [], kept: [], state: [] });
   assert.equal(readFileSync(join(project.path, 'notes.md'), 'utf8'), 'first');
 
   /* none of OpenFilm's skills */

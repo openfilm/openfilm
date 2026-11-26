@@ -324,3 +324,13 @@ export * from '@/lib/resource-drag';
 export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
 /** A video the page cannot decode (`cannotDecode`), and its playable copy made (`prepareVideoCopy`). */
 export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
+
+/**
+ * Words written by the person's own agent, the one they talk to in the app's chat: `agentWrite(projectId, prompt,
+ * inputs, model?, attachments?)` → `{ text }`, and `agentWriteStream(…, onDelta, signal?)` as it writes; refused (409,
+ * code `no-agent`) where there is none (a browser's Studio). What may go with it: WRITING_ATTACHMENT_ACCEPT,
+ * WRITING_ATTACHMENT_LIMIT, writingAttachmentKind (src/writing-attachments.mjs).
+ */
+export const agentWrite = api.agentWrite;
+export const agentWriteStream = api.agentWriteStream;
+export { WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../../../src/writing-attachments.mjs';

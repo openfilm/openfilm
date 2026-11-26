@@ -1,21 +1,17 @@
 // @ts-check
 /**
  * What a project's canvases made (`.film/canvas-made.json`): each picture, clip or sound a making node was given,
- * noted as a board is written with it (canvas.mjs writeCanvas), so it is still there when its node is not. Studio's
+ * noted as a board is written with it (boards.mjs writeCanvas), so it is still there when its node is not. Studio's
  * own, as the boards are: what the board's history shows, newest first, this project's or every project's.
  *
- *   GET canvas-made            → { made: [{ path, make, prompt?, via?, model?, at }] }, newest first, files still there
- *   GET canvas-made?all=1      → the same for every project, each with `project` and `projectName`
- *   GET canvas-made/file?project=&path=     → the file itself, one noted there (its picture in the list)
- *   POST canvas-made/bring { project, path } → { path }: one made in another project, copied into this one's assets
+ *   GET projects/<p>/made         → { made: [{ path, make, prompt?, via?, model?, at }] }, newest first, files still there
+ *   GET projects/<p>/made?all=1   → the same for every project, each with `project` and `projectName`
+ *   GET projects/<p>/made/file?project=&path=      → the file itself, one noted there (its picture in the list)
+ *   POST projects/<p>/made/bring { project, path } → { path }: one made in another project, copied into this one's assets
  */
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
-import { writeAtomic } from './atomic.mjs';
-import { bringIn } from './files.mjs';
-import { HttpError, json, readJson } from './http.mjs';
-import { readMade as readMediaMade } from './media-made.mjs';
-import { TOOL_DIR, listProjects, projectById } from './projects.mjs';
+import { HttpError, TOOL_DIR, bringIn, json, listProjects, projectById, readJson, readMediaMade, writeAtomic } from 'openfilm/plugin-server';
 
 export const MADE_FILE = `${TOOL_DIR}/canvas-made.json`;
 const MADE_MAX = 5000;
@@ -88,7 +84,7 @@ async function stillThere(root) {
 
 /**
  * A project's `canvas-made[/bring]`. True when it was this route.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} root @param {string} rest @param {URL} url
+ * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {string} root @param {string} rest @param {URL} url
  */
 export async function canvasMadeRoute(req, res, root, rest, url) {
   if (rest === 'canvas-made' && req.method === 'GET') {

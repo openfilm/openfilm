@@ -22,6 +22,7 @@
  *                            outside the project or in its `.film/`
  *   readable(root, rel)      the same, to read it: a linked file is followed to where it is kept
  *   emit(root, data)         told to the pages showing the project at `root`, as `{ type: 'plugin', plugin: id, data }`
+ *   exampleFolder(id)        an example film's folder (the Community's), fetched when it is not here yet
  *                            on its stream of events (the editor's lib/plugin-api `events`)
  *   prefs()                  Studio's preferences (prefs.mjs), to read
  *   log.info|warn|error      Studio's log, the plugin's id first; an error is kept with Studio's problems too
@@ -62,6 +63,7 @@ export const PLUGIN_SERVER = 'server.mjs';
  *   project: (id: string) => Promise<{ id: string, name: string, path: string }>,
  *   inside: typeof inside, readable: typeof readable,
  *   emit: (root: string, data: unknown) => void,
+ *   exampleFolder: (id: string) => Promise<string>,
  *   prefs: typeof readPrefs,
  *   log: { info: (...said: unknown[]) => void, warn: (...said: unknown[]) => void, error: (...said: unknown[]) => void },
  *   HttpError: typeof HttpError, json: typeof json, readJson: typeof readJson,
@@ -91,9 +93,9 @@ function routesOf(id, routes) {
 
 /**
  * Studio's side of its plugins' server code. `emit`: tell the pages showing a project (server.mjs, its watchers).
- * @param {{ emit: (root: string, event: import('./watch.mjs').FolderEvent) => void }} o
+ * @param {{ emit: (root: string, event: import('./watch.mjs').FolderEvent) => void, exampleFolder: (id: string) => Promise<string> }} o
  */
-export function createPluginServers({ emit }) {
+export function createPluginServers({ emit, exampleFolder }) {
   /** each plugin's routes, once its default export was called (null: it brings no server code) */
   /** @type {Map<string, Promise<PluginRoute[] | null>>} */
   const loaded = new Map();
@@ -110,6 +112,7 @@ export function createPluginServers({ emit }) {
       },
       inside, readable,
       emit: (root, data) => emit(root, { type: 'plugin', plugin: id, data }),
+      exampleFolder,
       prefs: readPrefs,
       log: {
         info: (...words) => console.log(...said(words)),

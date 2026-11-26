@@ -14,6 +14,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useProject, useProvide, useT } from 'openfilm/studio/react';
 import { addTo, chat, open, openSettings, parseLink, project, toast } from 'openfilm/studio';
 import { readCanvasDoc, type CanvasDoc } from '../../lib/canvas';
+import { canvasApi } from '../../lib/canvas-api';
 import CanvasView, { CanvasPreview } from '../../components/canvas/CanvasView';
 import { CanvasLoading } from '../../components/canvas/CanvasLoading';
 import { LoadBoundary } from '../../components/canvas/LoadBoundary';
@@ -38,16 +39,28 @@ function Canvas({ projectId }: { projectId: string }) {
   const [addFiles, setAddFiles] = React.useState<{ paths: string[]; n: number } | null>(null);
   const [focus, setFocus] = React.useState<{ id: string | null; board: string; n: number } | null>(null);
   const [insert, setInsert] = React.useState<{ doc: CanvasDoc; n: number } | null>(null);
+  /* how many times its boards were put back (a version restored, an agent's turn undone): each, read again */
+  const [restored, setRestored] = React.useState(0);
   /* the board shown: a link to it shows the canvas as it is (the board kept, nothing selected) */
   const board = React.useRef('main');
   const showSelf = React.useCallback(() => open(fileOfBoard(board.current)), []);
   useProvide('canvas', {
     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
     command: (command) => {
-      /* a board laid below what the board shown has (an example's, copied into the project, from its page), shown */
-      if (command.type === 'lay-board') { showSelf(); setInsert({ doc: readCanvasDoc(command.board), n: Date.now() }); }
+      if (command.type !== 'lay-board') return;
+      /* a board laid below what the board shown has, shown: an example's (from its page in the Community), copied into
+         the project first by the canvas's own route, or one given whole */
+      const lay = (board: unknown) => { showSelf(); setInsert({ doc: readCanvasDoc(board), n: Date.now() }); };
+      if (command.example) {
+        const example = command.example;
+        void canvasApi.exampleCanvasInto(projectId, example).then((board) => {
+          lay(board);
+          notice(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${example}/`));
+        }, (e: unknown) => showError(e instanceof Error ? e.message : String(e)));
+      } else if (command.board !== undefined) lay(command.board);
     },
     opens: BOARD_FILES,
+    restored: () => setRestored((n) => n + 1),
     show: (link) => {
       const read = parseLink(link);
       const board = read ? boardOfFile(read.path) : null;
@@ -64,7 +77,7 @@ function Canvas({ projectId }: { projectId: string }) {
           focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(ref); } : undefined}
           onSendToFilm={(list) => { addTo('edit', list.map((file) => file.path), { show: true }); }} onReveal={(path) => project(projectId).showFile(path)}
           {...(state.chat ? { chat: state.chat } : {})}
-          onBoard={(id) => { board.current = id; }} onAgentChange={showSelf}
+          onBoard={(id) => { board.current = id; }} onAgentChange={showSelf} restored={restored}
           onError={showError} onNotice={notice} />
       </React.Suspense>
     </LoadBoundary>

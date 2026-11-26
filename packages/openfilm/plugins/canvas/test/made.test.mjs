@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { writeCanvas } from './canvas.mjs';
-import { canvasMadeRoute, readMade } from './canvas-history.mjs';
+import { writeCanvas } from '../boards.mjs';
+import { canvasMadeRoute, readMade } from '../made.mjs';
 
 test('two writes in the same millisecond still read newest first', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-made-'));

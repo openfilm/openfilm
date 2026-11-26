@@ -21,6 +21,10 @@
  *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
  *                                            what is there now; null when it cannot, and the lines are merged then
  *
+ * Beside `history`, its `made(root)` → [{ path, make, at, prompt?, via?, model? }] says what it noted of the files it
+ * had made (the canvas's nodes), for a file of which Studio keeps no record of its own (media-made.mjs): how it came to
+ * be is told from that, as far as it goes.
+ *
  * A plugin's hooks are read while it is on (a library while a plugin on needs it). One someone made brings none yet:
  * its program runs apart (plugin-programs.mjs) and would answer the same over its routes.
  */
@@ -41,22 +45,33 @@ import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
  * }} HistoryHooks
  */
 
-/** @type {Map<string, Promise<HistoryHooks | null>>} a plugin's server code, once read */
+/**
+ * @typedef {{ path: string, make: string, at: number, prompt?: string, via?: string, model?: string }} PluginMade   a
+ *   file a plugin had made, as it noted it
+ */
+
+/** @type {Map<string, Promise<Record<string, unknown> | null>>} a plugin's server code, once read */
 const read = new Map();
 
-/** The `history` a plugin's server code exports, or null. */
-function hooksIn(/** @type {string} */ folder) {
+/** What a plugin's server code exports, or null (none, or one that does not load). */
+function serverOf(/** @type {string} */ folder) {
   const file = join(folder, 'server.mjs');
   const known = read.get(file);
   if (known) return known;
   const loading = existsSync(file)
     ? import(pathToFileURL(file).href).then(
-      (m) => (m.history && typeof m.history === 'object' ? /** @type {HistoryHooks} */ (m.history) : null),
-      (e) => { console.warn(`plugin ${folder}: its server.mjs did not load (${e.message}): its history hooks are not used`); return null; })
+      (m) => /** @type {Record<string, unknown>} */ (m),
+      (e) => { console.warn(`plugin ${folder}: its server.mjs did not load (${e.message}): its hooks are not used`); return null; })
     : Promise.resolve(null);
   read.set(file, loading);
   return loading;
 }
+
+/** The `history` a plugin's server code exports, or null. */
+const hooksIn = async (/** @type {string} */ folder) => {
+  const history = (await serverOf(folder))?.history;
+  return history && typeof history === 'object' ? /** @type {HistoryHooks} */ (history) : null;
+};
 
 /**
  * The history hooks of the plugins on, in their order, each with its plugin's id.
@@ -68,6 +83,23 @@ export async function historyHooks(home) {
     if (!p.on) continue;
     const hooks = await hooksIn(join(pluginsDir(), p.id));
     if (hooks) out.push({ id: p.id, ...hooks });
+  }
+  return out;
+}
+
+/**
+ * What the plugins on noted of the files they had made at `root` (their server code's `made`), each plugin's as it
+ * says it; one that fails says nothing.
+ * @param {string} root @param {string} [home] @returns {Promise<PluginMade[]>}
+ */
+export async function madeByPlugins(root, home) {
+  const out = /** @type {PluginMade[]} */ ([]);
+  for (const p of pluginStates(home)) {
+    if (!p.on) continue;
+    const made = (await serverOf(join(pluginsDir(), p.id)))?.made;
+    if (typeof made !== 'function') continue;
+    const list = await Promise.resolve().then(() => made(root)).catch(() => []);
+    if (Array.isArray(list)) out.push(...list);
   }
   return out;
 }

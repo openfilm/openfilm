@@ -40,6 +40,8 @@
     "./system-prompt": "./src/system-prompt.mjs",
     "./studio": "./studio/server/server.mjs",
     "./service": "./studio/server/providers/service.mjs",
+    "./plugin-server": "./studio/server/plugin-server.mjs",
+    "./plugin-command": "./studio/plugin-command.mjs",
     "./desktop-account": "./studio/server/account.mjs",
     "./film": "./studio/ui/src/film/model.ts",
     "./studio-ui/*": "./studio/ui/src/*",

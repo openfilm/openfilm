@@ -4,5 +4,11 @@
   "browser": "ui.js",
   "bin": {
     "canvas": "canvas.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "openfilm": "workspace:*"
   }
 }

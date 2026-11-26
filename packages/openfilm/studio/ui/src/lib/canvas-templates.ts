@@ -1,5 +1,5 @@
 /**
- * Canvas templates: parts of a board kept to be laid down again (studio/server/canvas-templates.mjs keeps the person's
+ * Canvas templates: parts of a board kept to be laid down again (plugins/canvas/templates.mjs keeps the person's
  * own), and the ones OpenFilm comes with, ways of working to start from. A template's board starts at 0, 0; laid down,
  * every node is new (copyOf).
  */

@@ -7,8 +7,8 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AudioLines, Box, ChevronLeft, Clock, FileX2, Film, Heart, Image as ImageIcon, Mountain, PenLine, Plus, Search, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { api, type CanvasCharacter, type CanvasMade, type SubjectKind } from '@/api';
 import { EFFECTS, EFFECT_GROUPS, STYLES, STYLE_GROUPS, libraryKept, noteUsed, toggleFavorite, type LibraryItem, type LibraryKind } from '@/lib/canvas-library';
+import { canvasApi, type CanvasCharacter, type CanvasMade, type SubjectKind } from '@/lib/canvas-api';
 
 /** the window itself: 1200 × 780 at most, 24 round, a column of its parts at the left when it has them */
 export function CanvasModal({ onClose, side, children, label }: {
@@ -92,7 +92,7 @@ export function HistoryModal({ projectId, uploads, onAdd, onClose }: {
   React.useEffect(() => {
     let live = true;
     setMade(null);
-    void api.canvasMade(projectId, scope === 'all').then((list) => { if (live) setMade(list); }, () => { if (live) setMade([]); });
+    void canvasApi.canvasMade(projectId, scope === 'all').then((list) => { if (live) setMade(list); }, () => { if (live) setMade([]); });
     return () => { live = false; };
   }, [projectId, scope]);
   const items = part === 'made'
@@ -100,7 +100,7 @@ export function HistoryModal({ projectId, uploads, onAdd, onClose }: {
       key: `${m.project ?? ''}|${m.path}`, path: m.path, media: mediaOfMade(m), made: m,
       url: m.make === 'video'
         ? `/api/projects/${encodeURIComponent(m.project ?? projectId)}/media?what=poster&path=${encodeURIComponent(m.path)}`
-        : api.canvasMadeFile(projectId, m),
+        : canvasApi.canvasMadeFile(projectId, m),
     }))
     : uploads.map((u) => ({ key: u.path, path: u.path, media: u.media, url: u.url, made: null as CanvasMade | null }));
   const counts = { all: items.length, image: 0, video: 0, audio: 0 };
@@ -110,7 +110,7 @@ export function HistoryModal({ projectId, uploads, onAdd, onClose }: {
     if (busy) return;
     if (!item.made?.project || item.made.project === projectId) { onAdd(item.path); onClose(); return; }
     setBusy(item.key);
-    try { onAdd(await api.bringMade(projectId, item.made)); onClose(); } catch { setBusy(null); }
+    try { onAdd(await canvasApi.bringMade(projectId, item.made)); onClose(); } catch { setBusy(null); }
   };
   return (
     <CanvasModal label={t('canvas.history.title')} onClose={onClose}
@@ -296,7 +296,7 @@ export const coverOf = (c: CanvasCharacter) => (c.pictures.find((p) => p.role ==
 let subjects: CanvasCharacter[] | null = null;
 const heard = new Set<() => void>();
 export function loadSubjects() {
-  void api.canvasCharacters().then((list) => { subjects = list; heard.forEach((f) => f()); }, () => { subjects = []; heard.forEach((f) => f()); });
+  void canvasApi.canvasCharacters().then((list) => { subjects = list; heard.forEach((f) => f()); }, () => { subjects = []; heard.forEach((f) => f()); });
 }
 export function useSubjects(): CanvasCharacter[] | null {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
@@ -341,7 +341,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
   const keep = async () => {
     setError(null);
     try {
-      await api.saveCanvasCharacter(projectId, { name: name.trim(), kind, about: about.trim(), pictures: chosen.map((path, i) => ({ role: i === 0 ? 'face' : 'other', path })) });
+      await canvasApi.saveCanvasCharacter(projectId, { name: name.trim(), kind, about: about.trim(), pictures: chosen.map((path, i) => ({ role: i === 0 ? 'face' : 'other', path })) });
       setStep(null); setChosen([]); setName(''); setAbout(''); load();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
@@ -380,7 +380,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
           {error ? <div className="text-[12px] text-red-500">{error}</div> : null}
           <div className="flex items-center gap-2">
             {editing ? (
-              <button type="button" className={`${secondary} !text-red-500`} onClick={() => { void api.removeCanvasCharacter(current!.id).then(() => { setPicked(null); setStep(null); load(); }); }}>
+              <button type="button" className={`${secondary} !text-red-500`} onClick={() => { void canvasApi.removeCanvasCharacter(current!.id).then(() => { setPicked(null); setStep(null); load(); }); }}>
                 <Trash2 size={14} />{t('canvas.characters.remove')}
               </button>
             ) : null}
@@ -391,7 +391,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
               </button>
             ) : step === 'edit' ? (
               <button type="button" className={primary} onClick={() => {
-                void api.updateCanvasCharacter(current!.id, { ...(name.trim() ? { name: name.trim() } : {}), kind, about: about || current!.about || '' })
+                void canvasApi.updateCanvasCharacter(current!.id, { ...(name.trim() ? { name: name.trim() } : {}), kind, about: about || current!.about || '' })
                   .then(() => { setStep(null); setName(''); setAbout(''); load(); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
               }}>{t('canvas.characters.save')}</button>
             ) : (

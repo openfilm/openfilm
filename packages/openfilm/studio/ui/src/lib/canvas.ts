@@ -1,5 +1,5 @@
 /**
- * The project's canvas as kept (`.film/canvas.json`, studio/server/canvas.mjs): notes, the project's files and what is
+ * The project's canvas as kept (`.film/canvas.json`, plugins/canvas/boards.mjs): notes, the project's files and what is
  * being made laid out on a board, in groups or not, and edges between them; what an undo goes back to, what a copy
  * makes, and what a node that makes something asks `get` for. The board itself is components/canvas.
  */

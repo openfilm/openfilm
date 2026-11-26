@@ -103,7 +103,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
 
     if (!input.writing || verb) throw new Error(t('assetGeneration.connectModel'));
     const direction = cut ? `${input.prompt}\n\nShots at the cut: ${job.cutNames}` : input.prompt;
-    const { text } = await api.canvasWrite(projectId, generationPrompt(input.kind, direction), [], input.writing);
+    const { text } = await api.agentWrite(projectId, generationPrompt(input.kind, direction), [], input.writing);
     const design = generationDesign(input.kind, text, input.seconds);
     if (design.kind === 'transition') {
       if (!cut) throw new Error(t('assetDrawer.noCut'));
