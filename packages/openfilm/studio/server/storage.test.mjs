@@ -91,6 +91,22 @@ test('every listed project with what it takes, the biggest first, and the sums',
   assert.equal(all.total, all.projects[0].total + all.projects[1].total);
 });
 
+test('the exports folder is not counted: it is the person\'s own (the Desktop), with everything else they keep there (#539)', async () => {
+  const desktop = realpathSync(mkdtempSync(join(tmpdir(), 'of-storage-desktop-')));
+  const kept = process.env.OPENFILM_EXPORTS;
+  process.env.OPENFILM_EXPORTS = desktop;
+  try {
+    put(desktop, 'holiday.mov', 50_000);
+    put(desktop, 'film.mp4', 2000);
+    const all = await storage({ fresh: true });
+    assert.deepEqual(Object.keys(all.places).sort(), ['app', 'saved', 'skills']);
+    assert.ok(!Object.values(all.places).some((bytes) => bytes >= 50_000), 'nothing on the Desktop is OpenFilm\'s');
+  } finally {
+    if (kept === undefined) delete process.env.OPENFILM_EXPORTS; else process.env.OPENFILM_EXPORTS = kept;
+    rmSync(desktop, { recursive: true, force: true });
+  }
+});
+
 test('the copies of footage no one used for a month are swept in every listed project, open or not; the rest of its cache is left', async () => {
   const DAY = 864e5;
   /** A copy by its name in a project's cache, last used `days` ago. */

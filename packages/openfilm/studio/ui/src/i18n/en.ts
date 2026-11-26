@@ -3877,8 +3877,8 @@ export const en = {
       cleared: "Cleared {size}.",
       projectLine: "{size}, {clearable} cache",
       ours: "OpenFilm takes",
-      area: {projects: "Projects", linked: "Linked projects", saved: "Library", skills: "My skills", exports: "Exports", cache: "Cache", app: "OpenFilm itself" },
-      areaNote: {projects: "{count} projects in the projects folder", linked: "{count} projects in folders elsewhere, opened in place", saved: "your media, for every film", skills: "skills you added or wrote", exports: "finished videos", cache: "made while previewing and exporting; made again when needed", app: "models, the downloaded library, logs" },
+      area: {projects: "Projects", linked: "Linked projects", saved: "Library", skills: "My skills", cache: "Cache", app: "OpenFilm itself" },
+      areaNote: {projects: "{count} projects in the projects folder", linked: "{count} projects in folders elsewhere, opened in place", saved: "your media, for every film", skills: "skills you added or wrote", cache: "made while previewing and exporting; made again when needed", app: "models, the downloaded library, logs" },
       parts: "media {media} · versions {history} · conversations {talk} · files {files}",
     },
     playback: {

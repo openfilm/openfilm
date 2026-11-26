@@ -48,7 +48,7 @@ export type Listing = { files: MediaFile[]; folders: string[]; pages: { path: st
 export type ProjectUsage = { id: string; name: string; path: string; linked?: boolean; total: number; media: number; cache: number; clearable: number; history: number; talk: number };
 export type StorageUsage = {
   projects: ProjectUsage[]; total: number; clearable: number;
-  places?: { saved: number; skills: number; exports: number; app: number };
+  places?: { saved: number; skills: number; app: number };
 };
 export type MissingMedia = { path: string; name: string; folder: boolean; linked: boolean; was: string };
 /**

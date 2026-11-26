@@ -3834,8 +3834,8 @@ export const ko: Words = {
       cleared: "{size}를 지웠습니다.",
       projectLine: "{size}, 캐시 {clearable}",
       ours: "OpenFilm 사용량",
-      area: {projects: "프로젝트", linked: "연결된 프로젝트", saved: "라이브러리", skills: "내 스킬", exports: "내보내기", cache: "캐시", app: "OpenFilm 자체" },
-      areaNote: {projects: "프로젝트 위치의 프로젝트 {count}개", linked: "다른 위치 폴더의 프로젝트 {count}개", saved: "내 미디어 (모든 영상 공용)", skills: "추가하거나 직접 만든 스킬", exports: "완성 영상", cache: "미리보기와 내보내기 중 생성; 필요하면 다시 생성", app: "모델, 내려받은 라이브러리, 로그" },
+      area: {projects: "프로젝트", linked: "연결된 프로젝트", saved: "라이브러리", skills: "내 스킬", cache: "캐시", app: "OpenFilm 자체" },
+      areaNote: {projects: "프로젝트 위치의 프로젝트 {count}개", linked: "다른 위치 폴더의 프로젝트 {count}개", saved: "내 미디어 (모든 영상 공용)", skills: "추가하거나 직접 만든 스킬", cache: "미리보기와 내보내기 중 생성; 필요하면 다시 생성", app: "모델, 내려받은 라이브러리, 로그" },
       parts: "미디어 {media} · 버전 {history} · 대화 {talk} · 파일 {files}",
     },
     playback: {

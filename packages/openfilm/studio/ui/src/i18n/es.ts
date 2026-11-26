@@ -3840,8 +3840,8 @@ export const es: Words = {
       cleared: "Se borraron {size}.",
       projectLine: "{size}, caché {clearable}",
       ours: "OpenFilm ocupa",
-      area: {projects: "Proyectos", linked: "Proyectos vinculados", saved: "Biblioteca", skills: "Mis habilidades", exports: "Exportaciones", cache: "Caché", app: "OpenFilm" },
-      areaNote: {projects: "{count} proyectos en la carpeta de proyectos", linked: "{count} proyectos en carpetas de otro lugar", saved: "tus medios, para todas las películas", skills: "habilidades que añadiste o escribiste", exports: "vídeos terminados", cache: "creada al previsualizar y exportar; se vuelve a crear", app: "modelos, biblioteca descargada, registros" },
+      area: {projects: "Proyectos", linked: "Proyectos vinculados", saved: "Biblioteca", skills: "Mis habilidades", cache: "Caché", app: "OpenFilm" },
+      areaNote: {projects: "{count} proyectos en la carpeta de proyectos", linked: "{count} proyectos en carpetas de otro lugar", saved: "tus medios, para todas las películas", skills: "habilidades que añadiste o escribiste", cache: "creada al previsualizar y exportar; se vuelve a crear", app: "modelos, biblioteca descargada, registros" },
       parts: "medios {media} · versiones {history} · conversaciones {talk} · archivos {files}",
     },
     playback: {

@@ -3876,8 +3876,8 @@ export const zhCN: Words = {
       cleared: "已清理 {size}。",
       projectLine: "{size}，缓存 {clearable}",
       ours: "OpenFilm 占用",
-      area: {projects: "项目", linked: "链接的项目", saved: "素材库", skills: "我的技能", exports: "导出", cache: "缓存", app: "OpenFilm 自用" },
-      areaNote: {projects: "项目位置里的 {count} 个项目", linked: "{count} 个项目，在其他位置的文件夹，原地打开", saved: "你的素材，所有影片共用", skills: "你添加或自己写的技能", exports: "导出的成片", cache: "预览和导出时生成，清理后用到时会重新生成", app: "模型、下载的素材库、日志" },
+      area: {projects: "项目", linked: "链接的项目", saved: "素材库", skills: "我的技能", cache: "缓存", app: "OpenFilm 自用" },
+      areaNote: {projects: "项目位置里的 {count} 个项目", linked: "{count} 个项目，在其他位置的文件夹，原地打开", saved: "你的素材，所有影片共用", skills: "你添加或自己写的技能", cache: "预览和导出时生成，清理后用到时会重新生成", app: "模型、下载的素材库、日志" },
       parts: "素材 {media} · 版本 {history} · 对话 {talk} · 文件 {files}",
     },
     playback: {

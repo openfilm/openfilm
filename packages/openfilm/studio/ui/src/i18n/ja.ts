@@ -3840,8 +3840,8 @@ export const ja: Words = {
       cleared: "{size} を消去しました。",
       projectLine: "{size}（キャッシュ {clearable}）",
       ours: "OpenFilm の使用量",
-      area: {projects: "プロジェクト", linked: "リンクしたプロジェクト", saved: "素材ライブラリ", skills: "マイスキル", exports: "書き出し", cache: "キャッシュ", app: "OpenFilm 本体" },
-      areaNote: {projects: "プロジェクトの場所にある {count} 個", linked: "別の場所のフォルダにある {count} 個", saved: "自分の素材（全作品共通）", skills: "追加した・自作のスキル", exports: "書き出した作品", cache: "プレビューと書き出しで作成、必要なら作り直し", app: "モデル、ダウンロードした素材ライブラリ、ログ" },
+      area: {projects: "プロジェクト", linked: "リンクしたプロジェクト", saved: "素材ライブラリ", skills: "マイスキル", cache: "キャッシュ", app: "OpenFilm 本体" },
+      areaNote: {projects: "プロジェクトの場所にある {count} 個", linked: "別の場所のフォルダにある {count} 個", saved: "自分の素材（全作品共通）", skills: "追加した・自作のスキル", cache: "プレビューと書き出しで作成、必要なら作り直し", app: "モデル、ダウンロードした素材ライブラリ、ログ" },
       parts: "素材 {media} · バージョン {history} · 会話 {talk} · ファイル {files}",
     },
     playback: {

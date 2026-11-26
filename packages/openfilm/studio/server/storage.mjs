@@ -17,7 +17,7 @@
  */
 import { lstat, readdir, rm, stat } from 'node:fs/promises';
 import { basename, join, relative, isAbsolute } from 'node:path';
-import { exportsRoot, libraryRoot, savedRoot, sharedHome, studioHomeDir } from '../../src/locations.mjs';
+import { libraryRoot, savedRoot, sharedHome, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
@@ -117,21 +117,24 @@ const inside = (/** @type {string} */ root, /** @type {string} */ path) => { con
 
 /**
  * Every listed project that is there, with what it takes, the biggest first (`linked`: a folder elsewhere, opened in
- * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's own media and skills, the exports, and what the app keeps
- * for itself (models, the library it downloaded, its logs).
+ * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's own media
+ * and skills, and what the app keeps for itself (models, the library it downloaded, its logs).
+ *
+ * Not the exports: a film exported is the person's own file, in a folder of theirs (the Desktop, unless they pick
+ * another), among everything else they keep there, and that folder is not OpenFilm's to count (#539).
  * @param {string} root @param {string} savedPath
  * @returns {Promise<{ projects: ({ id: string, name: string, path: string, linked: boolean } & Usage)[], total: number, clearable: number,
- *   places: { saved: number, skills: number, exports: number, app: number } }>}
+ *   places: { saved: number, skills: number, app: number } }>}
  */
 async function measure(root, savedPath) {
   const projects = [];
   for (const p of (await listProjects()).filter((p) => !p.missing)) projects.push({ id: p.id, name: p.name || basename(p.path), path: p.path, linked: !inside(root, p.path), ...await projectUsage(p.path) });
   projects.sort((a, b) => b.total - a.total);
   const homes = [...new Set([studioHomeDir(), sharedHome()])];
-  const [saved, skills, exported, ...app] = await Promise.all([folderSize(savedPath), folderSize(mySkillsDir()), folderSize(exportsRoot()), ...homes.map(folderSize)]);
+  const [saved, skills, ...app] = await Promise.all([folderSize(savedPath), folderSize(mySkillsDir()), ...homes.map(folderSize)]);
   return {
     projects, total: projects.reduce((sum, p) => sum + p.total, 0), clearable: projects.reduce((sum, p) => sum + p.clearable, 0),
-    places: { saved, skills, exports: exported, app: app.reduce((a, b) => a + b, 0) },
+    places: { saved, skills, app: app.reduce((a, b) => a + b, 0) },
   };
 }
 
@@ -147,7 +150,7 @@ const measuring = new Map();
 export async function storage({ fresh = false } = {}) {
   const root = libraryRoot();
   const saved = savedRoot();
-  const key = JSON.stringify([studioHomeDir(), sharedHome(), root, saved, exportsRoot()]);
+  const key = JSON.stringify([studioHomeDir(), sharedHome(), root, saved]);
   if (!fresh && kept?.key === key && Date.now() - kept.at < KEEP) return kept.value;
   let run = measuring.get(key);
   if (!run) {
