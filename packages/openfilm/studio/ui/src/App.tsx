@@ -20,8 +20,6 @@ import { go } from './lib/navigate';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, within } from './lib/projects-page';
-import { afterPaintIdle } from './lib/after-paint-idle';
-import { loadCanvas } from './components/canvas/load';
 
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
@@ -34,10 +32,6 @@ export function App() {
   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
   useEffect(() => { sourcesApi.preload(); }, []);
   const id = projectIn(path);
-  /* The launcher is usable first. Without a project, warm the board's code for the examples' canvas previews; a
-     project's page warms its canvas itself (shell/workbenches), after the edit has loaded. */
-  const home = id == null;
-  useEffect(() => (home ? afterPaintIdle(() => { void loadCanvas().catch(() => {}); }) : undefined), [home]);
 
   useEffect(() => {
     const onPop = () => setPath(location.pathname);

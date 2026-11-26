@@ -1,11 +1,11 @@
 import React from 'react';
 import { ArrowRight, ArrowUp, Clapperboard, ImageIcon, LoaderCircle, X } from 'lucide-react';
-import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '../canvas/composer-style';
+import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '@/components/generation-style';
 import { ProviderMark } from '../settings/ProviderMark';
 import { MenuSelect, type MenuChoice } from '../MenuSelect';
 import { useT } from '@/i18n';
 import { openSettings } from '@/studio';
-import { IMAGE_RATIOS, MAKE_SECONDS, VIDEO_RATIOS } from '@/lib/canvas';
+import { IMAGE_RATIOS, MAKE_SECONDS, VIDEO_RATIOS } from '@/lib/make';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { useLibraryVoices } from '@/lib/library-voices';
 import { useProviders } from '@/lib/providers';

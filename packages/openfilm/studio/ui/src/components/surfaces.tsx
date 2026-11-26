@@ -18,6 +18,8 @@
  */
 import React from 'react';
 import { useT } from '@/i18n';
+import { claimantOf } from '@/lib/links';
+import { usePlugins } from '@/lib/plugins';
 import { sourcesApi, SourceError } from '@/lib/project-sources';
 
 export interface SurfaceProps {
@@ -84,6 +86,73 @@ export function elementTag(url: string): Promise<string> {
     tag.then((name) => { tagsDefined.set(url, name); }, () => { elementTags.delete(url); });
   }
   return tag;
+}
+
+/* a module's address → the name its preview element (its `Preview` export) is defined under, null when it brings none */
+const previewTags = new Map<string, Promise<string | null>>();
+let previews = 0;
+/**
+ * The name a plugin's preview element is defined under: its module's `Preview` export, a custom element that draws a
+ * file of the kind its workbench opens, only looked at (an example's board, on its page in the Community). Null: the
+ * module brings none. Its module is loaded once: asking early warms it.
+ */
+export function previewTag(url: string): Promise<string | null> {
+  let tag = previewTags.get(url);
+  if (!tag) {
+    tag = import(/* @vite-ignore */ url).then((module: { Preview?: unknown }) => {
+      const made = module.Preview;
+      if (typeof made !== 'function' || !(made.prototype instanceof HTMLElement)) return null;
+      const named = (customElements as unknown as { getName?: (c: unknown) => string | null }).getName?.(made);
+      if (named) return named;
+      let name = '';
+      do name = `openfilm-preview-${++previews}`; while (customElements.get(name));
+      customElements.define(name, made as CustomElementConstructor);
+      return name;
+    });
+    previewTags.set(url, tag);
+    tag.catch(() => { previewTags.delete(url); });
+  }
+  return tag;
+}
+
+/** The module of the plugin on whose workbench opens `path` (its manifest's `opens`), when it brings an element; null: none. */
+export function usePreviewerOf(path: string): string | null {
+  const plugins = usePlugins();
+  return React.useMemo(() => {
+    const claims = plugins.flatMap((p) => (p.on && p.workbench && p.element && p.opens?.length ? [[p.element, p.opens] as const] : []));
+    return claimantOf(path, claims, claims.map(([element]) => element));
+  }, [plugins, path]);
+}
+
+/** A preview element, as it is told what to draw. */
+type PreviewElement = HTMLElement & { content?: unknown; fileUrl?: (path: string) => string };
+
+/**
+ * The file `path`, drawn only to be looked at by the plugin on whose workbench opens it (its module's `Preview`),
+ * filling the box it is put in: told the file's `content` (a JSON file's value, else its text) and `fileUrl`, where a
+ * file it names is read. Nothing while none on draws one.
+ */
+export function FilePreview({ path, content, fileUrl }: { path: string; content: unknown; fileUrl: (path: string) => string }) {
+  const url = usePreviewerOf(path);
+  const host = React.useRef<HTMLDivElement>(null);
+  const element = React.useRef<PreviewElement | null>(null);
+  const told = React.useRef({ content, fileUrl });
+  told.current = { content, fileUrl };
+  React.useEffect(() => {
+    if (!url) return undefined;
+    let live = true;
+    void previewTag(url).then((tag) => {
+      if (!live || !tag || !host.current) return;
+      const made = document.createElement(tag) as PreviewElement;
+      Object.assign(made, told.current);
+      Object.assign(made.style, { position: 'absolute', inset: '0' });
+      host.current.append(made);
+      element.current = made;
+    }, () => {});
+    return () => { live = false; element.current?.remove(); element.current = null; };
+  }, [url]);
+  React.useEffect(() => { if (element.current) Object.assign(element.current, { content, fileUrl }); }, [content, fileUrl]);
+  return <div ref={host} className="absolute inset-0" />;
 }
 
 /* the elements kept for the page's life (a library tab's), by what each was made with; out of sight while not shown,

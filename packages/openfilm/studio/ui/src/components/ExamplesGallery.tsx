@@ -8,7 +8,7 @@ import React from 'react';
 import { AtSign, BadgeCheck, Clapperboard, CopyPlus, ExternalLink, Flag, Heart, LayoutGrid, MessageCircleQuestion, Scale, ShieldCheck, Timer, Workflow } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { sourcesApi, type Example } from '@/lib/project-sources';
-import { readCanvasDoc, type CanvasDoc } from '@/lib/canvas';
+import { CANVAS_FILES } from '@/lib/links';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { exampleEntry, useSocial } from '@/lib/community-social';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -20,9 +20,7 @@ import { MakerMark } from './library/CommunityHome';
 import type { ContextMenuEntry } from './ContextMenu';
 import { workUrl } from '@/lib/work-links';
 import { useMyName } from '@/lib/community-profiles';
-
-/* an example's canvas, only looked at: the board's code is loaded when one is shown */
-const CanvasPreview = React.lazy(() => import('./canvas/CanvasView').then((m) => ({ default: m.CanvasPreview })));
+import { FilePreview, previewTag, usePreviewerOf } from './surfaces';
 
 /** A part of an example picked to point at: none for the whole film. */
 export type ExamplePart = { from: number; to: number; segment?: string } | null;
@@ -61,8 +59,10 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
 }) {
   const t = useT();
   const language = useLanguage();
-  /* its canvas, the steps it was made with: read with its folder (undefined: not yet; null: it has none) */
-  const [board, setBoard] = React.useState<CanvasDoc | null | undefined>(undefined);
+  /* its canvas, the steps it was made with: read with its folder (undefined: not yet; null: it has none), drawn by the
+     plugin on whose workbench shows a project's board (`FilePreview`), whose code is loaded as one is found */
+  const [board, setBoard] = React.useState<unknown>(undefined);
+  const boardPreviewer = usePreviewerOf(CANVAS_FILES[0]);
   const [view, setView] = React.useState<'film' | 'canvas'>('film');
   const [tab, setTab] = React.useState<'about' | 'comments'>('about');
   const [reporting, setReporting] = React.useState(false);
@@ -71,9 +71,10 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
     setBoard(undefined);
     setView('film');
     setTab('about');
-    sourcesApi.exampleCanvas(example.id).then((raw) => { if (live) setBoard(raw ? readCanvasDoc(raw) : null); }, () => { if (live) setBoard(null); });
+    sourcesApi.exampleCanvas(example.id).then((raw) => { if (live) setBoard(raw ?? null); }, () => { if (live) setBoard(null); });
     return () => { live = false; };
   }, [example.id]);
+  React.useEffect(() => { if (board && boardPreviewer) void previewTag(boardPreviewer).catch(() => {}); }, [board, boardPreviewer]);
   const fileUrl = React.useCallback((path: string) => `/api/examples/${encodeURIComponent(example.id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, [example.id]);
   /* a film shared from OpenFilm has no preview of its own in the index: the film it renders to, kept in its folder, plays instead */
   const [rendered, setRendered] = React.useState<string | null>(null);
@@ -84,7 +85,7 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
     return () => { live = false; };
   }, [example.id, example.video, example.shared]);
   const playable = example.video ?? rendered;
-  const showCanvas = view === 'canvas' && board;
+  const showCanvas = view === 'canvas' && board && boardPreviewer;
   const video = React.useRef<HTMLVideoElement>(null);
   const [part, setPart] = React.useState<ExamplePart>(null);
   const duration = example.duration ?? example.segments.at(-1)?.to ?? 0;
@@ -123,12 +124,12 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
   const media = (
     <div data-film-player="">
       <MediaStage ratio="16 / 9">
-        {showCanvas ? <React.Suspense fallback={null}><CanvasPreview doc={board} fileUrl={fileUrl} /></React.Suspense>
+        {showCanvas ? <FilePreview path={CANVAS_FILES[0]} content={board} fileUrl={fileUrl} />
           : playable ? <video ref={video} src={playable} poster={example.poster ?? undefined} controls playsInline className="absolute inset-0 h-full w-full bg-black object-contain" />
           : <Picture example={example} playing={false} fit="contain" />}
       </MediaStage>
       <div className="mt-3 flex min-h-[28px] flex-wrap items-center gap-x-3 gap-y-2">
-        {board ? (
+        {board && boardPreviewer ? (
           <div className="flex gap-1" role="tablist">
             {(['film', 'canvas'] as const).map((which) => (
               <button key={which} type="button" role="tab" aria-selected={view === which} onClick={() => setView(which)}

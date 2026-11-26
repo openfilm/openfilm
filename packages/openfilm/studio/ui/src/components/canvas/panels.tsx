@@ -4,7 +4,7 @@
  * it, numbered in its wires' order; its words; with which model; its shape, length and how pictures are used; Make),
  * and a cut its own (onto the timeline). Floating, they keep their size however far the board is zoomed.
  */
-import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND } from './composer-style';
+import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND } from '@/components/generation-style';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';

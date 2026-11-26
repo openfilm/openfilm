@@ -4,19 +4,17 @@
  * is told the project by its `project-id`, and reaches Studio only through its public interface (`openfilm/studio`,
  * studio/index), as a plugin someone made does: what it shows of the project, the files it brings in, the toast,
  * Settings, the app's chat; files put in the film are the edit's `add`, and what is asked of the canvas (files put
- * on it, a node to show, a board to lay down) comes to its own. It shows itself (`open`, a link to the board shown)
- * when an agent changes its board, and it lays an example's board on this film's from the example's page (the
- * Community's) while it is in the page.
+ * on it, a node to show, a board to lay down: an example's, which its page in the Community copied into the project)
+ * comes to its own. It shows itself (`open`, a link to the board shown) when an agent changes its board or a board is
+ * laid down.
  */
 import * as React from 'react';
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { api } from '../../api';
 import { useT } from '../../i18n';
 import { readCanvasDoc, type CanvasDoc } from '../../lib/canvas';
 import { CANVAS_FILES, parseLink } from '../../lib/links';
-import { setExampleCanvas } from '../../lib/plugins-window';
-import CanvasView from '../../components/canvas/CanvasView';
+import CanvasView, { CanvasPreview } from '../../components/canvas/CanvasView';
 import { CanvasLoading } from '../../components/canvas/CanvasLoading';
 import { LoadBoundary } from '../../components/canvas/LoadBoundary';
 import { addTo, chat, open, openSettings, project, toast } from '../../studio';
@@ -43,23 +41,11 @@ function Canvas({ projectId }: { projectId: string }) {
   /* the board shown: a link to it shows the canvas as it is (the board kept, nothing selected) */
   const board = React.useRef('main');
   const showSelf = React.useCallback(() => open(fileOfBoard(board.current)), []);
-  /* an example's canvas laid down on this film's, from the example's page (the Community's): copied into the project,
-     then laid below what the board shown has, the canvas shown */
-  React.useEffect(() => {
-    const lay = (id: string) => {
-      void api.exampleCanvasInto(projectId, id).then((raw) => {
-        showSelf();
-        setInsert({ doc: readCanvasDoc(raw), n: Date.now() });
-        notice(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${id}/`));
-      }, (e: unknown) => showError(e instanceof Error ? e.message : String(e)));
-    };
-    setExampleCanvas(lay);
-    return () => setExampleCanvas(null, lay);
-  }, [projectId, showSelf, t]);
   useProvide('canvas', {
     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
     command: (command) => {
-      if (command.type === 'lay-board') setInsert({ doc: command.board as CanvasDoc, n: Date.now() });
+      /* a board laid below what the board shown has (an example's, copied into the project, from its page), shown */
+      if (command.type === 'lay-board') { showSelf(); setInsert({ doc: readCanvasDoc(command.board), n: Date.now() }); }
     },
     opens: CANVAS_FILES,
     show: (link) => {
@@ -107,5 +93,39 @@ export default class CanvasWorkbench extends HTMLElement {
       this.#root = null;
       root.unmount();
     });
+  }
+}
+
+/**
+ * A board drawn only to be looked at (an example's, on its page in the Community), as the shell's FilePreview puts it:
+ * told the board as its file holds it (`content`) and where a file it names is read (`fileUrl`), each drawn again as
+ * it is told anew.
+ */
+export class Preview extends HTMLElement {
+  #root: Root | null = null;
+  #content: unknown = null;
+  #fileUrl: (path: string) => string = (path) => path;
+
+  set content(value: unknown) { this.#content = value; this.#draw(); }
+  get content(): unknown { return this.#content; }
+  set fileUrl(value: (path: string) => string) { this.#fileUrl = value; this.#draw(); }
+  get fileUrl(): (path: string) => string { return this.#fileUrl; }
+
+  connectedCallback(): void {
+    this.#root ??= createRoot(this, { identifierPrefix: 'canvas-preview-' });
+    this.#draw();
+  }
+
+  disconnectedCallback(): void {
+    queueMicrotask(() => {
+      if (this.isConnected || !this.#root) return;
+      const root = this.#root;
+      this.#root = null;
+      root.unmount();
+    });
+  }
+
+  #draw(): void {
+    this.#root?.render(<StrictMode><CanvasPreview doc={readCanvasDoc(this.#content)} fileUrl={this.#fileUrl} /></StrictMode>);
   }
 }

@@ -1,5 +1,5 @@
 import { assetClipKindOf, pendingDropOf, type AssetDropTarget, type PendingDrop } from './asset-timeline.ts';
-import type { ModelSpec } from './canvas';
+import type { ModelSpec } from './make';
 import type { HostWritingModel } from './host';
 import type { ProviderVerb, ProvidersState } from './providers';
 import type { ResourceDragItem } from './resource-drag';

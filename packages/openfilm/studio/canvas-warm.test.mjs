@@ -239,8 +239,9 @@ test('opening before warm-up shows a canvas loading surface until an empty board
 
 test('a failed optional canvas preload leaves the edit usable', { timeout: 60_000 }, async () => {
   await withBoard([], async ({ page, url }) => {
-    const warming = page.waitForRequest((request) => /\/assets\/CanvasView-[^/]+\.js$/.test(new URL(request.url()).pathname));
-    await page.route('**/assets/CanvasView-*.js', (route) => route.abort());
+    /* the canvas's code is its workbench's module (built as workbench-canvas), loaded as it is warmed */
+    const warming = page.waitForRequest((request) => /\/assets\/workbench-canvas-[^/]+\.js$/.test(new URL(request.url()).pathname));
+    await page.route('**/assets/workbench-canvas-*.js', (route) => route.abort());
     await page.goto(url);
     await page.locator('[data-work-mode="edit"]').waitFor({ state: 'visible' });
     await warming;

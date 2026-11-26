@@ -291,6 +291,12 @@ puts one where the workbench is, and tells it:
 
 It imports `openfilm/studio` by that name: Studio's page has an import map that names it. It needs no framework and no build.
 
+The module may also export `Preview`, a custom element that draws one file of a kind its workbench opens (its
+manifest's `opens`), only to be looked at: Studio shows a file so where it has no project to open it in (an example's
+board, on its page in the Community, is drawn by the canvas's). Studio finds it by the manifest, defines it, puts one
+in the box the file is shown in and sets two properties, again whenever they change: `content`, the file as read (a
+JSON file's value, else its text), and `fileUrl(path)`, where a file it names is read from.
+
 ```js
 // ui.js
 import { project, topBar, toast, chat, addTo } from 'openfilm/studio';
