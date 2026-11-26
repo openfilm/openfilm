@@ -48,7 +48,6 @@
     "SPEC.md",
     "TRADEMARK.md",
     "bin",
-    "manual",
     "plugins",
     "!plugins/**/*.test.mjs",
     "!plugins/*/test",

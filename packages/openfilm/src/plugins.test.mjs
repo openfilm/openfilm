@@ -104,10 +104,11 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
   setSkillOn('openfilm/canvas', false, h);
   assert.match(promptSkills(h), /^- `media`:/m);
   assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
-  /* the edit is a plugin like any other, and brings no skill: the film's is there while anything on needs it (Color) */
+  /* the edit is a plugin like any other, and brings no skill: the film's is its library's, there while anything on
+     needs it (Color), as the media's is while the canvas is; a library goes first, as what the others build on */
   setPluginOn('edit', false, h);
-  assert.deepEqual(names(), ['media', 'canvas', 'film', 'color']);
-  assert.throws(() => setPluginOn('media', false, h), /no plugin/);
+  assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
+  assert.throws(() => setPluginOn('media', false, h), /is a library/);
   assert.match(pluginsOffLine(h), /Community › Plugins\): screening \([^)]*\); edit \(the film itself and its timeline/);
 });
 
@@ -119,10 +120,10 @@ test('every plugin made has a switch; what is not made yet is never on, and no a
     ['sound', false], ['motion', false], ['stage', false], ['browser', false], ['composite', false],
     ['dropbox', false], ['frameio', false], ['notion', false], ['adobe', false], ['canva', false], ['vimeo', false]]);
   const { CORE_SKILLS } = await import('./skills.mjs');
-  /* the film's and the media's go with none: each is there while a plugin on needs it */
-  assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), [undefined, undefined, 'canvas']);
+  /* the film's and the media's are their libraries': each there while a plugin on needs it */
+  assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), ['film', 'media', 'canvas']);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
-    [['film', [], []], ['screening', [], ['film', 'media']], ['edit', [], ['film', 'media']], ['canvas', ['canvas'], ['media']], ['color', ['color'], ['film']],
+    [['film', ['film'], []], ['screening', [], ['film', 'media']], ['edit', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['color', ['color'], ['film']],
       ['sound', [], ['film']], ['motion', ['motion'], ['film']], ['stage', ['stage'], ['film']], ['browser', [], []], ['composite', [], ['film']],
       ...['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'].map((id) => [id, [], []])]);
   mkdirSync(h, { recursive: true });
@@ -175,17 +176,16 @@ test('a plugin can ask for a tab of the library: its words and mark, or its own;
 });
 
 test('an official plugin is one folder: each skill it names is in its skills/<name>/, and the canvas\'s is nowhere else', async () => {
-  const { coreSkills, coreSkillsDir } = await import('./skills.mjs');
+  const { coreSkills } = await import('./skills.mjs');
   for (const p of PLUGINS) {
     let folders = [];
     try { folders = readdirSync(join(pluginsDir(), p.id, 'skills')); } catch { /* none */ }
     assert.deepEqual(folders.sort(), [...p.skills].sort(), p.id);
     for (const skill of p.skills) assert.ok(existsSync(join(pluginSkillDir(p.id, skill), 'SKILL.md')), `${p.id}: ${skill}`);
   }
-  /* what goes with no plugin, only required by them, is beside the system prompt */
-  assert.deepEqual(readdirSync(coreSkillsDir()).sort(), ['film', 'media']);
+  /* every skill of OpenFilm's own is a plugin's, a library's too: none goes with no plugin */
   assert.deepEqual(coreSkills().map((s) => [s.name, s.uid, s.folder]), [
-    ['film', 'openfilm/film', join(coreSkillsDir(), 'film')], ['media', 'openfilm/media', join(coreSkillsDir(), 'media')],
+    ['film', 'openfilm/film', pluginSkillDir('film', 'film')], ['media', 'openfilm/media', pluginSkillDir('media', 'media')],
     ['canvas', 'openfilm/canvas', pluginSkillDir('canvas', 'canvas')], ['color', 'openfilm/color', pluginSkillDir('color', 'color')],
     ['motion', 'openfilm/motion', pluginSkillDir('motion', 'motion')], ['stage', 'openfilm/stage', pluginSkillDir('stage', 'stage')],
   ]);

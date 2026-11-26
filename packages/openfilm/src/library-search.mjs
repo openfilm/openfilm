@@ -4,7 +4,7 @@
  * (studio/server/library.mjs) searched, so a film uses a music bed, a sound or a sticker that is already there, free,
  * where it fits; and the one chosen taken into the project, as Studio's assets drawer takes it. The library's other
  * kinds (transitions, effects, filters, texts, templates) are the person's to pick in Studio, not an agent's: an
- * agent writes those in the film itself (manual/film).
+ * agent writes those in the film itself (the film skill, plugins/film/skills/film).
  *
  * The keyword search runs here, offline: what was asked is read for the library's tags (src/library-words.mjs) and
  * its other words, and each thing of the kind asked is scored by what it shares with it — a tag its names say counts

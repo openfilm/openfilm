@@ -13,7 +13,11 @@
  *
  * The rest (src/, studio/server/, bin/): the kernel's files that know the film, those importing its reading and writing
  * (film-doc, timeline, closure, ops, person-merge, film-diff, render, look, host), which the film library will hold or
- * hook in; and the kernel's files naming a workbench by its id.
+ * hook in; and the kernel's files naming a workbench by its id. And the plugins' own folders (`plugins/<id>/`): the
+ * kernel's files they import by path, which they may not once each is a package of its own.
+ *
+ * `--baseline` writes what may be today (plugin-boundary.baseline.json), which plugin-boundary.test.mjs holds the code
+ * to: each set may shrink, never grow. Write it again once one shrank.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -125,20 +129,65 @@ const namesWorkbench = [...kernel, ...uiAll.filter((f) => shell.has(f))].flatMap
   return n ? [{ file: rel(f), n }] : [];
 }).sort((a, b) => b.n - a.n);
 
-const report = {
-  page: { workbenches: page, shared: { files: shared.length, lines: lines(shared) }, shell: { files: shell.size, lines: lines(shell) }, unreached: unreached.length },
+/* ── the plugins' own folders: what of the kernel's insides they import (none, once each is a package of its own) ── */
+
+const pluginFolders = readdirSync(join(PKG, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+/** @type {Record<string, string[]>} by plugin, the kernel's files its own code imports by path (a public module, `openfilm/…`, is no path) */
+const pluginImports = {};
+for (const id of pluginFolders) {
+  const own = sources(join(PKG, 'plugins', id), /\.(mjs|js|ts|tsx)$/);
+  const used = new Set(/** @type {string[]} */ ([]));
+  for (const f of own) {
+    for (const spec of importsOf(f)) {
+      const to = resolveImport(f, spec);
+      if (to && !to.startsWith(join(PKG, 'plugins') + sep)) used.add(rel(to));
+    }
+  }
+  if (used.size) pluginImports[id] = [...used].sort();
+}
+
+/* the shell importing a workbench's own code: never (it loads them by name, as any plugin's) */
+const shellIntoWorkbench = [...shell].filter((f) => importsOf(f).some((spec) => {
+  const to = resolveImport(f, spec);
+  return Boolean(to && !shell.has(to) && by.has(to));
+})).map(rel).sort();
+
+/**
+ * Where the line runs today: each workbench's own code and the shell's files it walks into (`doors`), the files only
+ * workbenches share, the kernel's files that read or write the film and those naming a workbench, the plugins' own
+ * folders' imports of the kernel's insides, and the shell's imports of a workbench's own code (none).
+ */
+export const report = {
+  page: { workbenches: page, shared: { files: shared.length, lines: lines(shared) }, shell: { files: shell.size, lines: lines(shell) }, unreached: unreached.length, shellIntoWorkbench },
   kernel: { knowsFilm: knowsFilm.map(rel).sort(), namesWorkbench },
+  plugins: { imports: pluginImports },
 };
 
-if (process.argv.includes('--json')) {
+/** The baseline the import-boundary test holds to (plugin-boundary.test.mjs): what may be, no more. */
+export const BASELINE = join(PKG, 'scripts', 'plugin-boundary.baseline.json');
+/** What the baseline keeps of a report: the sets that may only shrink. */
+export const allowed = (/** @type {typeof report} */ r) => ({
+  doors: Object.fromEntries(r.page.workbenches.map((w) => [w.name, w.doors])),
+  knowsFilm: r.kernel.knowsFilm,
+  namesWorkbench: Object.fromEntries(r.kernel.namesWorkbench.map((x) => [x.file, x.n])),
+  pluginImports: r.plugins.imports,
+});
+
+const main = resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url);
+if (main && process.argv.includes('--baseline')) {
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(BASELINE, `${JSON.stringify(allowed(report), null, 1)}\n`);
+  console.log(`written: ${rel(BASELINE)}`);
+} else if (main && process.argv.includes('--json')) {
   console.log(JSON.stringify(report, null, 1));
-} else {
+} else if (main) {
   const out = [];
   out.push('The page (studio/ui/src)');
-  out.push(`  the shell reaches ${report.page.shell.files} files, ${report.page.shell.lines} lines`);
+  out.push(`  the shell reaches ${report.page.shell.files} files, ${report.page.shell.lines} lines; it imports a workbench's own code in ${shellIntoWorkbench.length}`);
   for (const w of page) out.push(`  ${w.name.padEnd(10)} its own: ${String(w.own).padStart(4)} files, ${String(w.ownLines).padStart(6)} lines; doors into the shell's files: ${w.doors.length}`);
   out.push(`  shared by workbenches only: ${report.page.shared.files} files, ${report.page.shared.lines} lines; reached by none: ${unreached.length}`);
   out.push('', `The kernel's files that read or write the film (${knowsFilm.length}):`, ...report.kernel.knowsFilm.map((f) => `  ${f}`));
   out.push('', `The kernel's files that name a workbench (${namesWorkbench.length}, ${namesWorkbench.reduce((n, x) => n + x.n, 0)} times):`, ...namesWorkbench.slice(0, 25).map((x) => `  ${String(x.n).padStart(3)}  ${x.file}`));
+  out.push('', 'The plugins\' own folders importing the kernel\'s insides:', ...Object.entries(pluginImports).map(([id, files]) => `  ${id.padEnd(10)} ${files.length}: ${files.slice(0, 6).join(', ')}${files.length > 6 ? ', …' : ''}`));
   console.log(out.join('\n'));
 }

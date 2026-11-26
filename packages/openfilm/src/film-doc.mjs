@@ -674,7 +674,7 @@ const keyframesText = (/** @type {string} */ name, /** @type {string} */ body) =
 /** A keyframes name: one CSS identifier. */
 const KEYFRAMES_NAME = /^-?[A-Za-z_][\w-]*$/;
 /** A clip's attributes, each with what it says. */
-/** What a clip may say: SPEC.md §1 and the film skill (manual/film) name each, as tested (src/film-skill.test.mjs). */
+/** What a clip may say: SPEC.md §1 and the film skill (plugins/film/skills/film) name each, as tested (src/film-skill.test.mjs). */
 export const CLIP_ATTRIBUTES = new Set(['id', 'src', 'at', 'disabled', 'speed', 'reverse', 'volume', 'muted', 'size', 'class', 'style', 'overrides']);
 
 /** What one kind of clip does not take, and why. */

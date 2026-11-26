@@ -17,8 +17,8 @@
  *              (studio/server/skill-catalog.mjs), each the commit it was installed at, with where it came from in its
  *              `.source.json`. Every OpenFilm on this computer has the same ones.
  *
- * OpenFilm's own (coreSkills: `manual/` in this package, and its plugins' in their folders) are never installed or
- * removed. None is given to every agent: as a package names the packages it depends on, a plugin (src/plugins.mjs) and
+ * OpenFilm's own (coreSkills: its plugins', each in its plugin's folder: the film library's `film`, the media
+ * library's `media`) are never installed or removed. None is given to every agent: as a package names the packages it depends on, a plugin (src/plugins.mjs) and
  * a skill name the skills they build on (`requires`: `film`, how a film is written; `media`), and an agent is given
  * those the plugins on bring and require, each once, a skill after those it builds on (ownSkills); with no plugin on,
  * none: it is an agent in a folder with the person, told which plugins there are to turn on. The system prompt lists
@@ -33,7 +33,6 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync,
 import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { moveToTrash } from '../studio/server/trash.mjs';
 import { recycle } from '../studio/server/recycle-bin.mjs';
@@ -230,8 +229,6 @@ export function discoverSkills() {
     return skill ? [skill] : [];
   });
 }
-/** OpenFilm's own skills that go with no plugin, released with this package beside the system prompt. */
-export const coreSkillsDir = () => join(dirname(fileURLToPath(import.meta.url)), '..', 'manual');
 /**
  * The person's own skills: OPENFILM_SKILLS, else `Skills/` beside the default projects library (OPENFILM_LIBRARY, else
  * ~/Movies/OpenFilm/Projects on macOS, ~/Videos/OpenFilm/Projects elsewhere: locations.mjs libraryDefault). They stay
@@ -831,14 +828,14 @@ export function skillGiven(name, { home, project } = {}) {
 const after = (skill) => (skill.requires?.length ? ` (after ${skill.requires.map((n) => `\`${n}\``).join(', ')})` : '');
 
 /**
- * OpenFilm's own skills, which every agent has unless turned off, in CORE_SKILLS's order: those in coreSkillsDir, and
- * those OpenFilm's plugins bring, each in its plugin's folder (src/plugins.mjs pluginSkillDir).
+ * OpenFilm's own skills, in CORE_SKILLS's order: those OpenFilm's plugins bring, each in its plugin's folder
+ * (src/plugins.mjs pluginSkillDir), libraries' too (the film's `film`, the media's `media`). With no plugin, none.
  * @returns {Skill[]}
  */
 export function coreSkills() {
   const rank = (/** @type {Skill} */ s) => (CORE_SKILLS.includes(s.name) ? CORE_SKILLS.indexOf(s.name) : CORE_SKILLS.length);
   const ofPlugins = PLUGINS.flatMap((p) => p.skills.flatMap((name) => readSkill(pluginSkillDir(p.id, name), 'official') ?? []));
-  return [...skillsIn(coreSkillsDir(), 'official'), ...ofPlugins].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return ofPlugins.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 /**

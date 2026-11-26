@@ -1,4 +1,4 @@
-// The film skill (manual/film) is SPEC.md said for an agent, and src/film-doc.mjs is the reference reading of both:
+// The film skill (the film library's, plugins/film/skills/film) is SPEC.md said for an agent, and src/film-doc.mjs is the reference reading of both:
 // what the three say of film.html agrees, so none drifts from the others. The skill says less than SPEC, in its own
 // words; what it names is SPEC's and the reading's.
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { CLIP_ATTRIBUTES, DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, TRACK_FLAGS } from './film-doc.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const skill = read('../manual/film/SKILL.md');
+const skill = read('../plugins/film/skills/film/SKILL.md');
 const spec = read('../SPEC.md');
 
 /** A document's part under `heading`, to the next heading of its level or above. */
