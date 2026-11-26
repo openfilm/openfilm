@@ -13,6 +13,7 @@ ${[
   '  openfilm look    [what] [t | a-b]    check the film and draw it: a contact sheet with its sound and loudness',
   '  openfilm render  [a-b]               the MP4, saved beside film.html',
   '  openfilm get     [what] [--options]  media: the person\'s own, OpenFilm\'s free library (music, sound effects, stickers), else a connected service',
+  '                                       (look and render are the film\'s, get the media\'s: there while a plugin on uses them)',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
   '  openfilm publish [folder]            check a workbench or a skill as the community\'s review will, before you publish it',
   '  openfilm <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
@@ -145,6 +146,20 @@ const keptNotice = async (/** @type {string} */ from = '.') => {
   console.error(note.line);
   await note.said();
 };
+/* look and render are the film's commands and get the media's, as their skills are (src/skills.mjs skillGiven): there
+   while a plugin on (or a skill on) uses that skill, said otherwise; the kernel's own (open, skills…) always are */
+const OF_SKILL = /** @type {Record<string, string>} */ ({ look: 'film', render: 'film', get: 'media' });
+const skillThere = async (/** @type {string} */ cmd) => {
+  const skill = OF_SKILL[cmd];
+  if (!skill) return true;
+  const { existsSync } = await import('node:fs');
+  const { dirname, join } = await import('node:path');
+  let project = null;
+  for (let up = process.cwd(); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, 'film.html'))) { project = up; break; }
+  if ((await import('../src/skills.mjs')).skillGiven(skill, { project })) return true;
+  console.error(`${RUN} ${cmd}: ${cmd} is the ${skill === 'film' ? 'film\'s' : 'media\'s'}, and no plugin on uses it now: the person turns one on under Mine in Community (the edit, for one), the button beside the chat's "+".`);
+  return false;
+};
 /* a command a plugin brings (src/plugin-commands.mjs): every word after its name is its own, as typed. OpenFilm's own
    commands are never a plugin's */
 const OWN = ['open', 'look', 'render', 'get', 'skills', 'skill', 'update', 'doctor'];
@@ -152,6 +167,8 @@ const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN) : null;
 if (ofPlugin != null) {
   process.exitCode = ofPlugin;
+} else if (RAW[0] === 'get' && !(await skillThere('get'))) {
+  process.exitCode = 1;
 } else if (RAW[0] === 'get') {
   await keptNotice();
   let result;
@@ -184,6 +201,7 @@ if (ofPlugin != null) {
   const HELP = named(USAGE);
   if (o.help && COMMAND_HELP[cmd]) { console.log(named(COMMAND_HELP[cmd])); process.exit(0); }
   if (o.help || !cmd) { console.log(HELP); process.exit(0); }
+  if (!(await skillThere(cmd))) process.exit(1);
   const num = (v) => (v == null ? undefined : Number(v));
   const opts = { ...o, loudness: num(o.loudness), count: num(o.count), scale: num(o.scale), samples: num(o.samples), shutter: num(o.shutter), fps: num(o.fps), workers: num(o.workers) };
   /* a number option out of its range is a wrong command (2), said before anything starts */

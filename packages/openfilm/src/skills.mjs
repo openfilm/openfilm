@@ -814,6 +814,17 @@ export function ownSkills(home, also = []) {
   return requiredSkills(roots, pool);
 }
 
+/**
+ * Whether one of OpenFilm's own skills is given to agents now (ownSkills): a plugin on, or a skill of the person's or the
+ * project's, needs it. What the kernel's commands of a skill go by: `look` and `render` are the film's, `get` the
+ * media's (bin/openfilm.mjs), there while their skill is.
+ * @param {string} name @param {{ home?: string, project?: string | null }} [where]
+ */
+export function skillGiven(name, { home, project } = {}) {
+  const also = usableSkills({ home, ...(project ? { project } : {}) }).filter((s) => s.source !== 'official');
+  return ownSkills(home, also).skills.some((s) => s.name === name);
+}
+
 /** What a skill builds on, as an agent is told it: "(after `film`)"; empty for one that builds on none. @param {{ requires?: readonly string[] }} skill */
 const after = (skill) => (skill.requires?.length ? ` (after ${skill.requires.map((n) => `\`${n}\``).join(', ')})` : '');
 

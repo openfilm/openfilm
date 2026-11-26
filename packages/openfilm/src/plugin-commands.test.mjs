@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pluginCommand, runPluginCommand } from './plugin-commands.mjs';
-import { pluginsDir, setPluginOn } from './plugins.mjs';
+import { PLUGINS, pluginsDir, setPluginOn } from './plugins.mjs';
 import { allowProjectSkill, listSkills, setSkillOn } from './skills.mjs';
 
 /** A plugin folder: a SKILL.md, a package.json with `bin`, and its files. */
@@ -141,6 +141,30 @@ test('openfilm canvas says what it takes, and where it works, as before it was t
   const off = cli(['canvas']);
   assert.equal(off.status, 1);
   assert.equal(off.stderr, `openfilm canvas: The canvas plugin is off: the person turns it on under Mine in Community (the button beside the chat's "+").\n`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('look and render are the film\'s, get the media\'s: there while a plugin on uses them, said otherwise', () => {
+  const { root, where } = places();
+  const bin = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));
+  const env = { ...process.env, OPENFILM_SHARED_HOME: where.home, OPENFILM_HOME: where.home, OPENFILM_NO_UPDATE_CHECK: '1', OPENFILM_RUN: '' };
+  delete env.npm_command;
+  const cli = (/** @type {string[]} */ args) => spawnSync(process.execPath, [bin, ...args], { cwd: where.cwd, env, encoding: 'utf8' });
+  /* with the edit on (as OpenFilm comes): they answer as ever (a wrong option is a wrong command, not a missing plugin) */
+  assert.equal(cli(['look', '--count', '0']).status, 2);
+  for (const id of PLUGINS.filter((p) => !p.library && !p.soon).map((p) => p.id)) setPluginOn(id, false, where.home);
+  for (const cmd of ['look', 'render']) {
+    const off = cli([cmd]);
+    assert.equal(off.status, 1, cmd);
+    assert.equal(off.stderr, `openfilm ${cmd}: ${cmd} is the film's, and no plugin on uses it now: the person turns one on under Mine in Community (the edit, for one), the button beside the chat's "+".\n`);
+  }
+  const get = cli(['get', 'music-search', '--prompt', 'calm']);
+  assert.equal(get.status, 1);
+  assert.match(get.stderr, /^openfilm get: get is the media's, and no plugin on uses it now/);
+  /* the kernel's own are there whatever is on */
+  assert.equal(cli(['--help']).status, 0);
+  setPluginOn('canvas', true, where.home);
+  assert.notEqual(cli(['get', 'nothing-such']).stderr.split('\n')[0].includes('no plugin on uses it'), true, 'the canvas uses the media');
   rmSync(root, { recursive: true, force: true });
 });
 
