@@ -20,8 +20,8 @@ of the animation's length (the last keyframe's second). The animation runs `line
     @keyframes logo--opacity { 0% { opacity: 0 } 100% { opacity: 1 } }
     <img id="logo" src="assets/logo.png#t=0,4" style="…; animation: logo--scale 0.6s linear both, logo--opacity 0.4s linear both">
 
-- The properties: `translate` (stage px, `x y`), `scale`, `rotate` (deg), `opacity` (0–1). They move the clip on top
-  of its box, about its center (or its anchor point, below); its box (`left`, `top`, `width`, `height`) does not move.
+- The properties: those a clip moves by (the film skill: `translate` as `x y` in stage px, `scale`, `rotate` in deg)
+  and `opacity` (0–1), about its anchor point when it has one (below).
 - Easings Motion names: `linear` (none written), ease-in `cubic-bezier(0.42, 0, 1, 1)`, ease-out
   `cubic-bezier(0, 0, 0.58, 1)`, ease-in-out `cubic-bezier(0.42, 0, 0.58, 1)`, hold `steps(1, end)`. Any other bezier
   is kept as written.

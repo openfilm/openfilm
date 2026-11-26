@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publishCommand } from './publish-cli.mjs';
+import { publishCheck, publishCommand } from './publish-cli.mjs';
+import { coreSkills } from './skills.mjs';
 
 /** a skill's folder: its brief, and its openfilm.json with a title and a summary */
 function skillFolder(root) {
@@ -31,6 +32,22 @@ test('openfilm publish: ready when nothing required is missing and the scan find
     /* not a skill's folder; not a kind */
     assert.equal((await publishCommand([root], 'openfilm')).usage, true);
     assert.equal((await publishCommand([skillFolder(mkdtempSync(join(root, 'k-'))), '--kind', 'film'], 'openfilm')).usage, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('openfilm publish: a skill that says again what one of OpenFilm\'s own says is still ready, and told to require it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-publish-repeats-'));
+  try {
+    const folder = skillFolder(root);
+    const film = readFileSync(coreSkills().find((s) => s.name === 'film').file, 'utf8');
+    const rule = film.split('\n').find((l) => l.startsWith('**The one rule'));
+    writeFileSync(join(folder, 'SKILL.md'), `---\nname: brand\ndescription: Keep a film in its brand colors.\n---\n\nUse the brand colors.\n\n${rule}\n`);
+    const check = publishCheck(folder);
+    assert.deepEqual(check.findings.map((f) => [f.severity, f.rule, f.file]), [['low', 'repeats-openfilm-skill', 'SKILL.md']]);
+    assert.match(check.findings[0].quote, /require `film` in openfilm.json/);
+    assert.equal(check.ready, true, 'a low finding: still ready');
+    const said = await publishCommand([folder], 'openfilm');
+    assert.ok(said.lines.some((l) => /low\s+repeats-openfilm-skill\s+SKILL\.md/.test(l)), said.lines.join('\n'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

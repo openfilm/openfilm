@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addSkills, allowProjectSkill, discoverDir, revocationOf, revocations, skillDigest, asRun, coreSkills, offeredSkills, projectSkillAllowed, usableSkills, requiredSkills, isPlugin, promptSkills, findSkill, skillsNamed, agentName, listSkills, migrateMySkills, mySkillsDir, parseSkillFile, readSkill, removeSkill, setSkillCover, setSkillOn, SKILL_UID, skillOrigins, skillText, skillUid, agentNames, SKILL_PLATFORMS, thisPlatform, folderSize, folderSizeAsync } from './skills.mjs';
 import { commitSkills, discardSkills, previewFolder, previewSkills, skillCommand, skillsCommand } from './skills-cli.mjs';
+import { repeatsOfOwn, sharedRuns, skillWords } from './skill-repeats.mjs';
 
 const skill = (dir, name, description, body = 'How to make it.', extra = {}) => {
   mkdirSync(dir, { recursive: true });
@@ -575,18 +576,34 @@ test('skills are resolved as dependencies: each once, after what it builds on; a
   assert.ok(!r.skills.some((s) => ['a', 'b', 'top'].includes(s.name)), 'a cycle, and what builds on it, given to no agent');
 });
 
-test('a skill of OpenFilm\'s own says only what it adds: no section of a skill it requires is said again in it', () => {
+test('a skill of OpenFilm\'s own says only what it adds: no stretch of another\'s words, no section of one it requires', () => {
   const core = new Map(coreSkills().map((s) => [s.name, s]));
-  const sections = (name) => new Set(readFileSync(core.get(name).file, 'utf8').split('\n').filter((l) => /^#{2,3} /.test(l)).map((l) => l.replace(/^#+ /, '').trim().toLowerCase()));
-  for (const s of core.values()) {
+  const text = (name) => readFileSync(core.get(name).file, 'utf8');
+  const sections = (name) => new Set(text(name).split('\n').filter((l) => /^#{2,3} /.test(l)).map((l) => l.replace(/^#+ /, '').trim().toLowerCase()));
+  const names = [...core.keys()];
+  for (const name of names) {
+    const s = core.get(name);
     for (const need of s.requires ?? []) {
-      assert.ok(core.has(need), `${s.name} requires ${need}, one of OpenFilm's own`);
-      const again = [...sections(s.name)].filter((t) => sections(need).has(t));
-      assert.deepEqual(again, [], `${s.name} says again what ${need} says`);
+      assert.ok(core.has(need), `${name} requires ${need}, one of OpenFilm's own`);
+      assert.deepEqual([...sections(name)].filter((t) => sections(need).has(t)), [], `${name} says again what ${need} says`);
     }
     /* what the system prompt says is said once, there */
-    assert.doesNotMatch(readFileSync(s.file, 'utf8'), /never say it works|before you have looked at it/i, `${s.name} repeats the system prompt`);
+    assert.doesNotMatch(text(name), /never say it works|before you have looked at it/i, `${name} repeats the system prompt`);
   }
+  /* not a sentence of one said again in another: an agent given both reads it twice, and the two drift apart */
+  for (const [i, a] of names.entries()) {
+    for (const b of names.slice(i + 1)) assert.deepEqual(sharedRuns(skillWords(text(a)), skillWords(text(b))), [], `${b} says again what ${a} says`);
+  }
+});
+
+test('what a skill says again of OpenFilm\'s own: a passage is, a phrase is not', () => {
+  const film = readFileSync(coreSkills().find((s) => s.name === 'film').file, 'utf8');
+  const passage = film.split('\n').find((l) => l.startsWith('**The one rule'));
+  assert.ok(passage);
+  const copied = repeatsOfOwn(`---\nname: mine\ndescription: x\n---\n\n# Mine\n\nMy own words first.\n\n${passage}\n`);
+  assert.deepEqual(copied.map((r) => r.skill), ['film']);
+  assert.ok(copied[0].runs.length >= 2);
+  assert.deepEqual(repeatsOfOwn('---\nname: mine\ndescription: x\n---\n\nThe picture depends only on t, in my words.\n'), [], 'a phrase alike is no repeat');
 });
 
 test('a project\'s own skill reaches no agent until allowed in that project, and asks again once its files change', () => {

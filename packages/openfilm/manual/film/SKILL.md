@@ -55,7 +55,8 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
   - `reverse` (video): add the bare attribute to play the trimmed picture and its embedded sound backwards. Keep `#t=in,out` in ascending order and `speed` positive. Remove `reverse` to play forward again.
   - `volume` (video and sound): 1 is the file's own level; `muted` silences it.
   - `id`: a name, unique in the film; without it, the file's name.
-  - `overrides`: the person's changes made in Studio. Keep them as they are.
+  - `disabled`: the person turned the clip off: it is neither seen nor heard, and keeps its place. Leave it so.
+  - `overrides`: changes made to the clip in Studio without touching its file, as a list of entries: the person's, and the keyframes Motion writes (its skill says how, when the person has it on). Keep every entry you do not mean to change.
   - `size` (page): the px a page without its own `width` and `height` is laid out at; without it, the stage's. Studio sets it when the frame changes shape. Keep it as it is; remove it only when you lay the page out again for the new frame.
 - Cut a long recording by trimming it: every clip of it is the same file with its own `#t=`. Never cut, crop or re-encode media into new files; CSS crops.
 

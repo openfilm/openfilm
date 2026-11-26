@@ -93,7 +93,12 @@ So a skill of yours says only what it adds:
 - what the system prompt or a skill it requires already says (how film.html is written, looking before saying it
   works, changing only what was asked, how to link) it does not say again: it requires that skill;
 - a plugin that adds no way of writing (a new way to see or point at the film) brings no skill at all, only `requires`;
-- a skill's sections are its own: one titled as a section of a skill it requires is a test's failure in OpenFilm's own.
+- a skill's sections are its own: one titled as a section of a skill it requires is a test's failure in OpenFilm's own,
+  as is a sentence of one skill said again in another (eight words alike: `src/skill-repeats.mjs`). `openfilm publish`
+  (and Publish in the Community) says where one of yours repeats one of OpenFilm's own skills, a low finding
+  (`repeats-openfilm-skill`): require that skill instead;
+- what film.html is, SPEC.md says in full and the `film` skill says for an agent; the reference reading
+  (`src/film-doc.mjs`) is what both name (a test holds the three together: `src/film-skill.test.mjs`).
 
 A workbench is one of three things, the first one found:
 

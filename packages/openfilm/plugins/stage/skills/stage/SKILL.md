@@ -5,8 +5,8 @@ description: Shots blocked out in 3D on OpenFilm's stage, a set with figures tha
 
 # The stage
 
-A shot is a page of the project: `stage/<name>/index.html`, and `shot.js` beside it with the set, the figures and the
-camera. It is a page of a film like any other (`window.film`), so it plays and renders with nothing else.
+A shot is a page of the project (the film skill's page): `stage/<name>/index.html`, and `shot.js` beside it with the
+set, the figures and the camera. So it plays and renders with nothing else.
 
 - `openfilm stage new <name>`: a new shot, with a working `shot.js` to rewrite; the first one copies `stage/lib/` in
   (three.js, `stage.js`, `mannequin.js`), which is then the project's own to extend.
@@ -23,8 +23,8 @@ Links: `[the shot](stage/s1/index.html)`, `[at 2.5 s](stage/s1/index.html#t=2.5)
 
 ## shot.js
 
-`shot({ pass })` returns `{ frame, duration, scene, camera, ready: loaded() }`. `frame(t)` is a pure function of t
-that ends with `draw()`. Every object has a `name`: references, look and the workbench find things by it. Keep to
+`shot({ pass })` returns `{ frame, duration, scene, camera, ready: loaded() }`. `frame(t)` keeps the page's one rule
+and ends with `draw()`. Every object has a `name`: references, look and the workbench find things by it. Keep to
 standard materials and lights, no custom shaders or post effects, so Blender draws it the same.
 
 `stage.js`, beyond what three.js gives:

@@ -1,6 +1,9 @@
 {
   "repository": "https://github.com/openfilm/openfilm/tree/main/packages/openfilm/plugins/stage/skills/stage",
   "order": 5,
+  "requires": [
+    "film"
+  ],
   "icon": "box",
   "title": {
     "en": "3D",

@@ -609,7 +609,7 @@ const TAG_OF_KIND = { page: 'iframe', video: 'video', still: 'img', sound: 'audi
 const BOX_OF_PROP = { left: 'x', top: 'y', width: 'w', height: 'h', rotate: 'r' };
 /** What the film sets itself (BOX_OF_PROP does the placing): written in a clip's style, it would fight the film. */
 const PLACING = new Set(['position', 'inset', 'right', 'bottom', 'margin', 'transform', 'translate', 'scale', 'z-index', 'visibility', 'display']);
-const TRACK_FLAGS = ['hidden', 'muted', 'locked'];
+export const TRACK_FLAGS = Object.freeze(['hidden', 'muted', 'locked']);
 /** A CSS transition: its progress is history, so no frame of it is a function of t. */
 const TRANSITION = /^transition(-|$)/;
 const NO_TRANSITION = 'a transition\'s progress is history, so no frame of it is a function of t — move a clip with an animation (its time starts at its at): animation: rise .5s ease-out both, its @keyframes in the film\'s <style>.';
@@ -674,7 +674,8 @@ const keyframesText = (/** @type {string} */ name, /** @type {string} */ body) =
 /** A keyframes name: one CSS identifier. */
 const KEYFRAMES_NAME = /^-?[A-Za-z_][\w-]*$/;
 /** A clip's attributes, each with what it says. */
-const CLIP_ATTRIBUTES = new Set(['id', 'src', 'at', 'disabled', 'speed', 'reverse', 'volume', 'muted', 'size', 'class', 'style', 'overrides']);
+/** What a clip may say: SPEC.md §1 and the film skill (manual/film) name each, as tested (src/film-skill.test.mjs). */
+export const CLIP_ATTRIBUTES = new Set(['id', 'src', 'at', 'disabled', 'speed', 'reverse', 'volume', 'muted', 'size', 'class', 'style', 'overrides']);
 
 /** What one kind of clip does not take, and why. */
 const NO_SOUND = 'has no sound: a sound is a clip of its own, an <audio> (or a <video>\'s own sound)';

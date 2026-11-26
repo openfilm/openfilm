@@ -6,16 +6,19 @@
  * What it says: what the item is (a workbench when it has a page, a program or an element; else a skill), what it
  * declares it may do, what it is missing (a description for agents; a title and a summary for people, in a plugin's
  * plugin.json under extensions["dev.openfilm"] or a skill's openfilm.json; a version), and what the Community's scan
- * finds (src/community-scan.mjs, the same scan the service runs).
+ * finds (src/community-scan.mjs, the same scan the service runs), and where a SKILL.md of it says again what one of
+ * OpenFilm's own skills says (src/skill-repeats.mjs: a low finding, `repeats-openfilm-skill`; require that one instead).
  * Ready when nothing high is found and nothing required is missing.
  *
  * `--share`: once ready, its files go to OpenFilm's service under the account signed in here, for the Community's
  * reviewers (studio/server/community-share.mjs shareCodeNow). It is shared under the licence its files give, MIT when
  * they give none. With no `--share`, the way to share it is said.
  */
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { isPlugin, readSkill } from './skills.mjs';
 import { scanFolder } from './community-scan.mjs';
+import { repeatsOfOwn } from './skill-repeats.mjs';
 
 /** Where the Community's rules for skills are. */
 export const COMMUNITY_GUIDE = 'https://openfilm.dev/docs/community/';
@@ -33,7 +36,7 @@ export function publishCheck(folder) {
   if (!skill.description) missing.push('description');
   if (!skill.shown?.title?.en || !skill.shown?.summary?.en) missing.push('title');
   if (!skill.version) missing.push('version');
-  const findings = scanFolder(folder);
+  const findings = [...scanFolder(folder), ...repeatsIn(folder)];
   return {
     name: skill.name, kind: isPlugin(skill) ? /** @type {const} */ ('workbench') : /** @type {const} */ ('skill'), version: skill.version ?? null,
     title: skill.shown?.title?.en ?? null, summary: skill.shown?.summary?.en ?? null, description: skill.description,
@@ -41,6 +44,25 @@ export function publishCheck(folder) {
     manifest: skill.manifest ? /** @type {const} */ ('plugin') : /** @type {const} */ ('skill'),
     missing, findings, ready: !missing.length && !findings.some((f) => f.severity === 'high'),
   };
+}
+
+/**
+ * Where the item's SKILL.md (a skill's, or each of a plugin's `skills/<name>/`) says again what one of OpenFilm's own
+ * skills says: a low finding each, which requiring that skill puts right.
+ * @param {string} folder @returns {import('./community-scan.mjs').Finding[]}
+ */
+function repeatsIn(folder) {
+  /** @type {string[]} */
+  let inSkills = [];
+  try { inSkills = readdirSync(join(folder, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `skills/${e.name}/SKILL.md`); } catch { /* a bare skill */ }
+  return ['SKILL.md', ...inSkills].filter((file) => existsSync(join(folder, file))).flatMap((file) => {
+    let text;
+    try { text = readFileSync(join(folder, file), 'utf8'); } catch { return []; }
+    return repeatsOfOwn(text).map(({ skill, runs }) => ({
+      severity: /** @type {const} */ ('low'), rule: 'repeats-openfilm-skill', file,
+      quote: `says again what OpenFilm's \`${skill}\` skill says (${runs.length} passages, "${runs[0]}…"): require \`${skill}\` in openfilm.json and say only what this adds`,
+    }));
+  });
 }
 
 /** What is missing, said for a plugin (its plugin.json) and for a skill (its SKILL.md and openfilm.json). */
