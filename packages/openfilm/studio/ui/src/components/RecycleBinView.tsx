@@ -296,7 +296,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
             : !shown.length ? (
               <div className={bin.empty}>
                 <span className={bin.emptyMark} aria-hidden><Trash2 size={24} strokeWidth={1.5} /></span>
-                <strong>{t(items.length ? 'media.noResults' : 'recycleBin.emptyTitle')}</strong>
+                <strong>{t(items.length ? 'media.noMatch' : 'recycleBin.emptyTitle')}</strong>
                 {items.length ? null : <p>{t('recycleBin.emptyHint')}</p>}
               </div>
             ) : groups.filter((group) => group.items.length).map((group) => (
