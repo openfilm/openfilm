@@ -1642,6 +1642,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (item) {
       event.preventDefault(); event.stopPropagation();
       if (item.apply) { onNotice(t('layout.canvasEffectInEdit')); return; }
+      /* one of another project's media: copied into this one's assets first */
+      if (item.fromProject) {
+        void api.fromProject(projectId, item.fromProject, item.path).then(path => addFile(path, { at }), error => onError(error instanceof Error ? error.message : String(error)));
+        return;
+      }
       if (!item.saved) { addFile(item.path, { at }); return; }
       const board = boardRef.current;
       void api.takeSaved(projectId, item.saved).then(taken => {

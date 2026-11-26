@@ -523,7 +523,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const sectioned = cat !== 'media' && cat !== 'voice' && cat !== 'captions' && cat !== 'cover' && cat !== 'coverPicture';
   const head: Line[] = [
     ...(cat === 'text' && !browse ? [{ key: NEW_TEXT, kind: 'new' as const, name: t('assetDrawer.textNew') }] : []),
-    ...(sectioned || browse ? [] : [{ key: 'project', kind: 'project' as const, name: t('assetDrawer.mediaProject'), ...(cat === 'media' ? { icon: Clapperboard } : {}) }]),
+    ...(sectioned || browse ? [] : [{ key: 'project', kind: 'project' as const, name: t('assetDrawer.railImport'), ...(cat === 'media' ? { icon: Clapperboard } : {}) }]),
     ...(cat === 'text' ? [{ key: PRESETS, kind: 'presets' as const, name: t('assetDrawer.textPresets') }] : []),
   ];
   const packs: Line[] = cat === 'text'
@@ -1003,13 +1003,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     return (
       <div key={node.key} className="flex flex-col" data-rail-section={node.key}>
         <button type="button" aria-expanded={node.children.length ? open : undefined} aria-pressed={whole ? Boolean(node.on) : undefined} title={node.name}
-          onClick={(e) => {
-            const arrow = Boolean((e.target as HTMLElement).closest('[data-rail-fold]'));
-            if (arrow) { if (node.children?.length) fold(node.key); return; }
+          onClick={() => {
             if (!node.children?.length) { node.onPick?.(); return; }
-            if (!open) fold(node.key, false);
-            /* the pack's own line: all of it (a section with no line of its own: its first part) */
-            if (node.onPick) node.onPick(); else if (!node.children[0]?.on) node.children[0]?.onPick?.();
+            /* the whole line opens or closes what is under it (as CapCut's); a pack not shown yet is shown as it opens */
+            if (node.onPick && !node.on) { if (!open) fold(node.key, false); node.onPick(); return; }
+            fold(node.key);
           }}
           onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
           className={`group ${RAIL_BOX} ${lit ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
@@ -1060,13 +1058,16 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}
           className={`flex h-full min-w-0 flex-1 overflow-x-auto px-1 [scrollbar-width:none] ${bar.end ? '' : '[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]'}`}
         >
+          {/* every kind one width, the widest name's (as CapCut's bar): a grid of equal columns as wide as its widest; the
+              one shown in the accent only, its weight the others', so nothing moves as another is picked */}
+          <div className="grid h-full w-max grid-flow-col auto-cols-fr">
           {categories.map((id) => (
             <button
               key={id}
               type="button"
               onClick={() => show(id)}
               aria-pressed={cat === id}
-              className={`relative my-1 flex min-w-[46px] shrink-0 flex-col items-center justify-center gap-px whitespace-nowrap rounded-md px-2 text-[10.5px] leading-[13px] ${cat === id ? 'font-semibold text-[var(--accent)]' : 'font-medium text-[var(--text)] hover:text-[var(--accent)]'}`}
+              className={`relative my-1 flex min-w-[46px] flex-col items-center justify-center gap-px whitespace-nowrap rounded-md px-2 text-[10.5px] font-medium leading-[13px] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
             >
               {/* the one shown: its icon and name in the accent, nothing else; the voice-over's with a red dot while it records */}
               <span className="relative flex">
@@ -1076,6 +1077,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               {categoryName(id)}
             </button>
           ))}
+          </div>
         </nav>
         {bar.over ? (
           <button type="button" onClick={bar.toggle} title={t(bar.end ? 'assetDrawer.catsStart' : 'assetDrawer.catsMore')}

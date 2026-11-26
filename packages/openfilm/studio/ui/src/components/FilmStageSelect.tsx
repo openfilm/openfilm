@@ -1824,7 +1824,7 @@ function FilmStageSelectImpl({
       if (!draggingPicture(e)) return;
       e.preventDefault();
       const file = readResourceDragData(e.dataTransfer);
-      if (!target || !file || file.saved || file.kind !== 'image') return;
+      if (!target || !file || file.saved || file.fromProject || file.kind !== 'image') return;
       onDropPicture?.(elementOf(target), file.path);
     },
   };

@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folder, FolderPlus, FolderSymlink, FolderOpen,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -31,7 +31,7 @@ import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
-import type { WorkspaceResource } from '@/lib/workspace-resources';
+import type { MediaListing, MediaResult, WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { AssetViewer, FileStage, ItemStage, viewedKey, viewedName, type Viewed } from './viewer/AssetViewer';
@@ -118,6 +118,10 @@ async function pick(title: string, folder: boolean): Promise<string[] | 'no-dial
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toUpperCase() : '');
 
+
+/** no files: a place that shows folders only (项目) */
+const NO_FILES: MediaListing = { dir: 'assets', files: [], dirs: [], pages: [] };
+const refused = async (): Promise<MediaResult> => 'failed';
 
 export function LibraryPage({ projectId }: { projectId: string | null }) {
   const t = useT();
@@ -320,17 +324,19 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     return film.inFilm.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
   };
 
-  /* a project's media (项目): looked at, its files copied out by their right-click */
+  /* 项目: every project a folder (`projects`); one of them, its media (`project:<id>`), looked at, its files copied out
+     by their right-click */
+  const projectsSpot = spot === 'projects';
   const projectSpot = spot.startsWith('project:') ? spot.slice('project:'.length) : null;
-  const projects = useOtherProjects(null, Boolean(projectSpot));
+  const projects = useOtherProjects(null, projectsSpot || Boolean(projectSpot));
   /* the place's name, said in the bar's way and as the head's title */
-  const placeName = projectSpot ? projects?.find((p) => p.id === projectSpot)?.name ?? '' : kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
+  const placeName = projectsSpot ? t('desktopNavigation.libProjects') : projectSpot ? projects?.find((p) => p.id === projectSpot)?.name ?? '' : kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
     : spot === 'packs' ? t('desktopNavigation.libAllPacks')
     : paneSpot === 'tools' ? t(toolSort === 'editors' ? 'desktopNavigation.libEditors' : toolSort === 'connectors' ? 'desktopNavigation.libConnectors' : toolSort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
     : folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
     : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
-  const note = projectSpot ? t('desktopNavigation.libProjectNote') : kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
+  const note = projectsSpot ? t('desktopNavigation.libProjectsNote') : projectSpot ? t('desktopNavigation.libProjectNote') : kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
     : spot === 'packs' ? t('desktopNavigation.libPacksNote')
     : paneSpot ? t('desktopNavigation.libToolsNote')
     : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
@@ -344,7 +350,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const way = <>
     <button type="button" onClick={() => choose('all')}>{t('desktopNavigation.library')}</button>
     <ChevronRight size={12} aria-hidden />
-    {packName ? <><button type="button" onClick={() => choose(`cat:${kindSpot!.cat}`)}>{placeName}</button><ChevronRight size={12} aria-hidden /><span aria-current="page">{packName}</span></>
+    {projectSpot ? <><button type="button" onClick={() => choose('projects')}>{t('desktopNavigation.libProjects')}</button><ChevronRight size={12} aria-hidden /><span aria-current="page">{placeName}</span></>
+      : packName ? <><button type="button" onClick={() => choose(`cat:${kindSpot!.cat}`)}>{placeName}</button><ChevronRight size={12} aria-hidden /><span aria-current="page">{packName}</span></>
       : crumbs.length || (paneSpot && opened) ? <button type="button" onClick={() => (opened ? setOpened(null) : go(''))}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
     {paneSpot && opened ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{openedTitle ?? '…'}</span></> : null}
     {crumbs.map((name, index) => {
@@ -568,11 +575,21 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               ) : null}
               {spot === 'duplicates' ? (
                 <Duplicates listing={shown} />
+              ) : projectsSpot ? (
+                <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
+                  {/* every project a folder, opened as one (its media) */}
+                  <MediaPool key="library:projects" projectId="library:projects" rootName={placeName} scope="saved" listing={NO_FILES} sources={savedSources}
+                    onSelectFile={() => {}} onImport={refused} onMove={refused} onDelete={refused} onNewFolder={refused}
+                    browser={{ explorer: { title: placeName, onUp: () => {}, canUp: false }, flat: true, gathered: true, protectedPath: () => true, protectedEntry: () => true,
+                      gatheredFolders: (projects ?? []).map((p) => `${p.id}/${p.name.replace(/\//g, '∕')}`), openFolder: (rel: string) => choose(`project:${rel.split('/')[0]}`),
+                      display: { value: display, onChange: show }, control: { sort, filter: 'all', query: '' }, fixed: true,
+                      empty: { title: t('desktopNavigation.libNoProjects'), canImport: false } }} />
+                </div>
               ) : projectSpot ? (
                 <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
                   <OtherProjectMedia projectId={projectSpot} name={placeName}
                     {...(projectId && projectId !== projectSpot ? { onAdd: (file: WorkspaceResource) => { void api.fromProject(projectId, projectSpot, file.path).then(refreshSaved, () => {}); } } : {})}
-                    browser={{ explorer: { title: placeName, onUp: () => {}, canUp: false }, display: { value: display, onChange: show },
+                    browser={{ explorer: { title: placeName, onUp: () => choose('projects'), canUp: true }, display: { value: display, onChange: show },
                       control: { sort, filter: 'all', query: '' }, fixed: true }} />
                 </div>
               ) : (
@@ -684,7 +701,6 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
   spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; width: number;
 }) {
   const t = useT();
-  const projects = useOtherProjects(null);
   const arranged = useLibraryArrangement();
   /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
   const arrangedAll = arrangedCategories(CATEGORIES, arranged);
@@ -805,6 +821,8 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           {item('all', <LayoutGrid {...mark} />, t('desktopNavigation.libAllFiles'))}
           {item('recent', <Clock {...mark} />, t('desktopNavigation.libRecent'))}
           {item('starred', <Star {...mark} />, t('desktopNavigation.libStarred'))}
+          {/* 项目: every project's own media, each project a folder (its files stay in it) */}
+          {item('projects', <Folders {...mark} />, t('desktopNavigation.libProjects'), { on: spot === 'projects' || spot.startsWith('project:') })}
         </div>
         {tags.length ? <>
           <h3>{t('desktopNavigation.libTags')}</h3>
@@ -814,13 +832,6 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           </div>
         </> : null}
       </>)}
-      {/* 项目: each project's own media, looked at here (its files stay in it; saved to the library or added to the
-          film open from their right-click) */}
-      {projects?.length ? section('projects', t('desktopNavigation.libProjects'), (
-        <div className="library-nav-group">
-          {projects.map((p) => item(`project:${p.id}`, <Folder {...mark} />, p.name))}
-        </div>
-      )) : null}
       {/* 插件和技能: what the person has of them, by sort (as the Community names them) */}
       {section('tools', t('desktopNavigation.libTools'), (
         <div className="library-nav-group">

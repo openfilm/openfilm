@@ -4,8 +4,11 @@
  * a file used in a film is copied into that film's assets first (api.fromProject), so every project keeps its own.
  */
 import * as React from 'react';
-import { api, type Project } from '@/api';
-import { mediaListingOf, type MediaListing, type MediaSources } from './workspace-resources';
+import { api, type Listing, type Project } from '@/api';
+import { batchMap } from './batch-map';
+import { mediaProbeTargets } from './media-probes';
+import { mediaFetch } from './media-queue';
+import { factsOfProbe, mediaListingOf, type MediaListing, type MediaSources } from './workspace-resources';
 
 /** How a project's files are reached: from its folder on the film's origin, its posters and waves by its id. */
 export function projectMediaSources(projectId: string, folder: string, tick: number | string = 0): MediaSources {
@@ -36,21 +39,37 @@ export function useOtherProjects(except: string | null, ask = true): Project[] |
     .sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)) ?? null, [projects, except]);
 }
 
-/** A project's media (its files under assets/, its pages left out) and how they are reached; null while read; `failed`: it could not be. */
+/** A project's media (its files under assets/, its pages left out), each with its length and size once probed (as the
+    project's own pane has them: a video dragged from it lands as long as it is), and how they are reached; null while
+    read; `failed`: it could not be. */
 export function useProjectMedia(projectId: string | null): { listing: MediaListing; sources: MediaSources } | { failed: true } | null {
-  const [read, setRead] = React.useState<{ id: string; got: { listing: MediaListing; sources: MediaSources } | { failed: true } } | null>(null);
+  const [read, setRead] = React.useState<{ id: string; raw: (Listing & { folder: string }) | null } | null>(null);
+  const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe>>>(() => new Map());
   React.useEffect(() => {
     if (!projectId) return;
     let live = true;
+    setFacts(new Map());
+    const factsIn = batchMap<string, ReturnType<typeof factsOfProbe>>((batch) => {
+      if (live) setFacts((m) => { const next = new Map(m); for (const [path, f] of batch) next.set(path, f); return next; });
+    }, 250);
     void api.filesWithFolder(projectId).then(
       (raw) => {
         if (!live) return;
-        const listing = mediaListingOf(raw);
-        setRead({ id: projectId, got: { listing: { ...listing, pages: [] }, sources: projectMediaSources(projectId, raw.folder) } });
+        setRead({ id: projectId, raw });
+        for (const { path, page, version } of mediaProbeTargets(raw, [], 0)) {
+          if (page) continue;
+          void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, 'background')
+            .then((r) => (r.ok ? r.json() : null)).then((probe) => { if (probe && live) factsIn.set(path, factsOfProbe(probe)); }, () => {});
+        }
       },
-      () => { if (live) setRead({ id: projectId, got: { failed: true } }); },
+      () => { if (live) setRead({ id: projectId, raw: null }); },
     );
-    return () => { live = false; };
+    return () => { live = false; factsIn.cancel(); };
   }, [projectId]);
-  return read && read.id === projectId ? read.got : null;
+  return React.useMemo(() => {
+    if (!read || read.id !== projectId) return null;
+    if (!read.raw) return { failed: true as const };
+    const listing = mediaListingOf(read.raw, (path) => facts.get(path));
+    return { listing: { ...listing, pages: [] }, sources: projectMediaSources(read.id, read.raw.folder) };
+  }, [read, projectId, facts]);
 }

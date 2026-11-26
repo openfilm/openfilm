@@ -2105,6 +2105,14 @@ export function ProjectView({ projectId, onProject }: {
   const dropAsset = React.useCallback(async (file: ResourceDragItem, target: AssetDropTarget, atMs: number): Promise<string | null> => {
     const plan = assetDropInsert(file, timelineTracks, target, atMs, stageRef.current);
     if ('error' in plan) return plan.error === 'locked' ? t('timeline.trackLocked') : t('timeline.dropNotClip');
+    /* a file of another project's media: copied into this one's assets first, then put where it was dropped as one of
+       this project's files goes */
+    if (file.fromProject) {
+      let path: string;
+      try { path = await api.fromProject(projectId, file.fromProject, file.path); } catch (e) { return e instanceof Error ? e.message : String(e); }
+      const { fromProject: _from, ...rest } = file;
+      return dropAssetRef.current({ ...rest, path }, target, atMs);
+    }
     /* a thing of Saved (lib/saved): brought into the project first (a file imported, a bundle's files copied in), then
        put where it was dropped: a file as a file of the project goes, a clip as it was saved */
     if (file.saved) {
@@ -3081,6 +3089,10 @@ export function ProjectView({ projectId, onProject }: {
   }, [loadTemplateFilm, templateFilmHost]);
   const replaceDroppedAsset = React.useCallback(async (block: TimelineBlock, file: ResourceDragItem, atMs: number): Promise<string | null> => {
     let source = file;
+    if (file.fromProject) {
+      try { source = { ...file, path: await api.fromProject(projectId, file.fromProject, file.path) }; } catch (e) { return e instanceof Error ? e.message : String(e); }
+      delete source.fromProject;
+    }
     if (file.saved) {
       const item = builtInItem(file.saved);
       if (item?.kind === 'group') return t('editorTools.replaceKind');

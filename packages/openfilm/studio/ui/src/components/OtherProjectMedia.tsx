@@ -1,7 +1,8 @@
 /**
- * Another project's media, looked at from here (the drawer's Media › Other projects, the Library's Projects): its files
- * as its own media pane lists them, nothing of them changed from here, none dragged out. Its right-click: Add to this
- * film (`onAdd`, copied into its assets first, lib/other-projects; Enter too), Save to Library (a copy in Saved).
+ * Another project's media, looked at from here (the drawer's Media › Projects, the Library's Projects): its files as
+ * its own media pane lists them, nothing of them changed from here. Dragged onto the timeline or the canvas, or added
+ * from its right-click (`onAdd`; Enter too), a file is copied into this film's assets first (lib/other-projects); Save
+ * to Library keeps a copy in Saved.
  */
 import * as React from 'react';
 import { BookmarkPlus, Plus } from 'lucide-react';
@@ -42,7 +43,7 @@ export function OtherProjectMedia({ projectId, name, kinds = null, onAdd, onSele
       selectedPath={selectedPath} onSelectFile={onSelectFile}
       onImport={refused} onMove={refused} onDelete={refused} onNewFolder={refused}
       {...(onAdd ? { onAdd } : {})}
-      browser={{ ...browser, gathered: true, noDrag: true, protectedPath: () => true, protectedEntry: () => true, menu,
+      browser={{ ...browser, gathered: true, fromProject: projectId, protectedPath: () => true, protectedEntry: () => true, menu,
         empty: media && 'failed' in media ? { title: t('assetDrawer.otherProjectFailed') }
           : { title: t('assetDrawer.otherProjectEmpty'), body: t('assetDrawer.otherProjectEmptyNote') } }} />
   );
