@@ -31,12 +31,12 @@ import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
-import type { MediaListing, MediaResult, WorkspaceResource } from '@/lib/workspace-resources';
+import type { MediaListing, MediaResult, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { AssetViewer, FileStage, ItemStage, viewedKey, viewedName, type Viewed } from './viewer/AssetViewer';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
-import { assetPackItems, AutoOpen, LibraryInspector, takeIntoFilm } from './library/LibraryInspector';
+import { assetPackItems, AutoOpen, LibraryInspector, ProjectFileDetails, takeIntoFilm } from './library/LibraryInspector';
 import { byOpenFilm, makerName, nameOf, toggleFavorite, useLibraryFavorites, useLibraryIndex } from '@/lib/library';
 import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
 import { openInAssets } from './library/LibraryKind';
@@ -156,16 +156,28 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const newPack = React.useRef<(() => void) | null>(null);
   /* a file or a thing opened (a double click, Enter or Space): the asset viewer over the page, among those beside it */
   const [viewing, setViewing] = React.useState<{ list: Viewed[]; at: number } | null>(null);
-  const viewFiles = React.useCallback((list: readonly WorkspaceResource[], file: WorkspaceResource) => {
+  /* `sources`: how the files are reached (the library's; a project's for its media, 项目) */
+  const viewFiles = React.useCallback((list: readonly WorkspaceResource[], file: WorkspaceResource, sources: MediaSources = savedSources) => {
+    window.clearTimeout(autoDetails.current);
     const at = Math.max(0, list.findIndex((f) => f.path === file.path));
-    setViewing({ list: (list.length ? list : [file]).map((f): Viewed => ({ kind: 'file', file: f, sources: savedSources })), at });
+    setViewing({ list: (list.length ? list : [file]).map((f): Viewed => ({ kind: 'file', file: f, sources })), at });
   }, []);
+  /* a file of a project's media picked (项目), with how its files are reached: the details show it */
+  const [projectPicked, setProjectPicked] = React.useState<{ file: WorkspaceResource; sources: MediaSources } | null>(null);
   const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
   const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
   /* a click on a file or a thing opens the right-side preview, unless switched off in its head */
   const [autoPreview, setAutoPreview] = React.useState(() => { try { return localStorage.getItem(AUTO_PREVIEW_KEY) !== '0'; } catch { return true; } });
   const auto = { on: autoPreview, onToggle: () => { const next = !autoPreview; setAutoPreview(next); try { localStorage.setItem(AUTO_PREVIEW_KEY, next ? '1' : '0'); } catch { /* private window */ } } };
-  const opened_ = (shown: boolean) => { if (shown && autoPreview && !detailsOn) keepDetails(true); };
+  /* the details pane opened by a click comes a moment after it: coming in, it lays the tiles out again, and a double
+     click's second press would land on another tile (the file opened never was); a file opened, it does not come */
+  const autoDetails = React.useRef(0);
+  const opened_ = (shown: boolean) => {
+    if (!shown || !autoPreview || detailsOn) return;
+    window.clearTimeout(autoDetails.current);
+    autoDetails.current = window.setTimeout(() => keepDetails(true), 320);
+  };
+  React.useEffect(() => () => window.clearTimeout(autoDetails.current), []);
   /* 素材: the thing (or the file of a pack of the person's own) picked, previewed at the right */
   const [assetShown, setAssetShown] = React.useState<Viewed | null>(null);
   const libraryFavorites = useLibraryFavorites();
@@ -238,7 +250,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   }, [listing, JSON.stringify(rule), starred, words, browsing, spot, film]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
   const choose = (next: string) => {
-    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
+    setSpot(next); setAt(''); setQuery(''); setPicked(null); setProjectPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
     try { localStorage.setItem(PLACE_KEY, next); } catch { /* private window */ }
   };
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
@@ -587,7 +599,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 </div>
               ) : projectSpot ? (
                 <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
-                  <OtherProjectMedia projectId={projectSpot} name={placeName}
+                  <OtherProjectMedia projectId={projectSpot} name={placeName} selectedPath={projectPicked?.file.path ?? null}
+                    onSelectFile={(file, sources) => { setProjectPicked(file ? { file, sources } : null); opened_(Boolean(file)); }}
+                    onOpen={viewFiles}
                     {...(projectId && projectId !== projectSpot ? { onAdd: (file: WorkspaceResource) => { void api.fromProject(projectId, projectSpot, file.path).then(refreshSaved, () => {}); } } : {})}
                     browser={{ explorer: { title: placeName, onUp: () => choose('projects'), canUp: true }, display: { value: display, onChange: show },
                       control: { sort, filter: 'all', query: '' }, fixed: true }} />
@@ -644,7 +658,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               </div>
               {/* the details pane: only when its switch is on (the command bar's end); the file picked, or the way to */}
               {detailsOn ? <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} /> : null}
-              {detailsOn ? (chosen.length ? (
+              {detailsOn ? (projectSpot && projectPicked ? (
+                <ProjectFileDetails file={projectPicked.file} sources={projectPicked.sources} project={{ id: projectSpot, name: placeName }} projectId={projectId}
+                  onClose={() => keepDetails(false)} auto={auto} />
+              ) : !projectSpot && chosen.length ? (
                 <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
                   onClose={() => keepDetails(false)} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} auto={auto} />
               ) : (

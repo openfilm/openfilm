@@ -11,18 +11,21 @@ import { refreshSaved } from '@/lib/saved';
 import { useT } from '@/i18n';
 import { projectMediaSources, useProjectMedia } from '@/lib/other-projects';
 import type { ResourceKind } from '@/lib/resource-drag';
-import type { MediaResult, WorkspaceResource } from '@/lib/workspace-resources';
+import type { MediaResult, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import { MediaPool } from './MediaPool';
 
 const refused = async (): Promise<MediaResult> => 'failed';
 const nothing = () => {};
 
-export function OtherProjectMedia({ projectId, name, kinds = null, onAdd, onSelectFile = nothing, selectedPath = null, browser }: {
+export function OtherProjectMedia({ projectId, name, kinds = null, onAdd, onSelectFile = nothing, onOpen, selectedPath = null, browser }: {
   projectId: string; name?: string;
   /** what of its files is shown (null: all) */
   kinds?: readonly ResourceKind[] | null;
   onAdd?: (file: WorkspaceResource) => void;
-  onSelectFile?: (file: WorkspaceResource | null) => void;
+  /** a file picked (a click), with how its files are reached (the Library's details show it) */
+  onSelectFile?: (file: WorkspaceResource | null, sources: MediaSources) => void;
+  /** a file opened (a double click, Enter or Space): those shown, the one opened, how they are reached */
+  onOpen?: (files: readonly WorkspaceResource[], file: WorkspaceResource, sources: MediaSources) => void;
   selectedPath?: string | null;
   /** the Library page's own bar and view, as for its other places */
   browser?: React.ComponentProps<typeof MediaPool>['browser'];
@@ -40,10 +43,11 @@ export function OtherProjectMedia({ projectId, name, kinds = null, onAdd, onSele
   ] : [];
   return (
     <MediaPool key={projectId} projectId={projectId} rootName={name} listing={listing} sources={sources}
-      selectedPath={selectedPath} onSelectFile={onSelectFile}
+      selectedPath={selectedPath} onSelectFile={(file) => onSelectFile(file, sources)}
       onImport={refused} onMove={refused} onDelete={refused} onNewFolder={refused}
       {...(onAdd ? { onAdd } : {})}
       browser={{ ...browser, gathered: true, fromProject: projectId, protectedPath: () => true, protectedEntry: () => true, menu,
+        ...(onOpen ? { onOpen: (file: WorkspaceResource) => onOpen(listing?.files ?? [file], file, sources) } : {}),
         empty: media && 'failed' in media ? { title: t('assetDrawer.otherProjectFailed') }
           : { title: t('assetDrawer.otherProjectEmpty'), body: t('assetDrawer.otherProjectEmptyNote') } }} />
   );

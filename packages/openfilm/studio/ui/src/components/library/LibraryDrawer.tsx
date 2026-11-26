@@ -999,16 +999,23 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       );
     }
     const open = !folded[`${cat}:${node.key}`];
-    const lit = Boolean(node.on) || node.children.some((c) => c.on);
+    /* what it holds is shown: it, or a line under it */
+    const shown = Boolean(node.on) || node.children.some((c) => c.on);
+    /* lit while open with what it holds shown (as CapCut's): a click on it opens it and shows it, another folds it and
+       its light goes */
+    const lit = open && shown;
     const whole = Boolean(node.onPick);
     return (
       <div key={node.key} className="flex flex-col" data-rail-section={node.key}>
         <button type="button" aria-expanded={node.children.length ? open : undefined} aria-pressed={whole ? Boolean(node.on) : undefined} title={node.name}
           onClick={() => {
             if (!node.children?.length) { node.onPick?.(); return; }
-            /* the whole line opens or closes what is under it (as CapCut's); a pack not shown yet is shown as it opens */
-            if (node.onPick && !node.on) { if (!open) fold(node.key, false); node.onPick(); return; }
-            fold(node.key);
+            /* the whole line (as CapCut's): open and showing what is its own, it folds; else it opens and shows it (a
+               pack all of it, even with a part of it shown; a section its first line, unless one of its lines is) */
+            const own = node.onPick ? Boolean(node.on) : shown;
+            if (open && own) { fold(node.key, true); return; }
+            if (!open) fold(node.key, false);
+            if (node.onPick) { if (!node.on) node.onPick(); } else if (!shown) node.children[0]?.onPick?.();
           }}
           onContextMenu={node.line ? (e) => { const items = lineMenu(node.line!); if (!items.length) return; e.preventDefault(); setRailMenu({ x: e.clientX, y: e.clientY, items }); } : undefined}
           className={`group ${RAIL_BOX} ${lit ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
@@ -1059,16 +1066,17 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}
           className={`flex h-full min-w-0 flex-1 overflow-x-auto px-1 [scrollbar-width:none] ${bar.end ? '' : '[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]'}`}
         >
-          {/* every kind one width, the widest name's (as CapCut's bar): a grid of equal columns as wide as its widest; the
-              one shown in the accent only, its weight the others', so nothing moves as another is picked */}
-          <div className="grid h-full w-max grid-flow-col auto-cols-fr">
+          {/* every kind one width, the widest name's (as CapCut's bar): a grid of equal columns as wide as its widest,
+              never narrowed (a narrow drawer scrolls it, the wheel too); the one shown in the accent only, its weight the
+              others', so nothing moves as another is picked */}
+          <div className="grid h-full w-max shrink-0 grid-flow-col auto-cols-fr">
           {categories.map((id) => (
             <button
               key={id}
               type="button"
               onClick={() => show(id)}
               aria-pressed={cat === id}
-              className={`relative my-1 flex min-w-[46px] flex-col items-center justify-center gap-px whitespace-nowrap rounded-md px-2 text-[10.5px] font-medium leading-[13px] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
+              className={`relative my-1 flex min-w-max flex-col items-center justify-center gap-px whitespace-nowrap rounded-md px-2 text-[10.5px] font-medium leading-[13px] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
             >
               {/* the one shown: its icon and name in the accent, nothing else; the voice-over's with a red dot while it records */}
               <span className="relative flex">

@@ -9,7 +9,7 @@
  *              taken off all; one typed added to all), stars, a star, a collection, added to this film.
  */
 import * as React from 'react';
-import { AudioLines, FileQuestion, FolderOpen, MoreHorizontal, Plus, Star, X } from 'lucide-react';
+import { AudioLines, BookmarkPlus, FileQuestion, FolderOpen, MoreHorizontal, Plus, Star, X } from 'lucide-react';
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { assetLibrary, type AssetUse } from '@/lib/asset-library';
@@ -17,7 +17,7 @@ import { libraryMeta, type FileMeta, type LibraryShelf } from '@/lib/library-met
 import { openProject } from '@/lib/navigate';
 import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved';
 import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
-import type { WorkspaceResource } from '@/lib/workspace-resources';
+import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
@@ -328,4 +328,78 @@ export function AutoOpen({ on, onToggle }: { on: boolean; onToggle: () => void }
     {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" trigger={more} onClose={() => setMenu(null)}
       items={[{ id: 'auto-open', label: t('desktopNavigation.libAutoPreview'), checked: on, onSelect: onToggle }]} /> : null}
   </>;
+}
+
+/**
+ * A file of a project's media picked on the Library's Projects (components/OtherProjectMedia): its picture or sound,
+ * what it is, and what can be done with it from here: added to the film open (a copy made there), or saved to the
+ * library (a copy in Saved). Nothing of it is the library's (no stars, tags or note): it stays its project's.
+ */
+export function ProjectFileDetails({ file, sources, project, projectId, onClose, auto }: {
+  file: WorkspaceResource; sources: MediaSources;
+  /** the project it is in: its id and name */
+  project: { id: string; name: string };
+  /** the film open in this tab (null: none, or this same project) */
+  projectId: string | null;
+  onClose: () => void;
+  auto?: { on: boolean; onToggle: () => void };
+}) {
+  const t = useT();
+  const language = useLanguage();
+  const [said, setSaid] = React.useState<string | null>(null);
+  React.useEffect(() => { setSaid(null); }, [file.path]);
+  const src = sources.file(file);
+  const poster = sources.poster?.(file);
+  const word = file.kind === 'mg' ? 'page' : file.kind;
+  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
+  const facts: [string, string][] = [
+    [t('desktopNavigation.libKind'), `${t(`media.filter_${word}`)}${ext ? ` · ${ext}` : ''}`],
+    ...(file.w && file.h ? [[t('desktopNavigation.libDimensions'), `${file.w} × ${file.h}`] as [string, string]] : []),
+    ...(file.durationMs ? [[t('desktopNavigation.libDuration'), lengthOf(file.durationMs)] as [string, string]] : []),
+    [t('desktopNavigation.libSize'), sizeOf(file.size)],
+    [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
+    [t('desktopNavigation.libWhere'), `${project.name} › ${file.dir ? `assets/${file.dir}` : 'assets'}`],
+  ];
+  const visual = file.kind === 'video' || file.kind === 'image' || file.kind === 'audio';
+  const add = projectId && projectId !== project.id ? () => {
+    void api.fromProject(projectId, project.id, file.path).then(() => { refreshSaved(); setSaid(t('desktopNavigation.libAddedHere')); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+  } : null;
+  const keep = () => {
+    void api.save(project.id, { files: [{ path: file.path, name: file.name }] }).then(() => { refreshSaved(); setSaid(t('desktopNavigation.libSavedToLibrary')); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="library-details">
+      <div className="library-details-head">
+        <h2>{t('desktopNavigation.libDetailsPane')}</h2>
+        {auto ? <AutoOpen on={auto.on} onToggle={auto.onToggle} /> : null}
+        <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
+      </div>
+      <div className="library-details-scroll">
+        <section className="library-details-top">
+          {visual ? (
+            <div className="library-details-picture">
+              {file.kind === 'video' ? <video key={src} src={src} poster={poster} controls className="h-full w-full object-contain" />
+                : file.kind === 'image' ? <img key={src} src={src} alt="" className="h-full w-full object-contain" />
+                : <div className="flex w-full flex-col items-center gap-4 px-4 text-[var(--text-muted)]"><AudioLines size={30} strokeWidth={1.4} aria-hidden /><audio key={src} src={src} controls className="w-full" /></div>}
+            </div>
+          ) : (
+            <div className="library-details-file"><FileQuestion size={22} strokeWidth={1.5} aria-hidden /><span>{ext}</span></div>
+          )}
+          <div className="library-details-name"><h3>{file.name}</h3></div>
+          <p className="library-details-sub">{[ext || t(`media.filter_${word}`), sizeOf(file.size), file.w && file.h ? `${file.w} × ${file.h}` : '', file.durationMs ? lengthOf(file.durationMs) : ''].filter(Boolean).join(' · ')}</p>
+          <div className="library-details-actions">
+            {add ? <button type="button" onClick={add}><Plus size={14} aria-hidden />{t('desktopNavigation.libAddHere')}</button> : null}
+            <button type="button" onClick={keep}><BookmarkPlus size={14} aria-hidden />{t('desktopNavigation.libSaveToLibrary')}</button>
+          </div>
+          {said ? <p role="status" className="library-details-said">{said}</p> : null}
+        </section>
+        <section className="library-details-block">
+          <h4>{t('desktopNavigation.libInfo')}</h4>
+          <dl className="library-details-facts">
+            {facts.map(([name, value]) => <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}
+          </dl>
+        </section>
+      </div>
+    </aside>
+  );
 }
