@@ -5,9 +5,9 @@
  * `Cartesia-Version`. Word times come only with the streamed answer (/tts/sse), which is raw PCM: its chunks are
  * joined into a WAV. A Chinese, Japanese or Korean line says its language; any other, Cartesia finds.
  */
-import { billedBy, call, clamp, landing, modelOf, needed, noBalance, notes, number, outOfBalance, serviceUrl, text, wav, wavSeconds, wordsFromTokens } from './common.mjs';
+import { billedBy, call, clamp, landing, modelOf, needed, noBalance, notes, number, outOfBalance, service, serviceUrl, text, wav, wavSeconds, wordsFromTokens } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Cartesia';
 /** the models it makes each kind of media with, the default first (https://docs.cartesia.ai/build-with-cartesia/tts-models/latest) */
@@ -26,10 +26,11 @@ export function scriptLanguage(/** @type {string} */ said) {
 }
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'cartesia',
   name: NAME,
   env: 'CARTESIA_API_KEY',
+  key: { hosts: ['api.cartesia.ai'], urls: ['OPENFILM_CARTESIA_URL'] },
   keysUrl: 'https://play.cartesia.ai/keys',
   pricingUrl: 'https://cartesia.ai/pricing',
   billingUrl: 'https://play.cartesia.ai/subscription',
@@ -38,7 +39,7 @@ export default {
   async run(verb, args, ctx) {
     const base = serviceUrl('CARTESIA', 'https://api.cartesia.ai');
     const send = (/** @type {string} */ path, /** @type {RequestInit} */ init = {}, retryThrottle = false) =>
-      call(NAME, `${base}${path}`, { ...init, headers: { authorization: `Bearer ${ctx.key}`, 'cartesia-version': VERSION, ...init.headers } }, ctx, { retryThrottle });
+      call(NAME, `${base}${path}`, { ...init, headers: { authorization: 'Bearer {key}', 'cartesia-version': VERSION, ...init.headers } }, ctx, { retryThrottle });
 
     if (verb === 'voice') return voices(args, send);
     if (verb === 'tts') {
@@ -132,3 +133,5 @@ async function voices(args, send) {
     receipt: { provider: 'cartesia', voices: list.slice(0, limit), ...notes(said) },
   };
 }
+
+export default service(definition);

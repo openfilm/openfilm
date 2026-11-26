@@ -4,10 +4,9 @@
  * API (https://docs.tavily.com/documentation/api-reference), key as a bearer token. Each query is one `/search`; the
  * pages are one `/extract`, as Markdown. Running out of credits answers 432 or 433 (common.mjs `outOfBalance`).
  */
-import { billedBy, call, modelOf, serviceUrl, text } from './common.mjs';
-import { HITS, fetched, hitOf, queriesOf, searched, urlsOf } from './web.mjs';
+import { billedBy, call, fetched, hitOf, HITS, modelOf, queriesOf, searched, service, serviceUrl, text, urlsOf } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Tavily';
 /** its search depths, the default first (advanced costs twice as much) */
@@ -21,10 +20,11 @@ function titled(markdown) {
 }
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'tavily',
   name: NAME,
   env: 'TAVILY_API_KEY',
+  key: { hosts: ['api.tavily.com'], urls: ['OPENFILM_TAVILY_URL'] },
   keysUrl: 'https://app.tavily.com/home',
   billingUrl: 'https://app.tavily.com/billing',
   pricingUrl: 'https://www.tavily.com/pricing',
@@ -33,7 +33,7 @@ export default {
   async run(verb, args, ctx) {
     const base = serviceUrl('TAVILY', 'https://api.tavily.com');
     const post = async (/** @type {string} */ path, /** @type {unknown} */ body) => /** @type {any} */ (await (await call(NAME, `${base}${path}`, {
-      method: 'POST', headers: { authorization: `Bearer ${ctx.key}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { authorization: 'Bearer {key}', 'content-type': 'application/json' }, body: JSON.stringify(body),
     }, ctx)).json());
 
     if (verb === 'web-search') {
@@ -67,3 +67,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

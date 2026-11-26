@@ -8,9 +8,9 @@
  * (`volc.bigasr.auc_turbo`, which accounts that have it can still use) takes the recording inside the request.
  */
 import { randomUUID } from 'node:crypto';
-import { billedBy, call, clamp, landing, needed, noBalance, number, serviceUrl, sleep, text } from './common.mjs';
+import { billedBy, call, clamp, landing, needed, noBalance, number, service, serviceUrl, sleep, text } from 'openfilm/service';
 import { DOUBAO_TTS_MODELS, DOUBAO_VOICES, doubaoTts } from './doubao-tts.mjs';
-import { DIALOGUE_MODEL, DOUBAO_PAIRS, doubaoDialogue, pairOf } from './doubao-dialogue.mjs';
+import { DIALOGUE_MODEL, DOUBAO_KEY, DOUBAO_PAIRS, doubaoDialogue, pairOf } from './doubao-dialogue.mjs';
 
 const NAME = 'Doubao';
 const FLASH = 'volc.bigasr.auc_turbo';
@@ -46,9 +46,10 @@ export function doubaoResult(body, status) {
   return { text: result.text, words };
 }
 
-/** @type {import('./contract.mjs').Provider} */
-export default {
+/** @type {import('openfilm/service').Provider} */
+const definition = {
   id: 'doubao', name: NAME, env: 'DOUBAO_SPEECH_API_KEY', speechFormat: 'mp3',
+  key: DOUBAO_KEY,
   keysUrl: 'https://console.volcengine.com/speech/app',
   billingUrl: 'https://console.volcengine.com/finance/overview/',
   pricingUrl: 'https://docs.volcengine.com/docs/doubao-voice/billing-instructions',
@@ -72,7 +73,7 @@ export default {
   },
 };
 
-/** The flash recognition: the recording inside the request, the transcript in the answer. @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx */
+/** The flash recognition: the recording inside the request, the transcript in the answer. @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx */
 async function flash(args, ctx) {
   const src = needed(args, 'src');
   const bytes = Buffer.from(await ctx.read(src));
@@ -80,9 +81,9 @@ async function flash(args, ctx) {
   const requestId = randomUUID();
   let response;
   try {
-    response = await fetch(serviceUrl('DOUBAO', `${SPEECH}/api/v3/auc/bigmodel/recognize/flash`), {
+    response = await ctx.door.fetch(serviceUrl('DOUBAO', `${SPEECH}/api/v3/auc/bigmodel/recognize/flash`), {
       method: 'POST', redirect: 'error', signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(180_000)]),
-      headers: { 'Content-Type': 'application/json', 'X-Api-Key': ctx.key, 'X-Api-Resource-Id': FLASH, 'X-Api-Request-Id': requestId, 'X-Api-Sequence': '-1' },
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Resource-Id': FLASH, 'X-Api-Request-Id': requestId, 'X-Api-Sequence': '-1' },
       body: JSON.stringify({ user: { uid: 'openfilm-local' }, audio: { data: bytes.toString('base64') }, request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true, enable_ddc: false, show_utterances: true } }),
     });
   } catch { throw new Error(`Doubao was interrupted or timed out and may have charged. Check the console before retrying. Request id: ${requestId}. Not retried.`); }
@@ -99,13 +100,13 @@ async function flash(args, ctx) {
 /**
  * ASR 2.0: a task submitted with the recording's address, then asked after until it is done. The task is the run's
  * checkpoint, so a restarted run asks after the same task instead of paying for another.
- * @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx
+ * @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx
  */
 async function recognize(args, ctx) {
   const src = needed(args, 'src');
   if (!ctx.link) throw new Error(`Doubao ASR 2.0 reads the recording from a web address, and with your own key OpenFilm has nowhere to put it. Use --model ${FLASH} if your account has flash recognition, or OpenFilm's own service.`);
   const base = serviceUrl('DOUBAO_ASR', SPEECH);
-  const headers = (/** @type {string} */ id) => ({ 'Content-Type': 'application/json', 'X-Api-Key': ctx.key, 'X-Api-Resource-Id': ASR, 'X-Api-Request-Id': id, 'X-Api-Sequence': '-1' });
+  const headers = (/** @type {string} */ id) => ({ 'Content-Type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Resource-Id': ASR, 'X-Api-Request-Id': id, 'X-Api-Sequence': '-1' });
   let id = text(ctx.resume?.task);
   if (!id) {
     id = randomUUID();
@@ -139,7 +140,7 @@ async function recognize(args, ctx) {
 /**
  * Sound effects or music from Seed-Audio 1.0: one prompt, which may also ask for ambience and voices in the same
  * track; up to 120 s. It has no length setting: a length asked (`--sec`) is said in the prompt, in its language.
- * @param {'sfx' | 'music'} verb @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx
+ * @param {'sfx' | 'music'} verb @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx
  */
 async function audio(verb, args, ctx) {
   const prompt = needed(args, 'prompt');
@@ -148,7 +149,7 @@ async function audio(verb, args, ctx) {
   const asked = length === null ? prompt : `${prompt}\n\n${/\p{Script=Han}/u.test(prompt) ? `总时长 ${length} 秒。` : `Total length: ${length} seconds.`}`;
   const requestId = randomUUID();
   const res = await call(NAME, serviceUrl('DOUBAO_AUDIO', `${SPEECH}/api/v3/tts/create`), {
-    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': ctx.key, 'X-Api-Request-Id': requestId },
+    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Request-Id': requestId },
     body: JSON.stringify({ model: AUDIO, text_prompt: asked.slice(0, 3000), audio_config: { format: 'mp3', sample_rate: 44100 } }),
   }, ctx);
   const body = /** @type {any} */ (await res.json());
@@ -167,3 +168,5 @@ async function audio(verb, args, ctx) {
     cost: billedBy(NAME),
   };
 }
+
+export default service(definition);

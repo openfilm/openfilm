@@ -19,21 +19,34 @@ const PASSING = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
 export const steadily = { first: 1000, most: 10_000 };
 
 /**
+ * What sends a run's requests: its door (door.mjs), which puts the key where the request writes `{key}`; without one
+ * (a request that needs no key), `fetch` itself, which refuses a request that names a key it has nobody to fill in.
+ * @param {{ door?: import('./door.mjs').Door }} ctx
+ */
+const sender = (ctx) => ctx.door?.fetch ?? ((/** @type {string | URL} */ url, /** @type {RequestInit} */ init = {}) => {
+  const named = /\{key\}|%7Bkey%7D/i.test(String(url)) || [...new Headers(init.headers ?? {}).values()].some((v) => v.includes('{key}'));
+  if (named) throw new Error('This request names a key ({key}) but was not sent through a door to fill it in.');
+  return globalThis.fetch(url, init);
+});
+
+/**
  * `fetch` that answers only when the service said yes. Otherwise it throws a sentence naming the service and its
- * reason, with the key blanked out wherever the service echoed it. `patience`: said again (the same request) while
- * the service cannot be reached or is passing between processes, for up to that long; `keep`: answers handed back as
+ * reason, with the key blanked out wherever the service echoed it. The request goes through the run's door
+ * (`ctx.door`), which puts the key where it writes `{key}`. `patience`: said again (the same request) while the
+ * service cannot be reached or is passing between processes, for up to that long; `keep`: answers handed back as
  * they are, for the caller to read (an asynchronous run's 404 or 409).
  * @param {string} service @param {string} url @param {RequestInit} init @param {RunContext} ctx
  * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean }} [how]
  */
 export async function call(service, url, init, ctx, how = {}) {
   const until = Date.now() + (how.patience ?? 0);
+  const send = sender(ctx);
   let res;
   let retriedThrottle = false;
   for (let wait = steadily.first; ; wait = Math.min(steadily.most, wait * 2)) {
     try {
       /* a short call can be given its own limit (`networkTimeoutMs`), so a silent connection is retried instead of awaited */
-      res = await fetch(url, { ...init, signal: ctx.networkTimeoutMs ? AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.networkTimeoutMs)]) : ctx.signal });
+      res = await send(url, { ...init, signal: ctx.networkTimeoutMs ? AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.networkTimeoutMs)]) : ctx.signal });
       if (how.retryThrottle && res.status === 429 && !retriedThrottle) {
         const delay = await throttleDelay(res);
         if (delay !== null) {
@@ -83,8 +96,8 @@ export async function failure(service, res, ctx) {
   const text = await res.text().catch(() => '');
   if (KEY_LIMIT.test(text)) return keyLimit(service);
   if (outOfBalance(res.status, text)) return noBalance(service);
-  /* with no key (a keyless provider) there is nothing to blank out */
-  const reason = (ctx.key ? reasonOf(text).split(ctx.key).join('•••') : reasonOf(text)).slice(0, 500);
+  /* the key blanked out by the door that holds it; with none (no key) there is nothing to blank out */
+  const reason = (ctx.door ? ctx.door.hide(reasonOf(text)) : reasonOf(text)).slice(0, 500);
   if (PAID_PLAN.test(text)) return new Error(`${service} needs a paid plan for this (${res.status})${reason ? `: ${reason}` : ''}`);
   if (res.status === 401 || res.status === 403) return new Error(`${service} did not accept your key (${res.status}). Check it in Studio: Settings (the OpenFilm logo at the top left) → Services.`);
   if (res.status >= 500 && !reason) return new Error(`${service} is not answering right now (${res.status}). Try again in a moment.`);

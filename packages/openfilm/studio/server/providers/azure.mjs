@@ -8,47 +8,47 @@
  * pasted as `<region>:<key>` (e.g. `eastus:a1b2…`), or `AZURE_SPEECH_KEY` with the region in `AZURE_SPEECH_REGION`.
  * There is no model to choose: each voice (`en-US-AvaMultilingualNeural`, …) is its own, picked with `--voice`.
  */
-import { billedBy, call, clamp, landing, needed, notes, number, serviceUrl, text, wavSeconds } from './common.mjs';
+import { billedBy, call, clamp, landing, needed, notes, number, service, serviceUrl, text, wavSeconds } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Microsoft Azure';
 /** WAV straight from the service: its length is read from the file itself. */
 const FORMAT = 'riff-24khz-16bit-mono-pcm';
 
 /**
- * The region and the key proper from what the person gave: `<region>:<key>`, else the key with `AZURE_SPEECH_REGION`.
- * A sentence when the region is nowhere, or does not look like one (it becomes the host name): a guess would send the
- * key to the wrong address and fail as "bad key". `checkKey` runs this when the key is pasted, so a key that cannot
- * work is refused where it is pasted, not at the first voice-over.
+ * The resource's region: what the person pasted before the key (`<region>:<key>`, which the door reads by the key's
+ * shape and gives as `account.region`), else `AZURE_SPEECH_REGION`. A sentence when it is nowhere, or does not look
+ * like one (it becomes the host name): a guess would send the key to the wrong address and fail as "bad key".
+ * `checkAccount` runs this when the key is pasted, so a key that cannot work is refused where it is pasted, not at
+ * the first voice-over.
  */
-function placed(/** @type {string} */ raw) {
-  const split = /^([a-z0-9]+):(.{8,})$/i.exec(raw);
-  if (split) return { region: split[1].toLowerCase(), key: split[2] };
+function regionOf(/** @type {Readonly<Record<string, string>>} */ account) {
+  if (account.region) return account.region.toLowerCase();
   const region = text(process.env.AZURE_SPEECH_REGION).toLowerCase();
   if (!region) throw new Error(`${NAME} needs the resource's region: paste the key as <region>:<key> (e.g. eastus:a1b2…) in Studio, or set AZURE_SPEECH_REGION.`);
   if (!/^[a-z0-9]+$/.test(region)) throw new Error(`AZURE_SPEECH_REGION does not look like an Azure region (letters and digits, e.g. eastus): ${region}`);
-  return { region, key: raw };
+  return region;
 }
 
 /** Text inside SSML: the five XML escapes. */
 const xml = (/** @type {string} */ s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c] ?? c);
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'azure',
   name: NAME,
   env: 'AZURE_SPEECH_KEY',
+  key: { hosts: ['*.tts.speech.microsoft.com'], urls: ['OPENFILM_AZURE_URL'], shape: '^(?<region>[a-z0-9]+):(?<key>.{8,})$', flags: 'i' },
   keysUrl: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/SpeechServices',
   billingUrl: 'https://portal.azure.com/#view/Microsoft_Azure_CostManagement/Menu/~/overview',
   pricingUrl: 'https://azure.microsoft.com/pricing/details/speech/',
   verbs: ['voice', 'tts'],
-  checkKey(key) { placed(key); },
+  checkAccount(account) { regionOf(account); },
   async run(verb, args, ctx) {
-    const { region, key } = placed(ctx.key);
-    const base = serviceUrl('AZURE', `https://${region}.tts.speech.microsoft.com`);
+    const base = serviceUrl('AZURE', `https://${regionOf(ctx.door.account)}.tts.speech.microsoft.com`);
     const send = (/** @type {string} */ path, /** @type {RequestInit} */ init = {}) =>
-      call(NAME, `${base}/cognitiveservices${path}`, { ...init, headers: { 'ocp-apim-subscription-key': key, 'user-agent': 'openfilm', ...init.headers } }, ctx);
+      call(NAME, `${base}/cognitiveservices${path}`, { ...init, headers: { 'ocp-apim-subscription-key': '{key}', 'user-agent': 'openfilm', ...init.headers } }, ctx);
 
     if (verb === 'voice') {
       const limit = clamp(Math.round(number(args.limit) ?? 5), 1, 100);
@@ -99,3 +99,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

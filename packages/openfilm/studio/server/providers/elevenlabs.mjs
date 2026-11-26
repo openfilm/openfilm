@@ -4,9 +4,9 @@
  * transcription. REST API (https://elevenlabs.io/docs/api-reference), key in `xi-api-key`. Audio comes as constant
  * 128 kbps MP3, so its length is known from its size.
  */
-import { billedBy, call, clamp, mp3Seconds, modelOf, needed, landing, notes, number, sampleVoice, serviceUrl, speechUpload, text, wordsFromCharacters } from './common.mjs';
+import { billedBy, call, clamp, landing, modelOf, mp3Seconds, needed, notes, number, sampleVoice, service, serviceUrl, speechUpload, text, wordsFromCharacters } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').RunContext} RunContext */
+/** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'ElevenLabs';
 /** the models it makes each kind of media with, the default first (https://elevenlabs.io/docs/models) */
@@ -23,14 +23,14 @@ const FORMAT = 'mp3_44100_128';
 
 /** A request to ElevenLabs' API with the run's key. @param {RunContext} ctx */
 const elevenlabs = (/** @type {string} */ path, ctx, /** @type {RequestInit} */ init = {}) =>
-  call(NAME, `${serviceUrl('ELEVENLABS', 'https://api.elevenlabs.io')}${path}`, { redirect: 'error', ...init, headers: { 'xi-api-key': ctx.key, ...init.headers } }, ctx);
+  call(NAME, `${serviceUrl('ELEVENLABS', 'https://api.elevenlabs.io')}${path}`, { redirect: 'error', ...init, headers: { 'xi-api-key': '{key}', ...init.headers } }, ctx);
 
 /**
  * Instant voice cloning (https://elevenlabs.io/docs/api-reference/voices/ivc/create): on a paid plan, no charge for the
  * clone itself; the account keeps it in one of its plan's custom voice slots until it is deleted.
- * @type {import('./common.mjs').VoiceClones}
+ * @type {import('openfilm/service').VoiceClones}
  */
-export const clones = {
+const ownClones = {
   async make(ctx, voice) {
     const form = new FormData();
     form.set('name', voice.name);
@@ -62,21 +62,22 @@ export const clones = {
 };
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'elevenlabs',
   name: NAME,
   env: 'ELEVENLABS_API_KEY',
+  key: { hosts: ['api.elevenlabs.io'], urls: ['OPENFILM_ELEVENLABS_URL'] },
   keysUrl: 'https://elevenlabs.io/app/settings/api-keys',
   billingUrl: 'https://elevenlabs.io/app/subscription',
   pricingUrl: 'https://elevenlabs.io/pricing/api',
   verbs: ['voice', 'tts', 'sfx', 'music', 'asr'],
   models: MODELS,
   speechFormat: 'mp3',
-  clones,
+  clones: ownClones,
   async run(verb, args, ctx) {
     const base = serviceUrl('ELEVENLABS', 'https://api.elevenlabs.io');
     const send = (/** @type {string} */ path, /** @type {RequestInit} */ init = {}, retryThrottle = false) =>
-      call(NAME, `${base}${path}`, { ...init, headers: { 'xi-api-key': ctx.key, ...init.headers } }, ctx, { retryThrottle });
+      call(NAME, `${base}${path}`, { ...init, headers: { 'xi-api-key': '{key}', ...init.headers } }, ctx, { retryThrottle });
     const post = (/** @type {string} */ path, /** @type {unknown} */ body) =>
       send(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -214,3 +215,8 @@ async function voices(args, send) {
     receipt: { provider: 'elevenlabs', voices: list.slice(0, limit).map(({ languages: _, ...v }) => v), ...notes(said) },
   };
 }
+
+const provider = service(definition);
+export default provider;
+/** Its voice clones, as the provider runs them (a door for each call). */
+export const clones = /** @type {import('openfilm/service').VoiceClones} */ (provider.clones);

@@ -6,19 +6,19 @@
  * Each query is one `/v1/search`; each page one `/v1/fetch`, as Markdown. Running out of credits answers 402
  * (common.mjs `outOfBalance`).
  */
-import { billedBy, call, serviceUrl, text } from './common.mjs';
-import { HITS, fetched, hitOf, queriesOf, searched, urlsOf } from './web.mjs';
+import { billedBy, call, fetched, hitOf, HITS, queriesOf, searched, service, serviceUrl, text, urlsOf } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Keenable';
 const MODELS = { 'web-search': [{ id: 'web', name: 'Web Search' }] };
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'keenable',
   name: NAME,
   env: 'KEENABLE_API_KEY',
+  key: { hosts: ['api.keenable.ai'], urls: ['OPENFILM_KEENABLE_URL'] },
   keysUrl: 'https://app.keenable.ai/console',
   billingUrl: 'https://app.keenable.ai/console',
   pricingUrl: 'https://keenable.ai/pricing',
@@ -28,9 +28,9 @@ export default {
   async run(verb, args, ctx) {
     const base = serviceUrl('KEENABLE', 'https://api.keenable.ai');
     /* the keyed endpoint, or with no key its public one */
-    const at = (/** @type {string} */ path) => `${base}${path}${ctx.key ? '' : '/public'}`;
-    const headers = { 'x-keenable-title': 'OpenFilm', ...(ctx.key ? { 'x-api-key': ctx.key } : {}) };
-    const cost = ctx.key ? { cost: billedBy(NAME) } : {};
+    const at = (/** @type {string} */ path) => `${base}${path}${ctx.door.keyless ? '/public' : ''}`;
+    const headers = { 'x-keenable-title': 'OpenFilm', ...(ctx.door.keyless ? {} : { 'x-api-key': '{key}' }) };
+    const cost = ctx.door.keyless ? {} : { cost: billedBy(NAME) };
 
     if (verb === 'web-search') {
       const { queries, ignored } = queriesOf(args);
@@ -64,3 +64,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

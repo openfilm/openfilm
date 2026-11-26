@@ -40,6 +40,7 @@ import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, w
 import { readable } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
 import { kindOf, modelFor, providerKey } from './keys.mjs';
+import { doorFor } from './providers/door.mjs';
 import { chooseProvider, freshProviders, isAudioGeneration, listProviders, providerSettings } from './providers/index.mjs';
 import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
@@ -197,10 +198,15 @@ export const services = () => `Media services, each used with the person's own k
   .filter((p) => p.makes)
   .sort((a, b) => a.name.localeCompare(b.name)).map((p) => `${p.name} (${p.makes})`).join(', ')}. ${WHERE_TO_CONNECT} ${ADD_ONE()}`;
 
-/** How a service that is not built in is added: a provider module of its own, read like the built-in ones. */
-const ADD_ONE = () => `A service not listed is added as a provider: ${join(addedDir(), '<id>', 'provider.mjs')}, whose default export follows `
-  + `${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} (as ${fileURLToPath(new URL('./providers/openrouter.mjs', import.meta.url))} does), `
-  + 'written from the service\'s API docs; once the person adds its key in Settings → Services, it makes media like the others, on the canvas too. '
+/**
+ * How a service that is not built in is added: a provider module of its own, read like the built-in ones, which
+ * imports what services share from the public module (OpenFilm's own import it as `openfilm/service`) by its address.
+ */
+const ADD_ONE = () => `A service not listed is added as a provider: ${join(addedDir(), '<id>', 'provider.mjs')}, whose default export is `
+  + `service({ ... }) imported from ${new URL('./providers/service.mjs', import.meta.url).href} (OpenFilm's own services import it as openfilm/service), `
+  + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and ${fileURLToPath(new URL('./providers/openrouter.mjs', import.meta.url))} does, `
+  + 'written from the service\'s API docs. It never has the key: it names the hosts its key goes to (key.hosts) and writes {key} where the docs put it '
+  + '(a header, the address), and its requests go through ctx.door (call does). Once the person adds its key in Settings → Services, it makes media like the others, on the canvas too. '
   + 'Try it with `openfilm get <verb> --via <id>`.';
 
 /** How long the person has to answer a question about spending. */
@@ -425,8 +431,10 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     clock.pause();
     try { await approved(spend, ask ? await ask(spend) : null); } finally { clock.resume(); }
   };
+  /* the person's key stays here: the run is given a door that puts it where the service says (providers/door.mjs) */
+  const keyValue = providerKey(provider, settings)?.key ?? '';
   const ctx = {
-    key: providerKey(provider, settings)?.key ?? '',
+    door: doorFor(provider, keyValue),
     model: runModel,
     root,
     signal: clock.signal,
@@ -455,7 +463,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     if (resumable(provider.id, verb) || ownAudio) {
       const identity = { verb, args: { ...args, fresh: undefined }, model: runModel ?? null, inputs: await inputVersions(root, spec, args) };
       const request = mediaTransfer(root, clock.signal)
-        .then((transfer) => transfer?.request(`${provider.id}\0${keyTag(ctx.key)}`, identity, fresh, ctx.about) ?? null);
+        .then((transfer) => transfer?.request(`${provider.id}\0${keyTag(keyValue)}`, identity, fresh, ctx.about) ?? null);
       journal = await (ownAudio ? request : request.catch(() => null));
       if (ownAudio && !journal) throw new GetError('Could not record this audio request in the project. No generation was submitted.');
       if (journal) {
@@ -858,10 +866,10 @@ async function providerTranslator(root) {
   const settings = await providerSettings();
   const provider = await chooseProvider('translate', { settings });
   if (!provider) return null;
-  const key = providerKey(provider, settings)?.key ?? '';
+  const door = doorFor(provider, providerKey(provider, settings)?.key);
   return async ({ signal = new AbortController().signal, ...job }) => {
     const result = await provider.run('translate', job, {
-      key, model: modelFor(settings, provider, 'translate'), root, signal, say: () => {}, read: (path) => readInput(root, path, false, signal),
+      door, model: modelFor(settings, provider, 'translate'), root, signal, say: () => {}, read: (path) => readInput(root, path, false, signal),
     }).catch((e) => {
       /* the person asked for it in Studio: said to them, with where to top it up */
       if (e?.code === 'balance' && e.limit) throw new Error(`The ${provider.name} key reached the spending limit set on it. Raise or remove that limit at ${provider.keysUrl}, or use another key, then try again.`);

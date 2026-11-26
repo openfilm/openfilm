@@ -5,9 +5,9 @@
  * a voice-over's words are left to Studio to spread over the line; transcription uses whisper-1, the model that times
  * each word.
  */
-import { RATIO_SIZE, billedBy, call, clamp, gifFrameSize, landing, list, madePicture, mimeOf, modelOf, needed, notes, number, pictureSize, round, serviceUrl, speechUpload, text, translatedLines, translationAsk, wavSeconds } from './common.mjs';
+import { billedBy, call, clamp, gifFrameSize, landing, list, madePicture, mimeOf, modelOf, needed, notes, number, pictureSize, RATIO_SIZE, round, service, serviceUrl, speechUpload, text, translatedLines, translationAsk, wavSeconds } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'OpenAI';
 /**
@@ -54,10 +54,11 @@ for (const model of MODELS.image) {
 const MAX_UPLOAD = 25 * 1024 * 1024;
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'openai',
   name: NAME,
   env: 'OPENAI_API_KEY',
+  key: { hosts: ['api.openai.com'], urls: ['OPENFILM_OPENAI_URL'] },
   keysUrl: 'https://platform.openai.com/api-keys',
   billingUrl: 'https://platform.openai.com/settings/organization/billing',
   pricingUrl: 'https://developers.openai.com/api/docs/pricing',
@@ -66,7 +67,7 @@ export default {
   async run(verb, args, ctx) {
     const base = serviceUrl('OPENAI', 'https://api.openai.com');
     const send = (/** @type {string} */ path, /** @type {RequestInit} */ init) =>
-      call(NAME, `${base}${path}`, { method: 'POST', ...init, headers: { authorization: `Bearer ${ctx.key}`, ...init.headers } }, ctx);
+      call(NAME, `${base}${path}`, { method: 'POST', ...init, headers: { authorization: 'Bearer {key}', ...init.headers } }, ctx);
     const post = (/** @type {string} */ path, /** @type {unknown} */ body) =>
       send(path, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -175,3 +176,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

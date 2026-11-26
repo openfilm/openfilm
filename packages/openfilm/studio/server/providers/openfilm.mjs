@@ -16,6 +16,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { idleSignal, mediaTransfer } from '../media-transfer.mjs';
 import { billedBy, call, failure, list, serviceUrl, sleep } from './common.mjs';
+import { service as defined } from './door.mjs';
 import openai from './openai.mjs';
 import google from './google.mjs';
 import fal from './fal.mjs';
@@ -198,21 +199,24 @@ const ACCOUNT = `${SITE}/account`;
 
 /**
  * Ask the service to delete its clones of these recordings (each its SHA-256): the person removed the voices made from
- * them. Throws when the service could not do it (unreachable, or one too old to know how), so it is asked again.
- * @param {string} key @param {string[]} samples
+ * them, through the door the kernel opened with their key (door.mjs doorFor). Throws when the service could not do it
+ * (unreachable, or one too old to know how), so it is asked again.
+ * @param {import('./door.mjs').Door} door @param {string[]} samples
  */
-export async function forgetVoices(key, samples) {
+export async function forgetVoices(door, samples) {
   const signal = AbortSignal.timeout(60_000);
   await (await call(NAME, `${service()}/v1/media/voices/forget`, { method: 'POST', redirect: 'error',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify({ samples }) },
-  { key, root: '', signal, say: () => {}, read: async () => new Uint8Array() })).body?.cancel();
+    headers: { authorization: 'Bearer {key}', 'content-type': 'application/json', 'idempotency-key': randomUUID() }, body: JSON.stringify({ samples }) },
+  { door, root: '', signal, say: () => {}, read: async () => new Uint8Array() })).body?.cancel();
 }
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'openfilm',
   name: NAME,
   env: 'OPENFILM_API_KEY',
+  /* its key goes to OpenFilm's service only: openfilm.dev, or the one OPENFILM_API_URL names (a local one, for developing it) */
+  key: { hosts: ['openfilm.dev'], urls: ['OPENFILM_API_URL'], valid: '^ofk_', invalid: 'An OpenFilm key starts with ofk_: connect OpenFilm in Settings → Services instead.' },
   keysUrl: ACCOUNT,
   billingUrl: ACCOUNT,
   signIn: { page: `${ACCOUNT}/connect`, token: `${SITE}/api/connect/token`, revoke: `${SITE}/api/connect/revoke` },
@@ -239,12 +243,9 @@ export default {
   },
   /* every model it runs takes MP3 speech, and it is the smallest to send */
   speechFormat: 'mp3',
-  checkKey(key) {
-    if (!key.startsWith('ofk_')) throw new Error('An OpenFilm key starts with ofk_: connect OpenFilm in Settings → Services instead.');
-  },
   async run(verb, args, ctx) {
     const base = service();
-    const headers = { authorization: `Bearer ${ctx.key}` };
+    const headers = { authorization: 'Bearer {key}' };
     const sources = await filesOf(verb, args, ctx);
     /** @type {Awaited<ReturnType<NonNullable<Awaited<ReturnType<typeof mediaTransfer>>>['request']>> | undefined} */
     let journal;
@@ -343,3 +344,5 @@ export default {
     } finally { await Promise.all(sources.map(source => source.dispose?.())); if (!returned) await journal?.release(); }
   },
 };
+
+export default defined(definition);

@@ -4,10 +4,9 @@
  * key in `X-Subscription-Token`. Each query is one request for its web results, without highlighting. Brave has no way
  * to read a page, so web pages are read here, from this machine, with no service (web.mjs `readPage`).
  */
-import { billedBy, call, serviceUrl, text } from './common.mjs';
-import { HITS, fetched, hitOf, queriesOf, readPage, searched, urlsOf } from './web.mjs';
+import { billedBy, call, fetched, hitOf, HITS, queriesOf, readPage, searched, service, serviceUrl, text, urlsOf } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Brave Search';
 const MODELS = { 'web-search': [{ id: 'web', name: 'Web Search' }] };
@@ -15,10 +14,11 @@ const MODELS = { 'web-search': [{ id: 'web', name: 'Web Search' }] };
 const MAX_QUERY = 600;
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'brave',
   name: NAME,
   env: 'BRAVE_API_KEY',
+  key: { hosts: ['api.search.brave.com'], urls: ['OPENFILM_BRAVE_URL'] },
   keysUrl: 'https://api-dashboard.search.brave.com/app/keys',
   billingUrl: 'https://api-dashboard.search.brave.com/',
   pricingUrl: 'https://brave.com/search/api/',
@@ -31,7 +31,7 @@ export default {
       const rows = await Promise.all(queries.map(async (query) => {
         const q = new URLSearchParams({ q: query.slice(0, MAX_QUERY), count: String(HITS), result_filter: 'web', text_decorations: 'false' });
         const body = /** @type {any} */ (await (await call(NAME, `${base}/res/v1/web/search?${q}`, {
-          headers: { accept: 'application/json', 'x-subscription-token': ctx.key },
+          headers: { accept: 'application/json', 'x-subscription-token': '{key}' },
         }, ctx)).json());
         const results = Array.isArray(body?.web?.results) ? body.web.results : [];
         return { query, hits: results.map((/** @type {any} */ r) => hitOf({ title: r?.title, url: r?.url, excerpt: text(r?.description), publishedAt: r?.page_age })) };
@@ -54,3 +54,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

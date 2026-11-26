@@ -7,7 +7,10 @@
  * The audio comes as 24 kHz PCM, so each turn's start and end are exact; they are the transcript's cues.
  */
 import { randomUUID } from 'node:crypto';
-import { call, landing, needed, list, serviceUrl, sleep, text, wav } from './common.mjs';
+import { call, landing, list, needed, serviceUrl, sleep, text, wav, withDoor } from 'openfilm/service';
+
+/** Where a Doubao Speech key goes: its own host, or an OPENFILM_DOUBAO_*_URL the person set (doubao.mjs declares it). */
+export const DOUBAO_KEY = { hosts: ['openspeech.bytedance.com'], urls: ['OPENFILM_DOUBAO_URL', 'OPENFILM_DOUBAO_ASR_URL', 'OPENFILM_DOUBAO_AUDIO_URL', 'OPENFILM_DOUBAO_TTS_URL', 'OPENFILM_DOUBAO_PODCAST_URL'] };
 
 /** The model, as OpenFilm names it; Doubao's resource for it. */
 export const DIALOGUE_MODEL = 'seed-podcast';
@@ -109,8 +112,14 @@ export function usageOf(usages) {
   return any ? { text: textTokens, audio } : null;
 }
 
-/** @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx */
-export async function doubaoDialogue(args, ctx) {
+/**
+ * A dialogue spoken, through the run's door (or one made for a caller that hands the key, as the cloud does).
+ * @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx
+ */
+export const doubaoDialogue = (args, ctx) => speak(args, withDoor(ctx, { name: 'Doubao', key: DOUBAO_KEY }));
+
+/** @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx */
+async function speak(args, ctx) {
   const pair = pairOf(args.voice);
   if (!pair) throw new Error('--voice: a dialogue takes two voices, as "a+b" or --voice given twice.');
   const turns = turnsOf(needed(args, 'text'));
@@ -127,12 +136,12 @@ export async function doubaoDialogue(args, ctx) {
   }
 }
 
-/** One request for the dialogue. @param {[string, string]} pair @param {{ who: 0 | 1, text: string }[]} turns @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx */
+/** One request for the dialogue. @param {[string, string]} pair @param {{ who: 0 | 1, text: string }[]} turns @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx */
 async function dialogue(pair, turns, args, ctx) {
   const requestId = randomUUID();
   const res = await call('Doubao', serviceUrl('DOUBAO_PODCAST', 'https://openspeech.bytedance.com/api/v3/podcast/sse'), {
     method: 'POST', redirect: 'error',
-    headers: { 'content-type': 'application/json', 'X-Api-Key': ctx.key, 'X-Api-Resource-Id': RESOURCE, 'X-Api-Request-Id': requestId },
+    headers: { 'content-type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Resource-Id': RESOURCE, 'X-Api-Request-Id': requestId },
     /* no intro or outro music: a dialogue in a film is its lines (Doubao adds 7 s of intro music unless told not to) */
     body: JSON.stringify({ action: 3, use_head_music: false, use_tail_music: false, nlp_texts: turns.map((t) => ({ speaker: pair[t.who], text: t.text })),
       audio_config: { format: 'pcm', sample_rate: 24000 } }),

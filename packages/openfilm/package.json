@@ -39,6 +39,7 @@
     "./skills-cli": "./src/skills-cli.mjs",
     "./system-prompt": "./src/system-prompt.mjs",
     "./studio": "./studio/server/server.mjs",
+    "./service": "./studio/server/providers/service.mjs",
     "./desktop-account": "./studio/server/account.mjs",
     "./studio-ui/*": "./studio/ui/src/*",
     "./package.json": "./package.json"

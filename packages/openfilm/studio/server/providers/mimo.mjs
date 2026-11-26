@@ -16,9 +16,9 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { billedBy, call, clamp, landing, modelOf, needed, noBalance, notes, number, round, serviceUrl, text, wavSeconds, wordsFromCharacters } from './common.mjs';
+import { billedBy, call, clamp, landing, modelOf, needed, noBalance, notes, number, round, service, serviceUrl, text, wavSeconds, wordsFromCharacters } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Xiaomi MiMo';
 /** the models it makes each kind of media with, the default first (https://platform.xiaomimimo.com/docs) */
@@ -39,15 +39,20 @@ const MIN_STRETCH = 0.7;
 /** the longest stretch asked for at once */
 const MAX_STRETCH = 30;
 
-/** Where a key answers: a Token Plan key (tp-…) at its gateway, a platform key (sk-…) at the pay-as-you-go API. */
-export const baseFor = (/** @type {string} */ key) =>
-  key.startsWith('tp-') ? 'https://token-plan-cn.xiaomimimo.com' : 'https://api.xiaomimimo.com';
+/**
+ * Where a key answers, by its plan: a Token Plan key (tp-…) at its gateway, a platform key (sk-…) at the pay-as-you-go
+ * API. The door reads the plan off the key (its shape's `plan`) and gives it as `account.plan`; a key's prefix as
+ * written (`tp-…`) says the same.
+ */
+const tokenPlan = (/** @type {string | undefined} */ plan) => plan === 'tp' || String(plan ?? '').startsWith('tp-');
+export const baseFor = (/** @type {string | undefined} */ plan) =>
+  tokenPlan(plan) ? 'https://token-plan-cn.xiaomimimo.com' : 'https://api.xiaomimimo.com';
 
 /** What MiMo says when a key cannot work where it was sent, or the plan has nothing left. */
-function guided(/** @type {unknown} */ e, /** @type {string} */ key) {
+function guided(/** @type {unknown} */ e, /** @type {string | undefined} */ plan) {
   const said = String(/** @type {Error} */ (e)?.message ?? e);
   /* a Token Plan key answered 401: it went where it was told (an OPENFILM_MIMO_URL), not where it belongs */
-  if (/\(401\)/.test(said) && key.startsWith('tp-')) {
+  if (/\(401\)/.test(said) && tokenPlan(plan)) {
     return new Error(`${said} A Token Plan key answers at https://token-plan-cn.xiaomimimo.com; check OPENFILM_MIMO_URL is not pointing it elsewhere.`);
   }
   /* the plan's quota used up answers 429 */
@@ -125,10 +130,11 @@ function joined(parts) {
 }
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'mimo',
   name: NAME,
   env: 'MIMO_API_KEY',
+  key: { hosts: ['api.xiaomimimo.com', 'token-plan-cn.xiaomimimo.com'], urls: ['OPENFILM_MIMO_URL'], shape: '^(?<key>(?<plan>tp|sk)-.*)$' },
   keysUrl: 'https://platform.xiaomimimo.com/console/api-keys',
   billingUrl: 'https://platform.xiaomimimo.com/console/recharge',
   pricingUrl: 'https://mimo.mi.com/docs/price',
@@ -136,12 +142,13 @@ export default {
   models: MODELS,
   speechFormat: 'mp3',
   async run(verb, args, ctx) {
-    const base = serviceUrl('MIMO', baseFor(ctx.key));
+    const plan = ctx.door.account.plan;
+    const base = serviceUrl('MIMO', baseFor(plan));
     const send = (/** @type {Record<string, unknown>} */ payload) =>
       call(NAME, `${base}/v1/chat/completions`, {
         method: 'POST', signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(TIMEOUT_MS)]),
-        headers: { 'content-type': 'application/json', 'api-key': ctx.key }, body: JSON.stringify(payload),
-      }, ctx).catch((e) => { throw guided(e, ctx.key); });
+        headers: { 'content-type': 'application/json', 'api-key': '{key}' }, body: JSON.stringify(payload),
+      }, ctx).catch((e) => { throw guided(e, plan); });
     /** @returns {Promise<any>} */
     const answered = async (/** @type {Record<string, unknown>} */ payload) => {
       const res = await send(payload);
@@ -224,3 +231,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

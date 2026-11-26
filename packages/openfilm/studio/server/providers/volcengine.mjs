@@ -6,9 +6,9 @@
  * tokens it made, which its answer reports (`usage.completion_tokens`); the receipt carries them as `tokens`. A picture
  * comes in the answer, billed by its size and the pictures it was made from.
  */
-import { RATIO_SIZE, billedBy, call, clamp, dataUri, download, landing, list, madePicture, mediaSeconds, modelOf, mp4Facts, needed, notes, number, pictureSize, serviceUrl, sleep, text } from './common.mjs';
+import { billedBy, call, clamp, dataUri, download, landing, list, madePicture, mediaSeconds, modelOf, mp4Facts, needed, notes, number, pictureSize, RATIO_SIZE, service, serviceUrl, sleep, text } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').RunContext} RunContext */
+/** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'Volcengine';
 /** How often a clip that is still being made is asked about (tests make it short). */
@@ -48,7 +48,7 @@ const VIDEO = {
 export function videoModelSpec(/** @type {string} */ id, canLink = false) {
   const v = VIDEO[id];
   if (!v) return undefined;
-  return /** @type {import('./contract.mjs').ModelSpec} */ ({
+  return /** @type {import('openfilm/service').ModelSpec} */ ({
     ratios: RATIOS, seconds: v.seconds, refs: v.refs, frames: true, sizes: v.sizes,
     ...(canLink ? { voice: v.voice, clip: v.clips, ...(v.voiceNeedsVisual ? { voiceNeedsVisual: true } : {}) } : {}),
   });
@@ -76,10 +76,11 @@ function sizeOf(/** @type {string[]} */ sizes, /** @type {string} */ asked) {
 const ACCOUNT = /AccountOverdue|InsufficientBalance|insufficient balance|overdue|ModelNotOpen|not activated|欠费|余额不足/i;
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'volcengine',
   name: NAME,
   env: 'ARK_API_KEY',
+  key: { hosts: ['ark.cn-beijing.volces.com', 'ark.cn-shanghai.volces.com'], urls: ['OPENFILM_ARK_URL'] },
   keysUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
   pricingUrl: 'https://www.volcengine.com/docs/82379/1544106',
   billingUrl: 'https://console.volcengine.com/finance/account-overview',
@@ -98,7 +99,8 @@ export default {
 };
 
 const tasks = () => `${serviceUrl('ARK', 'https://ark.cn-beijing.volces.com')}/api/v3/contents/generations/tasks`;
-const auth = (/** @type {RunContext} */ ctx) => ({ authorization: `Bearer ${ctx.key}` });
+/** Where its key goes (the door puts it there). */
+const AUTH = { authorization: 'Bearer {key}' };
 
 /**
  * A recording or a clip as an address Ark fetches it from: Ark takes them from a web address only.
@@ -173,7 +175,7 @@ async function video(args, ctx) {
   };
 
   /* a job taken before (saved, the run started again) is waited for, never submitted and paid again */
-  const created = /** @type {any} */ (ctx.resume ?? await (await call(NAME, tasks(), { method: 'POST', headers: { ...auth(ctx), 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx)).json());
+  const created = /** @type {any} */ (ctx.resume ?? await (await call(NAME, tasks(), { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx)).json());
   const id = text(created?.id);
   if (!id) throw new Error(`${NAME} did not take the request.`);
   await ctx.checkpoint?.(created);
@@ -181,7 +183,7 @@ async function video(args, ctx) {
   while (state?.status !== 'succeeded') {
     if (['failed', 'expired', 'cancelled'].includes(state?.status)) throw new Error(`${NAME} could not make it: ${text(state.error?.message) || text(state.error?.code) || state.status}`);
     await sleep(polling.ms, ctx.signal);
-    state = /** @type {any} */ (await (await call(NAME, `${tasks()}/${encodeURIComponent(id)}`, { headers: auth(ctx) }, ctx)).json());
+    state = /** @type {any} */ (await (await call(NAME, `${tasks()}/${encodeURIComponent(id)}`, { headers: AUTH }, ctx)).json());
   }
   const address = text(state.content?.video_url);
   if (!address) throw new Error(`${NAME} made it but gave no file.`);
@@ -242,7 +244,7 @@ async function image(args, ctx) {
     response_format: 'b64_json', watermark: false, ...(images.length ? { image: images } : {}),
   };
   const url = `${serviceUrl('ARK', 'https://ark.cn-beijing.volces.com')}/api/v3/images/generations`;
-  const response = await call(NAME, url, { method: 'POST', headers: { ...auth(ctx), 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx).catch((error) => {
+  const response = await call(NAME, url, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx).catch((error) => {
     if (error?.status === 400 && /timeout while downloading/i.test(error.message)) {
       error.message = 'Volcengine timed out downloading a Seedream reference image. Try again or use a smaller reference image.';
     }
@@ -255,3 +257,5 @@ async function image(args, ctx) {
   /* what Ark bills it by: the picture's size, and each picture it was made from */
   return { ...made, receipt: { ...made.receipt, size, ...(refs.length ? { refs: refs.length } : {}) }, cost: billedBy(NAME) };
 }
+
+export default service(definition);

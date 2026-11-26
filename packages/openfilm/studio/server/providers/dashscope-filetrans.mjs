@@ -2,13 +2,13 @@
 /** DashScope Filetrans uses private, temporary OSS objects for local recordings. */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { mediaSeconds } from './common.mjs';
+import { mediaSeconds } from 'openfilm/service';
 import { ask } from './dashscope.mjs';
 
 const NAME = 'Alibaba Cloud Model Studio';
 
-/** @typedef {{ key: string, url: URL }} Auth */
-/** @typedef {import('./contract.mjs').RunContext} RunContext */
+/** Where the run's key answers (dashscope.mjs `credentials`); the key goes there through the run's door. @typedef {{ url: URL }} Auth */
+/** @typedef {import('openfilm/service').RunContext} RunContext */
 
 const TASK_ID = /^[a-f0-9-]{16,80}$/i;
 const OSS_HOST = /^dashscope-[a-z0-9-]+\.oss-[a-z0-9-]+\.aliyuncs\.com$/;
@@ -38,7 +38,7 @@ async function dashscope(auth, path, ctx, body) {
   const response = await ask(new URL('/api/v1' + path, auth.url), {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
-      Authorization: `Bearer ${auth.key}`,
+      Authorization: 'Bearer {key}',
       ...(body === undefined ? {} : {
         'Content-Type': 'application/json', 'X-DashScope-Async': 'enable', 'X-DashScope-OssResourceResolve': 'enable',
       }),

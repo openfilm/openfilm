@@ -7,9 +7,9 @@
  * model is given go inline, as data: URIs.
  */
 import { extname } from 'node:path';
-import { RATIO_SIZE, billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, needed, notes, number, ownAddress, pictureSize, pngOnly, round, serviceUrl, sleep, text, wavSeconds } from './common.mjs';
+import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, needed, notes, number, ownAddress, pictureSize, pngOnly, RATIO_SIZE, round, service, serviceUrl, sleep, text, wavSeconds } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').RunContext} RunContext */
+/** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'fal.ai';
 /** the models it makes each kind of media with, the default first (each model's page on fal.ai/models) */
@@ -117,10 +117,11 @@ const INLINE_MAX = 10 * 1024 * 1024;
 export const polling = { ms: { image: 1000, audio: 2000, video: 5000 } };
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'fal',
   name: NAME,
   env: 'FAL_KEY',
+  key: { hosts: ['queue.fal.run', 'rest.alpha.fal.ai'], urls: ['OPENFILM_FAL_URL', 'OPENFILM_FAL_REST_URL'] },
   keysUrl: 'https://fal.ai/dashboard/keys',
   billingUrl: 'https://fal.ai/dashboard/billing',
   pricingUrl: 'https://fal.ai/pricing',
@@ -325,7 +326,7 @@ async function clipUrl(clip, ctx) {
   try {
     const rest = serviceUrl('FAL_REST', 'https://rest.alpha.fal.ai');
     const started = /** @type {any} */ (await (await call(NAME, `${rest}/storage/upload/initiate?storage_type=fal-cdn-v3`, {
-      method: 'POST', headers: { authorization: `Key ${ctx.key}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { authorization: 'Key {key}', 'content-type': 'application/json' },
       body: JSON.stringify({ content_type: type, file_name: clip.split('/').pop() }),
     }, ctx)).json());
     if (!text(started?.upload_url) || !text(started?.file_url)) throw new Error('no upload address');
@@ -376,7 +377,7 @@ async function sound(verb, args, ctx) {
  * @param {string} model @param {Record<string, unknown>} input @param {RunContext} ctx @param {number} every
  */
 async function queued(model, input, ctx, every) {
-  const auth = { authorization: `Key ${ctx.key}` };
+  const auth = { authorization: 'Key {key}' };
   const base = serviceUrl('FAL', 'https://queue.fal.run');
   /* a job taken before (saved, the run started again) is waited for, never submitted and paid again */
   const job = ctx.resume ?? await (await call(NAME, `${base}/${model}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(input) }, ctx)).json();
@@ -386,7 +387,7 @@ async function queued(model, input, ctx, every) {
   const statusUrl = ownAddress(NAME, job.status_url, base);
   const responseUrl = ownAddress(NAME, job.response_url, base);
   const cancelUrl = text(job.cancel_url) ? ownAddress(NAME, job.cancel_url, base) : null;
-  const cancel = () => { if (ctx.checkpoint) return; if (cancelUrl) fetch(cancelUrl, { method: 'PUT', headers: auth }).then((r) => r.body?.cancel(), () => {}); };
+  const cancel = () => { if (ctx.checkpoint) return; if (cancelUrl) ctx.door.fetch(cancelUrl, { method: 'PUT', headers: auth }).then((r) => r.body?.cancel(), () => {}); };
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
     for (;;) {
@@ -407,3 +408,5 @@ async function queued(model, input, ctx, every) {
     ctx.signal.removeEventListener('abort', cancel);
   }
 }
+
+export default service(definition);

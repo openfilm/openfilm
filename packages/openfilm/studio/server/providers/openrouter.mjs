@@ -6,9 +6,9 @@
  * until it is done, then its file. Pictures normally go inline; large HeyGen inputs use the file relay. What a run cost, as OpenRouter
  * reports it, goes in its receipt as `usd` (Studio leaves it out of what the agent reads).
  */
-import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pictureSize, pngOnly, serviceUrl, sleep, text } from './common.mjs';
+import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pictureSize, pngOnly, service, serviceUrl, sleep, text } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').RunContext} RunContext */
+/** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'OpenRouter';
 /** How often a clip that is still being made is asked about (tests make it short). */
@@ -105,7 +105,7 @@ export function videoModelSpec(/** @type {string} */ id, canLink = false) {
   const v = VIDEO[id];
   if (!v) return undefined;
   const acceptsMedia = canLink || v.inline;
-  return /** @type {import('./contract.mjs').ModelSpec} */ ({
+  return /** @type {import('openfilm/service').ModelSpec} */ ({
     ratios: v.ratios, ...(v.only ? { only: v.only } : v.seconds ? { seconds: v.seconds } : {}),
     refs: v.refs, frames: v.frames ?? true,
     ...(acceptsMedia && v.voice ? { voice: v.voice } : {}), ...(acceptsMedia && v.clip ? { clip: v.clips ?? 1 } : {}),
@@ -148,10 +148,11 @@ async function addressOf(path, flag, spec, ctx) {
 const reported = (/** @type {any} */ usage) => (typeof usage?.cost === 'number' && usage.cost >= 0 ? { usd: usage.cost } : {});
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'openrouter',
   name: NAME,
   env: 'OPENROUTER_API_KEY',
+  key: { hosts: ['openrouter.ai'], urls: ['OPENFILM_OPENROUTER_URL'] },
   keysUrl: 'https://openrouter.ai/settings/keys',
   pricingUrl: 'https://openrouter.ai/pricing',
   billingUrl: 'https://openrouter.ai/settings/credits',
@@ -165,10 +166,12 @@ export default {
     if (verb === 'video') return video(args, ctx);
     throw new Error(`${NAME} does not do ${verb}.`);
   },
+  renewResult: (/** @type {any} */ receipt, /** @type {RunContext} */ ctx) => renew(receipt, ctx),
 };
 
 const base = () => serviceUrl('OPENROUTER', 'https://openrouter.ai');
-const auth = (/** @type {RunContext} */ ctx) => ({ authorization: `Bearer ${ctx.key}` });
+/** Where its key goes (the door puts it there). */
+const AUTH = { authorization: 'Bearer {key}' };
 
 /**
  * A picture from a prompt, in the shape and size asked, or from pictures given (`--ref`, as references). OpenAI's
@@ -206,7 +209,7 @@ async function picture(args, ctx) {
     ...(has && args.transparent ? { background: 'transparent', output_format: 'png' } : {}),
     ...(refs.length ? { input_references: await Promise.all(refs.map(async (r) => ({ type: 'image_url', image_url: { url: await dataUri(r, ctx) } }))) } : {}),
   };
-  const res = await call(NAME, `${base()}/api/v1/images`, { method: 'POST', headers: { ...auth(ctx), 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx);
+  const res = await call(NAME, `${base()}/api/v1/images`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx);
   const answer = /** @type {any} */ (await res.json());
   const image = answer?.data?.[0];
   if (!text(image?.b64_json)) throw new Error(`${NAME} answered without a picture.`);
@@ -326,7 +329,7 @@ async function video(args, ctx) {
 
   const root = base();
   /* a job taken before (saved, the run started again) is waited for, never submitted and paid again */
-  const job = /** @type {any} */ (ctx.resume ?? await (await call(NAME, `${root}/api/v1/videos`, { method: 'POST', headers: { ...auth(ctx), 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx)).json());
+  const job = /** @type {any} */ (ctx.resume ?? await (await call(NAME, `${root}/api/v1/videos`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx)).json());
   if (!text(job?.id)) throw new Error(`${NAME} did not take the request.`);
   await ctx.checkpoint?.(job);
   /* its own addresses, which the key goes to: on its origin only */
@@ -335,15 +338,15 @@ async function video(args, ctx) {
   while (state?.status !== 'completed') {
     if (['failed', 'cancelled', 'expired'].includes(state?.status)) throw new Error(`${NAME} could not make it: ${text(state.error) || state.status}`);
     await sleep(polling.ms, ctx.signal);
-    state = /** @type {any} */ (await (await call(NAME, pollUrl, { headers: auth(ctx) }, ctx)).json());
+    state = /** @type {any} */ (await (await call(NAME, pollUrl, { headers: AUTH }, ctx)).json());
   }
   const signed = text(state.urls?.[0]);
   let bytes = null, file;
   if (ctx.handOff && signed) file = { path, url: signed, type: 'video/mp4' };
   else {
     const address = ownAddress(NAME, text(state.unsigned_urls?.[0]) || `${root}/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`, root);
-    if (ctx.handOff && ctx.keep) file = await ctx.keep(path, await call(NAME, address, { headers: auth(ctx) }, ctx));
-    else { bytes = (await download(NAME, address, ctx, { headers: auth(ctx) })).bytes; file = { path, bytes }; }
+    if (ctx.handOff && ctx.keep) file = await ctx.keep(path, await call(NAME, address, { headers: AUTH }, ctx));
+    else { bytes = (await download(NAME, address, ctx, { headers: AUTH })).bytes; file = { path, bytes }; }
   }
   /* its length and size as made, when the file says (a continued clip may come back longer than asked) */
   const facts = bytes ? mp4Facts(bytes) : null;
@@ -369,9 +372,14 @@ async function video(args, ctx) {
 
 /** Renew a stored video's signed URL by polling its existing job; never submit a generation. */
 /** @param {any} receipt @param {RunContext} ctx */
-export async function renewResult(receipt, ctx) {
+async function renew(receipt, ctx) {
   if (typeof receipt?.taskId !== 'string') return null;
-  const state = await (await call(NAME, `${base()}/api/v1/videos/${encodeURIComponent(receipt.taskId)}`, { headers: auth(ctx) }, ctx)).json();
+  const state = await (await call(NAME, `${base()}/api/v1/videos/${encodeURIComponent(receipt.taskId)}`, { headers: AUTH }, ctx)).json();
   const url = text(state.urls?.[0]);
   return url ? { path: receipt.src, url, type: 'video/mp4' } : null;
 }
+
+const provider = service(definition);
+export default provider;
+/** Renew a stored video's signed URL by polling its existing job; never submit a generation (a door for the call). */
+export const renewResult = /** @type {(receipt: any, ctx: { key?: string, door?: import('openfilm/service').Door, signal: AbortSignal }) => Promise<{ path: string, url: string, type: string } | null>} */ (provider.renewResult);

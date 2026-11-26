@@ -2,7 +2,7 @@
 /** Doubao Speech's HTTP TTS v3 (TTS 2.0) with its stock voices. */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { billedBy, call, landing, needed, serviceUrl, wav, wavSeconds } from './common.mjs';
+import { billedBy, call, landing, needed, serviceUrl, wav, wavSeconds } from 'openfilm/service';
 
 /** `dialogue`: the model that speaks two voices taking turns (doubao-dialogue.mjs); a run with two voices takes it. */
 export const DOUBAO_TTS_MODELS = [
@@ -19,7 +19,7 @@ export const DOUBAO_VOICES = /** @type {{ provider: string, id: string, name: st
   catch { return []; }
 })());
 
-/** @param {Record<string, unknown>} args @param {import('./contract.mjs').RunContext} ctx */
+/** @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx */
 export async function doubaoTts(args, ctx) {
   const said = needed(args, 'text');
   const voice = needed(args, 'voice');
@@ -29,7 +29,7 @@ export async function doubaoTts(args, ctx) {
   const language = String(args.language || DOUBAO_VOICES.find((v) => v.id === voice)?.language || '').toLowerCase();
   const subtitles = (!language || /^(zh|en)(-|$)/.test(language)) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Arabic}\p{Script=Cyrillic}]/u.test(said);
   const res = await call('Doubao', serviceUrl('DOUBAO_TTS', 'https://openspeech.bytedance.com/api/v3/tts/unidirectional'), {
-    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': ctx.key,
+    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': '{key}',
       'X-Api-Resource-Id': model, 'X-Api-Request-Id': requestId },
     body: JSON.stringify({ req_params: { text: said, speaker: voice,
       audio_params: { format: 'pcm', sample_rate: 24000, ...(subtitles ? { enable_subtitle: true } : {}) } } }),

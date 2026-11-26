@@ -6,9 +6,9 @@
  * parts cut at its sentences: their MP3s (constant 128 kbps) join as they are and their words move along by the
  * length of the parts before them. The language is the text's own (Inworld finds it).
  */
-import { billedBy, call, clamp, landing, modelOf, mp3Seconds, needed, notes, number, round, sampleVoice, serviceUrl, text, wavFirst, wordsFromTokens } from './common.mjs';
+import { billedBy, call, clamp, landing, modelOf, mp3Seconds, needed, notes, number, round, sampleVoice, service, serviceUrl, text, wavFirst, wordsFromTokens } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Inworld';
 /** the models it makes each kind of media with, the default first (https://docs.inworld.ai/tts/tts-models) */
@@ -41,16 +41,16 @@ export function parts(said, max = MAX_TEXT) {
   return out;
 }
 
-/** A request to Inworld's API with the run's key, its answer as JSON. @param {import('./contract.mjs').RunContext} ctx */
+/** A request to Inworld's API with the run's key, its answer as JSON. @param {import('openfilm/service').RunContext} ctx */
 const inworld = async (/** @type {string} */ path, ctx, /** @type {RequestInit} */ init = {}) =>
-  /** @type {any} */ (await (await call(NAME, `${serviceUrl('INWORLD', 'https://api.inworld.ai')}${path}`, { redirect: 'error', ...init, headers: { authorization: `Basic ${ctx.key}`, ...init.headers } }, ctx)).json());
+  /** @type {any} */ (await (await call(NAME, `${serviceUrl('INWORLD', 'https://api.inworld.ai')}${path}`, { redirect: 'error', ...init, headers: { authorization: 'Basic {key}', ...init.headers } }, ctx)).json());
 
 /**
  * Instant voice cloning (https://docs.inworld.ai/tts/instant-voice-cloning): a voice from up to 30 s of speech (the
  * rest is cut), free; the workspace keeps it until it is deleted, counted among its plan's custom voices.
- * @type {import('./common.mjs').VoiceClones}
+ * @type {import('openfilm/service').VoiceClones}
  */
-export const clones = {
+const ownClones = {
   async make(ctx, voice) {
     const body = await inworld('/voices/v1/voices:clone', ctx, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -72,20 +72,21 @@ export const clones = {
 };
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'inworld',
   name: NAME,
   env: 'INWORLD_API_KEY',
+  key: { hosts: ['api.inworld.ai'], urls: ['OPENFILM_INWORLD_URL'] },
   keysUrl: 'https://platform.inworld.ai/api-keys',
   pricingUrl: 'https://inworld.ai/pricing',
   billingUrl: 'https://platform.inworld.ai/billing',
   verbs: ['voice', 'tts'],
   models: MODELS,
-  clones,
+  clones: ownClones,
   async run(verb, args, ctx) {
     const base = serviceUrl('INWORLD', 'https://api.inworld.ai');
     const send = async (/** @type {string} */ path, /** @type {RequestInit} */ init = {}) =>
-      /** @type {any} */ (await (await call(NAME, `${base}${path}`, { ...init, headers: { authorization: `Basic ${ctx.key}`, ...init.headers } }, ctx)).json());
+      /** @type {any} */ (await (await call(NAME, `${base}${path}`, { ...init, headers: { authorization: 'Basic {key}', ...init.headers } }, ctx)).json());
 
     if (verb === 'voice') return voices(args, send);
     if (verb === 'tts') {
@@ -168,3 +169,8 @@ async function voices(args, send) {
     receipt: { provider: 'inworld', voices: found.slice(0, limit).map((/** @type {any} */ v) => ({ voiceId: v.voiceId, name: v.name, language: v.language, gender: v.gender, description: v.description })), ...notes(said) },
   };
 }
+
+const provider = service(definition);
+export default provider;
+/** Its voice clones, as the provider runs them (a door for each call). */
+export const clones = /** @type {import('openfilm/service').VoiceClones} */ (provider.clones);

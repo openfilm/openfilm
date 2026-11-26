@@ -5,9 +5,9 @@
  * servers; the largest one a key gets (`largeImageURL`, up to 1280 px) is downloaded here, as Pixabay asks (its
  * addresses are not for linking to). Each picture says who made it and its page, the credit Pixabay asks for.
  */
-import { call, clamp, foundClips, foundPictures, landing, needed, number, serviceUrl, text } from './common.mjs';
+import { call, clamp, foundClips, foundPictures, landing, needed, number, service, serviceUrl, text } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Pixabay';
 /** what it finds, as its `image_type` */
@@ -20,10 +20,11 @@ const MODELS = {
 const MAX_QUERY = 100;
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'pixabay',
   name: NAME,
   env: 'PIXABAY_API_KEY',
+  key: { hosts: ['pixabay.com'], urls: ['OPENFILM_PIXABAY_URL'] },
   /* the key is shown on its API page once signed in */
   keysUrl: 'https://pixabay.com/api/docs/',
   billingUrl: 'https://pixabay.com/api/docs/',
@@ -38,7 +39,7 @@ export default {
     const said = prompt.length > MAX_QUERY ? [`Pixabay searches ${MAX_QUERY} characters at most: the prompt was cut there`] : [];
     const type = MODELS[verb].find((m) => m.id === ctx.model)?.id ?? MODELS[verb][0].id;
     const query = new URLSearchParams({
-      key: ctx.key, q: prompt.slice(0, MAX_QUERY), [videos ? 'video_type' : 'image_type']: type, safesearch: 'true',
+      key: '{key}', q: prompt.slice(0, MAX_QUERY), [videos ? 'video_type' : 'image_type']: type, safesearch: 'true',
       /* a few more than asked, so one that cannot be downloaded has a stand-in */
       per_page: String(clamp(Math.round(number(args.n) ?? 1) + 2, 3, 200)),
     });
@@ -64,3 +65,5 @@ export default {
     return foundPictures({ service: NAME, provider: 'pixabay', args, hits, notes: said }, ctx);
   },
 };
+
+export default service(definition);

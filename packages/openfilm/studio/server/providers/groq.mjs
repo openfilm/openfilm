@@ -5,9 +5,9 @@
  * 200 characters at a time, as WAV, with no word timings: a voice-over's words are left to Studio to spread over the
  * line.
  */
-import { billedBy, call, clamp, landing, modelOf, needed, notes, number, round, serviceUrl, speechUpload, text, wavSeconds } from './common.mjs';
+import { billedBy, call, clamp, landing, modelOf, needed, notes, number, round, service, serviceUrl, speechUpload, text, wavSeconds } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'Groq';
 /** the models it makes each kind of media with, the default first (https://console.groq.com/docs/models) */
@@ -28,10 +28,11 @@ const MAX_TEXT = 200;
 const MAX_UPLOAD = 100 * 1024 * 1024;
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'groq',
   name: NAME,
   env: 'GROQ_API_KEY',
+  key: { hosts: ['api.groq.com'], urls: ['OPENFILM_GROQ_URL'] },
   keysUrl: 'https://console.groq.com/keys',
   billingUrl: 'https://console.groq.com/settings/billing',
   pricingUrl: 'https://console.groq.com/docs/models',
@@ -40,7 +41,7 @@ export default {
   async run(verb, args, ctx) {
     const base = serviceUrl('GROQ', 'https://api.groq.com');
     const send = (/** @type {string} */ path, /** @type {RequestInit} */ init) =>
-      call(NAME, `${base}/openai/v1${path}`, { method: 'POST', ...init, headers: { authorization: `Bearer ${ctx.key}`, ...init.headers } }, ctx);
+      call(NAME, `${base}/openai/v1${path}`, { method: 'POST', ...init, headers: { authorization: 'Bearer {key}', ...init.headers } }, ctx);
 
     if (verb === 'voice') {
       const model = modelOf(MODELS, 'tts', ctx);
@@ -96,3 +97,5 @@ export default {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+export default service(definition);

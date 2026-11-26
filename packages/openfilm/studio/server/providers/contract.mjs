@@ -61,6 +61,10 @@
  */
 
 /**
+ * `door`: what its requests go through (door.mjs): the person's key is put where a request writes `{key}`, and only
+ * for an address of the service's own; a service never has the key itself (`key` is for callers that hand one, as
+ * OpenFilm's cloud does, and is never read by the service: `service()` makes a door of it). `door.account`: what was
+ * pasted beside the key that is not secret (a region, a host, a plan), by the names the service's key shape gives.
  * `read`: a project file's bytes (for `asr`, the speech alone: a small mono copy, in `speechFormat` when requested).
  * `link`: a temporary web (https) address of a project file, for a service that fetches what it is given from an
  * address only; there only when the run can make one (OpenFilm's service: kept until the run ends, then deleted).
@@ -72,7 +76,8 @@
  * restart): the provider waits for it instead of submitting it again and charging twice. `scope`: whose run it is, where
  * one key runs for many people (OpenFilm's service): a voice cloned from a run's recording is kept apart by it.
  * @typedef {{
- *   key: string,
+ *   door: import('./door.mjs').Door,
+ *   key?: string,
  *   model?: string,
  *   root: string,
  *   signal: AbortSignal,
@@ -129,6 +134,8 @@
  *   id: string,
  *   name: string,
  *   env: string,
+ *   key?: import('./door.mjs').KeySpec,
+ *   checkAccount?: (account: Readonly<Record<string, string>>) => void,
  *   keysUrl: string,
  *   billingUrl: string,
  *   pricingUrl?: string,
@@ -142,13 +149,18 @@
  *   speechFormat?: 'mp3',
  *   run: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<RunResult>,
  *   clones?: import('./common.mjs').VoiceClones,
+ *   renewResult?: (receipt: any, ctx: RunContext) => Promise<{ path: string, url: string, type?: string } | null>,
  *   added?: boolean,
  * }} Provider
  * `models`: the models it can make each kind of media with, its default first, each with the name people know it by
  * (Settings → Services shows "ElevenLabs · Eleven v4") and, for pictures and clips, what it makes (`spec`), so the
  * canvas offers only that. A voice-over model with `dialogue` speaks two voices taking turns, and only so.
- * `checkKey`: throws a sentence when a pasted key cannot work as it is (Azure's must carry its region), shown where it
- * is pasted instead of at the first run. Only for what the provider knows without calling anyone: it must not fetch.
+ * `key`: how its key is used (door.mjs KeySpec): the hosts it goes to, the OPENFILM_<NAME>_URL variables that may
+ * point it elsewhere, the shape of what is pasted (Azure's `<region>:<key>`), a pattern the key matches, a signature
+ * the door makes with it. Its code writes `{key}` where the key goes and sends through `ctx.door`.
+ * `checkAccount`: throws a sentence when what was pasted beside the key cannot work (Azure's region), shown where it is
+ * pasted instead of at the first run. Only for what the provider knows without calling anyone: it must not fetch.
+ * `checkKey`: the whole pasted key held to the provider's rules (`service()` makes it from `key` and `checkAccount`).
  * `signIn`: connected by signing in on the provider's website instead of pasting a key (sign-in.mjs); the key it
  * gives is kept like a pasted one.
  * `refresh`: its `models` (and `verbs`) are what its service offers now, asked again before they are shown or used

@@ -5,16 +5,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { billedBy, call, failure, mediaSeconds, modelOf, needed, noBalance, serviceUrl } from './common.mjs';
+import { billedBy, call, failure, mediaSeconds, modelOf, needed, noBalance, service, serviceUrl } from 'openfilm/service';
 import { fileTranscription } from './dashscope-filetrans.mjs';
 
-/** @typedef {import('./contract.mjs').Provider} Provider */
+/** @typedef {import('openfilm/service').Provider} Provider */
 /** @typedef {{ token: string, start: number, end: number }} Word */
 /** @typedef {{ start: number, end: number, from: number, to: number }} Window */
 /** @typedef {{ text: string, begin_time: number, end_time: number, punctuation?: string, fixed?: boolean }} QwenWord */
 /** @typedef {{ sentence_id: number, sentence_end: boolean, words?: QwenWord[] }} Sentence */
 /** @typedef {{ code?: string, message?: string, output?: { text?: string, sentence?: Sentence, sentences?: Sentence[] } }} Event */
-/** @typedef {import('./contract.mjs').RunContext} RunContext */
+/** @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'Alibaba Cloud Model Studio';
 const MODELS = { asr: [
@@ -50,12 +50,14 @@ export function eventError(event) {
   return Object.assign(new Error(`${NAME} could not transcribe it: ${event.message || event.code}`), { rejected: true });
 }
 
-/** Workspace keys can be paired with their native API host as `<host>:<key>`, like Azure's region and key. */
-function credentials(/** @type {string} */ raw) {
-  const colon = raw.indexOf(':');
-  const key = colon < 0 ? raw : raw.slice(colon + 1);
-  const base = colon < 0 ? serviceUrl('DASHSCOPE', 'https://dashscope.aliyuncs.com/api/v1')
-    : `https://${raw.slice(0, colon)}/api/v1`;
+/**
+ * Where a key answers. Workspace keys can be paired with their native API host as `<host>:<key>`, like Azure's region
+ * and key: the door reads it by the key's shape and gives the host as `account.host`; the key itself is held to its
+ * pattern by the door (`key.valid`).
+ */
+function credentials(/** @type {Readonly<Record<string, string>>} */ account) {
+  const base = !account.host ? serviceUrl('DASHSCOPE', 'https://dashscope.aliyuncs.com/api/v1')
+    : `https://${account.host}/api/v1`;
   const url = new URL(base);
   const publicHost = /^dashscope(?:-intl|-us)?\.aliyuncs\.com$/.test(url.hostname);
   const workspace = /^[a-z0-9-]+\.(?:cn|ap|us)-[a-z0-9-]+\.maas\.aliyuncs\.com$/.test(url.hostname);
@@ -63,8 +65,7 @@ function credentials(/** @type {string} */ raw) {
       || url.search || url.hash || url.pathname.replace(/\/+$/, '') !== '/api/v1') {
     throw new Error('Use a DashScope HTTPS API host or its native /api/v1 address.');
   }
-  if (!/^[a-z0-9._-]{8,}$/i.test(key)) throw new Error('Enter a valid DashScope API key.');
-  return { key, url: new URL('/api/v1/services/aigc/multimodal-generation/generation', url) };
+  return { url: new URL('/api/v1/services/aigc/multimodal-generation/generation', url) };
 }
 
 /** The nonoverlapping cores own the words; overlapping audio gives the recognizer context across each cut. */
@@ -94,7 +95,7 @@ async function transcribe(/** @type {Uint8Array} */ audio, /** @type {string} */
   /** @type {RunContext} */ ctx, /** @type {Window} */ span) {
   const response = await ask(auth.url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${auth.key}`, 'Content-Type': 'application/json', 'X-DashScope-SSE': 'enable' },
+    headers: { Authorization: 'Bearer {key}', 'Content-Type': 'application/json', 'X-DashScope-SSE': 'enable' },
     body: JSON.stringify({
       model,
       input: { messages: [{ role: 'user', content: [{ type: 'input_audio',
@@ -148,22 +149,24 @@ function transcript(src, model, dur, text, words) {
 }
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'dashscope',
   name: NAME,
   env: 'DASHSCOPE_API_KEY',
+  key: { hosts: ['dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com', 'dashscope-us.aliyuncs.com', '*.maas.aliyuncs.com'], urls: ['OPENFILM_DASHSCOPE_URL'],
+    shape: '^(?<host>[^:]*):(?<key>.*)$', valid: '^[a-z0-9._-]{8,}$', flags: 'i', strict: true, invalid: 'Enter a valid DashScope API key.' },
   keysUrl: 'https://help.aliyun.com/en/model-studio/get-api-key',
   billingUrl: 'https://bailian.console.aliyun.com/',
   pricingUrl: 'https://help.aliyun.com/en/model-studio/model-pricing',
   verbs: ['asr'],
   models: MODELS,
   speechFormat: 'mp3',
-  checkKey(key) { credentials(key); },
+  checkAccount(account) { credentials(account); },
   async run(verb, args, ctx) {
     if (verb !== 'asr') throw new Error(`${NAME} does not do ${verb}.`);
     const src = needed(args, 'src');
     const model = modelOf(MODELS, 'asr', ctx);
-    const auth = credentials(ctx.key);
+    const auth = credentials(ctx.door.account);
     if (model.endsWith('-filetrans')) {
       const { dur, text, words } = await fileTranscription(auth, model, src, ctx);
       return transcript(src, model, dur, text, words);
@@ -199,3 +202,5 @@ export default {
     }
   },
 };
+
+export default service(definition);

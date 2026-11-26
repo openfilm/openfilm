@@ -5,9 +5,9 @@
  * `generateContent`; transcription and video use the Interactions API. Generated speech has no word timings and comes
  * as raw PCM, wrapped here in a WAV file.
  */
-import { RATIO_SIZE, billedBy, call, clamp, download, extOf, imageSize, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pngOnly, serviceUrl, sleep, speechUpload, text, translatedLines, translationAsk, wav, wavSeconds } from './common.mjs';
+import { billedBy, call, clamp, download, extOf, imageSize, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pngOnly, RATIO_SIZE, service, serviceUrl, sleep, speechUpload, text, translatedLines, translationAsk, wav, wavSeconds } from 'openfilm/service';
 
-/** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').RunContext} RunContext */
+/** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
 const NAME = 'Google';
 /** the models it makes each kind of media with, the default first (https://ai.google.dev/gemini-api/docs/models) */
@@ -50,10 +50,11 @@ const VOICES = /** @type {[string, string][]} */ ([
 export const polling = { ms: 10_000 };
 
 /** @type {Provider} */
-export default {
+const definition = {
   id: 'google',
   name: NAME,
   env: 'GEMINI_API_KEY',
+  key: { hosts: ['generativelanguage.googleapis.com'], urls: ['OPENFILM_GOOGLE_URL'] },
   keysUrl: 'https://aistudio.google.com/apikey',
   /* AI Studio's keys page is where a key's project shows its billing */
   billingUrl: 'https://aistudio.google.com/apikey',
@@ -64,7 +65,7 @@ export default {
     const base = serviceUrl('GOOGLE', 'https://generativelanguage.googleapis.com');
     /* `signal` is the run's own, but for a request that has to go out after the run was stopped */
     const send = (/** @type {string} */ url, /** @type {RequestInit} */ init = {}, /** @type {AbortSignal} */ signal = ctx.signal) =>
-      call(NAME, url, { ...init, headers: { 'x-goog-api-key': ctx.key, 'content-type': 'application/json', ...init.headers } }, signal === ctx.signal ? ctx : { ...ctx, signal });
+      call(NAME, url, { ...init, headers: { 'x-goog-api-key': '{key}', 'content-type': 'application/json', ...init.headers } }, signal === ctx.signal ? ctx : { ...ctx, signal });
     const generate = async (/** @type {string} */ model, /** @type {unknown} */ body) =>
       /** @type {any} */ (await (await send(`${base}/v1beta/models/${model}:generateContent`, { method: 'POST', body: JSON.stringify(body) })).json());
 
@@ -405,7 +406,7 @@ async function omniFile(uri, ctx, base, send) {
   const at = ownAddress(NAME, uri, base);
   const id = /\/files\/([^/:?]+)/.exec(new URL(at).pathname)?.[1];
   if (id) await fileReady(`files/${id}`, 'finish the clip', ctx, base, send);
-  return (await download(NAME, at, ctx, { headers: { 'x-goog-api-key': ctx.key } })).bytes;
+  return (await download(NAME, at, ctx, { headers: { 'x-goog-api-key': '{key}' } })).bytes;
 }
 
 /**
@@ -422,3 +423,5 @@ async function fileReady(name, what, ctx, base, send) {
     await sleep(polling.ms, ctx.signal);
   }
 }
+
+export default service(definition);

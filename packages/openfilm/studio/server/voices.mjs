@@ -16,6 +16,7 @@ import { readable } from './files.mjs';
 import { providerKey, readSettings } from './keys.mjs';
 import { listProviders } from './providers/index.mjs';
 import { forgetVoices } from './providers/openfilm.mjs';
+import { doorFor } from './providers/door.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { keepVoice, newVoice, removeVoice, voiceAssets, voiceFolder, voicesRoot, VOICE_UID } from './voice-store.mjs';
 
@@ -93,8 +94,8 @@ async function forgetPending(/** @type {string[]} */ more = []) {
   if (!all.length) return;
   let left = all;
   try {
-    const { key } = await connection();
-    await forgetVoices(key, all);
+    const { provider, key } = await connection();
+    await forgetVoices(doorFor(provider, key), all);
     left = [];
   } finally {
     await mkdir(voicesRoot(), { recursive: true, mode: 0o700 });
@@ -196,7 +197,7 @@ export async function voicesRoute(req, res, parts) {
     const active = await connection();
     if (asset.provider !== 'openfilm' || asset.status !== 'ready') throw new HttpError(409, 'This voice is not ready to speak.');
     const result = await active.provider.run('tts', { text, voice: `my:${asset.uid}`, 'voice-sample': SAMPLE_INPUT, language: asset.language, out: 'preview' }, {
-      key: active.key, root: '', model: asset.models[0], signal: AbortSignal.timeout(180_000), say: () => {},
+      door: doorFor(active.provider, active.key), root: '', model: asset.models[0], signal: AbortSignal.timeout(180_000), say: () => {},
       read: async (path) => { if (path === SAMPLE_INPUT) return readFile(join(voiceFolder(asset.uid), 'sample.wav')); throw new Error('No other audio is read here.'); } });
     try {
       const file = result.files[0];
