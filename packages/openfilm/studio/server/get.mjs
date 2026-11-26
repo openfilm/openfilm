@@ -451,7 +451,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   let result;
   try {
     const ownAudio = audio && provider.id !== 'openfilm';
-    if (RESUMABLE.has(provider.id) || ownAudio) {
+    if (resumable(provider.id, verb) || ownAudio) {
       const identity = { verb, args: { ...args, fresh: undefined }, model: runModel ?? null, inputs: await inputVersions(root, spec, args) };
       const request = mediaTransfer(root, clock.signal)
         .then((transfer) => transfer?.request(`${provider.id}\0${keyTag(ctx.key)}`, identity, fresh, ctx.about) ?? null);
@@ -512,7 +512,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     }
     if (audio && submittedAudio) {
       const reason = e instanceof Error && e.message ? e.message : `${provider.name} did not return audio.`;
-      const recovery = provider.id === 'openfilm' || RESUMABLE.has(provider.id)
+      const recovery = provider.id === 'openfilm' || resumable(provider.id, verb)
         ? 'Collect the original request if available.'
         : 'Check the original request with the provider.';
       throw new GetError(uncertainAudio
@@ -560,8 +560,13 @@ export async function recoverRuns(root, { made, signal } = {}) {
   return { recovered, failed };
 }
 
-/** The providers that take a job on the person's own key and can be given it back (`resume`) after a restart. */
-const RESUMABLE = new Set(['fal', 'openrouter', 'volcengine']);
+/**
+ * The providers that take a job on the person's own key and can be given it back (`resume`) after a restart: every
+ * run of theirs, or only those named (Google runs only a video in the background).
+ * @type {Map<string, string[] | null>}
+ */
+const RESUMABLE = new Map([['fal', null], ['openrouter', null], ['volcengine', null], ['google', ['video']]]);
+const resumable = (/** @type {string} */ id, /** @type {string} */ verb) => RESUMABLE.has(id) && (RESUMABLE.get(id)?.includes(verb) ?? true);
 
 /** A key's short, one-way tag: a record is the key's, without the key written anywhere. @param {string} key */
 const keyTag = (key) => createHash('sha256').update(key).digest('hex').slice(0, 16);

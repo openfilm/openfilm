@@ -256,9 +256,11 @@ function inline(/** @type {any} */ body, /** @type {string} */ what) {
  * A Gemini Omni clip with its own sound: 3 to 15 seconds (10 at most between a first and a last frame), 16:9 or 9:16,
  * 360p to 4K. Made from the prompt, from a first (and last) frame, or from up to 6 reference pictures; or from a clip
  * (`--video`), edited or continued as the prompt says. Asked through the Interactions API in the background, asked
- * after until it is done; a stopped run cancels it, and a finished one is deleted. The clip comes back as a file
- * address, since an answer carries 4 MB at most inline; the file is asked after until it is ready, then downloaded
- * with the key.
+ * after until it is done, and deleted once it is over. The interaction is kept with the run as Google takes it
+ * (`checkpoint`), so a run stopped or cut off is not paid twice: started again (`resume`), or collected from the
+ * project's pending runs, it asks after the same interaction. So a stop leaves a kept interaction running, as fal's
+ * queue is; one that is not kept is cancelled. The clip comes back as a file address, since an answer carries 4 MB at
+ * most inline; the file is asked after until it is ready, then downloaded with the key.
  * @param {Record<string, unknown>} args @param {RunContext} ctx @param {string} base
  * @param {(url: string, init?: RequestInit, signal?: AbortSignal) => Promise<Response>} send
  */
@@ -296,38 +298,51 @@ async function video(args, ctx, base, send) {
   const resolution = OMNI_SIZES[askedSize.toLowerCase()] ? askedSize.toLowerCase() : '720p';
   if (askedSize && resolution !== askedSize.toLowerCase()) said.push(`Gemini Omni makes ${Object.keys(OMNI_SIZES).join(', ')}: ${resolution}`);
 
+  /* an interaction Google took before (kept, the run started again): asked after, never started and paid again */
+  const resumed = ctx.resume ? text(ctx.resume.id) : '';
+  if (ctx.resume && !/^[\w-]+$/.test(resumed)) throw new Error(`${NAME}: the video this run started before can't be asked after.`);
   const picture = async (/** @type {string} */ file) => ({ type: 'image', data: Buffer.from(await ctx.read(file)).toString('base64'), mime_type: mimeOf(file) });
-  const pictures = await Promise.all([first, last, ...refs].filter(Boolean).map(picture));
-  const given = clip ? await omniUpload(clip, ctx, base, send) : null;
+  const pictures = resumed ? [] : await Promise.all([first, last, ...refs].filter(Boolean).map(picture));
+  const given = clip && !resumed ? await omniUpload(clip, ctx, base, send) : null;
   /** @type {string} the interaction's address, once it has started */
   let at = '';
   /* whether it reached a final status: only then may it be deleted */
   let ended = false;
   try {
-    /* the role of a single first frame, and of reference pictures, is set; two frames are read as a start and an end;
-       whether a clip is edited or continued, the prompt says */
-    const task = clip ? '' : first && !last ? 'image_to_video' : refs.length ? 'reference_to_video' : '';
-    const parts = [...(given ? [{ type: 'video', uri: given.uri, mime_type: given.mimeType }] : []), ...pictures];
-    const body = {
-      model,
-      input: parts.length ? [...parts, { type: 'text', text: prompt }] : prompt,
-      response_format: { type: 'video', delivery: 'uri', ...(aspect ? { aspect_ratio: aspect } : {}), resolution, ...(seconds !== null ? { duration: `${seconds}s` } : {}) },
-      ...(task ? { generation_config: { video_config: { task } } } : {}),
-    };
-    /* run in the background, so a long clip does not wait on one open request, and a stopped run can cancel it */
-    let answer = /** @type {any} */ (await (await send(`${base}/v1beta/interactions`, { method: 'POST', body: JSON.stringify({ ...body, background: true }) })).json());
+    /** @type {any} */
+    let answer;
+    if (resumed) answer = { id: resumed, status: 'in_progress' };
+    else {
+      /* the role of a single first frame, and of reference pictures, is set; two frames are read as a start and an
+         end; whether a clip is edited or continued, the prompt says */
+      const task = clip ? '' : first && !last ? 'image_to_video' : refs.length ? 'reference_to_video' : '';
+      const parts = [...(given ? [{ type: 'video', uri: given.uri, mime_type: given.mimeType }] : []), ...pictures];
+      const body = {
+        model,
+        input: parts.length ? [...parts, { type: 'text', text: prompt }] : prompt,
+        response_format: { type: 'video', delivery: 'uri', ...(aspect ? { aspect_ratio: aspect } : {}), resolution, ...(seconds !== null ? { duration: `${seconds}s` } : {}) },
+        ...(task ? { generation_config: { video_config: { task } } } : {}),
+      };
+      /* run in the background, so a long clip does not wait on one open request */
+      answer = await (await send(`${base}/v1beta/interactions`, { method: 'POST', body: JSON.stringify({ ...body, background: true }) })).json();
+    }
     const id = text(answer?.id);
     if (id && !/^[\w-]+$/.test(id)) throw new Error(`${NAME} did not start the video.`);
-    if (id) at = `${base}/v1beta/interactions/${id}`;
+    if (id) {
+      at = `${base}/v1beta/interactions/${id}`;
+      await ctx.checkpoint?.({ id });
+    }
     try {
-      /* only a running interaction is asked after: an answer with no status is read as it is */
-      while (at && answer?.status === 'in_progress') {
-        await sleep(polling.ms, ctx.signal);
+      /* only a running interaction is asked after: an answer with no status is read as it is. One resumed is asked at
+         once: it may have been done for a while */
+      for (let wait = !resumed; at && answer?.status === 'in_progress'; wait = true) {
+        if (wait) await sleep(polling.ms, ctx.signal);
         answer = await (await send(at)).json();
       }
     } catch (e) {
-      /* the run was stopped: Google stops making it too (the run's own signal is spent, so this goes with its own) */
-      if (ctx.signal?.aborted) send(`${at}/cancel`, { method: 'POST' }, AbortSignal.timeout(30_000)).catch(() => {});
+      /* stopped: one kept with the run goes on being made, to be collected; one not kept is cancelled (the run's own
+         signal is spent, so the cancel goes with its own) */
+      if (ctx.signal?.aborted && !ctx.checkpoint) send(`${at}/cancel`, { method: 'POST' }, AbortSignal.timeout(30_000)).catch(() => {});
       throw e;
     }
     ended = ['completed', 'failed', 'cancelled'].includes(text(answer?.status));
@@ -352,10 +367,11 @@ async function video(args, ctx, base, send) {
     };
   } finally {
     /* a finished interaction is deleted, as Google otherwise keeps it with the clip in it; one that is still being made
-       (a poll failed, or the run was stopped and left to the cancel) is not, as deleting it would lose a clip being paid for */
+       (a poll failed, or the run was stopped) is not, as deleting it would lose a clip being paid for */
     if (at && ended) await send(at, { method: 'DELETE' }).catch(() => {});
-    /* an uploaded clip otherwise stays in the person's Gemini project for up to 48 hours */
-    if (given) await send(`${base}/v1beta/${given.name}`, { method: 'DELETE' }).catch(() => {});
+    /* an uploaded clip otherwise stays in the person's Gemini project for up to 48 hours; it is left while a kept
+       interaction may still be making the clip from it (a resumed run uploads none: the first one's goes in 48 hours) */
+    if (given && !(at && !ended && ctx.checkpoint)) await send(`${base}/v1beta/${given.name}`, { method: 'DELETE' }).catch(() => {});
   }
 }
 

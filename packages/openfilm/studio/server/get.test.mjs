@@ -768,6 +768,27 @@ test('a job on the person\'s own key cut off mid-run is waited for when the same
   assert.deepEqual(resumed, [null, 'job-1', null, null]);
 });
 
+test('Google\'s video, run in the background, is kept with its run and waited for when it starts again; its pictures are not kept', async (t) => {
+  const root = project();
+  const google = listProviders().find((p) => p.id === 'google');
+  const asked = [];
+  let videos = 0;
+  t.mock.method(google, 'run', async (verb, _args, ctx) => {
+    asked.push([verb, ctx.resume?.id ?? null, typeof ctx.checkpoint]);
+    if (verb === 'image') return { files: [{ path: 'assets/image/key.png', bytes: Buffer.from('png') }], index: [], receipt: { images: [{ src: 'assets/image/key.png' }] } };
+    if (++videos === 1) { await ctx.checkpoint({ id: 'v1_kept' }); throw Object.assign(new Error('Google could not be reached (socket hang up).'), { unreached: true }); }
+    return { files: [{ path: 'assets/video/dusk.mp4', bytes: Buffer.from('mp4') }], index: [{ src: 'assets/video/dusk.mp4', kind: 'video', dur: 8 }], receipt: { src: 'assets/video/dusk.mp4', dur: 8 } };
+  });
+  const args = { out: 'dusk', prompt: 'Dusk over the harbour', duration: '8' };
+  await assert.rejects(runGet(root, 'video', args, { via: 'google', yes: true }), /could not be reached/);
+  assert.deepEqual((await pendingRuns(root)).map(({ verb, via }) => ({ verb, via })), [{ verb: 'video', via: 'google' }]);
+  await runGet(root, 'video', args, { via: 'google', yes: true });
+  await runGet(root, 'image', { out: 'key', prompt: 'a brass key' }, { via: 'google' });
+  assert.deepEqual(asked, [['video', null, 'function'], ['video', 'v1_kept', 'function'], ['image', null, 'undefined']],
+    'the interaction taken before is asked after, not started and paid again; a picture is made at once and kept by no one');
+  assert.deepEqual(await pendingRuns(root), []);
+});
+
 test('paid runs left pending are listed and collected from the project; one never taken is not started from there', async (t) => {
   const root = project();
   const fal = listProviders().find((p) => p.id === 'fal');

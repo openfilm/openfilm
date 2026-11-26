@@ -271,6 +271,53 @@ test('a video run in the background: asked after until done, then deleted; one t
   assert.equal(seen.findLast((c) => c.url.pathname === `${at}/cancel`).headers['x-goog-api-key'], KEY);
 });
 
+test('a video kept with its run: kept as Google takes it; started again, the same one asked after and none started; stopped, left running', async () => {
+  const at = '/v1beta/interactions/v1_kept';
+  const done = { id: 'v1_kept', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'video', data: Buffer.from('kept mp4').toString('base64') }] }] };
+  let starts = 0, asks = 0, deleted = 0, cancelled = 0;
+  const fake = (finished) => (call) => {
+    if (call.method === 'POST' && call.url.pathname === '/v1beta/interactions') { starts += 1; return [200, { id: 'v1_kept', status: 'in_progress' }]; }
+    if (call.url.pathname === `${at}/cancel`) { cancelled += 1; return [200, {}]; }
+    if (call.url.pathname !== at) return [404, {}];
+    if (call.method === 'DELETE') { deleted += 1; return [200, {}]; }
+    asks += 1;
+    return [200, finished(asks) ? done : { id: 'v1_kept', status: 'in_progress' }];
+  };
+  const kept = [];
+  const keeping = (signal) => ({ ...ctx({}, signal), checkpoint: async (job) => { kept.push(job); } });
+
+  reply = fake((n) => n >= 2);
+  const made = await google.run('video', { out: 'x', prompt: 'y' }, keeping());
+  assert.equal(Buffer.from(made.files[0].bytes).toString(), 'kept mp4');
+  assert.deepEqual(kept, [{ id: 'v1_kept' }], 'only the id is kept, as soon as Google took it');
+
+  /* started again after a restart: the kept one is asked after at once, nothing is started or paid again */
+  starts = 0; asks = 0; deleted = 0;
+  reply = fake(() => true);
+  const resumed = await google.run('video', { out: 'x', prompt: 'y' }, { ...keeping(), resume: { id: 'v1_kept' } });
+  assert.equal(Buffer.from(resumed.files[0].bytes).toString(), 'kept mp4');
+  assert.equal(starts, 0, 'no second interaction');
+  assert.equal(asks, 1, 'asked at once, not after a wait');
+  assert.equal(deleted, 1, 'deleted once collected');
+
+  /* stopped: a kept one goes on being made, to be collected; it is neither cancelled nor deleted */
+  starts = 0; asks = 0; deleted = 0;
+  reply = fake(() => false);
+  const stop = new AbortController();
+  const run = google.run('video', { out: 'x', prompt: 'y' }, keeping(stop.signal));
+  await new Promise((wait) => setTimeout(wait, 40));
+  stop.abort();
+  await assert.rejects(run);
+  await new Promise((wait) => setTimeout(wait, 40));
+  assert.equal(cancelled, 0, 'a kept interaction is not cancelled');
+  assert.equal(deleted, 0);
+
+  /* what was kept is checked before it goes into an address */
+  const before = seen.length;
+  await assert.rejects(google.run('video', { out: 'x', prompt: 'y' }, { ...keeping(), resume: { id: '../files/x' } }), /can't be asked after/);
+  assert.equal(seen.length, before, 'nothing asked');
+});
+
 test('translation: JSON asked for, the lines back in order', async () => {
   reply = () => [200, { candidates: [{ content: { parts: [{ text: '{"lines": ["Bonjour.", "Au revoir."]}' }] } }] }];
   const result = await google.run('translate', { lines: ['Hello.', 'Goodbye.'], language: 'fr' }, ctx());
