@@ -217,24 +217,34 @@ test('the timeline keeps its displayed revision until the new preview draws', { 
   assert.equal(await page.locator('[data-block-title="card"]').count(), 0);
 });
 
-test('the export tray shows muxing and elapsed time instead of a stalled percentage', { timeout: 30_000 }, async (t) => {
+test('the export tray shows the whole export on one bar while muxing, the step on hover and the time so far, and says it is still working when the bar stands still', { timeout: 30_000 }, async (t) => {
   const { page } = await open(t, 'Export muxing status', async ({ page, address }) => {
+    /* the page's clock, moved on past the 30 s a bar may stand still */
+    await page.clock.install();
     await page.route((url) => url.pathname === `/api${address}/exports` && url.searchParams.get('view') === 'queue', (route) => {
       const now = Date.now();
       return route.fulfill({ json: { exports: [{ id: 'movie', project: address.split('/').at(-1), kind: 'video', label: 'H.264',
         status: 'running', phase: 'muxing', phaseAt: now - 7000, phaseProgress: null, progress: 0.99, at: now - 8000, encoder: 'h264_videotoolbox' }] } });
     });
   });
+  /* the trigger: how far the whole export has got, the step it is in said in its label */
   const trigger = page.locator('[data-export-queue-trigger]');
-  await trigger.getByText('Muxing media').waitFor();
+  await trigger.getByText('99%', { exact: true }).waitFor();
+  assert.match(await trigger.getAttribute('aria-label'), /Muxing media · 99%/);
   await trigger.click();
   const tray = page.locator('[data-export-queue]');
-  assert.equal(await tray.getByRole('progressbar', { name: 'Muxing media' }).getAttribute('aria-valuenow'), null);
-  assert.equal(await tray.getByText('99%').count(), 0);
-  const elapsed = tray.getByText(/\d+:\d\d in this step/);
+  assert.equal(await tray.getByRole('progressbar', { name: 'Exporting' }).getAttribute('aria-valuenow'), '99');
+  assert.equal(await tray.locator('[data-export-phase="muxing"]').innerText(), 'Exporting');
+  assert.match(await tray.locator('[title*="Muxing media"]').getAttribute('title'), /h264_videotoolbox · Muxing media/);
+  /* the time so far goes on while the bar waits on the step */
+  const elapsed = tray.getByText(/\d+:\d\d so far/);
   const before = await elapsed.textContent();
   await page.waitForFunction((before) => [...document.querySelectorAll('[data-export-queue] span')]
-    .some((node) => /\d+:\d\d in this step/.test(node.textContent) && node.textContent !== before), before);
+    .some((node) => /\d+:\d\d so far/.test(node.textContent) && node.textContent !== before), before);
+  /* the bar still for 30 s: not a stalled percentage alone, the tray says the export is still working */
+  await page.clock.fastForward(31_000);
+  await tray.getByRole('progressbar', { name: 'Still working: this step is taking longer than usual' }).waitFor();
+  assert.equal(await tray.getByRole('progressbar').getAttribute('aria-valuenow'), '99');
 });
 
 test('a failed edit and a failed recovery read cannot stall later disk changes or edits', { timeout: 30_000 }, async (t) => {

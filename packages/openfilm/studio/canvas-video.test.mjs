@@ -343,11 +343,13 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
     await highlighted.waitFor();
     await highlighted.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('[data-work-mode="canvas"]').count(), 1);
-    await library.getByRole('button', { name: 'Mine', exact: true }).click();
+    /* the drawer elsewhere (the Library's files, then another kind): shown in Assets is this film's media again */
+    await library.locator('[data-rail-line="library:all"]').click();
     await library.getByRole('button', { name: 'Effects', exact: true }).click();
     await reveal.click();
     await highlighted.waitFor();
     assert.equal(await library.getByRole('button', { name: 'Media', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await library.locator('[data-rail-line="project"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('[data-work-mode="canvas"]').count(), 1);
 
     // Simulate a decoder refusing the original even though the codec check considers WebM playable.
