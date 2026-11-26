@@ -7,7 +7,7 @@ import React from 'react';
 import { ArrowUp, Box, Lightbulb, RotateCcw, Square } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { ColorSwatch } from 'openfilm/studio/ui';
-import { PRESETS } from '@/lib/canvas-presets';
+import { PRESETS } from '../lib/canvas-presets';
 import { CanvasModal } from './libraries';
 
 const PICTURES: Record<string, string> = Object.fromEntries(Object.entries(import.meta.glob<string>('./presets/light*.webp', { eager: true, import: 'default' }))

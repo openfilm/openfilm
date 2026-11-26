@@ -13,23 +13,23 @@ import { NodeToolbar, Position, useStore } from '@xyflow/react';
 import {
   ArrowUp, ArrowUpRight, Camera, ChevronLeft, ChevronRight, FileText, AudioLines, Brush, Palette, UserRound, Film, Grid2x2, LayoutDashboard, Orbit, Check, ChevronDown, Clapperboard, CopyPlus, Download, FolderSearch, Group, Images, LayoutGrid, Maximize2, Mic, Minimize2, Music, Plus, Search, Sparkles, Square, Trash2, Ungroup, Video, X, Type as TypeIcon, MessageSquareQuote, Shapes, ChevronUp, AtSign, Scissors, Upload, Image as ImageIcon, SunMedium, Expand, Layers, Repeat, Wand2, Crop, SlidersHorizontal, MessageSquareText, Lightbulb, GalleryHorizontal, Settings2, SkipBack, SkipForward, ScissorsLineDashed, RectangleHorizontal, ChevronsRight, PersonStanding, GripVertical, RotateCcw,
 } from 'lucide-react';
-import { GIF_FRAMES, GIF_FRAME_MS, IMAGE_RATIOS, MAKE_COUNTS, MAKE_MEDIA, VIDEO_RATIOS, frameRatio, lengthOf, lengthRange, modeOf, modesFor, ratioOf, type VideoMode } from '@/lib/canvas';
-import { PRESETS, PRESET_GROUPS, presetOf, type CanvasPreset, type PresetGroup } from '@/lib/canvas-presets';
+import { GIF_FRAMES, GIF_FRAME_MS, IMAGE_RATIOS, MAKE_COUNTS, MAKE_MEDIA, VIDEO_RATIOS, frameRatio, lengthOf, lengthRange, modeOf, modesFor, ratioOf, type VideoMode } from '../lib/canvas';
+import { PRESETS, PRESET_GROUPS, presetOf, type CanvasPreset, type PresetGroup } from '../lib/canvas-presets';
 
 /** each preset's picture of what it makes (made for OpenFilm), by its id */
 const PRESET_PICTURES: Record<string, string> = Object.fromEntries(Object.entries(import.meta.glob<string>('./presets/*.webp', { eager: true, import: 'default' }))
   .map(([path, url]) => [path.slice('./presets/'.length, -'.webp'.length), url]));
 import { frameOf } from './pixels';
-import { CLIP_TOOLS, clipModels, type ClipToolKey } from '@/lib/canvas-clip';
+import { CLIP_TOOLS, clipModels, type ClipToolKey } from '../lib/canvas-clip';
 import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
 import { keepLastModel, lastModel, useBoard, type Choice, type MakeData } from './board';
 import { useDraft } from './words';
 import { DocSheet } from './doc';
 import { MoveClip, coverOf, stylePicture, useSubjects } from './libraries';
 import { GROUP, cameraLook } from './camera';
-import { cameraOf, picksAnything } from '@/lib/canvas-camera';
+import { cameraOf, picksAnything } from '../lib/canvas-camera';
 import { VoiceId, VoicePicker, defaultVoice, serviceOf, voicesOf } from './voices';
-import { type CanvasCharacter } from '@/lib/canvas-api';
+import { type CanvasCharacter } from '../lib/canvas-api';
 
 const MOD = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘' : 'Ctrl+';
 /** the lengths offered for each kind, in seconds */

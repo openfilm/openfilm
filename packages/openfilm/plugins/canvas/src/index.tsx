@@ -13,11 +13,11 @@ import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useProject, useProvide, useT } from 'openfilm/studio/react';
 import { addTo, chat, open, openSettings, parseLink, project, toast } from 'openfilm/studio';
-import { readCanvasDoc, type CanvasDoc } from '../../lib/canvas';
-import { canvasApi } from '../../lib/canvas-api';
-import CanvasView, { CanvasPreview } from '../../components/canvas/CanvasView';
-import { CanvasLoading } from '../../components/canvas/CanvasLoading';
-import { LoadBoundary } from '../../components/canvas/LoadBoundary';
+import { readCanvasDoc, type CanvasDoc } from './lib/canvas';
+import { canvasApi } from './lib/canvas-api';
+import CanvasView, { CanvasPreview } from './components/CanvasView';
+import { CanvasLoading } from './components/CanvasLoading';
+import { LoadBoundary } from './components/LoadBoundary';
 
 /** The files of the project its boards are kept in, as its manifest's `opens` says: the first board, then the others. */
 const BOARD_FILES = ['.film/canvas.json', '.film/canvases/*.json'] as const;

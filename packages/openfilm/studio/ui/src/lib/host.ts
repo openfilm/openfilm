@@ -473,7 +473,7 @@ export interface StudioRefImage { src?: string; viewer?: boolean; crop?: StageBo
  *   · example  an example film (ExamplesGallery), or a part of it (`start`–`end`, a `segment` it names): where it comes
  *             from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app
  *             when the message is sent, if not yet); `canvas` when its folder has the canvas it was made on
- *   · node     a node of the project's canvas (components/canvas): its id there, what it is (`nodeKind`: note, file,
+ *   · node     a node of the project's canvas (plugins/canvas/src): its id there, what it is (`nodeKind`: note, file,
  *             group, or what it makes: image, video, sfx, music), its words (a note's `text`, a making node's
  *             `prompt`), its file (`path`: a file, or the version a making node shows) and how many versions it made;
  *             a making node's `maker`: the service, model and options it makes with (what the person set on it)

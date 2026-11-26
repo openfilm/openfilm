@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight, Images, LayoutTemplate, Search, Type as Type
 const ADD_KINDS = ['note', 'image', 'video', 'music'] as const;
 import { useT } from 'openfilm/studio/react';
 import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
-import type { CanvasTemplate } from '@/lib/canvas-templates';
+import type { CanvasTemplate } from '../lib/canvas-templates';
 import type { SpawnKind } from './board';
 import { KIND_ICON, MAKE_ICON } from './nodes';
 import { MENU, MENU_ICON, MENU_ROW, MENU_TITLE } from './menu-style';

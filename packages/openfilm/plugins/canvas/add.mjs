@@ -9,7 +9,7 @@ import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { applyCanvasOps } from './boards.mjs';
 
-/** a file card's width on the board, and the room between two side by side (studio/ui lib/canvas FILE_W, CanvasView) */
+/** a file card's width on the board, and the room between two side by side (src/lib/canvas FILE_W, CanvasView) */
 const FILE_W = 622;
 const BETWEEN = 24;
 

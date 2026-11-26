@@ -45,7 +45,7 @@ test('a canvas retry with a new timestamp recovers the same OpenFilm task instea
   t.after(()=>{server.closeAllConnections();server.close();});
   const saved=process.env.OPENFILM_API_URL;process.env.OPENFILM_API_URL=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   t.after(()=>{if(saved===undefined)delete process.env.OPENFILM_API_URL;else process.env.OPENFILM_API_URL=saved;});
-  const {default:openfilm}=await import('../../../server/providers/openfilm.mjs');
+  const {default:openfilm}=await import('../../../../studio/server/providers/openfilm.mjs');
   const ctx={key:'ofk_test0123456789',root,model:pick.model,signal:new AbortController().signal,say:()=>{},read:async()=>new Uint8Array()};
   const storage=memory(),first=await pendingCanvasMedia('portrait-node',request('portrait-old-timestamp'),pick,storage);
   const interrupted=await openfilm.run('image',first.request.args,ctx);await interrupted.cleanup?.();

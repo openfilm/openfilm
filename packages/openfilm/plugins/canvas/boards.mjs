@@ -280,7 +280,7 @@ const KIND_SIZE = /** @type {Record<string, { w: number, h: number }>} */ ({
 const GAP = 80;
 /** the room over a card its title takes */
 const CARD_HEAD = 28;
-/** a card's height on the board (studio/ui lib/canvas CARD_H) */
+/** a card's height on the board (src/lib/canvas CARD_H) */
 const CARD_H = 350;
 const GROUP_PAD = 32;
 /** the room at a group's top, under its name */

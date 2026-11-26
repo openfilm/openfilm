@@ -7,8 +7,8 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AudioLines, Box, ChevronLeft, Clock, FileX2, Film, Heart, Image as ImageIcon, Mountain, PenLine, Plus, Search, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { EFFECTS, EFFECT_GROUPS, STYLES, STYLE_GROUPS, libraryKept, noteUsed, toggleFavorite, type LibraryItem, type LibraryKind } from '@/lib/canvas-library';
-import { canvasApi, type CanvasCharacter, type CanvasMade, type SubjectKind } from '@/lib/canvas-api';
+import { EFFECTS, EFFECT_GROUPS, STYLES, STYLE_GROUPS, libraryKept, noteUsed, toggleFavorite, type LibraryItem, type LibraryKind } from '../lib/canvas-library';
+import { canvasApi, type CanvasCharacter, type CanvasMade, type SubjectKind } from '../lib/canvas-api';
 
 /** the window itself: 1200 × 780 at most, 24 round, a column of its parts at the left when it has them */
 export function CanvasModal({ onClose, side, children, label }: {

@@ -16,7 +16,7 @@ import {
 import { useT } from 'openfilm/studio/react';
 import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { Tooltip } from 'openfilm/studio/ui';
-import { CARD_H, MAKE_MEDIA, type CanvasNode, type GroupColor } from '@/lib/canvas';
+import { CARD_H, MAKE_MEDIA, type CanvasNode, type GroupColor } from '../lib/canvas';
 import { fileCardWidth, modelTime, numberOf, useBoard, type BoardNode, type CutNode, type FileNode, type FrameNode, type MakeNode, type NoteNode, type UploadStatus } from './board';
 import { ActionBar, CutPanel, MakePanel, NotePanel } from './panels';
 import { DocSheet, DocView, FormatBar, saveText, useDoc } from './doc';

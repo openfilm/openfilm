@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* the plugins' folders, where their workbenches are (plugins/<id>/src): they draw with the same classes (a folder: a glob
+   here is not read) */
+@source "../../../plugins";
 @import '@fontsource-variable/inter';
 
 /* `dark:` follows the app's theme (`<html data-theme>`, set at startup from the saved choice), not the system's

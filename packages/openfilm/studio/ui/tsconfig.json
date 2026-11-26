@@ -48,6 +48,7 @@
     "../../plugins/*/src"
   ],
   "exclude": [
-    "src/**/*.test.ts"
+    "src/**/*.test.ts",
+    "../../plugins/*/src/**/*.test.ts"
   ]
 }

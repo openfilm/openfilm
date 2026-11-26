@@ -6,10 +6,10 @@
 import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import type { RedrawStart } from './redraw';
-import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '@/lib/canvas';
+import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '../lib/canvas';
 import type { MediaSources, ProjectFile as WorkspaceResource, ProvidersState } from 'openfilm/studio';
-import { pendingCanvasMedia } from '@/lib/canvas-media-recovery';
-import { canvasApi, type CanvasCharacter } from '@/lib/canvas-api';
+import { pendingCanvasMedia } from '../lib/canvas-media-recovery';
+import { canvasApi, type CanvasCharacter } from '../lib/canvas-api';
 import { makeMedia } from 'openfilm/studio';
 
 export type UploadStatus = { name: string; kind: WorkspaceResource['kind']; progress: number };
@@ -417,7 +417,7 @@ export interface Board {
   /** a clip worked on this computer: a part of it (asks where), its sound, cropped to a shape; beside it, wired from it */
   clipTool: (id: string, path: string, op: 'trim' | 'audio' | 'crop', ratio?: string) => void;
   /** a clip tool done by a model opened for a clip: what it asks, then the clip made beside it */
-  clipAI: (id: string, path: string, tool: import('@/lib/canvas-clip').ClipToolKey) => void;
+  clipAI: (id: string, path: string, tool: import('../lib/canvas-clip').ClipToolKey) => void;
   /** a clip's shots, a still where each begins, in a group beside it */
   shots: (id: string, path: string) => void;
   /** the agent reading a clip (its shots) into words beside it: a shot list, or a prompt to make it again */

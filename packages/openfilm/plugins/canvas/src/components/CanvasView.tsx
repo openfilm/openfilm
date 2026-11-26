@@ -32,9 +32,9 @@ import {
   CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
   nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
   type CanvasDoc, type CanvasHistory, type MediaOf,
-} from '@/lib/canvas';
+} from '../lib/canvas';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
-import { builtInTemplates, type CanvasTemplate } from '@/lib/canvas-templates';
+import { builtInTemplates, type CanvasTemplate } from '../lib/canvas-templates';
 import {
   BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
   numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
@@ -47,19 +47,19 @@ import { CutoutSetup } from './cutout';
 import { CameraPicker } from './camera';
 import { TrimEditor } from './trim';
 import { ClipToolEditor, type ClipMade } from './clip-tools';
-import { CLIP_TOOLS, clipModels, isOwn, type ClipTool, type ClipToolKey } from '@/lib/canvas-clip';
-import { cameraOf, cameraText, picksAnything } from '@/lib/canvas-camera';
+import { CLIP_TOOLS, clipModels, isOwn, type ClipTool, type ClipToolKey } from '../lib/canvas-clip';
+import { cameraOf, cameraText, picksAnything } from '../lib/canvas-camera';
 import { RedrawEditor, type RedrawJob, type RedrawStart } from './redraw';
 import { EXPAND_ASK, ExpandEditor, expandName, expandPlan, framedPicture, type Expanded } from './expand';
 import { CropEditor } from './crop';
 import { AdjustEditor } from './adjust';
 import { LightPanel } from './light';
-import { presetOf } from '@/lib/canvas-presets';
+import { presetOf } from '../lib/canvas-presets';
 import { splitGrid } from './pixels';
 import { FRAME_COLOR, NODE_TYPES } from './nodes';
 import { SelectionToolbar } from './panels';
 import { CanvasLoading } from './CanvasLoading';
-import { canvasApi, type CanvasBoard, type CanvasCharacter, type SubjectKind } from '@/lib/canvas-api';
+import { canvasApi, type CanvasBoard, type CanvasCharacter, type SubjectKind } from '../lib/canvas-api';
 
 /** where the canvas keeps what it makes on the way to a picture: under assets/, in a dot folder the library never lists */
 const WORK = 'assets/.canvas';

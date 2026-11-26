@@ -7,7 +7,7 @@ import React from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useT } from 'openfilm/studio/react';
-import { APERTURES, BODIES, FOCALS, LENSES, NO_CAMERA, type CameraPart, type CameraPick } from '@/lib/canvas-camera';
+import { APERTURES, BODIES, FOCALS, LENSES, NO_CAMERA, type CameraPart, type CameraPick } from '../lib/canvas-camera';
 
 const pictures = (glob: Record<string, string>) => Object.fromEntries(Object.entries(glob).map(([path, url]) => [path.split('/').pop()!.replace(/\.webp$/, ''), url]));
 /** a camera's and a lens's picture (on a clear ground), and how each camera, lens, focal length and aperture shows one same street */
