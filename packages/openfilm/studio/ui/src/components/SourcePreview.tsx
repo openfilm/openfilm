@@ -17,10 +17,9 @@ import { cuePlain, readVtt, voiceTranscriptText } from '../../../../src/captions
 import { type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
 import { useVideoPlayback } from '@/lib/video-playback';
 import { keyAction } from '@/lib/keymap-store';
-import { isTypingTarget } from './typing-target';
+import { isTypingTarget, Tooltip } from 'openfilm/studio/ui';
 import { CLEAR, KIND_ICON, MediaPreview } from './MediaPreview';
 import { PANE_BTN, PANE_ICON } from './dock-pane-bar';
-import { Tooltip } from './Tooltip';
 import { ViewerBar } from './ViewerBar';
 import { clearResourceDrag, dragPicture, setResourceDragData } from '@/lib/resource-drag';
 

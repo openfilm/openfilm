@@ -115,6 +115,9 @@ export const workbenchInputs = (): Record<string, string> => ({
 export function workbenchImportMap(): Plugin {
   return {
     name: 'openfilm-import-map',
+    /* before Vite's own resolving: the `openfilm` package exports `./studio` too (Studio's server, for the desktop app),
+       which is not what a page module means by `openfilm/studio` */
+    enforce: 'pre',
     /* a workbench in its plugin's folder imports Studio by the names the import map has (`openfilm/studio`…): built
        with the page, each is the shared entry itself, so the page and the workbench share one */
     resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : id.startsWith('openfilm/') && SHARED[id] ? SHARED[id][1] : null),

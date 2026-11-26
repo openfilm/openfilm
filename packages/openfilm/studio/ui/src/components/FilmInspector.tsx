@@ -40,13 +40,11 @@ import { editsForMoves } from '@/lib/timeline-drag';
 import { dbToVolume, VOLUME_DB_MAX, VOLUME_DB_MIN, volumeToDb } from '@/lib/loudness';
 import { useTimelinePrefs } from '@/lib/timeline-prefs';
 import { formatTimecode, FRAME_RATES, timecodeFps, useTimecodeFps } from '@/lib/timecode';
-import { MenuSelect } from './MenuSelect';
+import { ContextMenu, type ContextMenuEntry, MenuSelect, Tooltip } from 'openfilm/studio/ui';
 import { CANVAS_SIDE, canvasSide, originalShape, shaped } from '@/lib/canvas-fit';
 import { filmFrameOf, filmFrameRatio, type FilmFrameId } from '@/lib/film-frame';
 import { CANVAS_RATIOS, canvasRatioLabel } from './FramePicker';
 import { declared, withDeclarations, type ClipLook } from '@/lib/clip-look';
-import { Tooltip } from './Tooltip';
-import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import {
   ICON, MIXED, NumField, Row, RotateGlyph, Section, SectionAction, Segmented, SliderField, SubLabel,
   useTimeUnit, type FieldApply, type Mixed,

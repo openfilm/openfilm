@@ -6,7 +6,7 @@ import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 import { useT } from '@/i18n';
 import { clampTrackHeight } from '@/lib/track-heights';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 
 /** The divider reveals the panel toggle beside the pointer, without re-rendering the tracks as it moves. */
 export function TrackHeadDividerToggle({ x, bottom, collapsed, disabled, onToggle }: {

@@ -1,7 +1,7 @@
 import { Clapperboard, Loader2, X, Trash2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import type { PreviewRenderControl } from '@/editor/use-preview-renders';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 export function PreviewRenderControls({ control, clipId }: { control: PreviewRenderControl; clipId?: string }) {
   const t = useT(), busy = ['waiting', 'making', 'paused'].includes(control.phase);
   return <div data-preview-render-controls className="flex flex-wrap items-center gap-1.5 text-[11px]">

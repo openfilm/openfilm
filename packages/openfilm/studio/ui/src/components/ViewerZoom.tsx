@@ -15,7 +15,7 @@ import {
   type ViewerView, type ViewerZoomStore,
 } from '@/lib/viewer-zoom';
 import { PANE_BTN } from './dock-pane-bar';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 
 type Size = { w: number; h: number };
 

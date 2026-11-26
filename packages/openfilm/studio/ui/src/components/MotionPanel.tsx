@@ -12,7 +12,7 @@ import { Plus, Search, X } from 'lucide-react';
 import { EFFECTS, MOTION_PROPS, type EffectProp, type MotionProp } from '../../../../src/clip-motion.mjs';
 import { useT } from '@/i18n';
 import { Stopwatch } from './KeyframesSection';
-import { ContextMenu } from './ContextMenu';
+import { ContextMenu } from 'openfilm/studio/ui';
 import { Scrub, type Layer, type LayerHost } from './MotionLayers';
 import { FILTER_EFFECTS, ITEM_DRAG, ITEM_SECTIONS, applyItem, itemApplies, itemKey, itemLabel, type MotionItem } from './motion-items';
 import styles from './MotionPanel.module.css';

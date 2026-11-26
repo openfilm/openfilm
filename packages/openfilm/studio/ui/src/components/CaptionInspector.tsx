@@ -27,10 +27,9 @@ import { InspectorPanel } from './InspectorPanel';
 import type { PropsHost } from './PropertiesSection';
 import { ColorField, FIELD, NumField, Segmented, SliderField } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
-import { Popover } from './Popover';
+import { Popover, Tooltip } from 'openfilm/studio/ui';
 import { TextInspector } from './TextInspector';
 import { Transcript, WordEffects } from './CaptionWords';
-import { Tooltip } from './Tooltip';
 
 type Tab = 'lines' | 'text' | 'motion';
 /** The tab shown last (and Text's part): the next caption picked opens on it. */

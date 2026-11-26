@@ -18,7 +18,7 @@ import { api, type Film, type Op, type ProjectFilm } from '@/api';
 import { useFilm } from '@/editor/use-film';
 import { Preview, type FilmInfo, type PreviewHandle } from '@/editor/Preview';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
-import { LargeDialog } from '../LargeDialog';
+import { LargeDialog } from 'openfilm/studio/ui';
 import { CoversPane, type CoversActions } from '../library/CoversPane';
 import { CoverBottom, CoverFeed, CoverSafeArea, CoverTopBar } from './CoverChrome';
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverAiPanel, CoverLookPreview, madePath, readLooksAhead, type CoverMakeAsk } from './CoverAi';

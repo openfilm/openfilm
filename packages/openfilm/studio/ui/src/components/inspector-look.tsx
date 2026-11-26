@@ -40,7 +40,7 @@ import {
   ColorField, EdgeGlyph, FontSizeGlyph, ICON, LetterSpacingGlyph, LineHeightGlyph, MIXED, MetricField, NumField, RadiusGlyph, RotateGlyph, Row, Section, SectionAction, Segmented, SelectField, SliderField, SubLabel, type FieldApply,
 } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
-import { Popover } from './Popover';
+import { Popover } from 'openfilm/studio/ui';
 
 type T = ReturnType<typeof useT>;
 

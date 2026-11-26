@@ -7,7 +7,7 @@ import { useT } from '@/i18n';
 import { formatTimecode, useTimecodeFps } from '@/lib/timecode';
 import { LiveText, type PlaybackClock } from './LiveTime';
 import { PlaybackMenu, type PlaybackSettings } from './PlaybackMenu';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 import { FullscreenButton, mediaButton } from './player-controls/MediaButtons';
 import { Icon, PATH_PAUSE, PATH_PLAY } from './player-controls/controls-bar';
 

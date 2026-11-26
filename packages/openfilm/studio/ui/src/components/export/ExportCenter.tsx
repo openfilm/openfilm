@@ -18,7 +18,7 @@ import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { MenuSelect } from '@/components/MenuSelect';
+import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
 import { CustomFrame } from '@/components/FramePicker';
 import { FRAME_RATES, formatTimecode } from '@/lib/timecode';
 import type { FilmRange } from '@/lib/studio-refs';
@@ -67,7 +67,6 @@ import { cleanMoments, loadSharedMoments, MOMENTS_MAX, momentSeconds, saveMoment
 import { MomentPicker } from './MomentPicker';
 import { coversApi, coverThumb, shapeOf, type CoverInfo } from '@/lib/covers';
 import { RangePicker } from './RangePicker';
-import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE } from '../dialog-chrome';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
 type ExportScope = 'all' | 'timeline' | 'custom';

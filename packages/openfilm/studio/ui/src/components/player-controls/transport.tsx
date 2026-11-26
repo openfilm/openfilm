@@ -2,7 +2,7 @@
 import React from 'react';
 import { useT } from '@/i18n';
 import { stepFrames } from '@/lib/timecode';
-import { Tooltip } from '../Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 import type { ActionId } from '@/lib/keymap';
 import { JUMP_FRAMES } from '@/lib/timeline-keys';
 

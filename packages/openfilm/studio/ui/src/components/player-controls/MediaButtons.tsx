@@ -4,7 +4,7 @@
  * default (a menu open, a speed other than 1×, a loop, full screen) is shown on a pressed background, so it is told
  * apart at a glance.
  */
-import { Tooltip } from '@/components/Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 import type { ActionId } from '@/lib/keymap';
 import { speedText } from '@/lib/playback-speed';
 import { Icon, PATH_FULLSCREEN, PATH_FULLSCREEN_EXIT } from './controls-bar';

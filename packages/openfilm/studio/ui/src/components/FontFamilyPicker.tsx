@@ -20,7 +20,7 @@ import { AlertTriangle, Check, ChevronDown } from 'lucide-react';
 import { useT } from '@/i18n';
 import { CJK_TEXT, fontMenu, knownAvailable, rowFontFamily, sampleOf, type FontRow, type SectionId } from '@/lib/font-menu';
 import { familyRenders, readRecentFonts, rememberRecentFont, useInstalledFonts, useProjectFonts } from '@/lib/use-fonts';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 
 const SECTION_LABEL: Record<SectionId, string> = {
   project: 'inspector.fontGroupProject',

@@ -11,7 +11,7 @@
  * Mount it only while the picture is full screen.
  */
 import React from 'react';
-import { isTypingTarget } from './typing-target';
+import { isTypingTarget } from 'openfilm/studio/ui';
 import { PlayerControlsBar } from './player-controls/controls-bar';
 
 const HIDE_AFTER_MS = 2500;

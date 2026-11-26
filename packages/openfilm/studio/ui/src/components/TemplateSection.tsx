@@ -14,7 +14,7 @@ import { COLOR_SCHEMES, schemeColor, type ColorScheme, type PlaceFrame, type Tem
 import { Music } from 'lucide-react';
 import { fieldOf, isFontVar } from '@/lib/template-controls';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
-import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { ColorField, FIELD, INPUT, NumField, Section, Segmented, SelectField, SliderField } from './inspector-fields';
 

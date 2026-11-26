@@ -18,10 +18,7 @@ import { applyFieldInput, parseFieldInput, type FieldContext } from '@/lib/field
 import { scrubFromDrag } from '@/lib/inspect-scrub';
 import { MIXED, type Mixed } from '@/lib/mixed';
 import { metricCss, parseMetric, showMetric, stepMetric, type Metric, type MetricKind } from '@/lib/type-metrics';
-import { Tooltip } from './Tooltip';
-import { Popover } from './Popover';
-import { ColorPicker } from './ColorPicker';
-import { MenuSelect } from './MenuSelect';
+import { ColorPicker, MenuSelect, Popover, Tooltip } from 'openfilm/studio/ui';
 import { inspectorFieldVisible, inspectorTabForSection } from '@/lib/inspector-sections';
 import { InspectorEditable, InspectorWorkspaceContext, requestInspectorSection } from './InspectorWorkspace';
 

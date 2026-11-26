@@ -13,7 +13,7 @@ import {
   ImageIcon, ImageUp, Layers, Lock, RotateCcw, Scissors, SendToBack, SquareDashed, Trash2, Type as TypeIcon, Unlock,
 } from 'lucide-react';
 
-import type { ContextMenuEntry } from '@/components/ContextMenu';
+import type { ContextMenuEntry } from 'openfilm/studio/ui';
 import type { FilmDoc } from '@/lib/film';
 import type { OverrideGeometry } from '@/lib/film-overrides';
 import { shortcutHint } from '@/lib/shortcut-hint';

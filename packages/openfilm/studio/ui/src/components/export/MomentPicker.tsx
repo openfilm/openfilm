@@ -17,7 +17,7 @@ import { Check, Loader2, MoveHorizontal, Plus, X, ZoomIn, ZoomOut } from 'lucide
 import React from 'react';
 
 import { useT } from '@/i18n';
-import { ContextMenu, type ContextMenuEntry } from '@/components/ContextMenu';
+import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import {
   STRIP_WHOLE, clampView, cleanMoments, everyCount, everyMoments, filmFrameUrl, momentAt, sameFrame, sceneMiddles, stepFor, stripZoomMax,
   viewShowing, zoomView, type StripView,

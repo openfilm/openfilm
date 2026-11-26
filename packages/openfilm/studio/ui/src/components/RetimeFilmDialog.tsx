@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/i18n';
 import { formatTimecode } from '@/lib/timecode';
-import { Card, CardActions, CardButton } from './Card';
+import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 
 /** The factors offered a click away: a little and a lot slower, a little and a lot faster. */
 const PRESETS = [0.5, 0.8, 0.9, 1.1, 1.25, 1.5, 2] as const;

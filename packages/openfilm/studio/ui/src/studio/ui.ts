@@ -6,3 +6,19 @@
  */
 /** A hint shown over an element while the pointer rests on it (its words, where, and how long before it shows). */
 export { Tooltip } from '@/components/Tooltip';
+/** A surface that floats over the page, anchored to an element; a card with its actions and buttons, as Studio's. */
+export { Popover } from '@/components/Popover';
+export { Card, CardActions, CardButton, POPOVER_CHROME } from '@/components/Card';
+/** Menus: a right-click one, and a button that opens a list to pick from. */
+export { ContextMenu, type ContextMenuEntry, type ContextMenuItem, type ContextMenuSeparator } from '@/components/ContextMenu';
+export { MenuSelect, type MenuChoice, type MenuGroup } from '@/components/MenuSelect';
+/** Dialogs: a question to confirm, and a large one with a side and pages (its chrome's sizes too). */
+export { ConfirmDialog } from '@/components/ConfirmDialog';
+export { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '@/components/LargeDialog';
+export { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_COLUMN, LARGE_DIALOG_SIDE, LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from '@/components/dialog-chrome';
+/** A color, picked or shown as a swatch. */
+export { ColorPicker, ColorSwatch } from '@/components/ColorPicker';
+/** A pane's edge dragged to resize it, and the sizes the editor's panes keep to. */
+export { DEFAULT_INSPECTOR, DOCK_GAP, DockPaneDivider, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, MIN_VIEWER, PaneDivider, usePaneSize } from '@/components/PaneDivider';
+/** Whether a key went to something the person types in, not to the page's shortcuts. */
+export { inHostPanel, isTextField, isTypingTarget } from '@/components/typing-target';

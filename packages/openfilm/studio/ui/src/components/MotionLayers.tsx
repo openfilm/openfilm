@@ -24,12 +24,10 @@ import { TEXT_PRESETS, textAnimDefault, type TextAnim, type TextPreset } from '@
 import { BLEND_MODES } from '@/lib/clip-look';
 import { ANIM_GROUPS, type Rest } from '@/lib/motion-presets';
 import { keyAction } from '@/lib/keymap-store';
-import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { ContextMenu, type ContextMenuEntry, isTextField, MenuSelect } from 'openfilm/studio/ui';
 import { FILTER_EFFECTS, ITEM_DRAG, applyItem, itemApplies, itemOfKey, type MotionItem } from './motion-items';
 import { Stopwatch } from './KeyframesSection';
 import { LANE_H, LANE_PAD, MotionLaneHeads, MotionLaneRows, lanesHeight, type MotionLanes } from './MotionLanes';
-import { MenuSelect } from './MenuSelect';
-import { isTextField } from './typing-target';
 
 /**
  * A layer: a clip of the film, or an element of a page (a composition opened); `clipId` names it (an element's is

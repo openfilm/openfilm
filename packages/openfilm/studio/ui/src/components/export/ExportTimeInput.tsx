@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
-import { ContextMenu } from '@/components/ContextMenu';
+import { ContextMenu } from 'openfilm/studio/ui';
 import { formatTimecode } from '@/lib/timecode';
 import { parseExportTime } from '@/lib/export-range';
 

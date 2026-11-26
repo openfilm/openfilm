@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/i18n';
 import { groupsOf, type AttrGroup, type CopiedAttrs } from '@/lib/clip-attrs';
-import { Card, CardActions, CardButton } from './Card';
+import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 
 /**
  * Paste attributes (⌘⇧V): what the copied clip has, in two parts — its picture (place and size,

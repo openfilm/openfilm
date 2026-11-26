@@ -1,7 +1,7 @@
 import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, X } from 'lucide-react';
 import React from 'react';
 
-import { Popover } from '../Popover';
+import { Popover } from 'openfilm/studio/ui';
 
 import { projectEvents, studioConnection } from '@/api';
 import { useT } from '@/i18n';

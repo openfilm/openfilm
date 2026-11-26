@@ -15,7 +15,7 @@ import { PreviewRenderControls } from './PreviewRenderControls';
 import { useT } from '@/i18n';
 import type { Look } from '@/lib/look';
 import { MIXED, Section, SectionAction, ColorField, SelectField, SliderField } from './inspector-fields';
-import { ColorSwatch } from './ColorPicker';
+import { ColorSwatch } from 'openfilm/studio/ui';
 export type VisionStatus = {
   phase: 'idle' | 'loading' | 'processing' | 'ready' | 'error';
   preview?: 'draft' | 'quality' | 'original' | 'cached' | 'export' | null;

@@ -16,7 +16,7 @@ import {
 } from '@/lib/text-look';
 import { ColorField, FIELD, NumField, Row, Section, Segmented, SelectField } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 import { FontScopeContext } from '@/lib/use-fonts';
 import { SavedLookTiles, useSavedLooks } from './CaptionPresets';
 import { TextStyleSample } from './library/TextStyleSample';

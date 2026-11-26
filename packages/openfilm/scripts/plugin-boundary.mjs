@@ -102,9 +102,12 @@ const reached = new Map(workbenches.map((name) => [name, reach(/** @type {string
 const by = new Map();
 for (const [name, files] of reached) for (const f of files) by.set(f, [...(by.get(f) ?? []), name]);
 /* a workbench's own: reached by it alone and not by the shell; shared: by several, not the shell */
+/** @type {Record<string, string[]>} by workbench, the files only it reaches (what moves with it), absolute */
+export const ownFiles = {};
 const page = workbenches.map((name) => {
   const files = /** @type {Set<string>} */ (reached.get(name));
   const own = [...files].filter((f) => !shell.has(f) && by.get(f)?.length === 1);
+  ownFiles[name] = own;
   /* the doors: files of the shell's it imports directly, not public */
   const doors = new Set(/** @type {string[]} */ ([]));
   for (const f of files) {

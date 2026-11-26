@@ -22,7 +22,7 @@ import {
 } from '@/lib/layers-tree';
 import type { StageArrangeResult } from './stage-menu';
 import { PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE } from './dock-pane-bar';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 import { filmSrcIsStill, parseFilmDocLoc } from '@/lib/film';
 import { isLibrarySticker } from '@/lib/library';
 

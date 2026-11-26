@@ -102,7 +102,7 @@ import { canvasFor, firstPictureSize, fitToCanvas } from '@/lib/canvas-fit';
 import { positionOf } from '@/lib/stage-crop';
 import { createViewerZoom } from '@/lib/viewer-zoom';
 import { factsOfProbe, resourceKindOf, srcHitsAsset, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
-import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { ContextMenu, type ContextMenuEntry, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, MIN_VIEWER, Tooltip } from 'openfilm/studio/ui';
 import { studioHost, type StageBox, type StudioCommand, type StudioRef } from '../lib/host';
 import { clipRef, layerRef, markRange, momentRef, orderedRange, rangeRef, regionRef, subtitleRef, trackRef, type ClipFrameSource, type FilmRange } from '@/lib/studio-refs';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '@/lib/chat-marks';
@@ -121,12 +121,10 @@ import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type
 const shotLength = (g: GradedClip) => g.length ?? (g.time?.length === 2 ? (g.time[1]! - g.time[0]!) / (g.speed || 1) : Infinity);
 
 import { useFilmSubtitles } from '@/lib/use-film-subtitles';
-import { DEFAULT_INSPECTOR, DOCK_GAP, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, MIN_VIEWER } from './PaneDivider';
 import type { BlockPlace } from '@/lib/workspaces';
 import type { DockRect } from '@/lib/workspace-dock';
 import type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';
 import { PANE_BAR, PANE_BTN_ON, PANE_TOGGLE, PANE_TOGGLE_ICON } from './dock-pane-bar';
-import { Tooltip } from './Tooltip';
 import { MotionPanel } from './MotionPanel';
 import { LayersPanel } from './LayersPanel';
 import type { LayerRow, LayerSelection } from '@/lib/layers-tree';
@@ -175,7 +173,6 @@ import type { MaskShape } from '@/lib/clip-mask';
 import { nextOverrides, overrideOf, type OverrideGeometry, type OverrideTarget } from '@/lib/film-overrides';
 import { compactScale, type MgTransform, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry } from '@/lib/stage-types';
 import { usePreviewPrefs, writePreviewPref } from '@/lib/preview-prefs';
-import { isTextField, isTypingTarget } from './typing-target';
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
 import { blocks, chat, onCommand, openSettings, provide } from '@/studio';

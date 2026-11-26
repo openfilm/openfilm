@@ -22,9 +22,8 @@ import { isLibraryClip } from '@/lib/library';
 import { readResourceDragData, RESOURCE_DRAG_TYPE } from '@/lib/resource-drag';
 import { ColorField, FIELD, INPUT, NumField, Section, SectionAction } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
-import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { ContextMenu, type ContextMenuEntry, Tooltip } from 'openfilm/studio/ui';
 import { pictureThumb } from './stage-menu';
-import { Tooltip } from './Tooltip';
 
 type T = ReturnType<typeof useT>;
 

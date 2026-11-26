@@ -4,7 +4,7 @@ import { Gauge, Repeat } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useKeyHint } from '@/lib/keymap-store';
 import { PLAYBACK_SPEEDS, speedStep, speedText } from '@/lib/playback-speed';
-import { Tooltip } from './Tooltip';
+import { Tooltip } from 'openfilm/studio/ui';
 import { mediaButton, SpeedFace } from './player-controls/MediaButtons';
 
 export type PlaybackSettings = {

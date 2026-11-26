@@ -37,12 +37,11 @@ import { keyAction } from '@/lib/keymap-store';
 import type { KeyPress } from '@/lib/timeline-keys';
 import { doubleClickAim, keepPress, type Press } from '@/lib/double-press';
 
-import { ContextMenu, type ContextMenuEntry } from '@/components/ContextMenu';
+import { ContextMenu, type ContextMenuEntry, inHostPanel } from 'openfilm/studio/ui';
 import { MgOutline } from '@/components/MgOutline';
 import { FRAME_COLOR, GestureHint, StageTransformFrame, type FrameGeometry } from '@/components/StageTransformFrame';
 import { StageMaskOverlay } from '@/components/StageMaskOverlay';
 import { linkedOutlines } from '@/components/film-stage-hit';
-import { inHostPanel } from '@/components/typing-target';
 import type { StageArrange, StageArrangeResult, StageMenuContext } from '@/components/stage-menu';
 import type { PreviewHandle, StageEvent } from '@/editor/Preview';
 import { useT } from '@/i18n';
