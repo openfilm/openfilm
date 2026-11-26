@@ -12,8 +12,7 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
 import {
-  AudioLines, BadgeCheck, Blocks, Check, Clapperboard, Copy, FileText, Flag, Folder, GitBranch, Github, Globe, Heart, ImagePlus, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle,
-  RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, ShieldCheck, SquareTerminal, Tag, Trash2, User, Wand2, Wrench, type LucideIcon,
+  AudioLines, BadgeCheck, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, Heart, ImagePlus, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, ShieldCheck, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
@@ -298,6 +297,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
               !skill.core ? { key: 'scripts', icon: SquareTerminal, text: skill.scripts ? t(skill.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(skill.scripts)) : t('assetDrawer.factScriptsNone') } : null,
               skill.surface ? { key: 'network', icon: Globe, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
                 ...(hosts.length ? { more: <HostList hosts={hosts} />, note: inLanguage(skill.network?.why, lang) ?? undefined } : {}) } : null,
+              skill.filesWritten?.patterns.length ? { key: 'files', icon: FilePen, text: t('work.writesOnly').replace('{n}', String(skill.filesWritten.patterns.length)),
+                more: <HostList hosts={skill.filesWritten.patterns} />, note: inLanguage(skill.filesWritten.why, lang) ?? undefined } : null,
+              skill.spend ? { key: 'spend', icon: Coins, text: t('work.spends'), note: inLanguage(skill.spend.why, lang) ?? undefined } : null,
               needs ? { key: 'needs', icon: Puzzle, text: <><span className="font-medium">{t('gallery.needs')}</span> {needs}</> } : null,
               skill.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${skill.version}`, note: skill.update ? t('assetDrawer.factNewer').replace('{version}', skill.update.version) : undefined } : null,
               installsText ? { key: 'installs', icon: User, text: installsText } : null,

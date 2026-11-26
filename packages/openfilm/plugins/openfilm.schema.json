@@ -205,7 +205,7 @@
       ]
     },
     "permissions": {
-      "description": "What it does beyond reading its own folder, each with a reason people are shown before they add it. network is enforced: a page reaches only these hosts. The rest are declared and shown, and reviewed against what the code does.",
+      "description": "What it does beyond reading its own folder, each with a reason people are shown before they add it. network is enforced: a page reaches only these hosts. The rest are declared and shown, and reviewed against what the code does. files is held to where Studio writes for it; spend is shown, and each spending asked.",
       "type": "object",
       "properties": {
         "network": {
@@ -285,6 +285,41 @@
             "scripts": {
               "type": "boolean"
             },
+            "why": {
+              "$ref": "#/$defs/why"
+            }
+          },
+          "additionalProperties": false
+        },
+        "files": {
+          "description": "Held to where Studio writes for it (its page's writes). The files of a project it writes, as patterns of paths in the project (as `opens`: * in a name, ** across folders): a write to any other is refused. None: any file the person lets it change.",
+          "type": "object",
+          "required": [
+            "patterns"
+          ],
+          "properties": {
+            "patterns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+              }
+            },
+            "why": {
+              "$ref": "#/$defs/why"
+            }
+          },
+          "additionalProperties": false
+        },
+        "spend": {
+          "description": "Declared. It spends money through the services the person connected (making media, a paid API). Each spending is asked before it is made, as an agent's is.",
+          "type": "object",
+          "properties": {
             "why": {
               "$ref": "#/$defs/why"
             }

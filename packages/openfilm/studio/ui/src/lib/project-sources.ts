@@ -107,6 +107,10 @@ export type SkillEntry = {
   off?: true;
   /** the hosts its page may reach (openfilm.json `permissions.network`), and why; none: it reaches none */
   network?: { domains: string[]; why?: Record<string, string> };
+  /** the files of a project its page writes, as patterns (`permissions.files`), and why; none: any the person lets it */
+  filesWritten?: { patterns: string[]; why?: Record<string, string> };
+  /** it spends money through the services the person connected (`permissions.spend`), asked each time, and why */
+  spend?: { why?: Record<string, string> };
   /** OpenFilm withdrew it (its index's `revoked`): given to no agent, nothing of it runs; why, and where to read more */
   revoked?: { reason: 'malware' | 'impersonation' | 'rights' | 'broken' | 'policy'; note?: string; advisory?: string };
   /** listed by another community index the person added, not OpenFilm's (its address): not reviewed by OpenFilm */

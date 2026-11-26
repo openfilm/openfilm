@@ -1,10 +1,12 @@
 // @ts-check
 /**
  * The programs of plugins: a plugin someone made may bring a program that stays running while its workbench is used
- * (its package.json's `scripts.start`, npm's own field; src/skills.mjs programIn). Its surface is then the program's
- * own: Studio starts it, and shows what it serves. How the page and its program talk is theirs alone, and the program
- * does on this computer whatever its author wrote, so it runs only once the person has said this plugin may
- * (`mayRun`), and only while the plugin is on.
+ * (its package.json's `scripts.start`, npm's own field; src/skills.mjs programIn). With no element of its own, its
+ * surface is the program's: Studio starts it, and shows what it serves. With an element (its package.json's `browser`)
+ * the program is the element's server, as OpenFilm's own plugins have their server.mjs: what the element asks of
+ * `/api/plugins/<uid>/…` (openfilm/studio `pluginApi`) Studio passes to it, and what it posts to OPENFILM_EVENTS
+ * reaches the project's pages as its server.mjs's `emit` does. The program does on this computer whatever its author
+ * wrote, so it runs only once the person has said this plugin may (`mayRun`), and only while the plugin is on.
  *
  * One is started for a plugin in a project, when its workbench is first shown there, in the plugin's folder, by the
  * system's shell, with:
@@ -12,12 +14,16 @@
  *   OPENFILM_PROJECT  the project's folder
  *   OPENFILM_PLUGIN   the plugin's own folder
  *   OPENFILM_RUN      how `openfilm` is typed, to run OpenFilm's and other plugins' commands
+ *   OPENFILM_EVENTS   where to POST what the project's pages are told (JSON, as `{ type: 'plugin', plugin: <uid>, data }`
+ *                     on their stream of events), with the header `x-openfilm-token: $OPENFILM_EVENTS_TOKEN`, a token of
+ *                     this run's own that reaches nothing else of Studio
  * and `node` and `openfilm` first on its PATH: OpenFilm's Node (node-program.mjs: in the desktop app, the one it
  * brings) and this Studio's own command, so a plugin needs nothing installed. It is ready once it answers on its port
  * (READY_MS at most), and is stopped, with all it started, when the plugin is turned off or no longer let run, and
  * when Studio closes or is gone in any way (plugin-program-run.mjs stands between and watches for that).
  */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { delimiter, join } from 'node:path';
@@ -77,9 +83,12 @@ function stopTree(child) {
  * `bin`: the folder `node` and `openfilm` are written in. `mayRun`: whether the person lets this plugin run its
  * program for this project, asked at every start. `readyMs`: for a test.
  * @typedef {{ uid: string, source: string, folder: string, program: string }} Program
- * @param {{ bin: string, mayRun: (plugin: Program, project: { id: string, path: string }) => boolean, readyMs?: number }} options
+ * `events`: Studio's address that takes what a program tells its pages (OPENFILM_EVENTS); none: programs are not told one.
+ * @param {{ bin: string, mayRun: (plugin: Program, project: { id: string, path: string }) => boolean, readyMs?: number, events?: string }} options
  */
-export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS }) {
+export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS, events }) {
+  /** @type {Map<string, { uid: string, project: { id: string, path: string } }>} each run's token for OPENFILM_EVENTS */
+  const tokens = new Map();
   /** @type {Map<string, { uid: string, child: import('node:child_process').ChildProcess, ready: Promise<string>, lines: string[] }>} */
   const running = new Map();
   let path = '';
@@ -101,10 +110,14 @@ export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS }) {
       const port = await freePort();
       const run = process.platform === 'win32' ? 'openfilm' : sq(join(path, 'openfilm'));
       const node = nodeProgram();
+      const token = randomBytes(24).toString('hex');
+      const told = events ? { OPENFILM_EVENTS: events, OPENFILM_EVENTS_TOKEN: token } : {};
       const child = spawn(node.command, [node.file(RUNNER), plugin.program], {
         cwd: plugin.folder, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...node.env, PATH: `${path}${delimiter}${process.env.PATH ?? ''}`, PORT: String(port), HOST: '127.0.0.1', OPENFILM_PROJECT: project.path, OPENFILM_PLUGIN: plugin.folder, OPENFILM_RUN: run },
+        env: { ...node.env, PATH: `${path}${delimiter}${process.env.PATH ?? ''}`, PORT: String(port), HOST: '127.0.0.1', OPENFILM_PROJECT: project.path, OPENFILM_PLUGIN: plugin.folder, OPENFILM_RUN: run, ...told },
       });
+      if (events) tokens.set(token, { uid: plugin.uid, project });
+      child.once('exit', () => { tokens.delete(token); });
       /** @type {string[]} */
       const lines = [];
       const keep = (/** @type {Buffer} */ chunk) => { lines.push(...String(chunk).split(/\r?\n/).filter(Boolean)); lines.splice(0, Math.max(0, lines.length - KEPT_LINES)); };
@@ -137,6 +150,10 @@ export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS }) {
     /** Stop a plugin's programs, in every project (it was turned off, or is no longer let run). @param {string} uid */
     stop(uid) {
       for (const [key, one] of running) if (one.uid === uid) { stopTree(one.child); running.delete(key); }
+    },
+    /** The plugin and project a run's token stands for (OPENFILM_EVENTS_TOKEN), while it runs; null for any other. @param {unknown} token */
+    told(token) {
+      return typeof token === 'string' && token.length === 48 ? tokens.get(token) ?? null : null;
     },
     /** How many are running (for a test). */
     get count() { return running.size; },

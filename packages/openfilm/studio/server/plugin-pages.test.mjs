@@ -44,3 +44,27 @@ test('the hosts a plugin declares are host names over https, at most twenty; any
     { domains: ['api.example.com', '*.ok.io'], why: { en: 'presets' } });
   assert.equal(networkOf({ network: { domains: Array.from({ length: 30 }, (_, i) => `h${i}.example.com`) } }, byLanguage)?.domains.length, 20);
 });
+
+test('a plugin that says which files it writes has its page write those only; one that says none, any the person lets it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-plugin-pages-writes-'));
+  const folder = join(root, 'plugin'), project = join(root, 'film');
+  mkdirSync(folder); mkdirSync(project);
+  writeFileSync(join(folder, 'index.html'), '<p>plugin</p>');
+  const pages = await startPluginPages({ port: 0, secret: 'k', mayWrite: () => true });
+  try {
+    const put = (at, path) => {
+      const page = new URL(at.page);
+      return fetch(`${at.project}${path}`, { method: 'PUT', headers: { origin: page.origin, 'sec-fetch-site': 'same-origin' }, body: 'x' });
+    };
+    const held = pages.surface({ uid: 'local/grade', source: 'mine', folder, page: 'index.html', writes: { patterns: ['**/*.cube'] } }, { id: 'p1', path: project });
+    assert.equal((await put(held, 'looks/warm.cube')).status, 201);
+    const refused = await put(held, 'film.html');
+    assert.equal(refused.status, 403);
+    assert.match(await refused.text(), /writes only \*\*\/\*\.cube/);
+    const free = pages.surface({ uid: 'local/notes', source: 'mine', folder, page: 'index.html' }, { id: 'p1', path: project });
+    assert.equal((await put(free, 'notes.txt')).status, 201);
+  } finally {
+    await pages.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

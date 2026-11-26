@@ -659,7 +659,7 @@ test('a plugin\'s folder is read from its plugin.json: its name, version and loo
   mkdirSync(join(plugin, 'skills', 'match'), { recursive: true });
   writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'grade', version: '1.2.0', description: 'Color grading', license: 'MIT',
-    extensions: { 'dev.openfilm': { title: { en: 'Grade' }, summary: { en: 'Grades the picture' }, category: 'picture', requires: ['film'], permissions: { network: { domains: ['luts.example.com'] } } } },
+    extensions: { 'dev.openfilm': { title: { en: 'Grade' }, summary: { en: 'Grades the picture' }, category: 'picture', requires: ['film'], permissions: { network: { domains: ['luts.example.com'] }, files: { patterns: ['**/*.cube', '../out'] }, spend: { why: { en: 'Makes LUTs with a paid model' } } } } },
   }));
   writeFileSync(join(plugin, 'skills', 'grade', 'SKILL.md'), '---\nname: grade\ndescription: Grade a film with LUTs.\n---\n\nHow to grade.\n');
   writeFileSync(join(plugin, 'skills', 'match', 'SKILL.md'), '---\nname: match\ndescription: Match one shot to another.\n---\n');
@@ -674,6 +674,8 @@ test('a plugin\'s folder is read from its plugin.json: its name, version and loo
     assert.deepEqual([read.name, read.version, read.description, read.manifest, read.skills, read.license], ['grade', '1.2.0', 'Grade a film with LUTs.', 'agent-plugins', ['grade', 'match'], 'MIT']);
     assert.deepEqual([read.shown.title.en, read.profile.category, read.requires, read.network.domains, read.element, read.commands.look], ['Grade', 'picture', ['film'], ['luts.example.com'], 'ui.js', 'look.mjs']);
     assert.equal(read.file, join(plugin, 'skills', 'grade', 'SKILL.md'));
+    /* what it may do: the files it writes (a path out of the project left out), and that it spends money */
+    assert.deepEqual([read.filesWritten, read.spend], [{ patterns: ['**/*.cube'] }, { why: { en: 'Makes LUTs with a paid model' } }]);
     assert.ok(isPlugin(read));
     /* listed among the person's own, beside a skill alone; offered to an agent as its two skills */
     const listed = listSkills({ mine: root, official: join(root, 'none') });

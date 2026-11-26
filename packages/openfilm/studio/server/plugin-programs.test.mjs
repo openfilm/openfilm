@@ -73,3 +73,24 @@ test('node and openfilm for a program: this Node, as Node when it is Electron', 
   assert.equal(readFileSync(join(win, 'openfilm.cmd'), 'utf8'), '@echo off\r\n"C:\\App\\node.exe" "C:\\App\\bin\\openfilm.mjs" %*\r\n');
   rmSync(root, { recursive: true, force: true });
 });
+
+test('a program behind an element is told where its pages are told things, with a token of its run that stands for it alone', { skip: process.platform === 'win32' }, async (t) => {
+  const { root, plugin, bin, project } = places();
+  const programs = startPluginPrograms({ bin, mayRun: () => true, events: 'http://127.0.0.1:9/api/plugin-events' });
+  t.after(() => { programs.close(); rmSync(root, { recursive: true, force: true }); });
+  const TELLS = `import { createServer } from 'node:http';
+createServer((req, res) => res.end(JSON.stringify({ events: process.env.OPENFILM_EVENTS, token: process.env.OPENFILM_EVENTS_TOKEN })))
+  .listen(Number(process.env.PORT), process.env.HOST);
+`;
+  const grade = plugin('grade', { 'server.mjs': TELLS });
+  const url = await programs.ensure(grade, project);
+  const { events, token } = await (await fetch(url)).json();
+  assert.equal(events, 'http://127.0.0.1:9/api/plugin-events');
+  assert.match(token, /^[0-9a-f]{48}$/);
+  assert.deepEqual(programs.told(token), { uid: 'local/grade', project });
+  assert.equal(programs.told('0'.repeat(48)), null);
+  assert.equal(programs.told(undefined), null);
+  /* stopped, its token stands for nothing */
+  programs.stop('local/grade');
+  assert.ok(await until(async () => programs.told(token) === null));
+});

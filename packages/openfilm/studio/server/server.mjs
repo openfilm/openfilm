@@ -402,6 +402,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return sendEditor(res, editorDir, path);
     }
 
+    /* what a plugin's program tells the project's pages (plugin-programs.mjs OPENFILM_EVENTS): by its run's own token,
+       which reaches nothing else of Studio */
+    if (path === '/api/plugin-events' && req.method === 'POST') {
+      const run = pluginPrograms.told(req.headers['x-openfilm-token']);
+      if (!run) throw new HttpError(403, 'not a plugin program that runs');
+      const data = await readJson(req, 1 << 20);
+      watchers.emit(run.project.path, { type: 'plugin', plugin: run.uid, data });
+      return json(res, 200, {});
+    }
     const caller = authorize(req);
     const parts = path.slice('/api/'.length).split('/').map(decodeURIComponent);
     /* the person's own say is theirs: an agent uses the services they connected, and does not change them */
@@ -788,6 +797,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* but a clip's balance worked out (the color plugin's) is also the edit's own Auto adjust (inspector-color), so it
        is answered with that plugin off too: POST plugins/color/projects/<id>/clips/<clip>/balance */
     if (parts[0] === 'plugins' && parts.length > 2) {
+      /* a plugin someone made (its uid, `owner/name`): its program answers, as an own plugin's server.mjs does */
+      if (parts[1].includes('/')) return programRoute(req, res, parts[1], parts.slice(2), url);
       const balance = parts[1] === 'color' && req.method === 'POST' && parts.length === 7 && parts[2] === 'projects' && parts[4] === 'clips' && parts[6] === 'balance';
       return pluginServers.route(req, res, parts[1], parts.slice(2), url, { always: balance });
     }
@@ -909,7 +920,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           ...(k.profile ? { profile: k.profile } : {}),
           ...(k.source === 'official' && fromOther.get(k.uid) ? { from: fromOther.get(k.uid) } : {}),
           /* the hosts its page may reach (src/skills.mjs networkOf), none but these */
-          ...(k.network ? { network: k.network } : {}),
+          ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { filesWritten: k.filesWritten } : {}), ...(k.spend ? { spend: k.spend } : {}),
           /* what it needs beyond OpenFilm, the computers it runs on, and whether this one is not among them */
           ...(k.needs ? { needs: k.needs } : {}), ...(k.platforms ? { platforms: k.platforms, ...(k.platforms.includes(thisPlatform()) ? {} : { elsewhere: true }) } : {}),
           ...(k.cover ? { cover: `${media(k.uid, 'cover')}${id ? '&' : '?'}v=${encodeURIComponent(k.cover)}` } : {}), ...(k.preview ? { preview: media(k.uid, 'preview') } : {}),
@@ -933,13 +944,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           ...(k.element && !k.program && k.installed && !k.core ? (() => {
             const runs = pluginRuns(k, project ?? null);
             if (!runs) return { inApp: true };
-            const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.element, ...(k.network ? { network: k.network } : {}) }, project ?? null);
+            const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.element, ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { writes: k.filesWritten } : {}) }, project ?? null);
             let version = '';
             try { const stat = statSync(join(k.folder, k.element)); version = `${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}`; } catch { /* gone since it was listed */ }
             return { inApp: true, runs: true, element: `${at.page}?v=${version}`, ...(at.project ? { files: at.project } : {}) };
           })() : {}),
           ...(k.page && !k.program && !k.element && k.installed && !k.core ? (() => {
-            const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.page, ...(k.network ? { network: k.network } : {}) }, project ?? null);
+            const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.page, ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { writes: k.filesWritten } : {}) }, project ?? null);
             return { surface: at.page, ...(at.project ? { files: at.project } : {}), ...(pluginWrites(k, project ?? null) ? { writes: true } : {}) };
           })() : {}),
           /* a project's own, not allowed in it yet; one OpenFilm withdrew, and why (`withheld` above) */
@@ -2158,7 +2169,36 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       ...(commands ? { commands: Object.keys(commands) } : {}) };
   });
   /* the programs of plugins that bring one, started as their workbenches are shown */
-  const pluginPrograms = startPluginPrograms({ bin: join(studioHome(), 'plugin-bin'), mayRun: (plugin, project) => pluginRuns(plugin, project) });
+  const pluginPrograms = startPluginPrograms({ bin: join(studioHome(), 'plugin-bin'), mayRun: (plugin, project) => pluginRuns(plugin, project), events: `${origin}/api/plugin-events` });
+  /**
+   * What a plugin someone made answers under `/api/plugins/<uid>/…` (openfilm/studio `pluginApi`): its program's, as an
+   * own plugin's server.mjs answers its routes (plugin-programs.mjs), started for the project the page names
+   * (`x-openfilm-project`), while the plugin is on and the person lets it run (403 until they do). The body is JSON
+   * both ways, as pluginApi sends and reads it. 404 for one with no program, as for a route that is not there.
+   * @param {Req} req @param {Res} res @param {string} uid @param {string[]} rest @param {URL} url
+   */
+  async function programRoute(req, res, uid, rest, url) {
+    const id = String(req.headers['x-openfilm-project'] ?? url.searchParams.get('project') ?? '');
+    const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+    if (!project) throw new HttpError(400, 'Which project: the page names it (openfilm/studio pluginApi(name, { project })).');
+    /* the project's own plugins too: one it brings is another plugin in every project */
+    const skill = listSkills({ project: project.path }).find((k) => k.uid === uid);
+    const program = skill?.program;
+    if (!skill || !program || keeps(new Set(skillsOff()), skill)) throw new HttpError(404, 'no such API');
+    if (revocationOf(skill)) throw new HttpError(409, 'OpenFilm withdrew this plugin: it does not run.');
+    let base;
+    try {
+      base = await pluginPrograms.ensure({ uid: skill.uid, source: skill.source, folder: skill.folder, program }, { id: project.id, path: project.path });
+    } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+    const sent = req.method === 'GET' || req.method === 'HEAD' ? undefined : JSON.stringify((await readJson(req, 4 << 20)) ?? {});
+    const target = new URL(`${rest.map(encodeURIComponent).join('/')}${url.search}`, base);
+    const answer = await fetch(target, {
+      method: req.method, headers: { accept: 'application/json', ...(sent !== undefined ? { 'content-type': 'application/json' } : {}) },
+      ...(sent !== undefined ? { body: sent } : {}), redirect: 'manual', signal: AbortSignal.timeout(120_000),
+    }).catch((e) => { throw new HttpError(502, `The plugin's program did not answer: ${e instanceof Error ? e.message : String(e)}`); });
+    res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' });
+    res.end(Buffer.from(await answer.arrayBuffer()));
+  }
   if (advertise) {
     /* Discover read as Studio starts, so its skills are there when it first opens (and on an empty conversation) */
     readDiscover({ fresh: 60_000 }).then((catalog) => autoUpdateSkills(catalog)).catch(() => { /* offline: what was read before, said so when Discover opens */ });

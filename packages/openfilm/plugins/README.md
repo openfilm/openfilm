@@ -98,6 +98,27 @@ A workbench is one of three things, the first one found:
 
 An element or a program runs only once the person lets the plugin run; nothing writes the project's files before they say so.
 
+An element with a program is the element as its workbench and the program as its server, as OpenFilm's own plugins
+have their `server.mjs`: what the element asks of `pluginApi('<its uid>', { project })` (below) goes to the program
+started for that project (`/api/plugins/<uid>/…` to its `PORT`, JSON both ways), and what the program posts to
+`OPENFILM_EVENTS` (JSON, with the header `x-openfilm-token: $OPENFILM_EVENTS_TOKEN`, a token of that run that reaches
+nothing else) reaches the project's pages as `pluginApi`'s `events`.
+
+### What it may do: `permissions`
+
+What a plugin may do beyond reading its own folder, each with a `why` people read before they turn it on (under
+`extensions["dev.openfilm"].permissions`; a skill's openfilm.json the same):
+
+| Field | What it says | Held to it |
+|---|---|---|
+| `network` | `domains`: the hosts its page may reach, over https | Yes: its page reaches nothing else |
+| `files` | `patterns`: the files of a project it writes (as `opens` writes them) | Yes: its page writes nothing else |
+| `project` | whether it reads or changes the project's files | Studio asks before a plugin changes a project |
+| `program` | it runs a program of its own | Studio asks before it starts |
+| `spend` | it spends money through the services the person connected | Each spending is asked, as an agent's is |
+| `secrets` | the keys it uses, by name | Shown |
+| `agent` | `scripts`: its skill has the agent run its scripts | Shown |
+
 ### A tab of the library
 
 A plugin's workbench can be a tab of the library drawer instead, beside Media, Templates and the rest: its plugin.json
@@ -384,9 +405,11 @@ const stop = blocks.draw('grade', 'scopes');
 scopes.append(drawScopes());
 ```
 
-**A plugin's own server code.** A plugin of OpenFilm's own (`plugins/<id>/`) may bring a `server.mjs` whose routes Studio
+**A plugin's own server code.** A plugin of anyone's brings a program for it (an element with a program, above); a
+plugin of OpenFilm's own (`plugins/<id>/`) may bring a `server.mjs` instead, whose routes Studio
 answers under `/api/plugins/<id>/…` while the plugin is on (`studio/server/plugin-servers.mjs` says how to write one).
-`pluginApi(id)` calls them from the element: `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)` and
+`pluginApi(id, { project })` calls them from the element (`id`: an own plugin's id, or the uid of one someone made;
+`project`: the project the program is for, which a program needs): `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)` and
 `delete(path)` resolve with the route's JSON answer and reject with its error; `events(projectId, listener)` hears what the
 server code tells the project's pages (its `studio.emit`), and returns the way to stop.
 

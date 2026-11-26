@@ -50,6 +50,23 @@ export const MAX_BYTES = 256 * 1024 * 1024;
 const tagOf = (/** @type {import('node:fs').Stats} */ stat) => `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
 
 /**
+ * Whether a pattern of paths in a project names `path`: `*` any characters in a name, `**` any in several folders, `?`
+ * one; matched against the whole path (as studio/ui lib/links matchesPattern does).
+ * @param {string} pattern @param {string} path
+ */
+export function namesPath(pattern, path) {
+  let re = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*' && pattern[i + 1] === '*') { re += '.*'; i++; if (pattern[i + 1] === '/') { re += '(?:^|/)?'; i++; } }
+    else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += /[.+^${}()|[\]\\]/.test(c) ? `\\${c}` : c;
+  }
+  return new RegExp(`^${re}$`).test(path);
+}
+
+/**
  * `port`: the one to listen on (0: any free one). `secret`: what tokens are signed with (Studio's key). `mayWrite`:
  * whether the person lets this plugin change this project, asked at every write.
  * `editorOrigin`: the editor's origin, whose page loads plugins' elements.
@@ -63,7 +80,7 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
   const sign = (/** @type {string} */ what) => createHmac('sha256', secret).update(`plugin origin\0${what}`).digest().subarray(0, 18).toString('base64url');
   /** @type {Map<string, { folder: string, hosts: string[] }>} a plugin's token → its folder and the hosts it may reach */
   const folders = new Map();
-  /** @type {Map<string, { plugin: { uid: string, source: string }, project: { id: string, path: string }, hosts: string[] }>} */
+  /** @type {Map<string, { plugin: { uid: string, source: string }, project: { id: string, path: string }, hosts: string[], writes?: string[] }>} */
   const grants = new Map();
   /** What a page of a plugin may load and reach: this origin, data and blobs, and its declared hosts over https. */
   const policy = (/** @type {string[]} */ hosts) => {
@@ -138,7 +155,10 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
        comes from, and another site cannot say this */
     if (!fromEditor && (req.headers.origin !== origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin'))) { res.writeHead(403, headers).end('Only a plugin\'s own page writes here.'); return; }
     if (!mayWrite(grant.plugin, grant.project)) { res.writeHead(403, headers).end('This plugin is not allowed to change the project. The person allows it on the plugin\'s page in the library.'); return; }
-    const file = writable(root, plain.replace(/^\/+/, ''));
+    const rel = plain.replace(/^\/+/, '');
+    /* a plugin that says which files it writes (permissions.files) writes those only */
+    if (grant.writes && !grant.writes.some((pattern) => namesPath(pattern, rel))) { res.writeHead(403, headers).end(`This plugin writes only ${grant.writes.join(', ')}, as it declares.`); return; }
+    const file = writable(root, rel);
     if (!file) { res.writeHead(403, headers).end('That file cannot be written.'); return; }
     let now = null;
     try { now = statSync(file); } catch { /* a new file */ }
@@ -168,8 +188,9 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
     origin,
     /**
      * Where a plugin's page is, and (shown for a project) where that project's files are for it.
-     * `network`: the hosts its openfilm.json declares (none: it reaches none).
-     * @param {{ uid: string, source: string, folder: string, page: string, network?: { domains: string[] } }} plugin @param {{ id: string, path: string } | null} [project]
+     * `network`: the hosts it declares (none: it reaches none); `writes`: the files it declares it writes (none: any the
+     * person lets it).
+     * @param {{ uid: string, source: string, folder: string, page: string, network?: { domains: string[] }, writes?: { patterns: string[] } }} plugin @param {{ id: string, path: string } | null} [project]
      */
     surface(plugin, project) {
       const hosts = plugin.network?.domains ?? [];
@@ -178,7 +199,7 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
       const page = `${origin}/s/${token}/${plugin.page}`;
       if (!project) return { page };
       const grant = sign(`grant\0${plugin.folder}\0${project.id}`);
-      grants.set(grant, { plugin: { uid: plugin.uid, source: plugin.source }, project: { id: project.id, path: project.path }, hosts });
+      grants.set(grant, { plugin: { uid: plugin.uid, source: plugin.source }, project: { id: project.id, path: project.path }, hosts, ...(plugin.writes?.patterns.length ? { writes: plugin.writes.patterns } : {}) });
       return { page, project: `${origin}/f/${grant}/` };
     },
     close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done(undefined)); }),
