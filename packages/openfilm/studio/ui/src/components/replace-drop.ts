@@ -1,5 +1,4 @@
-import type { TimelineBlock } from '@/lib/timeline-layout';
-import type { DropBand } from '@/lib/timeline-drag';
+import type { DropBand, TimelineBlock } from 'openfilm/film';
 
 export type ClipDropZone = 'replace' | 'above' | 'below' | 'before' | 'after';
 

@@ -3,9 +3,8 @@ import { createPortal } from 'react-dom';
 import { Gauge, Repeat } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { useKeyHint } from '@/lib/keymap-store';
-import { PLAYBACK_SPEEDS, speedStep, speedText } from '@/lib/playback-speed';
+import { mediaButton, PLAYBACK_SPEEDS, SpeedFace, speedStep, speedText } from 'openfilm/film';
 import { Tooltip } from 'openfilm/studio/ui';
-import { mediaButton, SpeedFace } from './player-controls/MediaButtons';
 
 export type PlaybackSettings = {
   /** Loop playback (⇧L): of the range marked (`ranged`), else of the whole film. */

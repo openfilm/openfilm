@@ -16,7 +16,11 @@ import { Ban, Plus, Type } from 'lucide-react';
 import { useLanguage, useT } from 'openfilm/studio/react';
 import { api, type Film, type Op, type ProjectFilm } from '@/api';
 import { useFilm } from '@/editor/use-film';
-import { Preview, type FilmInfo, type PreviewHandle } from '@/editor/Preview';
+import {
+  compactScale, COVER_SHAPES, coversApi, coverThumb, filmDocLoc, filmShots, filmSrcIsPage, frameMoment, isCoverLook,
+  isCoverPicture, libraryLookPage, parseFilmDocLoc, Preview, shapeOf, withWords, type CoverList, type CoverLook,
+  type CoverShape, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement,
+} from 'openfilm/film';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
 import { LargeDialog } from 'openfilm/studio/ui';
 import { CoversPane, type CoversActions } from '../library/CoversPane';
@@ -24,19 +28,12 @@ import { CoverBottom, CoverFeed, CoverSafeArea, CoverTopBar } from './CoverChrom
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverAiPanel, CoverLookPreview, madePath, readLooksAhead, type CoverMakeAsk } from './CoverAi';
 import { CoverInspector, type CoverLayer } from './CoverInspector';
 import {
-  COVER_SHAPES, coversApi, coverThumb, filmShots, frameMoment, isCoverLook, isCoverPicture, libraryLookPage, shapeOf,
-  type CoverList, type CoverLook, type CoverShape,
-} from '@/lib/covers';
-import {
   BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, isLibrarySticker, libraryBox, nameOf, pageUrl, posterUrl, useLibraryIndex, withRootVars, type LibraryItem,
 } from '@/lib/library';
 import { hugText } from '@/lib/text-box';
-import { withWords } from '@/lib/text-look';
-import { filmDocLoc, filmSrcIsPage, parseFilmDocLoc, type FilmDoc, type FilmOverride } from '@/lib/film';
 import { propsOf, propValue, withPropValue } from '@/lib/component-props';
 import { layerTarget, pageClipOf } from '@/lib/stage-layers';
 import { nextOverrides, type OverrideGeometry } from '@/lib/film-overrides';
-import { compactScale, type StageElement } from '@/lib/stage-types';
 import { studioHost } from '@/lib/host';
 
 type Tab = 'look' | 'text' | 'sticker' | 'picture';

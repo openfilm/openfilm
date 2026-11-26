@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { Check } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { customFilmFrame, type FilmFrameId } from '@/lib/film-frame';
+import { customFilmFrame, type FilmFrameId } from 'openfilm/film';
 
 /** The shapes a canvas is offered in: landscape, then portrait. */
 export const CANVAS_RATIOS: { group: 'wide' | 'tall'; id: FilmFrameId; phone?: true }[] = [

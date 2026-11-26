@@ -1,6 +1,5 @@
 /** Platform choices fill the same editable settings as the default video preset. */
-import type { FilmFrameFill, FilmFrameId } from './film-frame.ts';
-import { exportPreset, presetFps, type ExportQuality, type ExportVideoCodec } from './export-spec.ts';
+import { exportPreset, presetFps, type ExportQuality, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId } from 'openfilm/film';
 import { DELIVERY_LOUDNESS, keptLoudness } from './delivery-loudness.ts';
 
 export interface VideoExportSettings {

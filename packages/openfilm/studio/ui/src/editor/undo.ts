@@ -4,8 +4,7 @@
  * what the agent changed meanwhile.
  */
 import type { Clip, Film, Op } from '../api';
-import { DEFAULT_STAGE } from '../../../../src/film-doc.mjs';
-import { alike, clipsById } from '../../../../src/film-diff.mjs';
+import { alike, clipsById, DEFAULT_STAGE } from 'openfilm/film';
 
 /** Deep copy of plain JSON. */
 const copy = <T,>(v: T): T => structuredClone(v);

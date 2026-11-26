@@ -10,7 +10,7 @@
  *
  * Pure: no React, no DOM.
  */
-import { valueAt, type Key, type MotionValue } from '../../../../src/clip-motion.mjs';
+import { valueAt, type Key, type MotionValue } from 'openfilm/film';
 import { clampMask, maskCss, type Mask, type MaskBox } from './clip-mask.ts';
 
 /** What of a mask is keyed: its position and size (% of the box), its turn (°), its feather and corners (%). */

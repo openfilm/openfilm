@@ -8,7 +8,7 @@ import React from 'react';
 import { Grid2x2, Maximize, PanelTopOpen, PenLine, Plus, Redo2, Sparkles, Undo2 } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
-import { COVER_SHAPES, FEED_WIDTH, coverThumb, filmThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from '@/lib/covers';
+import { COVER_SHAPES, coverThumb, FEED_WIDTH, filmThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from 'openfilm/film';
 
 const clock = (s: number, fine = false) => {
   const m = Math.floor(s / 60), sec = s - m * 60;

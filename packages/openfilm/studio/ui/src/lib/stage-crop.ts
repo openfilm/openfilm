@@ -6,9 +6,8 @@
  * (visibleFrame). In crop mode the crop is a rect in the box's own px, unturned, from its top left (cropRect); a drag
  * inside it pans the picture (`object-position`) or the rect (pannedCrop).
  */
-import { cropCss, withDeclarations, type Crop } from './clip-look.ts';
+import { cropCss, withDeclarations, type Crop, type MgBox, type MgTransform } from 'openfilm/film';
 import type { StageFrame } from './stage-gesture.ts';
-import type { MgBox, MgTransform } from './stage-types.ts';
 
 /** A rect: top left and size. */
 export interface Rect { x: number; y: number; w: number; h: number }

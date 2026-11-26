@@ -7,9 +7,8 @@
  * the picture reads it again. A file the agent wrote is read again when the folder says it changed (refreshCaptionTracks).
  */
 import * as React from 'react';
-import { readVtt, writeVtt } from '../../../../src/captions.mjs';
+import { readVtt, withIds, writeVtt, type Vtt } from 'openfilm/film';
 import type { OutsideStep } from '@/editor/use-film';
-import { withIds, type Vtt } from './caption-edits.ts';
 
 type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: Promise<void> | null };
 

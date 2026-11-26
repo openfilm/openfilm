@@ -5,7 +5,7 @@
  * dragged to move that keyframe's position on the picture.
  */
 import * as React from 'react';
-import { valueAt, type Key } from '../../../../src/clip-motion.mjs';
+import { valueAt, type Key } from 'openfilm/film';
 
 export interface MotionPathKeys {
   clipId: string;

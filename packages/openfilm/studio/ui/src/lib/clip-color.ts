@@ -9,8 +9,7 @@
 import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT } from '../../../../src/color/chain.mjs';
 import { adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade } from '../../../../src/color/adjust.mjs';
 import { elementsOf, newCtf, setOp } from '../../../../src/color/edit.mjs';
-import { declared, withDeclarations } from './clip-look.ts';
-import { withGrade } from './grade.ts';
+import { declared, withDeclarations, withGrade } from 'openfilm/film';
 
 export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from '../../../../src/color/adjust.mjs';
 

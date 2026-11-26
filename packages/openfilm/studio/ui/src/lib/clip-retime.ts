@@ -16,17 +16,14 @@
  *
  * Both come back as film.html's operations (studio/server/ops.mjs), one write and one undo step. Pure.
  */
-import { SPEED_MAX, SPEED_MIN } from '../../../../src/film-doc.mjs';
-import { animationsOf, withAnimations } from '../../../../src/clip-motion.mjs';
-import { vttSeconds, vttTime } from '../../../../src/captions.mjs';
+import {
+  animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS,
+  vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches,
+  type Vtt,
+} from 'openfilm/film';
 import type { Op, PropValue } from '../api.ts';
 import type { FadeMs } from './clip-fade.ts';
-import type { Vtt } from './caption-edits.ts';
 import type { Marker } from './markers.ts';
-import {
-  TOUCH_MS, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf,
-  type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches,
-} from './timeline-edit.ts';
 
 const lenOf = (c: EditClip): number => c.endMs - c.startMs;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;

@@ -10,7 +10,7 @@
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
-import { MOTION_PROPS, valueAt, type Key, type Motion, type MotionProp, type MotionValue } from '../../../../src/clip-motion.mjs';
+import { MOTION_PROPS, valueAt, type Key, type Motion, type MotionProp, type MotionValue } from 'openfilm/film';
 import { NumField, Row, Section } from './inspector-fields';
 
 type T = ReturnType<typeof useT>;

@@ -3,7 +3,7 @@
  * layer) or a layer's menu alike: an animation preset (lib/motion-presets), an effect, a mask's shape, a text
  * animator's preset, 3D, a stroke drawn on. Each says whether the layer can take it, and puts it there.
  */
-import { EFFECT_PROPS, EFFECTS, type EffectProp } from '../../../../src/clip-motion.mjs';
+import { EFFECT_PROPS, EFFECTS, type EffectProp } from 'openfilm/film';
 import { MASK_SHAPES, type MaskShape } from '@/lib/clip-mask';
 import { ANIM_GROUPS, presetMotion, type AnimPreset } from '@/lib/motion-presets';
 import { TEXT_PRESETS, textAnimDefault, type TextPreset } from '@/lib/text-animator';

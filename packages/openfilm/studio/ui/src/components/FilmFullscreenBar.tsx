@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { isTypingTarget } from 'openfilm/studio/ui';
-import { PlayerControlsBar } from './player-controls/controls-bar';
+import { PlayerControlsBar } from 'openfilm/film';
 
 const HIDE_AFTER_MS = 2500;
 

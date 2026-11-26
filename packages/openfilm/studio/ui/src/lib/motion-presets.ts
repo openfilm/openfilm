@@ -10,7 +10,7 @@
  *
  * Pure: no React, no DOM.
  */
-import type { Key, Motion, MotionProp } from '../../../../src/clip-motion.mjs';
+import type { Key, Motion, MotionProp } from 'openfilm/film';
 
 export type AnimPreset = 'fadeIn' | 'riseIn' | 'popIn' | 'slideIn' | 'spinIn' | 'fadeOut' | 'sinkOut' | 'shrinkOut' | 'pushIn' | 'pulse' | 'wiggle' | 'float';
 /** Where each goes on the layer: its start, its end, all along it. */

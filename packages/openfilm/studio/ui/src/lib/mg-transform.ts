@@ -7,7 +7,7 @@
  *
  * The origin is the box's `x` / `y` (default 0, 0 = the stage's top left).
  */
-import type { MgBox, MgTransform } from '@/lib/stage-types';
+import type { MgBox, MgTransform } from 'openfilm/film';
 
 export type { MgBox, MgTransform };
 

@@ -9,8 +9,7 @@
  * A clip is the same clip when its name matches: its `id`, or, without one, the name the format gives it (its file's
  * name, see clipIdFor). So an agent that leaves out an id Studio wrote still means the same clip.
  */
-import { clipIdFor } from '../../../../src/film-doc.mjs';
-import { filmDocLoc, type FilmClip, type FilmDoc, type FilmOverride } from './film.ts';
+import { clipIdFor, filmDocLoc, type FilmClip, type FilmDoc, type FilmOverride } from 'openfilm/film';
 
 export interface DroppedEdits {
   /** the clip as it is now: `film.html#<track>.<clip>` */

@@ -7,17 +7,9 @@ import { projectEvents, studioConnection } from '@/api';
 import { useT } from 'openfilm/studio/react';
 import { studioHost } from '@/lib/host';
 import {
-  basenameOf,
-  cancelExport,
-  endedHeadline,
-  formatBytes,
-  formatDuration,
-  jobIsActive,
-  listExports,
-  openExport,
-  revealExport,
-  type ExportJob,
-} from '@/lib/export-jobs';
+  basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
+  revealExport, type ExportJob,
+} from 'openfilm/film';
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
    Closed ones stay closed while Studio runs, the project or the page opened again or not (its exports are this

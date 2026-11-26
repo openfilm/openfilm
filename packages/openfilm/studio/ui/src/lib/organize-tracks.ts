@@ -1,8 +1,5 @@
 import type { Film, Op } from '../api.ts';
-import { clipSpan } from '../../../../src/film-doc.mjs';
-import { plainTrack } from '../../../server/track-layout.mjs';
-import { filmClipKind } from './film.ts';
-import { isLibraryText } from './timeline-layout.ts';
+import { clipSpan, filmClipKind, isLibraryText, plainTrack } from 'openfilm/film';
 
 type Span = { id: string; start: number; end: number };
 const overlaps = (a: Span, b: Span) => a.start < b.end - 1e-9 && b.start < a.end - 1e-9;

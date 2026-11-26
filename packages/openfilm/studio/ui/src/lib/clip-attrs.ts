@@ -11,10 +11,9 @@
  *
  * Pure: the editor reads the copy from film.html and writes the edits it gives back (lib/film-clip-edits).
  */
-import { declared, withDeclarations } from './clip-look.ts';
+import { declared, filmSrcKind, withDeclarations } from 'openfilm/film';
 import { fadeMsOf } from './clip-fade.ts';
 import { maskCss, maskOf, maskStrokeOf, type Mask, type MaskBox, type MaskStroke } from './clip-mask.ts';
-import { filmSrcKind } from './film.ts';
 import type { ClipEdit } from './film-clip-edits';
 
 export type AttrGroup = 'place' | 'blend' | 'mask' | 'volume' | 'fade';

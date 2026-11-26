@@ -13,14 +13,14 @@
  */
 import React from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
-import { cuePlain, cueSettings, withSettings } from '../../../../src/captions.mjs';
-import { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from '../../../server/film-subtitle.mjs';
+import {
+  CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS,
+  fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS,
+  textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt,
+} from 'openfilm/film';
 import { studioHost } from '@/lib/host';
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { cueRule, removeCues, setCueRule, setCueSettings, setCueText, type Vtt } from '@/lib/caption-edits';
 import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '@/lib/caption-tracks';
-import { LOOK_VARS, TEXT_DEFAULTS, WORDS_AT, textVars, textWords } from '@/lib/text-look';
-import { CAPTION_DEFAULTS, PLAIN, captionLookSet, fromInspector, lookDecls, toInspector, varsOf } from '@/lib/caption-look';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
 import { CaptionPresets, captionLookVars, useSavedLooks } from './CaptionPresets';
 import { InspectorPanel } from './InspectorPanel';

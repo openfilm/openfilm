@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from 'openfilm/studio/react';
-import { formatTimecode } from '@/lib/timecode';
+import { formatTimecode } from 'openfilm/film';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 
 /** The factors offered a click away: a little and a lot slower, a little and a lot faster. */

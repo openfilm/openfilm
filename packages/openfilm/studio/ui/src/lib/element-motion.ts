@@ -7,8 +7,7 @@
  *
  * Pure: no React, no DOM.
  */
-import { readMotion, valueAt, writeMotion, type Motion, type MotionProp, type MotionValue } from '../../../../src/clip-motion.mjs';
-import type { FilmOverride } from '@/lib/film';
+import { readMotion, valueAt, writeMotion, type FilmOverride, type Motion, type MotionProp, type MotionValue } from 'openfilm/film';
 
 /** An element's entry among a clip's overrides, by its selector and which match. */
 export const sameElement = (o: FilmOverride, at: string, n?: number) => o.at === at && (o.n ?? undefined) === (n ?? undefined);

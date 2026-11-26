@@ -10,7 +10,6 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { BookmarkPlus, ChartSpline, Columns2, ChevronDown, ChevronRight, ClipboardCopy, ClipboardPaste, Diamond, Eye, EyeOff, FolderOpen, Gauge, Layers, LibraryBig, Lock, LockOpen, MessageSquarePlus, Plus, Settings2, Spline, TriangleAlert, Upload } from 'lucide-react';
 import { applyOps } from '../../../server/ops.mjs';
-import { EFFECTS, MOTION_PROPS, animationsOf, effectsOf, readMotion, valueAt, withAnimations, withEffects, withPreset, type EffectProp, type KeyedProp, type Motion, type MotionProp } from '../../../../src/clip-motion.mjs';
 import { copiedKeys, easeOfBezier, easedMotion, effectsModel, type EffectsChange, keyId, keyedBox, movedKeys, parseKeyId, pastedKeys, poseAt, withoutKeys, type CopiedKeys, type EaseCommand } from '@/lib/motion-keys';
 import type { MotionLanes } from './MotionLanes';
 import type { MotionPathKeys } from './MotionPath';
@@ -21,42 +20,47 @@ import { splitFor, textAnimOf, type TextAnim } from '@/lib/text-animator';
 import { elementModel, elementStatic, elementSubject, readElementMotion, sameElement, writeElementMotion, type ElementCommit } from '@/lib/element-motion';
 import { transformModel, type TransformCommit } from './KeyframesSection';
 import { staticTransform, transformEdits } from '@/lib/clip-transform';
-import { declared, withDeclarations } from '@/lib/clip-look';
-import { declarations, soundOnly } from '../../../../src/film-doc.mjs';
-import { PARTS, compoundFolder, compoundOf, dissolvedOf, srcInto, srcOutOf } from '../../../server/compound.mjs';
 import type { FilmValue } from '../../../server/ops.mjs';
 import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type MediaMade, type Op, type ProjectSettings, type SavedGroupClip } from '@/api';
-import { coversApi, coverThumb, type CoverList } from '@/lib/covers';
 import { CoverDesigner } from './cover/CoverDesigner';
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { clipRef, layerRef, markRange, momentRef, orderedRange, rangeRef, regionRef, subtitleRef, trackRef, type ClipFrameSource, type FilmRange, filmCommandOf, FILM, filmRefOfLink, referenceOf } from 'openfilm/film';
-import { parseLink } from 'openfilm/studio';
-import type { Reference } from 'openfilm/studio';
+import {
+  addCue, animationsOf, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipRef,
+  compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick,
+  cutMovesOn, declarations, declared, dissolvedOf, editModelOf, EFFECTS, effectsOf, exactRate, FILM,
+  FILM_SUBTITLE_LANGUAGES, filmClipKind, filmCommandOf, filmDocLoc, filmFrameBox, filmRefOfLink, filmShape,
+  filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs,
+  freshLink, headsOf, headStyle, isLibraryText, joinedStyle, JUMP_FRAMES, laneOfBlock, layerRef, layoutTracks,
+  linkedIds, loopBack, madeOfSpeech, magnetOn, mainTrackOf, markRange, missingStreams, momentRef, MOTION_PROPS,
+  orderedRange, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange,
+  planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed,
+  planTransition, PLAYBACK_SPEED_MAX, Player, playStart, presetsOn, Preview, rangeRef, readMotion, readVtt,
+  referenceOf, regionRef, restStyle, setCueRule, setTimecodeFps, shifted, shuttleRate, slowestSpeed, snapToFrame,
+  soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, subtitleRef, takesMotion, textVars, trackRef,
+  TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, valueAt, withAnimations, withCutMove,
+  withDeclarations, withEffects, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords,
+  writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts,
+  type ClipFrameSource, type CoverList, type EditMode, type EffectProp, type FilmBox, type FilmDoc, type FilmFrameId,
+  type FilmInfo, type FilmOverride, type FilmRange, type KeyedProp, type MediaFacts, type MgTransform, type Motion,
+  type MotionProp, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset,
+  type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry,
+  type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan,
+} from 'openfilm/film';
+import { parseLink, type Reference } from 'openfilm/studio';
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '@/editor/use-film';
-import { Player } from '@/editor/player';
-import { Preview, type FilmInfo, type PlayedReport, type PreviewHandle } from '@/editor/Preview';
 import { usePreviewRenders } from '@/editor/use-preview-renders';
-import { filmShape, type MediaFacts } from '@/lib/film-shape';
-import { missingStreams, withStreams } from '@/lib/clip-streams';
 import { changesPicture, colorFiles } from '@/lib/picture-files';
 import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost } from '@/lib/color-files';
 import { draftOf, filterWrite } from '@/lib/clip-color';
 import { ColorDesk, type GradedClip } from '@/plugins/color/ColorDesk';
 import { filterUrl } from '../../../../src/color/adjust.mjs';
-import { SPEED_MAX } from '@/lib/playback-speed';
 import { replaceClip, type ReplaceFamily } from '@/lib/clip-replace';
 import { fillFor, filmLength, filmTemplate, isSlotSrc, markedClips, placeFrame, retimedTemplate, templateFolderOf, templateMark, templateMarks, templateOf, templateOfFolder, withPlaceFrame } from '@/lib/template-instance';
 import { keepTemplateFilm, TemplateFilmSection, TemplateSection, type TemplateHost } from '@/components/TemplateSection';
-import { cutMovesOn, headStyle, joinedStyle, presetsOn, restStyle, takesMotion, withCutMove, type Preset, type PresetSlot } from '@/lib/clip-presets';
 import { ClipMotionSection, type ClipMotionHost } from '@/components/ClipMotionSection';
 import { TemplatePicker } from '@/components/TemplatePicker';
-import { isLibraryText, layoutTracks, type TimelineBlock, type TimelineTrack } from '@/lib/timeline-layout';
 import { organizeTracks } from '@/lib/organize-tracks';
 import { useAgentWorking } from '@/lib/agent-working';
-import { useSettledProblem } from '@/editor/use-settled-problem';
-import { filmClipKind, filmDocLoc, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, parseFilmDocLoc, type FilmBox, type FilmDoc, type FilmOverride } from '@/lib/film';
-import { exactRate, footageFps, setTimecodeFps, snapToFrame, stepFrames } from '@/lib/timecode';
-import { JUMP_FRAMES, loopBack, playStart, shuttleRate } from '@/lib/timeline-keys';
 import { comboOf, parseCombo } from '@/lib/keymap';
 import { currentKeymap, keyAction, useKeyHint } from '@/lib/keymap-store';
 import { attrsOf, pasteAttrs, type AttrGroup, type CopiedAttrs } from '@/lib/clip-attrs';
@@ -69,28 +73,16 @@ import type { CaptionsActions, CaptionsMake } from '@/components/library/Caption
 import { LibraryTrial, type TemplatePreviewState } from '@/components/library/LibraryTrial';
 import { useLibraryGeneration } from '@/components/library/useLibraryGeneration';
 import { hugText } from '@/lib/text-box';
-import { textVars, withMotion, withWords } from '@/lib/text-look';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '@/lib/film-clip-edits';
 import { useMediaImages } from '@/lib/media-queue';
-import { clipboardItemsOf, clipboardNow, laneOfBlock, pasteEdit, type TimelineClipboardItem } from '@/lib/timeline-clipboard';
-import {
-  editModelOf, freshLink, linkedIds, magnetOn, mainTrackOf, planAddStreams, planDetachAudio, planMove, planRippleTrim, planRoom, planSpeed, slowestSpeed, type EditMode,
-  planCutRange,
-} from '@/lib/timeline-edit';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
 import { planRetime, planSpeeds, retimeRange, retimeVtt, slowestSpeeds } from '@/lib/clip-retime';
 import { canChangeSpeed } from '@/lib/clip-speed';
 import { MIXED } from '@/lib/mixed';
 import { fadeMsOf, type FadeMs } from '@/lib/clip-fade';
 import { hasSoundToDetach } from '@/lib/clip-volume';
-import {
-  cutForClick, findTransitions, foldHeads, headsOf, pictureCuts, planRemoveTransition, planResizeTransition, planTransition, TRANSITION_MS,
-  type ClipFacts, type TransitionAsk, type TransitionPlan,
-} from '@/lib/transitions';
-import { frameMs } from '@/lib/timecode';
 import { splitHalves } from '@/lib/timeline-split';
 import { freezeSourceMs } from '@/lib/freeze-frame';
-import { assetDropInsert, assetRunInsert, assetRunMs, pendingDropOf, soundLaneHit, withPendingBlocks, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type PendingDrop } from '@/lib/asset-timeline';
 import { isComputerFileDrag, type ResourceDragItem } from '@/lib/resource-drag';
 import type { LibraryVoice, VoiceAccess, VoiceSpeech } from '@/lib/library-voices';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '@/lib/thumb-cache';
@@ -100,12 +92,13 @@ import { stillHasSmallCopy, useStillThumbs } from '@/lib/still-thumbs';
 import { stripCell, stripHas, stripShots, useThumbStrips } from '@/lib/thumb-strips';
 import { versionOf } from '@/lib/thumb-versions';
 import { droppedOverrides, overrideTarget, undoneFields, type DroppedEdits, type PersonEdit } from '@/lib/dropped-overrides';
-import { filmFrameBox, type FilmFrameId } from '@/lib/film-frame';
 import { canvasFor, firstPictureSize, fitToCanvas } from '@/lib/canvas-fit';
 import { positionOf } from '@/lib/stage-crop';
-import { createViewerZoom } from '@/lib/viewer-zoom';
 import { factsOfProbe, resourceKindOf, srcHitsAsset, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
-import { ContextMenu, type ContextMenuEntry, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, MIN_VIEWER, Tooltip } from 'openfilm/studio/ui';
+import {
+  ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
+  MIN_VIEWER, Tooltip, type ContextMenuEntry,
+} from 'openfilm/studio/ui';
 import { studioHost, type StageBox, type StudioCommand, type StudioRef } from '../lib/host';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '@/lib/chat-marks';
 import { usePageChanges } from './use-page-changes';
@@ -113,9 +106,6 @@ import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsPopover } from './CaptionsPopover';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '@/lib/caption-tracks';
-import { cuePlain, madeOfSpeech, readVtt, speechClips, untouchedSpeech, writeVtt } from '../../../../src/captions.mjs';
-import { FILM_SUBTITLE_LANGUAGES } from '../../../server/film-subtitle.mjs';
-import { addCue, cueRule, placeCues, setCueRule, shifted, withIds } from '@/lib/caption-edits';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type KeptCue } from '@/lib/caption-blocks';
 
 /** How long a clip graded on the color workbench is on the film, seconds. */
@@ -172,8 +162,6 @@ import { pageClips, pageMayHave, similarEdits } from '@/lib/similar-layers';
 import type { MaskSession } from '@/lib/stage-mask';
 import type { MaskShape } from '@/lib/clip-mask';
 import { nextOverrides, overrideOf, type OverrideGeometry, type OverrideTarget } from '@/lib/film-overrides';
-import { compactScale, type MgTransform, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry } from '@/lib/stage-types';
-import { usePreviewPrefs, writePreviewPref } from '@/lib/preview-prefs';
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
 import { blocks, chat, onCommand, openSettings, provide } from '@/studio';
@@ -571,7 +559,7 @@ export function ProjectView({ projectId, onProject }: {
     const rate = shuttleRate(was, key);
     if (rate === 0) { stopShuttle(); pause(); return; }
     if (!(player.current.duration > 0)) return;
-    if (rate > 0 && rate <= SPEED_MAX) {
+    if (rate > 0 && rate <= PLAYBACK_SPEED_MAX) {
       if (shuttleFrame.current) { cancelAnimationFrame(shuttleFrame.current); shuttleFrame.current = 0; }
       shuttleRateRef.current = rate;
       player.current.setRate(rate);

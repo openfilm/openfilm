@@ -7,7 +7,7 @@
  * film that someone changed this.
  */
 
-import type { FilmOverride } from '@/lib/film';
+import type { FilmOverride } from 'openfilm/film';
 
 export type OverrideGeometry = Pick<FilmOverride, 't' | 's' | 'r'> & {
   /** Style keys merged in; `null` removes a key. */

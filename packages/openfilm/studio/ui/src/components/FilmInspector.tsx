@@ -23,35 +23,27 @@ import {
 } from 'lucide-react';
 
 import {
-  FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb,
-  parseFilmDocLoc, type FilmOverride,
-} from '@/lib/film';
+  compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf,
+  filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag,
+  parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook,
+  type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride,
+  type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock,
+} from 'openfilm/film';
 import { useT } from 'openfilm/studio/react';
 import { groupDragged, wrapDeg, type GroupDrag } from '@/lib/stage-gesture';
-import {
-  compactScale, isSvgTextTag, scalePair, sourceLocBare,
-  type MgBox, type MgTransform, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry,
-} from '@/lib/stage-types';
 import type { OverrideGeometry } from '@/lib/film-overrides';
 import { plainClipRefusal, type ClipEdit } from '@/lib/film-clip-edits';
 import { clipFieldPart, clipFields, compactBox, transformOf } from '@/lib/stage-clip';
-import type { TimelineBlock } from '@/lib/timeline-layout';
-import { editsForMoves } from '@/lib/timeline-drag';
 import { dbToVolume, VOLUME_DB_MAX, VOLUME_DB_MIN, volumeToDb } from '@/lib/loudness';
 import { useTimelinePrefs } from '@/lib/timeline-prefs';
-import { formatTimecode, FRAME_RATES, timecodeFps, useTimecodeFps } from '@/lib/timecode';
-import { ContextMenu, type ContextMenuEntry, MenuSelect, Tooltip } from 'openfilm/studio/ui';
+import { ContextMenu, MenuSelect, Tooltip, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { CANVAS_SIDE, canvasSide, originalShape, shaped } from '@/lib/canvas-fit';
-import { filmFrameOf, filmFrameRatio, type FilmFrameId } from '@/lib/film-frame';
 import { CANVAS_RATIOS, canvasRatioLabel } from './FramePicker';
-import { declared, withDeclarations, type ClipLook } from '@/lib/clip-look';
 import {
   ICON, MIXED, NumField, Row, RotateGlyph, Section, SectionAction, Segmented, SliderField, SubLabel,
   useTimeUnit, type FieldApply, type Mixed,
 } from './inspector-fields';
 import { SPEED_STOPS, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedPosition } from '@/lib/clip-speed';
-import { speedText } from '@/lib/playback-speed';
-import type { Motion } from '../../../../src/clip-motion.mjs';
 import { KeyframesSection } from './KeyframesSection';
 import { staticTransform, transformEdits } from '@/lib/clip-transform';
 import {
@@ -63,7 +55,6 @@ import { makeLook, type Look, type LookRead, type LookSet } from '@/lib/look';
 import type { MaskSession } from '@/lib/stage-mask';
 import type { MaskShape } from '@/lib/clip-mask';
 import type { FadeMs } from '@/lib/clip-fade';
-import type { FoundKind } from '@/lib/transitions';
 import { PictureInput, PropertiesSection, type PropsHost } from './PropertiesSection';
 import { TextInspector } from './TextInspector';
 import { isFilterLayer, isTextClip } from '@/lib/library';

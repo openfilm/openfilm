@@ -12,10 +12,11 @@
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
 import { applyOps } from '../../../server/ops.mjs';
-import { cuePlain, regionSettings, withSettings } from '../../../../src/captions.mjs';
+import {
+  cuePlain, cueRule, keepApart, regionSettings, setCueRule, shifted, splitCue, withSettings, type TimelineBlock,
+  type TimelineTrack, type Vtt, type VttCue,
+} from 'openfilm/film';
 import type { Op } from '../api.ts';
-import { cueRule, keepApart, setCueRule, shifted, splitCue, type Vtt, type VttCue } from './caption-edits.ts';
-import type { TimelineBlock, TimelineTrack } from './timeline-layout.ts';
 
 const PREFIX = 'cue:';
 /** A stand-in's src: a still, which any length suits (ops.mjs reads it as one). */

@@ -5,7 +5,7 @@
  *
  * Pure: no React, no DOM.
  */
-import type { FilmOverride } from '@/lib/film';
+import type { FilmOverride } from 'openfilm/film';
 
 export type TextPreset = 'fade' | 'rise' | 'pop' | 'blur' | 'typewriter' | 'drop';
 export const TEXT_PRESETS: readonly TextPreset[] = ['fade', 'rise', 'pop', 'blur', 'typewriter', 'drop'];

@@ -11,13 +11,13 @@
  * picture is FilmStageSelect's as before. Mount it in the Preview, over the picture, in stage px scaled to its box.
  */
 import * as React from 'react';
-import type { PreviewHandle } from '@/editor/Preview';
-import { cueRule, placeCues, resizeCues, setCueRule, type CueBox, type Vtt } from '@/lib/caption-edits';
-import { lookDecls, sizeOf } from '@/lib/caption-look';
+import {
+  cueRule, DRAG_THRESHOLD_PX, lookDecls, placeCues, resizeCues, setCueRule, sizeOf, type CueBox, type PreviewHandle,
+  type Vtt,
+} from 'openfilm/film';
 import {
   captionApplyAllNow, captionSelectionNow, captionTrackNow, setCaptionSelection, useCaptionSelection, useCaptionTracksVersion, writeCaptionTrack,
 } from '@/lib/caption-tracks';
-import { DRAG_THRESHOLD_PX } from '@/lib/timeline-drag';
 import { FRAME_COLOR, StageTransformFrame } from './StageTransformFrame';
 
 type Rect = { x: number; y: number; w: number; h: number };

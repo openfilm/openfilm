@@ -15,18 +15,19 @@ import {
 
 import { useLanguage, type useT } from 'openfilm/studio/react';
 import {
-  ADJUST_KEYS, BLEND_MODES, FADE_DEFAULT, INNER_SHADOW_DEFAULT, PLACED_STROKE_DEFAULT, SHADOW_DEFAULT, adjustOf, backdropBlurCss,
-  backdropBlurOf, cropCss, cropForRatio, cropOf, cropRatio, filterParts, framingCss, framingOf, innerShadowCss, innerShadowOf,
-  ownedDeclaration, placedStrokeCss, placedStrokeOf, pxOf, radiusCorners, shadowOf, strokeOf, textColorCss, textColorOf, withAdjust, withShadow, type AdjustKey, type Crop, type Fade,
-  type FadeSide, type InnerShadow, type PlacedStroke, type Shadow, type StrokePosition, type StrokeStyle,
-} from '@/lib/clip-look';
+  ADJUST_KEYS, adjustOf, backdropBlurCss, backdropBlurOf, BLEND_MODES, cropCss, cropForRatio, cropOf, cropRatio,
+  declarations, FADE_DEFAULT, filterParts, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
+  innerShadowCss, innerShadowOf, ownedDeclaration, PLACED_STROKE_DEFAULT, placedStrokeCss, placedStrokeOf, pxOf,
+  radiusCorners, SHADOW_DEFAULT, shadowOf, strokeOf, textColorCss, textColorOf, withAdjust, withGrade, withShadow,
+  type AdjustKey, type Crop, type Fade, type FadeSide, type InnerShadow, type PlacedStroke, type Shadow,
+  type StrokePosition, type StrokeStyle,
+} from 'openfilm/film';
 import {
   MASK_FIELDS, MASK_SHAPES, MASK_STROKE_POSITIONS, fadeIn, maskCss, maskDefault, maskOf, maskOwned, maskStrokeOf, withFade,
   type Mask, type MaskBox, type MaskShape, type MaskStroke, type MaskStrokePosition,
 } from '@/lib/clip-mask';
 import type { MaskSession } from '@/lib/stage-mask';
 import { previewSettled, type Look, type LookEdit, type LookRead, type LookSet } from '@/lib/look';
-import { gradeFilter, gradeOf, withGrade } from '@/lib/grade';
 import { nameOf, useLibraryIndex } from '@/lib/library';
 import { knownAvailable, stylesOf } from '@/lib/font-menu';
 import {
@@ -35,7 +36,6 @@ import {
 } from '@/lib/font-styles';
 import { FONT_SIZES, metricOf } from '@/lib/type-metrics';
 import { familyRenders, useInstalledFonts, useProjectFonts } from '@/lib/use-fonts';
-import { declarations } from '../../../../src/film-doc.mjs';
 import {
   ColorField, EdgeGlyph, FontSizeGlyph, ICON, LetterSpacingGlyph, LineHeightGlyph, MIXED, MetricField, NumField, RadiusGlyph, RotateGlyph, Row, Section, SectionAction, Segmented, SelectField, SliderField, SubLabel, type FieldApply,
 } from './inspector-fields';

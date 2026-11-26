@@ -7,7 +7,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { cueRule, setCueBlock, setCueRule, type Vtt } from './caption-edits.ts';
+import { cueRule, setCueBlock, setCueRule, type Vtt } from 'openfilm/film';
 
 export interface WordEffect {
   id: string;

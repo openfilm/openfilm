@@ -17,7 +17,7 @@
  *
  * Pure: no DOM, so `node --test` runs it.
  */
-import type { FilmOverride } from './film.ts';
+import type { FilmOverride } from 'openfilm/film';
 import { elementAt, elementsOf, readSource, sameShape, sourceBody, type Shape, type SourceElement } from './html-source.ts';
 
 /** A layer as the stage tells it at a copy (studio/server/stage.js `layerSource`). */

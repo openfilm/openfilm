@@ -13,7 +13,6 @@
  */
 import React from 'react';
 import { flushSync } from 'react-dom';
-import { compoundFolder } from '../../../server/compound.mjs';
 import {
   Check,
   ClipboardPaste,
@@ -60,28 +59,27 @@ import {
   Captions as CaptionsIcon,
 } from 'lucide-react';
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { referenceOf, orderedRange, rangeLabel, type FilmRange } from 'openfilm/film';
+import {
+  assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder,
+  cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel,
+  formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs,
+  magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, orderedRange, parseFilmDocLoc, pasteLane,
+  planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo,
+  planRoom, planUnlink, rangeLabel, referenceOf, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom,
+  snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan,
+  useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs,
+  zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget,
+  type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmRange, type FilmTransition,
+  type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk,
+  type TransitionKind,
+} from 'openfilm/film';
 import { CcMark } from './CcMark';
 import type { ActionId } from '@/lib/keymap';
 import { currentKeyPrefs, keyAction, useKeyHint } from '@/lib/keymap-store';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '@/lib/track-heights';
 import type { Op } from '@/api';
 import type { ClipEdit } from '@/lib/film-clip-edits';
-import { laneOfBlock, pasteLane, trackByLane } from '@/lib/timeline-clipboard';
-import { filmSrcIsStill, parseFilmDocLoc } from '@/lib/film';
 import { canReplace } from '@/lib/clip-replace';
-import {
-  assetClipKindOf,
-  assetDropPreview,
-  assetDropSpot,
-  libraryOverlay,
-  newTrackSpot,
-  assetDropTargetOf,
-  type AssetDropPreview,
-  type AssetDropSpot,
-  type AssetDropTarget,
-  type AssetLaneHit,
-} from '@/lib/asset-timeline';
 import {
   computerFileDragItem,
   isComputerFileDrag,
@@ -91,69 +89,12 @@ import {
   RESOURCE_DRAG_TYPE,
   type ResourceDragItem,
 } from '@/lib/resource-drag';
-import {
-  DRAG_THRESHOLD_PX,
-  marqueeHits,
-  MIN_BLOCK_MS,
-  snapMs,
-  snapTargetsFor,
-  type DropBand,
-  type SnapTarget,
-  type TrackDrop,
-} from '@/lib/timeline-drag';
-import {
-  editModelOf,
-  gapAt,
-  gapsOf,
-  insertPointOn,
-  linkedIds,
-  magnetOn,
-  mainTrackOf,
-  planCloseGap,
-  planCloseMainGaps,
-  planCloseTrackGaps,
-  planFillGaps,
-  planLink,
-  planMove,
-  planRemove,
-  planRippleTrimTo,
-  planRoom,
-  planUnlink,
-  TOUCH_MS,
-  type EditMode,
-  type EditPlan,
-} from '@/lib/timeline-edit';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '@/lib/thumb-frame';
 import { THUMB_CELL_PX } from '@/lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '@/lib/timeline-prefs';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '@/lib/chat-marks';
-import { formatRulerLabel, formatTimecode, frameAt, frameMs, secondFrames, snapToFrame, stepFrames, useTimecodeFps } from '@/lib/timecode';
 import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '@/lib/timeline-nav';
-import {
-  VIEW_SPAN_EMPTY_MS,
-  VIEW_SPAN_MIN_MS,
-  ZOOM_DEFAULT,
-  zoomMaxOf,
-  zoomMinOf,
-  ZOOM_STEP,
-  canvasTimeMs,
-  dragReachMs,
-  blockTitleOf,
-  filmZoomThumb,
-  liveCanvasMs,
-  rulerMarks,
-  rulerSteps,
-  rulerCoverMs,
-  sliderToZoom,
-  timeAtPx,
-  zoomForPxPerMs,
-  zoomToSlider,
-  zoomedPxPerMs,
-  type TimelineBlock,
-  type TimelineBlockKind,
-  type TimelineTrack,
-} from '@/lib/timeline-layout';
 import {
   rebaseZoomPreview,
   rowBand,
@@ -167,7 +108,10 @@ import {
 import { OperationHistory, trackFlagStep, type SessionTimeline } from './OperationHistory';
 import { BlockThumbs, createThumbZoom } from './BlockThumbs';
 import { BlockWaveform } from './BlockWaveform';
-import { ConfirmDialog, ContextMenu, type ContextMenuEntry, type ContextMenuItem, inHostPanel, isTypingTarget, Popover, Tooltip } from 'openfilm/studio/ui';
+import {
+  ConfirmDialog, ContextMenu, inHostPanel, isTypingTarget, Popover, Tooltip, type ContextMenuEntry,
+  type ContextMenuItem,
+} from 'openfilm/studio/ui';
 import { CoverTile } from './cover/CoverChrome';
 import { MotionLaneHeads, MotionLaneRows, lanesHeight, type MotionLanes } from './MotionLanes';
 import { toggleClipEdits } from '@/lib/film-clip-edits';
@@ -179,10 +123,8 @@ import { useBlockDrag, type GestureTip } from './useBlockDrag';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '@/lib/clip-fade';
 import { canChangeSpeed, roundSpeed } from '@/lib/clip-speed';
 import { canDetachAudio, hasSoundToDetach, hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeText } from '@/lib/clip-volume';
-import { speedText } from '@/lib/playback-speed';
 import { isFilterLayer, isLibraryEffect, isLibrarySticker, libraryItemOfClip, nameOf, useLibraryIndex } from '@/lib/library';
 import { CategoryIcon } from './library/icons';
-import { cutNear, transitionSpan, type CutRef, type FilmTransition, type TransitionAsk, type TransitionKind } from '@/lib/transitions';
 
 /** Track head column: kind badge + lock + hide + original sound. */
 const HEAD_W = 108;

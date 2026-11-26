@@ -5,11 +5,13 @@
  * the imports alone (nothing is run). The plugins are to leave the `openfilm` package for packages of their own
  * (internal/plugin-system.md §12); this says how far that is, and is what an import-boundary test will hold to.
  *
- * The page (studio/ui/src): each workbench's entry (`src/plugins/<name>/index.tsx`, built as `openfilm/workbench/<name>`)
- * and what it reaches; the shell's own (`src/main.tsx`) and what it reaches. A file only workbenches reach goes with
- * them when they move (`own`, by workbench, or `shared` by several); one the shell reaches too is the kernel's, and one
- * a workbench imports of it is a door it walks through that must become public (`openfilm/studio`, `openfilm/film`) or
- * move. `public`: what the page's import map names for any plugin (workbenches.ts SHARED), allowed.
+ * The page (studio/ui/src): each workbench's entry (`src/plugins/<name>/index.tsx` or `plugins/<name>/src/index.tsx`,
+ * built as `openfilm/workbench/<name>`) and what it reaches; the shell's own (`src/main.tsx`) and what it reaches, and the
+ * public modules (`public`: what the page's import map names for any plugin, workbenches.ts SHARED) with all they are
+ * made of. A page file only workbenches reach goes with them when they move (`own`, by workbench, or `shared` by
+ * several); one the shell reaches too is the kernel's, and one a workbench imports of it is a door it walks through that
+ * must become public (`openfilm/studio`, `openfilm/film`) or move. Code Node runs too (src/, studio/server/) is never a
+ * workbench's own, wherever it is reached from: a workbench importing it by path walks through a door as well.
  *
  * The rest (src/, studio/server/, bin/): the kernel's files that know the film, those importing its reading and writing
  * (film-doc, timeline, closure, ops, person-merge, film-diff, render, look, host), which the film library will hold or
@@ -93,8 +95,9 @@ const isEntry = (/** @type {string} */ file) => [...ENTRIES.values()].some((list
 const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'studio/ui.ts', 'film/index.ts'].map((p) => join(UI, p));
 const isPublic = (/** @type {string} */ file) => PUBLIC.includes(file);
 
-/* the shell's own: from main.tsx, never into a workbench's entry (the shell loads those by name, as any plugin's) */
-const shell = reach(join(UI, 'main.tsx'), isEntry);
+/* the shell's own: from main.tsx, never into a workbench's entry (the shell loads those by name, as any plugin's), and
+   the public modules with all they are made of: a workbench takes those by name, never their files */
+const shell = reach([join(UI, 'main.tsx'), ...PUBLIC], isEntry);
 /** @type {Map<string, Set<string>>} by workbench, what it reaches */
 const reached = new Map(workbenches.map((name) => [name, reach(/** @type {string[]} */ (ENTRIES.get(name)), (f) => isEntry(f) && !ENTRIES.get(name)?.includes(f))]));
 /** by file, the workbenches that reach it */
@@ -104,17 +107,23 @@ for (const [name, files] of reached) for (const f of files) by.set(f, [...(by.ge
 /* a workbench's own: reached by it alone and not by the shell; shared: by several, not the shell */
 /** @type {Record<string, string[]>} by workbench, the files only it reaches (what moves with it), absolute */
 export const ownFiles = {};
+/** @type {Record<string, string[]>} by workbench, every file it reaches that is not the shell's (its own and those it shares with other workbenches), absolute */
+export const workbenchFiles = {};
+/* page code: the editor's (studio/ui/src) and the plugins' workbenches (plugins/<id>/src); what else the page imports
+   (src/, studio/server/: code Node runs too) is the kernel's, wherever it is reached from */
+const isPage = (/** @type {string} */ file) => file.startsWith(UI + sep) || /\/plugins\/[^/]+\/src\//.test(file.split(sep).join('/'));
 const page = workbenches.map((name) => {
   const files = /** @type {Set<string>} */ (reached.get(name));
-  const own = [...files].filter((f) => !shell.has(f) && by.get(f)?.length === 1);
+  const mine = [...files].filter((f) => !shell.has(f) && isPage(f));
+  const own = mine.filter((f) => by.get(f)?.length === 1);
   ownFiles[name] = own;
-  /* the doors: files of the shell's it imports directly, not public */
+  workbenchFiles[name] = mine;
+  /* the doors: the kernel's files it imports directly, not public: the shell's page code, and code Node runs too */
   const doors = new Set(/** @type {string[]} */ ([]));
-  for (const f of files) {
-    if (shell.has(f)) continue;
+  for (const f of mine) {
     for (const spec of importsOf(f)) {
       const to = resolveImport(f, spec);
-      if (to && shell.has(to) && !isPublic(to)) doors.add(to);
+      if (to && !isPublic(to) && (shell.has(to) || !isPage(to))) doors.add(to);
     }
   }
   return { name, own: own.length, ownLines: lines(own), doors: [...doors].map(rel).sort() };

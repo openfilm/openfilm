@@ -13,9 +13,7 @@
  * box. A page that sets no size of its own is laid out at the canvas's: it is given the old canvas as its `size`, so
  * it is scaled as a video is rather than laid out again in the new shape.
  */
-import { pictureRect } from '../../../../src/film-doc.mjs';
-import { customFilmFrame, frameRatioOf, type FilmFrameId } from './film-frame.ts';
-import { filmSrcKind, type FilmBox, type FilmSrcKind } from './film.ts';
+import { customFilmFrame, filmSrcKind, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from 'openfilm/film';
 
 type Size = { w: number; h: number };
 

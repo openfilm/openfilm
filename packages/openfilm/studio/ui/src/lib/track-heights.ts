@@ -4,7 +4,7 @@
  * the clips its track had then, so it stays with its track when tracks move (see lib/timeline-nav placeSaved).
  */
 import { placeSaved, type ClipsOf } from './timeline-nav.ts';
-import type { TimelineLaneKind } from './timeline-layout';
+import type { TimelineLaneKind } from 'openfilm/film';
 
 export type SavedTrackHeight = { height: number; index: number; clips: string[] };
 

@@ -6,7 +6,7 @@
  * video's own sound).
  */
 import type { Clip, PropValue } from '../api.ts';
-import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from './film.ts';
+import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from 'openfilm/film';
 
 export type ReplaceFile = { path: string; kind: string; durationMs?: number; endless?: boolean };
 

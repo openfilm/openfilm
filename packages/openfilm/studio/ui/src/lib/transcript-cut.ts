@@ -6,8 +6,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { cueNodes } from '../../../../src/captions.mjs';
-import type { Vtt } from './caption-edits.ts';
+import { cueNodes, type Vtt } from 'openfilm/film';
 
 export interface TranscriptWord {
   /** the cue it is in */

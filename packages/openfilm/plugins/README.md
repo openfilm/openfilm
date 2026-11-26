@@ -86,8 +86,13 @@ A name in `requires` may also be a library's: a plugin with `"library": true` in
 build on (OpenFilm's `film`: how a film is written, read, played and rendered). A library has no workbench and no
 switch, and is in none of the person's lists: it is on while a plugin on requires it (and what it requires is on with
 it), its skills go to agents then, and a plugin's page says what it builds on. Its page side is a module the page's
-import map names (`openfilm/film` for the film's: `Player`, `Preview`, `filmClipKind`, the film's things as references),
-imported by a plugin that requires it as `openfilm/studio` is.
+import map names (`openfilm/film` for the film's), imported by a plugin that requires it as `openfilm/studio` is. The
+film's is what a workbench that shows or changes a film builds on instead of making its own: film.html read and written,
+its clips, its time (timecode, frames, speeds), how a clip looks and moves, its picture, its subtitles, its timeline and
+the edits planned on it, export settings, its things as the chat names them, how two films differ; and on the page what
+draws and plays it (`Preview`, `Player`, the player's controls) and asks Studio for it (export jobs, covers, subtitles
+made from speech). The part that needs no page (studio/ui/src/film/model.ts) is what Node and a worker get by the same
+name, the package's `./film`, so a workbench's code tested in Node or run in a worker imports it alike.
 
 So a skill of yours says only what it adds:
 
@@ -467,9 +472,10 @@ block drawn while the component is there: its `slot`, to draw into with `createP
 `addPluginWords(id, files)` from `openfilm/studio` (its `i18n/<language>.json`, as a bundler's glob gives them; English
 where a language lacks one). `project(id).film.subscribe(listener)` tells it each time film.html changed, whoever wrote it.
 
-`openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`), so a workbench looks and behaves as the
-editor does; `openfilm/film` the film's player controls (`FullscreenButton`, `VolumeControl`, `Icon` with `PATH_PLAY` and
-`PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as the edit and Screening use them.
+`openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
+`MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers), so a workbench looks and behaves as the
+editor does; `openfilm/film` the film's player controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon`
+with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as the edit and Screening use them.
 
 OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with
 the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would. A test holds them

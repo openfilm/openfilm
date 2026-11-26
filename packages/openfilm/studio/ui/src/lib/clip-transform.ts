@@ -3,12 +3,9 @@
  * scale of its own size, its turn and its opacity, and the edits that write a change of them with its keyframes. The
  * inspector's Transform and the motion timeline's rows read and write a clip through these alike.
  */
-import type { Motion } from '../../../../src/clip-motion.mjs';
-import { declared, withDeclarations } from '@/lib/clip-look';
+import { declared, withDeclarations, type FilmBox, type MgBox, type MgTransform, type Motion } from 'openfilm/film';
 import type { ClipEdit } from '@/lib/film-clip-edits';
 import { clipFieldPart, clipFields, compactBox, transformOf } from '@/lib/stage-clip';
-import type { MgBox, MgTransform } from '@/lib/stage-types';
-import type { FilmBox } from '@/lib/film';
 
 /** The clip's own transform under its keyframes: its box's top left, its scale of its own size, its turn, its opacity. */
 export interface StaticTransform { x: number; y: number; scale: number; rotate: number; opacity: number }

@@ -11,9 +11,9 @@
 import React from 'react';
 import { useT } from 'openfilm/studio/react';
 import {
-  FIT_VIEW, PictureZoom, ZOOM_SETTLE_MS, fittedSize, isFit, panBy, shownRect, wheelPx, wheelZoomFactor, zoomAt, zoomLayout, zoomMax,
-  type ViewerView, type ViewerZoomStore,
-} from '@/lib/viewer-zoom';
+  FIT_VIEW, fittedSize, isFit, panBy, PictureZoom, shownRect, wheelPx, wheelZoomFactor, ZOOM_SETTLE_MS, zoomAt,
+  zoomLayout, zoomMax, type ViewerView, type ViewerZoomStore,
+} from 'openfilm/film';
 import { PANE_BTN } from './dock-pane-bar';
 import { Tooltip } from 'openfilm/studio/ui';
 

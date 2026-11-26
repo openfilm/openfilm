@@ -8,12 +8,12 @@
  */
 import React from 'react';
 import { Expand } from 'lucide-react';
-import { anchorTime, type Anchor } from '@/editor/player';
+import {
+  anchorTime, cuePlain, exactRate, formatTimecode, readVtt, snapToFrame, STILL_DROP_MS, useTimecodeFps,
+  voiceTranscriptText, type Anchor,
+} from 'openfilm/film';
 import { useT } from 'openfilm/studio/react';
-import { STILL_DROP_MS } from '@/lib/asset-timeline';
 import type { SourceRange } from '@/lib/media-place';
-import { exactRate, formatTimecode, snapToFrame, useTimecodeFps } from '@/lib/timecode';
-import { cuePlain, readVtt, voiceTranscriptText } from '../../../../src/captions.mjs';
 import { type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
 import { useVideoPlayback } from '@/lib/video-playback';
 import { keyAction } from '@/lib/keymap-store';

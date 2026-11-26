@@ -4,7 +4,7 @@
  * painted on the picture while dragged and written when let go.
  */
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { gradeFilter, gradeOf } from '@/lib/grade';
+import { gradeFilter, gradeOf } from 'openfilm/film';
 import { BUILT_IN, builtInItem, nameOf } from '@/lib/library';
 import { Section, SliderField } from './inspector-fields';
 

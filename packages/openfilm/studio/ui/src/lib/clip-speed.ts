@@ -8,8 +8,7 @@
  *
  * Pure: the timeline and the inspector show the speed while the hand is on it, and write it on release.
  */
-import { SPEED_MAX, SPEED_MIN, isStill } from '../../../../src/film-doc.mjs';
-import { snapToFrame } from './timecode.ts';
+import { isStill, snapToFrame, SPEED_MAX, SPEED_MIN } from 'openfilm/film';
 
 /** A clip as a speed drag sees it: its place on the film and its speed now. */
 export interface SpeedClip { startMs: number; endMs: number; speed?: number }

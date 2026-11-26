@@ -10,7 +10,7 @@ import * as React from 'react';
 import { HardDriveUpload, ImageIcon, Plus, RotateCcw } from 'lucide-react';
 
 import { useT } from 'openfilm/studio/react';
-import type { FilmOverride } from '@/lib/film';
+import type { FilmOverride } from 'openfilm/film';
 import {
   ROOT, fieldOf, isFontVar, labelOf, pathIsAt, relativeTo, valueOf, type TemplateControls, type VarField,
 } from '@/lib/template-controls';
@@ -22,7 +22,7 @@ import { isLibraryClip } from '@/lib/library';
 import { readResourceDragData, RESOURCE_DRAG_TYPE } from '@/lib/resource-drag';
 import { ColorField, FIELD, INPUT, NumField, Section, SectionAction } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
-import { ContextMenu, type ContextMenuEntry, Tooltip } from 'openfilm/studio/ui';
+import { ContextMenu, Tooltip, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { pictureThumb } from './stage-menu';
 
 type T = ReturnType<typeof useT>;

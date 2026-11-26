@@ -12,9 +12,8 @@ import { useT } from 'openfilm/studio/react';
 import {
   channelLevel, fallTo, formatDb, holdPeak, meterPosition, METER_FLOOR_DB, METER_MARKS, type HeldPeak,
 } from '@/lib/audio-levels';
-import type { MixSamples } from '@/editor/player';
+import { mediaButton, type MixSamples } from 'openfilm/film';
 import { useThemeChanges } from '@/lib/theme-changes';
-import { mediaButton } from './player-controls/MediaButtons';
 
 export const AUDIO_METERS_WIDTH = 44;
 const OVERVIEW_W = 18;

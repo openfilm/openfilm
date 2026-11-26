@@ -8,7 +8,7 @@
  *
  * Pure: the timeline draws a drag's line from here while the hand is on it, and writes it on release.
  */
-import { filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, parseFilmDocLoc } from './film.ts';
+import { filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, parseFilmDocLoc } from 'openfilm/film';
 import type { ClipEdit } from './film-clip-edits.ts';
 import { dbToVolume, VOLUME_MAX, volumeToDb } from './loudness.ts';
 

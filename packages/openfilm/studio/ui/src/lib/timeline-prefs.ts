@@ -13,7 +13,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
-import type { Switches } from './timeline-edit.ts';
+import type { Switches } from 'openfilm/film';
 
 export type TimelinePrefs = { snap: boolean; magnet: boolean; linkage: boolean };
 type Pref = keyof TimelinePrefs;

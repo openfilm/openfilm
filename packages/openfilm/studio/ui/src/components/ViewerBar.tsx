@@ -4,12 +4,10 @@
  */
 import type React from 'react';
 import { useT } from 'openfilm/studio/react';
-import { formatTimecode, useTimecodeFps } from '@/lib/timecode';
+import { formatTimecode, FullscreenButton, Icon, mediaButton, PATH_PAUSE, PATH_PLAY, useTimecodeFps } from 'openfilm/film';
 import { LiveText, type PlaybackClock } from './LiveTime';
 import { PlaybackMenu, type PlaybackSettings } from './PlaybackMenu';
 import { Tooltip } from 'openfilm/studio/ui';
-import { FullscreenButton, mediaButton } from './player-controls/MediaButtons';
-import { Icon, PATH_PAUSE, PATH_PLAY } from './player-controls/controls-bar';
 
 /** The speed's and full screen's icons in this bar (Screening's, in a taller bar, are larger: player-controls/MediaButtons). */
 const MEDIA_ICON = 18;

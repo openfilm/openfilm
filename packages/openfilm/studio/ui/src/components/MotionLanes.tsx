@@ -11,7 +11,7 @@
  */
 import * as React from 'react';
 import { ChevronLeft, ChevronRight, ChartSpline } from 'lucide-react';
-import { valueAt, type Key, type KeyedProp, type MotionValue } from '../../../../src/clip-motion.mjs';
+import { valueAt, type Key, type KeyedProp, type MotionValue } from 'openfilm/film';
 import { bezierOf, easeOfBezier, keyId, sidesOf, type Bezier, type Side } from '@/lib/motion-keys';
 
 /** A row's height, and the room kept above the first. */

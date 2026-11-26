@@ -5,9 +5,7 @@
  * cover that much of the video after the playhead. The still looks as the video does (its box, class and style).
  */
 import type { Clip, Op } from '../api.ts';
-import { planRoom, type EditMode, type EditModel, type Switches } from './timeline-edit.ts';
-import { snapToFrame } from './timecode.ts';
-import type { TimelineBlock } from './timeline-layout';
+import { planRoom, snapToFrame, type EditMode, type EditModel, type Switches, type TimelineBlock } from 'openfilm/film';
 
 /** How long a freeze frame lasts: 3 s. */
 export const FREEZE_MS = 3000;

@@ -22,8 +22,7 @@ import {
   STRIP_WHOLE, clampView, cleanMoments, everyCount, everyMoments, filmFrameUrl, momentAt, sameFrame, sceneMiddles, stepFor, stripZoomMax,
   viewShowing, zoomView, type StripView,
 } from '@/lib/export-moments';
-import { filmFrameBox, type FilmFrameBox, type FilmFrameFill, type FilmFrameId } from '@/lib/film-frame';
-import { formatRulerLabel, formatTimecode, stepFrames } from '@/lib/timecode';
+import { filmFrameBox, formatRulerLabel, formatTimecode, stepFrames, type FilmFrameBox, type FilmFrameFill, type FilmFrameId } from 'openfilm/film';
 
 /** How wide every picture is drawn: the large one's width, the others shown smaller. */
 const FRAME_W = 960;

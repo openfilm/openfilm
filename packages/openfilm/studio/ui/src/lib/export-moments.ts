@@ -5,8 +5,7 @@
  * marker, one every few seconds) only fill the list; the person adds, moves and removes frames from there. What was
  * picked is kept per project in this browser, so the dialog opens on it next time.
  */
-import { FILM_DOC_FILE } from './film.ts';
-import { frameAt, frameMs } from './timecode.ts';
+import { FILM_DOC_FILE, frameAt, frameMs } from 'openfilm/film';
 
 export type MomentsKind = 'images' | 'slides' | 'frames';
 

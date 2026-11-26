@@ -9,9 +9,8 @@
  */
 import type { Clip } from '../api.ts';
 import { replaceClip, type ReplaceFile } from './clip-replace.ts';
-import { framingOf } from './clip-look.ts';
+import { framingOf, type FilmOverride } from 'openfilm/film';
 import { propsOf, propValue, type ComponentProp } from './component-props.ts';
-import type { FilmOverride } from './film.ts';
 
 /** The attribute that says which template a clip came from. */
 export const TEMPLATE_ATTR = 'data-template';

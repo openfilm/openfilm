@@ -3,10 +3,10 @@
  * ⌘B and ⇧⌘B split, and a selection moved a frame with ⌥ ← / →. Pure: the keys call these, the edits are written by
  * the editor (components/ProjectView).
  */
-import { MIN_BLOCK_MS } from './timeline-drag.ts';
-import { NO_SWITCHES, TOUCH_MS, mainTrackOf, planMove, type EditModel, type EditPlan, type Switches } from './timeline-edit.ts';
-import { stepFrames } from './timecode.ts';
-import type { TimelineBlock, TimelineTrack } from './timeline-layout';
+import {
+  mainTrackOf, MIN_BLOCK_MS, NO_SWITCHES, planMove, stepFrames, TOUCH_MS, type EditModel, type EditPlan, type Switches,
+  type TimelineBlock, type TimelineTrack,
+} from 'openfilm/film';
 
 /**
  * Every clip edge on the tracks that can be cut (not locked) and are seen (not hidden), in order, once each: what

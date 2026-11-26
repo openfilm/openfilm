@@ -34,25 +34,24 @@
  */
 import * as React from 'react';
 import { keyAction } from '@/lib/keymap-store';
-import type { KeyPress } from '@/lib/timeline-keys';
 import { doubleClickAim, keepPress, type Press } from '@/lib/double-press';
 
-import { ContextMenu, type ContextMenuEntry, inHostPanel } from 'openfilm/studio/ui';
+import { ContextMenu, inHostPanel, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { MgOutline } from '@/components/MgOutline';
 import { FRAME_COLOR, GestureHint, StageTransformFrame, type FrameGeometry } from '@/components/StageTransformFrame';
 import { StageMaskOverlay } from '@/components/StageMaskOverlay';
 import { linkedOutlines } from '@/components/film-stage-hit';
 import type { StageArrange, StageArrangeResult, StageMenuContext } from '@/components/stage-menu';
-import type { PreviewHandle, StageEvent } from '@/editor/Preview';
 import { useT } from 'openfilm/studio/react';
-import { regionBox, regionClipIds, regionTexts } from 'openfilm/film';
-import { cropOf, declared, pxOf, type ClipLook, type Crop } from '@/lib/clip-look';
-import { filmClipKind, filmDocLoc, filmSrcKind, parseFilmDocLoc, type FilmBox, type FilmDoc } from '@/lib/film';
+import {
+  compactScale, cropOf, declared, filmClipKind, filmDocLoc, filmSrcKind, parseFilmDocLoc, pxOf, regionBox,
+  regionClipIds, regionTexts, spanShows, withWords, type ClipLook, type ClipSpan, type Crop, type FilmBox,
+  type FilmDoc, type KeyPress, type NodeOverride, type PreviewHandle, type StageElement, type StageElementStyle,
+  type StageEvent, type StageGeometry, type StageNodeKind, type StageNodeParent, type StagePicture,
+} from 'openfilm/film';
 import { isLibraryClip, isTextClip, withRootVars } from '@/lib/library';
 import { TEXT_ROOM } from '@/lib/text-box';
-import { withWords } from '@/lib/text-look';
 import type { OverrideGeometry } from '@/lib/film-overrides';
-import { spanShows, type ClipSpan } from '@/lib/film-shape';
 import {
   mgSize, moveTransform, rotateTransform, sameMgTransform, snapMove, type MgBox, type MgGuide, type MgTransform,
 } from '@/lib/mg-transform';
@@ -77,10 +76,6 @@ import type { StageBox } from '@/lib/host';
 import { samePictureMarks, type PictureMarks } from '@/lib/chat-marks';
 import { trackLockedAt } from '@/lib/track-lock';
 import { peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE } from '@/lib/resource-drag';
-import {
-  compactScale, type NodeOverride, type StageElement, type StageElementStyle, type StageGeometry, type StageNodeKind,
-  type StageNodeParent, type StagePicture,
-} from '@/lib/stage-types';
 
 export type { LayerGeometry } from '@/lib/stage-gesture';
 

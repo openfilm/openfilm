@@ -15,16 +15,15 @@
  */
 import * as React from 'react';
 import { Box, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Lock, LockOpen, Plus, X } from 'lucide-react';
-import { EFFECTS, MOTION_PROPS, valueAt, type EffectProp, type Key, type KeyedProp, type Motion, type MotionProp } from '../../../../src/clip-motion.mjs';
+import { BLEND_MODES, EFFECTS, MOTION_PROPS, valueAt, type EffectProp, type Key, type KeyedProp, type Motion, type MotionProp } from 'openfilm/film';
 import type { effectsModel, EffectsChange } from '@/lib/motion-keys';
 import { easeOfBezier, easedMotion, keyId, movedKeys, withoutKeys, type EaseCommand } from '@/lib/motion-keys';
 import { MASK_FIELDS, MASK_SHAPES, type MaskShape } from '@/lib/clip-mask';
 import type { MaskChange, MaskKeys, MaskParam, maskModel } from '@/lib/mask-motion';
 import { TEXT_PRESETS, textAnimDefault, type TextAnim, type TextPreset } from '@/lib/text-animator';
-import { BLEND_MODES } from '@/lib/clip-look';
 import { ANIM_GROUPS, type Rest } from '@/lib/motion-presets';
 import { keyAction } from '@/lib/keymap-store';
-import { ContextMenu, type ContextMenuEntry, isTextField, MenuSelect } from 'openfilm/studio/ui';
+import { ContextMenu, isTextField, MenuSelect, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { FILTER_EFFECTS, ITEM_DRAG, applyItem, itemApplies, itemOfKey, type MotionItem } from './motion-items';
 import { Stopwatch } from './KeyframesSection';
 import { LANE_H, LANE_PAD, MotionLaneHeads, MotionLaneRows, lanesHeight, type MotionLanes } from './MotionLanes';

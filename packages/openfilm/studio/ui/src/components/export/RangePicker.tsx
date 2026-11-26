@@ -1,12 +1,10 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Pause, Play, Plus, Volume2, VolumeX, X } from 'lucide-react';
 import { api } from '@/api';
-import { Preview, type FilmInfo, type PreviewHandle } from '@/editor/Preview';
-import { Player } from '@/editor/player';
+import { formatTimecode, frameMs, Player, Preview, snapToFrame, stepFrames, type FilmInfo, type PreviewHandle } from 'openfilm/film';
 import { useT } from 'openfilm/studio/react';
 import { clampView, filmFrameUrl, momentAt, stepFor, STRIP_WHOLE, stripZoomMax, viewShowing, type StripView } from '@/lib/export-moments';
 import { EXPORT_RANGE_MAX, parseExportTime, readExportRange, type ExportRangeDraft, type RangeDelivery } from '@/lib/export-range';
-import { formatTimecode, frameMs, snapToFrame, stepFrames } from '@/lib/timecode';
 import { ExportTimeInput } from './ExportTimeInput';
 import { Filmstrip, FilmstripZoom, useFilmFrames } from './MomentPicker';
 

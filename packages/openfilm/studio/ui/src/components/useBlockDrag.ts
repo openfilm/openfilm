@@ -19,44 +19,14 @@ import * as React from 'react';
 
 import type { Op } from '@/api';
 import {
-  applyDrag,
-  dragCompanions,
-  dragLifted,
-  flushShiftMs,
-  groupLaneShift,
-  MIN_BLOCK_MS,
-  moveDestFor,
-  moveEditMode,
-  snapTargetsFor,
-  SNAP_THRESHOLD_PX,
-  trimFence,
-  type Block,
-  type BlockMove,
-  type DragMode,
-  type DropBand,
-  type DropLane,
-  type SnapTarget,
-  type TrackDrop,
-} from '@/lib/timeline-drag';
-import {
-  linkedIds,
-  mainTrackOf,
-  magnetOn,
-  planEdges,
-  planMove,
-  planRippleTrim,
-  planSpeed,
-  ridesOf,
-  sourceLeftMs,
-  type EditModel,
-  type EditPlan,
-  type MoveMode,
-  type TrackDest,
-} from '@/lib/timeline-edit';
+  applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS,
+  moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX,
+  snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane,
+  type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack,
+  type TrackDest, type TrackDrop,
+} from 'openfilm/film';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '@/lib/clip-speed';
-import { planCopies } from '@/lib/timeline-clipboard';
 import { switchesOf, type TimelinePrefs } from '@/lib/timeline-prefs';
-import type { TimelineBlock, TimelineTrack } from '@/lib/timeline-layout';
 import { trackDropBand, type ClipDropTarget } from './replace-drop';
 
 /**

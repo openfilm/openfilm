@@ -1,7 +1,10 @@
 import React from 'react';
 import { api, type Op } from '@/api';
 import { useT } from 'openfilm/studio/react';
-import { assetDropInsert, type PendingDrop, type StageSize } from '@/lib/asset-timeline';
+import {
+  assetDropInsert, snapToFrame, type PendingDrop, type PictureCut, type StageSize, type TimelineBlock,
+  type TimelineTrack, type TransitionAsk,
+} from 'openfilm/film';
 import {
   GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot,
   type GenerationActions, type GenerationInput, type GenerationSlot, type GenerationStatus,
@@ -10,9 +13,6 @@ import { receiptOf } from '@/lib/canvas';
 import { studioHost } from '@/lib/host';
 import { BUILT_IN, builtInItem, itemByCid } from '@/lib/library';
 import type { ResourceDragItem } from '@/lib/resource-drag';
-import { snapToFrame } from '@/lib/timecode';
-import type { TimelineBlock, TimelineTrack } from '@/lib/timeline-layout';
-import type { PictureCut, TransitionAsk } from '@/lib/transitions';
 
 type Result =
   | { type: 'clip'; file: ResourceDragItem; seconds: number; style?: string }

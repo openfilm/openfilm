@@ -14,14 +14,13 @@ import {
 } from 'lucide-react';
 
 import type { ContextMenuEntry } from 'openfilm/studio/ui';
-import type { FilmDoc } from '@/lib/film';
+import type { FilmDoc, StageElement } from 'openfilm/film';
 import type { OverrideGeometry } from '@/lib/film-overrides';
 import { shortcutHint } from '@/lib/shortcut-hint';
 import { hintOf } from '@/lib/keymap';
 import { currentKeymap, MAC } from '@/lib/keymap-store';
 import type { AlignEdge } from '@/lib/stage-gesture';
 import { recoverableLayers, type RecoverableLayer } from '@/lib/stage-layers';
-import type { StageElement } from '@/lib/stage-types';
 
 /** What the stage itself does for its menu, and where it was opened. */
 /**

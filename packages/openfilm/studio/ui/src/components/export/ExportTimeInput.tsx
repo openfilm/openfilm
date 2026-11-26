@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
 import { ContextMenu } from 'openfilm/studio/ui';
-import { formatTimecode } from '@/lib/timecode';
+import { formatTimecode } from 'openfilm/film';
 import { parseExportTime } from '@/lib/export-range';
 
 /** A typed position with the existing clip boundaries available from its arrow. */
