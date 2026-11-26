@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { billedBy, mediaSeconds, modelOf, needed, serviceUrl } from './common.mjs';
+import { billedBy, call, failure, mediaSeconds, modelOf, needed, noBalance, serviceUrl } from './common.mjs';
 import { fileTranscription } from './dashscope-filetrans.mjs';
 
 /** @typedef {import('./contract.mjs').Provider} Provider */
@@ -13,7 +13,8 @@ import { fileTranscription } from './dashscope-filetrans.mjs';
 /** @typedef {{ start: number, end: number, from: number, to: number }} Window */
 /** @typedef {{ text: string, begin_time: number, end_time: number, punctuation?: string, fixed?: boolean }} QwenWord */
 /** @typedef {{ sentence_id: number, sentence_end: boolean, words?: QwenWord[] }} Sentence */
-/** @typedef {{ code?: string, output?: { text?: string, sentence?: Sentence, sentences?: Sentence[] } }} Event */
+/** @typedef {{ code?: string, message?: string, output?: { text?: string, sentence?: Sentence, sentences?: Sentence[] } }} Event */
+/** @typedef {import('./contract.mjs').RunContext} RunContext */
 
 const NAME = 'Alibaba Cloud Model Studio';
 const MODELS = { asr: [
@@ -27,6 +28,27 @@ const API_LIMIT_SECONDS = 300;
 const CORE_SECONDS = 285;
 const OVERLAP_SECONDS = 2;
 const ffmpeg = promisify(execFile);
+/* DashScope's code for an account with an overdue bill: nothing runs until it is paid */
+const ARREARS = /^Arrearage$/i;
+
+/**
+ * A request to DashScope's own API, through `call` (its reason in the error, the key blanked out of it, asked again
+ * while it can't be reached): a refusal for an overdue bill is the account's balance, said as every provider says it.
+ * @param {URL} url @param {RequestInit} init @param {RunContext} ctx
+ */
+export async function ask(url, init, ctx) {
+  const response = await call(NAME, url.href, { ...init, redirect: 'error' }, ctx, { keep: [400, 403] });
+  if (response.ok) return response;
+  const body = await response.clone().json().catch(() => null);
+  if (ARREARS.test(String(body?.code ?? ''))) { await response.body?.cancel(); throw noBalance(NAME); }
+  throw Object.assign(await failure(NAME, response, ctx), { status: response.status, answered: true });
+}
+
+/** What an answer's `code` says, as an error: an overdue bill is the account's balance. @param {Event} event */
+export function eventError(event) {
+  if (ARREARS.test(String(event.code))) return noBalance(NAME);
+  return Object.assign(new Error(`${NAME} could not transcribe it: ${event.message || event.code}`), { rejected: true });
+}
 
 /** Workspace keys can be paired with their native API host as `<host>:<key>`, like Azure's region and key. */
 function credentials(/** @type {string} */ raw) {
@@ -63,15 +85,15 @@ async function eventsOf(/** @type {Response} */ response) {
       .filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n'));
     return /** @type {Event[]} */ (data.filter(line => line && line !== '[DONE]').map(line => JSON.parse(line)));
   } catch {
-    throw new Error('DashScope returned an unreadable transcription response.');
+    throw new Error(`${NAME} returned a transcription it could not be read from.`);
   }
 }
 
 /** A sentence can arrive repeatedly. Keep its final word timings and ignore interim revisions. */
 async function transcribe(/** @type {Uint8Array} */ audio, /** @type {string} */ model, /** @type {ReturnType<typeof credentials>} */ auth,
-  /** @type {AbortSignal} */ signal, /** @type {Window} */ span) {
-  const response = await fetch(auth.url, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+  /** @type {RunContext} */ ctx, /** @type {Window} */ span) {
+  const response = await ask(auth.url, {
+    method: 'POST',
     headers: { Authorization: `Bearer ${auth.key}`, 'Content-Type': 'application/json', 'X-DashScope-SSE': 'enable' },
     body: JSON.stringify({
       model,
@@ -79,14 +101,13 @@ async function transcribe(/** @type {Uint8Array} */ audio, /** @type {string} */
         input_audio: { data: 'data:audio/mpeg;base64,' + Buffer.from(audio).toString('base64') } }] }] },
       parameters: { format: 'mp3', sample_rate: '16000' },
     }),
-  });
-  if (!response.ok) throw new Error(`DashScope transcription failed (HTTP ${response.status}).`);
+  }, { ...ctx, signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(120_000)]) });
 
   const events = await eventsOf(response);
   const sentences = /** @type {Map<number, Sentence>} */ (new Map());
   let text = '';
   for (const event of events) {
-    if (event.code) throw new Error('DashScope returned a transcription error.');
+    if (event.code) throw eventError(event);
     const out = event.output;
     if (!out) continue;
     if (typeof out.text === 'string') text = out.text;
@@ -97,7 +118,7 @@ async function transcribe(/** @type {Uint8Array} */ audio, /** @type {string} */
   const raw = [...sentences.values()].flatMap(sentence => sentence.words ?? []).filter(word =>
     word.fixed !== false && typeof word.text === 'string' && word.text.trim()
     && Number.isFinite(word.begin_time) && Number.isFinite(word.end_time) && word.end_time > word.begin_time);
-  if (text.trim() && !raw.length) throw new Error('DashScope returned speech without final word timestamps.');
+  if (text.trim() && !raw.length) throw new Error(`${NAME} returned speech without final word timestamps.`);
   const words = raw.map(word => ({
     token: word.text.trim() + (word.punctuation ?? ''),
     start: Math.max(span.from, span.from + word.begin_time / 1000),
@@ -153,7 +174,7 @@ export default {
       const input = join(dir, 'speech.mp3');
       await writeFile(input, audio, { mode: 0o600 });
       const encoded = await mediaSeconds(dir, 'speech.mp3');
-      if (encoded === null) throw new Error('Could not measure the prepared speech for DashScope.');
+      if (encoded === null) throw new Error(`Could not measure the prepared speech for ${NAME}.`);
       const source = ctx.root ? await mediaSeconds(ctx.root, src) : null;
       const dur = Math.min(encoded, source ?? encoded);
       const windows = speechWindows(encoded).filter(span => span.start < dur)
@@ -166,7 +187,7 @@ export default {
           '-ss', span.from.toFixed(3), '-i', input, '-t', (span.to - span.from).toFixed(3), '-vn',
           '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', '-f', 'mp3', 'pipe:1'],
         { signal: ctx.signal, windowsHide: true, encoding: 'buffer', maxBuffer: 4 << 20 })).stdout;
-        const result = await transcribe(part, model, auth, ctx.signal, span);
+        const result = await transcribe(part, model, auth, ctx, span);
         text = result.text;
         words.push(...result.words);
       }

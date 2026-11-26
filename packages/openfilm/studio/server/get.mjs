@@ -562,10 +562,10 @@ export async function recoverRuns(root, { made, signal } = {}) {
 
 /**
  * The providers that take a job on the person's own key and can be given it back (`resume`) after a restart: every
- * run of theirs, or only those named (Google runs only a video in the background).
+ * run of theirs, or only those named (Google runs only a video in the background, Alibaba Cloud a long transcription).
  * @type {Map<string, string[] | null>}
  */
-const RESUMABLE = new Map([['fal', null], ['openrouter', null], ['volcengine', null], ['google', ['video']]]);
+const RESUMABLE = new Map([['fal', null], ['openrouter', null], ['volcengine', null], ['google', ['video']], ['dashscope', ['asr']]]);
 const resumable = (/** @type {string} */ id, /** @type {string} */ verb) => RESUMABLE.has(id) && (RESUMABLE.get(id)?.includes(verb) ?? true);
 
 /** A key's short, one-way tag: a record is the key's, without the key written anywhere. @param {string} key */

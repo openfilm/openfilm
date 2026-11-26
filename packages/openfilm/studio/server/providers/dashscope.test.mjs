@@ -43,7 +43,8 @@ test('DashScope offsets word timings and keeps overlap words in only one core', 
   await once(server, 'listening');
   t.after(() => { server.close(); server.closeAllConnections(); });
   const fetchLocal = globalThis.fetch;
-  const send = t.mock.method(globalThis, 'fetch', async (url, init) => {
+  const send = t.mock.method(globalThis, 'fetch', async (address, init) => {
+    const url = new URL(address);
     assert.equal(url.hostname, 'example.cn-beijing.maas.aliyuncs.com');
     assert.equal(init.redirect, 'error');
     return fetchLocal(`http://127.0.0.1:${server.address().port}${url.pathname}`, init);
@@ -78,4 +79,40 @@ test('DashScope offers the tested timestamp models with the synchronous 3.1 mode
     'qwen-audio-3.1-asr-flash', 'qwen-audio-3.0-asr-flash',
     'qwen-audio-3.1-asr-flash-filetrans', 'qwen-audio-3.0-asr-flash-filetrans', 'qwen3-asr-flash-filetrans',
   ]);
+});
+
+test('a refusal says the service\'s own reason, and an overdue bill is the account\'s balance', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-dashscope-refusal-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const src = 'short.mp3';
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono',
+    '-t', '2', '-c:a', 'libmp3lame', '-b:a', '32k', join(dir, src)]);
+  let answer;
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* drained */ }
+    const [status, type, body] = answer;
+    res.writeHead(status, { 'content-type': type }).end(body);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const fetchLocal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (address, init) =>
+    fetchLocal(`http://127.0.0.1:${server.address().port}${new URL(address).pathname}`, init));
+  const run = () => dashscope.run('asr', { src }, {
+    root: dir, key: 'example.cn-beijing.maas.aliyuncs.com:test-token-0123', model: 'qwen-audio-3.1-asr-flash',
+    read: async (path) => new Uint8Array(await readFile(join(dir, path))), signal: AbortSignal.timeout(20_000), say() {},
+  });
+
+  answer = [400, 'application/json', JSON.stringify({ code: 'Arrearage', message: 'Access denied, please make sure your account is in good standing.' })];
+  await assert.rejects(run(), (e) => e.code === 'balance' && /Alibaba Cloud Model Studio/.test(e.message));
+
+  answer = [400, 'application/json', JSON.stringify({ code: 'InvalidParameter', message: 'The audio format is not supported.' })];
+  await assert.rejects(run(), /Alibaba Cloud Model Studio answered 400: .*The audio format is not supported/);
+
+  answer = [200, 'text/event-stream', `data:${JSON.stringify({ code: 'DataInspectionFailed', message: 'Input data may contain inappropriate content.' })}\n\n`];
+  await assert.rejects(run(), /Alibaba Cloud Model Studio could not transcribe it: Input data may contain inappropriate content/);
+
+  answer = [200, 'text/event-stream', `data:${JSON.stringify({ code: 'Arrearage', message: 'Access denied.' })}\n\n`];
+  await assert.rejects(run(), (e) => e.code === 'balance');
 });

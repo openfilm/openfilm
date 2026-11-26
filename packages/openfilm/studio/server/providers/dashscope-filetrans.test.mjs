@@ -39,7 +39,8 @@ test('Filetrans keeps the API key on DashScope, uploads privately, and reads the
   await once(server, 'listening');
   t.after(() => { server.close(); server.closeAllConnections(); });
   const fetchLocal = globalThis.fetch;
-  t.mock.method(globalThis, 'fetch', (url, init) => {
+  t.mock.method(globalThis, 'fetch', (address, init) => {
+    const url = new URL(address);
     assert.equal(url.protocol, 'https:');
     assert.equal(init.redirect, 'error');
     if (url.hostname !== workspace) {
