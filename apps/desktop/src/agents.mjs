@@ -477,7 +477,9 @@ export async function agentSignedIn(id, cliPath) {
 export async function agentStatus(id, cliPath, { fresh = false } = {}) {
   const spec = AGENTS[id];
   if (!spec || !cliPath) return { signedIn: null, account: null };
-  if (!spec.auth) return { signedIn: await acpSignedIn(id, { fresh }), account: null };
+  /* one signed in in its own program with no command that says (DeepSeek Harness): no answer would change anything
+     here (ownSignIn), so no session is opened to ask it, which it would keep in its history (#534) */
+  if (!spec.auth) return { signedIn: spec.login === null ? null : await acpSignedIn(id, { fresh }), account: null };
   const how = starting(cliPath, spec.auth);
   const r = await run(how.cmd, how.args, 10_000, { env: childEnvironment({ shell: agentShell(id, await loginShellVariables()), extra: how.env }), options: how.options });
   return readAgentStatus(id, r.stdout, r.out);
@@ -519,15 +521,18 @@ export function readAgentStatus(id, stdout, out) {
 }
 
 /**
- * What a session opened only to ask found, for a while: the roster asks again every few seconds. Signed in is kept
- * longer: each ask starts the agent (CodeBuddy leaves a stale file for each one it is stopped at once), and a sign-out
- * is learnt anyway, from a message refused for it (noteSignedOut) or when the person signs in from Settings.
+ * What a session opened only to ask found. The roster asks every few seconds, and each ask starts the agent, which may
+ * keep a record of the session (CodeBuddy leaves a stale file for each one it is stopped at once; DeepSeek Harness
+ * wrote one to its history every few minutes, #534), so it is asked as seldom as it can be. Signed in is kept while
+ * the app runs: a sign-out is learnt from a message refused for it (noteSignedOut), or as the person signs in or out
+ * from Settings. Signed out is asked again after a while, as the person may sign in in a terminal of their own. One
+ * that could not say (it did not open in time, or failed) is asked later each time: 15 s, 30 s, 1 min … half an hour.
  */
 const asked = new Map();
 /** Explicit settings refresh: the next sign-in/options check must read the current configuration. */
 export function forgetAgentStatus(id) { asked.delete(id); }
 const ASKED_FOR_MS = 15_000;
-const SIGNED_IN_FOR_MS = 10 * 60_000;
+const UNSURE_MAX_MS = 30 * 60_000;
 
 /**
  * The folder a session opened only to ask (signed in? its options?) runs in: an empty one of the app's, the same each
@@ -547,7 +552,8 @@ export function probeFolder() {
 export function acpSignedIn(id, { fresh = false } = {}) {
   const kept = asked.get(id);
   // A sign-in just completed in Terminal: bypass a cached negative result, but share an in-flight probe.
-  if (kept && (kept.pending || ((!fresh || kept.signedIn) && Date.now() - kept.at < (kept.signedIn ? SIGNED_IN_FOR_MS : ASKED_FOR_MS)))) return kept.answer;
+  if (kept && (kept.pending || kept.signedIn || (!fresh && Date.now() - kept.at < (kept.keepFor ?? ASKED_FOR_MS)))) return kept.answer;
+  const unsureBefore = kept?.unsure ?? 0;
   const answer = (async () => {
     const session = new AgentSession({ agent: id, cwd: probeFolder(), forget: true });
     try {
@@ -561,9 +567,17 @@ export function acpSignedIn(id, { fresh = false } = {}) {
       session.close();
     }
   })();
-  const entry = { at: Date.now(), answer, signedIn: false, pending: true };
+  const entry = { at: Date.now(), answer, signedIn: false, pending: true, keepFor: ASKED_FOR_MS, unsure: 0 };
   asked.set(id, entry);
-  void answer.then((yes) => { entry.signedIn = yes === true; entry.pending = false; entry.at = Date.now(); });
+  void answer.then((yes) => {
+    entry.signedIn = yes === true;
+    entry.pending = false;
+    entry.at = Date.now();
+    if (yes === null) {
+      entry.unsure = unsureBefore + 1;
+      entry.keepFor = Math.min(ASKED_FOR_MS * 2 ** (entry.unsure - 1), UNSURE_MAX_MS);
+    }
+  });
   return answer;
 }
 

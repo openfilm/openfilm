@@ -41,6 +41,85 @@ test('a fresh sign-in check bypasses a cached signed-out result and shares the p
   } finally { setChosenPaths({}); rmSync(dir, { recursive: true, force: true }); }
 });
 
+/** A fake ACP agent that counts the sessions it is asked to open, and opens them (or fails with `failWith`). */
+async function countingAgent(prefix, failWith = null) {
+  const { mkdtempSync, readFileSync, writeFileSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const calls = join(dir, 'calls');
+  const program = join(dir, 'agent.mjs');
+  writeFileSync(program, `
+    import { createInterface } from 'node:readline';
+    import { appendFileSync } from 'node:fs';
+    const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
+    createInterface({ input: process.stdin }).on('line', (line) => {
+      const request = JSON.parse(line);
+      if (request.method === 'initialize') send({ jsonrpc: '2.0', id: request.id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } });
+      if (request.method === 'session/new') {
+        appendFileSync(${JSON.stringify(calls)}, 'session\\n');
+        send({ jsonrpc: '2.0', id: request.id, ...(${JSON.stringify(failWith)} ? { error: ${JSON.stringify(failWith)} } : { result: { sessionId: 'probe' } }) });
+      }
+    });
+  `);
+  return { dir, program, sessions: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0) };
+}
+
+test('a signed-in answer is kept while the app runs, so no session is opened every ten minutes (#534)', async (t) => {
+  const { rmSync } = await import('node:fs');
+  const { forgetAgentStatus } = await import('./agents.mjs');
+  const agent = await countingAgent('of-probe-kept-');
+  setChosenPaths({ copilot: agent.program });
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  try {
+    assert.equal(await acpSignedIn('copilot'), true);
+    t.mock.timers.tick(11 * 60_000);
+    assert.equal(await acpSignedIn('copilot'), true);
+    t.mock.timers.tick(24 * 60 * 60_000);
+    assert.equal(await acpSignedIn('copilot', { fresh: true }), true);
+    assert.equal(agent.sessions(), 1, 'one session for the whole day');
+    forgetAgentStatus('copilot');
+    assert.equal(await acpSignedIn('copilot'), true);
+    assert.equal(agent.sessions(), 2, 'Recheck in Settings asks again');
+  } finally { t.mock.timers.reset(); forgetAgentStatus('copilot'); setChosenPaths({}); closeEverySession(); rmSync(agent.dir, { recursive: true, force: true }); }
+});
+
+test('an agent that cannot say whether it is signed in is asked later each time: 15 s, 30 s, 1 min (#534)', async (t) => {
+  const { rmSync } = await import('node:fs');
+  const { forgetAgentStatus } = await import('./agents.mjs');
+  const agent = await countingAgent('of-probe-unsure-', { code: -32603, message: 'Internal error' });
+  setChosenPaths({ kimi: agent.program });
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  try {
+    assert.equal(await acpSignedIn('kimi'), null);
+    t.mock.timers.tick(16_000);
+    assert.equal(await acpSignedIn('kimi'), null);
+    assert.equal(agent.sessions(), 2, 'asked again after 15 s');
+    t.mock.timers.tick(16_000);
+    await acpSignedIn('kimi');
+    assert.equal(agent.sessions(), 2, 'then it waits 30 s');
+    t.mock.timers.tick(15_000);
+    await acpSignedIn('kimi');
+    assert.equal(agent.sessions(), 3);
+    t.mock.timers.tick(31_000);
+    await acpSignedIn('kimi');
+    assert.equal(agent.sessions(), 3, 'then a minute');
+  } finally { t.mock.timers.reset(); forgetAgentStatus('kimi'); setChosenPaths({}); closeEverySession(); rmSync(agent.dir, { recursive: true, force: true }); }
+});
+
+test('an agent signed in in its own program with no status command is never asked by a session (#534)', async () => {
+  const { rmSync } = await import('node:fs');
+  const { agentStatus } = await import('./agents.mjs');
+  const agent = await countingAgent('of-probe-own-');
+  setChosenPaths({ deepseek: agent.program });
+  try {
+    assert.equal(AGENTS.deepseek.login, null);
+    assert.equal(AGENTS.deepseek.auth, undefined);
+    assert.deepEqual(await agentStatus('deepseek', agent.program), { signedIn: null, account: null });
+    assert.equal(agent.sessions(), 0, 'DeepSeek Harness keeps every session it opens in its history');
+  } finally { setChosenPaths({}); rmSync(agent.dir, { recursive: true, force: true }); }
+});
+
 test('an invalid parameter keeps the reason the agent supplied', () => {
   const error = Object.assign(new Error('Invalid params'), { code: -32602, data: { details: 'This model does not support fast.' } });
   const explained = errorCause(error);
@@ -760,7 +839,7 @@ test("signing out runs the agent's own sign-out with no window, says what it sai
     rmSync(join(dir, 'fail'));
     assert.deepEqual(await signOutAgent('minimax'), { ok: true });
     assert.ok(!existsSync(signedIn));
-    assert.equal(await acpSignedIn('minimax'), false, 'the signed-in answer kept for ten minutes is forgotten');
+    assert.equal(await acpSignedIn('minimax'), false, 'the signed-in answer is forgotten on sign-out');
     assert.deepEqual(readFileSync(ran, 'utf8').trim().split('\n').filter((l) => l === 'logout'), ['logout', 'logout']);
     /* one with no sign-out command is never run */
     const none = await signOutAgent('qwen');
