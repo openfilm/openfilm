@@ -19,10 +19,10 @@
  *
  * OpenFilm's own (coreSkills: `manual/` in this package, and its plugins' in their folders) are never installed or
  * removed. None is given to every agent: as a package names the packages it depends on, a plugin (src/plugins.mjs) and
- * a skill name the skills they build on (openfilm.json `requires`: `film`, how a film is written; `media`), and an
- * agent is given those the plugins on bring and require, each once, a skill after those it builds on (ownSkills); with
- * no plugin on, the film's and the media's (WITHOUT_PLUGINS). The
- * system prompt lists them (promptSkills), saying what each builds on.
+ * a skill name the skills they build on (`requires`: `film`, how a film is written; `media`), and an agent is given
+ * those the plugins on bring and require, each once, a skill after those it builds on (ownSkills); with no plugin on,
+ * none: it is an agent in a folder with the person, told which plugins there are to turn on. The system prompt lists
+ * them (promptSkills), saying what each builds on.
  *
  * Nothing here deletes a skill outright: one replaced or removed goes to the system's trash.
  *
@@ -796,15 +796,9 @@ export function requiredSkills(roots, pool) {
 }
 
 /**
- * What an agent is given with no plugin on (WITHOUT_PLUGINS): no workbench to work in beside the conversation, so the
- * agent makes the film alone, and needs how one is written and where its media comes from.
- */
-export const WITHOUT_PLUGINS = Object.freeze(['film', 'media']);
-
-/**
  * The skills an agent is given of OpenFilm's own (requiredSkills): those the plugins on bring and require
- * (src/plugins.mjs), with none on WITHOUT_PLUGINS, and those `also` require (the person's own and a project's, given
- * too), and what these require.
+ * (src/plugins.mjs), and those `also` require (the person's own and a project's, given too), and what these require.
+ * With no plugin on and nothing else asking for them, none: the agent is a plain one, in a folder with the person.
  * @param {string} [home] @param {readonly { name: string, requires?: readonly string[] }[]} [also]
  */
 export function ownSkills(home, also = []) {
@@ -812,7 +806,6 @@ export function ownSkills(home, also = []) {
   const roots = [];
   const on = pluginStates(home).filter((p) => p.on);
   for (const p of on) for (const name of [...p.requires, ...p.skills]) roots.push([p.id, name]);
-  if (!on.length) for (const name of WITHOUT_PLUGINS) roots.push(['OpenFilm', name]);
   for (const s of also) for (const name of s.requires ?? []) roots.push([s.name, name]);
   return requiredSkills(roots, new Map(coreSkills().map((s) => [s.name, s])));
 }

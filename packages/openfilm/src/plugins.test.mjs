@@ -89,9 +89,10 @@ test('an agent is given the skills the plugins on bring and require, each after 
   setPluginOn('canvas', false, h);
   setPluginOn('screening', true, h);
   assert.deepEqual(names(), ['film', 'media']);
-  /* every plugin off: no workbench beside the conversation, so the agent makes the film alone: how one is written and its media */
+  /* every plugin off: a plain agent in a folder with the person, given no skill of OpenFilm's own, told what to turn on */
   setPluginOn('screening', false, h);
-  assert.deepEqual(names(), ['film', 'media']);
+  assert.deepEqual(names(), []);
+  assert.match(pluginsOffLine(h), /edit \(/);
 });
 
 test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes with turns it, and one that goes with none is there while needed', () => {

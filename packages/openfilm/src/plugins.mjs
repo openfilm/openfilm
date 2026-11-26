@@ -38,8 +38,8 @@
  *
  * The choice is kept in the shared prefs.json (`plugins`: id → on), so the desktop app, Studio in a browser and the
  * CLI agree; only what the person chose is kept, so a plugin's default can change in a later version. Every plugin
- * can be off at once: no workbench is shown then, and the agent makes the film alone, given how one is written and
- * where its media comes from (src/skills.mjs WITHOUT_PLUGINS).
+ * can be off at once: no workbench is shown then, and the agent is a plain one in a folder with the person, given no
+ * skill of OpenFilm's own and told which plugins there are to turn on (pluginsOffLine).
  */
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
