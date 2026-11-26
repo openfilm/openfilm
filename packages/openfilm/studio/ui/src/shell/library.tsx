@@ -38,6 +38,7 @@ import { openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
 import { OtherProjectMedia } from '@/components/OtherProjectMedia';
+import { AssetViewer, type Viewed } from '@/components/viewer/AssetViewer';
 import { useOtherProjects } from '@/lib/other-projects';
 import type { useToast } from '@/components/Toast';
 import { WorkspaceLibraryPane } from '@/components/WorkspaceLibraryPane';
@@ -248,6 +249,9 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   /* the film's files that came from the Library: said so on their tiles */
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
   const otherProjects = useOtherProjects(projectId, mediaScope.startsWith('other:'));
+  /* another project's files opened (a double click): the asset viewer over the page, among the others of it */
+  const [viewing, setViewing] = React.useState<{ list: Viewed[]; at: number } | null>(null);
+  const language = useLanguage();
   const libraryPlaceName = ownPackName ? ownPackName : libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
     : shelf?.collections.find((c) => libraryPlace?.endsWith(`:${c.id}`))?.name;
   /* where the drawer writes the way out of a try when no workbench has a place for it */
@@ -278,6 +282,10 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   };
   const media = (kinds: readonly ResourceKind[] | null) => otherProject ? (
     <OtherProjectMedia projectId={otherProject} name={otherProjects?.find((p) => p.id === otherProject)?.name} kinds={kinds}
+      /* a click shows it in the viewer, from its project (placed from there, it is copied in); a double click opens it */
+      selectedPath={library?.pickedFrom === otherProject ? library.pickedPath : null}
+      onSelectFile={(file, sources) => library?.pick(file, file ? { from: { project: otherProject, sources } } : undefined)}
+      onOpen={(files, file, sources) => setViewing({ list: files.map((f): Viewed => ({ kind: 'file', file: f, sources })), at: Math.max(0, files.findIndex((f) => f.path === file.path)) })}
       {...(filesTo || library ? { onAdd: addFromOther } : {})} />
   ) : mediaScope !== 'project' ? (
     <MediaPool
@@ -357,6 +365,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
             onPickSaved={pickSavedFile}
             onAddSaved={filesTo ? (file) => { void requestFiles(filesTo, file.path, true); } : library ? (file) => library.add(file, true) : undefined} />
       </WorkspaceLibraryPane>
+      {viewing ? <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)} /> : null}
       {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
       <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn} /></CommunityBoundary>
     </>

@@ -101,7 +101,7 @@ import { filmFrameBox, type FilmFrameId } from '@/lib/film-frame';
 import { canvasFor, firstPictureSize, fitToCanvas } from '@/lib/canvas-fit';
 import { positionOf } from '@/lib/stage-crop';
 import { createViewerZoom } from '@/lib/viewer-zoom';
-import { factsOfProbe, resourceKindOf, srcHitsAsset, type WorkspaceResource } from '@/lib/workspace-resources';
+import { factsOfProbe, resourceKindOf, srcHitsAsset, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { studioHost, type StageBox, type StudioCommand, type StudioRef } from '../lib/host';
 import { clipRef, layerRef, markRange, momentRef, orderedRange, rangeRef, regionRef, subtitleRef, trackRef, type ClipFrameSource, type FilmRange } from '@/lib/studio-refs';
@@ -860,6 +860,8 @@ export function ProjectView({ projectId, onProject }: {
   const [libraryPreviewPicture, setLibraryPreviewPicture] = React.useState<HTMLDivElement | null>(null);
   /* the file picked is one of Saved (lib/saved): shown from there, and brought into the project when it is used */
   const [pickedSaved, setPickedSaved] = React.useState(false);
+  /* the file picked is one of another project's media (the drawer's Projects): shown from there, copied in when used */
+  const [pickedFrom, setPickedFrom] = React.useState<{ project: string; sources: MediaSources } | null>(null);
   const [inspectorContent, setInspectorContent] = React.useState<'selection' | 'captions' | WorkspaceResource>('selection');
   const subs = useFilmSubtitles(projectId);
   /** Cues of a caption track picked (on its row, or on the picture): their look and words in the inspector. */
@@ -872,8 +874,9 @@ export function ProjectView({ projectId, onProject }: {
   const pickMedia = React.useCallback((file: WorkspaceResource | null) => {
     if (file) { dismissLibraryPreview.current(); pause(); }
     setPickedMedia(file);
-    /* one of the project's, unless the Saved pane says otherwise right after (pickSaved) */
+    /* one of the project's, unless the Saved pane says otherwise right after (pickSaved), or another project's */
     setPickedSaved(false);
+    setPickedFrom(null);
     if (file) { setInspectorContent(file); setInspectorOpen(true); }
     else setInspectorContent((c) => (typeof c === 'object' ? 'selection' : c));
   }, [pause]);
@@ -2253,9 +2256,14 @@ export function ProjectView({ projectId, onProject }: {
     if (failed) toast.show(failed);
   }, [projectId, editModel, edit, addMedia, t, toast]);
   const placeFromSource = React.useCallback((mode: EditMode, range: SourceRange | null) => {
-    if (pickedMedia && pickedSaved) void placeSaved(pickedMedia, { mode, range, atPlayhead: true, follow: true });
+    if (pickedMedia && pickedFrom) {
+      /* another project's: copied into this one's assets first */
+      void api.fromProject(projectId, pickedFrom.project, pickedMedia.path).then(
+        (path) => addMedia({ ...pickedMedia, path }, { mode, range, atPlayhead: true, follow: true }),
+        (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
+    } else if (pickedMedia && pickedSaved) void placeSaved(pickedMedia, { mode, range, atPlayhead: true, follow: true });
     else if (pickedMedia) void addMedia(pickedMedia, { mode, range, atPlayhead: true, follow: true });
-  }, [addMedia, placeSaved, pickedMedia, pickedSaved]);
+  }, [addMedia, placeSaved, pickedMedia, pickedSaved, pickedFrom, projectId, toast]);
   /*
    * OpenFilm's library in the assets drawer (components/library/LibraryDrawer, lib/library). A click tries a thing in
    * the viewer, nothing written (components/library/LibraryTrial; a look through the stage's look preview, on the clip
@@ -4933,7 +4941,7 @@ export function ProjectView({ projectId, onProject }: {
   }, [loaded?.project.path, t, toast]);
   /** What the inspector says of how a file of the project was made. */
   const madeFor = (file: WorkspaceResource): MadeProps | undefined => {
-    if (pickedSaved && file === pickedMedia) return undefined;
+    if ((pickedSaved || pickedFrom) && file === pickedMedia) return undefined;
     const made = mediaMade[file.path];
     return made ? {
       made, sources: mediaSources,
@@ -5760,12 +5768,13 @@ export function ProjectView({ projectId, onProject }: {
   const libraryActions = useSteady({ ...library.actions, ...(LIBRARY_GENERATION_ENABLED ? { generation: generationActions } : {}) });
   const shellLibrary = useSteady({
     add: (file: WorkspaceResource, saved: boolean) => { if (saved) void placeSaved(file, { atPlayhead: true }); else void addMedia(file, { atPlayhead: true }); },
-    pickedPath: pickedMedia?.path ?? null, pickedSaved,
-    pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean }) => {
+    pickedPath: pickedMedia?.path ?? null, pickedSaved, pickedFrom: pickedFrom?.project ?? null,
+    pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean; from?: { project: string; sources: MediaSources } }) => {
       /* with the canvas over the viewer: in hand only, nothing paused or opened */
-      if (how?.quiet) { setPickedMedia(file); setPickedSaved(false); return; }
+      if (how?.quiet) { setPickedMedia(file); setPickedSaved(false); setPickedFrom(null); return; }
       pickMedia(file);
       if (how?.saved) setPickedSaved(Boolean(file));
+      if (how?.from && file) setPickedFrom(how.from);
     },
     usedSrcs, onDropClipsForAssets: dropClipsForAssets, litPath: chatPoint?.file ?? null,
     actions: libraryActions, tried: libraryTrial?.id ?? null, templateStatus,
@@ -5897,7 +5906,7 @@ export function ProjectView({ projectId, onProject }: {
                 {pickedMedia ? (
                   <div className="absolute inset-x-0 bottom-0 top-8 z-20">
                     {/* a bundle of Saved plays its page as its clip had it; any other bundle shows its picture */}
-                    <SourcePreview file={pickedSaved && pickedMedia.bundle && !pickedMedia.bundle.page && !pickedMedia.bundle.file ? { ...pickedMedia, kind: 'image' } : pickedMedia} saved={pickedSaved} sources={pickedSaved ? savedSources : mediaSources} onClose={() => pickMedia(null)} onPlace={placeFromSource} />
+                    <SourcePreview file={pickedSaved && pickedMedia.bundle && !pickedMedia.bundle.page && !pickedMedia.bundle.file ? { ...pickedMedia, kind: 'image' } : pickedMedia} saved={pickedSaved} sources={pickedFrom?.sources ?? (pickedSaved ? savedSources : mediaSources)} onClose={() => pickMedia(null)} onPlace={placeFromSource} />
                   </div>
                 ) : null}
                 {dropped?.length || undone.length ? (
@@ -6133,7 +6142,7 @@ export function ProjectView({ projectId, onProject }: {
                 <InBlock id="inspector">
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>
                   {typeof inspectorContent === 'object' ? (
-                    <ResourceInspector file={inspectorContent} url={(pickedSaved && inspectorContent === pickedMedia ? savedSources : mediaSources).file(inspectorContent)} made={madeFor(inspectorContent)} width={inspectorShownWidth} onClose={closeInspector} />
+                    <ResourceInspector file={inspectorContent} url={(pickedFrom && inspectorContent === pickedMedia ? pickedFrom.sources : pickedSaved && inspectorContent === pickedMedia ? savedSources : mediaSources).file(inspectorContent)} made={madeFor(inspectorContent)} width={inspectorShownWidth} onClose={closeInspector} />
                   ) : inspectorContent === 'captions' ? (
                     <CaptionInspector projectId={projectId} width={inspectorShownWidth} onClose={closeInspector} timeMs={timeMs} onSeek={seek} onTranslated={addTranslation}
                       infoOf={captionInfoOf} onCut={cutRanges} onAdd={addCaption} />

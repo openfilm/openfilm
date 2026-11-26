@@ -22,7 +22,7 @@ import type { LibraryActions } from '@/components/library/LibraryDrawer';
 import type { SpeakVoice } from '@/lib/library-voices';
 import type { Recorder } from '@/components/RecordPane';
 import type { BlockSizer } from '@/lib/workspace-preview';
-import type { WorkspaceResource } from '@/lib/workspace-resources';
+import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { useProjectFrame } from './ProjectFrame';
 
 /** A value kept outside React, with those told when it changes. */
@@ -135,8 +135,11 @@ export interface Wiring {
     /** The file of the media pane in hand, shown in the workbench's viewer and inspector (null: none), and whether it is one of Saved. */
     pickedPath: string | null;
     pickedSaved: boolean;
+    /** the project the file picked is of, when it is another's (the drawer's Projects) */
+    pickedFrom?: string | null;
     /** Take a file of the media pane in hand (null: let go). `saved`: one of Saved. `quiet`: in hand only, what plays and the panes left as they are. */
-    pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean }) => void;
+    /** `from`: a file of another project's media (its id, how its files are reached): shown from there, copied in when used */
+    pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean; from?: { project: string; sources: MediaSources } }) => void;
     /** The files the film's clips play (each clip's `src`): the media pane marks them, and counts them before one is deleted. */
     usedSrcs: readonly string[];
     /** Files of the project are going to the trash: their clips taken off the film first (null, or why not). */
