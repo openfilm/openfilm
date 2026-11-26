@@ -147,7 +147,10 @@ export function useEditorTools({
       /* a clip marker moved is moved within its clip's file */
       if (m?.clip && change.t !== undefined) {
         const p = placedRef.current.find((x) => x.marker.id === id);
-        if (p?.clip) change = { ...change, t: m.t + ((change.t * 1000 - p.ms) * (p.clip.speed ?? 1)) / 1000 };
+        if (p?.clip) {
+          const direction = p.clip.reverse ? -1 : 1;
+          change = { ...change, t: m.t + ((change.t * 1000 - p.ms) * direction * (p.clip.speed ?? 1)) / 1000 };
+        }
       }
       saveMarkers(changeMarker(markersRef.current, id, change));
     },

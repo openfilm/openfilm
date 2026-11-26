@@ -21,7 +21,7 @@ export function selectionFrame(spans, frame) {
 }
 
 /** Trim the film's mix clips to each stretch and place them consecutively, retaining speed, gain and fade phase.
- * @template {{ at: number, from: number, to?: number, speed?: number, fade?: { skip: number } }} T
+ * @template {{ at: number, from: number, to?: number, speed?: number, reverse?: boolean, fade?: { skip: number } }} T
  * @param {T[]} clips @param {readonly { from: number, to: number }[]} ranges @returns {T[]}
  */
 export function selectionClips(clips, ranges) {
@@ -35,7 +35,11 @@ export function selectionClips(clips, ranges) {
       const end = Math.min(to, clip.at + ((clip.to ?? Infinity) - clip.from) / speed);
       if (end <= start) return [];
       const skip = start - clip.at;
-      return [{ ...clip, at: at + start - from, from: clip.from + skip * speed, to: clip.from + (end - clip.at) * speed,
+      const used = (end - clip.at) * speed;
+      const source = clip.reverse && clip.to != null
+        ? { from: clip.to - used, to: clip.to - skip * speed }
+        : { from: clip.from + skip * speed, to: clip.from + used };
+      return [{ ...clip, ...source, at: at + start - from,
         ...(clip.fade ? { fade: { ...clip.fade, skip: clip.fade.skip + skip } } : {}) }];
     });
   });

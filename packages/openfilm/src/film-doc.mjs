@@ -136,7 +136,7 @@ const pair = (v, ok) => Array.isArray(v) && v.length === 2 && ok(v[0]) && ok(v[1
 /** The fields each kind of clip takes, in the order they are written back. */
 const CLIP_FIELDS = {
   page: ['src', 'id', 'at', 'time', 'disabled', 'box', 'size', 'class', 'style', 'overrides', 'attrs'],
-  video: ['src', 'id', 'at', 'time', 'disabled', 'box', 'volume', 'speed', 'class', 'style', 'overrides', 'attrs'],
+  video: ['src', 'id', 'at', 'time', 'disabled', 'box', 'volume', 'speed', 'reverse', 'class', 'style', 'overrides', 'attrs'],
   still: ['src', 'id', 'at', 'time', 'disabled', 'box', 'class', 'style', 'overrides', 'attrs'],
   sound: ['src', 'id', 'sound', 'stream', 'at', 'time', 'disabled', 'volume', 'speed', 'overrides', 'attrs'],
 };
@@ -258,6 +258,7 @@ function readClip(raw, where, problems) {
   if (raw.at !== undefined && !(isFinite(raw.at) && raw.at >= 0)) problems.push(`${at}at has to be seconds from the film's start (0 or more).`);
   if (raw.time !== undefined) checkTime(raw.time, at, problems);
   if (raw.disabled !== undefined && raw.disabled !== true) problems.push(`${at}disabled is true, or not written.`);
+  if (raw.reverse !== undefined && raw.reverse !== true) problems.push(`${at}reverse is true, or not written.`);
   /* the first sound is the one a file plays without a #track=: written so, it is not written */
   if (raw.stream === 1) { raw = { ...raw }; delete raw.stream; }
   if (raw.stream !== undefined && CLIP_FIELDS[kind].includes('stream') && !(Number.isInteger(raw.stream) && raw.stream >= 1 && raw.stream <= STREAMS_MAX)) {
@@ -532,6 +533,8 @@ export function clipSpan(clip, native, where = 'clip') {
  * frame (`native` − 1 ms: the page's frame(t) takes t in [0, duration)).
  */
 export function sourceAt(span, localSec, clip, native) {
+  /* A backward seek starts just inside the previous frame. The host and seek retries can add up to 2 ms. */
+  if (clip.reverse) return Math.max(span.from, span.to - localSec * span.speed - 0.0021);
   const t = span.from + localSec * span.speed;
   return kindOf(clip) === 'page' && isFinite(native) ? Math.max(0, Math.min(t, native - 1e-3)) : t;
 }
@@ -671,7 +674,7 @@ const keyframesText = (/** @type {string} */ name, /** @type {string} */ body) =
 /** A keyframes name: one CSS identifier. */
 const KEYFRAMES_NAME = /^-?[A-Za-z_][\w-]*$/;
 /** A clip's attributes, each with what it says. */
-const CLIP_ATTRIBUTES = new Set(['id', 'src', 'at', 'disabled', 'speed', 'volume', 'muted', 'size', 'class', 'style', 'overrides']);
+const CLIP_ATTRIBUTES = new Set(['id', 'src', 'at', 'disabled', 'speed', 'reverse', 'volume', 'muted', 'size', 'class', 'style', 'overrides']);
 
 /** What one kind of clip does not take, and why. */
 const NO_SOUND = 'has no sound: a sound is a clip of its own, an <audio> (or a <video>\'s own sound)';
@@ -943,6 +946,11 @@ function clipOfTag(tag, where, problems) {
     }
     else if (name === 'muted') muted = true;
     else if (name === 'disabled') raw.disabled = true;
+    else if (name === 'reverse') {
+      if (kind !== 'video') problems.push(`${where}: reverse applies to videos only.`);
+      else if (value && value.toLowerCase() !== 'reverse') problems.push(`${where}: write reverse as a boolean attribute, or omit it.`);
+      else raw.reverse = true;
+    }
     else if (name === 'overrides') {
       try { raw.overrides = JSON.parse(value); }
       catch { problems.push(`${where}: overrides is Studio's list of the person's changes, as JSON — it does not read as JSON.`); }
@@ -1160,6 +1168,7 @@ export function clipTag(clip) {
   if (clip.at) parts.push(`at="${num(clip.at)}"`);
   if (clip.disabled) parts.push('disabled');
   if (clip.speed != null && clip.speed !== 1) parts.push(`speed="${clip.speed}"`);
+  if (clip.reverse) parts.push('reverse');
   if (clip.volume === 0) parts.push('muted');
   else if (clip.volume != null && clip.volume !== 1) parts.push(`volume="${clip.volume}"`);
   if (clip.size) parts.push(`size="${clip.size.w}x${clip.size.h}"`);

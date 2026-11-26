@@ -61,6 +61,8 @@ where, and CSS that says how each looks. A page draws a shot.
   - `at`: where it starts on the film, in seconds from 0 (default 0).
   - `speed` on videos and sounds: the playback rate, 0.1 to 100, sound keeping its pitch. The clip lasts
     `(out − in) / speed` on the film.
+  - `reverse` on `<video>`: plays its picture and embedded sound from the end of the source interval to its start.
+    The source interval is still written as `#t=in,out` in ascending order, and the clip keeps its duration.
   - `volume` on videos and sounds: linear gain, 1 the file's own level; `muted` is 0.
   - `disabled` on any clip: neither drawn nor heard. Its timing, source trim and volume stay in place, and its
     length still counts toward the film's end. Removing the attribute enables that clip again. Studio toggles the

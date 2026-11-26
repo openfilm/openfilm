@@ -61,6 +61,8 @@ export type FilmClip = {
   volume?: number;
   /** videos and sounds */
   speed?: number;
+  /** videos: play the source span end to start */
+  reverse?: true;
   /** pictures: class names, for the film's styles */
   class?: string;
   /** pictures: its own CSS, but for where it sits (that is `box`) */
@@ -153,7 +155,7 @@ export declare function clipSpeed(clip: { src: string; speed?: unknown }): numbe
 export declare function clipOutsideRanges(clip: FilmClip, ranges?: readonly [number, number][]): boolean;
 export type FilmClipSpan = { from: number; to: number; speed: number; length: number }
 export declare function clipSpan(clip: { src: string; time?: FilmTimeSpan; speed?: unknown }, native: number | undefined, where?: string): FilmClipSpan;
-export declare function sourceAt(span: FilmClipSpan, localSec: number, clip: { src: string }, native?: number): number;
+export declare function sourceAt(span: FilmClipSpan, localSec: number, clip: { src: string; reverse?: true }, native?: number): number;
 
 /** A clip's fades `[in, out]` in seconds, or null. */
 export declare function clipFade(clip: { overrides?: readonly unknown[] } | null | undefined): [number, number] | null;

@@ -79,7 +79,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { fileURLToPath } from 'node:url';
 import { FilmPage, launch } from '../../src/host.mjs';
 import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from '../../src/encoders.mjs';
-import { COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../../src/shared.mjs';
+import { audioDirection, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../../src/shared.mjs';
 import { defaultWorkers, machine, renderWorkerLimit } from '../../src/render.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../../src/loudness.mjs';
 import { selectionClips } from '../../src/render-ranges.mjs';
@@ -895,7 +895,7 @@ async function transcode(make, out, signal, video) {
        would count the seconds coming out, slowed or sped); then padded with silence or trimmed to its clip's length,
        so the file ends where its clip does */
     await run([...(seg ? ['-ss', String(seg.from), '-t', String(seg.to - seg.from)] : []), '-vn', '-i', make.from, '-map', '0:a:0',
-      ...(seg ? ['-af', `asetpts=PTS-STARTPTS,${tempo(seg.speed)},apad=whole_dur=${seg.seconds},atrim=0:${seg.seconds}`] : []),
+      ...(seg ? ['-af', `${audioDirection(seg)},${tempo(seg.speed)},apad=whole_dur=${seg.seconds},atrim=0:${seg.seconds}`] : []),
       '-c:a', 'pcm_s16le', '-ar', '48000', out], signal);
     return;
   }
@@ -1669,6 +1669,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               draftLook ??= jianyingClipLook(row.style ?? '', c.draftStyle, rect.r, maskFits);
             }
             pictures.push({ id: row.id, kind, src: row.src, path, at: c.at, end: c.end, from: c.from, speed: c.speed, box: row.box,
+              ...(row.reverse ? { reverse: true, to: c.to } : {}),
               ...(draftLook ? { draftLook } : {}),
               track: ti, hidden: Boolean(track.hidden || row.disabled), styled: Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect),
               ...(c.fit ? { fit: c.fit } : {}), ...(c.position ? { position: c.position } : {}), ...(fade ? { faded: true } : {}), facts: f,
@@ -1684,7 +1685,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               sounds.push({ id: row.id, src: own ? `${row.src}#track=${stream}` : row.src, path: own ?? path, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
                 enabled: heard, role: soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(kind === 'video' ? { picture: row.id } : {}), ...(fade ? { fade } : {}) });
+                ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) });
             }
           }
         }
@@ -1709,7 +1710,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           if (!part.length) continue;
           if (signal.aborted) throw new Error('cancelled');
           const file = join(scratch, `${role}.wav`);
-          await mix(part.map((x) => ({ file: x.path, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed,
+          await mix(part.map((x) => ({ file: x.path, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
             ...(x.fade ? { fade: { in: x.fade[0], out: x.fade[1], length: (x.to - x.from) / x.speed, skip: 0 } } : {}) })),
             duration || 0.001, file, SOUND_CODECS.wav);
           stems.set(role, file);
@@ -1828,7 +1829,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         let heldFrames = 0;
         const native = byId.get(id)?.native ?? p.facts?.duration ?? Infinity;
         /* as long as its frames on the sequence: a page holds its last frame, a still lasts as long as it is told */
-        const time = p.kind === 'video' ? [p.from, Math.min(native, p.from + (frames / timeline.rate.fps) * p.speed)] : [p.from, p.from + frames / timeline.rate.fps];
+        const seconds = frames / timeline.rate.fps;
+        const time = p.kind === 'video'
+          ? p.reverse && p.to != null ? [Math.max(p.from, p.to - seconds * p.speed), p.to] : [p.from, Math.min(native, p.from + seconds * p.speed)]
+          : [p.from, p.from + seconds];
         /* a draft's page with no clear pixel in any frame needs no alpha (each frame's alpha is read as it is drawn, so
            it is what Studio shows): written opaque as it is drawn, nothing written twice. At the first pixel that shows
            through it is drawn again with its alpha: as lossless PNG, or as ProRes 4444 (`prores`). By default a
@@ -1923,7 +1927,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             try {
               await run(['-i', staged(file), '-ss', String(audio.from), '-t', String(audio.to - audio.from), '-i', audio.path,
                 '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
-                '-af', `asetpts=PTS-STARTPTS,${tempo(audio.speed)},apad=whole_dur=${seconds},atrim=0:${seconds}`,
+                '-af', `${audioDirection(audio)},${tempo(audio.speed)},apad=whole_dur=${seconds},atrim=0:${seconds}`,
                 '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', String(file.audio?.channels ?? 2), '-t', String(seconds), temp], stop.signal);
               await rename(temp, staged(file));
             } finally { await rm(temp, { force: true }); }

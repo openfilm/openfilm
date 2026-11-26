@@ -62,7 +62,7 @@ import {
 import { useLanguage, useT } from '@/i18n';
 import { CcMark } from './CcMark';
 import type { ActionId } from '@/lib/keymap';
-import { keyAction, useKeyHint } from '@/lib/keymap-store';
+import { currentKeyPrefs, keyAction, useKeyHint } from '@/lib/keymap-store';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '@/lib/track-heights';
 import type { Op } from '@/api';
 import type { ClipEdit } from '@/lib/film-clip-edits';
@@ -1744,14 +1744,22 @@ export const Timeline = React.memo(function Timeline({
         if (!raf) raf = requestAnimationFrame(flush);
         return;
       }
-      const dx = pixels(e, e.deltaX || (e.shiftKey ? e.deltaY : 0));
+      const useAlt = currentKeyPrefs().timelineScrollModifier === 'alt';
+      const horizontal = useAlt ? e.altKey : e.shiftKey;
+      if (useAlt && e.shiftKey && !horizontal) {
+        // Some platforms report Shift + vertical wheel on deltaX. Restore the vertical scroll when Alt is selected.
+        if (overTrackArea) el.scrollTop += pixels(e, e.deltaY || e.deltaX);
+        e.preventDefault();
+        return;
+      }
+      const dx = pixels(e, e.deltaX || (horizontal ? e.deltaY : 0));
       if (dx) el.scrollLeft += dx;
       if (el.contains(target)) {
-        if (e.shiftKey && dx) e.preventDefault();
+        if (horizontal && dx) e.preventDefault();
         return;
       }
       /* Forward vertical scrolling from the marker strip. Other areas forward horizontal input only. */
-      if (overTrackArea && !e.shiftKey) el.scrollTop += pixels(e, e.deltaY);
+      if (overTrackArea && !horizontal) el.scrollTop += pixels(e, e.deltaY);
       if (dx || overTrackArea) e.preventDefault();
     };
     timeline.addEventListener('wheel', onWheel, { passive: false });
@@ -3600,7 +3608,7 @@ export const Timeline = React.memo(function Timeline({
             /* New captions open: whether the captions are made of it, and whether it is ticked */
             const captionMark = captionPick && block.clipId
               ? `${captionPick.lit.has(block.clipId) ? 'l' : ''}${captionPick.choosable.has(block.clipId) ? 'c' : ''}${captionPick.picked.has(block.clipId) ? 'p' : ''}` : '';
-            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}`;
+            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}`;
             /* on whole pixels: a fractional left and width blur the edges, and a cut between two clips is the key
                information. 1 px narrower: clips end to end must read as two; the gap is on the right so the start
                still lines up with the ruler */
@@ -3632,7 +3640,9 @@ export const Timeline = React.memo(function Timeline({
                its start has returned to the cut while the write is landing. */
             const headTrimMs = live && drag.preview?.mode === 'trim-start'
               ? (block.endMs - block.startMs) - (endMs - startMs) : null;
-            const intoOrigin = speedLive ? trimFromMs : headTrimMs != null ? trimFromMs + headTrimMs * thumbSpeed : thumbIntoOrigin({
+            const reverseIn = trimFromMs + (!speedLive && live && drag.preview?.mode === 'trim-end'
+              ? ((block.endMs - block.startMs) - (endMs - startMs)) * ownSpeed : 0);
+            const intoOrigin = block.reverse ? reverseIn : speedLive ? trimFromMs : headTrimMs != null ? trimFromMs + headTrimMs * thumbSpeed : thumbIntoOrigin({
               committedStart: block.startMs,
               committedEnd: block.endMs,
               visualStart: startMs,
@@ -3641,7 +3651,7 @@ export const Timeline = React.memo(function Timeline({
               speed: thumbSpeed,
             });
             /* the source under the clip as drawn, for its waveform: a left trim moves the in point, a speed does not */
-            const waveInMs = trimFromMs + (headTrimMs != null ? headTrimMs * ownSpeed : !speedLive && endMs === block.endMs ? (startMs - block.startMs) * ownSpeed : 0);
+            const waveInMs = block.reverse ? reverseIn : trimFromMs + (headTrimMs != null ? headTrimMs * ownSpeed : !speedLive && endMs === block.endMs ? (startMs - block.startMs) * ownSpeed : 0);
             const waveDurMs = (endMs - startMs) * thumbSpeed;
             const compound = Boolean(compoundFolder(block.src));
             const visual = block.kind === 'mg' || block.kind === 'video';
@@ -3870,6 +3880,7 @@ export const Timeline = React.memo(function Timeline({
                     thumbWidthPx={THUMB_CELL_PX}
                     visiblePx={{ from: overHeads ? 0 : thumbWindow.from - left, to: thumbWindow.to - left }}
                     zoom={overHeads ? undefined : thumbZoom}
+                    reverse={block.reverse}
                   />
                 ) : poster && visual && !textRow && !sticker && !laid && width > 8 ? (
                   <span
@@ -3917,6 +3928,7 @@ export const Timeline = React.memo(function Timeline({
                         /* the source span under this block: film length × the clip's speed */
                         inMs={waveInMs}
                         durMs={waveDurMs}
+                        reverse={block.reverse}
                       />
                     ) : null}
                   </span>

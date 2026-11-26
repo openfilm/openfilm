@@ -23,6 +23,14 @@ test('the sound is clipped at each cut, moved to the joined clock, and keeps its
   assert.deepEqual(selectionClips(clips, [{ from: 20, to: 22 }]), []);
 });
 
+test('joined ranges trim reversed sound from its playback start and leave its fade on the film clock', () => {
+  const clip = { at: 1, from: 4, to: 20, speed: 2, reverse: true, fade: { skip: 0 } };
+  assert.deepEqual(selectionClips([clip], [{ from: 5, to: 7 }, { from: 0, to: 2 }]), [
+    { ...clip, at: 0, from: 8, to: 12, fade: { skip: 4 } },
+    { ...clip, at: 3, from: 18, to: 20 },
+  ]);
+});
+
 test('empty, malformed and sub-frame selections fail before drawing; ends past the film are clamped', () => {
   for (const ranges of [[], [[1, 1]], [[2, 1]], [[-1, 2]], [[0, Infinity]], [[0, 0.001]], [[5, 6]]]) {
     assert.throws(() => renderSelection(ranges, 30, 3));

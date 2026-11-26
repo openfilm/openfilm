@@ -54,7 +54,8 @@ export function clipFrameUrl(block: TimelineBlock, at: ClipFrameSource): string 
   const speed = block.speed && block.speed > 0 ? block.speed : 1;
   const peek = Math.min(CLIP_PEEK_MS, (block.endMs - block.startMs) / 2) * speed;
   const last = block.sourceDurMs != null ? block.sourceDurMs - 40 : Infinity;
-  const ms = Math.max(0, Math.min(inPointMs(block) + peek, last));
+  const offset = block.reverse ? (block.endMs - block.startMs) * speed - peek : peek;
+  const ms = Math.max(0, Math.min(inPointMs(block) + offset, last));
   return `${media(at.projectId, src, ms, 320)}${v != null ? `&v=${v}` : ''}`;
 }
 

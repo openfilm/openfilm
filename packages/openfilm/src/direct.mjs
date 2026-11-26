@@ -162,6 +162,8 @@ export async function layersOf(film, root, entry, graded) {
       if (kind !== 'video') continue;
       /* a video's file, plain or not: what a browser needs a copy of, where it draws it (render.mjs) */
       try { layer.file = fileOf(root, entry, srcHref(clip.src)); } catch { continue; }
+      // Reversed cuts are sought by the timeline. The direct decoder reads forward.
+      if (clip.reverse) continue;
       if (el.tag !== 'VIDEO' || !el.plain || !(layer.own.w > 0 && layer.own.h > 0)) continue;
       if (el.fit !== 'contain' && el.fit !== 'cover') continue;
       /* its box is the stage */

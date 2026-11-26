@@ -224,6 +224,21 @@ test('fast and slow video and sound clips keep their speed, source trim and dura
   }
 });
 
+test('a video can reverse its source interval without changing the trim or speed', () => {
+  const file = filmHtml(film({ src: 'a.mp4', id: 'back', time: [2, 8], speed: 2, reverse: true }));
+  assert.match(file, /speed="2" reverse>/);
+  const { doc, problems: errors } = readFilmFile(file);
+  assert.deepEqual(errors, []);
+  const clip = doc.tracks[0].clips[0];
+  assert.equal(clip.reverse, true);
+  const span = clipSpan(clip, 10);
+  assert.equal(span.length, 3);
+  assert.ok(sourceAt(span, 0, clip) < 8 && sourceAt(span, 0, clip) > 7.99);
+  assert.ok(sourceAt(span, 1, clip) < 6 && sourceAt(span, 1, clip) > 5.99);
+  assert.equal(sourceAt(span, 3, clip), 2);
+  assert.match(said(page([['<audio src="a.wav" reverse></audio>']])), /reverse applies to videos only/);
+});
+
 /* ── the value ── */
 
 test('a valid edit comes back with its fields in their written order', () => {

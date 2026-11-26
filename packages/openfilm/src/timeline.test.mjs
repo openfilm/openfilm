@@ -1563,6 +1563,94 @@ test('playing, a video plays by itself on the film\'s clock, not sought frame by
   }
 });
 
+test('playback skips the removed frames between two cuts of the same video', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-roll-trim-'));
+  execFileSync('ffmpeg', ['-v', 'error',
+    '-f', 'lavfi', '-i', 'color=blue:s=160x90:r=30:d=1',
+    '-f', 'lavfi', '-i', 'color=red:s=160x90:r=30:d=1',
+    '-f', 'lavfi', '-i', 'color=green:s=160x90:r=30:d=1',
+    '-filter_complex', 'concat=n=3:v=1', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'before', src: 'clip.mp4', time: [0, 1] },
+    { id: 'after', src: 'clip.mp4', at: 1, time: [2, 3] },
+  ] }] }));
+  const s = await open(dir);
+  try {
+    const result = await s.film.page.evaluate(async () => {
+      const before = document.getElementById('before');
+      const after = document.getElementById('after');
+      const sought = (v) => !v.seeking ? Promise.resolve() : new Promise((done) => v.addEventListener('seeked', done, { once: true }));
+      const watch = (t, now = t) => window.__filmEditor.watch(t, { rate: 1, now });
+      const pixel = (v) => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(v, 0, 0);
+        return [...ctx.getImageData(80, 45, 1, 1).data].slice(0, 3);
+      };
+      await window.__filmEditor.watch(0.8);
+      await watch(0.8);
+      await Promise.all([before.play(), sought(after)]);
+      /* A small lead doesn't justify a normal drift seek, but would let the red frames reach the screen early. */
+      before.currentTime = 0.95;
+      await sought(before);
+      await watch(0.9);
+      await new Promise((done) => setTimeout(done, 140));
+      const outgoing = pixel(before);
+      await watch(1, 0.99);
+      const incoming = pixel(after);
+      return { outgoing, incoming, visible: [before.style.visibility, after.style.visibility] };
+    });
+    assert.ok(result.outgoing[2] > 200 && result.outgoing[0] < 50, JSON.stringify(result));
+    assert.ok(result.incoming[1] > 100 && result.incoming[0] < 50, JSON.stringify(result));
+    assert.deepEqual(result.visible, ['hidden', 'visible']);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a reversed video draws the last trimmed frame first, in exact frames and live playback', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-reverse-'));
+  execFileSync('ffmpeg', ['-v', 'error',
+    '-f', 'lavfi', '-i', 'color=blue:s=160x90:r=30:d=1',
+    '-f', 'lavfi', '-i', 'color=red:s=160x90:r=30:d=1',
+    '-f', 'lavfi', '-i', 'color=green:s=160x90:r=30:d=1',
+    '-filter_complex', 'concat=n=3:v=1', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')]);
+  const value = { stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'back', src: 'clip.mp4', time: [0, 2], speed: 2, reverse: true },
+  ] }] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(value));
+  const s = await open(dir);
+  const color = () => s.film.page.evaluate(() => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(document.getElementById('back'), 0, 0);
+    const [r, g, b] = ctx.getImageData(80, 45, 1, 1).data;
+    return g > 100 ? 'green' : r > b ? 'red' : 'blue';
+  });
+  try {
+    assert.equal(s.film.meta.duration, 1);
+    assert.equal(s.film.meta.sounds[0].reverse, true);
+    await s.film.seek(0);
+    assert.equal(await color(), 'red');
+    await s.film.seek(0.75);
+    assert.equal(await color(), 'blue');
+    for (const [t, expected] of [[0, 'red'], [0.75, 'blue']]) {
+      await s.film.page.evaluate(async (t) => {
+        const v = document.getElementById('back');
+        await window.__filmEditor.watch(t, { rate: 1, now: t });
+        if (v.seeking) await new Promise(done => v.addEventListener('seeked', done, { once: true }));
+      }, t);
+      assert.equal(await color(), expected);
+    }
+    delete value.tracks[0].clips[0].reverse;
+    assert.equal(await s.film.page.evaluate(value => window.__filmEditor.update(value), value), true);
+    await s.film.seek(0);
+    assert.equal(await color(), 'blue');
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('playing, a page\'s own video asked for frame by frame plays by itself, each frame drawn at once; stopped, it is where the page asked', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-footage-'));
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=5', '-pix_fmt', 'yuv420p', '-g', '15', join(dir, 'rec.mp4')]);

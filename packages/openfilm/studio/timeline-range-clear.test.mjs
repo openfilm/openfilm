@@ -287,6 +287,51 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !window.lastSelection?.refs.some((ref) => ref.kind === 'clip'));
     }
+
+    const scrollAt = () => scroll.evaluate(el => [el.scrollLeft, el.scrollTop]);
+    const wheel = async (target, delta) => {
+      await scroll.evaluate(el => el.scrollTo(0, 0));
+      return target.evaluate((el, delta) => el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...delta })), delta);
+    };
+    await wheel(ruler, { shiftKey: true, deltaY: 80 });
+    assert.deepEqual(await scrollAt(), [80, 0], 'Shift pans the timeline by default');
+
+    const openShortcuts = async () => {
+      await page.getByRole('button', { name: 'OpenFilm menu', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      const settings = page.getByRole('dialog');
+      await settings.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click();
+      return settings;
+    };
+    const settings = await openShortcuts();
+    const modifier = settings.getByRole('button', { name: /^Scroll timeline horizontally/ });
+    const pickAlt = async () => {
+      await modifier.click();
+      await page.getByRole('option', { name: /^(Alt|Option).*mouse wheel$/ }).click();
+    };
+    await pickAlt();
+    await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.match(await modifier.getAttribute('aria-label'), /Shift/);
+    await pickAlt();
+    const saving = page.waitForResponse(r => new URL(r.url()).pathname === '/api/prefs' && r.request().method() === 'PATCH');
+    await settings.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.equal((await (await saving).json()).keys.timelineScrollModifier, 'alt');
+    await settings.getByRole('button', { name: 'Done', exact: true }).click();
+
+    await wheel(ruler, { altKey: true, deltaY: 80 });
+    assert.deepEqual(await scrollAt(), [80, 0], 'Alt + wheel pans from the ruler');
+    await wheel(marker, { altKey: true, deltaY: 80 });
+    assert.deepEqual(await scrollAt(), [80, 0], 'Alt + wheel pans from the marker strip');
+    await wheel(scroll, { altKey: true, deltaY: 80 });
+    assert.deepEqual(await scrollAt(), [80, 0], 'Alt + wheel pans from the tracks without moving vertically');
+    await wheel(scroll, { shiftKey: true, deltaX: 80 });
+    assert.deepEqual(await scrollAt(), [0, 80], 'a native axis-swapped Shift + wheel scrolls vertically with Alt selected');
+    await wheel(scroll, { deltaX: 80 });
+    assert.deepEqual(await scrollAt(), [80, 0], 'an unmodified horizontal swipe still pans');
+
+    await page.reload();
+    const savedSettings = await openShortcuts();
+    assert.match(await savedSettings.getByRole('button', { name: /^Scroll timeline horizontally/ }).getAttribute('aria-label'), /Alt|Option/);
   } finally {
     await browser?.close();
     await studio?.close();

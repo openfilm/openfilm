@@ -96,7 +96,7 @@ function applyTrackLayout(value, { at, from, to }) {
 }
 
 /** Fields a person sets from Studio, by kind of clip (the rest of a clip is the agent's to write). */
-const SETTABLE = new Set(['at', 'time', 'box', 'size', 'volume', 'speed', 'overrides', 'src']);
+const SETTABLE = new Set(['at', 'time', 'box', 'size', 'volume', 'speed', 'reverse', 'overrides', 'src']);
 
 /** @param {FilmValue} value @param {Op[]} ops */
 export function applyOps(value, ops) {
@@ -108,6 +108,10 @@ export function applyOps(value, ops) {
       case 'set': {
         if (!SETTABLE.has(op.field)) throw new EditError(`Studio does not set "${op.field}" on a clip`, 'invalid');
         const { clip } = find(value, op.clip);
+        if (op.field === 'reverse') {
+          setReverse(clip, op.value);
+          break;
+        }
         if (op.value === undefined || op.value === null) delete clip[op.field];
         else clip[op.field] = op.value;
         break;
@@ -449,6 +453,10 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else raw[prop] = v;
     return;
   }
+  if (prop === 'reverse') {
+    setReverse(clip, v);
+    return;
+  }
   if (prop === 'gainDb') {
     if (v === null) delete raw.volume;
     else if (typeof v === 'number') {
@@ -488,6 +496,18 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
   }
   if (v === null) { delete raw[prop]; return; }
   raw[prop] = v;
+}
+
+/** Reverse is a playback mode of moving footage. Its absence is the default. */
+function setReverse(/** @type {Clip} */ clip, /** @type {unknown} */ value) {
+  if (value == null || value === false) {
+    delete clip.reverse;
+    return;
+  }
+  if (value !== true || kindOf(/** @type {{src: string, sound?: true}} */ (clip)) !== 'video') {
+    throw new EditError('reverse is available on video clips', 'invalid');
+  }
+  clip.reverse = true;
 }
 
 /**

@@ -14,6 +14,35 @@ import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
+test('movie export draws a trimmed, sped-up reverse from its last source frame and reverses its embedded audio', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-reverse-'));
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=red:s=64x64:r=30:d=0.5',
+      '-f', 'lavfi', '-i', 'color=blue:s=64x64:r=30:d=0.5',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=0.5',
+      '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]adelay=500:all=1[a]',
+      '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(dir, 'source.mp4')]);
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 64, h: 64 }, tracks: [
+      { clips: [{ id: 'reversed', src: 'source.mp4', time: [0.1, 0.9], speed: 2, reverse: true }] },
+    ] }));
+    const { out } = await render([dir], { out: join(dir, 'reverse.mp4'), fps: 30, workers: 1, hardware: false, onProgress() {} });
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-an', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    assert.equal(pixels.length, 12 * 3, 'the retimed cut retains its length');
+    assert.ok(pixels[2] > 160 && pixels[0] < 80, 'the movie starts blue');
+    assert.ok(pixels.at(-3) > 160 && pixels.at(-1) < 80, 'the movie ends red');
+    const peak = (at) => {
+      const audio = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(at), '-i', out, '-t', '0.04', '-vn', '-ac', '1', '-f', 's16le', '-']);
+      let high = 0;
+      for (let i = 0; i < audio.length; i += 2) high = Math.max(high, Math.abs(audio.readInt16LE(i)));
+      return high;
+    };
+    assert.ok(peak(0.05) > 2000 && peak(0.3) < 100, 'the source’s last tone plays first');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the render command accepts decimal frame rates and still rejects invalid rates', () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-render-fps-options-'));
   try {

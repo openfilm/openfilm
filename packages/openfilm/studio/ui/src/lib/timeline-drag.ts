@@ -317,6 +317,8 @@ export interface DragEdit {
   after: { startMs: number; endMs: number };
   /** The clip's speed (source per film): `start` / `end` are the source's seconds, a film ms is `speed` of them. */
   speed?: number;
+  /** A reverse trim moves the opposite source endpoint. */
+  reverse?: boolean;
   /** The source's own length (ms): the trim written stays inside it (a frame-snapped edge, times `speed`, can pass it). */
   sourceDurMs?: number;
   /**
@@ -375,16 +377,16 @@ function editsForOne(opts: DragEdit): { loc: string; prop: string; value: number
       if (trimHead) {
         out.push({
           loc,
-          prop: 'start',
-          value: inSource(anchor.trimFrom + ((startMs - before.startMs) * k) / 1000),
-          from: anchor.trimFrom,
+          prop: opts.reverse ? 'end' : 'start',
+          value: inSource(anchor.trimFrom + (opts.reverse ? afterDur : (startMs - before.startMs) * k) / 1000),
+          from: opts.reverse ? inSource(anchor.trimFrom + beforeDur / 1000) : anchor.trimFrom,
         });
       } else if (!same((after.endMs - after.startMs) * k, beforeDur) || (opts.pinLength && moved)) {
         out.push({
           loc,
-          prop: 'end',
-          value: inSource(anchor.trimFrom + afterDur / 1000),
-          from: Math.round((anchor.trimFrom + beforeDur / 1000) * 1000) / 1000,
+          prop: opts.reverse ? 'start' : 'end',
+          value: inSource(anchor.trimFrom + (opts.reverse ? beforeDur - afterDur : afterDur) / 1000),
+          from: opts.reverse ? anchor.trimFrom : Math.round((anchor.trimFrom + beforeDur / 1000) * 1000) / 1000,
         });
       }
     } else if (!same(after.endMs, before.endMs)) {

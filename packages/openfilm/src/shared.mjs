@@ -243,6 +243,8 @@ export function checkSound(c) {
   if (!c || typeof c.src !== 'string' || !c.src) throw new Error(`sound ${c?.clip ?? '?'}: src must be a path in the film's folder`);
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   for (const key of ['at', 'from', 'to', 'volume', 'speed']) if (c[key] != null && !finite(c[key])) throw new Error(`sound ${c.src}: ${key} must be a number`);
+  if (c.reverse != null && typeof c.reverse !== 'boolean') throw new Error(`sound ${c.src}: reverse must be a boolean`);
+  if (c.reverse && !finite(c.to)) throw new Error(`sound ${c.src}: reverse needs a source end`);
   if (c.fade != null && !(Array.isArray(c.fade) && c.fade.length === 2 && c.fade.every(finite))) throw new Error(`sound ${c.src}: fade must be two numbers`);
   if (c.stream != null && !(Number.isInteger(c.stream) && c.stream >= 1)) throw new Error(`sound ${c.src}: stream must be which of the file's sounds, a whole number from 1`);
   return c;
@@ -261,15 +263,16 @@ function soundSources(root, entry, clips, from) {
   return (clips ?? []).map((c) => {
     checkSound(c);
     const speed = c.speed ?? 1;
-    let at = (c.at ?? 0) - from;
-    let start = c.from ?? 0;
-    const skip = at < 0 ? -at : 0;
-    if (at < 0) { start -= at * speed; at = 0; }
+    const at = (c.at ?? 0) - from;
+    const skip = Math.max(0, -at);
+    const start = (c.from ?? 0) + (c.reverse ? 0 : skip * speed);
+    const to = c.reverse ? c.to - skip * speed : c.to;
     const fade = Array.isArray(c.fade) && c.to != null && (c.fade[0] > 0 || c.fade[1] > 0)
       ? { in: c.fade[0], out: c.fade[1], length: (c.to - (c.from ?? 0)) / speed, skip } : undefined;
     /* which of its file's sounds: the first unless it names another (film.html's #track=) */
     const stream = c.stream > 1 ? { stream: c.stream } : {};
-    return { file: fileOf(root, entry, c.src), ...stream, at, from: start, to: c.to, volume: c.volume ?? 1, speed, ...(fade ? { fade } : {}) };
+    return { file: fileOf(root, entry, c.src), ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
+      ...(c.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) };
   }).filter((c) => (c.to == null || c.to > c.from) && existsSync(c.file));
 }
 
@@ -374,7 +377,12 @@ export function fadeFilter(fade) {
  */
 export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a', '192k'], { limit = false, signal = undefined } = {}) {
   signal?.throwIfAborted();
-  const all = clips.map((c) => ({ ...c, channels: c.channels ?? audioChannels(c.file, c.stream) }));
+  // Bound the samples areverse buffers to the part the export actually uses.
+  const all = clips.filter((c) => !c.reverse || c.at < duration).map((c) => ({
+    ...c,
+    ...(c.reverse ? { from: Math.max(c.from, c.to - (duration - c.at) * (c.speed ?? 1)) } : {}),
+    channels: c.channels ?? audioChannels(c.file, c.stream),
+  }));
   const chained = all.filter((c) => c.chain?.length);
   const plain = chained.length ? all.filter((c) => !c.chain?.length) : all;
   const { inputs, filter } = plain.length ? mixGraph(plain, duration) : { inputs: [], filter: '' };
@@ -388,7 +396,7 @@ export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a',
   try {
     const graph = script ? [await filterScriptOption(), script] : ['-filter_complex', filter];
     const source = [...inputs, ...graph, '-map', '[out]', '-t', String(duration)];
-    if (!limit && !chained.length) { await ffmpeg([...source, ...codec, file], { signal, timeoutMs, what: 'mixing the sound' }).done; return; }
+    if (!limit && plain.length && !chained.length) { await ffmpeg([...source, ...codec, file], { signal, timeoutMs, what: 'mixing the sound' }).done; return; }
     await renderSound({ source: plain.length ? source : null, clips: chained.map(chainClip), bus: limit ? new Bus() : null,
       frames: Math.round(duration * RATE), out: file, codec, signal, timeoutMs, what: 'mixing the sound' });
   } finally {
@@ -406,7 +414,7 @@ function chainClip(c) {
   const speed = c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : '';
   const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
   const args = [...(c.from > 0 ? ['-ss', String(c.from)] : []), ...(c.to != null ? ['-t', String(c.to - c.from)] : []), '-vn', '-i', c.file,
-    '-map', `0:a:${soundIndex(c.stream)}`, '-af', `asetpts=PTS-STARTPTS${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
+    '-map', `0:a:${soundIndex(c.stream)}`, '-af', `${audioDirection(c)}${speed}${mono},aresample=${RATE},aformat=channel_layouts=stereo`];
   const fade = c.fade;
   const ramp = (/** @type {number} */ u) => {
     let g = 1;
@@ -420,6 +428,13 @@ function chainClip(c) {
 
 /** How long a mix's command may be before its graph goes in a file: well under Windows' limit, with room for the rest. */
 export const COMMAND_ROOM = 24_000;
+
+/** Reset the source clock and, for reversed footage, turn any silence at the end of its window into a lead-in. */
+export function audioDirection({ from, to, reverse }) {
+  if (!reverse || to == null) return 'asetpts=PTS-STARTPTS';
+  const length = String(Number((to - from).toFixed(9)));
+  return `asetpts=N/SR/TB,apad=whole_dur=${length},atrim=0:${length},areverse,asetpts=N/SR/TB`;
+}
 
 /**
  * The inputs and the filter graph of a mix. A file used by one sound is an input that seeks to its part (-ss/-t: a
@@ -457,7 +472,7 @@ export function mixGraph(clips, duration) {
   }
   const chains = clips.map((c, i) => {
     const fade = fadeFilter(c.fade);
-    const trim = `asetpts=PTS-STARTPTS${c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : ''}${fade ? `,${fade}` : ''}`;
+    const trim = `${audioDirection(c)}${c.speed && c.speed !== 1 ? `,${tempo(c.speed)}` : ''}${fade ? `,${fade}` : ''}`;
     const delay = Math.round(c.at * 1000);
     /* a mono sound on both sides at its own level, as a browser plays it (ffmpeg's own upmix puts it 3 dB lower) */
     const mono = c.channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';

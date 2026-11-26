@@ -311,7 +311,12 @@ function Screening({ projectId }: { projectId: string }) {
       const file = state?.files.find((f) => f.path === path);
       const still = file?.kind === 'image';
       const unit = step < 0.1 ? FRAME_S * 1000 : 100;
-      const ms = still ? 0 : Math.round(Math.round((((b.clip.time?.[0] ?? 0) + (t - b.at) * (b.clip.speed ?? 1)) * 1000) / unit) * unit);
+      const from = b.clip.time?.[0] ?? 0;
+      const speed = b.clip.speed ?? 1;
+      const to = b.clip.time?.[1] ?? from + (b.end - b.at) * speed;
+      const sec = b.clip.reverse ? to - (t - b.at) * speed : from + (t - b.at) * speed;
+      const quantized = Math.round(Math.round(sec * 1000 / unit) * unit);
+      const ms = still ? 0 : b.clip.reverse ? Math.max(Math.round(from * 1000), Math.min(Math.ceil(to * 1000) - 1, quantized)) : quantized;
       return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(path)}&ms=${ms}&w=${width}${file ? `&v=${file.mtimeMs}` : ''}`;
     }
     return undefined;

@@ -398,6 +398,8 @@ export interface TimelineBlock {
   inMs?: number;
   /** Source ms per film ms (the clip's `speed`); absent = 1. The block covers `[inMs, inMs + length × speed)` of its source. */
   speed?: number;
+  /** The block plays the source range from its upper end. */
+  reverse?: boolean;
   /** Gain in dB. */
   gainDb?: number;
   /** Linear volume from film.html; 1 = as is. */
@@ -539,6 +541,7 @@ export interface TimelineFilm {
     durMs: number;
     inMs?: number;
     speed?: number;
+    reverse?: boolean;
     /** The file's whole length: how far the clip can still be pulled. */
     sourceDurMs?: number;
     label?: string;
@@ -579,6 +582,7 @@ interface Block {
   sourceDurMs?: number;
   inMs?: number;
   speed?: number;
+  reverse?: boolean;
   gainDb?: number;
   volume?: number;
   duck?: boolean;
@@ -749,6 +753,7 @@ function trimRoom(
   sourceDurMs?: number,
   inMs?: number,
   speed = 1,
+  reverse = false,
 ): Pick<Block, 'room' | 'sourceDurMs'> {
   if (sourceDurMs == null) return {};
   const inPoint = Math.max(0, inMs ?? 0);
@@ -757,8 +762,8 @@ function trimRoom(
   const spare = Math.max(0, sourceDurMs - inPoint - durMs * k);
   return {
     room: {
-      headMs: inPoint / k,
-      tailMs: spare / k,
+      headMs: (reverse ? spare : inPoint) / k,
+      tailMs: (reverse ? inPoint : spare) / k,
     },
     sourceDurMs,
   };
@@ -838,7 +843,8 @@ function videoBlockOf(
     ...(ownAudio ? { ownAudio: true } : {}),
     ...(v.streamsMissing?.length ? { streamsMissing: v.streamsMissing } : {}),
     ...speedOf(v.speed),
-    ...trimRoom(v.durMs, v.sourceDurMs, v.inMs, v.speed),
+    ...(v.reverse ? { reverse: true } : {}),
+    ...trimRoom(v.durMs, v.sourceDurMs, v.inMs, v.speed, v.reverse),
     ...audioExtras(v),
     ...visualExtras(v),
     ...metaFields(v.meta),

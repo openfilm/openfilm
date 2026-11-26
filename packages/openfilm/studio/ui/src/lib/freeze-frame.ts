@@ -13,9 +13,11 @@ import type { TimelineBlock } from './timeline-layout';
 export const FREEZE_MS = 3000;
 
 /** The moment of the clip's file the playhead is on (ms), or null when the playhead is not on the clip. */
-export function freezeSourceMs(block: Pick<TimelineBlock, 'startMs' | 'endMs' | 'inMs' | 'speed'>, atMs: number): number | null {
+export function freezeSourceMs(block: Pick<TimelineBlock, 'startMs' | 'endMs' | 'inMs' | 'speed' | 'reverse'>, atMs: number): number | null {
   if (!(atMs >= block.startMs && atMs < block.endMs)) return null;
-  return Math.round((block.inMs ?? 0) + (atMs - block.startMs) * (block.speed ?? 1));
+  const offset = block.reverse ? block.endMs - atMs : atMs - block.startMs;
+  const sourceMs = Math.round((block.inMs ?? 0) + offset * (block.speed ?? 1));
+  return block.reverse && atMs === block.startMs ? Math.max(0, sourceMs - 1) : sourceMs;
 }
 
 export interface FreezeSpec extends Partial<Switches> {

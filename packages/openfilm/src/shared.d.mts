@@ -2,11 +2,12 @@
 export interface MixFade { in: number; out: number; length: number; skip: number }
 /** `chain`: what its sound goes through before its volume and fades (src/sound-engine.mjs clipChain); none today. */
 /** `stream`: which of the file's sounds, from 1 (film.html's #track=); the first without one. */
-export interface MixClip { file: string; stream?: number; at: number; from: number; to?: number; volume: number; speed?: number; fade?: MixFade; channels?: number; chain?: import('./sound-engine.mjs').Step[] }
-export declare function audioClips(root: string, entry: string, clips: Array<{ src: string; stream?: number; at?: number; from?: number; to?: number; volume?: number; speed?: number; fade?: readonly [number, number] }> | undefined, from?: number): MixClip[];
+export interface MixClip { file: string; stream?: number; at: number; from: number; to?: number; volume: number; speed?: number; reverse?: boolean; fade?: MixFade; channels?: number; chain?: import('./sound-engine.mjs').Step[] }
+export declare function audioClips(root: string, entry: string, clips: Array<{ src: string; stream?: number; at?: number; from?: number; to?: number; volume?: number; speed?: number; reverse?: boolean; fade?: readonly [number, number] }> | undefined, from?: number): MixClip[];
 /** ffmpeg's index of a file's `stream`th sound (from 1): 0 for the first. */
 export declare function soundIndex(stream: number | undefined): number;
 export declare function fadeFilter(fade: MixFade | undefined): string;
+export declare function audioDirection(clip: { from: number; to?: number; reverse?: boolean }): string;
 /** `limit`: through the film's bus (src/sound-engine.mjs Bus, its peaks caught under the delivery ceiling), as a film's sound is delivered. */
 export declare function mix(clips: MixClip[], duration: number, file: string, codec?: string[], opts?: { limit?: boolean; signal?: AbortSignal }): Promise<void>;
 /** A mix's inputs and filter graph: a file used by several clips is one input, split. */

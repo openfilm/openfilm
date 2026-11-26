@@ -6,7 +6,7 @@
  * task categories — position and size, crop and fill, appearance, adjustments, effects,
  * timing, sound, and the raw CSS under Advanced — each with the same controls (inspector-fields) over
  * the same standard CSS (inspector-look, lib/clip-look). What is written is a clip's `style` (film.html), a layer's
- * override (`overrides`), or a clip's own attributes (`at`, `src`'s fragment, `speed`, `volume`, `class`): nothing
+ * override (`overrides`), or a clip's own attributes (`at`, `src`'s fragment, `speed`, `reverse`, `volume`, `class`): nothing
  * film.html does not already say.
  *
  * A write takes a round trip and a repaint of the film, so every field **paints first, then writes**: while a value
@@ -557,14 +557,8 @@ function FilmPanel({
       ) : null}
       {exportMotionBlur ? (
         <Section id="export-motion-blur" title={t('inspector.exportMotionBlur')}>
-          <button type="button" role="switch" aria-checked={sampling.enabled} disabled={Boolean(savingSampling)}
-            className="flex items-center justify-between gap-2 text-[11px] text-[var(--text)]"
-            onClick={() => saveSampling({ ...sampling, enabled: !sampling.enabled })}>
-            {t('inspector.motionBlurEnabled')}
-            <span aria-hidden className={`relative h-4 w-7 rounded-full ${sampling.enabled ? 'bg-[var(--switch-on)]' : 'bg-[var(--bg-field)] ring-1 ring-inset ring-[var(--border)]'}`}>
-              <span className={`absolute top-[3px] h-2.5 w-2.5 rounded-full transition-all ${sampling.enabled ? 'left-[15px] bg-white' : 'left-[3px] bg-[var(--text-faint)]'}`} />
-            </span>
-          </button>
+          <InspectorToggle label={t('inspector.motionBlurEnabled')} on={sampling.enabled} disabled={Boolean(savingSampling)}
+            onChange={(enabled) => saveSampling({ ...sampling, enabled })} />
           {sampling.enabled ? <>
             <NumField word label={t('inspector.motionSamples')} value={sampling.samples} min={2} max={64} disabled={Boolean(savingSampling)}
               onCommit={(samples) => saveSampling({ ...sampling, samples: Math.round(samples) })} />
@@ -1665,6 +1659,25 @@ function ClipPanel({
   );
 }
 
+function InspectorToggle({ label, on, disabled, onChange }: {
+  label: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled}
+      className="flex items-center justify-between gap-2 text-[11px] text-[var(--text)] disabled:opacity-50"
+      onKeyDown={(event) => { if (event.key === ' ' || event.key === 'Enter') event.stopPropagation(); }}
+      onClick={() => onChange(!on)}>
+      {label}
+      <span aria-hidden className={`relative h-4 w-7 shrink-0 rounded-full ${on ? 'bg-[var(--switch-on)]' : 'bg-[var(--bg-field)] ring-1 ring-inset ring-[var(--border)]'}`}>
+        <span className={`absolute top-[3px] h-2.5 w-2.5 rounded-full transition-all ${on ? 'left-[15px] bg-white' : 'left-[3px] bg-[var(--text-faint)]'}`} />
+      </span>
+    </button>
+  );
+}
+
 /** A clip's Replace: another file of the project in its place, or one from this computer (use-editor-tools). */
 function ReplaceButton({ block, entries, t }: { block: TimelineBlock; entries: (block: TimelineBlock) => ContextMenuEntry[]; t: T }) {
   const ref = React.useRef<HTMLButtonElement>(null);
@@ -1708,6 +1721,7 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
   commit: (edits: ClipEdit[]) => Promise<string | null> | void;
 }) {
   const [unit, setUnit] = useTimeUnit();
+  const [writingReverse, setWritingReverse] = React.useState(false);
   const loc = block.loc!;
   const parentSec = (block.anchor?.parentStartMs ?? 0) / 1000;
   const durSec = (block.endMs - block.startMs) / 1000;
@@ -1723,6 +1737,7 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
     : FILM_SPEED_MIN);
   const minSpeed = magnet ? FILM_SPEED_MIN : Math.max(FILM_SPEED_MIN, fitSpeed);
   const trimFrom = block.anchor?.trimFrom;
+  const reverse = block.reverse === true;
   const timecode = unit === 'timecode';
   /* a frame of the project's rate: the step of the arrows on a time field, and what a typed `12f` counts in */
   const fps = useTimecodeFps();
@@ -1731,33 +1746,42 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
     step: 1 / fps,
     ...(timecode ? { format: (s: number) => formatTimecode(s * 1000) } : { unit: 's' }),
   };
-  /* the clip keeps its length, so the in point goes as far as the source left after the clip: further, its end would
-     pass the end of the file. A clip that plays all of its file has nowhere to slip. */
-  const inMax = trimFrom == null ? 0 : block.room?.tailMs != null
-    ? round3(trimFrom + (block.room.tailMs / 1000) * k)
-    : round3(Math.max(0, trimFrom + durSec * k - 0.01));
-  const wholeFile = trimFrom != null && trimFrom <= 0 && inMax <= 0;
+  const span = Math.max(0, Math.min(durSec * k, (block.sourceDurMs ?? Infinity) / 1000 - (trimFrom ?? 0)));
+  const trimTo = (trimFrom ?? 0) + span;
+  const sourceTailMs = reverse ? block.room?.headMs : block.room?.tailMs;
+  /* The in point is the first source moment played. Drawing the source left to right still uses chronological endpoints. */
+  const slipMax = trimFrom == null ? 0 : sourceTailMs != null
+    ? round3(trimFrom + (sourceTailMs / 1000) * k)
+    : round3(Math.max(0, trimTo - 0.01));
+  const wholeFile = trimFrom != null && trimFrom <= 0 && slipMax <= 0;
   const slipTo = (n: number) => {
     /* the in point slips the source, it does not change the length: the clip stays where and as long as it is */
-    const span = durSec * k;
     commit([
       { loc, prop: 'start', value: round3(n), from: round3(trimFrom!) },
-      { loc, prop: 'end', value: round3(n + span), from: round3(trimFrom! + span) },
+      { loc, prop: 'end', value: round3(n + span), from: round3(trimTo) },
     ].filter((e) => e.value !== e.from));
   };
   const lengthTo = (n: number) => {
-    /* `time=[start,end]` is a window in source time: with an in point, push `end` and keep the in point. A still has
-       no window; its `end` is the right edge on the film. A film second of a sped-up clip is `speed` of its source. */
+    /* `time=[start,end]` is a window in source time. Keep the endpoint played first fixed and move the other one.
+       A still has no window; its `end` is the right edge on the film. */
     commit(trimFrom != null
       ? [{
         loc,
-        prop: 'end',
-        value: Math.min(round3(trimFrom + n * k), block.sourceDurMs != null ? block.sourceDurMs / 1000 : Infinity),
-        from: round3(trimFrom + durSec * k),
+        prop: reverse ? 'start' : 'end',
+        value: reverse
+          ? Math.max(0, round3(trimTo - n * k))
+          : Math.min(round3(trimFrom + n * k), block.sourceDurMs != null ? block.sourceDurMs / 1000 : Infinity),
+        from: round3(reverse ? trimFrom : trimTo),
       }]
       : [{ loc, prop: 'end', value: round3(block.startMs / 1000 - parentSec + n), from: round3(block.endMs / 1000 - parentSec) }]);
   };
   const canSpeed = (block.kind === 'video' || block.kind === 'voice' || block.kind === 'music' || block.kind === 'sfx') && !(block.src && filmSrcIsStill(block.src));
+  const canReverse = block.kind === 'video' && canSpeed && !block.anchor?.still && parseFilmDocLoc(loc) != null;
+  const changeReverse = async (next: boolean) => {
+    setWritingReverse(true);
+    try { await commit([{ loc, prop: 'reverse', value: next ? true : null }]); }
+    finally { setWritingReverse(false); }
+  };
   return (
     <Section
       id="timing"
@@ -1808,12 +1832,12 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
           <NumField
             label={t('inspector.inPoint')}
             prefix={<Scissors size={11} />}
-            value={round3(trimFrom)}
-            min={0}
-            max={inMax}
+            value={round3(reverse ? trimTo : trimFrom)}
+            min={reverse ? round3(span) : 0}
+            max={round3(slipMax + (reverse ? span : 0))}
             disabled={wholeFile}
             {...time}
-            onCommit={slipTo}
+            onCommit={(n) => slipTo(reverse ? n - span : n)}
           />
           <span />
         </Row>
@@ -1830,6 +1854,8 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
           onCommit={(next) => commit([{ loc, prop: 'speed', value: next, from: k }])}
         />
       ) : null}
+      {canReverse ? <InspectorToggle label={t('inspector.reverse')} on={reverse} disabled={writingReverse}
+        onChange={(next) => { void changeReverse(next); }} /> : null}
       {wholeFile ? (
         <p data-in-point-limit="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
           {t('inspector.inPointWhole')}
@@ -1842,7 +1868,7 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
         </p>
       ) : null}
       {trimFrom != null && block.sourceDurMs != null && block.sourceDurMs > 0 && block.anchor?.resize === 'end' && !block.anchor.still ? (
-        <SourceBar t={t} block={block} timecode={timecode} onSlip={slipTo} onCommit={commit} maxDurSec={maxDurSec} />
+        <SourceBar t={t} block={block} timecode={timecode} onSlip={slipTo} onCommit={commit} maxDurSec={maxDurSec} trimTo={trimTo} />
       ) : null}
     </Section>
   );
@@ -2028,23 +2054,24 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
 
 /**
  * The whole source file as a bar, and the part the clip plays as a window on it. The window dragged is a slip: the
- * in point moves, the clip keeps its length and its place. Its left end dragged trims the head as the timeline does
- * (the in point and the start move together, the end stays); its right end trims the tail. Kept inside the file and
- * short of the next clip.
+ * in point moves, the clip keeps its length and its place. Each handle trims the corresponding edge in playback
+ * order, with the opposite timeline edge fixed. Kept inside the file and short of the next clip.
  */
-function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec }: {
+function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: {
   t: T;
   block: TimelineBlock;
   timecode: boolean;
   onSlip: (inSec: number) => void;
   onCommit: (edits: ClipEdit[]) => void;
   maxDurSec: number | undefined;
+  trimTo: number;
 }) {
   const bar = React.useRef<HTMLDivElement | null>(null);
   const k = block.speed ?? 1;
   const total = block.sourceDurMs! / 1000;
   const inS = block.anchor!.trimFrom!;
-  const span = ((block.endMs - block.startMs) / 1000) * k;
+  const span = trimTo - inS;
+  const reverse = block.reverse === true;
   const minSpan = k / timecodeFps();
   const [drag, setDrag] = React.useState<{ mode: 'slip' | 'head' | 'tail'; x: number; a: number; b: number } | null>(null);
   const a = drag?.a ?? inS;
@@ -2052,8 +2079,10 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec }: {
   const label = (s: number) => (timecode ? formatTimecode(s * 1000) : `${round1(s)}s`);
   /* the head pulled out goes no further back than the film's start (the start moves with it) */
   const atSec = (block.startMs - (block.anchor?.parentStartMs ?? 0)) / 1000;
-  const headFloor = block.anchor?.move ? Math.max(0, inS - atSec * k) : inS;
-  const tailCeil = Math.min(total, maxDurSec != null ? inS + maxDurSec * k : total);
+  const headRoom = block.anchor?.move ? atSec * k : 0;
+  const maxSpan = maxDurSec != null ? maxDurSec * k : Infinity;
+  const low = Math.max(0, reverse ? trimTo - maxSpan : inS - headRoom);
+  const high = Math.min(total, reverse ? trimTo + headRoom : inS + maxSpan);
   const place = (mode: 'slip' | 'head' | 'tail', rawDx: number) => {
     /* by whole frames of the film, as the timeline moves an edge */
     const dxSec = Math.round(rawDx / minSpan) * minSpan;
@@ -2061,8 +2090,8 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec }: {
       const na = Math.max(0, Math.min(total - span, inS + dxSec));
       return { a: na, b: na + span };
     }
-    if (mode === 'head') return { a: Math.max(headFloor, Math.min(inS + span - minSpan, inS + dxSec)), b: inS + span };
-    return { a: inS, b: Math.max(inS + minSpan, Math.min(tailCeil, inS + span + dxSec)) };
+    if (mode === 'head') return { a: Math.max(low, Math.min(trimTo - minSpan, inS + dxSec)), b: trimTo };
+    return { a: inS, b: Math.max(inS + minSpan, Math.min(high, trimTo + dxSec)) };
   };
   const start = (mode: 'slip' | 'head' | 'tail') => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -2085,16 +2114,19 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec }: {
     setDrag(null);
     if (Math.abs(next.a - inS) < 0.0005 && Math.abs(next.b - inS - span) < 0.0005) return;
     if (drag.mode === 'slip') { onSlip(round3(next.a)); return; }
-    /* a trim is written as the timeline writes one (the in point and the start move together at the head) */
-    const ms = (s: number) => (s / k) * 1000;
+    /* The lower source bound is the film's head going forward and its tail going backward. */
+    const trimHead = (drag.mode === 'head') !== reverse;
+    const sourceDelta = drag.mode === 'head' ? next.a - inS : next.b - trimTo;
+    const delta = (sourceDelta / k) * (reverse ? -1000 : 1000);
     onCommit(editsForMoves([{
       loc: block.loc!,
       anchor: block.anchor!,
       before: { startMs: block.startMs, endMs: block.endMs },
-      after: drag.mode === 'head'
-        ? { startMs: block.startMs + ms(next.a - inS), endMs: block.endMs }
-        : { startMs: block.startMs, endMs: block.startMs + ms(next.b - inS) },
+      after: trimHead
+        ? { startMs: block.startMs + delta, endMs: block.endMs }
+        : { startMs: block.startMs, endMs: block.endMs + delta },
       speed: k,
+      reverse,
       sourceDurMs: block.sourceDurMs!,
     }]));
   };
@@ -2117,9 +2149,9 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec }: {
           className={`absolute inset-y-0 touch-none rounded-[4px] bg-[var(--accent-soft)] ${drag?.mode === 'slip' ? 'cursor-grabbing' : 'cursor-grab'}`}
           style={{ left: pct(a), width: pct(b - a), boxShadow: 'inset 0 0 0 2px var(--text)' }}
         >
-          <span onPointerDown={start('head')} onPointerMove={move} onPointerUp={end} title={t('inspector.trimHead')}
+          <span onPointerDown={start('head')} onPointerMove={move} onPointerUp={end} title={t(reverse ? 'inspector.trimTail' : 'inspector.trimHead')}
             className="absolute inset-y-0 -left-1 w-2.5 cursor-ew-resize touch-none" />
-          <span onPointerDown={start('tail')} onPointerMove={move} onPointerUp={end} title={t('inspector.trimTail')}
+          <span onPointerDown={start('tail')} onPointerMove={move} onPointerUp={end} title={t(reverse ? 'inspector.trimHead' : 'inspector.trimTail')}
             className="absolute inset-y-0 -right-1 w-2.5 cursor-ew-resize touch-none" />
         </div>
       </div>

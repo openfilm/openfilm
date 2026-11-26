@@ -466,13 +466,19 @@ export function hintOf(keymap: Keymap, id: ActionId, mac: boolean): string | und
 
 /* ── what is kept ── */
 
-/** The scheme in use and the custom ones, as Studio's prefs keep them (`keys`). */
-export interface KeyPrefs { scheme: SchemeId; custom: Partial<Record<CustomSlot, CustomScheme>> }
+export type TimelineScrollModifier = 'shift' | 'alt';
+
+/** The keyboard scheme and timeline wheel gesture as Studio's prefs keep them (`keys`). */
+export interface KeyPrefs {
+  scheme: SchemeId;
+  custom: Partial<Record<CustomSlot, CustomScheme>>;
+  timelineScrollModifier?: 'alt';
+}
 export const DEFAULT_KEY_PREFS: KeyPrefs = { scheme: 'openfilm', custom: {} };
 
 /** What is kept, each part checked: an unknown scheme is OpenFilm's; unknown actions and keys that are none are left out. */
 export function keyPrefsOf(raw: unknown): KeyPrefs {
-  const p = raw && typeof raw === 'object' ? raw as { scheme?: unknown; custom?: unknown } : {};
+  const p = raw && typeof raw === 'object' ? raw as { scheme?: unknown; custom?: unknown; timelineScrollModifier?: unknown } : {};
   const custom: KeyPrefs['custom'] = {};
   const given = p.custom && typeof p.custom === 'object' ? p.custom as Record<string, unknown> : {};
   for (const slot of CUSTOM_SLOTS) {
@@ -488,7 +494,11 @@ export function keyPrefsOf(raw: unknown): KeyPrefs {
     custom[slot] = { base, keys };
   }
   const scheme = ([...BUILT_IN_SCHEMES, ...CUSTOM_SLOTS] as readonly unknown[]).includes(p.scheme) ? p.scheme as SchemeId : 'openfilm';
-  return { scheme: isBuiltIn(scheme) || custom[scheme] ? scheme : 'openfilm', custom };
+  return {
+    scheme: isBuiltIn(scheme) || custom[scheme] ? scheme : 'openfilm',
+    custom,
+    ...(p.timelineScrollModifier === 'alt' ? { timelineScrollModifier: 'alt' } : {}),
+  };
 }
 
 /** The keys of a scheme (an empty custom slot: OpenFilm's). */
@@ -523,7 +533,7 @@ export function editable(prefs: KeyPrefs, mac: boolean): { prefs: KeyPrefs; slot
   }
   const slot = freeSlot(prefs);
   if (!slot) return null;
-  return { prefs: { scheme: slot, custom: { ...prefs.custom, [slot]: copyOf(prefs, prefs.scheme, mac) } }, slot, copiedTo: slot };
+  return { prefs: { ...prefs, scheme: slot, custom: { ...prefs.custom, [slot]: copyOf(prefs, prefs.scheme, mac) } }, slot, copiedTo: slot };
 }
 
 /** A custom scheme set back to the keys of the scheme it was copied from. */

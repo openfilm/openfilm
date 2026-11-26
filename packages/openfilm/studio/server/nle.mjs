@@ -40,7 +40,7 @@ import { cssRules } from '../../src/captions.mjs';
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
- *   from: number, speed: number, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean,
+ *   from: number, to?: number, speed: number, reverse?: boolean, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean,
  *   facts: SourceFacts | null, draftLook?: DraftClipLook, animationTiming?: { durations: number[], delays: number[] },
  *   fit?: string, position?: string }} NlePicture
  *   A picture clip: its film seconds [at, end), its source from `from` at `speed`; `facts` its file's (w × h as the
@@ -49,7 +49,7 @@ import { cssRules } from '../../src/captions.mjs';
  * @typedef {'voice' | 'music' | 'sfx' | 'footage'} SoundRole
  *   A sound's stem (see soundStem)
  * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, volume: number,
- *   enabled: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
+ *   enabled: boolean, reverse?: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
  *   extracted?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
  *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `extracted`: a file made for the
@@ -61,11 +61,11 @@ import { cssRules } from '../../src/captions.mjs';
  * @typedef {'png' | 'prores4444'} NleAlpha How a picture with alpha is written, in a MOV (default ProRes 4444)
  * @typedef {{ timebase: number, ntsc: boolean, fps: number }} NleRate
  * @typedef {{ value: string, rate: NleRate }} NleTimecode
- * @typedef {{ kind: 'render', clip: string, frames: number, fullSource?: boolean, audio?: { path: string, from: number, to: number, speed: number } }
+ * @typedef {{ kind: 'render', clip: string, frames: number, fullSource?: boolean, audio?: { path: string, from: number, to: number, speed: number, reverse?: boolean } }
  *   | { kind: 'copy', from: string }
  *   | { kind: 'link', from: string }
  *   | { kind: 'raster', from: string, src: string, w: number, h: number }
- *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number } }
+ *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number, reverse?: boolean } }
  *   | { kind: 'stem', role: SoundRole }} NleMediaJob
  *   How a file is made: a clip rendered, a source cloned or pointed at, a still drawn to PNG, a source converted
  *   (`segment`: only those source seconds, at that speed, `seconds` long), a mixed stem
@@ -396,7 +396,7 @@ export function planNleTimeline(film, opts) {
     const link = sourceTracks && p.kind === 'video' ? { linkGroup: `footage-${p.id}` } : {};
     const bake = () => {
       const native = p.facts?.duration ?? 0;
-      const full = editable && !keepSources && p.kind === 'video' && native > 0;
+      const full = !p.reverse && editable && !keepSources && p.kind === 'video' && native > 0;
       const frames = full ? Math.max(1, toFrame(native, rate)) : len;
       if (p.kind === 'video' && (keepSources || full)) {
         /* Keep the complete original even when the timeline uses a rendered picture. */
@@ -405,7 +405,10 @@ export function planNleTimeline(film, opts) {
       const sound = embeddedAudio && p.kind === 'video' ? film.sounds.find((s) => s.picture === p.id && s.path === p.path
         && Math.abs(s.at - p.at) < 0.002 && Math.abs(s.from - p.from) < 0.002 && Math.abs(s.speed - p.speed) < 1e-6
         && Math.abs((s.to - s.from) / s.speed - (p.end - p.at)) < 0.002) : undefined;
-      const audio = sound ? { path: sound.path, from: full ? 0 : sound.from, to: full ? frames / rate.fps : sound.to, speed: full ? 1 : sound.speed } : undefined;
+      const audio = sound ? {
+        path: sound.path, from: full ? 0 : sound.reverse ? Math.max(sound.from, sound.to - (frames / rate.fps) * sound.speed) : sound.from,
+        to: full ? frames / rate.fps : sound.to, speed: full ? 1 : sound.speed, ...(sound.reverse ? { reverse: true } : {}),
+      } : undefined;
       const file = addFile({ ...mediaPath(p.id, 'mov'), job: { kind: 'render', clip: p.id, frames, ...(full ? { fullSource: true } : {}), ...(audio ? { audio } : {}) },
         durationFrames: frames, video: { w: stage.w, h: stage.h, alpha: true, still: false },
         ...(sound ? { audio: { channels: sound.facts?.channels ?? 2, sampleRate: 48_000 } } : {}) });
@@ -417,7 +420,7 @@ export function planNleTimeline(film, opts) {
       visual.push({ track: p.track, ...span, clip });
     };
     /* a clip with a look of its own (the film's CSS: a crop, round corners) is drawn as the film draws it */
-    if (p.kind === 'page' || (p.styled && !p.draftLook) || p.faded || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6)) { bake(); continue; }
+    if (p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || p.faded || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6)) { bake(); continue; }
     const placement = containMotion(p.facts, stage, p.draftLook && p.box ? { ...p.box, r: 0 } : p.box, { fit: p.fit, position: p.position });
     if (placement.kind === 'bake') { bake(); continue; }
     const inFrame = p.kind === 'still' ? 0 : toFrame(p.from, rate);
@@ -478,15 +481,20 @@ export function planNleTimeline(film, opts) {
       let file;
       let inFrame;
       const faded = Boolean(s.fade && (s.fade[0] > 0 || s.fade[1] > 0));
-      if (!renderedSound && !editable && (Math.abs(s.speed - 1) > 1e-6 || faded)) {
+      const bakeSound = !renderedSound && (s.reverse || (!editable && (Math.abs(s.speed - 1) > 1e-6 || faded)));
+      if (bakeSound) {
         /* another speed: an editor would play the source at its own speed, so the part played comes slowed or sped
            (its pitch kept), as the film plays it, as a WAV of its own exactly as long as its clip: the source seconds
            its frames take, as the picture of a clip at another speed is rendered. A sound that fades too: its
            keyframes then count from the file's first frame, the clip's */
-        const named = `${stemOf(s.src)}${Math.abs(s.speed - 1) > 1e-6 ? ` x${round6(s.speed)}` : ''}${faded ? ' fade' : ''}`;
+        const named = `${stemOf(s.src)}${Math.abs(s.speed - 1) > 1e-6 ? ` x${round6(s.speed)}` : ''}${faded ? ' fade' : ''}${s.reverse ? ' reverse' : ''}`;
+        const seconds = len / rate.fps;
+        const segment = s.reverse
+          ? { from: Math.max(s.from, s.to - seconds * s.speed), to: s.to, reverse: true }
+          : { from: s.from, to: s.from + seconds * s.speed };
         file = addFile({
           ...mediaPath(named, 'wav'), durationFrames: len,
-          job: { kind: 'transcode', from: s.path, to: 'wav', segment: { from: s.from, to: s.from + (len / rate.fps) * s.speed, speed: s.speed, seconds: len / rate.fps } },
+          job: { kind: 'transcode', from: s.path, to: 'wav', segment: { ...segment, speed: s.speed, seconds } },
           audio: { channels: s.facts?.channels ?? 2, sampleRate: 48_000 },
         });
         inFrame = 0;
@@ -495,7 +503,7 @@ export function planNleTimeline(film, opts) {
         file = own && linked ? linked.file : sourceFile(s, 'audio', inFrame + Math.round(len * (editable ? s.speed : 1)));
       }
       if (!file.audio) continue;
-      const speed = renderedSound ? linked.clip.speed ?? 1 : editable ? s.speed : 1;
+      const speed = renderedSound ? linked.clip.speed ?? 1 : editable && !bakeSound ? s.speed : 1;
       const out = reach(file, inFrame + Math.round(len * speed));
       if (out <= inFrame) continue;
       /** @type {NleClip} */

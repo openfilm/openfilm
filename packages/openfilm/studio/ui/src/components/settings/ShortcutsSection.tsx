@@ -15,6 +15,7 @@ import { studioHost } from '@/lib/host';
 import {
   ACTIONS, BUILT_IN_SCHEMES, comboCaps, comboOf, conflictOf, copyOf, CUSTOM_SLOTS, editable, FIXED_KEYS, isBuiltIn, KEY_TABS,
   keymapFor, restoreDefaults, withKey, withoutKeys, type ActionId, type CustomSlot, type KeyPrefs, type KeyTab, type SchemeId,
+  type TimelineScrollModifier,
 } from '@/lib/keymap';
 import { MAC, saveKeyPrefs, useKeyPrefs } from '@/lib/keymap-store';
 import { SettingsSelect } from './SettingsSelect';
@@ -108,7 +109,7 @@ export function ShortcutsSection() {
     setError(null);
     if (!isBuiltIn(id) && !draft.custom[id]) {
       /* an empty custom slot starts as a copy of the scheme shown */
-      setDraft({ scheme: id, custom: { ...draft.custom, [id]: copyOf(draft, draft.scheme, MAC) } });
+      setDraft({ ...draft, scheme: id, custom: { ...draft.custom, [id]: copyOf(draft, draft.scheme, MAC) } });
       setNotice(t('settings.shortcuts.started').replace('{to}', schemeName(id)).replace('{from}', schemeName(draft.scheme)));
       return;
     }
@@ -261,6 +262,20 @@ export function ShortcutsSection() {
         <SettingsSelect<SchemeId> label={t('settings.shortcuts.scheme')} value={draft.scheme} options={schemeOptions} onChange={chooseScheme} width={200} />
       </div>
       {notice ? <p role="status" className="mb-3 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{notice}</p> : null}
+      {tab === 'timeline' ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <span className="text-[14px] text-[var(--text)]">{t('settings.shortcuts.timelineHorizontalScroll')}</span>
+          <SettingsSelect<TimelineScrollModifier>
+            label={t('settings.shortcuts.timelineHorizontalScroll')}
+            value={draft.timelineScrollModifier ?? 'shift'}
+            options={[
+              { value: 'shift', label: t('settings.shortcuts.wheelWithKey').replace('{key}', 'Shift') },
+              { value: 'alt', label: t('settings.shortcuts.wheelWithKey').replace('{key}', MAC ? 'Option (⌥)' : 'Alt') },
+            ]}
+            onChange={(next) => setDraft((d) => ({ ...d, timelineScrollModifier: next === 'alt' ? 'alt' : undefined }))}
+          />
+        </div>
+      ) : null}
       <div className="@container">
         <div className="grid grid-cols-1 gap-x-8 @xl:grid-cols-2">
           {columns(actionRows).map((rows, i) => (

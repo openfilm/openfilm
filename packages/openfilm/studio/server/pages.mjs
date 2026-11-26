@@ -190,9 +190,21 @@ export function filmServer({ editorOrigin, rootOf }) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
       const source = plain.replace(/^\/+/, '');
       const stream = Number(url.searchParams.get('film-sound'));
+      const bounds = url.searchParams.get('film-sound-reverse');
+      /** @type {[number, number] | undefined} */
+      let reverse;
+      if (bounds !== null) {
+        const match = /^(\d+(?:\.\d{1,3})?),(\d+(?:\.\d{1,3})?)$/.exec(bounds);
+        const from = Number(match?.[1]), to = Number(match?.[2]);
+        if (!Number.isFinite(to) || !(to > from)) {
+          res.writeHead(400, headers).end('invalid reversed sound interval');
+          return;
+        }
+        reverse = [from, to];
+      }
       let file;
       try {
-        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1);
+        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1, reverse);
       } catch (e) {
         const status = e instanceof MediaError || e instanceof FileError ? e.status : 500;
         if (status >= 422) {
@@ -204,7 +216,7 @@ export function filmServer({ editorOrigin, rootOf }) {
       }
       if (!file) { res.writeHead(204, headers).end(); return; }
       /* its length (s), known from the file's probe: a long one is played as it streams, never decoded whole */
-      const length = (await probe(entry.root, source).catch(() => null))?.duration;
+      const length = reverse ? reverse[1] - reverse[0] : (await probe(entry.root, source).catch(() => null))?.duration;
       /** @type {Record<string, string>} */
       const told = Number.isFinite(length) ? { [SOUND_LENGTH]: String(length), 'access-control-expose-headers': SOUND_LENGTH } : {};
       if (!folderFiles(dirname(file), { headers: { ...policy(), ...told } })(req, res, `/${basename(file)}`, url.searchParams)) res.writeHead(403, headers).end();

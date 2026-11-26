@@ -36,7 +36,7 @@
 import type { Op, PropValue } from '../api.ts';
 import { filmTrackBadges } from './film.ts';
 import {
-  TOUCH_MS, draftOf, findInDraft, follow, linkedIds, planOf, rippleAt, trackAt,
+  TOUCH_MS, draftOf, findInDraft, follow, linkedIds, planOf, rippleAt, setStart, trackAt,
   type Draft, type EditClip, type EditModel, type EditTrack, type TrackDest,
 } from './timeline-edit.ts';
 
@@ -224,7 +224,10 @@ function restOf(model: EditModel, facts: FactsOf, h: EditClip): { clip: EditClip
     const fr = facts(r.id);
     if (!fr || fr.picture !== fh.picture || (fh.src != null && fr.src !== fh.src)) return false;
     if (h.still || r.still) return Boolean(h.still && r.still);
-    return r.speed === h.speed && Math.abs(r.inMs - (h.inMs + (h.endMs - h.startMs) * h.speed)) <= EPS * Math.max(1, h.speed);
+    if (r.speed !== h.speed || Boolean(r.reverse) !== Boolean(h.reverse)) return false;
+    const first = h.reverse ? r : h;
+    const next = h.reverse ? h : r;
+    return Math.abs(next.inMs - (first.inMs + lengthOf(first) * first.speed)) <= EPS * Math.max(1, h.speed);
   });
 }
 
@@ -465,12 +468,18 @@ export function planTransition(model: EditModel, facts: FactsOf, kind: Transitio
     taken.add(restId);
     /* head and rest one shot: linked (as the clip was, else to each other) */
     const link = x.link ?? x.id;
-    const rest: EditClip = { ...x, id: restId, startMs: cutMs, endMs: x.endMs - overlap, link, ...(x.still ? {} : { inMs: x.inMs + overlap * x.speed }) };
+    const rest: EditClip = { ...x, id: restId, link };
+    setStart(rest, x.startMs + overlap);
+    rest.startMs -= overlap;
+    rest.endMs -= overlap;
+    const restTrim: Record<string, PropValue> = x.reverse ? { end: secs(rest.inMs + lengthOf(rest) * rest.speed) }
+      : x.still ? { end: secs(lengthOf(rest)) } : { start: secs(rest.inMs) };
     splits.push({
       op: 'split', clip: x.id, left: {}, rightId: restId,
-      right: { at: secs(cutMs), ...(x.still ? { end: secs(lengthOf(rest)) } : { start: secs(rest.inMs) }), ...(x.link ? {} : { link }) },
+      right: { at: secs(cutMs), ...restTrim, ...(x.link ? {} : { link }) },
     });
     pieces.push({ head: x.id, rest: restId });
+    if (x.reverse) x.inMs += lengthOf(rest) * x.speed;
     x.startMs = cutMs - overlap;
     x.endMs = cutMs;
     x.link = link;
@@ -533,6 +542,7 @@ function takeOff(d: Draft, model: EditModel, facts: FactsOf, tr: FilmTransition,
     const home = findInDraft(d, r.id)!.track;
     home.clips = home.clips.filter((c) => c.id !== r.id);
     const hl = lengthOf(h);
+    if (h.reverse) h.inMs = r.inMs;
     h.startMs = r.startMs;
     h.endMs = r.endMs + hl;
     moveTo(h, findInDraft(d, h.id)!.track, home);
@@ -658,9 +668,10 @@ function resizeOneTrack(model: EditModel, facts: FactsOf, tr: FilmTransition, du
       new Set([...rests, ...pairs.map(({ h }) => h.id)]), headsAfter(d, model, facts, rests, opts));
   }
   for (const { h, r } of pairs) {
+    if (h.reverse) h.inMs -= delta * h.speed;
     h.startMs -= delta;
     r.endMs -= delta;
-    if (!r.still) r.inMs += delta * r.speed;
+    if (!r.still && !r.reverse) r.inMs += delta * r.speed;
   }
   for (const c of outgoing) if (fadesIn(kind, facts, c.id)) setFade(fades, facts, c, 'out', holds(d, facts, c.id, tr.b) ? 0 : want);
   for (const { h } of pairs) {

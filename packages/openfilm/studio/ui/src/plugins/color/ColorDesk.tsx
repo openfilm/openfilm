@@ -57,6 +57,7 @@ const server = pluginApi('color');
  */
 export interface GradedClip extends ColorClip {
   src: string; at: number; time?: readonly number[] | null; speed?: number;
+  reverse?: boolean;
   kind: 'video' | 'page' | 'still';
   length?: number | null;
 }
@@ -95,7 +96,14 @@ const pageOf = (clip: GradedClip | null) => (clip?.kind === 'page' ? clip.id : n
 function secondOf(clip: GradedClip, t: number | null): number {
   const from = clip.time?.[0] ?? 0, speed = clip.speed || 1;
   const length = lengthOf(clip);
-  if (t != null && t >= clip.at && (length == null || t < clip.at + length)) return from + (t - clip.at) * speed;
+  if (t != null && t >= clip.at && (length == null || t < clip.at + length)) {
+    const offset = t - clip.at;
+    if (clip.reverse && length != null) {
+      const to = clip.time?.[1] ?? from + length * speed;
+      return Math.max(from, Math.min(to - 0.001, to - offset * speed));
+    }
+    return from + offset * speed;
+  }
   return length == null ? from : from + (length * speed) / 2;
 }
 /** Where the playhead is along a clip, 0–1, or null when not on it. */

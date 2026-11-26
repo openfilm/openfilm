@@ -612,17 +612,17 @@ async function mediaShown(page, steady) {
  * key frame: on a long one each frame costs more, and playback stutters). It is kept on the film's clock by its pace,
  * never by seeking while it is near: further off than ROLL_STEER (two frames running) it plays ROLL_NUDGE faster or
  * slower until it is back within ROLL_SETTLE, and only further off than ROLL_SEEK is it sought. The host says the film
- * plays (watch's `play`); a still moment or a scrub seeks (see glance). A video about to come on is sought ahead and
- * starts a moment before its cut, so it is running in step when it shows. When the film stops, every video stops; a
- * frame asked of window.film (an export's) is always exact.
+ * plays (watch's `play`); a still moment or a scrub seeks (see glance). A video about to come on is cued at its first
+ * frame. Near a trimmed end the timeline requests the last frames directly, so drift cannot show removed footage.
+ * When the film stops, every video stops; a frame asked of window.film (an export's) is always exact.
  */
 const ROLL_SEEK = 0.5;    // s: a playing video further off the film's clock than this is sought again
 const ROLL_STEER = 0.04;  // s: further off than this, two frames running, its pace is nudged
 const ROLL_SETTLE = 0.01; // s: back within this, it plays at its own pace again
 const ROLL_NUDGE = 0.03;  // how much faster or slower a nudged video plays
 const CUE_AHEAD = 1.5;    // s: how long before its clip starts a video is sought, ready
-const PREROLL = 0.2;      // s: how long before its clip starts a video plays, hidden, to be in step at its cut
 const START_LAG = 0.08;   // s: how long play() takes to get a video going
+const CUT_GUARD = 0.1;    // real s: time for the last few preview draws before continuous playback could cross an out point
 /** Keep a playing video at `want` as the film plays at `rate`: its pace nudged when it drifts, sought when far off. */
 function roll(c, want, rate) {
   const v = c.el;
@@ -655,6 +655,24 @@ function step(c, want) {
   c.lastWant = want;
   if (!v.seeking && Math.abs(v.currentTime - want) > 1 / 30) v.currentTime = want;
 }
+/** Reverse playback and a forward clip's trimmed end both require explicit frame seeks. */
+function playClip(c, t, play) {
+  const v = c.el;
+  const { to, speed, length } = c.span;
+  const want = sourceAt(c.span, Math.min(Math.max(0, play.now - c.at), length), c.row);
+  const pace = v.paused ? speed * play.rate : Math.max(v.playbackRate, speed * play.rate);
+  if (c.row.reverse || (to < c.native && Math.max(v.currentTime, want) + CUT_GUARD * pace >= to)) {
+    if (!v.paused) v.pause();
+    c.steer = c.off = 0;
+    const frame = cutFrame(c, t);
+    c.lastWant = frame;
+    if (!v.seeking && !landed(v, frame)) v.currentTime = frame;
+  } else if (c.held) step(c, want);
+  else roll(c, want, play.rate);
+}
+
+/** A seek adds SEEK_IN in the host; leave room for it before the exclusive out point. */
+const cutFrame = (c, t) => Math.max(c.span.from, Math.min(sourceAt(c.span, t - c.at, c.row), c.span.to - SEEK_IN - SAME_TIME));
 /**
  * A video on screen while a person looks at one moment or scrubs: sought, and waited for until its frame is decoded
  * (not until the compositor shows it: a seek within the frame on screen shows nothing new, and that wait would only
@@ -770,28 +788,20 @@ async function onScreen(c, want, first = PRESENT_MS) {
     await sought(v);
   }
 }
-/**
- * A video whose clip starts `lead` film seconds from now, the film playing at `rate`: sought ahead (to PREROLL before
- * its first frame), started a moment before that point comes (play() takes a moment to get going), then kept in step
- * until its cut.
- */
-/** Where a video coming up is sought ahead of its cut: PREROLL before its first frame. */
-const cueOf = (c) => Math.max(0, sourceAt(c.span, 0, c.row) - PREROLL * (c.span.speed ?? 1));
+/** Cue the first displayed frame. An untrimmed forward clip can begin early to cover play() startup. */
 function getReady(c, lead, rate) {
   const v = c.el;
-  const speed = c.span.speed ?? 1;
-  const first = sourceAt(c.span, 0, c.row);
-  const cue = cueOf(c);
-  const rolling = (first - cue) / speed; // the lead at which the video is at `cue`
-  if (lead < rolling) { roll(c, first - lead * speed, rate); return; }
+  const cue = sourceAt(c.span, 0, c.row);
   if (c.cued !== cue || c.lastWant !== cue) {
     if (!v.paused) v.pause();
     /* woken there already (see nearOf): its file loads at that frame, and is not sought to it again */
     if (!(c.wokeAt === cue && (v.readyState < 2 || landed(v, cue)))) v.currentTime = cue;
     c.cued = c.lastWant = cue;
   }
-  if (mediaPlays(speed * rate) && lead < rolling + START_LAG * rate && v.paused && !v.seeking && !c.held) {
-    v.playbackRate = speed * rate;
+  const pace = c.span.speed * rate;
+  const trimmed = c.row.reverse || cue > 0 || c.span.to < c.native;
+  if (!trimmed && lead < START_LAG * rate && mediaPlays(pace) && v.paused && !v.seeking && !c.held) {
+    v.playbackRate = pace;
     v.play().catch((e) => { if (e?.name === 'NotAllowedError') c.held = true; });
   }
 }
@@ -1324,13 +1334,12 @@ function pageLoaded(c) {
 
 /**
  * Wake the videos and pages near t (those on at t always), and let those far from it rest. `only`: wake only those on
- * at t, and let none rest unless far too many are awake (a scrub: the rest is done once it stops, see draw). `exact`:
- * for an exact frame (an export's), each video woken at the frame it is wanted at.
+ * at t, and let none rest unless far too many are awake (a scrub: the rest is done once it stops, see draw).
  */
-function near(t, { only = false, exact = false, playing = false, scrub = false } = {}) {
-  nearOf('video', AWAKE_MAX, t, only, exact);
+function near(t, { only = false, playing = false, scrub = false } = {}) {
+  nearOf('video', AWAKE_MAX, t, only);
   if (scrub) dwell(t);
-  else nearOf('page', PAGES_AWAKE, t, only, exact, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD);
+  else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD);
 }
 
 /*
@@ -1349,7 +1358,7 @@ function dwell(t) {
   if (opening) return;
   const cold = clips.filter((c) => c.kind === 'page' && !c.child && !c.awake && !c.hidden && !c.disabled && !c.missing && activeAt(c, t));
   if (!cold.length) return;
-  nearOf('page', PAGES_AWAKE, t, true, false);
+  nearOf('page', PAGES_AWAKE, t, true);
   /* drawn in once it is open, if the drag is still on it */
   for (const c of cold) {
     const opened = c.awake;
@@ -1425,7 +1434,7 @@ async function prime(c, t) {
   } catch { /* its error is said when a frame of it is drawn for someone */ }
 }
 
-function nearOf(kind, max, t, only, exact, ahead = WAKE_AHEAD) {
+function nearOf(kind, max, t, only, ahead = WAKE_AHEAD) {
   const off = (c) => (t < c.at ? c.at - t : t >= c.end ? t - c.end : 0);
   const all = clips.filter((c) => c.kind === kind);
   const wanted = all
@@ -1446,10 +1455,8 @@ function nearOf(kind, max, t, only, exact, ahead = WAKE_AHEAD) {
     }
   }
   const keep = new Set(wanted.slice(0, most));
-  /* a video on at t is woken at the frame it shows there; one coming up, where it is sought ahead of its cut
-     (getReady) while a person watches, and at its first frame for an exact frame (an export never runs up to a cut:
-     woken anywhere else, its first frame was one more seek, straight after its file loaded) */
-  for (const c of keep) wake(c, kind !== 'video' ? null : exact || t >= c.at ? sourceAt(c.span, Math.min(Math.max(0, t - c.at), c.span.length), c.row) : cueOf(c));
+  /* Wake a video at the frame it shows at t, or its first displayed frame if it is coming up. */
+  for (const c of keep) wake(c, kind !== 'video' ? null : sourceAt(c.span, Math.min(Math.max(0, t - c.at), c.span.length), c.row));
   /* a still moment asked for while the files of another were still loading (a drag that moved on, a seek that took
      another's place, the neighbors woken once the last one rested): those are let go at once. Left to load, each still
      opens its file and decodes a frame nobody sees, and the frame wanted now waits behind them: a drag across many
@@ -1492,9 +1499,9 @@ function prepareSeekPages(t) {
   for (const c of cold) if (c.wakeFailed) restPage(c, true);
   /* the videos on there are given their files and sought meanwhile, not once the pages are open: the frame drawn then
      finds them on their frame already */
-  nearOf('video', AWAKE_MAX, t, true, false);
+  nearOf('video', AWAKE_MAX, t, true);
   for (const c of clips) if (c.kind === 'video' && activeAt(c, t)) void glance(c, sourceAt(c.span, t - c.at, c.row)).catch(() => {});
-  nearOf('page', PAGES_AWAKE, t, true, false);
+  nearOf('page', PAGES_AWAKE, t, true);
   const opening = Promise.allSettled(cold.map((c) => { c.seekLoading = true; return wake(c); }));
   // Keep warming in the background when a document takes longer than an interactive seek can wait.
   let timer;
@@ -1845,15 +1852,18 @@ function hear() {
         const fade = s.fade ? [Math.max(0, s.fade[0] - (lo - s.at)), Math.max(0, s.fade[1] - (end - hi))] : [0, 0];
         if (c.fade && lo === from) fade[0] = Math.max(fade[0], c.fade[0]);
         if (c.fade && hi === to) fade[1] = Math.max(fade[1], c.fade[1]);
-        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from), from: s.from + (lo - s.at) * s.speed,
-          to: s.from + (hi - s.at) * s.speed, volume: s.volume * c.volume, speed: s.speed, ...(fade[0] || fade[1] ? { fade } : {}) });
+        const sourceFrom = s.reverse ? s.to - (hi - s.at) * s.speed : s.from + (lo - s.at) * s.speed;
+        const sourceTo = s.reverse ? s.to - (lo - s.at) * s.speed : s.from + (hi - s.at) * s.speed;
+        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from),
+          from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.speed,
+          ...(s.reverse ? { reverse: true } : {}), ...(fade[0] || fade[1] ? { fade } : {}) });
       }
       continue;
     }
     if (c.volume <= 0 || (c.kind !== 'sound' && c.kind !== 'video')) continue;
     /* `stream`: which of its file's sounds (film.html's #track=); the first without one, as a video's own */
     sounds.push({ clip: c.id, src: url(c.row.src).pathname, ...(c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
-      ...(c.fade ? { fade: c.fade } : {}) });
+      ...(c.row.reverse ? { reverse: true } : {}), ...(c.fade ? { fade: c.fade } : {}) });
   }
 }
 
@@ -2000,7 +2010,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   if (live) { watchedAt = realNow(); warmSoon(); }
   if (!playing) stopRolling();
   clearTimeout(settleNear);
-  if (live && !playing) { near(t, { only: true, scrub }); settleNear = setTimeout(() => near(t), 250); } else near(t, { exact: !live, playing });
+  if (live && !playing) { near(t, { only: true, scrub }); settleNear = setTimeout(() => near(t), 250); } else near(t, { playing });
   /* watched, a page coming on shows once its frame is drawn, and the pictures going off stay until then: shown first,
      it showed what it held before (its own first state, or the frame it drew the last time it was on) for as long as
      its frame took, a flash at the cut. An exact frame is taken when all of it is drawn, so it shows each at once. */
@@ -2072,6 +2082,19 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   const steady = !live && on && c.follows && c.exactAt === serial - 1 && c.el.style.visibility === 'visible' && inPicture(c.el);
   c.shown = on;
   const appears = on && !c.seen;
+  if (play && on && c.kind === 'video') {
+    const v = c.el;
+    const { from, to } = c.span;
+    const ready = !v.seeking && v.readyState >= 2;
+    if (appears && ready && (v.currentTime < from - SAME_TIME || v.currentTime >= Math.max(to, from + SEEK_IN + SAME_TIME))) {
+      if (!v.paused) v.pause();
+      v.currentTime = cutFrame(c, t);
+      return false;
+    }
+    playClip(c, t, play);
+    /* Keep the preceding picture while the incoming video decodes its first in-range frame. */
+    if (appears && !v.error && (v.seeking || v.readyState < 2)) return false;
+  }
   if (live && appears && c.kind === 'page') { c.coming = turn; coming.push(c); }
   else if (live && !on && c.seen) going.push(c);
   else show(c, on);
@@ -2093,9 +2116,6 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   }
   if (c.kind === 'video') {
     if (play) {
-      /* where it should be this moment (not at the frame on its way): its own clock runs on to that frame */
-      const playing = sourceAt(c.span, Math.min(Math.max(0, play.now - c.at), c.span.length), c.row);
-      if (c.held) step(c, playing); else roll(c, playing, play.rate);
       if (renderOn && (t < renderOn.end - EFFECT_HANDOVER || renders.some((r) => r !== renderOn && r.at <= renderOn.end + .001 && r.end > renderOn.end && r.el.readyState >= 2))) { suspendVideoEffects(c); return; }
       follow(c);
       void drawVideoEffects(c, c.el.currentTime, false, { playing: true });

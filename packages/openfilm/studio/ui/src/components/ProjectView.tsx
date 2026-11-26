@@ -86,6 +86,7 @@ import {
 } from '@/lib/transitions';
 import { frameMs } from '@/lib/timecode';
 import { splitHalves } from '@/lib/timeline-split';
+import { freezeSourceMs } from '@/lib/freeze-frame';
 import { assetDropInsert, assetRunInsert, assetRunMs, pendingDropOf, soundLaneHit, withPendingBlocks, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type PendingDrop } from '@/lib/asset-timeline';
 import { isComputerFileDrag, type ResourceDragItem } from '@/lib/resource-drag';
 import type { LibraryVoice, VoiceAccess, VoiceSpeech } from '@/lib/library-voices';
@@ -210,6 +211,10 @@ function editStepLabel(edits: readonly ClipEdit[], tracks: readonly TimelineTrac
   if (props.has('fade')) return 'history.stepFade';
   if (props.has('volume') || props.has('muted')) return 'history.stepVolume';
   if (props.has('disabled')) return first?.value === true ? 'history.stepClipsDisabled' : 'history.stepClipsEnabled';
+  if (first?.prop === 'reverse' && edits.length === 1) {
+    const id = tracks.flatMap((tr) => tr.blocks).find((b) => b.loc === first.loc)?.clipId;
+    if (id) return clipStep(first.value === true ? 'history.stepReverse' : 'history.stepForward', [id]);
+  }
   if (props.has('trackOrder')) return 'history.stepTrackOrder';
   if (props.has('locked') || props.has('hidden')) return 'history.stepTrackFlag';
   if (['at', 'start', 'end', 'track'].some((p) => props.has(p))) {
@@ -1539,7 +1544,8 @@ export function ProjectView({ projectId, onProject }: {
     const switches = switchesOf(prefs);
     /* the magnet acts on the main track alone */
     const magnet = magnetOn(model, model.find((tr) => tr.clips.some((c) => c.id === block?.clipId))?.index, prefs.magnet);
-    if (!block?.clipId || (one!.prop !== 'speed' && one!.prop !== 'at' && !(one!.prop === 'end' && magnet))) return editBlocks(edits, true);
+    const tailProp = block?.reverse ? 'start' : 'end';
+    if (!block?.clipId || (one!.prop !== 'speed' && one!.prop !== 'at' && !(one!.prop === tailProp && magnet))) return editBlocks(edits, true);
     const ids = [block.clipId, ...linkedIds(model, [block.clipId]).filter((id) => id !== block.clipId)];
     if (one!.prop === 'at') {
       /* a start typed in: the clip (and those linked to it) moves as a drag would: on the main track with the magnet
@@ -1559,7 +1565,7 @@ export function ProjectView({ projectId, onProject }: {
     }
     /* a new length, with the magnet: a ripple trim of the tail by the difference (source seconds over the speed) */
     const k = block.anchor?.trimFrom != null && block.speed ? block.speed : 1;
-    const deltaMs = ((Number(one!.value) - Number(one!.from ?? one!.value)) * 1000) / k;
+    const deltaMs = ((Number(one!.value) - Number(one!.from ?? one!.value)) * (block.reverse ? -1000 : 1000)) / k;
     const plan = planRippleTrim(model, ids, 'end', deltaMs, switches);
     return plan.ops.length ? edit(plan.ops, `history.stepRippleTrimmed|${block.clipId}`, true) : Promise.resolve(null);
   }, [editBlocks, editModel, edit, t]);
@@ -4213,7 +4219,7 @@ export function ProjectView({ projectId, onProject }: {
     return (film.film?.tracks ?? []).flatMap((track) => (track.captions ? [] : track.clips.flatMap((c) => {
       const kind = c.sound ? null : filmSrcKind(c.src);
       return kind === 'video' || kind === 'page' || kind === 'still'
-        ? [{ id: c.id, kind, style: c.style, src: c.src, at: c.at ?? 0, time: c.time ?? null, speed: c.speed ?? 1, length: lengths.get(c.id) ?? null }] : [];
+        ? [{ id: c.id, kind, style: c.style, src: c.src, at: c.at ?? 0, time: c.time ?? null, speed: c.speed ?? 1, reverse: c.reverse, length: lengths.get(c.id) ?? null }] : [];
     })));
   }, [colorMode, film.film, timelineTracks]);
 
@@ -4603,7 +4609,7 @@ export function ProjectView({ projectId, onProject }: {
   const [deliveryLufs, setDeliveryLufs] = React.useState(deliveryLoudness);
   React.useEffect(() => onDeliveryLoudness(setDeliveryLufs), []);
   const mixKey = React.useMemo(() => (info?.sounds.length
-    ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.at, s.from, s.to, s.volume, s.speed, s.fade, mtimeOf.get(s.src)])])
+    ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.at, s.from, s.to, s.volume, s.speed, s.reverse, s.fade, mtimeOf.get(s.src)])])
     : ''), [info, mtimeOf]);
   const [mixLufs, setMixLufs] = React.useState<{ key: string; lufs: number | null } | null>(null);
   React.useEffect(() => {
@@ -4690,12 +4696,15 @@ export function ProjectView({ projectId, onProject }: {
          file): an edge pulled out shows the source it reveals, not its edge frame again */
       const stepMs = ladderStepMs((THUMB_CELL_PX / thumbView.pxPerMs) * speed);
       const marginMs = (span / 2) * speed;
-      const seenFrom = trimMs + (Math.max(b.startMs, fromMs) - b.startMs) * speed;
-      const seenTo = trimMs + (Math.min(b.endMs, toMs) - b.startMs) * speed;
-      const lo = Math.max(0, seenFrom - (b.startMs >= fromMs ? marginMs : 0));
+      const start = Math.max(b.startMs, fromMs), end = Math.min(b.endMs, toMs);
+      const seenFrom = trimMs + (b.reverse ? b.endMs - end : start - b.startMs) * speed;
+      const seenTo = trimMs + (b.reverse ? b.endMs - start : end - b.startMs) * speed;
+      const lowerEdgeVisible = b.reverse ? b.endMs <= toMs : b.startMs >= fromMs;
+      const upperEdgeVisible = b.reverse ? b.startMs >= fromMs : b.endMs <= toMs;
+      const lo = Math.max(0, seenFrom - (lowerEdgeVisible ? marginMs : 0));
       /* past the end only when the source's length is known (before it is probed, a shot there is a frame after the
          file's end, which the server refuses) */
-      const hi = b.sourceDurMs != null ? Math.min(b.sourceDurMs, seenTo + (b.endMs <= toMs ? marginMs : 0)) : seenTo;
+      const hi = b.sourceDurMs != null ? Math.min(b.sourceDurMs, seenTo + (upperEdgeVisible ? marginMs : 0)) : seenTo;
       /* a page's tile shows the frame from its middle, not its first: a scene starts on its fade-in, often blank */
       const lastMs = (b.sourceDurMs ?? Infinity) - 40;
       const grid: number[] = [];
@@ -4784,8 +4793,7 @@ export function ProjectView({ projectId, onProject }: {
     const here = film.filter((b) => b.startMs <= at && at < b.endMs);
     const main = timelineTracks.find((tr) => tr.main);
     const b = here.find((x) => main?.blocks.some((m) => m.id === x.id)) ?? here[0] ?? film[0]!;
-    const into = here.includes(b) ? (at - b.startMs) * (b.speed && b.speed > 0 ? b.speed : 1) : 0;
-    const ms = Math.round((b.inMs ?? 0) + into);
+    const ms = freezeSourceMs(b, here.includes(b) ? at : b.startMs) ?? 0;
     /* a picture as itself: it has no frames to take */
     if (PICTURE_FILE.test(b.src!)) return `${folder}${b.src!.split('/').map(encodeURIComponent).join('/')}?v=${mtimeOf.get(b.src!) ?? 0}`;
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src!)}&ms=${ms}&w=360&v=${mtimeOf.get(b.src!) ?? 0}`;

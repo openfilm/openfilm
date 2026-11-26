@@ -54,7 +54,7 @@ const model = (...tracks: (Spec[] | { locked?: boolean; role?: EditTrack['role']
     : { index, clips: t.clips.map(clip), ...(t.locked ? { locked: true } : {}), ...(t.role ? { role: t.role } : {}) }
 ));
 
-type FilmClip = { id: string; src: string; at?: number; time?: number[]; speed?: number; attrs?: Record<string, string> };
+type FilmClip = { id: string; src: string; at?: number; time?: number[]; speed?: number; reverse?: true; attrs?: Record<string, string> };
 type FilmValue = { tracks: { clips: FilmClip[]; locked?: boolean }[] };
 
 /** film.html's value for a model: footage with its trim written, stills with their length. */
@@ -68,6 +68,7 @@ function filmOf(m: EditModel): FilmValue {
         ...(c.startMs ? { at: c.startMs / 1000 } : {}),
         time: c.still ? [0, (c.endMs - c.startMs) / 1000] : [c.inMs / 1000, (c.inMs + (c.endMs - c.startMs) * c.speed) / 1000],
         ...(c.speed !== 1 ? { speed: c.speed } : {}),
+        ...(c.reverse ? { reverse: true as const } : {}),
         ...(c.link ? { attrs: { 'data-link': c.link } } : {}),
       })),
     })),
@@ -369,6 +370,21 @@ test('a move to a new track opens it; an insert move still closes the gap it lea
 });
 
 /* ── trims, rolls, slips, slides ── */
+
+test('reverse trims change the facing source bound and retiming keeps the source range', () => {
+  const m = model([['v', 2, 5, { inMs: 1000, speed: 2, sourceMs: 8000, reverse: true }], ['next', 6, 7]]);
+  assert.equal(sourceLeftMs(m, 'v', 'start'), 500);
+  assert.equal(sourceLeftMs(m, 'v', 'end'), 500);
+  const head = planEdges(m, [{ id: 'v', kind: 'start' }], 500);
+  assert.deepEqual(timeOf(m, head, 'v'), [1, 6]);
+  const tail = planEdges(m, [{ id: 'v', kind: 'end' }], -500);
+  assert.deepEqual(timeOf(m, tail, 'v'), [2, 7]);
+  const ripple = planRippleTrim(m, ['v'], 'end', -500);
+  assert.deepEqual(timeOf(m, ripple, 'v'), [2, 7]);
+  assert.deepEqual(after(m, ripple), [[['v', 2, 4.5], ['next', 5.5, 6.5]]]);
+  const retime = planSpeed(m, ['v'], 4, { ripple: false, magnet: false, linkage: false });
+  assert.deepEqual(timeOf(m, retime, 'v'), [1, 7]);
+});
 
 test('a trim moves the same edge of linked clips, and stops at the first neighbor in the way', () => {
   const m = model([['v', 0, 4, { link: 'l' }], ['w', 5, 6]], [['s', 0, 4, { link: 'l' }], ['t', 4.5, 6]]);

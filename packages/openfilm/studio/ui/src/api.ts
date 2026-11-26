@@ -17,7 +17,7 @@ export interface StudioVersion { version: string; latest: string | null; newer: 
 export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder' | 'film'; working?: boolean; cover?: number;
   /** taken off the desktop sidebar's list (still on the projects list) */
   offSidebar?: boolean };
-export type Clip = { src: string; id: string; at?: number; time?: [number] | [number, number]; disabled?: true;
+export type Clip = { src: string; id: string; at?: number; time?: [number] | [number, number]; disabled?: true; reverse?: true;
   box?: { x: number; y: number; w?: number; h?: number; r?: number }; volume?: number; speed?: number; overrides?: unknown[];
   /** a page that sets no size of its own: the px it is laid out at (the stage's without it) */
   size?: { w: number; h: number };

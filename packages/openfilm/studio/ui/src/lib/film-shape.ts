@@ -177,6 +177,7 @@ export function filmShape(
           ...(missing.length ? { streamsMissing: missing } : {}),
           ...(inMs ? { inMs } : {}),
           ...(speed !== 1 ? { speed } : {}),
+          ...(clip.reverse && !still ? { reverse: true } : {}),
           ...(!still && sourceDurMs != null ? { sourceDurMs } : {}),
           label,
           ...(box ? { box } : {}),

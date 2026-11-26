@@ -148,6 +148,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       if (!stream) continue;
     }
     layers.push(layer);
+    if (f.kind === 'video' && row.reverse) layer.why.push('reverse playback');
     if (layer.filter == null) layer.why.push('a filter that reads other pixels');
     if (!['cover', 'contain', 'fill'].includes(layer.fit)) layer.why.push(`object-fit: ${layer.fit}`);
     if (!layer.position) layer.why.push('object-position');

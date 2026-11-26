@@ -41,7 +41,7 @@ const restingZoom = createThumbZoom();
  * strip's image, cropped to the cell as a picture of its own is.
  */
 export function BlockThumbs({
-  thumbs, startMs, endMs, pxPerMs, height, topOffset = 0, thumbWidthPx = THUMB_CELL_PX, visiblePx, zoom = restingZoom,
+  thumbs, startMs, endMs, pxPerMs, height, topOffset = 0, thumbWidthPx = THUMB_CELL_PX, visiblePx, zoom = restingZoom, reverse = false,
 }: {
   thumbs: ReadonlyMap<number, string>;
   startMs: number;
@@ -57,6 +57,7 @@ export function BlockThumbs({
    */
   visiblePx?: { from: number; to: number } | undefined;
   zoom?: ReturnType<typeof createThumbZoom> | undefined;
+  reverse?: boolean;
 }): React.ReactElement | null {
   const scale = React.useSyncExternalStore(zoom.subscribe, zoom.get);
   /* the shot times, sorted: the one for each cell is found by binary search */
@@ -71,23 +72,26 @@ export function BlockThumbs({
     const stepMs = thumbWidthPx / livePxPerMs;
     const out: { left: number; url: string }[] = [];
     /* the cell straddling the clip's start begins before it (a negative left) and is cut by the clip's edge */
-    const first = Math.floor(startMs / stepMs) * stepMs;
-    const firstLeft = (first - startMs) * livePxPerMs;
+    const direction = reverse ? -1 : 1;
+    const origin = reverse ? endMs : startMs;
+    const first = (reverse ? Math.ceil(origin / stepMs) : Math.floor(origin / stepMs)) * stepMs;
+    const firstLeft = (first - origin) * direction * livePxPerMs;
     const firstVisible = visiblePx
       ? Math.max(0, Math.ceil((visiblePx.from * scale - firstLeft) / thumbWidthPx) - 1)
       : 0;
     const visibleEnd = visiblePx ? visiblePx.to * scale : Infinity;
     for (let i = firstVisible; ; i++) {
-      const t = first + i * stepMs;
+      const t = first + direction * i * stepMs;
       const left = firstLeft + i * thumbWidthPx;
-      if (t >= endMs || left > visibleEnd) break;
-      const shot = pickShot(times, Math.round(t), startMs, endMs);
+      if ((reverse ? t <= startMs : t >= endMs) || left > visibleEnd) break;
+      const shown = reverse ? Math.min(t - 1, endMs - 1) : t;
+      const shot = pickShot(times, Math.round(shown), startMs, reverse ? Math.max(startMs, endMs - 1) : endMs);
       const url = shot == null ? undefined : thumbs.get(shot);
       if (!url) continue;
       out.push({ left, url });
     }
     return out;
-  }, [thumbs, times, startMs, endMs, pxPerMs, height, thumbWidthPx, visiblePx, scale]);
+  }, [thumbs, times, startMs, endMs, pxPerMs, height, thumbWidthPx, visiblePx, scale, reverse]);
 
   if (!cells.length) return null;
 

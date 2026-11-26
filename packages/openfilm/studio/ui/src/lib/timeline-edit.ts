@@ -41,6 +41,8 @@ export interface EditClip {
   inMs: number;
   /** Source ms per film ms (`speed`); 1 without one. */
   speed: number;
+  /** Plays from the upper end of the source range toward its in point. */
+  reverse?: boolean;
   /** How long its source is, in source ms; Infinity when it has no end (a page holds its last frame). */
   sourceMs: number;
   /** A picture: no source to trim into, any length; its in point stays 0. */
@@ -144,12 +146,14 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
       const still = Boolean(b.anchor?.still || b.cue);
       const inMs = b.inMs ?? Math.round((b.anchor?.trimFrom ?? 0) * 1000);
       const srcEnd = inMs + (b.endMs - b.startMs) * speed;
+      const upperRoom = b.reverse ? b.room?.headMs : b.room?.tailMs;
       const sourceMs = still ? Infinity
         : b.sourceDurMs != null ? b.sourceDurMs
-          : b.room?.tailMs != null ? srcEnd + b.room.tailMs * speed : Infinity;
+          : upperRoom != null ? srcEnd + upperRoom * speed : Infinity;
       const link = links?.get(b.clipId);
       track.clips.push({
         id: b.clipId, startMs: b.startMs, endMs: b.endMs, inMs, speed, sourceMs,
+        ...(b.reverse ? { reverse: true } : {}),
         ...(still ? { still: true } : {}),
         ...(link ? { link } : {}),
         ...(b.cue ? { cue: true } : {}),
@@ -196,12 +200,13 @@ function draftOf(model: EditModel): Draft {
 
 const lenOf = (c: EditClip): number => c.endMs - c.startMs;
 const srcEndOf = (c: EditClip): number => c.inMs + lenOf(c) * c.speed;
-/** How far the head can still be pulled out, in film ms. */
-const headRoomOf = (c: EditClip): number => (c.still ? Infinity : Math.max(0, c.inMs / c.speed));
-/** How far the tail can still be pulled out, in film ms. */
-const tailRoomOf = (c: EditClip): number => (
+/** How much source there is outside either end of the trim, in film ms. */
+const lowerRoom = (c: EditClip): number => (c.still ? Infinity : Math.max(0, c.inMs / c.speed));
+const upperRoom = (c: EditClip): number => (
   c.still || !Number.isFinite(c.sourceMs) ? Infinity : Math.max(0, (c.sourceMs - srcEndOf(c)) / c.speed)
 );
+const headRoomOf = (c: EditClip): number => c.reverse ? upperRoom(c) : lowerRoom(c);
+const tailRoomOf = (c: EditClip): number => c.reverse ? lowerRoom(c) : upperRoom(c);
 
 /**
  * How much more of its source a clip can show at one edge, in film ms: how far that edge can still be pulled out.
@@ -225,11 +230,17 @@ function find(d: Draft, id: string): { track: EditTrack; clip: EditClip } | null
   return null;
 }
 
-/** The head moved to `ms`: the in point follows (for a still only the linkage moment `vin` moves). */
+/** Move the head, keeping the source shown at the tail fixed. */
 function setStart(c: EditClip, ms: number): void {
-  if (!c.still) c.inMs = Math.max(0, c.inMs + (ms - c.startMs) * c.speed);
-  else c.vin = (c.vin ?? 0) + (ms - c.startMs);
+  if (c.still) c.vin = (c.vin ?? 0) + (ms - c.startMs);
+  else if (!c.reverse) c.inMs = Math.max(0, c.inMs + (ms - c.startMs) * c.speed);
   c.startMs = ms;
+}
+
+/** Move the tail, keeping the source shown at the head fixed. */
+function setEnd(c: EditClip, ms: number): void {
+  if (c.reverse) c.inMs = Math.max(0, c.inMs - (ms - c.endMs) * c.speed);
+  c.endMs = ms;
 }
 
 function shiftClip(c: EditClip, ms: number): void {
@@ -349,7 +360,7 @@ function cutAt(d: Draft, track: EditTrack, c: EditClip, ms: number): EditClip | 
   for (let n = 2; taken.has(id); n++) id = `${c.id}~b${n}`;
   const right: EditClip = { ...c, id };
   setStart(right, ms);
-  c.endMs = ms;
+  setEnd(c, ms);
   track.clips.push(right);
   const next = d.cut.get(c.id);
   if (next) d.cut.set(right.id, next);
@@ -369,11 +380,11 @@ function clearRange(d: Draft, track: EditTrack, a: number, b: number, skip?: Rea
       const keepLeft = a - c.startMs >= PIECE_MIN_MS;
       const keepRight = c.endMs - b >= PIECE_MIN_MS;
       if (keepLeft && keepRight) cutAt(d, track, c, b);
-      if (keepLeft) c.endMs = a;
+      if (keepLeft) setEnd(c, a);
       else if (keepRight) setStart(c, b);
       else c.endMs = c.startMs;
     } else if (c.startMs < a) {
-      c.endMs = a;
+      setEnd(c, a);
     } else if (c.endMs > b) {
       setStart(c, b);
     } else {
@@ -436,12 +447,14 @@ function relinkCuts(d: Draft): void {
 
 /** A clip's moment of its footage at film ms `ms`: source ms, or for a still ms into it. */
 const momentAt = (c: EditClip, ms: number): number => (
-  c.still ? (c.vin ?? 0) + (ms - c.startMs) : c.inMs + (ms - c.startMs) * c.speed
+  c.still ? (c.vin ?? 0) + (ms - c.startMs)
+    : c.inMs + (c.reverse ? c.endMs - ms : ms - c.startMs) * c.speed
 );
 
 /** Where on the film a clip shows a moment of its footage now; null when it does not show it (trimmed away). */
 function filmAtMoment(c: EditClip, at: number): number | null {
-  const ms = c.still ? c.startMs + (at - (c.vin ?? 0)) : c.startMs + (at - c.inMs) / c.speed;
+  const ms = c.still ? c.startMs + (at - (c.vin ?? 0))
+    : c.reverse ? c.endMs - (at - c.inMs) / c.speed : c.startMs + (at - c.inMs) / c.speed;
   return ms >= c.startMs - TOUCH_MS && ms < c.endMs - TOUCH_MS ? ms : null;
 }
 
@@ -675,11 +688,11 @@ export function planCutRange(model: EditModel, range: { startMs: number; endMs: 
       if (c.startMs >= a - TOUCH_MS && c.endMs <= b + TOUCH_MS) { t.clips.splice(t.clips.indexOf(c), 1); continue; }
       if (c.startMs < a && c.endMs > b) {
         const right = cutAt(d, t, c, b);
-        c.endMs = a;
+        setEnd(c, a);
         if (right) shiftClip(right, -len);
         continue;
       }
-      if (c.startMs < a) { c.endMs = a; continue; }
+      if (c.startMs < a) { setEnd(c, a); continue; }
       setStart(c, b);
       shiftClip(c, -len);
     }
@@ -688,7 +701,7 @@ export function planCutRange(model: EditModel, range: { startMs: number; endMs: 
 }
 
 /* the draft's own steps, for edits planned elsewhere (lib/transitions) */
-export { carry, draftOf, find as findInDraft, follow, planOf, ridesOf, rippleAt, trackAt };
+export { carry, draftOf, find as findInDraft, follow, planOf, ridesOf, rippleAt, setEnd, setStart, trackAt };
 
 /** An edit that changes nothing. */
 export function emptyPlan(): EditPlan {
@@ -806,7 +819,7 @@ export function planFillGaps(model: EditModel, ids: readonly string[]): EditPlan
     track.clips.forEach((clip, i) => {
       const next = track.clips[i + 1];
       if (!picked.has(clip.id) || !next || next.startMs - clip.endMs <= TOUCH_MS) return;
-      clip.endMs += Math.min(next.startMs - clip.endMs, tailRoomOf(clip));
+      setEnd(clip, clip.endMs + Math.min(next.startMs - clip.endMs, tailRoomOf(clip)));
     });
   }
   return planOf(d);
@@ -1102,19 +1115,19 @@ function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: Readonly
     lo = fenceStart;
     hi = fenceEnd;
   } else {
-    /* the content moves with the hand: dragged right, earlier frames come into the clip */
+    /* the content moves with the hand: dragged right, earlier playback frames come into the clip */
     if (c.still) return [0, 0];
-    lo = Number.isFinite(c.sourceMs) ? -(c.sourceMs - srcEndOf(c)) / c.speed : -Infinity;
-    hi = c.inMs / c.speed;
+    lo = -tailRoomOf(c);
+    hi = headRoomOf(c);
   }
   return [Math.min(lo, 0), Math.max(hi, 0)];
 }
 
 function applyEdge(c: EditClip, kind: EdgeKind, ms: number): void {
   if (kind === 'start') setStart(c, c.startMs + ms);
-  else if (kind === 'end') c.endMs += ms;
+  else if (kind === 'end') setEnd(c, c.endMs + ms);
   else if (kind === 'shift') shiftClip(c, ms);
-  else c.inMs = Math.max(0, c.inMs - ms * c.speed);
+  else c.inMs = Math.max(0, c.inMs + (c.reverse ? ms : -ms) * c.speed);
 }
 
 /**
@@ -1177,9 +1190,10 @@ export function planRippleTrim(
   }
   if (!grow) return { ...planOf(d), deltaMs: 0 };
   for (const { clip } of parts) {
-    if (edge === 'start' && !clip.still) clip.inMs = Math.max(0, clip.inMs - grow * clip.speed);
-    else if (edge === 'start') clip.vin = (clip.vin ?? 0) - grow;
-    clip.endMs += grow;
+    if (edge === 'start') {
+      setStart(clip, clip.startMs - grow);
+      shiftClip(clip, grow);
+    } else setEnd(clip, clip.endMs + grow);
   }
   rippleAt(d, point, grow, tracks, skip, bound);
   carry(d, rides);
@@ -1349,7 +1363,7 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
         track,
       });
       /* the sound as the next one sees it: on its track, or on a track opened for it (those after it one further down) */
-      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, link };
+      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, reverse: false, link };
       if (typeof track === 'number') tracks.find((t) => t.index === track)!.clips.push(sound);
       else {
         tracks = tracks.map((t) => (t.index >= track.insert ? { ...t, index: t.index + 1 } : t));

@@ -69,13 +69,19 @@ export function decodes(length: number | null): boolean {
  * `fade`: its fades in and out, film seconds, already fitted to its length (src/timeline.mjs). `chain`: what its sound
  * goes through before its volume and fades (src/sound-engine.mjs clipChain); no clip has one yet.
  */
-export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; clip?: string; fade?: [number, number]; chain?: Step[] };
+export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; reverse?: true; clip?: string; fade?: [number, number]; chain?: Step[] };
+
+/** The cache reverses only the trimmed interval, in source seconds, rounded to the film's time precision. */
+const reverseBounds = (s: Pick<Sound, 'from' | 'to'>): string => `${s.from.toFixed(3)},${s.to.toFixed(3)}`;
 
 /**
  * What a sound is fetched and kept by: its file, and which of the file's sounds (`stream`, film.html's #track=; the
  * first is the file's own name).
  */
-export const soundKey = (s: Pick<Sound, 'src' | 'stream'>): string => (s.stream && s.stream > 1 ? `${s.src}#track=${s.stream}` : s.src);
+export const soundKey = (s: Pick<Sound, 'src' | 'stream'> & Partial<Pick<Sound, 'reverse' | 'from' | 'to'>>): string => {
+  const key = s.stream && s.stream > 1 ? `${s.src}#track=${s.stream}` : s.src;
+  return s.reverse && s.from !== undefined && s.to !== undefined ? `${key}|reverse=${reverseBounds({ from: s.from, to: s.to })}` : key;
+};
 
 /**
  * Where the film is while it plays: film second `t` at `at` (ms on the page's clock, performance.now()), moving on
@@ -141,9 +147,9 @@ export function stretchRate(speed: number, rate: number): number | null {
   return v === 1 ? null : Math.max(MEDIA_RATE_MIN, Math.min(MEDIA_RATE_MAX, v));
 }
 
-/** Where in its file a sound is at film second `t` (s). */
+/** Where in its playback file a sound is at film second `t`. Reversed copies start at zero. */
 export function fileTime(s: Sound, t: number): number {
-  return s.from + (t - s.at) * s.speed;
+  return (s.reverse ? 0 : s.from) + (t - s.at) * s.speed;
 }
 
 /**
@@ -323,9 +329,10 @@ export class Player {
    * The address of a file's sound, small (`?film-sound`, its number in the file: `=2` its second), past the browser's
    * cache when the file was made again.
    */
-  private soundUrl(s: Pick<Sound, 'src' | 'stream'>): string {
+  private soundUrl(s: Sound): string {
     const url = new URL(s.src, this.origin);
     url.searchParams.set('film-sound', String(s.stream && s.stream > 1 ? s.stream : 1));
+    if (s.reverse) url.searchParams.set('film-sound-reverse', reverseBounds(s));
     const version = this.versionOf(s.src);
     if (version !== undefined) url.searchParams.set('v', String(version));
     return url.href;
@@ -652,7 +659,7 @@ export class Player {
       /* its clip's speed by the viewer's beyond what a browser plays (MEDIA_RATE_MIN to _MAX): not heard here, the
          picture alone goes on (by its frames); an export mixes it from its file */
       if (!mediaPlays(s.speed * this.rate)) continue;
-      if (stretchRate(s.speed, this.rate) != null) { this.voice(s, heard); continue; }
+      if (s.speed !== 1 || stretchRate(s.speed, this.rate) != null) { this.voice(s, heard); continue; }
       void this.buffers.get(soundKey(s))?.buffer.then((buffer) => {
         if (!buffer || !this.playing || this.heardLine !== heard) return;
         if (buffer === 'stream') this.voice(s, heard);

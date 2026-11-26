@@ -188,6 +188,27 @@ test('a sound used by many clips is one input, split and cut in the graph: the s
   }
 });
 
+test('a reversed sound window starts from its source end, including silence past the end of its stream', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-mix-reverse-'));
+  try {
+    const tone = join(dir, 'tone.wav');
+    const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=1:sample_rate=48000', tone]);
+    assert.equal(made.status, 0, String(made.stderr));
+    const clip = { src: 'tone.wav', at: 0, from: 0, to: 2, speed: 1, volume: 1, reverse: true };
+    const wav = join(dir, 'reverse.wav');
+    await mix(audioClips(dir, 'film.html', [clip]), 2, wav, ['-c:a', 'pcm_s16le']);
+    assert.equal(levelAt(wav, 0.5), 0, 'silence moved to the start');
+    assert.ok(levelAt(wav, 1.5) > 0.01, 'the available sound plays later');
+    const clipped = audioClips(dir, 'film.html', [clip], 1.25);
+    assert.equal(clipped[0].from, 0);
+    assert.equal(clipped[0].to, 0.75);
+    await mix(clipped, 0.75, wav, ['-c:a', 'pcm_s16le']);
+    assert.ok(levelAt(wav, 0.25) > 0.01, 'a later export trims from the source end');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a mix of hundreds of sounds keeps its command short: its graph goes in a file, gone once mixed', { timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-mix-many-'));
   try {

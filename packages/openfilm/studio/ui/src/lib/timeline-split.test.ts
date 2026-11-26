@@ -34,6 +34,19 @@ test('a split at either end of a clip is no split', () => {
   assert.equal(splitHalves(block, 9999.6, 9), null);
 });
 
+test('a reversed split keeps higher source times on the left and lower times on the right', () => {
+  const clip = { id: 'v', src: 'a.mp4', at: 2, time: [1, 7], speed: 2, reverse: true };
+  const halves = splitHalves({ startMs: 2000, endMs: 5000, speed: 2, reverse: true, anchor: { trimFrom: 1, parentStartMs: 0 } }, 3000, 7);
+  assert.ok(halves);
+  const film = applyOps({ tracks: [{ clips: [clip] }] }, [{ op: 'split', clip: 'v', left: halves.left, right: halves.right }]);
+  const [left, right] = film.tracks[0].clips;
+  assert.deepEqual(left.time, [5, 7]);
+  assert.deepEqual(right.time, [1, 5]);
+  assert.equal(right.at, 3);
+  assert.equal(left.reverse, true);
+  assert.equal(right.reverse, true);
+});
+
 test('a clip that plays to the end of its file still does after a split', () => {
   /* a dropped video, 10.010667 s long, used whole: its length on the film is 10011 ms. The rest's end worked out from
      that was 10.011, past the file, and the film refused it */

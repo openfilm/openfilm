@@ -24,7 +24,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
 import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
 
-/** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
+/** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }>, timelineScrollModifier?: 'alt' }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
 /** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null, hiddenItems: string[] | null }} Prefs */
 
@@ -42,7 +42,7 @@ const SLOTS = ['custom1', 'custom2', 'custom3'];
  * @param {unknown} raw @returns {Keys | null}
  */
 export function keysOf(raw) {
-  const k = /** @type {{ scheme?: unknown, custom?: unknown } | null} */ (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null);
+  const k = /** @type {{ scheme?: unknown, custom?: unknown, timelineScrollModifier?: unknown } | null} */ (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null);
   if (!k || typeof k.scheme !== 'string' || !NAME.test(k.scheme)) return null;
   /** @type {Keys['custom']} */
   const custom = {};
@@ -59,7 +59,7 @@ export function keysOf(raw) {
     }
     custom[slot] = { base: one.base, keys };
   }
-  return { scheme: k.scheme, custom };
+  return { scheme: k.scheme, custom, ...(k.timelineScrollModifier === 'alt' ? { timelineScrollModifier: 'alt' } : {}) };
 }
 
 /* a category's name: the library's own (`text`), or the id of a plugin that brings a tab (`captions`, `owner/name`) */

@@ -7,13 +7,13 @@
  * ends a millisecond past where the rest starts, and the two overlap.
  */
 export type SplitHalves = {
-  left: { end: number };
+  left: { end: number } | { start: number };
   /** `end` only when the clip writes one: without, the rest plays to the end of its file */
   right: { start: number; end?: number; at: number };
 };
 
 export function splitHalves(
-  block: { startMs: number; endMs: number; speed?: number; anchor?: { trimFrom?: number; parentStartMs: number } },
+  block: { startMs: number; endMs: number; speed?: number; reverse?: boolean; sourceDurMs?: number; anchor?: { trimFrom?: number; parentStartMs: number } },
   atMs: number,
   /** the clip's own trim end in film.html (source seconds), when it writes one */
   sourceEnd?: number,
@@ -24,9 +24,19 @@ export function splitHalves(
   /* source ms after the clip's in point: to the cut, and to its end */
   const cut = Math.round((atMs - startMs) * k);
   const ends = sourceEnd != null && Number.isFinite(sourceEnd);
-  const total = ends ? Math.round(sourceEnd * 1000) - fromMs : Math.round((block.endMs - startMs) * k);
+  const estimate = Math.round((block.endMs - startMs) * k);
+  const total = ends ? Math.round(sourceEnd * 1000) - fromMs : Math.min(estimate, (block.sourceDurMs ?? Infinity) - fromMs);
   if (!(cut > 0 && cut < total)) return null;
   const parentMs = block.anchor?.parentStartMs ?? 0;
+  if (block.reverse) {
+    const boundary = (fromMs + total - cut) / 1000;
+    const upper = ends ? sourceEnd : (fromMs + total) / 1000;
+    const leftMs = Math.round(((upper - boundary) / k) * 1000);
+    return {
+      left: { start: boundary },
+      right: { start: fromMs / 1000, end: boundary, at: (startMs - parentMs + leftMs) / 1000 },
+    };
+  }
   const end = (fromMs + cut) / 1000;
   /* the first half's length on the film, worked out as the timeline does from film.html (clipSpan's (to − from) /
      speed, to the ms): the rest starts there, not at its own rounding of the cut (450.5 ms is 450 one way, 451 the other) */

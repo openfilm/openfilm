@@ -57,5 +57,8 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): Repla
   }
   /* a video file is heard alone through `sound` (a song kept as an .mp4 too, though the pane calls it a sound) */
   if (sound) edits.push({ prop: 'sound', value: filmSrcKind(file.path) === 'video' ? true : null });
+  if (clip.reverse && (filmSrcKind(file.path) !== 'video' || file.kind === 'audio')) {
+    edits.push({ prop: 'reverse', value: null });
+  }
   return { edits, shortMs };
 }

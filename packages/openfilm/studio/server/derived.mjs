@@ -13,7 +13,7 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { audioClips, fileOf, knowAudioChannels, mix, soundIndex } from '../../src/shared.mjs';
+import { audioClips, audioDirection, fileOf, knowAudioChannels, mix, soundIndex } from '../../src/shared.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
 import { clipKind, soundOnly } from '../../src/film-doc.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
@@ -577,27 +577,31 @@ const makingSound = new Map();
  * `stream`: which of the file's sounds, from 1 (film.html's #track=): another than the first always gets a copy of
  * its own (a browser plays a file's first).
  * @param {string} root @param {string} rel @param {number} [stream]
+ * @param {[number, number]} [reverse] The source interval to cache in reverse order, starting at time zero in the copy.
  */
-export async function soundOf(root, rel, stream = 1) {
+export async function soundOf(root, rel, stream = 1, reverse) {
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
-  if (!index && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES) return abs;
-  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}.m4a`);
+  if (!reverse && !index && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES) return abs;
+  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}${reverse ? `.reverse-${reverse.join('-')}` : ''}.m4a`);
   if (existsSync(out)) return out;
   let made = makingSound.get(out);
   if (!made) {
     made = (async () => {
       const facts = await probe(root, rel);
       if (!facts.audio || index >= (facts.sounds ?? 1)) return null;
+      if (reverse && reverse[1] > (facts.duration ?? 0) + 0.002) throw new MediaError('the reversed sound ends past the source', 400);
       const info = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', `a:${index}`, '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs])).toString());
       const stream = info.streams?.[0] ?? {};
       const channels = Number(stream.channels) || 2;
       /* AAC is what a browser decodes everywhere: kept as it is when it is that already (no loss, no time) */
-      const codec = stream.codec_name === 'aac' && channels <= 2 ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', String(Math.min(2, channels))];
+      const codec = !reverse && stream.codec_name === 'aac' && channels <= 2 ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', String(Math.min(2, channels))];
+      const seek = reverse ? ['-ss', String(reverse[0]), '-t', String(reverse[1] - reverse[0])] : [];
+      const filters = reverse ? ['-af', audioDirection({ from: reverse[0], to: reverse[1], reverse: true })] : [];
       await mkdir(join(root, TOOL_DIR, 'cache', 'audio'), { recursive: true });
       const part = `${out}.part`;
       try {
-        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', abs, '-map', `0:a:${index}`, '-vn', '-sn', '-dn', ...codec, '-f', 'mp4', part], SOUND_SLOTS);
+        await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...seek, '-i', abs, '-map', `0:a:${index}`, '-vn', '-sn', '-dn', ...filters, ...codec, '-f', 'mp4', part], SOUND_SLOTS);
         await rename(part, out);
       } catch (e) {
         await rm(part, { force: true });
