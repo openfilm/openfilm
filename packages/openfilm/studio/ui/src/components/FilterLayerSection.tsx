@@ -3,7 +3,7 @@
  * grades every layer under it, 0–100. Its strength is the grade's amount in the clip's `backdrop-filter` (lib/grade),
  * painted on the picture while dragged and written when let go.
  */
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
 import { gradeFilter, gradeOf } from '@/lib/grade';
 import { BUILT_IN, builtInItem, nameOf } from '@/lib/library';
 import { Section, SliderField } from './inspector-fields';

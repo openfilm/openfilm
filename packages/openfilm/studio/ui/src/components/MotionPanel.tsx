@@ -10,7 +10,7 @@
 import * as React from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import { EFFECTS, MOTION_PROPS, type EffectProp, type MotionProp } from '../../../../src/clip-motion.mjs';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { Stopwatch } from './KeyframesSection';
 import { ContextMenu } from 'openfilm/studio/ui';
 import { Scrub, type Layer, type LayerHost } from './MotionLayers';

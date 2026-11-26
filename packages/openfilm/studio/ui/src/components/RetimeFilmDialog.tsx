@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { formatTimecode } from '@/lib/timecode';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 

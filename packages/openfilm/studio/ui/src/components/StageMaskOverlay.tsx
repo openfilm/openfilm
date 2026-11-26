@@ -10,7 +10,7 @@
 import * as React from 'react';
 
 import { FRAME_COLOR, GestureHint, type FrameGeometry } from '@/components/StageTransformFrame';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { HEART_D, STAR_D, type Mask } from '@/lib/clip-mask';
 import {
   draggedMask, featherPx, handlePivot, lineInBox, maskFrame, maskHandles, toLocal, type MaskDrag, type MaskHandleId,

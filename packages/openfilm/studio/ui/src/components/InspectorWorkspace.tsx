@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Lock } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import {
   inspectorActiveTab, inspectorTabForSection, inspectorTabs,
   type InspectorKind, type InspectorTab,

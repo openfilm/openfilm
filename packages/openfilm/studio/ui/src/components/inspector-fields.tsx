@@ -13,7 +13,7 @@
 import * as React from 'react';
 import { ChevronRight } from 'lucide-react';
 
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { applyFieldInput, parseFieldInput, type FieldContext } from '@/lib/field-input';
 import { scrubFromDrag } from '@/lib/inspect-scrub';
 import { MIXED, type Mixed } from '@/lib/mixed';

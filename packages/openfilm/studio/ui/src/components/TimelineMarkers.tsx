@@ -8,7 +8,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2 } from 'lucide-react';
 
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { MARKER_COLORS, MARKER_NAME_MAX, MARKER_PAINT, type Marker, type MarkerColor, type PlacedMarker } from '@/lib/markers';
 import { formatTimecode } from '@/lib/timecode';
 

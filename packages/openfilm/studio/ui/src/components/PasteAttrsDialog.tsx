@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { groupsOf, type AttrGroup, type CopiedAttrs } from '@/lib/clip-attrs';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 

@@ -9,7 +9,7 @@
 import React from 'react';
 import { Expand } from 'lucide-react';
 import { anchorTime, type Anchor } from '@/editor/player';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { STILL_DROP_MS } from '@/lib/asset-timeline';
 import type { SourceRange } from '@/lib/media-place';
 import { exactRate, formatTimecode, snapToFrame, useTimecodeFps } from '@/lib/timecode';

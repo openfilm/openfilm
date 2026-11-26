@@ -1,5 +1,5 @@
 import { Clapperboard, Loader2, X, Trash2 } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import type { PreviewRenderControl } from '@/editor/use-preview-renders';
 import { Tooltip } from 'openfilm/studio/ui';
 export function PreviewRenderControls({ control, clipId }: { control: PreviewRenderControl; clipId?: string }) {

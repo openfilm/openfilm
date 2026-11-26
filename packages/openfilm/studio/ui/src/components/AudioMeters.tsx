@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import {
   channelLevel, fallTo, formatDb, holdPeak, meterPosition, METER_FLOOR_DB, METER_MARKS, type HeldPeak,
 } from '@/lib/audio-levels';

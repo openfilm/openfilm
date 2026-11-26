@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Gauge, Repeat } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { useKeyHint } from '@/lib/keymap-store';
 import { PLAYBACK_SPEEDS, speedStep, speedText } from '@/lib/playback-speed';
 import { Tooltip } from 'openfilm/studio/ui';

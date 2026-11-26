@@ -26,7 +26,7 @@ import {
   FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb,
   parseFilmDocLoc, type FilmOverride,
 } from '@/lib/film';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { groupDragged, wrapDeg, type GroupDrag } from '@/lib/stage-gesture';
 import {
   compactScale, isSvgTextTag, scalePair, sourceLocBare,

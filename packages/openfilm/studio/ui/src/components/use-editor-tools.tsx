@@ -8,7 +8,7 @@ import * as React from 'react';
 import { AudioLines, HardDriveUpload, Replace, Snowflake } from 'lucide-react';
 
 import { api, projectEvents, type Clip, type Film, type Op, type ProjectSettings } from '@/api';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '@/lib/clip-replace';
 import { freezeSourceMs, planFreeze } from '@/lib/freeze-frame';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '@/lib/loudness';

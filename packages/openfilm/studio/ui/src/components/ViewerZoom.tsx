@@ -9,7 +9,7 @@
  * when nothing is under way (`busy`), so a drag or a line typed in place started meanwhile goes on in the film it began in.
  */
 import React from 'react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import {
   FIT_VIEW, PictureZoom, ZOOM_SETTLE_MS, fittedSize, isFit, panBy, shownRect, wheelPx, wheelZoomFactor, zoomAt, zoomLayout, zoomMax,
   type ViewerView, type ViewerZoomStore,

@@ -15,7 +15,7 @@ import React from 'react';
 import {
   Captions, ChevronRight, Eye, EyeOff, Film, Globe, Image as ImageIcon, Lock, LockOpen, Shapes, Sparkles, Square, SquareDashed, Sticker, Trash2, Type, X,
 } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import {
   layerKey, layerLines, movedOrder, moverFor, openTo, rowsBetween, sameTree, selectionTones, withCaptions,
   type LayerCaption, type LayerClip, type LayerLine, type LayerRow, type LayerRowKind, type LayerSelection, type RowTone,

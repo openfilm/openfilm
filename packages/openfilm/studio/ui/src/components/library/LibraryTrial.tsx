@@ -10,7 +10,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Pause, Play, RotateCw } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
 import { TEXT_COMPONENT, builtInItem, BUILT_IN, defaultTextWords, libraryBox, nameOf, pageUrl, previewUrl, templatePreviewUrl, type LibraryItem } from '@/lib/library';
 import { TransitionOnPicture } from './OnPicture';
 import { useAssetPlaybackKey } from './AudioList';

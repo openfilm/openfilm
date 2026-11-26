@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { ArrowDown, ArrowUp, Droplet, Image as ImageIcon, Maximize, Scissors, Sparkles, Type } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 
 export interface CoverLayer {
   /** the clip's place on the film (what picking it on the timeline would pick) */

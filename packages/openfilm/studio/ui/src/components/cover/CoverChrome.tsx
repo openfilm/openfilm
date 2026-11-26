@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { Grid2x2, Maximize, PanelTopOpen, PenLine, Plus, Redo2, Sparkles, Undo2 } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { COVER_SHAPES, FEED_WIDTH, coverThumb, filmThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from '@/lib/covers';
 

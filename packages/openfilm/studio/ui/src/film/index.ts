@@ -13,8 +13,13 @@ export { Player } from '@/editor/player';
 export { Preview, type FilmInfo, type PreviewHandle } from '@/editor/Preview';
 export { filmClipKind } from '@/lib/film';
 export type { ClipSpan } from '@/lib/film-shape';
-export { clipRef, layerRef, momentRef, rangeRef, regionRef, REGION_MIN_PX, subtitleRef, trackRef } from '@/lib/studio-refs';
-export { referenceOf } from '@/lib/own-references';
+export {
+  clipFrameUrl, clipRef, fileRef, layerRef, markRange, momentRef, orderedRange, rangeClipIds, rangeLabel, rangeRef, regionBox, regionClipIds,
+  regionRef, regionTexts, REGION_MIN_PX, stillUrl, subtitleRef, trackRef, type ClipFrameSource, type FilmRange,
+} from '@/lib/studio-refs';
+export { filmRefOfLink, referenceOf } from '@/lib/own-references';
+/* the film's links: film.html, and the command a link to it stands for */
+export { FILM, filmCommandOf } from '@/lib/links';
 /* the film's player controls, as the edit's and Screening's: play and pause, the sound's level, full screen, speed */
 export { FullscreenButton, mediaButton, SpeedFace } from '@/components/player-controls/MediaButtons';
 export { Icon, PATH_PAUSE, PATH_PLAY, VolumeControl } from '@/components/player-controls/controls-bar';

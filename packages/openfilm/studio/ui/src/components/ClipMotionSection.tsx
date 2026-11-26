@@ -6,7 +6,7 @@
  */
 import * as React from 'react';
 import { Ban, Plus } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
 import { inLibrary, nameOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem } from '@/lib/library';
 import { cardBody, clipMotions, packToAdd, PRESET_SLOTS, type Preset, type PresetSlot } from '@/lib/clip-presets';
 import { Section, Segmented, SliderField } from './inspector-fields';

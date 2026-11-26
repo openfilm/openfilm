@@ -16,12 +16,12 @@ import {
 import React from 'react';
 import { createPortal } from 'react-dom';
 
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
+import type { FilmRange } from 'openfilm/film';
 import { studioHost } from '@/lib/host';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
 import { CustomFrame } from '@/components/FramePicker';
 import { FRAME_RATES, formatTimecode } from '@/lib/timecode';
-import type { FilmRange } from '@/lib/studio-refs';
 import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '@/lib/export-range';
 import { api } from '@/api';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportPreset, type VideoExportSettings } from '@/lib/video-export-preset';

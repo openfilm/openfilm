@@ -12,7 +12,7 @@ import {
 import { usePreviewPrefs, writeEffectPreviewMode, type EffectPreviewMode } from '@/lib/preview-prefs';
 import type { PreviewRenderControl } from '@/editor/use-preview-renders';
 import { PreviewRenderControls } from './PreviewRenderControls';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import type { Look } from '@/lib/look';
 import { MIXED, Section, SectionAction, ColorField, SelectField, SliderField } from './inspector-fields';
 import { ColorSwatch } from 'openfilm/studio/ui';

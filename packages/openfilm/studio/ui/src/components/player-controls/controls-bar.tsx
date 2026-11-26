@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import {
   TransportIconBtn,
   TransportSeekBar,

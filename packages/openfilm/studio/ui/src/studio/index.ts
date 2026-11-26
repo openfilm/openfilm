@@ -38,6 +38,8 @@ export const version = 1;
  * id is the fragment itself. A plugin reads its links with these, so they mean the same in every workbench.
  */
 export const links = { parse: parseLink, time: timeOf, box: boxOf };
+/** A link of the project's read: what it points at (`links.parse`, by its own name). */
+export { parseLink };
 
 export type { ImportProgress, MediaSources, PluginApi, SettingsSection, TopBarTool, Workbench, WorkbenchCommand };
 /** A file of the project, as Studio lists it: its path in the project's folder, its kind, and what is known of it. */

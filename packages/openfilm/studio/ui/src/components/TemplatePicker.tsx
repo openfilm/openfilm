@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 import { ImagePlus, Plus, X } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { fillFor } from '@/lib/template-instance';
 
 export interface PickerFile { path: string; name: string; kind: 'video' | 'image'; durationMs?: number; thumb: string }

@@ -13,7 +13,7 @@ import {
   SquareDashed, Star, Strikethrough, Underline,
 } from 'lucide-react';
 
-import { useLanguage, type useT } from '@/i18n';
+import { useLanguage, type useT } from 'openfilm/studio/react';
 import {
   ADJUST_KEYS, BLEND_MODES, FADE_DEFAULT, INNER_SHADOW_DEFAULT, PLACED_STROKE_DEFAULT, SHADOW_DEFAULT, adjustOf, backdropBlurCss,
   backdropBlurOf, cropCss, cropForRatio, cropOf, cropRatio, filterParts, framingCss, framingOf, innerShadowCss, innerShadowOf,

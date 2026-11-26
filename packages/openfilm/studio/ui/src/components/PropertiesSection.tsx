@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { HardDriveUpload, ImageIcon, Plus, RotateCcw } from 'lucide-react';
 
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import type { FilmOverride } from '@/lib/film';
 import {
   ROOT, fieldOf, isFontVar, labelOf, pathIsAt, relativeTo, valueOf, type TemplateControls, type VarField,

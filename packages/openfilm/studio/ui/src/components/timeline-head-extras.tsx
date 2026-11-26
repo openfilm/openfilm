@@ -4,7 +4,7 @@
 import * as React from 'react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { clampTrackHeight } from '@/lib/track-heights';
 import { Tooltip } from 'openfilm/studio/ui';
 

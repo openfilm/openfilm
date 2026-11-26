@@ -8,7 +8,7 @@
  * share it); layers to show or hide; pictures inside its pages; its sound.
  */
 import * as React from 'react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { readResourceDragData, RESOURCE_DRAG_TYPE, type ResourceDragItem } from '@/lib/resource-drag';
 import { COLOR_SCHEMES, schemeColor, type ColorScheme, type PlaceFrame, type TemplateInstance, type TemplateWord } from '@/lib/template-instance';
 import { Music } from 'lucide-react';

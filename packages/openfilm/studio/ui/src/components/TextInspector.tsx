@@ -6,7 +6,7 @@
  */
 import * as React from 'react';
 import { Ban, Plus } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
 import { inLibrary, nameOf, posterUrl, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem } from '@/lib/library';
 import { packToAdd } from '@/lib/clip-presets';

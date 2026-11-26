@@ -8,7 +8,7 @@
 import React from 'react';
 import { Loader2, Trash2, Wand2 } from 'lucide-react';
 import { cuePlain, timedText } from '../../../../src/captions.mjs';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import type { Vtt } from '@/lib/caption-edits';
 import { cutOfWords, transcriptWords } from '@/lib/transcript-cut';
 import { WORD_COLOR, WORD_EFFECTS, wordEffectOf, withWordColor, withWordEffect, type WordEffect } from '@/lib/word-effects';

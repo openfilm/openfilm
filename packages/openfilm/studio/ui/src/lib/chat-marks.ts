@@ -4,7 +4,7 @@
  * as the agent will read them ([1], [2], …). Pure, so `node --test` runs it (chat-marks.test.ts).
  */
 import type { StageBox, StudioRef } from './host';
-import type { FilmRange } from './studio-refs';
+import type { FilmRange } from 'openfilm/film';
 
 /** A clip as the timeline has it: its film.html id and its place (`film.html#<track>.<clip>`). */
 export interface ClipKey { clipId?: string | null; loc?: string | null }

@@ -59,7 +59,8 @@ import {
   Plus,
   Captions as CaptionsIcon,
 } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
+import { referenceOf, orderedRange, rangeLabel, type FilmRange } from 'openfilm/film';
 import { CcMark } from './CcMark';
 import type { ActionId } from '@/lib/keymap';
 import { currentKeyPrefs, keyAction, useKeyHint } from '@/lib/keymap-store';
@@ -126,8 +127,6 @@ import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '@/lib/thumb-frame
 import { THUMB_CELL_PX } from '@/lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '@/lib/timeline-prefs';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
-import { referenceOf } from '@/lib/own-references';
-import { orderedRange, rangeLabel, type FilmRange } from '@/lib/studio-refs';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '@/lib/chat-marks';
 import { formatRulerLabel, formatTimecode, frameAt, frameMs, secondFrames, snapToFrame, stepFrames, useTimecodeFps } from '@/lib/timecode';
 import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '@/lib/timeline-nav';

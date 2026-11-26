@@ -11,7 +11,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { User } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { hintOf } from '@/lib/keymap';
 import { currentKeymap, MAC } from '@/lib/keymap-store';
 

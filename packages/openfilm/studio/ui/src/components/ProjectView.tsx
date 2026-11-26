@@ -28,7 +28,10 @@ import type { FilmValue } from '../../../server/ops.mjs';
 import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type MediaMade, type Op, type ProjectSettings, type SavedGroupClip } from '@/api';
 import { coversApi, coverThumb, type CoverList } from '@/lib/covers';
 import { CoverDesigner } from './cover/CoverDesigner';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
+import { clipRef, layerRef, markRange, momentRef, orderedRange, rangeRef, regionRef, subtitleRef, trackRef, type ClipFrameSource, type FilmRange, filmCommandOf, FILM, filmRefOfLink, referenceOf } from 'openfilm/film';
+import { parseLink } from 'openfilm/studio';
+import type { Reference } from 'openfilm/studio';
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '@/editor/use-film';
 import { Player } from '@/editor/player';
 import { Preview, type FilmInfo, type PlayedReport, type PreviewHandle } from '@/editor/Preview';
@@ -104,9 +107,7 @@ import { createViewerZoom } from '@/lib/viewer-zoom';
 import { factsOfProbe, resourceKindOf, srcHitsAsset, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, MIN_VIEWER, Tooltip } from 'openfilm/studio/ui';
 import { studioHost, type StageBox, type StudioCommand, type StudioRef } from '../lib/host';
-import { clipRef, layerRef, markRange, momentRef, orderedRange, rangeRef, regionRef, subtitleRef, trackRef, type ClipFrameSource, type FilmRange } from '@/lib/studio-refs';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '@/lib/chat-marks';
-import { filmCommandOf, FILM, parseLink } from '@/lib/links';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
@@ -176,8 +177,6 @@ import { usePreviewPrefs, writePreviewPref } from '@/lib/preview-prefs';
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
 import { blocks, chat, onCommand, openSettings, provide } from '@/studio';
-import { filmRefOfLink, referenceOf } from '@/lib/own-references';
-import type { Reference } from '@/lib/references';
 import { attachedBlocks, blockKey, TOP_BTN, useFrame, usePublishWiring, useSteady } from '@/studio/internal';
 
 /** How far a caption track's translation sits above it (% of the frame): about a line. */

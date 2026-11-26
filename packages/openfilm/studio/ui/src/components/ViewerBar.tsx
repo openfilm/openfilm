@@ -3,7 +3,7 @@
  * screen on the right. As tall (32px) as the pane bar above the picture, so the picture sits evenly between two equal edges.
  */
 import type React from 'react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { formatTimecode, useTimecodeFps } from '@/lib/timecode';
 import { LiveText, type PlaybackClock } from './LiveTime';
 import { PlaybackMenu, type PlaybackSettings } from './PlaybackMenu';

@@ -17,7 +17,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, ChevronDown } from 'lucide-react';
 
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { CJK_TEXT, fontMenu, knownAvailable, rowFontFamily, sampleOf, type FontRow, type SectionId } from '@/lib/font-menu';
 import { familyRenders, readRecentFonts, rememberRecentFont, useInstalledFonts, useProjectFonts } from '@/lib/use-fonts';
 import { Tooltip } from 'openfilm/studio/ui';

@@ -1,6 +1,6 @@
 /** The player bar's two parts: the seek bar and the round icon button. */
 import React from 'react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { stepFrames } from '@/lib/timecode';
 import { Tooltip } from 'openfilm/studio/ui';
 import type { ActionId } from '@/lib/keymap';

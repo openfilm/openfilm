@@ -1,6 +1,6 @@
 import React from 'react';
 import { api, type Op } from '@/api';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { assetDropInsert, type PendingDrop, type StageSize } from '@/lib/asset-timeline';
 import {
   GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot,

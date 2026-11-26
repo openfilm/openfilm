@@ -16,7 +16,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, P
 import { cuePlain, cueSettings, withSettings } from '../../../../src/captions.mjs';
 import { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from '../../../server/film-subtitle.mjs';
 import { studioHost } from '@/lib/host';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
 import { cueRule, removeCues, setCueRule, setCueSettings, setCueText, type Vtt } from '@/lib/caption-edits';
 import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '@/lib/caption-tracks';
 import { LOOK_VARS, TEXT_DEFAULTS, WORDS_AT, textVars, textWords } from '@/lib/text-look';

@@ -4,7 +4,7 @@ import React from 'react';
 import { Popover } from 'openfilm/studio/ui';
 
 import { projectEvents, studioConnection } from '@/api';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { studioHost } from '@/lib/host';
 import {
   basenameOf,

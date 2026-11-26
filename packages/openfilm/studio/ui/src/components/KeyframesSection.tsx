@@ -9,7 +9,7 @@
  */
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { useT } from '@/i18n';
+import type { useT } from 'openfilm/studio/react';
 import { MOTION_PROPS, valueAt, type Key, type Motion, type MotionProp, type MotionValue } from '../../../../src/clip-motion.mjs';
 import { NumField, Row, Section } from './inspector-fields';
 

@@ -13,7 +13,7 @@
  */
 import React from 'react';
 import { Ban, Plus, Type } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { useLanguage, useT } from 'openfilm/studio/react';
 import { api, type Film, type Op, type ProjectFilm } from '@/api';
 import { useFilm } from '@/editor/use-film';
 import { Preview, type FilmInfo, type PreviewHandle } from '@/editor/Preview';

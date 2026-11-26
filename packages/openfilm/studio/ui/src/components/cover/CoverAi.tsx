@@ -7,7 +7,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, Sparkles, X } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT } from 'openfilm/studio/react';
 import { receiptOf } from '@/lib/canvas';
 
 /** The words a picture made for a cover is asked with: OpenFilm's own, in English (every model reads it), then the person's. */

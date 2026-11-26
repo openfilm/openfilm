@@ -16,7 +16,8 @@
  */
 import * as React from 'react';
 import { ArrowUpRight, CopyCheck, Minus, RotateCcw, Wand2 } from 'lucide-react';
-import { useLanguage, type useT } from '@/i18n';
+import { useLanguage, type useT } from 'openfilm/studio/react';
+import { pluginApi } from 'openfilm/studio';
 import {
   ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, ownPath,
   type Adjust, type AdjustKey, type ColorClip, type ColorWrite,
@@ -24,7 +25,6 @@ import {
 import { STANDARD, useColorFiles, type ColorHost } from '@/lib/color-files';
 import { nameOf, useLibraryIndex } from '@/lib/library';
 import { MIXED } from '@/lib/mixed';
-import { pluginApi } from '@/lib/plugin-api';
 import { withChain } from '../../../../src/color/chain.mjs';
 import {
   HSL_COLORS, PLAIN_CURVE, RGB_CURVES, ZONES, ZONE_LIMIT, curvesOf, hslOf, wheelsOf, withAdjust, withCurves, withHsl, withWheels,
