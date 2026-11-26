@@ -1043,7 +1043,7 @@ async function start() {
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
   const mySkills = process.env.OPENFILM_SKILLS || (env.OPENFILM_LIBRARY ? join(dirname(env.OPENFILM_LIBRARY), 'Skills') : (await import('openfilm/skills')).mySkillsDir());
-  /* every connector there is (openfilm/plugins: a plugin with a .mcp.json), by its first remote server */
+  /* every connector there is (openfilm/plugins: a plugin with an mcp.json), by its first remote server */
   const connectors = createConnectors({
     dataDir: DATA, seal, unseal, log: (line) => log(`${line}\n`),
     openExternal: (url) => shell.openExternal(url),

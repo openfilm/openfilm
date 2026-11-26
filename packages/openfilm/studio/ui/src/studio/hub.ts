@@ -6,7 +6,7 @@
  * writes these too (shell/ProjectFrame, shell/top-bar), as the one page module they share.
  */
 import type { StudioCommand } from '@/lib/host';
-import { CANVAS_FILES, FILM, claimantOf, parseLink } from '@/lib/links';
+import { claimantOf, parseLink } from '@/lib/links';
 import { plainReference, type Reference } from '@/lib/references';
 
 /** Several told of a change, each until it stops listening. */
@@ -128,11 +128,22 @@ export const forgetAsked = (): void => { waiting.clear(); toOpen.length = 0; };
 
 /** Where the files each workbench shows are kept in this browser, so a link opens one before it is in the page. */
 const OPENS_KEY = 'openfilm.opens';
-/** What OpenFilm's own workbenches show, until they have said (a new install, before they were first in the page). */
-const OPENS_DEFAULT: ReadonlyArray<readonly [string, readonly string[]]> = [['edit', [FILM]], ['motion', [FILM]], ['canvas', CANVAS_FILES]];
+/**
+ * What the workbenches' plugins say they show in their manifests (plugin.json `opens`), as Studio lists them: the shell
+ * says it (declareOpens) once the plugins are read, so a link opens a workbench never in the page yet. What a workbench
+ * says in the page (`provide`'s `opens`) is kept over it.
+ */
+let declared: ReadonlyArray<readonly [string, readonly string[]]> = [];
+/** The shell's: the files each workbench's plugin says it shows, by workbench, OpenFilm's own first. */
+export function declareOpens(pairs: ReadonlyArray<readonly [string, readonly string[]]>): void {
+  const same = pairs.length === declared.length && pairs.every(([name, patterns], i) => declared[i]?.[0] === name && declared[i]?.[1].join('\n') === patterns.join('\n'));
+  if (same) return;
+  declared = pairs.map(([name, patterns]) => [name, [...patterns]] as const);
+  opens = null;
+}
 
 function keptOpens(): Map<string, readonly string[]> {
-  const map = new Map(OPENS_DEFAULT);
+  const map = new Map(declared);
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(OPENS_KEY) ?? 'null');
     if (raw && typeof raw === 'object') {

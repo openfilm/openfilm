@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { PLUGIN_SCHEMA } from './plugin-manifest.mjs';
+
+/** A plugin folder's plugin.json (Agent Plugins), OpenFilm's part (`ours`) under its namespace. */
+const writeManifest = (folder, ours, name = folder.split(/[\\/]/).pop()) => writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ $schema: PLUGIN_SCHEMA, name, extensions: { 'dev.openfilm': ours } }));
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, pluginStates, pluginsDir, pluginsOffLine, profileOf, readPlugins, removePlugin, setPluginOn, setWorkbenchOrder, workbenchOrder, workbenchesOn } from './plugins.mjs';
@@ -135,10 +139,13 @@ test('every plugin made has a switch; what is not made yet is never on, and no a
   assert.equal(state('stage').soon, undefined);
 });
 
-test('a plugin is a folder with an openfilm.json that has a title; they are listed in their order', () => {
+test('a plugin is a folder whose plugin.json has a title in OpenFilm\'s part; they are listed in their order; its skills are its skills/ folder\'s', () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-plugin-folders-'));
-  const put = (id, json) => { mkdirSync(join(dir, id), { recursive: true }); if (json) writeFileSync(join(dir, id, 'openfilm.json'), JSON.stringify(json)); };
-  put('late', { order: 9, title: { en: 'Late' }, on: true, workbench: 'canvas', skills: ['canvas', 'Not A Name'], requires: ['media', 7], beta: true });
+  const put = (id, json) => { mkdirSync(join(dir, id), { recursive: true }); if (json) writeManifest(join(dir, id), json); };
+  put('late', { order: 9, title: { en: 'Late' }, on: true, workbench: 'canvas', requires: ['media', 7], beta: true });
+  mkdirSync(join(dir, 'late', 'skills', 'canvas'), { recursive: true });
+  writeFileSync(join(dir, 'late', 'skills', 'canvas', 'SKILL.md'), '---\nname: canvas\n---\n');
+  mkdirSync(join(dir, 'late', 'skills', 'Not A Name'), { recursive: true });
   put('early', { order: 1, title: { en: 'Early', 'zh-CN': '早' }, summary: { en: 'First.' }, about: 'comes first', soon: true, on: true, workbench: 'edit' });
   /* a workbench of its own, by the name Studio shows its surface by; a name that is none is left out */
   put('own', { order: 5, title: { en: 'Own' }, on: true, workbench: 'color-room' });
@@ -156,7 +163,7 @@ test('a plugin is a folder with an openfilm.json that has a title; they are list
 
 test('a plugin can ask for a tab of the library: its words and mark, or its own; one not made yet has none', () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-plugin-tabs-'));
-  const put = (id, json) => { mkdirSync(join(dir, id), { recursive: true }); writeFileSync(join(dir, id, 'openfilm.json'), JSON.stringify({ title: { en: id }, ...json })); };
+  const put = (id, json) => { mkdirSync(join(dir, id), { recursive: true }); writeManifest(join(dir, id), { title: { en: id }, ...json }); };
   put('notes', { tab: { icon: 'film', title: { en: 'Notes', 'zh-CN': '笔记', bad: 2 } } });
   put('plain', { tab: true });
   put('odd', { tab: { icon: 'Big Icon', title: 7 } });
@@ -251,7 +258,7 @@ test('the person puts the workbenches in their own order; what the order leaves 
 test('a connector is a plugin whose .mcp.json names its MCP servers: a remote one at an https address, or a program', async () => {
   const { readMcpServers } = await import('./plugins.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'of-plugin-connector-'));
-  const put = (id, mcp) => { mkdirSync(join(dir, id), { recursive: true }); writeFileSync(join(dir, id, 'openfilm.json'), JSON.stringify({ title: { en: id } })); if (mcp) writeFileSync(join(dir, id, '.mcp.json'), JSON.stringify(mcp)); };
+  const put = (id, mcp) => { mkdirSync(join(dir, id), { recursive: true }); writeManifest(join(dir, id), { title: { en: id } }); if (mcp) writeFileSync(join(dir, id, '.mcp.json'), JSON.stringify(mcp)); };
   put('notes', { mcpServers: {
     notes: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { 'X-Team': 'a', bad: 3 } },
     local: { type: 'stdio', command: 'npx', args: ['-y', 'notes-mcp', 7], env: { A: '1' } },
@@ -274,14 +281,14 @@ test('a connector is a plugin whose .mcp.json names its MCP servers: a remote on
 test('a plugin\'s page words: examples said with what the agent does, and highlights and keys (showcase); what is not so is left out', () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-showcase-'));
   mkdirSync(join(dir, 'demo'));
-  writeFileSync(join(dir, 'demo', 'openfilm.json'), JSON.stringify({
+  writeManifest(join(dir, 'demo'), {
     title: { en: 'Demo' },
     examples: { en: ['Plain words', { say: 'Cut it', does: 'Cuts it' }, { say: 'Alone' }, { does: 'no words' }, 7] },
     showcase: {
       highlights: { en: [{ icon: 'scissors', title: 'Fast', text: 'Cuts fast.' }, { icon: 'Bad Icon', title: 'x', text: 'y' }, { icon: 'eye', title: '', text: 'no title' }] },
       keys: ['play-pause', 'Not An Id', { keys: ['M'], label: { en: 'Mark' } }, { keys: [], label: { en: 'no keys' } }],
     },
-  }));
+  });
   const [demo] = readPlugins(dir);
   assert.deepEqual(demo.examples, { en: ['Plain words', { say: 'Cut it', does: 'Cuts it' }, 'Alone'] });
   assert.deepEqual(demo.showcase, { highlights: { en: [{ icon: 'scissors', title: 'Fast', text: 'Cuts fast.' }] }, keys: ['play-pause', { keys: ['M'], label: { en: 'Mark' } }] });
@@ -289,7 +296,7 @@ test('a plugin\'s page words: examples said with what the agent does, and highli
 
 test('a plugin\'s recording at work (showcase.video): a video and a poster in its folder, nothing outside it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-showcase-video-'));
-  const write = (id, video) => { mkdirSync(join(dir, id)); writeFileSync(join(dir, id, 'openfilm.json'), JSON.stringify({ title: { en: id }, showcase: { video } })); };
+  const write = (id, video) => { mkdirSync(join(dir, id)); writeManifest(join(dir, id), { title: { en: id }, showcase: { video } }); };
   write('good', { src: 'preview.mp4', poster: 'preview.jpg' });
   write('away', { src: '../x.mp4', poster: 'a/b.jpg' });
   write('wrong', { src: 'preview.gif', poster: 'preview.mp4' });

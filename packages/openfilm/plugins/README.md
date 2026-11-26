@@ -8,14 +8,47 @@ Only in the conversation, it is a skill; also outside it, a plugin.
 
 ## The folder
 
+A plugin is an [Agent Plugin](https://agent-plugins.org/specification) (version 1.0): what any agent takes of it (its
+skills and its MCP servers) is written as every agent that reads Agent Plugins reads it, and what OpenFilm adds is under
+the namespace the specification gives a client, `extensions["dev.openfilm"]`, which other agents leave alone.
+
 ```
 my-plugin/
-  SKILL.md        what an agent is taught: front matter with `name` and `description`, then the way to work
-  openfilm.json   how people see it (optional): `title`, `summary`, `icon`, by language; its category and profile;
-                  `requires`, `tab` and `blocks`, below
-  package.json    what runs (optional): `browser`, `bin`, `scripts.start`
-  index.html      a page shown as its workbench (optional)
+  plugin.json       its manifest: `$schema`, `name` (lowercase letters, digits, `.` and `-`), `version`, `description`,
+                    `author`, `license`, `repository`, `keywords`; and under `extensions["dev.openfilm"]` how people see
+                    it (`title`, `summary`, `icon`, by language; its category and profile), `requires`, `workbench`,
+                    `tab`, `blocks`, `opens` and `permissions`, below
+  skills/<name>/    its skills, each a folder with a SKILL.md (front matter with `name` and `description`, then the way
+                    to work): what an agent is taught. The one named as the plugin is what an agent is taught it by
+  mcp.json          its MCP servers (optional), below
+  package.json      what runs (optional): `browser`, `bin`, `scripts.start`
+  index.html        a page shown as its workbench (optional)
 ```
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "grade",
+  "version": "1.0.0",
+  "description": "Color grading: scopes, wheels and LUTs, for the person and the agent.",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "title": { "en": "Grade", "zh-CN": "调色" },
+      "summary": { "en": "Grade the picture with scopes and wheels." },
+      "category": "picture",
+      "requires": ["film"],
+      "workbench": "grade",
+      "opens": ["**/*.cube"]
+    }
+  }
+}
+```
+
+A folder with only a SKILL.md at its top is a skill, not a plugin (Agent Skills); it says how people see it in an
+`openfilm.json` beside it, with the same fields. A plugin made for another agent is read too, for what it gives any
+agent: an Agent Plugin without OpenFilm's namespace, or a Claude Code (`.claude-plugin/plugin.json`) or Codex
+(`.codex-plugin/plugin.json`) one, its skills and MCP servers given to OpenFilm's agents as theirs.
 
 Put it in your Skills folder (`~/Movies/OpenFilm/Skills` on macOS, `~/Videos/OpenFilm/Skills` elsewhere; `OPENFILM_SKILLS`
 names another), or in a project's `skills/` folder to keep it with that project. Studio's Community window (the OpenFilm
@@ -25,7 +58,7 @@ else as a skill. People see "workbench" and "skill"; "plugin" is the word for th
 ### How it is listed: category and profile
 
 The Community window lists workbenches and skills in the order a film is made (each says its category), and opens on a
-page that sums it up at the top. Its openfilm.json says so (each optional; a skill's openfilm.json the same):
+page that sums it up at the top. OpenFilm's part of its plugin.json says so (each optional; a skill's openfilm.json the same):
 
 | Field | What it says |
 |---|---|
@@ -40,7 +73,7 @@ How it is used (its workbench or tab, the conversation, its commands) is read fr
 
 ### What it builds on: `requires`
 
-As a package names the packages it depends on, a skill or a plugin names the skills it builds on, in its openfilm.json:
+As a package names the packages it depends on, a skill or a plugin names the skills it builds on, in OpenFilm's part of its manifest:
 `"requires": ["film"]`. OpenFilm's own are `film` (how a film is written: film.html, its pages, looking at it) and
 `media` (the library and the services that make media). An agent is given the skills of the plugins on and of the
 skills on, and the skills these require, and so on, each once, a skill after those it builds on; it is told what each
@@ -67,7 +100,7 @@ An element or a program runs only once the person lets the plugin run; nothing w
 
 ### A tab of the library
 
-A plugin's workbench can be a tab of the library drawer instead, beside Media, Templates and the rest: its `openfilm.json`
+A plugin's workbench can be a tab of the library drawer instead, beside Media, Templates and the rest: its plugin.json
 says `"tab": { "icon": "layers", "title": { "en": "Notes", "zh-CN": "笔记" } }` (each optional: the plugin's own `icon` and
 `title` when left out; `"tab": true` is the same as `{}`). The tab comes after the library's own, while the plugin is on, and
 is arranged with them in Settings › Advanced. It shows what the workbench would: the element (told the same `project-id`,
@@ -87,24 +120,28 @@ A `bin` that is one file is one command, `openfilm my-plugin`.
 A film never depends on a plugin. What a plugin writes into `film.html` is standard HTML and CSS and files of the project,
 so the film plays and renders with the plugin off.
 
-### A connector: `.mcp.json`
+### A connector: `mcp.json`
 
-A plugin reaches a service your agent can use when its folder has a `.mcp.json`, written as a Claude Code plugin's:
+A plugin reaches a service your agent can use when its folder has an `mcp.json`, written as Agent Plugins writes one:
 
 ```json
-{ "mcpServers": { "notion": { "type": "http", "url": "https://mcp.notion.com/mcp" } } }
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": { "notion": { "type": "streamable-http", "url": "https://mcp.notion.com/mcp" } }
+}
 ```
 
-Each server is a remote one (`"type": "http"`, an `https://` address, optional string `headers`) or a program to run
-(`"type": "stdio"`, its `command`, `args` and string `env`); at most eight, each named in lowercase letters, digits,
-`-` and `_`. Put no keys in the file.
+Each server is a remote one (`"type": "streamable-http"`, an `https://` address, optional string `headers`) or a
+program to run (`"type": "stdio"`, its `command`, `args`, string `env` and `cwd`; `${PLUGIN_ROOT}` in them is the
+plugin's folder); at most eight, each named in lowercase letters, digits, `-` and `_`. Put no keys in the file. A
+`.mcp.json` as Claude Code's plugins write one (`"type": "http"`) is read too.
 
 The desktop app signs the person in to a remote server once, in their browser (the MCP authorization flow: OAuth with
 PKCE, OpenFilm registering itself with the service's authorization server, a loopback redirect), keeps what it gets
 sealed with the system's keychain, and refreshes it. Every agent reaches the server through a door on 127.0.0.1 that
 puts the person's token on each request (ACP `mcpServers` of `session/new`), so OpenFilm's own agent, Claude Code and
 Codex all use it and none holds the credentials; a tool that may change something asks the person first. A plugin with
-only a `.mcp.json` and its `openfilm.json` is listed as a connector in the Community, with `examples` (a few things a
+only an `mcp.json` and its plugin.json is listed as a connector in the Community, with `examples` (a few things a
 person could say, in each language) offered on its page.
 
 ### `look`: what an agent sees of your dimension
@@ -273,7 +310,7 @@ export default class FileCount extends HTMLElement {
   `advanced` or `developer`.
 - `topBar.set(owner, { tools })`: buttons on the top bar, before the workbench switch, in place of the ones `owner` put there
   before; `topBar.set(owner, null)` takes them off. A tool is `{ id, label, onClick, icon?, text?, pressed?, disabled? }`:
-  an icon (a name as `openfilm.json`'s `icon` gives one: `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `projector`, `spline`, `box`, `audio`,
+  an icon (a name as a plugin's `icon` gives one: `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `projector`, `spline`, `box`, `audio`,
   `palette`, `layers`) or a few words (`text`), with `label` as its tooltip. The bar draws them itself, so they look like
   its own and work whatever the element is drawn with. Buttons stay until taken off: take them off as the element goes, or
   while it is not the workbench shown (`shown`).
@@ -310,7 +347,7 @@ sends it.
   stretch, a node or a file the app asks to show is a link, given to the workbench that shows it.
 
 **Blocks.** A workbench whose element runs in Studio's page (OpenFilm's own, or one someone made, once the person lets it
-run) can be laid out among the page's panels, as the edit is, instead of taking the whole of the page's middle: its `openfilm.json` says which blocks it draws, and Studio arranges
+run) can be laid out among the page's panels, as the edit is, instead of taking the whole of the page's middle: its plugin.json says which blocks it draws, and Studio arranges
 them with the page's own (the app's chat, the library) and with blocks another workbench draws. The person shows, hides,
 sizes and moves them from the layout's menu, as the edit's; each workbench has an arrangement of its own.
 

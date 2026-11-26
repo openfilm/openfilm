@@ -37,7 +37,10 @@ export interface Plugin {
   id: string; title?: Record<string, string>; summary?: Record<string, string>; details?: Record<string, string>; examples?: Record<string, PluginExample[]>; profile?: Profile; icon?: string; appIcon?: string;
   /** its page's highlights by language and the keys it is used with (src/plugins.mjs showcaseOf) */
   showcase?: PluginShowcase;
-  workbench?: Workbench; blocks?: string | readonly (BlockDecl | string)[]; tab?: PluginTab; skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;
+  workbench?: Workbench; blocks?: string | readonly (BlockDecl | string)[]; tab?: PluginTab;
+  /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
+  opens?: readonly string[];
+  skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;
   /** a connector's MCP servers (src/plugins.mjs readMcpServers): given to the agent while it is on */
   mcpServers?: Record<string, { type: 'http'; url: string } | { type: 'stdio'; command: string }>;
   /** got (one OpenFilm comes with always is); not got, it is only in the Community's store */
@@ -54,8 +57,8 @@ export interface Profile {
 }
 
 const DEFAULT: readonly Plugin[] = [
-  { id: 'edit', workbench: 'edit', skills: [], on: true, installed: true, builtIn: true },
-  { id: 'canvas', workbench: 'canvas', skills: ['canvas'], on: true, installed: true, builtIn: true },
+  { id: 'edit', workbench: 'edit', opens: ['film.html'], skills: [], on: true, installed: true, builtIn: true },
+  { id: 'canvas', workbench: 'canvas', opens: ['.film/canvas.json', '.film/canvases/*.json'], skills: ['canvas'], on: true, installed: true, builtIn: true },
 ];
 const KEPT = 'openfilm.plugins';
 /** The ways of working as they were kept in this browser before (`edit,canvas`). */

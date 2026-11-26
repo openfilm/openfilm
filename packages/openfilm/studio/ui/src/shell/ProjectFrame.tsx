@@ -31,7 +31,8 @@ import type { ImportProgress } from '@/components/MediaPool';
 import { Toast, useToast } from '@/components/Toast';
 import { BrandLoadingScreen } from '@/components/BrandLoadingScreen';
 import { NewWorkbenchPage } from '@/components/NewWorkbenchPage';
-import { completeReference, describeLinks, draftReferences, forgetAsked, frameOf, hoverReference, revealReference, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
+import { completeReference, declareOpens, describeLinks, draftReferences, forgetAsked, frameOf, hoverReference, revealReference, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
+import { usePlugins } from '@/lib/plugins';
 import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
@@ -319,6 +320,11 @@ export function useProjectFrame(projectId: string) {
   /* ── links (lib/links): the workbench that shows the link's file (studio/hub workbenchOpens: what each said it shows,
      `provide`'s `opens`) is shown, unless it is, and told to show it (`show`, kept until it is in the page); a file no
      workbench on shows is pointed out in the library ── */
+  /* what each workbench's plugin says it shows (its manifest's `opens`): a link opens a workbench not in the page yet */
+  const plugins = usePlugins();
+  React.useEffect(() => {
+    declareOpens(plugins.flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
+  }, [plugins]);
   const openLink = React.useRef<(link: string) => void>(() => {});
   openLink.current = (link) => {
     const showing = shown.nowShown === 'color' ? 'edit' : shown.nowShown;

@@ -14,7 +14,7 @@ for (const [name, at] of [['OPENFILM_HOME', 'home'], ['OPENFILM_SHARED_HOME', 'h
 }
 const plugin = join(scratch, 'plugins', 'example-api');
 mkdirSync(plugin);
-writeFileSync(join(plugin, 'openfilm.json'), JSON.stringify({ title: { en: 'Example API' }, about: 'an example', on: true, skills: [] }));
+writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'example-api', extensions: { 'dev.openfilm': { title: { en: 'Example API' }, about: 'an example', on: true } } }));
 writeFileSync(join(plugin, 'server.mjs'), `
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -39,11 +39,11 @@ export default (studio) => ({
 `);
 /* one whose server code does not load */
 mkdirSync(join(scratch, 'plugins', 'broken'));
-writeFileSync(join(scratch, 'plugins', 'broken', 'openfilm.json'), JSON.stringify({ title: { en: 'Broken' }, on: true, skills: [] }));
+writeFileSync(join(scratch, 'plugins', 'broken', 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'broken', extensions: { 'dev.openfilm': { title: { en: 'Broken' }, on: true } } }));
 writeFileSync(join(scratch, 'plugins', 'broken', 'server.mjs'), 'export default () => { throw new Error("not today"); };');
 /* and one on, with no server code */
 mkdirSync(join(scratch, 'plugins', 'plain'));
-writeFileSync(join(scratch, 'plugins', 'plain', 'openfilm.json'), JSON.stringify({ title: { en: 'Plain' }, on: true, skills: [] }));
+writeFileSync(join(scratch, 'plugins', 'plain', 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'plain', extensions: { 'dev.openfilm': { title: { en: 'Plain' }, on: true } } }));
 
 const { startStudio } = await import('./server.mjs');
 

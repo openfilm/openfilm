@@ -1,10 +1,10 @@
-/** For the tests: the arrangements of OpenFilm's own plugins, read from their openfilm.json as Studio reads them. */
+/** For the tests: the arrangements of OpenFilm's own plugins, read from their plugin.json as Studio reads them. */
 import { readFileSync } from 'node:fs';
 import { readBlocks } from '../../../../src/plugin-blocks.mjs';
 import { arrangementSpecs } from './blocks.ts';
 import { defaultWorkspace, type ArrangementSpec } from './workspaces.ts';
 
-const manifest = (id: string) => JSON.parse(readFileSync(new URL(`../../../../plugins/${id}/openfilm.json`, import.meta.url), 'utf8')) as { workbench: string; blocks?: unknown };
+const manifest = (id: string) => (JSON.parse(readFileSync(new URL(`../../../../plugins/${id}/plugin.json`, import.meta.url), 'utf8')) as { extensions: { 'dev.openfilm': { workbench: string; blocks?: unknown } } }).extensions['dev.openfilm'];
 export const SPECS = arrangementSpecs(['edit', 'canvas'].map((id) => { const m = manifest(id); return { workbench: m.workbench, blocks: readBlocks(m.blocks) }; }));
 export const EDIT: ArrangementSpec = SPECS.get('edit')!;
 export const CANVAS: ArrangementSpec = SPECS.get('canvas')!;

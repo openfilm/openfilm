@@ -4,7 +4,8 @@
 // Reads an item's folder for what the developer policy bans, and says where. It only reads: nothing in the folder is
 // run, imported or installed.
 //
-//   node scripts/scan.mjs <folder>                   one folder; its openfilm.json says what it declares
+//   node scripts/scan.mjs <folder>                   one folder; what it declares is its plugin.json's
+//                                                    extensions["dev.openfilm"] (a plugin), else its openfilm.json (a skill)
 //   node scripts/scan.mjs --changed <base index>     every entry of index.json added or moved since <base index>,
 //                                                    fetched at its commit as data
 //
@@ -111,7 +112,7 @@ function executableKind(b) {
   return null;
 }
 
-/** The domains an openfilm.json declares, as the app reads them. @param {any} json */
+/** The domains a plugin's or a skill's manifest declares, as the app reads them. @param {any} json */
 function declaredDomains(json) {
   const domains = json?.permissions?.network?.domains;
   return Array.isArray(domains) ? domains.filter((d) => typeof d === 'string').map((d) => d.trim().toLowerCase()) : [];
@@ -130,7 +131,8 @@ function inComment(line, at) {
 
 /**
  * Reads a folder and says what it found. Nothing in it is run.
- * @param {string} dir @param {{ openfilmJson?: any }} [options] the item's openfilm.json, when not the folder's own
+ * @param {string} dir @param {{ openfilmJson?: any }} [options] what the item declares (OpenFilm's part of its manifest), when not
+ *   the folder's own
  * @returns {Finding[]}
  */
 export function scanFolder(dir, { openfilmJson } = {}) {
@@ -143,14 +145,21 @@ export function scanFolder(dir, { openfilmJson } = {}) {
   };
 
   let json = openfilmJson;
-  if (json === undefined) { try { json = JSON.parse(readFileSync(join(dir, 'openfilm.json'), 'utf8')); } catch { json = undefined; } }
+  /* a plugin declares it in its plugin.json (Agent Plugins), under OpenFilm's namespace; a skill in its openfilm.json */
+  let declared = 'openfilm.json';
+  if (json === undefined) {
+    try {
+      json = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8'))?.extensions?.['dev.openfilm'];
+      declared = 'plugin.json';
+    } catch { try { json = JSON.parse(readFileSync(join(dir, 'openfilm.json'), 'utf8')); } catch { json = undefined; } }
+  }
   const network = json?.permissions?.network;
   const domains = declaredDomains(json);
   if (network !== undefined) {
     const raw = Array.isArray(network?.domains) ? network.domains : null;
     const bad = raw ? raw.filter((d) => typeof d !== 'string' || !HOST.test(d.trim().toLowerCase())) : [];
     if (!raw || !raw.length || bad.length || raw.length > 20) {
-      add({ severity: 'high', rule: 'permissions-network-invalid', file: 'openfilm.json',
+      add({ severity: 'high', rule: 'permissions-network-invalid', file: declared,
         quote: quoteOf(JSON.stringify(network)) });
     }
   }

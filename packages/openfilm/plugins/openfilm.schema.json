@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openfilm.dev/schema/openfilm.schema.json",
   "title": "openfilm.json",
-  "description": "How OpenFilm shows a skill, a workbench or a connector, and what it declares it does. It sits beside SKILL.md in the item's folder. Every field is optional; OpenFilm leaves out anything missing or wrong. Something shared with the Community also passes `openfilm publish`, which asks for more (https://openfilm.dev/docs/community/skills/).",
+  "description": "How OpenFilm shows a skill, a workbench or a connector, and what it declares it does: a skill's openfilm.json, beside its SKILL.md, and a plugin's extensions[\"dev.openfilm\"] in its plugin.json (Agent Plugins 1.0, whose own fields, name, version, description, license, repository, are the plugin's). Every field is optional; OpenFilm leaves out anything missing or wrong. Something shared with the Community also passes `openfilm publish`, which asks for more (https://openfilm.dev/docs/community/skills/).",
   "type": "object",
   "properties": {
     "$schema": {
@@ -161,6 +161,18 @@
           }
         }
       ]
+    },
+    "opens": {
+      "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .film/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
+      }
     },
     "category": {
       "description": "What it helps make: material (shots, pictures, sets), edit (cutting and reviewing), picture (color, motion, compositing), sound, recipe (a whole way of making a kind of film) or tool.",

@@ -4,8 +4,9 @@
  * Community's checks will read it, before it is shared, and what to do next. Reading never runs anything in the folder.
  *
  * What it says: what the item is (a workbench when it has a page, a program or an element; else a skill), what it
- * declares it may do, what it is missing (a SKILL.md with a name and a description, an openfilm.json with a title and a
- * summary, a version), and what the Community's scan finds (src/community-scan.mjs, the same scan the service runs).
+ * declares it may do, what it is missing (a description for agents; a title and a summary for people, in a plugin's
+ * plugin.json under extensions["dev.openfilm"] or a skill's openfilm.json; a version), and what the Community's scan
+ * finds (src/community-scan.mjs, the same scan the service runs).
  * Ready when nothing high is found and nothing required is missing.
  *
  * `--share`: once ready, its files go to OpenFilm's service under the account signed in here, for the Community's
@@ -37,14 +38,23 @@ export function publishCheck(folder) {
     name: skill.name, kind: isPlugin(skill) ? /** @type {const} */ ('workbench') : /** @type {const} */ ('skill'), version: skill.version ?? null,
     title: skill.shown?.title?.en ?? null, summary: skill.shown?.summary?.en ?? null, description: skill.description,
     network: skill.network?.domains ?? [], scripts: skill.scripts.length, program: Boolean(skill.program), element: Boolean(skill.element),
+    manifest: skill.manifest ? /** @type {const} */ ('plugin') : /** @type {const} */ ('skill'),
     missing, findings, ready: !missing.length && !findings.some((f) => f.severity === 'high'),
   };
 }
 
-const SAID = /** @type {Record<string, string>} */ ({
-  description: 'SKILL.md has no description: say when an agent uses it.',
-  title: 'openfilm.json needs a title and a summary, in English at least (five languages are best).',
-  version: 'openfilm.json needs a version (1.0.0).',
+/** What is missing, said for a plugin (its plugin.json) and for a skill (its SKILL.md and openfilm.json). */
+const SAID = /** @type {Record<'plugin' | 'skill', Record<string, string>>} */ ({
+  plugin: {
+    description: 'Its skill\'s SKILL.md (skills/<name>/SKILL.md) or its plugin.json has no description: say when an agent uses it.',
+    title: 'plugin.json needs a title and a summary under extensions["dev.openfilm"], in English at least (five languages are best).',
+    version: 'plugin.json needs a version (1.0.0).',
+  },
+  skill: {
+    description: 'SKILL.md has no description: say when an agent uses it.',
+    title: 'openfilm.json needs a title and a summary, in English at least (five languages are best).',
+    version: 'openfilm.json needs a version (1.0.0).',
+  },
 });
 
 /**
@@ -57,7 +67,7 @@ export async function publishCommand(args, run, { share } = {}) {
   const kindAsked = value('--kind');
   const folder = resolve(args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--kind') ?? '.');
   const check = publishCheck(folder);
-  if (!check) return { ok: false, usage: true, lines: [`${run} publish: ${folder} has no SKILL.md. Name the folder of a workbench or a skill.`] };
+  if (!check) return { ok: false, usage: true, lines: [`${run} publish: ${folder} has no plugin.json or SKILL.md. Name the folder of a plugin or a skill.`] };
   if (kindAsked !== undefined && !['skill', 'workbench', 'connector'].includes(kindAsked)) return { ok: false, usage: true, lines: [`${run} publish: --kind is skill, workbench or connector.`] };
   const { findings, missing } = check;
   const high = findings.filter((f) => f.severity === 'high');
@@ -65,7 +75,7 @@ export async function publishCommand(args, run, { share } = {}) {
     `${check.name}: a ${kindAsked ?? check.kind}${check.version ? `, ${check.version}` : ''}.`,
     `May reach: ${check.network.length ? check.network.join(', ') : 'no network address'}.${check.scripts ? ` Brings ${check.scripts} script${check.scripts === 1 ? '' : 's'}, run with the agent's access.` : ''}${check.program ? ' Runs a program of its own.' : ''}${check.element ? ' Runs inside the editor (reviewed by a person).' : ''}`,
   ];
-  if (missing.length) lines.push('', 'Missing:', ...missing.map((m) => `  - ${SAID[m]}`));
+  if (missing.length) lines.push('', 'Missing:', ...missing.map((m) => `  - ${SAID[check.manifest][m]}`));
   if (findings.length) {
     lines.push('', `The scan found ${findings.length} (${high.length} high):`);
     for (const f of [...high, ...findings.filter((f) => f.severity !== 'high')]) lines.push(`  ${f.severity.padEnd(6)} ${f.rule}  ${f.file}${f.line ? `:${f.line}` : ''}  ${f.quote}`);
@@ -80,7 +90,7 @@ export async function publishCommand(args, run, { share } = {}) {
   }
   const about = (check.summary ?? check.description ?? '').trim().slice(0, 300);
   if (about.length < 10) {
-    lines.push('', 'Not shared: openfilm.json\'s summary (or SKILL.md\'s description) is what people read about it; make it 10 characters at least.');
+    lines.push('', `Not shared: ${check.manifest === 'plugin' ? 'plugin.json\'s summary' : 'openfilm.json\'s summary (or SKILL.md\'s description)'} is what people read about it; make it 10 characters at least.`);
     return { ok: false, lines };
   }
   const shareNow = share ?? (await import('../studio/server/community-share.mjs')).shareCodeNow;

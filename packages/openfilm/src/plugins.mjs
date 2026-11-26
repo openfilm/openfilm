@@ -5,16 +5,17 @@
  * prompt. No skill is: the skills an agent is given are those the plugins on bring and require (src/skills.mjs
  * ownSkills), so with only the canvas on it is not told how a film is written.
  *
- * A plugin's folder holds an `openfilm.json`, as a skill's does: how people see it (`title` and `summary` by language,
- * an `icon`, its `order` in the list), what an agent reads of it while it is off (`about`, a few English words), and
- * what it brings: a `workbench` (a whole surface of its own in Studio, named: the edit, the canvas, and any other,
- * which Studio shows in their place when picked; Motion, a view of the edit's timeline), a `tab` (a tab of the library
- * drawer, after its own, showing the element its package.json's `browser` brings: `{ "icon": …, "title": {…} }`, each
- * optional, the plugin's own when left out), `skills` (OpenFilm's own,
- * by name: what teaches an agent what the plugin adds to film making, each in the plugin's folder at `skills/<name>/`,
- * the Agent Skills layout: pluginSkillDir; none when it adds no way of writing, only a way of seeing) and `requires`
- * (the skills it builds on, by name, as a package names its dependencies: `film`, how a film is written; `media`). Its commands are its package.json's `bin` (src/plugin-commands.mjs), so a plugin is
- * one package: its folder holds all of it.
+ * A plugin's folder is an Agent Plugin (src/plugin-manifest.mjs): its `plugin.json`, with what OpenFilm reads of it
+ * under `extensions["dev.openfilm"]`, the fields a skill's openfilm.json has: how people see it (`title` and `summary`
+ * by language, an `icon`, its `order` in the list), what an agent reads of it while it is off (`about`, a few English
+ * words), and what it brings: a `workbench` (a whole surface of its own in Studio, named: the edit, the canvas, and any
+ * other, which Studio shows in their place when picked; Motion, a view of the edit's timeline), a `tab` (a tab of the
+ * library drawer, after its own, showing the element its package.json's `browser` brings: `{ "icon": …, "title": {…} }`,
+ * each optional, the plugin's own when left out), `opens` (the files of a project its workbench shows, as patterns:
+ * a link to one opens it there) and `requires` (the skills it builds on, by name, as a package names its dependencies:
+ * `film`, how a film is written; `media`). Its skills are its folder's `skills/<name>/SKILL.md` (the Agent Skills
+ * layout: pluginSkillDir; none when it adds no way of writing, only a way of seeing). Its commands are its
+ * package.json's `bin` (src/plugin-commands.mjs), so a plugin is one package: its folder holds all of it.
  *
  *   `on`      whether it is on until the person says (the edit and the canvas are, Motion is not)
  *   `details` a few lines on what it is for, by language, on its page
@@ -23,9 +24,9 @@
  *   `soon`    listed so the whole of OpenFilm is in sight, but not made yet: never on, with no switch, and no agent is
  *             told of it
  *
- * A connector is a plugin that links the agent to an outside service: its folder's `.mcp.json` (as an agent's plugin
- * has it: `{ "mcpServers": { "<name>": { "type": "http", "url": "https://…" } } }`, or a program run on this computer,
- * `{ "type": "stdio", "command", "args", "env" }`) names its MCP servers, given to the agent's sessions while it is on
+ * A connector is a plugin that links the agent to an outside service: its folder's `mcp.json` (Agent Plugins':
+ * `{ "$schema": …, "mcpServers": { "<name>": { "type": "streamable-http", "url": "https://…" } } }`, or a program run
+ * on this computer, `{ "type": "stdio", "command", "args", "env" }`) names its MCP servers, given to the agent's sessions while it is on
  * (connectorServers). Signing in to the service is the agent's own, as in its terminal. An editor is one with a
  * `workbench`.
  *
@@ -40,11 +41,14 @@
  * can be off at once: no workbench is shown then, and the agent makes the film alone, given how one is written and
  * where its media comes from (src/skills.mjs WITHOUT_PLUGINS).
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setSharedPref, sharedPref } from './locations.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
+import { readManifest, readMcpServers } from './plugin-manifest.mjs';
+
+export { readMcpServers };
 
 /** The plugins that come with OpenFilm, each a folder (OPENFILM_PLUGINS: another folder of them, which a test makes). */
 export const pluginsDir = () => process.env.OPENFILM_PLUGINS || join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins');
@@ -58,13 +62,14 @@ const WORKBENCH = /^[a-z][a-z0-9-]{0,31}$/;
 /**
  * @typedef {{
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
- *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
- *   mcpServers?: Record<string, McpServer>,
+ *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
+ *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string,
  * }} Plugin
- * @typedef {{ type: 'http', url: string, headers?: Record<string, string> } | { type: 'stdio', command: string, args?: string[], env?: Record<string, string> }} McpServer
+ * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
- *   (src/plugin-blocks.mjs); `tab`: the library's tab it shows; `skills`: OpenFilm's own skills (by name) that go with
- *   it; `requires`: the skills it builds on (by name); `on`: whether it is on until the person says
+ *   (src/plugin-blocks.mjs); `tab`: the library's tab it shows; `opens`: the files its workbench shows, as patterns of
+ *   paths in a project; `skills`: its own skills (by name), each a folder of its `skills/`; `requires`: the skills it
+ *   builds on (by name); `on`: whether it is on until the person says
  * @typedef {string | { say: string, does?: string }} Example
  *   what a person could say to use it, and what the agent then does (its page shows them as a conversation)
  * @typedef {{ highlights?: Record<string, { icon: string, title: string, text: string }[]>, keys?: (string | { keys: string[], label: Record<string, string> })[], video?: { src: string, poster?: string } }} Showcase
@@ -182,45 +187,31 @@ const byLanguage = (/** @type {unknown} */ v, max = 300) => (v && typeof v === '
 /** Skills by name, as an openfilm.json lists them (`skills`, `requires`); anything else left out. @param {unknown} raw @returns {string[]} */
 export const skillNames = (raw) => (Array.isArray(raw) ? raw.filter((s) => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(s)) : []);
 
-const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const strings = (/** @type {unknown} */ v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([k, w]) => k && typeof w === 'string')) : {});
 /**
- * A connector's MCP servers, from its folder's `.mcp.json`: each a remote one at an https address (`type: "http"`), or a
- * program (`type: "stdio"`, its `command`). Anything else is left out; none: null.
- * @param {string} folder @returns {Record<string, McpServer> | null}
+ * The files a workbench shows, as patterns of paths in a project (`film.html`, `.film/canvas.json`, `**` + `/*.cube`):
+ * up to 20, each a path in the project (no `..`, not from the disk's root). @param {unknown} raw @returns {string[]}
  */
-export function readMcpServers(folder) {
-  let raw;
-  try { raw = JSON.parse(readFileSync(join(folder, '.mcp.json'), 'utf8')); } catch { return null; }
-  /** @type {Record<string, McpServer>} */
-  const out = {};
-  for (const [name, server] of Object.entries(raw?.mcpServers ?? {}).slice(0, 8)) {
-    if (!SERVER_NAME.test(name) || !server || typeof server !== 'object') continue;
-    const s = /** @type {Record<string, unknown>} */ (server);
-    if (s.type === 'http' && typeof s.url === 'string' && /^https:\/\/[^\s]+$/.test(s.url)) {
-      const headers = strings(s.headers);
-      out[name] = { type: 'http', url: s.url, ...(Object.keys(headers).length ? { headers } : {}) };
-    } else if (s.type === 'stdio' && typeof s.command === 'string' && s.command) {
-      const args = Array.isArray(s.args) ? s.args.filter((a) => typeof a === 'string') : [];
-      const env = strings(s.env);
-      out[name] = { type: 'stdio', command: s.command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}) };
-    }
-  }
-  return Object.keys(out).length ? out : null;
-}
+export const opensOf = (raw) => (Array.isArray(raw) ? raw.filter((p) => typeof p === 'string' && p.length <= 200 && /^[^/\\]/.test(p) && !p.split('/').includes('..')).slice(0, 20) : []);
 
-/** The plugin in one folder of `dir`, or null when it has no openfilm.json with a title. @param {string} dir @param {string} id */
+/**
+ * The plugin in one folder of `dir` (its plugin.json, src/plugin-manifest.mjs), or null when it has none, its name is
+ * not its folder's, or OpenFilm's part of it has no title. @param {string} dir @param {string} id
+ */
 function readPlugin(dir, id) {
-  let raw;
-  try { raw = JSON.parse(readFileSync(join(dir, id, 'openfilm.json'), 'utf8')); } catch { return null; }
+  const read = readManifest(join(dir, id));
+  if (!read?.manifest || read.manifest.name !== id) return null;
+  const { manifest } = read;
+  const raw = /** @type {Record<string, any>} */ (manifest.openfilm);
   const title = byLanguage(raw?.title);
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || !Object.keys(title).length) return null;
   const soon = raw.soon === true;
   /** @type {Plugin & { order: number }} */
   const plugin = {
     id, title, summary: byLanguage(raw.summary), about: typeof raw.about === 'string' ? raw.about.trim().slice(0, 200) : '',
-    skills: skillNames(raw.skills), requires: skillNames(raw.requires),
+    skills: manifest.skills, requires: skillNames(raw.requires),
     on: !soon && raw.on === true, order: Number.isFinite(raw.order) ? raw.order : 1000,
+    ...(manifest.version ? { version: manifest.version } : {}), ...(manifest.license ? { license: manifest.license } : {}),
+    ...(manifest.repository ? { repository: manifest.repository } : {}),
   };
   if (typeof raw.icon === 'string' && ICON.test(raw.icon)) plugin.icon = raw.icon;
   const details = byLanguage(raw.details, 1000);
@@ -240,6 +231,8 @@ function readPlugin(dir, id) {
   if (blocks) plugin.blocks = blocks;
   const tab = soon ? undefined : tabOf(raw.tab, byLanguage);
   if (tab) plugin.tab = tab;
+  const opens = plugin.workbench && !soon ? opensOf(raw.opens) : [];
+  if (opens.length) plugin.opens = opens;
   const servers = soon ? null : readMcpServers(join(dir, id));
   if (servers) plugin.mcpServers = servers;
   if (raw.beta === true) plugin.beta = true;

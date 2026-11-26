@@ -651,3 +651,39 @@ test('what OpenFilm withdraws reaches no agent: by its uid and commit when insta
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a plugin\'s folder is read from its plugin.json: its name, version and look, its skills, what it brings; agents are taught each skill', () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-plugin-folder-'));
+  const plugin = join(root, 'grade');
+  mkdirSync(join(plugin, 'skills', 'grade'), { recursive: true });
+  mkdirSync(join(plugin, 'skills', 'match'), { recursive: true });
+  writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
+    $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'grade', version: '1.2.0', description: 'Color grading', license: 'MIT',
+    extensions: { 'dev.openfilm': { title: { en: 'Grade' }, summary: { en: 'Grades the picture' }, category: 'picture', requires: ['film'], permissions: { network: { domains: ['luts.example.com'] } } } },
+  }));
+  writeFileSync(join(plugin, 'skills', 'grade', 'SKILL.md'), '---\nname: grade\ndescription: Grade a film with LUTs.\n---\n\nHow to grade.\n');
+  writeFileSync(join(plugin, 'skills', 'match', 'SKILL.md'), '---\nname: match\ndescription: Match one shot to another.\n---\n');
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: 'grade', browser: 'ui.js', bin: { look: 'look.mjs' } }));
+  writeFileSync(join(plugin, 'ui.js'), 'export default class extends HTMLElement {}\n');
+  writeFileSync(join(plugin, 'look.mjs'), '#!/usr/bin/env node\n');
+  const bare = join(root, 'lone');
+  mkdirSync(bare);
+  writeFileSync(join(bare, 'SKILL.md'), '---\nname: lone\ndescription: A skill alone.\n---\n');
+  try {
+    const read = readSkill(plugin, 'mine');
+    assert.deepEqual([read.name, read.version, read.description, read.manifest, read.skills, read.license], ['grade', '1.2.0', 'Grade a film with LUTs.', 'agent-plugins', ['grade', 'match'], 'MIT']);
+    assert.deepEqual([read.shown.title.en, read.profile.category, read.requires, read.network.domains, read.element, read.commands.look], ['Grade', 'picture', ['film'], ['luts.example.com'], 'ui.js', 'look.mjs']);
+    assert.equal(read.file, join(plugin, 'skills', 'grade', 'SKILL.md'));
+    assert.ok(isPlugin(read));
+    /* listed among the person's own, beside a skill alone; offered to an agent as its two skills */
+    const listed = listSkills({ mine: root, official: join(root, 'none') });
+    assert.deepEqual(listed.map((s) => s.name), ['grade', 'lone']);
+    const { given } = offeredSkills({ home: root, mine: root, official: join(root, 'none') });
+    const taught = given.filter((s) => s.source === 'mine').map((s) => [s.name, s.folder, s.partOf ?? null]);
+    assert.deepEqual(taught, [
+      ['grade', join(plugin, 'skills', 'grade'), null],
+      ['match', join(plugin, 'skills', 'match'), read.uid],
+      ['lone', bare, null],
+    ]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

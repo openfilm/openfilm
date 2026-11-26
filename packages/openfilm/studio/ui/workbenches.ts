@@ -36,11 +36,17 @@ const NAMED = /\bfrom\s*['"]openfilm\/workbench\/([a-z][a-z0-9-]{0,31})['"]/;
 const readJson = (path: string): Record<string, unknown> | null => {
   try { const v: unknown = JSON.parse(readFileSync(path, 'utf8')); return v && typeof v === 'object' ? v as Record<string, unknown> : null; } catch { return null; }
 };
+/** What OpenFilm reads of a plugin's manifest: its plugin.json's `extensions["dev.openfilm"]` (src/plugin-manifest.mjs). */
+const openfilmOf = (folder: string): Record<string, unknown> | null => {
+  const extensions = readJson(join(folder, 'plugin.json'))?.extensions as Record<string, unknown> | undefined;
+  const ours = extensions?.['dev.openfilm'];
+  return ours && typeof ours === 'object' && !Array.isArray(ours) ? ours as Record<string, unknown> : null;
+};
 
 /**
  * Name → its source, and whether it is put in the page with it (`withPage`) or loaded later. A plugin whose `browser`
  * module names `openfilm/workbench/<name>` brings it, built from `src/plugins/<name>/index.tsx`; several may name one
- * (Motion's names the edit's). In the plugins' order (openfilm.json `order`, then the folder's name), as Studio lists
+ * (Motion's names the edit's). In the plugins' order (plugin.json's `order`, then the folder's name), as Studio lists
  * them. `withPage`: one the shell lays out among the page's panels in the edit's arrangement (lib/blocks arrangementOf of the plugin's
  * `workbench`: the edit) is put in the page with it; any other (the canvas, warmed once the page
  * is drawn or when first shown; one that takes the panes' place) is loaded when it is wanted.
@@ -48,11 +54,11 @@ const readJson = (path: string): Record<string, unknown> | null => {
 function workbenches(): Map<string, { src: string; withPage: boolean }> {
   /* each plugin's workbench and the blocks it is laid out in, to know which are laid out in the edit's arrangement */
   const laidOut = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
-    const manifest = readJson(join(PLUGINS, e.name, 'openfilm.json'));
+    const manifest = openfilmOf(join(PLUGINS, e.name));
     return manifest?.soon !== true && typeof manifest?.workbench === 'string' ? [{ workbench: manifest.workbench, blocks: readBlocks(manifest.blocks) }] : [];
   });
   const named = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
-    const manifest = readJson(join(PLUGINS, e.name, 'openfilm.json'));
+    const manifest = openfilmOf(join(PLUGINS, e.name));
     if (manifest?.soon === true) return [];
     const browser = readJson(join(PLUGINS, e.name, 'package.json'))?.browser;
     if (typeof browser !== 'string') return [];

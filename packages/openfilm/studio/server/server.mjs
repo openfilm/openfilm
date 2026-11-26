@@ -1228,7 +1228,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const skill = await skillAt(decodeURIComponent(parts[1]), { core: true });
       if (!skill) throw new HttpError(404, 'no such skill');
       let text = '';
-      try { text = readFileSync(join(skill.folder, 'SKILL.md'), 'utf8').slice(0, 400_000); } catch { /* none */ }
+      /* the SKILL.md an agent is taught it by: a skill's own, a plugin's of its own name or its first (none: a plugin
+         with no skill, whose files say it all) */
+      if (/SKILL\.md$/.test(skill.file)) { try { text = readFileSync(skill.file, 'utf8').slice(0, 400_000); } catch { /* none */ } }
       return json(res, 200, { text, ...skillFiles(skill.folder) });
     }
     /* a project's own skill allowed in that project, as its files are now, or no longer (PUT ?project= { on }):

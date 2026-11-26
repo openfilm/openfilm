@@ -257,7 +257,7 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
   /** what was fetched is not what was asked for: no film.html, or no SKILL.md */
   const notThere = (/** @type {string[]} */ folder) => {
     const place = folder.length ? `“${folder.join('/')}”` : 'that repository';
-    return skill ? new FetchError(`There is no ${SKILL_FILE} in ${place}: it is not a skill.`, 422, 'no-skill')
+    return skill ? new FetchError(`There is no ${SKILL_FILE} or plugin.json in ${place}: it is not a skill or a plugin.`, 422, 'no-skill')
       : new FetchError(`There is no film.html in ${place}: it is not an OpenFilm film.`, 422, 'no-film');
   };
   const tooBig = () => new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
@@ -279,7 +279,9 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
   const overHttp = async (/** @type {{ owner: string, repo: string }} */ at) => {
     const { commit, folder } = await resolveCommit(at, source.tree, source.blob, { signal: control.signal, hosts });
     const files = await listFiles(at, commit, folder, { signal: control.signal, hosts });
-    const fits = skill ? files.some((file) => file.path === SKILL_FILE || file.path.endsWith(`/${SKILL_FILE}`)) : files.some((file) => file.path === FILM_FILE);
+    /* a skill (a SKILL.md, anywhere in it) or a plugin (its manifest: plugin.json, or a Claude Code or Codex one) */
+    const manifest = (/** @type {string} */ path) => /(^|\/)(?:\.(?:claude|codex)-plugin\/)?plugin\.json$/.test(path);
+    const fits = skill ? files.some((file) => file.path === SKILL_FILE || file.path.endsWith(`/${SKILL_FILE}`) || manifest(file.path)) : files.some((file) => file.path === FILM_FILE);
     if (!fits) throw notThere(folder);
     const total = files.reduce((sum, file) => sum + file.size, 0);
     if (total > maxBytes) throw tooBig();

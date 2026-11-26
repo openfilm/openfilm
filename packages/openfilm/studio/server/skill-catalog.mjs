@@ -140,7 +140,8 @@ export function manifestFiles(value) {
     seen.add(file.path);
     total += file.size;
   }
-  if (!seen.has('SKILL.md') || total > MAX_BYTES) return null;
+  /* a skill's SKILL.md, or a plugin's manifest (src/plugin-manifest.mjs) */
+  if (!(seen.has('SKILL.md') || seen.has('plugin.json')) || total > MAX_BYTES) return null;
   return value.map(({ path, size, sha256 }) => ({ path, size, sha256 }));
 }
 

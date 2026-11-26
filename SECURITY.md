@@ -19,8 +19,8 @@ Workbenches, skills and connectors from the community run on your computer. Open
 
 - A project's own skills reach no agent until you allow them in that project, after reading them whole; if their
   files change, you are asked again.
-- A workbench's page reaches no network address except the hosts its `openfilm.json` declares, and it is told what it
-  may reach before you turn it on.
+- A workbench's page reaches no network address except the hosts its plugin declares (its `plugin.json`, under
+  `extensions["dev.openfilm"]`), and you are told what it may reach before you turn it on.
 - A skill made by anyone but OpenFilm that brings scripts asks before it is installed or tried: its scripts run with
   your agent's access.
 - Anything OpenFilm withdraws (malware, impersonation, rights, broken, policy) stops on every computer the next time
