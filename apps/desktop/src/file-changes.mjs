@@ -7,10 +7,12 @@
  * Any other file (media, a large file) is compared by its size and time only, and says no lines. Studio's own folder
  * (.film), hidden folders and node_modules are not read, apart from explicitly requested canvas documents.
  *
- * A turn can be undone (undoTurn): the folder put back as the turn found it. film.html is kept whole whatever its size
- * (up to FILM_MAX), since the film is the project; any other text from what was kept of it, any other file from a hard
- * link to it made as the turn began (`hold`, in Studio's folder: no space taken, and the content outlives a delete; a
- * disk without hard links has none).
+ * A turn can be undone: as it settles, how each file it changed was as it began is handed to Studio (turnBefore), which
+ * keeps it in the project's history (packages/openfilm studio/server/history-turns.mjs) and undoes it whenever, any
+ * turn, keeping what changed since. film.html is kept whole whatever its size (up to FILM_MAX), since the film is the
+ * project; any other text from what was kept of it, any other file from a hard link to it made as the turn began
+ * (`hold`, in Studio's folder, where Studio reads it: no space taken, and the content outlives a delete; a disk
+ * without hard links has none).
  *
  * Reads no Electron module, so `node --test` can use it.
  */
@@ -35,7 +37,8 @@ const DIFF_MS = 1500;
 export const FILM = 'film.html';
 const FILM_MAX = 32 * 1024 * 1024;
 
-/** Where a turn's links to the files as it began are kept (`hold`): null for an id that names no folder. */
+/** Where a turn's links to the files as it began are kept (`hold`): null for an id that names no folder. Studio reads
+    them there by the same name (history-turns.mjs turnHold). */
 export const holdDir = (/** @type {string} */ root, /** @type {unknown} */ turnId) => (
   typeof turnId === 'string' && /^[\w:-]{1,120}$/.test(turnId) ? join(root, '.film', 'cache', 'turn-files', turnId.replace(/:/g, '-')) : null
 );
@@ -174,51 +177,28 @@ export async function changes(root, before) {
 }
 
 /**
- * Undo a turn: the folder as its snapshot (`before`) found it. A file added since goes to the trash (`trash`, the
- * system's); one removed or changed is written back, a text from what was kept, any other from its link in `hold`.
- * What cannot be put back is left as it is and named (`missed`): a file too large to keep, or one written over in its
- * place, which its link then holds too. → how many came back, and those missed.
- * @param {string} root @param {Snapshot} before @param {string | null} hold
- * @param {{ trash: (path: string) => Promise<void> }} o
- * @returns {Promise<{ restored: number, missed: string[] }>}
+ * How each file a turn changed (`files`, from changes) was as it began, as Studio keeps a turn (history-turns.mjs
+ * TurnFile): a text it kept, written into the turn's `hold` at the file's path for Studio to read (`text`); a file
+ * linked there as it began (`held`, with its size and time then: a file written over in its place has its link hold
+ * the new content, which Studio sees by those); none for a file the turn made; `lost` for one not kept.
+ * @param {Snapshot} before @param {string | null} hold @param {FileChange[]} files
+ * @returns {Promise<{ path: string, before: { kind: 'text' } | { kind: 'held', size: number, mtimeMs: number } | { kind: 'lost' } | null }[]>}
  */
-export async function undoTurn(root, before, hold, { trash }) {
-  const after = await snapshot(root, { canvas: before.canvas });
-  let restored = 0;
-  /** @type {string[]} */
-  const missed = [];
-  for (const path of [...new Set([...before.files.keys(), ...after.files.keys()])].sort()) {
+export async function turnBefore(before, hold, files) {
+  const out = [];
+  for (const { path } of files) {
     const was = before.files.get(path);
-    const now = after.files.get(path);
-    const to = join(root, ...path.split('/'));
-    if (was && now) {
-      if (was.text != null && now.text != null) { if (was.text === now.text) continue; }
-      else if (was.size === now.size && was.mtimeMs === now.mtimeMs) continue;
-    }
-    try {
-      /* A board path may have been replaced by a link since the turn began. Check again at restore time,
-         including its parents, before writing a saved document or sending a new one to the trash. */
-      if (path.startsWith('.film/')) {
-        for (const part of ['.film', ...(path.startsWith('.film/canvases/') ? ['.film/canvases'] : []), path]) {
-          const info = await lstat(join(root, ...part.split('/'))).catch((e) => { if (e.code !== 'ENOENT') throw e; return null; });
-          if (info && (part === path ? !info.isFile() : !info.isDirectory())) throw new Error('canvas path is linked or has changed kind');
-        }
-      }
-      if (!was) { await trash(to); restored += 1; continue; }
-      if (was.text != null) {
+    if (!was) { out.push({ path, before: null }); continue; }
+    if (was.text != null && hold) {
+      const to = join(hold, ...path.split('/'));
+      try {
         await mkdir(dirname(to), { recursive: true });
         await writeFile(to, was.text);
-        restored += 1;
-        continue;
-      }
-      const held = was.held && hold ? join(hold, ...path.split('/')) : null;
-      const kept = held ? await stat(held).catch(() => null) : null;
-      if (!held || !kept || kept.size !== was.size || kept.mtimeMs !== was.mtimeMs) { missed.push(path); continue; }
-      await mkdir(dirname(to), { recursive: true });
-      await rm(to, { force: true });
-      await link(held, to);
-      restored += 1;
-    } catch { missed.push(path); }
+        out.push({ path, before: { kind: 'text' } });
+      } catch { out.push({ path, before: { kind: 'lost' } }); }
+      continue;
+    }
+    out.push({ path, before: was.held && hold ? { kind: 'held', size: was.size, mtimeMs: was.mtimeMs } : { kind: 'lost' } });
   }
-  return { restored, missed };
+  return out;
 }

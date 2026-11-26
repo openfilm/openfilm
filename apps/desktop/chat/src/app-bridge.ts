@@ -114,11 +114,13 @@ interface AppBridge {
     describePaths(paths: string[]): Promise<Array<{ path: string; folder: boolean; size?: number } | { path: string; error: string }>>;
     /** the turns with a log and no saved record (src/chat-store.mjs unsavedTurns), but those of `except` */
     unsaved?(project: string, except?: string[]): Promise<Array<{ turnId: string; events: TurnLog['events'] }>>;
-    /** the project's files as a turn starts, kept by the app; then what the turn changed in them (src/file-changes.mjs).
-        `undoable`: the app keeps how the turn found them, which `undo` puts back (while it runs) */
+    /** the project's files as a turn starts, kept by the app; then what the turn changed in them (src/file-changes.mjs),
+        `by` the turn's agent and conversation. `undoable`: Studio keeps how the turn found them in the project's history
+        (history-turns.mjs), which `undo` takes back whenever, keeping what changed since (`kept`: files whose changes
+        made since stand) */
     snapshot(project: string, turnId: string, recover?: boolean): Promise<unknown>;
-    changes(project: string, turnId: string): Promise<{ files: FileChange[]; cut: boolean; undoable?: boolean } | null>;
-    undo?(project: string, turnId: string): Promise<{ ok: true; restored: number; missed: string[] } | { ok: false; code: 'gone' }>;
+    changes(project: string, turnId: string, by?: { agent?: string; session?: string }): Promise<{ files: FileChange[]; cut: boolean; undoable?: boolean } | null>;
+    undo?(project: string, turnId: string): Promise<{ ok: true; restored: number; missed: string[]; kept: string[] } | { ok: false; code: 'gone' | 'failed'; error?: string }>;
   };
   /** what an agent's command asks before it spends (a video clip), and what it tells the person (a provider with no
       balance left), worded by Studio: shown above the composer until answered; the command waits for a question */

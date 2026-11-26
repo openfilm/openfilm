@@ -8,7 +8,7 @@ import { filmHtml } from '../src/film-doc.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';
 
-test('a restored chat turn refreshes the canvas and clears steps that could bring its removed files back', { timeout: 90_000 }, async () => {
+test('an undone chat turn refreshes the canvas and clears steps that could bring its removed files back', { timeout: 90_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-canvas-turn-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((n) => [`OPENFILM_${n}`, process.env[`OPENFILM_${n}`]]));
@@ -39,6 +39,11 @@ test('a restored chat turn refreshes the canvas and clears steps that could brin
     assert.equal(applied.ok, true);
     await page.waitForTimeout(500);
     await note('After the turn').waitFor({ state: 'visible' });
+    /* the turn settles: the app hands it over (history-turns.mjs), the board as the turn found it in its hold */
+    const hold = join(root, '.film', 'cache', 'turn-files', 'local-canvas', '.film');
+    await mkdir(hold, { recursive: true });
+    await writeFile(join(hold, 'canvas.json'), JSON.stringify(before));
+    assert.deepEqual(await post(`/api/projects/${project.id}/history/turns/local%3Acanvas`, { files: [{ path: '.film/canvas.json', before: { kind: 'text' } }] }), { files: 1 });
     const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
     const focusBoard = () => page.locator('.react-flow__pane').click({ position: { x: 20, y: 150 } });
     await focusBoard();
@@ -46,11 +51,10 @@ test('a restored chat turn refreshes the canvas and clears steps that could brin
     await note('Before the turn').waitFor({ state: 'visible' });
     await page.keyboard.press(`${mod}+Shift+z`);
     await note('After the turn').waitFor({ state: 'visible' });
-    /* Wait for the normal board edit to save before the desktop restores this turn's files. */
+    /* Wait for the normal board edit to save before the turn is undone. */
     await page.waitForTimeout(500);
-    await post(`/api/projects/${project.id}/history/put-back`);
-    await writeFile(join(root, '.film', 'canvas.json'), JSON.stringify(before));
-    await post(`/api/projects/${project.id}/history/put-back/done`);
+    const undone = await post(`/api/projects/${project.id}/history/turns/local%3Acanvas/undo`);
+    assert.deepEqual([undone.restored, undone.missed, undone.kept], [1, [], []]);
     await note('Before the turn').waitFor({ state: 'visible' });
     await focusBoard();
     await page.keyboard.press(`${mod}+z`);

@@ -545,8 +545,20 @@ async function studioApi(path, method = 'GET', body = undefined, signal = undefi
     headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Studio answered ${res.status}`);
+  if (!res.ok) {
+    const said = await res.json().catch(() => null);
+    /* with what Studio calls it (`code`: 'gone', 'dirty'…), for the caller to tell apart */
+    throw Object.assign(new Error(said?.error ?? `Studio answered ${res.status}`), typeof said?.code === 'string' ? { code: said.code } : {});
+  }
   return res.json();
+}
+
+/** The API path of Studio's project in the folder `dir`. */
+async function projectApi(dir) {
+  const { projects } = await studioApi(ALL_PROJECTS);
+  const found = projects.find((p) => p.path === dir);
+  if (!found) throw Object.assign(new Error('not a project of Studio\'s'), { code: 'gone' });
+  return `/api/projects/${encodeURIComponent(found.id)}`;
 }
 
 /** A report the main process can copy without calling the Studio utility or an agent. */
@@ -898,10 +910,11 @@ async function start() {
     trash: (path) => shell.trashItem(path),
     tell: (channel, value) => broadcast(channel, value),
     log,
-    filmPutBack: async (dir, done = false) => {
-      const { projects } = await studioApi(ALL_PROJECTS);
-      const found = projects.find((p) => p.path === dir);
-      if (found) await studioApi(`/api/projects/${encodeURIComponent(found.id)}/history/put-back${done ? '/done' : ''}`, 'POST');
+    /* the project's turns, kept by Studio in its history (history-turns.mjs) */
+    turns: {
+      keep: async (dir, turnId, body) => studioApi(`${await projectApi(dir)}/history/turns/${encodeURIComponent(turnId)}`, 'POST', body),
+      undo: async (dir, turnId) => studioApi(`${await projectApi(dir)}/history/turns/${encodeURIComponent(turnId)}/undo`, 'POST'),
+      list: async (dir) => (await studioApi(`${await projectApi(dir)}/history/turns`)).turns,
     },
   });
   /* the tabs, drawn by each page in Studio's top bar: asked for, and told of every change (tellTabs) */

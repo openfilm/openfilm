@@ -34,6 +34,7 @@ import { mediaReferences } from '../../src/media-links.mjs';
 import { ExportError, createExports, draftApps, exportCapabilities, exportsRoot, projectSizes, renderDefaults } from './exports.mjs';
 import { MediaError, frame, loudness, mixLoudness, mixedWaveform, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, keepAside, log, recoverVersions, restoreFilm, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
+import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import * as personEdits from './person-edits.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
 import { createHistoryPreviews } from './history-previews.mjs';
@@ -251,6 +252,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   personEdits.configure({ keep: keepAside });
   /** The project at `root`'s history changed: its pages hear of it. `moved`: the folder's files changed with it. */
   const historyChanged = (/** @type {string} */ root, { moved = false } = {}) => watchers.emit(root, { type: 'history', ...(moved ? { moved: true } : {}) });
+  /* the whole folder put back as a version had it (discard, checkout): a version holds the canvas's boards too
+     (history.mjs workbenchState), so every open board reads its own again, its undo starting there */
+  const folderMoved = (/** @type {string} */ root) => { historyChanged(root, { moved: true }); watchers.emit(root, { type: 'canvas', reset: true }); };
   /* versions saved on their own (auto-versions.mjs), while the person has Auto versions on */
   const autoVersions = createAutoVersions({
     on: () => readPrefs().autoVersions,
@@ -1486,6 +1490,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/checkout  { commit, discard? }   check out a version (no version is made)
          POST   history/film      { commit }     film.html missing: only film.html put back as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
+         GET    history/turns                    an agent's turns kept (history-turns.mjs) → { turns: [{ turn, at, undone }] }
+         POST   history/turns/<turn> { agent?, session?, files }   a settled turn's changed files kept → { files }
+         POST   history/turns/<turn>/undo        what it changed taken back, what changed since kept
+                                                 → { ok, restored, missed, kept } | 404/409 { code: 'gone' }
        Every change tells the project's pages ({ type: 'history' }; `moved`: the folder's files changed, so Studio's
        state of the film is read again). While one runs, they hear how far it is ({ type: 'history-progress', op,
        phase, done, total }). */
@@ -1527,14 +1535,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* the folder goes back as a version had it: the person's edits before are not kept over it */
         personEdits.filmReplaced(project.path);
         const done = await discardChanges(project.path, { onProgress: onProgress('discard') });
-        historyChanged(project.path, { moved: true });
+        folderMoved(project.path);
         return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
       }
       if (history[0] === 'checkout' && req.method === 'POST') {
         const { commit: target, discard } = /** @type {{ commit?: string, discard?: boolean }} */ (await readJson(req));
         personEdits.filmReplaced(project.path);
         const done = await checkoutVersion(project.path, String(target ?? ''), { discard: discard === true, onProgress: onProgress('checkout') });
-        historyChanged(project.path, { moved: true });
+        folderMoved(project.path);
         /* `missing`: media of that version history no longer has (left as it is in the folder); `kept`: files the
            trash would not take (left where they are, the version checked out around them) */
         return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
@@ -1546,12 +1554,17 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         historyChanged(project.path, { moved: true });
         return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
       }
-      if (history[0] === 'put-back' && req.method === 'POST' && (history.length === 1 || (history.length === 2 && history[1] === 'done'))) {
-        /* The desktop app restores a turn's files: before, nothing of the person's is merged over them; after,
-           every open board reads its restored document, including when the turn changed no film.html. */
-        if (history.length === 1) personEdits.filmReplaced(project.path);
-        else watchers.emit(project.path, { type: 'canvas', reset: true });
-        return json(res, 200, {});
+      /* an agent's turns (history-turns.mjs): kept by the app as each settles, listed (its chat offers Undo on those), undone */
+      if (history[0] === 'turns' && history.length === 1 && req.method === 'GET') return json(res, 200, { turns: await turnsKept(project.path) });
+      if (history[0] === 'turns' && history.length === 2 && req.method === 'POST') {
+        const { agent, session, files } = /** @type {{ agent?: string, session?: string, files?: import('./history-turns.mjs').TurnFile[] }} */ (await readJson(req, 4 << 20));
+        return json(res, 200, await keepTurn(project.path, history[1], { agent, session, files: files ?? [] }));
+      }
+      if (history[0] === 'turns' && history.length === 3 && history[2] === 'undo' && req.method === 'POST') {
+        const done = await undoTurn(project.path, history[1], { filmReplaced: () => personEdits.filmReplaced(project.path) });
+        /* the boards are outside the folder's watch: every open one reads its own again */
+        if (done.boards) watchers.emit(project.path, { type: 'canvas', reset: true });
+        return json(res, 200, { ok: true, ...done });
       }
       if (history[0] === 'copy' && req.method === 'POST') {
         const { commit: target, name } = /** @type {{ commit?: string, name?: string }} */ (await readJson(req));

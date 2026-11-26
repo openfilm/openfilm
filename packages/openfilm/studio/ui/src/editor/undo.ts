@@ -5,15 +5,14 @@
  */
 import type { Clip, Film, Op } from '../api';
 import { DEFAULT_STAGE } from '../../../../src/film-doc.mjs';
+import { alike, clipsById } from '../../../../src/film-diff.mjs';
 
 /** Deep copy of plain JSON. */
 const copy = <T,>(v: T): T => structuredClone(v);
 
-/** Where each clip is: its track and its row. */
+/** Where each clip is: its track and its row, by its id (src/film-diff.mjs, as a merge and a version's summary read a film). */
 function index(film: Film) {
-  const at = new Map<string, { track: number; row: Clip }>();
-  film.tracks.forEach((track, t) => track.clips.forEach((row) => at.set(row.id, { track: t, row })));
-  return at;
+  return new Map([...clipsById(film)].map(([id, { clip, t }]) => [id, { track: t, row: clip as Clip }]));
 }
 
 /**
@@ -167,7 +166,7 @@ export function inverse(before: Film, after: Film, ops: Op[]): Op[] {
     }
     const then = old.row as Record<string, unknown>;
     const nowRow = cur.row as Record<string, unknown>;
-    const changed = [...new Set([...fieldsOf(old.row), ...fieldsOf(cur.row)])].filter((field) => JSON.stringify(then[field]) !== JSON.stringify(nowRow[field]));
+    const changed = [...new Set([...fieldsOf(old.row), ...fieldsOf(cur.row)])].filter((field) => !alike(then[field], nowRow[field]));
     if (changed.length) undo.push({ op: 'fields', clip: id, fields: Object.fromEntries(changed.map((field) => [field, field in then ? copy(then[field]) : null])) });
   }
   /* the film's keyframes the edit changed (a clip's own, as its motion was set, cut or copied) back as they were */

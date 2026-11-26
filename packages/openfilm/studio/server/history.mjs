@@ -26,9 +26,12 @@
  * Studio made is brought up to date on first use (history-migrate.mjs).
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { join, posix } from 'node:path';
+import { PLUGINS } from '../../src/plugins.mjs';
+import { namesPath } from './plugin-pages.mjs';
 import { FILM_FILE, kindOf, readFilmFile } from '../../src/film-doc.mjs';
+import { filmDiff } from '../../src/film-diff.mjs';
 import { STUDIO_STATE, clipFile, filmClosure, folderView, isMediaFile, projectFiles } from './closure.mjs';
 import { FORMAT, formatOf, markFormat, migrateHistory, upgradeHistory } from './history-migrate.mjs';
 import {
@@ -50,7 +53,7 @@ const historyDir = (/** @type {string} */ root) => join(root, TOOL_DIR, 'history
  * taken from the history's settings (its `core.worktree` is where the folder was when the history was made, and a
  * project moved or renamed since would have every call fail). Its hooks are never run (history-store.mjs gitRun).
  */
-async function git(/** @type {string} */ root, /** @type {string[]} */ args, /** @type {{ input?: string | Buffer }} */ o = {}) {
+export async function git(/** @type {string} */ root, /** @type {string[]} */ args, /** @type {{ input?: string | Buffer }} */ o = {}) {
   const gitDir = historyDir(root);
   if (!ownHistory(gitDir)) throw new HistoryError('this project\'s version history was not made by Studio, so Studio does not use it', 409);
   /* a history being made has no settings of its own to put right yet */
@@ -103,7 +106,7 @@ async function followMove(/** @type {string} */ root, /** @type {string} */ gitD
  * brought up to date when an earlier Studio made it. Returns it, open.
  * @param {string} root @param {Progress} [progress]
  */
-async function ready(root, progress) {
+export async function ready(root, progress) {
   if (!existsSync(root)) throw new HistoryError('the project\'s folder is not there', 404, 'none');
   const gitDir = historyDir(root);
   if (existsSync(gitDir) && !ownHistory(gitDir)) await rename(gitDir, `${gitDir}-from-elsewhere-${Date.now()}`);
@@ -157,7 +160,7 @@ const queues = new Map();
  * read in the middle of a switch sees half of it.
  * @template T @param {string} root @param {() => Promise<T>} job @returns {Promise<T>}
  */
-function queued(root, job) {
+export function queued(root, job) {
   const next = (queues.get(root) ?? Promise.resolve()).then(job);
   const settled = next.then(() => {}, () => {});
   queues.set(root, settled);
@@ -180,7 +183,8 @@ const NOT_KEPT = /(^|\/)(\.[^/]*|node_modules|dist|build)(\/|$)/;
 
 /**
  * The files a version of the folder at `root` holds: path → size. The film's (filmClosure), and the folder's others
- * but videos, sounds and pictures, files over UNUSED_MAX, and what NOT_KEPT says. None without a film.html.
+ * but videos, sounds and pictures, files over UNUSED_MAX, and what NOT_KEPT says; and what the workbenches show
+ * (workbenchState: the canvas's boards in .film/, with the files a board names). None without a film.html.
  * @param {string} root @returns {Promise<Map<string, number>>}
  */
 export async function versionFiles(root) {
@@ -189,7 +193,69 @@ export async function versionFiles(root) {
   for (const [path, size] of await projectFiles(root)) {
     if (!held.has(path) && !isMediaFile(path) && size <= UNUSED_MAX && !NOT_KEPT.test(path)) held.set(path, size);
   }
+  for (const [path, size] of await workbenchState(root)) if (!held.has(path)) held.set(path, size);
   return held;
+}
+
+/* the most a workbench's state names of the project's files, and the largest state file read for them */
+const STATE_REFS_MAX = 5000;
+const STATE_READ_MAX = 8 << 20;
+
+/**
+ * What the workbenches show of the folder at `root` that a version would otherwise leave out, as it is in a dot folder
+ * (OpenFilm's plugins' `opens`: the canvas's `.film/canvas.json` and `.film/canvases/*.json`), and every file of the
+ * project such a file names (a string in it that is the path of one: the pictures and videos a board shows), media
+ * too. So a version is the boards as they were, with what is on them. path → size.
+ * @param {string} root @returns {Promise<Map<string, number>>}
+ */
+export async function workbenchState(root) {
+  /** @type {Map<string, number>} */
+  const out = new Map();
+  const patterns = [...new Set(PLUGINS.flatMap((p) => p.opens ?? []))].filter((pattern) => pattern.split('/').some((part) => part.startsWith('.')));
+  for (const pattern of patterns) {
+    const parts = pattern.split('/');
+    const wild = parts.findIndex((part) => /[*?]/.test(part));
+    /* a file named: just it */
+    if (wild < 0) {
+      const found = await stat(join(root, pattern)).catch(() => null);
+      if (found?.isFile()) out.set(pattern, found.size);
+      continue;
+    }
+    /* walked from what the pattern names before its first wildcard (its dot folder: never the whole project), only as
+       deep as the pattern goes (`**`: a few folders), never into Studio's history and caches */
+    const deepest = parts.includes('**') ? 4 : parts.length - wild - 1;
+    const walk = async (/** @type {string} */ rel, depth = 0) => {
+      if (rel.split('/').some((part) => part === 'history' || part === 'cache')) return;
+      const entries = await readdir(join(root, rel), { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        const path = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) { if (depth < deepest) await walk(path, depth + 1); }
+        else if (e.isFile() && namesPath(pattern, path)) out.set(path, (await stat(join(root, path)).catch(() => null))?.size ?? 0);
+      }
+    };
+    await walk(parts.slice(0, wild).join('/'));
+  }
+  /* the project's files a state file names */
+  for (const [path, size] of [...out]) {
+    if (!path.endsWith('.json') || size > STATE_READ_MAX) continue;
+    let value;
+    try { value = JSON.parse(await readFile(join(root, path), 'utf8')); } catch { continue; }
+    /** @type {Set<string>} */
+    const named = new Set();
+    const visit = (/** @type {unknown} */ v) => {
+      if (named.size >= STATE_REFS_MAX) return;
+      if (typeof v === 'string') { if (/^[^/\\:]+(\/[^/\\]+)*$/.test(v) && !v.split('/').includes('..') && /\.[a-z0-9]{1,8}$/i.test(v)) named.add(v); }
+      else if (Array.isArray(v)) for (const x of v) visit(x);
+      else if (v && typeof v === 'object') for (const x of Object.values(v)) visit(x);
+    };
+    visit(value);
+    for (const ref of named) {
+      if (out.has(ref) || NOT_KEPT.test(ref)) continue;
+      const found = await stat(join(root, ref)).catch(() => null);
+      if (found?.isFile()) out.set(posix.normalize(ref), found.size);
+    }
+  }
+  return out;
 }
 
 /** @typedef {{ path: string, change: 'added' | 'modified' | 'deleted' }} Change */
@@ -224,18 +290,18 @@ async function filmAt(/** @type {string} */ root, /** @type {string | null} */ r
   return git(root, ['show', `${rev}:${FILM_FILE}`]).catch(() => '');
 }
 
-/** The clips of a film.html text by id: what each is (a picture or a sound), its file, and all it says, to compare. */
+/** A film.html text read (null: none, or one that does not read), and its clips by id: a picture or a sound, its file. */
 function clipsOf(/** @type {string} */ text) {
-  /** @type {Map<string, { sound: boolean, file: string, said: string }>} */
+  /** @type {Map<string, { sound: boolean, file: string }>} */
   const clips = new Map();
   const doc = text.trim() ? readFilmFile(text).doc : null;
   for (const track of doc?.tracks ?? []) {
     for (const clip of track.clips) {
       const src = String(clip.src);
-      clips.set(clip.id, { sound: kindOf(clip) === 'sound', file: clipFile(src) ?? src, said: JSON.stringify(clip) });
+      clips.set(clip.id, { sound: kindOf(clip) === 'sound', file: clipFile(src) ?? src });
     }
   }
-  return { clips, stage: doc ? `${doc.stage.w}x${doc.stage.h}` : '' };
+  return { film: /** @type {import('./ops.mjs').FilmValue | null} */ (doc), clips };
 }
 
 /**
@@ -260,19 +326,17 @@ async function summarize(root, from, to, paths) {
   const after = clipsOf(await filmAt(root, to));
   const changed = new Set(paths);
   const counts = () => ({ added: 0, removed: 0, edited: 0 });
+  /* by clip, as a merge and an undo tell it (src/film-diff.mjs); a clip whose file changed is edited too */
+  const diff = filmDiff(before.film, after.film);
   /** @type {Summary} */
-  const summary = { scenes: counts(), sounds: counts(), stage: Boolean(from) && before.stage !== after.stage, other: false };
-  const files = new Set();
-  for (const [id, clip] of after.clips) {
-    files.add(clip.file);
-    const was = before.clips.get(id);
-    const tally = clip.sound ? summary.sounds : summary.scenes;
-    if (!was) tally.added += 1;
-    else if (was.said !== clip.said || changed.has(clip.file)) tally.edited += 1;
-  }
-  for (const [id, clip] of before.clips) {
-    if (!after.clips.has(id)) (clip.sound ? summary.sounds : summary.scenes).removed += 1;
-  }
+  const summary = { scenes: counts(), sounds: counts(), stage: Boolean(from) && diff.stage, other: false };
+  const tally = (/** @type {{ sound: boolean } | undefined} */ clip) => (clip?.sound ? summary.sounds : summary.scenes);
+  for (const id of diff.added) tally(after.clips.get(id)).added += 1;
+  for (const id of diff.removed) tally(before.clips.get(id)).removed += 1;
+  const edited = new Set(diff.edited);
+  for (const [id, clip] of after.clips) if (before.clips.has(id) && changed.has(clip.file)) edited.add(id);
+  for (const id of edited) tally(after.clips.get(id)).edited += 1;
+  const files = new Set([...after.clips.values()].map((clip) => clip.file));
   summary.other = paths.some((path) => path !== FILM_FILE && !files.has(path) && PICTURE.test(path) && !path.startsWith(`${TOOL_DIR}/`));
   return summary;
 }
@@ -561,7 +625,7 @@ export function saveVersion(root, { message = '', kind, onProgress } = {}) {
  * in the folder still, so it counts as a change until the person deletes it (Studio says so).
  * @param {string} root @param {string} path @param {Kept[]} kept
  */
-async function toTrash(root, path, kept) {
+export async function toTrash(root, path, kept) {
   try { await moveToTrash(join(root, path)); } catch (e) {
     const { message, extra } = /** @type {Error & { extra?: Record<string, unknown> }} */ (e);
     kept.push({ path, error: message, ...(extra?.code === 'recycle' ? { recycle: extra } : {}) });

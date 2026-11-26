@@ -124,7 +124,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     describePaths: (paths) => ipcRenderer.invoke('desktop:chat:paths', { paths }),
     unsaved: (project, except) => ipcRenderer.invoke('desktop:chat:unsaved', { project, except }),
     snapshot: (project, turnId, recover) => ipcRenderer.invoke('desktop:chat:snapshot', { project, turnId, recover }),
-    changes: (project, turnId) => ipcRenderer.invoke('desktop:chat:changes', { project, turnId }),
+    changes: (project, turnId, by) => ipcRenderer.invoke('desktop:chat:changes', { project, turnId, agent: by?.agent, session: by?.session }),
     undo: (project, turnId) => ipcRenderer.invoke('desktop:chat:undo', { project, turnId }),
   },
   /* the composer's Skills button (skills-ipc.mjs) */

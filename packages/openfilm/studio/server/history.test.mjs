@@ -94,6 +94,37 @@ test('a file a page names by a path it builds in code is kept, wherever it is', 
   assert.deepEqual(readFileSync(join(root, 'assets', 'fonts', 'Archivo-VF.ttf')), font, 'it comes back');
 });
 
+test('a version holds the canvas\'s boards and what is on them, media too, and puts them back', async () => {
+  const root = project();
+  mkdirSync(join(root, '.film', 'canvases'));
+  mkdirSync(join(root, 'assets'));
+  writeFileSync(join(root, 'assets', 'still.png'), randomBytes(2000));
+  writeFileSync(join(root, 'assets', 'take.mp4'), randomBytes(4000));
+  writeFileSync(join(root, 'assets', 'loose.png'), randomBytes(1000));
+  const board = { nodes: [
+    { id: 'a', x: 0, y: 0, path: 'assets/still.png' },
+    { id: 'b', x: 1, y: 0, make: 'video', versions: ['assets/take.mp4'], path: 'assets/take.mp4' },
+    { id: 'c', x: 2, y: 0, text: 'a note, not a file: see notes.md or ../outside.png' },
+  ], edges: [] };
+  writeFileSync(join(root, '.film', 'canvas.json'), JSON.stringify(board));
+  writeFileSync(join(root, '.film', 'canvases', 'second.json'), JSON.stringify({ nodes: [], edges: [] }));
+  writeFileSync(join(root, '.film', 'canvas-made.json'), '{"made":[]}');
+  await saveVersion(root, { message: 'Boards' });
+  const held = tracked(root);
+  for (const path of ['.film/canvas.json', '.film/canvases/second.json', 'assets/still.png', 'assets/take.mp4']) assert.ok(held.includes(path), path);
+  assert.ok(!held.includes('assets/loose.png'), 'a picture neither the film nor a board shows is still not kept');
+  assert.ok(!held.includes('.film/canvas-made.json'), 'what boards made is a log of Studio\'s, not a board');
+  const still = readFileSync(join(root, 'assets', 'still.png'));
+  writeFileSync(join(root, '.film', 'canvas.json'), JSON.stringify({ nodes: [], edges: [] }));
+  rmSync(join(root, 'assets', 'still.png'));
+  assert.deepEqual((await status(root)).changes.files.map((f) => [f.path, f.change]),
+    [['.film/canvas.json', 'modified'], ['assets/still.png', 'deleted'], ['assets/take.mp4', 'deleted']], 'a board emptied is a change');
+  await discardChanges(root);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, '.film', 'canvas.json'), 'utf8')), board, 'the board as it was');
+  assert.deepEqual(readFileSync(join(root, 'assets', 'still.png')), still, 'with what it showed, byte for byte');
+  assert.equal((await status(root)).changes, null);
+});
+
 test('what changed is told as the film too: scenes and sounds added, removed and edited', async () => {
   const root = project();
   mkdirSync(join(root, 'end'));

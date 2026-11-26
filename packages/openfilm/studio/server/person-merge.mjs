@@ -13,6 +13,11 @@
  */
 import { createHash } from 'node:crypto';
 import { readFilm } from '../../src/film-doc.mjs';
+import { FLAGS, NONE, alike, canon, captionsUnit, clipUnits, clipsById as byId, differing, entryName, entryOf, isRecord, loneEntries, orDefault, unitsOf } from '../../src/film-diff.mjs';
+
+/* what a film's units are and how two films differ in them are the film's own (src/film-diff.mjs), shared with
+   the history's summaries and the editor's undo; these stay named here for what imports them from here */
+export { NONE, alike, canon, differing, unitsOf };
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue @typedef {import('./ops.mjs').Clip} Clip @typedef {import('./ops.mjs').Track} Track */
 /**
@@ -22,88 +27,10 @@ import { readFilm } from '../../src/film-doc.mjs';
  * @typedef {{ has: (k: string) => boolean, all: Set<string>, mine: (k: string) => boolean, forPerson: Set<string> }} Doubt
  */
 
-/** A value as one string, its objects' keys sorted, so two equal values read the same; `NONE` for none. */
-export const NONE = '-';
-export function canon(/** @type {unknown} */ v) {
-  if (v === undefined) return NONE;
-  return JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x)
-    ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
-}
 export const hashOf = (/** @type {string | Buffer} */ v) => createHash('sha256').update(v).digest('hex').slice(0, 24);
 
-const isRecord = (/** @type {unknown} */ v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-/**
- * Two values alike: numbers within float noise of each other, objects and lists alike in every part.
- * @param {unknown} a @param {unknown} b @returns {boolean}
- */
-export function alike(a, b) {
-  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => alike(x, b[i]));
-  if (isRecord(a) && isRecord(b)) {
-    const keys = new Set([...Object.keys(/** @type {object} */ (a)), ...Object.keys(/** @type {object} */ (b))]);
-    return [...keys].every((k) => alike(/** @type {any} */ (a)[k], /** @type {any} */ (b)[k]));
-  }
-  return a === b;
-}
-
-/** An overrides entry's name: what it points at. The entry without `at` is the clip's own (its fades). */
-const entryName = (/** @type {Record<string, unknown>} */ e) => (e && 'at' in e ? JSON.stringify([e.at, e.n ?? null, e.copy ?? null]) : '');
-const FLAGS = /** @type {const} */ (['locked', 'hidden', 'muted']);
-/** A caption track as one unit: its `<track>` (SPEC §1 Captions) and the track's flags; undefined for a track of clips. */
-const captionsUnit = (/** @type {Track} */ t) => (t.captions ? { ...t.captions, ...Object.fromEntries(FLAGS.filter((f) => t[f]).map((f) => [f, true])) } : undefined);
 /** Whether a track holds one of `ids`: a clip's id, or its caption track's file. */
 const holds = (/** @type {Track} */ t, /** @type {Set<string>} */ ids) => t.clips.some((c) => ids.has(c.id)) || Boolean(t.captions && ids.has(t.captions.src));
-/** A clip's fields that have a value when left out (film.html writes none for it): left out and that value are alike. */
-const DEFAULTS = /** @type {Record<string, unknown>} */ ({ at: 0, volume: 1, speed: 1 });
-const orDefault = (/** @type {string} */ key, /** @type {unknown} */ v) => (v === undefined ? DEFAULTS[key] : v);
-
-/* ── units: what is merged one by one ─────────────────────────────────────── */
-
-/**
- * The film's units, by name: `clip␀id` (there), `field␀id␀name`, `box␀id␀key`, `attrs␀id␀key`, `entry␀id␀name` (there),
- * `prop␀id␀name␀prop`, `style␀id␀name␀key`, `track␀id` (the clips it shares a track with), `flag␀id␀flag` (its
- * track's), `captions␀src` (a caption track, by its file: its `<track>` and flags), `order` (the tracks, each as its
- * clips), `stage`. What two versions differ by; what a note names.
- * @param {FilmValue} film @returns {Map<string, unknown>}
- */
-export function unitsOf(film) {
-  /** @type {Map<string, unknown>} */
-  const out = new Map();
-  out.set('stage', film.stage);
-  out.set('order', film.tracks.map((t) => t.clips.map((c) => c.id).sort()));
-  for (const track of film.tracks) {
-    if (track.captions) out.set(`captions\0${track.captions.src}`, captionsUnit(track));
-    const ids = track.clips.map((c) => c.id);
-    for (const clip of track.clips) {
-      const id = clip.id;
-      out.set(`clip\0${id}`, true);
-      out.set(`track\0${id}`, ids.filter((x) => x !== id).sort());
-      for (const f of FLAGS) if (track[f]) out.set(`flag\0${id}\0${f}`, true);
-      clipUnits(clip, out);
-    }
-  }
-  return out;
-}
-
-/** A clip's own units (its fields, its box's and attributes' keys, its overrides), into `out`. */
-function clipUnits(/** @type {Clip} */ clip, /** @type {Map<string, unknown>} */ out) {
-  const id = clip.id;
-  for (const [key, v] of Object.entries(clip)) {
-    if (key === 'id') continue;
-    if ((key === 'box' || key === 'attrs') && isRecord(v)) for (const [k, x] of Object.entries(/** @type {object} */ (v))) out.set(`${key}\0${id}\0${k}`, x);
-    else if (key === 'overrides' && Array.isArray(v)) {
-      for (const e of v) {
-        const name = entryName(e);
-        out.set(`entry\0${id}\0${name}`, true);
-        for (const [p, x] of Object.entries(e ?? {})) {
-          if (p === 'style' && isRecord(x)) for (const [k, s] of Object.entries(/** @type {object} */ (x))) out.set(`style\0${id}\0${name}\0${k}`, s);
-          else out.set(`prop\0${id}\0${name}\0${p}`, x);
-        }
-      }
-    } else if (!alike(v, DEFAULTS[key])) out.set(`field\0${id}\0${key}`, v);
-  }
-  return out;
-}
 
 /* ── films as kept among versions ─────────────────────────────────────────── */
 
@@ -246,35 +173,7 @@ function unitsApart(/** @type {Clip} */ a, /** @type {Clip} */ b) {
   return { keys, n: keys.length - [...entries].filter((e) => !ua.has(e)).length };
 }
 
-/**
- * The units two films' units differ in, a clip one lacks as that clip alone, leaving out where clips are (a clip's
- * track, the tracks' order: they follow from the clips).
- * @param {Map<string, unknown>} a @param {Map<string, unknown>} b
- */
-export function differing(a, b) {
-  const clipOf = (/** @type {string} */ k) => k.split('\0')[1];
-  const lone = new Set(/** @type {string[]} */ ([]));
-  for (const k of a.keys()) if (k.startsWith('clip\0') && !b.has(k)) lone.add(clipOf(k));
-  for (const k of b.keys()) if (k.startsWith('clip\0') && !a.has(k)) lone.add(clipOf(k));
-  const out = [...lone].map((id) => `clip\0${id}`);
-  const entries = loneEntries(a, b);
-  for (const k of new Set([...a.keys(), ...b.keys()])) {
-    if (/^(clip|track)\0|^order$/.test(k) || lone.has(clipOf(k)) || entries.has(entryOf(k))) continue;
-    if (!alike(a.get(k), b.get(k))) out.push(k);
-  }
-  return [...out, ...entries];
-}
 
-/** The overrides entry a unit is of (`entry␀id␀name`), or ''. */
-const entryOf = (/** @type {string} */ k) => (/^(prop|style)\0/.test(k) ? `entry\0${k.split('\0').slice(1, 3).join('\0')}` : '');
-/** The overrides entries only one of two films' units has, of clips both have: each counts once, not its properties. */
-function loneEntries(/** @type {Map<string, unknown>} */ a, /** @type {Map<string, unknown>} */ b) {
-  const out = new Set(/** @type {string[]} */ ([]));
-  const both = (/** @type {string} */ k) => a.has(`clip\0${k.split('\0')[1]}`) && b.has(`clip\0${k.split('\0')[1]}`);
-  for (const k of a.keys()) if (k.startsWith('entry\0') && !b.has(k) && both(k)) out.add(k);
-  for (const k of b.keys()) if (k.startsWith('entry\0') && !a.has(k) && both(k)) out.add(k);
-  return out;
-}
 
 /**
  * How far a write's units (`a`) are from a version's (`b`): a unit one lacks counts once; a clip or overrides entry
@@ -735,13 +634,6 @@ function moved(film, base, stable) {
   return out;
 }
 
-/** The clips of `film` by id: each with its track. */
-function byId(/** @type {FilmValue} */ film) {
-  /** @type {Map<string, { clip: Clip, t: number }>} */
-  const out = new Map();
-  film.tracks.forEach((track, t) => track.clips.forEach((clip) => out.set(clip.id, { clip, t })));
-  return out;
-}
 
 /** One clip both have: merged field by field, its box and attributes key by key, its overrides entry by entry. */
 function mergeClip(/** @type {string} */ id, /** @type {Clip | undefined} */ b, /** @type {Clip} */ o, /** @type {Clip} */ w, /** @type {Set<string>} */ kept, /** @type {FilmValue['stage']} */ stage, /** @type {Doubt} */ doubt) {

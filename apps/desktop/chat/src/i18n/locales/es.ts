@@ -450,10 +450,12 @@ export const es: Words = {
   undo: {
     button: 'Deshacer',
     title: '¿Deshacer este turno?',
-    description: 'Los archivos del proyecto vuelven a como estaban antes de él, también lo cambiado después en Studio. El turno sale del chat y su mensaje vuelve al cuadro de abajo, para enviarlo de nuevo.',
+    description: 'Lo que este turno cambió en los archivos del proyecto vuelve a como estaba antes de él; lo que cambiaste después en Studio se queda. El turno sale del chat y su mensaje vuelve al cuadro de abajo, para enviarlo de nuevo.',
     confirm: 'Deshacer',
     cancel: 'Cancelar',
-    gone: 'Este turno ya no se puede deshacer: los archivos de antes solo se guardan mientras OpenFilm está abierto.',
+    gone: 'Este turno ya no se puede deshacer: el historial del proyecto ya no tiene los archivos de antes de él.',
     missed: 'Deshecho, salvo {names}: no se pudieron dejar como estaban.',
+    kept: 'Deshecho. {names} cambiaron otra vez después de este turno: esos cambios se quedan.',
+    failed: 'Este turno no se pudo deshacer: {error}',
   },
 };

@@ -451,10 +451,12 @@ export const enUS = {
   undo: {
     button: 'Undo',
     title: 'Undo this turn?',
-    description: 'The project\'s files go back to how they were before it, including anything changed in Studio since. The turn leaves the chat and its message goes back into the box below, to send again.',
+    description: 'What this turn changed in the project\'s files goes back to how it was before it; what you changed in Studio since stays. The turn leaves the chat and its message goes back into the box below, to send again.',
     confirm: 'Undo',
     cancel: 'Cancel',
-    gone: 'This turn can no longer be undone: the files from before it are only kept while OpenFilm is open.',
+    gone: 'This turn can no longer be undone: the project\'s history no longer has the files from before it.',
     missed: 'Undone, except {names}: they could not be put back as they were.',
+    kept: 'Undone. {names} changed again after this turn: those changes stay.',
+    failed: 'This turn could not be undone: {error}',
   },
 };

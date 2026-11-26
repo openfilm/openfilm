@@ -107,28 +107,38 @@ test('in Studio: the person edits while the agent writes film.html whole from an
   shown.close();
 });
 
-test('a chat turn undone: the film goes back as the turn found it, with what the turn added and any edit made on it gone', { timeout: 30_000 }, async () => {
+test('a chat turn undone: what the turn added goes, the person\'s edit made since stays, and the film is not written again', { timeout: 30_000 }, async () => {
   const { project: made } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Undone') } })).json();
-  const found = filmHtml(F());
+  const found = filmHtml(F([page('title')]));
   writeFileSync(join(made.path, 'film.html'), found);
   const shown = watch(made.id);
   await new Promise((r) => { shown.onopen = r; });
   await pause(300);
-  writeFileSync(join(made.path, 'film.html'), filmHtml(F([page('title')])));
+  /* the turn adds a clip; as it settles, the app hands it over (history-turns.mjs), the film as it found it in its hold */
+  writeFileSync(join(made.path, 'film.html'), filmHtml(F([page('title'), page('end', { at: 5 })])));
   await pause(400);
-  assert.deepEqual(clips(made.path).map((c) => c.id), ['title']);
+  const hold = join(made.path, '.film', 'cache', 'turn-files', 'local-u1');
+  mkdirSync(hold, { recursive: true });
+  writeFileSync(join(hold, 'film.html'), found);
+  const kept = await api(`/api/projects/${made.id}/history/turns/local%3Au1`, { method: 'POST', body: { agent: 'claude', files: [{ path: 'film.html', before: { kind: 'text' } }] } });
+  assert.deepEqual(await kept.json(), { files: 1 });
+  assert.deepEqual((await (await api(`/api/projects/${made.id}/history/turns`)).json()).turns.map((t) => [t.turn, t.undone]), [['local:u1', false]]);
+  /* the person, after it: the title moved */
   const now = await (await api(`/api/projects/${made.id}`)).json();
   const edited = await api(`/api/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [{ op: 'props', edits: [{ clip: 'title', prop: 'at', value: 2 }] }] } });
   assert.equal(edited.status, 200);
   await pause(300);
 
-  assert.equal((await api(`/api/projects/${made.id}/history/put-back`, { method: 'POST' })).status, 200);
-  writeFileSync(join(made.path, 'film.html'), found);
+  const undone = await api(`/api/projects/${made.id}/history/turns/local%3Au1/undo`, { method: 'POST' });
+  assert.deepEqual(await undone.json(), { ok: true, restored: 1, missed: [], kept: [], boards: false });
   await settleProjectFilm(made.path);
   await pause(500);
+  assert.deepEqual(clips(made.path).map((c) => [c.id, c.at ?? 0]), [['title', 2]], 'the turn\'s clip gone, the person\'s edit kept');
+  const written = readFileSync(join(made.path, 'film.html'), 'utf8');
+  await pause(400);
   shown.close();
-  assert.deepEqual(clips(made.path), [], 'the film as the turn found it');
-  assert.equal(readFileSync(join(made.path, 'film.html'), 'utf8'), found, 'the file itself, not merged and written again');
+  assert.equal(readFileSync(join(made.path, 'film.html'), 'utf8'), written, 'Studio took it as its own: not merged and written again');
+  assert.equal((await api(`/api/projects/${made.id}/history/turns/local%3Au1/undo`, { method: 'POST' })).status, 409, 'once');
 });
 
 test('A, B: a clip the agent renamed is not doubled; one the person changed and an older copy lacks stays, and the agent is told', async () => {

@@ -871,13 +871,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       stopKeeping();
       const done = settleLocalTurn(meta, turn, patch);
       const comparison = ready.then(async (taken) => {
-        const found = taken ? await app.chat.changes(project.path, id).catch(() => null) : null;
+        const found = taken ? await app.chat.changes(project.path, id, { agent: meta.agent, session: meta.sessionId }).catch(() => null) : null;
         const fileChanges = found?.files ?? [];
         if (!fileChanges.length || runningLocalTurns(meta.projectId).some((entry) => entry.id === id)) return;
         const kept: Turn & TurnFileChanges = { ...done, fileChanges };
         saveLocalAgentTurn(meta.projectId, kept, turn.items);
-        /* the files as the turn found them, kept by the app: its footer's Undo. Not kept with the turn: the app keeps
-           them only while it runs */
+        /* the files as the turn found them, kept by Studio in the project's history: its footer's Undo. Not kept with
+           the turn: the chat asks Studio which turns it keeps as it loads (desktop:chat:load) */
         const undoable = found?.undoable === true;
         setTurns((list) => list.map((item) => (item.id === id ? { ...item, fileChanges, ...(undoable ? { undoable } : {}) } : item)));
       });
@@ -959,20 +959,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const undone = React.useRef(new Set<string>());
   const undoneNote = (conversation: string): string => {
     if (!undone.current.delete(conversation)) return '';
-    return '\n\n<studio_note>The person undid your last turn: the project\'s files are back as they were before it, and its message is out of the chat.</studio_note>';
+    return '\n\n<studio_note>The person undid your last turn: what it changed in the project\'s files is back as it was before it (changes made since, by the person or anyone, kept), and its message is out of the chat.</studio_note>';
   };
   /**
-   * Undo the conversation's last turn: the files as it found them (the app keeps them while it runs), the turn out of
-   * the conversation, and its message back in the composer, its pills too (a file brought in is not kept: its pill goes).
+   * Undo the conversation's last turn: what it changed in the files taken back as it found them (Studio keeps that in
+   * the project's history; what changed since stays), the turn out of the conversation, and its message back in the
+   * composer, its pills too (a file brought in is not kept: its pill goes).
    */
   const undoTurn = async (entry: ProjectVersion): Promise<void> => {
     const done = await app.chat.undo?.(project.path, entry.assetId).catch(() => null);
-    if (!done?.ok) { setFollowUpError(t('undo.gone')); return; }
+    if (!done?.ok) { setFollowUpError(done?.code === 'failed' ? t('undo.failed').replace('{error}', done.error ?? '') : t('undo.gone')); return; }
     undoLocalAgentTurn(projectKey, entry.assetId);
     setTurns((list) => list.filter((item) => item.id !== entry.assetId));
     touchSession(sessionId, (s) => ({ turns: Math.max(0, s.turns - 1) }));
     undone.current.add(sessionId);
-    setFollowUpError(done.missed.length ? t('undo.missed').replace('{names}', done.missed.slice(0, 3).join(', ') + (done.missed.length > 3 ? ` (+${done.missed.length - 3})` : '')) : null);
+    const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
+    const kept = done.kept ?? [];
+    setFollowUpError(done.missed.length ? t('undo.missed').replace('{names}', names(done.missed)) : kept.length ? t('undo.kept').replace('{names}', names(kept)) : null);
     const display = entry.promptDisplay ?? { text: entry.prompt, references: [] };
     const studio = new Map<string, Reference>();
     const files: PromptReference[] = [];
