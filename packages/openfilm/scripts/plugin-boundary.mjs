@@ -77,16 +77,20 @@ const lines = (/** @type {Iterable<string>} */ files) => [...files].reduce((n, f
 
 /* ── the page ─────────────────────────────────────────────────────────────── */
 
-const workbenches = readdirSync(join(UI, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+/* the workbenches: those moved to their plugin's folder (`plugins/<name>/src/index.tsx`, studio/ui/workbenches.ts) and
+   those still in the editor's (`studio/ui/src/plugins/<name>/`) */
+const moved = readdirSync(join(PKG, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(PKG, 'plugins', e.name, 'src', 'index.tsx'))).map((e) => e.name);
+const workbenches = [...new Set([...moved, ...readdirSync(join(UI, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)])].sort();
 /* a workbench's entry: its index, or, one without (the color workbench, drawn from its plugin's own element), its files */
 const entriesOf = (/** @type {string} */ name) => {
+  if (moved.includes(name)) return [join(PKG, 'plugins', name, 'src', 'index.tsx')];
   const index = resolveImport(join(UI, 'plugins', name, 'x'), './index');
   return index ? [index] : sources(join(UI, 'plugins', name), /\.tsx?$/);
 };
 const ENTRIES = new Map(workbenches.map((name) => [name, entriesOf(name)]));
 const isEntry = (/** @type {string} */ file) => [...ENTRIES.values()].some((list) => list.includes(file));
 /* the public modules a plugin's element may import by name (workbenches.ts SHARED), as files */
-const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'film/index.ts'].map((p) => join(UI, p));
+const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'studio/ui.ts', 'film/index.ts'].map((p) => join(UI, p));
 const isPublic = (/** @type {string} */ file) => PUBLIC.includes(file);
 
 /* the shell's own: from main.tsx, never into a workbench's entry (the shell loads those by name, as any plugin's) */

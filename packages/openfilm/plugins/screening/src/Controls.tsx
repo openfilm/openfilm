@@ -4,9 +4,8 @@
  */
 import * as React from 'react';
 import { Check } from 'lucide-react';
-import { Tooltip } from '@/components/Tooltip';
-import { mediaButton, SpeedFace } from '@/components/player-controls/MediaButtons';
-import { PLAYBACK_SPEEDS } from '@/lib/playback-speed';
+import { Tooltip } from 'openfilm/studio/ui';
+import { mediaButton, PLAYBACK_SPEEDS, SpeedFace } from 'openfilm/film';
 
 /** A bare icon button of the row (the player's look), with Studio's tooltip. */
 export const Btn = React.forwardRef<HTMLButtonElement, { label: string; onClick: () => void; active?: boolean; children: React.ReactNode } & React.HTMLAttributes<HTMLButtonElement>>(

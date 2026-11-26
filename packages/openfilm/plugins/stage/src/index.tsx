@@ -1,5 +1,7 @@
 /**
- * The stage, as the element its plugin brings (plugins/stage: its package.json's `browser`). Three blocks: the
+ * The stage, as the element its plugin brings (plugins/stage: its package.json's `browser`), built with the editor's
+ * page from this folder (studio/ui/workbenches.ts) and drawn with Studio's public modules only (`openfilm/studio`,
+ * `openfilm/studio/react`). Three blocks: the
  * viewfinder (the shot as its camera sees it, played live), the view from above (the set's footprint, every path, who
  * and the camera at this moment) and the shots. The shot itself is drawn by `stage/lib/viewer.html`, served with the
  * project's files on their own origin, where its three.js runs: this element keeps the moment, the playing and what
@@ -13,12 +15,10 @@ import { StrictMode } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { Clapperboard, LoaderCircle, Pause, Play } from 'lucide-react';
-import { addPluginWords, useT } from '../../i18n';
-import { parseLink } from '../../lib/links';
-import { chat, open, pluginApi, toast } from '../../studio';
-import { useBlock, useProject, useProvide } from '../../studio/react';
+import { addPluginWords, chat, links, open, pluginApi, toast } from 'openfilm/studio';
+import { useBlock, useProject, useProvide, useT } from 'openfilm/studio/react';
 
-addPluginWords('stage', import.meta.glob('../../../../../plugins/stage/i18n/*.json', { eager: true, import: 'default' }));
+addPluginWords('stage', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 
 const api = pluginApi('stage');
 const FRAME = 1 / 24;
@@ -160,7 +160,7 @@ function Stage({ projectId, owner }: { projectId: string; owner: string }) {
   useProvide(owner, {
     opens: ['stage/**'],
     show: (link) => {
-      const parsed = parseLink(link);
+      const parsed = links.parse(link);
       const name = /^stage\/([^/]+)\//.exec(parsed?.path ?? '')?.[1];
       if (name) setPicked(name);
       const at = /(?:^|&)t=([\d.]+)/.exec(parsed?.fragment ?? '')?.[1];

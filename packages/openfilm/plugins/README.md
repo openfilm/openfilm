@@ -462,7 +462,19 @@ turn back by lines.
 
 `openfilm/studio/react` is the same for an element drawn with React: `useProject(id)` (the project's `get()`, drawn again as it
 changes), `useProvide(name, workbench)`, `useCommand(listener)`, `useTopBar(owner, tools)` and `useBlock(owner, id)` (a
-block drawn while the component is there: its `slot`, to draw into with `createPortal`, and whether it is `shown`).
+block drawn while the component is there: its `slot`, to draw into with `createPortal`, and whether it is `shown`), and
+`useT()`, the person's language: `t('plugin.<id>.<key>')` says a word of the plugin's own, brought with
+`addPluginWords(id, files)` from `openfilm/studio` (its `i18n/<language>.json`, as a bundler's glob gives them; English
+where a language lacks one). `project(id).film.subscribe(listener)` tells it each time film.html changed, whoever wrote it.
+
+`openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`), so a workbench looks and behaves as the
+editor does; `openfilm/film` the film's player controls (`FullscreenButton`, `VolumeControl`, `Icon` with `PATH_PLAY` and
+`PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as the edit and Screening use them.
+
+OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with
+the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would. A test holds them
+to it (scripts/plugin-boundary.test.mjs): what one needs of Studio that these do not give is added to them, not reached
+for in the editor's insides.
 
 The import map also names `react`, `react/jsx-runtime`, `react-dom` and `react-dom/client`: Studio's own copy. An element that
 imports them by those names draws with the same React as Studio. It may bundle its own React instead; it then uses

@@ -13,9 +13,12 @@ import { fileURLToPath } from 'node:url';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-/** OpenFilm's own plugins, each a folder (src/plugins.mjs), and the sources of the workbenches they bring. */
+/** OpenFilm's own plugins, each a folder (src/plugins.mjs), and the sources of the workbenches they bring: in the
+    plugin's own folder (`plugins/<name>/src/index.tsx`, importing Studio by its public modules alone), or, for one not
+    moved there yet, in the editor's (`src/plugins/<name>/index.tsx`). */
 const PLUGINS = at('../../plugins/');
 const SOURCES = at('./src/plugins/');
+const sourceOf = (name: string): string | null => [join(PLUGINS, name, 'src', 'index.tsx'), join(SOURCES, name, 'index.tsx')].find((path) => existsSync(path)) ?? null;
 
 /**
  * The page's own copy of a package, as an entry: `openfilm-page-copy:react` is a module that exports what `react`
@@ -75,8 +78,8 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
   }).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const out = new Map<string, { src: string; withPage: boolean }>();
   for (const { id, browser, name, amongPanels } of named) {
-    const src = join(SOURCES, name, 'index.tsx');
-    if (!existsSync(src)) throw new Error(`plugins/${id}/${browser} names openfilm/workbench/${name}, which has no source: studio/ui/src/plugins/${name}/index.tsx`);
+    const src = sourceOf(name);
+    if (!src) throw new Error(`plugins/${id}/${browser} names openfilm/workbench/${name}, which has no source: plugins/${name}/src/index.tsx or studio/ui/src/plugins/${name}/index.tsx`);
     out.set(name, { src, withPage: (out.get(name)?.withPage ?? false) || amongPanels });
   }
   return out;
@@ -90,6 +93,8 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
 const SHARED: Record<string, [string, string]> = {
   'openfilm/studio': ['studio', at('./src/studio/index.ts')],
   'openfilm/studio/react': ['studio-react', at('./src/studio/react.ts')],
+  /* Studio's own controls for an element drawn with React (Tooltip…) */
+  'openfilm/studio/ui': ['studio-ui', at('./src/studio/ui.ts')],
   /* the film library's page side (plugins/film), for a workbench that plays or changes a film */
   'openfilm/film': ['film', at('./src/film/index.ts')],
   ...Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].map((name) => [name, [`shared-${name.replace('/', '-')}`, `${PAGE_COPY}${name}`]])),
@@ -110,7 +115,9 @@ export const workbenchInputs = (): Record<string, string> => ({
 export function workbenchImportMap(): Plugin {
   return {
     name: 'openfilm-import-map',
-    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : null),
+    /* a workbench in its plugin's folder imports Studio by the names the import map has (`openfilm/studio`…): built
+       with the page, each is the shared entry itself, so the page and the workbench share one */
+    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : id.startsWith('openfilm/') && SHARED[id] ? SHARED[id][1] : null),
     load: (id) => (id.startsWith(`\0${PAGE_COPY}`) ? pageCopy(id.slice(PAGE_COPY.length + 1)) : null),
     transformIndexHtml: {
       order: 'post',

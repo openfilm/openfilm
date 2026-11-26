@@ -9,23 +9,17 @@ import * as React from 'react';
 import { StrictMode } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { addPluginWords, useT } from '@/i18n';
-import { projectEvents, type Film as FilmValue } from '@/api';
-import { filmClipKind, Player, type ClipSpan, type FilmInfo, type PreviewHandle } from '@/film';
-import type { Ref as StudioRef, StageBox } from '@/studio';
-import { momentRef, regionRef } from '@/film';
-import { Tooltip } from '@/components/Tooltip';
-import { chat, help, links, onCommand, project, toast } from '@/studio';
-import { useBlock, useProject, useProvide } from '@/studio/react';
+import { FullscreenButton, Icon, PATH_PAUSE, PATH_PLAY, VolumeControl, filmClipKind, momentRef, Player, regionRef, type ClipSpan, type FilmInfo, type PreviewHandle } from 'openfilm/film';
+import { addPluginWords, chat, help, links, onCommand, project, toast, type FilmValue, type Ref as StudioRef, type StageBox } from 'openfilm/studio';
+import { useBlock, useProject, useProvide, useT } from 'openfilm/studio/react';
+import { Tooltip } from 'openfilm/studio/ui';
 import { clock, cuesOf, linkOf, sameRef, timeLabel, timeOf, type Clock, type Cue, type View } from './screening-model';
 import { Scrubber, useClock, type Mark, type MarkState, type ScrubberHandle } from './Scrubber';
 import { Btn, SpeedMenu } from './Controls';
-import { FullscreenButton } from '@/components/player-controls/MediaButtons';
-import { Icon, PATH_PAUSE, PATH_PLAY, VolumeControl } from '@/components/player-controls/controls-bar';
 import { SheetBody } from './ShortcutSheet';
 import { Stage } from './Stage';
 
-addPluginWords('screening', import.meta.glob('../../../../../plugins/screening/i18n/*.json', { eager: true, import: 'default' }));
+addPluginWords('screening', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 
 /** The plugin's words: `w('kPlay')`, with `{name}` values filled in. */
 function useWords() {
@@ -44,7 +38,9 @@ const SPEEDS = [1, 1.5, 2] as const;
 const FLASH_MS = 1600;
 
 /** A clip of the film where it plays, and whether it is seen or heard. */
-interface Block { clip: import('@/api').Clip; track: number; at: number; end: number; kind: 'picture' | 'sound' }
+/** A clip of the film, as `openfilm/studio` reads it. */
+type Clip = FilmValue['tracks'][number]['clips'][number];
+interface Block { clip: Clip; track: number; at: number; end: number; kind: 'picture' | 'sound' }
 /**
  * Whether the person has used each way that is not seen until used (kept in this browser): until then, where it is
  * used says how, once.
@@ -119,7 +115,7 @@ function Screening({ projectId }: { projectId: string }) {
       setFilm(got.value as FilmValue);
     } catch { setUnread(true); }
   }, [projectId]);
-  React.useEffect(() => { void read(); return projectEvents(projectId, (e) => { if (e.type === 'film') void read(); }); }, [projectId, read]);
+  React.useEffect(() => { void read(); return project(projectId).film.subscribe(() => { void read(); }); }, [projectId, read]);
 
   /* ── the page's own player: what is heard and seen is what is exported ── */
   React.useEffect(() => {

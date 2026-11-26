@@ -2,7 +2,7 @@
  * What the screening room works out from the film, apart from drawing it: the lines of a caption track, a reference as
  * a link for an agent outside the app, and a time as people read it.
  */
-import type { Ref as StudioRef } from '@/studio';
+import type { Ref as StudioRef } from 'openfilm/studio';
 
 /** A line of a caption track: its span on the film (s), its words, and its number in the file (from 1). */
 export interface Cue { start: number; end: number; text: string; index: number }

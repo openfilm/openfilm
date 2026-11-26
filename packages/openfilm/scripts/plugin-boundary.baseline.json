@@ -114,25 +114,8 @@
    "studio/ui/src/shell/top-bar.tsx",
    "studio/ui/src/studio/blocks.ts"
   ],
-  "screening": [
-   "studio/ui/src/api.ts",
-   "studio/ui/src/components/Tooltip.tsx",
-   "studio/ui/src/editor/Preview.tsx",
-   "studio/ui/src/editor/player.ts",
-   "studio/ui/src/i18n/index.ts",
-   "studio/ui/src/lib/film-shape.ts",
-   "studio/ui/src/lib/film.ts",
-   "studio/ui/src/lib/keymap.ts",
-   "studio/ui/src/lib/own-references.ts",
-   "studio/ui/src/lib/playback-speed.ts",
-   "studio/ui/src/lib/studio-refs.ts",
-   "studio/ui/src/lib/timecode.ts",
-   "studio/ui/src/lib/timeline-keys.ts"
-  ],
-  "stage": [
-   "studio/ui/src/i18n/index.ts",
-   "studio/ui/src/lib/links.ts"
-  ]
+  "screening": [],
+  "stage": []
  },
  "knowsFilm": [
   "bin/openfilm.mjs",

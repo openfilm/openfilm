@@ -15,7 +15,7 @@
  * It is read from the shell's frame (shell/frame) and kept apart from it: the frame and the wiring stay OpenFilm's own
  * (studio/internal), and may change with any version; this changes only with `version`.
  */
-import { api, type Film, type MediaMade, type Op } from '@/api';
+import { api, projectEvents, type Film, type MediaMade, type Op } from '@/api';
 import { studioHost, type StudioCommand, type StudioRef, type StudioSelection } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
@@ -97,6 +97,8 @@ export interface Project {
      * whose clip is gone is refused (the promise rejects with why). The edit shows the result.
      */
     write(ops: readonly FilmOp[], rev: string | null): Promise<{ rev: string; value: FilmValue; rebased: boolean }>;
+    /** Be told each time film.html changed, whoever wrote it (the person, an agent, a plugin); returns the way to stop. */
+    subscribe(listener: () => void): () => void;
   };
   /** Bring files from this computer into the project, under `into` (`assets`); resolves with where each landed. */
   importFiles(files: readonly File[], options?: { into?: string; onProgress?: ImportProgress }): Promise<string[]>;
@@ -157,6 +159,7 @@ export function project(id: string): Project {
         const done = await api.edit(id, rev, [...ops]);
         return { rev: done.rev, value: done.value, rebased: done.rebased };
       },
+      subscribe: (listener) => projectEvents(id, (event) => { if (event.type === 'film') listener(); }),
     },
     importFiles: async (files, options = {}) => {
       const frame = frameOf(id);
@@ -293,3 +296,10 @@ export const blocks = {
  * code tells the project's pages (`events(projectId, listener)`).
  */
 export { addTo, onCommand, open, pluginApi, provide };
+
+/**
+ * A plugin's own words, in each language it has: `files`, its `i18n/<language>.json` by path (as a bundler's glob
+ * gives them, `import.meta.glob('../i18n/*.json', { eager: true, import: 'default' })`), said then as
+ * `plugin.<id>.<key>` in the person's language (`useT` in `openfilm/studio/react`), English where one lacks a word.
+ */
+export { addPluginWords } from '@/i18n';

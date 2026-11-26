@@ -7,8 +7,8 @@
  */
 import * as React from 'react';
 import { SquareDashed, X } from 'lucide-react';
-import { Preview, REGION_MIN_PX, type FilmInfo, type PreviewHandle } from '@/film';
-import type { StageBox } from '@/studio';
+import { Preview, REGION_MIN_PX, type FilmInfo, type PreviewHandle } from 'openfilm/film';
+import type { StageBox } from 'openfilm/studio';
 import { useClock, type Mark, type MarkState } from './Scrubber';
 import type { Clock } from './screening-model';
 

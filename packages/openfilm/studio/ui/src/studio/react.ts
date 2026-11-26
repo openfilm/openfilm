@@ -6,6 +6,9 @@
 import * as React from 'react';
 import { blocks, onCommand, project, provide, topBar, type Command, type ProjectState, type TopBarTool, type Workbench } from './index';
 
+/** Words in the person's language, drawn again when it changes: `t('plugin.<id>.<key>')` for a plugin's own (addPluginWords). */
+export { useT } from '@/i18n';
+
 /** The project `id` as it is now, drawn again each time it changes; null until Studio has read it. */
 export function useProject(id: string): ProjectState | null {
   const of = project(id);
