@@ -235,6 +235,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   if (indexMedia) sweepCopiesIn(5 * 60_000);
   /* the routes OpenFilm's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */
   const pluginServers = createPluginServers({ emit: (root, event) => watchers.emit(root, event) });
+  /** Whether one of OpenFilm's plugins is on now (src/plugins.mjs: the person's switches, a library while one needs it). */
+  const pluginOn = (/** @type {string} */ id) => pluginStates().find((p) => p.id === id)?.on === true;
   /** questions about spending for the person, in the pages showing a project (see get.mjs) */
   const asks = createAsks({ emit: (root, event) => watchers.emit(root, event), roots: watchers.roots });
   /** the editor pages open right now, and whether each is in sight: `/open` switches them to a project */
@@ -557,6 +559,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
 
     /* ── `openfilm canvas`: an agent's steps on a project's canvas, shown on the board at once (canvas.mjs) ── */
+    /* the canvas's routes answer while its plugin is on, as its workbench shows, its skill is given and its command runs */
+    if (/^canvas(-[a-z]+)?$/.test(parts[0]) && !pluginOn('canvas')) throw new HttpError(404, 'the canvas plugin is off');
     if (parts[0] === 'canvas' && parts.length === 1) return agentCanvasRoute(req, res, (root) => watchers.emit(root, { type: 'canvas' }));
     /* the person's canvas templates, the same for every project (canvas-templates.mjs) */
     if (parts[0] === 'canvas-templates') return templatesRoute(req, res, parts.slice(1));
@@ -1394,7 +1398,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (await projectSettingsRoute(req, res, project.path, rest)) return;
     /* its markers (markers.mjs): Studio's own, beside film.html */
     if (await markersRoute(req, res, project.path, rest)) return;
-    /* its canvas (canvas.mjs): Studio's own board beside the edit */
+    /* its canvas (canvas.mjs): Studio's own board beside the edit, while the canvas plugin is on */
+    if (/^(canvas|canvases|canvas-[a-z]+|example-canvas)(\/|$)/.test(rest) && !pluginOn('canvas')) throw new HttpError(404, 'the canvas plugin is off');
     if (await canvasRoute(req, res, project.path, rest)) return;
     if (await canvasWriteRoute(req, res, rest, askAgent, project.path)) return;
     /* a clip trimmed, its sound or its shots taken out, cropped: on this computer (clip-tools.mjs) */
