@@ -16,23 +16,26 @@
  *
  * Undoing a turn (undoTurn) takes back what it changed, and only that. A file as the turn left it is written as the
  * turn found it (one the turn made goes to the trash). One changed since (the person's edits in Studio, a later
- * turn's) keeps those changes: film.html is merged by its clips (person-merge.mjs merge3) and another text by its lines
- * (mergeLines), the turn's changes taken out, and where both changed one thing, what is there now stands; the file is
- * named in `kept` then, as is media changed since, which is left as it is. What cannot be put back is named in
+ * turn's) keeps those changes: it is merged three ways by the plugin that opens it, in its own terms (plugin-hooks.mjs
+ * `merge`: the film library's film.html by its clips, the canvas's boards by their nodes), else by its lines
+ * (text-merge.mjs), the turn's changes taken out, and where both changed one thing, what is there now stands; the file
+ * is named in `kept` then, as is media changed since, which is left as it is. What cannot be put back is named in
  * `missed`: a file the app could not keep as the turn found it, a link in the way, one the trash would not take.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { FILM_FILE, filmHtml, readFilmFile } from '../../src/film-doc.mjs';
+import { PLUGINS } from '../../src/plugins.mjs';
 import { replaceFile, tempPath, writeAtomic } from './atomic.mjs';
 import { cloneFile } from './clone.mjs';
-import { isMediaFile } from './closure.mjs';
+import { isMediaFile } from './folder-files.mjs';
 import { git, queued, ready, toTrash } from './history.mjs';
 import { HistoryError, mediaPath, pointerText, readBlobs, readVersion, sameAs, writeFiles, writeTree } from './history-store.mjs';
-import { alike, merge3, mergeLines, unitsOf } from './person-merge.mjs';
+import { namesPath } from './plugin-pages.mjs';
+import { historyHooks } from './plugin-hooks.mjs';
 import { TOOL_DIR } from './projects.mjs';
+import { mergeLines } from './text-merge.mjs';
 
 /** Where the turns are kept, one ref each. */
 export const TURNS_REFS = 'refs/openfilm/turns/';
@@ -51,8 +54,10 @@ const refOf = (/** @type {string} */ turn) => `${TURNS_REFS}${turn.replace(/:/g,
     changed as it settles (apps/desktop file-changes.mjs holdDir): in the project, relative. */
 export const turnHold = (/** @type {string} */ turn) => `${TOOL_DIR}/cache/turn-files/${turn.replace(/:/g, '-')}`;
 
-/** The canvas's boards: the only files of Studio's own folder a turn's record holds (as the app reads them). */
-const BOARD = /^\.film\/(canvas\.json|canvases\/[a-z0-9]{1,32}\.json)$/;
+/** The plugins' state in Studio's folder (their manifests' `opens` there: the canvas's boards), the only files of it a
+    turn's record holds, as the app reads them. */
+const STATE = [...new Set(PLUGINS.flatMap((p) => p.opens ?? []))].filter((pattern) => pattern.startsWith(`${TOOL_DIR}/`));
+const isState = (/** @type {string} */ path) => STATE.some((pattern) => namesPath(pattern, path));
 
 /**
  * A path of the folder a turn's record may hold: relative, inside, in no hidden folder or file but the boards.
@@ -62,7 +67,7 @@ export function turnPath(path) {
   if (typeof path !== 'string' || !path || path.length > 1024 || /[\\\0\r\n]/.test(path) || path.startsWith('/')) return false;
   const parts = path.split('/');
   if (parts.some((p) => p === '' || p === '.' || p === '..')) return false;
-  return BOARD.test(path) || !parts.some((p) => p.startsWith('.') || p === 'node_modules');
+  return isState(path) || !parts.some((p) => p.startsWith('.') || p === 'node_modules');
 }
 
 /**
@@ -245,14 +250,15 @@ export async function turnsKept(root) {
 }
 
 /**
- * Undo a turn: what it changed taken back, what changed since kept (see above). `filmReplaced`: called before
- * film.html is written, so Studio takes what it writes for the person's own (person-edits.mjs), not an agent's write
- * to merge. → how many files came back, those that could not (`missed`), and those that keep changes made since
- * (`kept`). A turn not kept, or undone already, is 'gone'.
- * @param {string} root @param {string} turn @param {{ filmReplaced?: () => void }} [o]
- * @returns {Promise<{ restored: number, missed: string[], kept: string[], boards: boolean }>}
+ * Undo a turn: what it changed taken back, what changed since kept (see above). `replacing`: called with the files
+ * about to be written, before any is (Studio then takes a film.html it writes as its own, person-edits.mjs). It says
+ * `state` when it put back plugins' state (a board): pages showing it read it again. → how many files came back,
+ * those that could not (`missed`), and those that keep changes made since (`kept`). A turn not kept, or undone
+ * already, is 'gone'.
+ * @param {string} root @param {string} turn @param {{ replacing?: (paths: string[]) => void }} [o]
+ * @returns {Promise<{ restored: number, missed: string[], kept: string[], state: boolean }>}
  */
-export function undoTurn(root, turn, { filmReplaced } = {}) {
+export function undoTurn(root, turn, { replacing } = {}) {
   if (!TURN_ID.test(turn)) throw new HistoryError('which turn?', 400);
   return queued(root, async () => {
     const repo = await ready(root);
@@ -260,7 +266,7 @@ export function undoTurn(root, turn, { filmReplaced } = {}) {
     if (!commit) throw new HistoryError('that turn is not kept', 404, 'gone');
     if ((await git(root, ['log', '-1', '--format=%s', commit])).trim().startsWith('undone ')) throw new HistoryError('that turn was undone', 409, 'gone');
     const { meta, before, after } = await readTurn(repo, commit);
-    if (meta.files.some((f) => f.path === FILM_FILE)) filmReplaced?.();
+    replacing?.(meta.files.map((f) => f.path));
     let restored = 0;
     /** @type {string[]} */
     const missed = [], kept = [];
@@ -292,7 +298,7 @@ export function undoTurn(root, turn, { filmReplaced } = {}) {
         const found = blobs.get(was.oid)?.toString('utf8'), base = blobs.get(left.oid)?.toString('utf8');
         const now = await readFile(join(root, path), 'utf8').catch(() => null);
         if (found != null && base != null && now != null) {
-          const merged = mergeText(path, base, now, found);
+          const merged = await mergeFile(path, base, now, found);
           if (merged) {
             const mode = ((await lstat(join(root, path)).catch(() => null))?.mode ?? 0o644) & 0o777;
             await writeAtomic(join(root, path), merged.text, { mode });
@@ -307,79 +313,31 @@ export function undoTurn(root, turn, { filmReplaced } = {}) {
     /* undone: a commit on top saying so, the same files */
     const undone = (await git(root, ['commit-tree', `${commit}^{tree}`, '-p', commit, '-m', `undone ${turn}`])).trim();
     await git(root, ['update-ref', refOf(turn), undone, commit]);
-    return { restored, missed, kept, boards: meta.files.some((f) => BOARD.test(f.path)) };
+    return { restored, missed, kept, state: meta.files.some((f) => isState(f.path)) };
   });
 }
 
 /**
- * `now` with the turn's changes (from `found` to `base`, what it left) taken out: film.html by its clips, as Studio
- * merges an agent's write (merge3, what is there now standing where both changed one thing), a board by its nodes
- * (mergeBoard), any other text by its lines. Null when they cannot be merged. `clash`: something changed since stood
- * over what the turn found.
+ * `now` with the turn's changes (from `found` to `base`, what it left) taken out: by the merge of the plugin on that
+ * opens the file (plugin-hooks.mjs `merge`: the film library's film.html by its clips, the canvas's boards by their
+ * nodes), what is there now standing where both changed one thing; else, or when that cannot, by its lines. Null when
+ * they cannot be merged. `clash`: something changed since stood over what the turn found.
  * @param {string} path @param {string} base @param {string} now @param {string} found
- * @returns {{ text: string, clash: boolean } | null}
+ * @returns {Promise<{ text: string, clash: boolean } | null>}
  */
-export function mergeText(path, base, now, found) {
+export async function mergeFile(path, base, now, found) {
   if (now === base) return { text: found, clash: false };
-  if (BOARD.test(path)) return mergeBoard(base, now, found);
-  if (path === FILM_FILE) {
-    const [b, o, t] = [base, now, found].map((text) => readFilmFile(text).value);
-    if (b && o && t) {
-      try {
-        const { value, kept } = merge3(b, o, t);
-        /* merge3 names every unit where now's stands over what the turn found; a clash is one the turn changed too */
-        const [left, before] = [unitsOf(b), unitsOf(t)];
-        return { text: filmHtml(value, now), clash: kept.some((k) => !alike(left.get(k), before.get(k))) };
-      } catch { /* by its lines, below */ }
+  for (const hooks of await historyHooks()) {
+    for (const [pattern, merge] of Object.entries(hooks.merge ?? {})) {
+      if (!namesPath(pattern, path)) continue;
+      const merged = merge(base, now, found);
+      if (merged) return merged;
     }
   }
   const text = mergeLines(base, now, found, 'ours');
   if (text == null) return null;
   /* where both changed one stretch, now's stood over the turn's: then the other way would read otherwise */
   return { text, clash: mergeLines(base, now, found, 'theirs') !== text };
-}
-
-/**
- * A board (canvas.mjs: `{ nodes, edges, … }`) merged three ways by what it holds: each node and edge by its id, as a
- * whole, and each other field. One only `now` changed (from `base`) is now's; one only `found` differs in is found's;
- * one both changed is now's (a clash). Its nodes in now's order, those only `found` has after them. Written as `now`
- * is (canvas.mjs writes one space of indent). Null when one is not a board.
- * @param {string} base @param {string} now @param {string} found @returns {{ text: string, clash: boolean } | null}
- */
-export function mergeBoard(base, now, found) {
-  /** @type {Record<string, unknown>[]} */
-  let read;
-  try { read = [base, now, found].map((text) => JSON.parse(text)); } catch { return null; }
-  const isRecord = (/** @type {unknown} */ v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-  if (!read.every(isRecord)) return null;
-  const [b, o, t] = read;
-  const same = (/** @type {unknown} */ x, /** @type {unknown} */ y) => JSON.stringify(x) === JSON.stringify(y);
-  let clash = false;
-  const pick = (/** @type {unknown} */ was, /** @type {unknown} */ ours, /** @type {unknown} */ theirs) => {
-    if (same(ours, was)) return theirs;
-    if (same(theirs, was) || same(ours, theirs)) return ours;
-    clash = true;
-    return ours;
-  };
-  const byId = (/** @type {unknown} */ list) => new Map((Array.isArray(list) ? list : []).filter((n) => isRecord(n) && typeof n.id === 'string').map((n) => [n.id, n]));
-  /** @type {Record<string, unknown>} */
-  const out = {};
-  for (const key of new Set([...Object.keys(o), ...Object.keys(t), ...Object.keys(b)])) {
-    if ((key === 'nodes' || key === 'edges') && [b, o, t].every((x) => x[key] === undefined || Array.isArray(x[key]))) {
-      const [B, O, T] = [b[key], o[key], t[key]].map(byId);
-      const list = [];
-      for (const id of new Set([...O.keys(), ...T.keys(), ...B.keys()])) {
-        const v = pick(B.get(id), O.get(id), T.get(id));
-        if (v !== undefined) list.push(v);
-      }
-      out[key] = list;
-      continue;
-    }
-    const v = pick(b[key], o[key], t[key]);
-    if (v !== undefined) out[key] = v;
-  }
-  const indent = /^\{\n( +|\t)/.exec(now)?.[1];
-  return { text: `${JSON.stringify(out, null, indent)}${now.endsWith('\n') ? '\n' : ''}`, clash };
 }
 
 /* what stands in a tree for a media file kept outside git (history-store.mjs pointerText) */

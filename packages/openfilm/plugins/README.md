@@ -443,6 +443,21 @@ const { text } = await notes.get(`projects/${encodeURIComponent(id)}/note`);
 const stop = notes.events(id, (data) => console.log(data));
 ```
 
+**What it tells the project's history.** The kernel keeps versions of the folder, takes an agent's turn back and
+merges three ways, and knows no plugin's files: a plugin's `server.mjs` says what its files mean by exporting
+`history` beside its routes (`studio/server/plugin-hooks.mjs` says each in full), read while the plugin is on:
+
+| Field | What it says | OpenFilm's own |
+|---|---|---|
+| `kept(root)` | the files a version keeps for it beyond the kernel's own (the folder's files but media, and plugins' state in `.film/`) | the film library: film.html and every file it uses, media too |
+| `state` | its own state files in `.film/`: put back with a version, to the trash when the version had none | the film library: settings, markers, subtitle style |
+| `summary({ before, after, paths })` | what changed in its terms, and `changed`: whether that is worth a version on its own | the film library: scenes and sounds added, removed, edited |
+| `lost(root, { held })` and `restorable` | a file it needs is gone though the version holds it, and what may be put back alone | the film library: film.html |
+| `merge` | `{ [pattern]: (base, ours, theirs) => { text, clash } \| null }`: how a file it opens merges three ways (null: by its lines) | film.html by its clips; the canvas's boards by their nodes |
+
+With no plugin on, the kernel still keeps the folder (its files but media), saves a version on any change and merges a
+turn back by lines.
+
 ### React
 
 `openfilm/studio/react` is the same for an element drawn with React: `useProject(id)` (the project's `get()`, drawn again as it

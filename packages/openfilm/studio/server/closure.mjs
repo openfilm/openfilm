@@ -24,6 +24,10 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { FILM_FILE, readFilmFile } from '../../src/film-doc.mjs';
 import { mediaReferences, referenceSource } from '../../src/media-links.mjs';
+import { AUDIO, VIDEO, isMediaFile, projectFiles } from './folder-files.mjs';
+
+/* the kernel's (folder-files.mjs), named here for what imports them from here */
+export { isMediaFile, projectFiles };
 import { TOOL_DIR } from './projects.mjs';
 
 /**
@@ -35,9 +39,6 @@ import { TOOL_DIR } from './projects.mjs';
 /** Studio's own state of a project that is part of the film (see projects.mjs): kept with each version. */
 export const STUDIO_STATE = [`${TOOL_DIR}/settings.json`, `${TOOL_DIR}/markers.json`, `${TOOL_DIR}/subtitles.json`];
 
-const VIDEO = new Set(['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi']);
-const AUDIO = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff']);
-const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'tif', 'tiff', 'exr', 'heic', 'psd']);
 const FONT = new Set(['woff', 'woff2', 'ttf', 'otf']);
 /* what is read for the files it names */
 const READ = new Set(['html', 'htm', 'svg', 'css', 'js', 'mjs', 'cjs', 'json']);
@@ -49,12 +50,6 @@ const FONT_MAX = 64 << 20;
 const READ_MAX = 4 << 20;
 
 const extOf = (/** @type {string} */ path) => /\.([A-Za-z0-9]+)$/.exec(path)?.[1].toLowerCase() ?? '';
-
-/** A video, a sound or a picture: kept by its content outside git (history-store.mjs), whatever its size. */
-export const isMediaFile = (/** @type {string} */ path) => {
-  const ext = extOf(path);
-  return VIDEO.has(ext) || AUDIO.has(ext) || IMAGE.has(ext);
-};
 
 /** Folders that are never part of a film, wherever a reference points: version control, Studio's own. */
 const NEVER = /^(\.git|\.film)(\/|$)/;
@@ -389,25 +384,3 @@ export function folderView(root) {
 }
 
 /** Folders a person's project has that are never anyone's film: walked past when counting what history leaves out. */
-const NOT_THE_PROJECT = new Set(['.git', 'node_modules', TOOL_DIR, '.DS_Store', 'Thumbs.db']);
-
-/**
- * Every file of the project folder (but Studio's own `.film/`, version control and packages): path → size (0 when
- * `sizes` is false: the walk alone, without asking each file's size).
- * @param {string} root @param {{ sizes?: boolean }} [o] @returns {Promise<Map<string, number>>}
- */
-export async function projectFiles(root, { sizes = true } = {}) {
-  /** @type {Map<string, number>} */
-  const out = new Map();
-  const walk = async (/** @type {string} */ rel) => {
-    const entries = await readdir(rel ? posix.join(root, rel) : root, { withFileTypes: true }).catch(() => []);
-    for (const e of entries) {
-      if (NOT_THE_PROJECT.has(e.name)) continue;
-      const path = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) await walk(path);
-      else if (e.isFile()) out.set(path, sizes ? (await stat(posix.join(root, path)).catch(() => null))?.size ?? 0 : 0);
-    }
-  };
-  await walk('');
-  return out;
-}

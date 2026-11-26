@@ -9,7 +9,11 @@ import { holdDir } from './file-changes.mjs';
 import { registerChatIpc } from './chat-ipc.mjs';
 import { keepTurn, turnsKept, undoTurn } from '../../../packages/openfilm/studio/server/history-turns.mjs';
 
-before(() => { process.env.OPENFILM_TRASH_DIR = mkdtempSync(join(tmpdir(), 'openfilm-turn-undo-trash-')); });
+before(() => {
+  process.env.OPENFILM_TRASH_DIR = mkdtempSync(join(tmpdir(), 'openfilm-turn-undo-trash-'));
+  /* Studio's plugins on as OpenFilm comes (the film library merges film.html by its clips), not as this computer's person has them */
+  process.env.OPENFILM_HOME = mkdtempSync(join(tmpdir(), 'openfilm-turn-undo-home-'));
+});
 
 const project = () => mkdtempSync(join(tmpdir(), 'openfilm-turn-undo-'));
 const FOOTAGE = Buffer.alloc(64 * 1024, 7);

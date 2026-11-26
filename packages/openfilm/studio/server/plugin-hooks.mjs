@@ -1,0 +1,73 @@
+// @ts-check
+/**
+ * What the plugins on bring to the kernel's own work on a project's files: their server code's `history` export
+ * (`plugins/<id>/server.mjs`, beside the routes plugin-servers.mjs answers). The kernel keeps versions of a folder,
+ * takes an agent's turn back and merges three ways; what a kind of file means is the plugin's that opens it, so the
+ * kernel names none (internal/plugin-system.md §12):
+ *
+ *   kept(root)            → Map<path, size>   what a version of the folder keeps for it beyond the kernel's own (the
+ *                                            folder's files but media, and the plugins' state): the film library's,
+ *                                            film.html and every file it uses, media too
+ *   state                 string[]           files of its own state, in Studio's folder: put back with a version, and
+ *                                            to the trash when the version had none
+ *   summary({ before, after, paths })  → object | null   what changed between two states of the folder, in its terms
+ *                                            (the film's: scenes and sounds added, removed, edited); `changed` in it
+ *                                            says whether that is worth a version of its own. `before(path)` and
+ *                                            `after(path)` read a file's text then (null: there was none)
+ *   lost(root, { held })  → boolean          a file it needs is gone though the version checked out holds it
+ *                                            (`held(path)`): a version saved now would lose it
+ *   restorable            string[]           what may be put back alone from a version when lost
+ *   merge                 { [pattern]: (base, ours, theirs) => { text, clash } | null }   how a file it opens merges
+ *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
+ *                                            what is there now; null when it cannot, and the lines are merged then
+ *
+ * A plugin's hooks are read while it is on (a library while a plugin on needs it). One someone made brings none yet:
+ * its program runs apart (plugin-programs.mjs) and would answer the same over its routes.
+ */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
+
+/**
+ * @typedef {(base: string, ours: string, theirs: string) => { text: string, clash: boolean } | null} MergeDriver
+ * @typedef {{
+ *   kept?: (root: string) => Promise<Map<string, number>>,
+ *   state?: readonly string[],
+ *   summary?: (o: { before: (path: string) => Promise<string | null>, after: (path: string) => Promise<string | null>, paths: string[] }) => Promise<Record<string, unknown> | null>,
+ *   lost?: (root: string, o: { held: (path: string) => Promise<boolean> }) => Promise<boolean>,
+ *   restorable?: readonly string[],
+ *   merge?: Record<string, MergeDriver>,
+ * }} HistoryHooks
+ */
+
+/** @type {Map<string, Promise<HistoryHooks | null>>} a plugin's server code, once read */
+const read = new Map();
+
+/** The `history` a plugin's server code exports, or null. */
+function hooksIn(/** @type {string} */ folder) {
+  const file = join(folder, 'server.mjs');
+  const known = read.get(file);
+  if (known) return known;
+  const loading = existsSync(file)
+    ? import(pathToFileURL(file).href).then(
+      (m) => (m.history && typeof m.history === 'object' ? /** @type {HistoryHooks} */ (m.history) : null),
+      (e) => { console.warn(`plugin ${folder}: its server.mjs did not load (${e.message}): its history hooks are not used`); return null; })
+    : Promise.resolve(null);
+  read.set(file, loading);
+  return loading;
+}
+
+/**
+ * The history hooks of the plugins on, in their order, each with its plugin's id.
+ * @param {string} [home] where the person's switches are (src/plugins.mjs) @returns {Promise<(HistoryHooks & { id: string })[]>}
+ */
+export async function historyHooks(home) {
+  const out = [];
+  for (const p of pluginStates(home)) {
+    if (!p.on) continue;
+    const hooks = await hooksIn(join(pluginsDir(), p.id));
+    if (hooks) out.push({ id: p.id, ...hooks });
+  }
+  return out;
+}

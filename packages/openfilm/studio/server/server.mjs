@@ -33,7 +33,7 @@ import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, ins
 import { mediaReferences } from '../../src/media-links.mjs';
 import { ExportError, createExports, draftApps, exportCapabilities, exportsRoot, projectSizes, renderDefaults } from './exports.mjs';
 import { MediaError, frame, loudness, mixLoudness, mixedWaveform, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
-import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, keepAside, log, recoverVersions, restoreFilm, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
+import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, keepAside, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import * as personEdits from './person-edits.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -1555,7 +1555,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (history[0] === 'film' && history.length === 1 && req.method === 'POST') {
         const { commit: target } = /** @type {{ commit?: string }} */ (await readJson(req));
         personEdits.filmReplaced(project.path);
-        const done = await restoreFilm(project.path, String(target ?? ''), { onProgress: onProgress('restore') });
+        const done = await restoreLost(project.path, String(target ?? ''), { onProgress: onProgress('restore') });
         historyChanged(project.path, { moved: true });
         return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
       }
@@ -1566,9 +1566,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, await keepTurn(project.path, history[1], { agent, session, files: files ?? [] }));
       }
       if (history[0] === 'turns' && history.length === 3 && history[2] === 'undo' && req.method === 'POST') {
-        const done = await undoTurn(project.path, history[1], { filmReplaced: () => personEdits.filmReplaced(project.path) });
+        /* film.html about to be put back: Studio takes what is written for its own, not an agent's write to merge */
+        const done = await undoTurn(project.path, history[1], { replacing: (paths) => { if (paths.includes(FILM_FILE)) personEdits.filmReplaced(project.path); } });
         /* the boards are outside the folder's watch: every open one reads its own again */
-        if (done.boards) watchers.emit(project.path, { type: 'canvas', reset: true });
+        if (done.state) watchers.emit(project.path, { type: 'canvas', reset: true });
         return json(res, 200, { ok: true, ...done });
       }
       if (history[0] === 'copy' && req.method === 'POST') {

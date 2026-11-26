@@ -40,8 +40,8 @@ function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext) {
 }
 
 const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"]/g;
-/** What a file imports, as written. */
-const importsOf = (/** @type {string} */ file) => [...readFileSync(file, 'utf8').matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]);
+/** What a file imports, as written: its code's, not its comments' (a JSDoc type's `import()` is no dependency). */
+const importsOf = (/** @type {string} */ file) => [...readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]);
 
 /** The file an import names, from `from`; null for a package (react, lucide-react…) or what is not there. */
 function resolveImport(/** @type {string} */ from, /** @type {string} */ spec) {

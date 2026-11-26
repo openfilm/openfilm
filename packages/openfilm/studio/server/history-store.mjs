@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { debuglog, promisify } from 'node:util';
 import { replaceFile, tempPath, writeAtomic } from './atomic.mjs';
 import { cloneFile } from './clone.mjs';
-import { isMediaFile } from './closure.mjs';
+import { isMediaFile } from './folder-files.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { referenceSource } from '../../src/media-links.mjs';
 

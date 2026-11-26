@@ -5,13 +5,15 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkoutVersion, copyVersion, discardChanges, log, restoreFilm, saveVersion, status, versionFilesChanged } from './history.mjs';
+import { checkoutVersion, copyVersion, discardChanges, log, restoreLost, saveVersion, status, versionFilesChanged } from './history.mjs';
 import { replaceFile } from './atomic.mjs';
 
 let trash;
 before(() => {
   trash = mkdtempSync(join(tmpdir(), 'of-history-trash-'));
   process.env.OPENFILM_TRASH_DIR = trash;
+  /* the plugins on as OpenFilm comes (the film library, so versions keep the film whole), not as this computer's person has them */
+  process.env.OPENFILM_HOME = mkdtempSync(join(tmpdir(), 'of-history-home-'));
 });
 
 const film = (...clips) => `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=1920, height=1080">\n</head>\n<body>\n<section>\n${clips.join('\n')}\n</section>\n</body>\n</html>\n`;
@@ -537,12 +539,12 @@ test('film.html missing: only it comes back from a version; every other file sta
   const kept = readFileSync(join(root, 'film.html'), 'utf8');
   rmSync(join(root, 'film.html'));
   const trashed = readdirSync(trash).length;
-  assert.deepEqual(await restoreFilm(root, first), { commit: first });
+  assert.deepEqual(await restoreLost(root, first), { commit: first });
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), kept);
   assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), 'the agent\'s new title', 'not written over');
   assert.equal(readFileSync(join(root, 'notes.md'), 'utf8'), 'the agent\'s notes', 'not sent to the trash');
   assert.equal(readdirSync(trash).length, trashed);
   assert.equal((await status(root)).head, first);
   /* film.html there: the whole version is the way */
-  await rejects(restoreFilm(root, first), 'dirty');
+  await rejects(restoreLost(root, first), 'dirty');
 });
