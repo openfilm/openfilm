@@ -72,11 +72,14 @@ export function openExample(id: string): void { openPlugins({ line: 'examples', 
 export function openTutorial(owner: string, name: string): void { openPlugins({ line: 'tutorials', sub: `${owner}/${name}` }); }
 
 /**
- * An example's canvas laid down on the project's own, from its page: the page of a project says how (shell/top-bar
- * sets it); none, the page does not offer it.
+ * An example's canvas laid down on the project's own, from its page: the canvas's element in the page says how
+ * (plugins/canvas sets it while it is there); none, the page does not offer it. `was`: taken away only while it is
+ * the one set (another project's element may have set its own since).
  */
 let exampleCanvas: ((id: string) => void) | null = null;
-export function setExampleCanvas(fn: ((id: string) => void) | null): void { exampleCanvas = fn; }
+export function setExampleCanvas(fn: ((id: string) => void) | null, was?: (id: string) => void): void {
+  if (fn || !was || exampleCanvas === was) exampleCanvas = fn;
+}
 export function exampleCanvasNow(): ((id: string) => void) | null { return exampleCanvas; }
 
 export function usePluginsWindow(): PluginsWindowState {

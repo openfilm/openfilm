@@ -242,6 +242,8 @@
         "es": "Todo el que hace vídeos"
       },
       "workbench": "edit",
+      "start": true,
+      "web": true,
       "blocks": [
         {
           "id": "layers",

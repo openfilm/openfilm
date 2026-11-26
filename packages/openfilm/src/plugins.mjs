@@ -20,6 +20,8 @@
  *   `library` a library: what other plugins build on (the film's format, its player and engine), with no switch, no
  *             workbench and no place in the person's list; it is on while a plugin on requires it (`requires` names
  *             it as it names a skill), and its skills go to agents then
+ *   `start`, `view`, `kept`, `web`   where Studio's page has its workbench (placingOf): the one a project opens on, a
+ *             view of another's, one kept in a box of its own, one Studio in a browser offers too
  *   `on`      whether it is on until the person says (the edit and the canvas are, Motion is not)
  *   `details` a few lines on what it is for, by language, on its page
  *   `category`, `difficulty`, `ease`, `audience`, `cost`   how it is listed and rated for people (profileOf)
@@ -59,15 +61,43 @@ export const pluginsDir = () => process.env.OPENFILM_PLUGINS || join(dirname(fil
 /** Where one of a plugin's skills is: `skills/<name>/` in its folder. @param {string} id @param {string} skill its name @param {string} [dir] */
 export const pluginSkillDir = (id, skill, dir = pluginsDir()) => join(dir, id, 'skills', skill);
 
-/** A workbench's name: Studio's own (`edit`, `canvas`, `motion`), or a plugin's for the surface it brings. */
+/** A workbench's name: its plugin's (`edit`, `canvas`), as a plugin's manifest says it. */
 const WORKBENCH = /^[a-z][a-z0-9-]{0,31}$/;
+
+/**
+ * @typedef {{ start?: true, view?: string, kept?: true, web?: true }} Placing
+ *   where Studio's page has a workbench, as its manifest says (each optional; without any, it is laid out among the
+ *   page's panels in its blocks once it is first shown, or takes the panes' place whole without blocks): `start`, a
+ *   project opens on it when none was chosen there (the first on that says so, in the person's order; else the first
+ *   on), and its element is put in the page with the page, not when first shown; `view`, the workbench it is a view
+ *   of: drawn by that one's element (one element for both, in the page as that one's is), in an arrangement of its own,
+ *   and shown as that one to the rest of the page (`shown`, a link to a file both show); `kept`, its element is put in a
+ *   box of its own over the panes once the project has opened and the page is idle, and kept there hidden while
+ *   another workbench is shown, so showing it never loads it again and the panes stay laid out under it (its
+ *   arrangement places the box); `web`, Studio in a browser offers it too (without it, only the desktop app does)
+ */
+
+/**
+ * Where Studio's page has a workbench (Placing), from a manifest's fields; anything else left out.
+ * @param {Record<string, any> | null | undefined} raw @returns {Placing}
+ */
+export function placingOf(raw) {
+  /** @type {Placing} */
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  if (raw.start === true) out.start = true;
+  if (typeof raw.view === 'string' && WORKBENCH.test(raw.view) && raw.view !== raw.workbench) out.view = raw.view;
+  if (raw.kept === true) out.kept = true;
+  if (raw.web === true) out.web = true;
+  return out;
+}
 
 /**
  * @typedef {{
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
  *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true,
- * }} Plugin
+ * } & Placing} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
  *   (src/plugin-blocks.mjs); `tab`: the library's tab it shows; `opens`: the files its workbench shows, as patterns of
@@ -236,6 +266,7 @@ function readPlugin(dir, id) {
   if (tab) plugin.tab = tab;
   const opens = plugin.workbench && !soon ? opensOf(raw.opens) : [];
   if (opens.length) plugin.opens = opens;
+  if (plugin.workbench && !soon) Object.assign(plugin, placingOf(raw));
   const servers = soon ? null : readMcpServers(join(dir, id));
   if (servers) plugin.mcpServers = servers;
   if (raw.beta === true) plugin.beta = true;
@@ -244,6 +275,7 @@ function readPlugin(dir, id) {
   if (raw.library === true && !soon) {
     plugin.library = true;
     delete plugin.workbench; delete plugin.blocks; delete plugin.tab; delete plugin.opens;
+    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web;
     plugin.on = false;
   }
   return plugin;

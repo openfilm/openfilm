@@ -10,7 +10,7 @@
 import React, { useSyncExternalStore } from 'react';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 
-/** A workbench's name: `edit`, `canvas`, `motion`, or a plugin's own for the surface it brings (components/surfaces). */
+/** A workbench's name: its plugin's (`edit`, `canvas`), or the uid of one someone made, for the surface it brings (components/surfaces). */
 export type Workbench = string;
 /** A tab of the library drawer a plugin brings (openfilm/src/plugins.mjs tabOf): its name and mark, the plugin's own where left out. */
 export interface PluginTab { title?: Record<string, string>; icon?: string }
@@ -38,6 +38,12 @@ export interface Plugin {
   /** its page's highlights by language and the keys it is used with (src/plugins.mjs showcaseOf) */
   showcase?: PluginShowcase;
   workbench?: Workbench; blocks?: string | readonly (BlockDecl | string)[]; tab?: PluginTab;
+  /**
+   * where the page has its workbench, as its manifest says (src/plugins.mjs placingOf; lib/work-modes): `start`, a project
+   * opens on it, and its element is put in the page with it; `view`, the workbench it is a view of, drawn by that one's
+   * element; `kept`, its element kept in a box of its own over the panes; `web`, Studio in a browser offers it too
+   */
+  start?: boolean; view?: string; kept?: boolean; web?: boolean;
   /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
   opens?: readonly string[];
   skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;
@@ -56,17 +62,15 @@ export interface Plugin {
   builtIn?: boolean;
 }
 
-/** The plugins there are to turn as a new install has them, until Studio answers with every plugin. */
 /** How a plugin or a skill is listed and rated for people (src/plugins.mjs profileOf). */
 export interface Profile {
   category?: 'material' | 'edit' | 'picture' | 'sound' | 'recipe' | 'tool';
   difficulty?: number; ease?: number; audience?: Record<string, string>; cost?: 'free' | 'generation';
 }
 
-const DEFAULT: readonly Plugin[] = [
-  { id: 'edit', workbench: 'edit', opens: ['film.html'], skills: [], on: true, installed: true, builtIn: true },
-  { id: 'canvas', workbench: 'canvas', opens: ['.film/canvas.json', '.film/canvases/*.json'], skills: ['canvas'], on: true, installed: true, builtIn: true },
-];
+/* none known until Studio answers (what a browser kept of an earlier answer is used meanwhile): the page names no
+   plugin of its own (shell/workbenches waits for the answer before it says none is on) */
+const DEFAULT: readonly Plugin[] = [];
 const KEPT = 'openfilm.plugins';
 /** The ways of working as they were kept in this browser before (`edit,canvas`). */
 const BEFORE = 'openfilm.workModes';

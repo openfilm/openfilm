@@ -13,24 +13,26 @@ import { centerOf, type BlockSpec } from '@/lib/workspaces';
 import { attached, blockKey, drawingStore, putInSlot, shownBlocks } from '@/studio/blocks';
 import type { useProjectFrame } from './ProjectFrame';
 
-/** How the arrangement among the panels is hidden while something else is shown over it (the canvas, a plugin's surface, the notice that none is on): what its blocks draw on top of themselves (the edit's marks on its picture) is not seen through. */
+/** How the arrangement among the panels is hidden while something else is shown over it (a workbench kept in a box of its own, a plugin's surface, the notice that none is on): what its blocks draw on top of themselves (the edit's marks on its picture) is not seen through. */
 const HIDDEN = { visibility: 'hidden', opacity: 0 } as const;
 const SLOT = 'relative flex min-h-0 min-w-0 flex-col';
 
 export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const { loaded, failure, arrangement, amongDrawn, places, blockBox, setBlockRoom, placeBlock, canvasOpen, noBench, away, surface, surfaceArrangement, among, drawnIn } = frame;
+  const { loaded, failure, arrangement, amongDrawn, places, blockBox, setBlockRoom, placeBlock, keptOpen, noBench, away, surface, surfaceArrangement, among, drawnIn, specs } = frame;
   const drawing = React.useSyncExternalStore(drawingStore.subscribe, drawingStore.get);
   const { spec, layout, free } = arrangement;
   const colRef = React.useRef<HTMLElement | null>(null);
   const rowRef = React.useRef<HTMLDivElement | null>(null);
-  /* the arrangement is the one shown: not under the canvas, a plugin's surface, or the notice that none is on */
-  const shown = !canvasOpen && !noBench && (surface == null || surfaceArrangement === among);
+  /* the arrangement is the one shown: not under a kept workbench, a plugin's surface, or the notice that none is on */
+  const shown = keptOpen == null && !noBench && (surface == null || surfaceArrangement === among);
   const drawable = drawnIn(spec);
   const keyOf = (block: BlockSpec) => blockKey(block.owner, block.id);
   const anyDrawn = Boolean(loaded) && !failure && spec.blocks.some((block) => drawing.has(keyOf(block)));
   const there = spec.blocks.filter((block) => drawing.has(keyOf(block)) && drawable(block.key) && amongDrawn[block.key]?.shown);
-  /* which blocks are shown now: those of this arrangement while it is, and the canvas's board while it is */
-  const shownKeys = [...(shown && anyDrawn ? there.map(keyOf) : []), ...(canvasOpen && !away ? [blockKey('canvas', 'canvas')] : [])].join('\n');
+  /* which blocks are shown now: those of this arrangement while it is, and the kept workbench's own (the canvas's
+     board) while it is */
+  const keptShown = keptOpen != null && !away ? (specs.get(keptOpen)?.blocks ?? []).filter((block) => block.owner === keptOpen).map(keyOf) : [];
+  const shownKeys = [...(shown && anyDrawn ? there.map(keyOf) : []), ...keptShown].join('\n');
   React.useLayoutEffect(() => { shownBlocks.set(new Set(shownKeys ? shownKeys.split('\n') : [])); }, [shownKeys]);
   /* the room the docked blocks share: the row's width, the column's height */
   React.useEffect(() => {

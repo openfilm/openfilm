@@ -40,7 +40,7 @@ import { recycle } from '../studio/server/recycle-bin.mjs';
 import { pictureType } from '../studio/server/cover.mjs';
 import { parseRepoUrl } from '../studio/server/fetch-repo.mjs';
 import { libraryDefault, setSharedPref, sharedHome, sharedPref } from './locations.mjs';
-import { opensOf, PLUGINS, pluginSkillDir, pluginStates, pluginsOffLine, profileOf, skillNames, tabOf } from './plugins.mjs';
+import { opensOf, placingOf, PLUGINS, pluginSkillDir, pluginStates, pluginsOffLine, profileOf, skillNames, tabOf } from './plugins.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { isPluginFolder, readManifest } from './plugin-manifest.mjs';
 
@@ -373,7 +373,7 @@ export function parseSkillFile(text) {
  * @typedef {{ title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string> }} SkillShown
  *   how people see it in an app (openfilm.json beside SKILL.md, optional): a title, a one-line summary and a few lines
  *   on who it is for and what it does, by language (`en`, `zh-CN`…); the SKILL.md's description is for the agent
- * @typedef {{ kind?: 'workflow' | 'style', order?: number, icon?: string, cover?: string, preview?: string, repository?: string, needs?: Record<string, string>, platforms?: SkillPlatform[], tab?: import('./plugins.mjs').PluginTab, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], requires?: string[], profile?: import('./plugins.mjs').Profile, network?: SkillNetwork, filesWritten?: SkillWrites, spend?: { why?: Record<string, string> }, appIcon?: string }} SkillLook
+ * @typedef {{ kind?: 'workflow' | 'style', order?: number, icon?: string, cover?: string, preview?: string, repository?: string, needs?: Record<string, string>, platforms?: SkillPlatform[], tab?: import('./plugins.mjs').PluginTab, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], requires?: string[], profile?: import('./plugins.mjs').Profile, network?: SkillNetwork, filesWritten?: SkillWrites, spend?: { why?: Record<string, string> }, appIcon?: string } & import('./plugins.mjs').Placing} SkillLook
  * @typedef {{ patterns: string[], why?: Record<string, string> }} SkillWrites
  *   the files of a project a plugin writes (`permissions.files`: patterns as `opens` writes them, `**` + `/*.cube`), held
  *   to them where Studio writes for it (its page's: studio/server/plugin-pages.mjs); `spend`: it spends money through the
@@ -383,8 +383,9 @@ export function parseSkillFile(text) {
  *   `icon` a mark's name, `cover` a picture and `preview` a video in its folder, `repository` where its source is read,
  *   `needs` what it needs beyond OpenFilm (by language), `platforms` the computers it runs on (none: every one), `tab`
  *   a plugin's surface shown as a tab of the library instead of as a workbench (src/plugins.mjs tabOf), `blocks` the
- *   blocks its workbench is laid out in among the page's panels (src/plugin-blocks.mjs); and `appIcon`, its app icon
- *   (appIconIn), with or without an openfilm.json
+ *   blocks its workbench is laid out in among the page's panels (src/plugin-blocks.mjs), `start`, `view`, `kept` and
+ *   `web` where Studio's page has its workbench (src/plugins.mjs placingOf); and `appIcon`, its app icon (appIconIn),
+ *   with or without an openfilm.json
  */
 
 /** The words of an openfilm.json field: a string (any language), or one per language; anything else is none. */
@@ -447,6 +448,7 @@ function lookOf(folder, raw) {
   if (profile) out.profile = profile;
   const blocks = readBlocks(raw?.blocks);
   if (blocks) out.blocks = blocks;
+  Object.assign(out, placingOf(raw));
   /* what it may reach, said so the person sees it and the plugins' origin holds it to it */
   const network = networkOf(raw?.permissions, byLanguage);
   if (network) out.network = network;

@@ -10,8 +10,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readBlocks } from '../../src/plugin-blocks.mjs';
-import { arrangementOf } from './src/lib/blocks.ts';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -47,16 +45,21 @@ const openfilmOf = (folder: string): Record<string, unknown> | null => {
  * Name → its source, and whether it is put in the page with it (`withPage`) or loaded later. A plugin whose `browser`
  * module names `openfilm/workbench/<name>` brings it, built from `src/plugins/<name>/index.tsx`; several may name one
  * (Motion's names the edit's). In the plugins' order (plugin.json's `order`, then the folder's name), as Studio lists
- * them. `withPage`: one the shell lays out among the page's panels in the edit's arrangement (lib/blocks arrangementOf of the plugin's
- * `workbench`: the edit) is put in the page with it; any other (the canvas, warmed once the page
- * is drawn or when first shown; one that takes the panes' place) is loaded when it is wanted.
+ * them. `withPage`: the one the page has as it opens (a workbench whose manifest says `start`, or a view of one: its
+ * `view`, lib/work-modes) is put in the page with it; any other (one kept in a box of its own, warmed once the page is
+ * drawn or when first shown; one that takes the panes' place) is loaded when it is wanted.
  */
 function workbenches(): Map<string, { src: string; withPage: boolean }> {
-  /* each plugin's workbench and the blocks it is laid out in, to know which are laid out in the edit's arrangement */
-  const laidOut = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
+  /* each plugin's workbench and where the page has it, to know which is put in the page with it */
+  const placed = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
     const manifest = openfilmOf(join(PLUGINS, e.name));
-    return manifest?.soon !== true && typeof manifest?.workbench === 'string' ? [{ workbench: manifest.workbench, blocks: readBlocks(manifest.blocks) }] : [];
+    return manifest?.soon !== true && typeof manifest?.workbench === 'string'
+      ? [{ workbench: manifest.workbench, start: manifest.start === true, view: typeof manifest.view === 'string' ? manifest.view : null }] : [];
   });
+  const withPage = (workbench: string) => {
+    const head = placed.find((p) => p.workbench === workbench)?.view ?? workbench;
+    return placed.some((p) => p.workbench === head && p.start);
+  };
   const named = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
     const manifest = openfilmOf(join(PLUGINS, e.name));
     if (manifest?.soon === true) return [];
@@ -67,7 +70,7 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
     const name = NAMED.exec(module)?.[1];
     if (!name) return [];
     const order = typeof manifest?.order === 'number' && Number.isFinite(manifest.order) ? manifest.order : 1000;
-    const amongPanels = typeof manifest?.workbench === 'string' && arrangementOf(manifest.workbench, laidOut) === 'edit';
+    const amongPanels = typeof manifest?.workbench === 'string' && withPage(manifest.workbench);
     return [{ id: e.name, browser, name, order, amongPanels }];
   }).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const out = new Map<string, { src: string; withPage: boolean }>();

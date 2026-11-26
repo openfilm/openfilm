@@ -2795,6 +2795,7 @@ export const en = {
   canvas: {
     title: 'Canvas',
     toEdit: 'Switch to the edit',
+    switchTo: 'Switch to {name}',
     openEditor: 'Open an editor',
     newWorkbenchTab: 'New tab',
     newTabSearch: "Search editors",
@@ -2925,8 +2926,6 @@ export const en = {
       ax: 'Anchor X',
       ay: 'Anchor Y',
     },
-    toCanvas: 'Switch to the canvas',
-    editTitle: 'Edit',
     words: {
       level: 'Text style',
       body: 'Body',

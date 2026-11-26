@@ -120,7 +120,7 @@ type PendingUpload = UploadStatus & Pick<UploadTarget, 'from' | 'version'> & {
   path?: string;
 };
 
-function BoardView({ shown = true, projectId, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer }: CanvasViewProps) {
+function BoardView({ shown = true, projectId, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange }: CanvasViewProps) {
   const t = useT();
   const flow = useReactFlow<BoardNode, Edge>();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -345,9 +345,17 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     return () => { live = false; };
   }, [projectId, boardId, loads]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* what an agent changed (`openfilm canvas apply`) comes onto the board at once, and ⌘Z takes it back as any change */
+  /* the board shown, told to the canvas's element (a link to it shows the canvas as it is) */
+  const toldBoard = React.useRef(onBoard);
+  toldBoard.current = onBoard;
+  React.useEffect(() => { toldBoard.current?.(boardId); }, [boardId]);
+  /* what an agent changed (`openfilm canvas apply`) comes onto the board at once, and ⌘Z takes it back as any change;
+     the canvas is shown on it (`onAgentChange`). A board put back (a version restored, the folder moved) is only read again */
+  const agentChanged = React.useRef(onAgentChange);
+  agentChanged.current = onAgentChange;
   React.useEffect(() => projectEvents(projectId, (event) => {
     if (event.type !== 'canvas') return;
+    if (!event.reset) agentChanged.current?.();
     if (event.reset) {
       history.current = emptyHistory();
       void loadBoards();
@@ -2243,6 +2251,10 @@ export interface CanvasViewProps {
   focus?: { id: string | null; board?: string; n: number } | null;
   /** a board to lay down below what is there (an example's canvas, copied in): its nodes new; `n` is new each time */
   insert?: { doc: CanvasDoc; n: number } | null;
+  /** the board shown, by its id (`main`, another's), each time it changes */
+  onBoard?: (board: string) => void;
+  /** an agent changed the board (`openfilm canvas apply`): what is to show it */
+  onAgentChange?: () => void;
   /** Files chosen in the independent project library, placed at the current board center. */
   addFiles?: { paths: string[]; n: number } | null;
   onError: (message: string) => void;

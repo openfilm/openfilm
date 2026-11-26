@@ -1,29 +1,32 @@
 /**
  * Which workbench the project's page shows, and the workbenches themselves: the element each plugin on brings
- * (components/surfaces elementTag), put where its arrangement says (lib/blocks arrangementOf). The edit's (which draws
- * Motion too) is put in the page with it, and draws its blocks where the layout puts them (shell/arrangement); the
- * canvas is put in its box once warmed or shown, and kept there. Both stay for the project, hidden, while their plugins
- * are off. Another plugin's workbench with blocks of its own is laid out among the panels the same way while it is
- * picked (its element put in the page then, and kept for the project); one without takes the panes' place whole. Each is hidden under whatever else is shown. The notice that no workbench is on is here too. The shell holds
- * the editor choice by project, tells it in the frame (shell/ProjectFrame), and tells which is shown to the wiring (shell/frame), so it
- * reaches that workbench's first.
+ * (components/surfaces elementTag), put where its plugin's manifest says (lib/work-modes; lib/blocks arrangementOf),
+ * the shell naming none of them. The element of the workbench a project opens on (its manifest's `start`: the edit,
+ * which draws its views, Motion and Color, too: their `view`) is put in the page with it, and draws its blocks where the
+ * layout puts them (shell/arrangement); one kept in a box of its own (`kept`: the canvas) is put in its box once warmed
+ * or shown, and kept there. Both stay for the project, hidden, while their plugins are off. Another plugin's workbench
+ * with blocks of its own is laid out among the panels the same way while it is picked (its element put in the page
+ * then, and kept for the project); one without takes the panes' place whole. Each is hidden under whatever else is
+ * shown. The notice that no workbench is on is here too. The shell holds the editor choice by project, tells it in the
+ * frame (shell/ProjectFrame), and tells which element is shown to the wiring (shell/frame), so it reaches that
+ * workbench's first.
  *
- * Where these go (the room kept round them, the canvas's own frame where the panels float) is the layout's
- * (shell/layout); what the canvas does to the film is reached through the edit's wiring (plugins/canvas).
+ * Where these go (the room kept round them, a kept workbench's own frame where the panels float) is the layout's
+ * (shell/layout).
  */
 import { lastWorkbench, openOn, useShownConversation } from '@/lib/workbench-start';
 import { studioHost } from '@/lib/host';
 import * as React from 'react';
-import { api, projectEvents } from '@/api';
+import { api } from '@/api';
 import { useT } from '@/i18n';
 import { afterPaintIdle } from '@/lib/after-paint-idle';
 import { keyAction } from '@/lib/keymap-store';
 import { useStudioPlugins } from '@/lib/plugins';
 import { usePluginsOf } from '@/lib/project-plugins';
-import { useWorkModes, workbenchHere } from '@/lib/work-modes';
+import { baseOf, drawnBy, isKept, isWithPage, startOf, useWorkModes, workbenchHere } from '@/lib/work-modes';
 import { arrangementOf, arrangementSpecs } from '@/lib/blocks';
-import { CanvasLoading } from '@/components/canvas/CanvasLoading';
-import { LoadBoundary } from '@/components/canvas/LoadBoundary';
+import { LoaderCircle } from 'lucide-react';
+import { usePluginWords } from '@/components/library/PluginsPane';
 import { DOCK_GAP } from '@/components/PaneDivider';
 import { elementTag, elementTagNow, NOTE, PluginSurface } from '@/components/surfaces';
 import { isTypingTarget } from '@/components/typing-target';
@@ -31,16 +34,21 @@ import { addTo } from '@/studio/hub';
 import type { useProjectFrame } from './ProjectFrame';
 import { usePublishShown, wiringStore } from './frame';
 
-/** The workbenches whose showing the shell holds itself: the edit, Motion and Color (views of the edit) and the canvas. */
-const HELD_HERE: readonly string[] = ['edit', 'motion', 'color', 'canvas'];
 type NewWorkbenchTab = 'active' | 'inactive' | null;
-/* whether a project shows its canvas, and the plugin's surface it was left on, kept on this computer by project
+/* the workbench a project shows, and the plugin's surface it was left on, kept on this computer by project
    (lib/workbench-start) */
 
+/** An element the shell holds in the page itself: whether a plugin that brings it is on, and its module (null: none, or not known yet). */
+interface Held { on: boolean; element: string | null; kept: boolean }
+const NONE: Readonly<Record<string, string>> = {};
+/** Whether two records hold the same values by the same keys. */
+const sameRecord = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => b[key] === value);
+
 /**
- * The workbench shown in the project `projectId`, and files asked onto the canvas. `canvasProject`: the project's
- * id once it was read (the canvas is warmed after that); `showError`: the toast's; `rearranging`: whether the page's
- * panels are being rearranged (shell/layout writes it).
+ * The workbench shown in the project `projectId`, and files asked into the one shown. `canvasProject`: the project's
+ * id once it was read (the kept workbenches are warmed after that); `showError`: the toast's; `rearranging`: whether
+ * the page's panels are being rearranged (shell/layout writes it).
  */
 export function useWorkbenchShown(projectId: string, canvasProject: string | undefined, showError: (message: string) => void, rearranging: React.RefObject<boolean>) {
   /* each conversation of the app's chat has its own: going to another shows the workbench it was left on */
@@ -48,16 +56,26 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   const [choice, setChoice] = React.useState(() => ({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null as NewWorkbenchTab }));
   if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, name: lastWorkbench(projectId, conversation), newTab: null });
   const workModes = useWorkModes(projectId);
-  const nowShown = workModes.includes(choice.name) ? choice.name : workModes.includes('edit') ? 'edit' : workModes[0] ?? null;
+  const plugins = usePluginsOf(projectId);
+  /* the one chosen while it is on, else the one a project opens on (its manifest's `start`), else the first on */
+  const nowShown = choice.name != null && workModes.includes(choice.name) ? choice.name : startOf(workModes, plugins);
   const noBench = nowShown === null;
   const newWorkbenchTab = noBench ? null : choice.newTab;
-  const canvasOpen = nowShown === 'canvas', motionOpen = nowShown === 'motion', colorOpen = nowShown === 'color';
-  const workMode = canvasOpen ? 'canvas' : motionOpen ? 'motion' : colorOpen ? 'color' : 'edit';
-  const surface = nowShown && !HELD_HERE.includes(nowShown) ? nowShown : null;
+  /* the workbench whose element shows it (Motion and Color are the edit's: their manifests' `view`), told to the wiring
+     and to the plugins as the one shown */
+  const showing = nowShown == null ? null : drawnBy(nowShown, plugins);
+  /* the workbench kept in a box of its own that is shown (the canvas: its manifest's `kept`); null: none is */
+  const keptOpen = showing != null && isKept(showing, plugins) ? showing : null;
+  /* a plugin's surface: shown in the place the shell holds for none of its own (neither put in the page with it nor kept) */
+  const surface = nowShown != null && keptOpen == null && !isWithPage(nowShown, plugins) ? nowShown : null;
 
+  /* what plays stops as another element is shown over it (the canvas over the edit) */
+  const showingRef = React.useRef({ showing, plugins });
+  showingRef.current = { showing, plugins };
   const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }) => {
     if (rearranging.current) return;
-    if (name === 'canvas') wiringStore.get()?.pause?.();
+    const now = showingRef.current;
+    if (now.showing != null && drawnBy(name, now.plugins) !== now.showing) wiringStore.get()?.pause?.();
     setChoice(previous => ({
       projectId, conversation, name,
       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),
@@ -74,67 +92,83 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     showWorkbench(name);
     closeNewWorkbenchTab();
   };
-  const setCanvasOpen = React.useCallback((open: boolean) => showWorkbench(open ? 'canvas' : 'edit'), [showWorkbench]);
-  const plugins = usePluginsOf(projectId);
   const specs = arrangementSpecs(plugins);
-  /* the arrangement laid out among the page's panels: the plugin's picked, when it has one of its own; else the edit's,
-     under the canvas and any other plugin's surface too */
+  /* the arrangement laid out among the page's panels: the plugin's picked, when it has one of its own; else that of the
+     workbench shown when its element is put in the page with it (the edit's, Motion's, Color's: each its own); else the
+     one laid out under a kept workbench and any other plugin's surface (the edit's: lib/work-modes baseOf) */
   /* one someone made is laid out among the panels once its element may run; until then its surface says why not */
   const surfacePlugin = surface != null ? plugins.find((p) => p.workbench === surface) : undefined;
   const surfaceArrangement = surface != null && (!surfacePlugin?.skill || surfacePlugin.element) ? arrangementOf(surface, plugins) : null;
+  const base = baseOf(plugins);
   const among = surfaceArrangement != null ? surfaceArrangement
-    /* Color is the edit graded, in an arrangement of its own (the edit's viewer among its scopes, shots and tools) */
-    : motionOpen ? 'motion' : surface == null && colorOpen && specs.has('color') ? 'color' : 'edit';
-  /* the edit and the canvas are not shown: no workbench is on, or a plugin's surface is in their place */
+    : nowShown != null && surface == null && keptOpen == null ? arrangementOf(nowShown, plugins) ?? (showing === nowShown ? nowShown : base) : base;
+  /* the workbenches put in the page with it and those kept are not shown: no workbench is on, or a plugin's surface is in their place */
   const away = noBench || surface != null;
-  /* the workbenches to pick from on the top bar; the edit and the canvas
-     alone are one button that goes from one to the other */
-  const benchPlugins = React.useMemo(() => plugins.filter((p) => p.on && p.workbench && workbenchHere(p.workbench)), [plugins]);
-  const pickBench = benchPlugins.length > 1 && benchPlugins.some((p) => p.workbench !== 'edit' && p.workbench !== 'canvas');
-  const canToggleCanvas = workModes.includes('canvas') && workModes.length > 1;
+  /* the workbenches to pick from on the top bar: with two, one button goes from one to the other; with more, a menu */
+  const benchPlugins = React.useMemo(() => plugins.filter((p) => p.on && p.workbench && workbenchHere(p)), [plugins]);
+  const pickBench = benchPlugins.length > 2;
+  const toggleBench = benchPlugins.length === 2;
   /* the workbench shown, told to the wiring (shell/frame): what the shell reaches is that workbench's first */
-  usePublishShown(noBench ? null : surface ?? (canvasOpen ? 'canvas' : 'edit'));
+  usePublishShown(showing);
   /*
-   * The elements of the plugins on, by where the layout puts them: the first plugin on that is laid out there
-   * (`on`), and the module of its element (null: none, or not known yet). Where a module is is known once Studio has
-   * said it (`pluginsRead`): what this browser kept is of an earlier launch, whose addresses have changed.
+   * The elements the shell holds in the page itself, by the workbench that draws them: the one put in the page with it
+   * (the edit's, drawing Motion and Color too) and each kept in a box of its own (the canvas's). For each, whether a
+   * plugin that brings it is on, and the module of the first on that has one; where a module is is known once Studio
+   * has said it (`pluginsRead`): what this browser kept is of an earlier launch, whose addresses have changed.
    */
   const pluginsRead = useStudioPlugins() !== null;
-  const arranged = React.useMemo(() => {
-    const of = (arrangement: string) => {
-      const there = plugins.filter((p) => p.on && p.workbench && (arrangement === 'canvas' ? p.workbench === 'canvas' : p.workbench === 'edit' || p.workbench === 'motion' || p.workbench === 'color'));
-      return { on: there.length > 0, element: (pluginsRead ? there.find((p) => p.element)?.element : null) ?? null };
-    };
-    return { edit: of('edit'), canvas: of('canvas') };
+  const held = React.useMemo(() => {
+    const out = new Map<string, Held>();
+    for (const p of plugins) {
+      if (!p.workbench) continue;
+      const head = drawnBy(p.workbench, plugins);
+      const kept = isKept(head, plugins);
+      if (!kept && !isWithPage(head, plugins)) continue;
+      const was = out.get(head) ?? { on: false, element: null, kept };
+      out.set(head, { kept, on: was.on || p.on, element: was.element ?? (pluginsRead && p.on && p.element ? p.element : null) });
+    }
+    return out;
   }, [plugins, pluginsRead]);
   /* the elements of other plugins laid out among the page's panels (an arrangement of their own): put in the page once
      shown, and kept there for the project while their plugins are on, drawing their blocks where the layout puts them */
   const [shownAmong, setShownAmong] = React.useState<{ of: string; names: readonly string[] }>({ of: projectId, names: [] });
   const amongNames = shownAmong.of === projectId ? shownAmong.names : [];
-  if (surface != null && surfaceArrangement === among && among !== 'edit' && !amongNames.includes(surface)) setShownAmong({ of: projectId, names: [...amongNames, surface] });
+  const surfaceHead = surface != null ? drawnBy(surface, plugins) : null;
+  if (surfaceHead != null && surfaceArrangement === among && !amongNames.includes(surfaceHead)) setShownAmong({ of: projectId, names: [...amongNames, surfaceHead] });
   const amongElements = React.useMemo(() => (pluginsRead ? amongNames.flatMap((name) => {
-    const plugin = plugins.find((p) => p.on && p.workbench === name && p.element);
+    const plugin = plugins.find((p) => p.on && p.workbench && p.element && drawnBy(p.workbench, plugins) === name);
     return plugin ? [{ name, element: plugin.element! }] : [];
   }) : []), [amongNames, plugins, pluginsRead]);
   /* an element put in the page stays there for this project, hidden, when its plugin is turned off: turned on again,
      it is as it was left (what is in hand, the playhead, the steps to undo), and what it has on the top bar stays */
-  const [placed, setPlaced] = React.useState<{ of: string; edit: string | null; canvas: string | null }>({ of: projectId, edit: null, canvas: null });
-  const placedNow = placed.of === projectId ? placed : { of: projectId, edit: null, canvas: null };
-  const placedNext = { of: projectId, edit: arranged.edit.element ?? placedNow.edit, canvas: arranged.canvas.element ?? placedNow.canvas };
-  if (placedNext.of !== placed.of || placedNext.edit !== placed.edit || placedNext.canvas !== placed.canvas) setPlaced(placedNext);
-  /* what an agent lays out on the canvas (`openfilm canvas apply`) is shown: the canvas opens on it */
-  React.useEffect(() => projectEvents(projectId, (event) => { if (event.type === 'canvas') setCanvasOpen(true); }), [projectId, setCanvasOpen]);
-  /* warmed in place, then kept hidden under the edit: opening it never reloads or refits the same board */
-  const [canvasKept, setCanvasKept] = React.useState(canvasOpen);
-  React.useEffect(() => { if (canvasOpen) setCanvasKept(true); }, [canvasOpen]);
-  React.useEffect(() => { setCanvasKept(lastWorkbench(projectId) === 'canvas'); }, [projectId]);
+  const [placed, setPlaced] = React.useState<{ of: string; elements: Readonly<Record<string, string>> }>({ of: projectId, elements: NONE });
+  const placedNow = placed.of === projectId ? placed.elements : NONE;
+  let placedNext = placedNow;
+  for (const [head, { element }] of held) if (element && placedNext[head] !== element) placedNext = { ...placedNext, [head]: element };
+  if (placed.of !== projectId || !sameRecord(placedNext, placed.elements)) setPlaced({ of: projectId, elements: placedNext });
+  /* warmed in place, then kept hidden under what is shown: showing it never reloads or refits it. Those put in their
+     boxes for this project (the project's own last one, as it opens) */
+  const [keptIn, setKeptIn] = React.useState<{ of: string; names: readonly string[] }>(() => ({ of: projectId, names: keptOpen ? [keptOpen] : [] }));
+  React.useEffect(() => {
+    const last = lastWorkbench(projectId);
+    setKeptIn({ of: projectId, names: last != null && isKept(last, showingRef.current.plugins) ? [drawnBy(last, showingRef.current.plugins)] : [] });
+  }, [projectId]);
+  React.useEffect(() => {
+    if (keptOpen) setKeptIn((was) => (was.of === projectId && was.names.includes(keptOpen) ? was : { of: projectId, names: [...(was.of === projectId ? was.names : []), keptOpen] }));
+  }, [keptOpen, projectId]);
+  const keptNames = keptIn.of === projectId ? keptIn.names : [];
   /*
    * OpenFilm's own workbenches that are not in the page yet are warmed (their elements' modules loaded) once this
-   * project has opened and the page has painted, while it is visible: the canvas is then put in its box, hidden. A
-   * plugin someone made is loaded only when first shown. Each: its module, and whether it is the canvas's.
+   * project has opened and the page has painted, while it is visible: a kept one is then put in its box, hidden. A
+   * plugin someone made is loaded only when first shown. Each: its module, and the kept workbench it is (null: none).
    */
-  const toWarm = JSON.stringify((pluginsRead ? plugins : []).filter((p) => !p.skill && p.on && p.workbench && p.element && p.workbench !== 'edit' && p.workbench !== 'motion' && p.workbench !== 'color'
-    && (p.workbench === 'canvas' ? !canvasKept : p.workbench !== surface)).map((p) => [p.element, p.workbench === 'canvas']));
+  const toWarm = JSON.stringify((pluginsRead ? plugins : []).flatMap((p) => {
+    if (p.skill || !p.on || !p.workbench || !p.element) return [];
+    const head = drawnBy(p.workbench, plugins);
+    if (isWithPage(head, plugins)) return [];
+    if (isKept(head, plugins)) return keptNames.includes(head) ? [] : [[p.element, head]];
+    return p.workbench === surface ? [] : [[p.element, null]];
+  }));
   React.useEffect(() => {
     if (!canvasProject || toWarm === '[]') return;
     let live = true;
@@ -143,9 +177,9 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
       cancel();
       if (document.hidden) return;
       cancel = afterPaintIdle(() => {
-        for (const [url, canvas] of JSON.parse(toWarm) as [string, boolean][]) {
+        for (const [url, kept] of JSON.parse(toWarm) as [string, string | null][]) {
           void elementTag(url).then(() => {
-            if (canvas && live && !document.hidden) React.startTransition(() => setCanvasKept(true));
+            if (kept && live && !document.hidden) React.startTransition(() => setKeptIn((was) => (was.of !== projectId || was.names.includes(kept) ? was : { of: projectId, names: [...was.names, kept] })));
           }, () => {});
         }
       });
@@ -153,7 +187,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     warm();
     document.addEventListener('visibilitychange', warm);
     return () => { live = false; cancel(); document.removeEventListener('visibilitychange', warm); };
-  }, [canvasProject, toWarm]);
+  }, [canvasProject, toWarm, projectId]);
   /* the workbench shown, and the one shown before it */
   const before = React.useRef<{ now: string | null; was: string | null }>({ now: nowShown, was: null });
   if (before.current.now !== nowShown) before.current = { now: nowShown, was: before.current.now };
@@ -172,42 +206,44 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     const was = before.current.was;
     const next = was && was !== nowShown && names.includes(was) ? was : names[(names.indexOf(nowShown ?? '') + 1) % Math.max(1, names.length)];
     if (next && next !== nowShown) showWorkbench(next);
-    else if (canToggleCanvas) setCanvasOpen(!canvasOpen);
     return true;
   };
   React.useEffect(() => {
     const press = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
       if (event.defaultPrevented || event.repeat || isTypingTarget(el) || el?.closest?.('[role="dialog"]')) return;
-      /* a dialog of the canvas's open (a redraw, a library): it has the keys until it closes */
-      if (document.querySelector('[data-studio-canvas] [role="dialog"]')) return;
+      /* a dialog of a kept workbench's open (the canvas's redraw, a library): it has the keys until it closes */
+      if (document.querySelector('[data-workspace-kept] [role="dialog"]')) return;
       if (workModeRef.current(event)) event.preventDefault();
     };
     window.addEventListener('keydown', press, true);
     return () => window.removeEventListener('keydown', press, true);
   }, []);
-  /* files asked onto the canvas (the library's "+" while the canvas is shown): one of Saved is brought into the
-     project first, then they are the canvas's `add` (openfilm/studio addTo) */
-  const requestCanvasFiles = React.useCallback(async (path: string, saved = false) => {
+  /* files asked into a workbench (the library's "+" while one that takes files is shown in the library's place): one
+     of Saved is brought into the project first, then they are its `add` (openfilm/studio addTo) */
+  const requestFiles = React.useCallback(async (workbench: string, path: string, saved = false) => {
     try {
       let paths = [path];
       if (saved) {
         const taken = await api.takeSaved(projectId, path);
         paths = 'path' in taken ? [taken.path] : 'clip' in taken ? [taken.clip.src] : taken.clips.map(item => item.clip.src);
       }
-      addTo('canvas', [...new Set(paths)]);
+      addTo(workbench, [...new Set(paths)]);
     } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
   }, [projectId, showError]);
 
-  /* whether a workbench draws its blocks in the page now: its element is there */
-  const inPage = React.useCallback((workbench: string) => (workbench === 'edit' ? Boolean(arranged.edit.element ?? placedNext.edit)
-    : workbench === 'canvas' ? Boolean(arranged.canvas.element ?? placedNext.canvas) : amongElements.some((e) => e.name === workbench)), [arranged, placedNext.edit, placedNext.canvas, amongElements]);
+  /* whether a workbench draws its blocks in the page now: the element that draws it is there */
+  const inPage = React.useCallback((workbench: string) => {
+    const head = drawnBy(workbench, plugins);
+    const own = held.get(head);
+    return own ? Boolean(own.element ?? placedNext[head]) : amongElements.some((e) => e.name === head);
+  }, [plugins, held, placedNext, amongElements]);
 
   return {
-    conversation, canvasOpen, setCanvasOpen, motionOpen, workMode, setWorkMode: showWorkbench, workModes, noBench, surface, showWorkbench, nowShown, away,
-    benchPlugins, pickBench, canToggleCanvas, pluginsRead, arranged, placed: placedNext,
+    conversation, workModes, noBench, surface, showWorkbench, nowShown, showing, keptOpen, away,
+    benchPlugins, pickBench, toggleBench, pluginsRead, held, placed: placedNext, keptNames,
     newWorkbenchTab, openNewWorkbenchTab, closeNewWorkbenchTab, pickNewWorkbench,
-    canvasKept, requestCanvasFiles, specs, among, amongElements, inPage, surfaceArrangement,
+    requestFiles, specs, among, amongElements, inPage, surfaceArrangement,
   };
 }
 
@@ -216,11 +252,6 @@ const PLACE = { display: 'contents' } as const;
 /* how a workbench kept in the page is hidden while another is shown: with opacity too, as the canvas's library
    writes `visibility: visible` on each of its nodes */
 const HIDDEN = { visibility: 'hidden', opacity: 0, zIndex: 0 } as const;
-
-/** What a module that could not be loaded threw, thrown again where a boundary catches it as it caught a lazy view's. */
-function Thrown({ error }: { error: string }): never {
-  throw new Error(error);
-}
 
 /**
  * A plugin's element in the page: its module (`url`) loaded (components/surfaces elementTag) once the frame is told
@@ -263,39 +294,53 @@ function PluginElement({ url, projectId, plugin, ready, loading, failed }: {
 }
 
 /**
- * The elements laid out among the page's panels (the edit's, and a plugin's with blocks of its own: lib/blocks), where the panes are: put
- * in the page as soon as a plugin laid out there is on and Studio has said where its module is, and taken out when
- * none is on. One that cannot be loaded, or that this build has nothing of, says so in the panes' place.
+ * The elements laid out among the page's panels (the one put in the page with it, the edit's, and a plugin's with
+ * blocks of its own: lib/blocks), where the panes are: put in the page as soon as a plugin laid out there is on and
+ * Studio has said where its module is, and taken out when none is on. One that cannot be loaded, or that this build
+ * has nothing of, says so in the panes' place.
  */
 export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
   const t = useT();
-  const { projectId, arranged, pluginsRead, placed, amongElements } = frame;
-  /* one put in the page before stays while its plugin is off (hidden under what is shown: the panes know) */
-  const element = arranged.edit.element ?? placed.edit;
+  const { projectId, held, pluginsRead, placed, amongElements } = frame;
   const failed = (error: string) => <p className={NOTE} style={{ gridArea: 'main' }}>{`${t('assetDrawer.surfaceFailed')}\n\n${error}`}</p>;
   return (
     <>
-      {!arranged.edit.on && !element ? null
-        : !element ? (pluginsRead ? <p className={NOTE} style={{ gridArea: 'main' }}>{t('assetDrawer.surfaceMissing')}</p> : null)
-          : <PluginElement url={element} projectId={projectId} ready loading={null} failed={failed} />}
+      {[...held].filter(([, own]) => !own.kept).map(([name, own]) => {
+        /* one put in the page before stays while its plugin is off (hidden under what is shown: the panes know) */
+        const element = own.element ?? placed[name];
+        return !own.on && !element ? null
+          : !element ? (pluginsRead ? <p key={name} className={NOTE} style={{ gridArea: 'main' }}>{t('assetDrawer.surfaceMissing')}</p> : null)
+            : <PluginElement key={name} url={element} projectId={projectId} plugin={name} ready loading={null} failed={failed} />;
+      })}
       {/* the elements of other plugins laid out among the panels: each draws its blocks into their slots */}
       {amongElements.map(({ name, element: url }) => <PluginElement key={name} url={url} projectId={projectId} plugin={name} ready loading={null} failed={failed} />)}
     </>
   );
 }
 
+/** A kept workbench's box while its element's module loads: its name, as its plugin says it. */
+function KeptLoading({ title }: { title: string }) {
+  return (
+    <div data-workspace-loading="" role="status" aria-busy="true"
+      className="absolute inset-0 z-40 flex items-center justify-center gap-2 bg-[var(--bg-panel)] text-[13px] text-[var(--text-muted)]">
+      <LoaderCircle size={15} className="animate-spin motion-reduce:animate-none" />
+      <span>{title}</span>
+    </div>
+  );
+}
+
 /**
  * What takes the panes' place, drawn in the page's grid after the element among them: the plugin's surface picked
- * (while it is shown), the notice that no
- * workbench is on, and the canvas's box with its element (kept there once warmed or opened, hidden while it is not
- * shown). They are drawn once the project was read, where the layout says (shell/layout), with a workbench in the
- * page or none.
+ * (while it is shown), the notice that no workbench is on, and the box of each workbench kept in a box of its own (the
+ * canvas's) with its element (kept there once warmed or opened, hidden while it is not shown). They are drawn once the
+ * project was read, where the layout says (shell/layout), with a workbench in the page or none.
  */
 export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
   const t = useT();
+  const words = usePluginWords();
   const {
     projectId, loaded, failure, slots,
-    surface, surfaceArrangement, benchPlugins, noBench, away, canvasOpen, canvasKept, arranged, placed, pluginsRead,
+    surface, surfaceArrangement, benchPlugins, noBench, away, keptOpen, keptNames, held, placed, pluginsRead,
     places,
   } = frame;
   const [visited, setVisited] = React.useState<{ project: string; names: string[] }>({ project: projectId, names: [] });
@@ -304,12 +349,12 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   if (currentSurface && !names.includes(currentSurface)) setVisited({ project: projectId, names: [...names, currentSurface] });
   if (!loaded || failure) return null;
   /* how the window is laid out round these: the room the layout keeps round the panes with the arrangement among them
-     shown, or the canvas (none where the panels float), and the canvas's own frame where they float */
-  const room = canvasOpen ? places.canvas : places.among;
+     shown, or the kept workbench shown (none where the panels float), and its own frame where they float */
+  const room = keptOpen != null ? places.kept[keptOpen]?.room ?? places.among : places.among;
   return (
     <>
-      {/* a plugin's own surface in the panes' place, as the canvas is: they stay laid out as they were, hidden under it.
-          One with an arrangement of its own is laid out among the panels instead (shell/arrangement) */}
+      {/* a plugin's own surface in the panes' place, as a kept workbench is: they stay laid out as they were, hidden
+          under it. One with an arrangement of its own is laid out among the panels instead (shell/arrangement) */}
       {names.map((id) => {
         const plugin = benchPlugins.find((item) => item.workbench === id);
         if (!plugin) return null;
@@ -324,26 +369,32 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
           </div>
         );
       })}
-      {/* no workbench on: where one would be says so, over the panes (and the canvas), which stay as they were */}
-      {noBench ? (
+      {/* no workbench on (once Studio has said which are): where one would be says so, over the panes (and a kept
+          workbench), which stay as they were */}
+      {noBench && pluginsRead ? (
         <div data-workspace-empty className="relative z-[3] flex min-h-0 min-w-0 items-center justify-center bg-[var(--bg-panel)] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]"
           style={{ gridArea: 'main', ...room }}>
           <p className="max-w-[360px]">{t('assetDrawer.noPluginsOn')}</p>
         </div>
       ) : null}
-      {/* the canvas in the panes' place: they stay laid out as they were, hidden under it; the gaps round it are the
-          panes' lines (the one under the top bar, the one by the chat) */}
-      {(canvasKept || canvasOpen) && (arranged.canvas.on || placed.canvas) ? (
-        <div data-workspace-canvas className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!canvasOpen || away} inert={!canvasOpen || away}
-          style={{ gridArea: 'main', paddingTop: studioHost?.conversations ? 0 : DOCK_GAP, ...places.canvas, ...places.canvasFrame, ...(canvasOpen && !away ? null : HIDDEN) }}>
-          <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
-            {arranged.canvas.element ?? placed.canvas ? (
-              <PluginElement url={(arranged.canvas.element ?? placed.canvas)!} projectId={projectId} ready={Boolean(slots)} loading={<CanvasLoading />}
-                failed={(error) => <LoadBoundary title={t('canvas.loadFailed')} action={t('canvas.reload')}><Thrown error={error} /></LoadBoundary>} />
-            ) : pluginsRead ? <p className={NOTE}>{t('assetDrawer.surfaceMissing')}</p> : <CanvasLoading />}
+      {/* each kept workbench in the panes' place: they stay laid out as they were, hidden under it; the gaps round it
+          are the panes' lines (the one under the top bar, the one by the chat) */}
+      {[...held].filter(([name, own]) => own.kept && (keptNames.includes(name) || keptOpen === name) && (own.on || placed[name])).map(([name, own]) => {
+        const shown = keptOpen === name && !away;
+        const element = own.element ?? placed[name];
+        const title = words({ id: name, ...benchPlugins.find((p) => p.workbench === name) }).title;
+        return (
+          <div key={name} data-workspace-kept={name} className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!shown} inert={!shown}
+            style={{ gridArea: 'main', paddingTop: studioHost?.conversations ? 0 : DOCK_GAP, ...places.kept[name]?.room, ...places.kept[name]?.frame, ...(shown ? null : HIDDEN) }}>
+            <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
+              {element ? (
+                <PluginElement url={element} projectId={projectId} plugin={name} ready={Boolean(slots)} loading={<KeptLoading title={title} />}
+                  failed={(error) => <p className={NOTE}>{`${t('assetDrawer.surfaceFailed')}\n\n${error}`}</p>} />
+              ) : pluginsRead ? <p className={NOTE}>{t('assetDrawer.surfaceMissing')}</p> : <KeptLoading title={title} />}
+            </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })}
     </>
   );
 }

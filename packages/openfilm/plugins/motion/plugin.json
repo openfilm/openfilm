@@ -47,6 +47,7 @@
         "es": "Diseñadores que ajustan la animación a mano"
       },
       "workbench": "motion",
+      "view": "edit",
       "blocks": [
         "edit:viewer",
         "edit:inspector",

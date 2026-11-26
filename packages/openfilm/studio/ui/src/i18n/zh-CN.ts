@@ -2794,6 +2794,7 @@ export const zhCN: Words = {
   canvas: {
     title: '画布',
     toEdit: '切换到剪辑',
+    switchTo: '切换到{name}',
     openEditor: '打开工作台',
     newWorkbenchTab: '新标签页',
     newTabSearch: "搜索编辑器",
@@ -2924,8 +2925,6 @@ export const zhCN: Words = {
       ax: '锚点 X',
       ay: '锚点 Y',
     },
-    toCanvas: '切换到画布',
-    editTitle: '剪辑',
     words: {
       level: '文字样式',
       body: '正文',

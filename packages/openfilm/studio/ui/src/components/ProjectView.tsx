@@ -270,12 +270,16 @@ export function ProjectView({ projectId, onProject }: {
     folder, mediaSources, listing, mediaMade, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onImport, coverSet,
     slots,
-    canvasOpen, setCanvasOpen, motionOpen, workMode, setWorkMode, workModes,
+    nowShown, showWorkbench, keptOpen, workModes,
     libraryIndex, setRevealMedia, showFile, saveThings, folders, onLibraryDownloadFailed,
     title,
     arrangement, openBlock, openLibrary, libraryPane,
   } = useFrame(projectId);
   const keyHint = useKeyHint();
+  /* which of the edit's views is shown (Motion and Color are views of the edit: their manifests' `view`), and whether a
+     workbench kept in a box of its own (the canvas) is shown over it */
+  const motionOpen = nowShown === 'motion';
+  const keptOver = keptOpen != null;
   /** film.html is missing from the folder (an agent writing it again, or it lost): said on the picture until it is back */
   const [filmMissing, setFilmMissing] = React.useState(false);
   /* what the shell's first read of the project said of film.html, taken as it is drawn (never painted before it is) */
@@ -2203,7 +2207,7 @@ export function ProjectView({ projectId, onProject }: {
   const sendFromCanvas = React.useCallback(async (list: WorkspaceResource[]) => {
     for (const file of list) if (!(await addMedia(file))) return;
     toast.show(t('canvas.cut.sent').replace('{n}', String(list.length)));
-    setCanvasOpen(false);
+    showWorkbench('edit');
   }, [addMedia, t, toast]); // eslint-disable-line react-hooks/exhaustive-deps
   /* a file on the canvas put on the timeline: at its end, as the Assets' "+" does when nothing is picked */
   const addFromCanvas = React.useCallback(async (file: WorkspaceResource) => {
@@ -2263,7 +2267,7 @@ export function ProjectView({ projectId, onProject }: {
   /* tried again, it starts again */
   const [libraryTrialRound, setLibraryTrialRound] = React.useState(0);
   /* playing, the film is what is watched: the try goes */
-  React.useEffect(() => { if (playing || canvasOpen) dismissLibraryPreview.current(); }, [playing, canvasOpen]);
+  React.useEffect(() => { if (playing || keptOver) dismissLibraryPreview.current(); }, [playing, keptOver]);
   const library = React.useMemo(() => {
     const picked = () => selectedClips.flatMap((b) => (b.clipId ? [b.clipId] : []));
     const target = () => timelineCommands.current?.target() ?? null;
@@ -4218,10 +4222,10 @@ export function ProjectView({ projectId, onProject }: {
         !c.sound && filmSrcKind(c.src) === 'video' ? [{ id: c.id, style: c.style }] : []))));
     },
     /* the color workbench, when it is on: the clips in hand stay picked there */
-    openDesk: workModes.includes('color') ? () => setWorkMode('color') : null,
-  }), [projectId, edit, filmRecord, t, workModes, setWorkMode]);
+    openDesk: workModes.includes('color') ? () => showWorkbench('color') : null,
+  }), [projectId, edit, filmRecord, t, workModes, showWorkbench]);
   /* the edit graded (plugins/color): its panel in the inspector's place, on the clips picked or the one at the playhead */
-  const colorMode = workMode === 'color';
+  const colorMode = nowShown === 'color';
   React.useEffect(() => { if (!colorMode) setSplit(null); }, [colorMode]);
   /* the clips with a picture to grade: videos, and the pages and stills the browser draws (src/color/page-grade.mjs),
      each as long as the timeline has it */
@@ -4322,7 +4326,7 @@ export function ProjectView({ projectId, onProject }: {
   /* the page's own value of each of its properties, as the picture last showed them (a page layer's Contents) */
   const [pageVars, setPageVars] = React.useState<ReadonlyMap<string, Readonly<Record<string, string>>>>(new Map());
   React.useEffect(() => {
-    if (workMode !== 'motion') return undefined;
+    if (nowShown !== 'motion') return undefined;
     let live = true;
     const want = motionLayers.filter((l) => l.kind === 'mg' && !pageVars.has(l.clipId) && clipPropsOf(l.clipId).some((p) => p.type === 'var'));
     if (!want.length) return undefined;
@@ -4334,7 +4338,7 @@ export function ProjectView({ projectId, onProject }: {
       });
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [workMode, motionLayers, pageVars, clipPropsOf, askStage, Math.floor(timeMs / 1000)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nowShown, motionLayers, pageVars, clipPropsOf, askStage, Math.floor(timeMs / 1000)]); // eslint-disable-line react-hooks/exhaustive-deps
   /* its properties that are numbers, each keyed as its Transform is (lib/page-motion): still, a `:root` override */
   contentsOfRef.current = (layer) => {
     const clip = layer.kind === 'mg' ? film.film?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === layer.clipId) : undefined;
@@ -5332,7 +5336,7 @@ export function ProjectView({ projectId, onProject }: {
     const once = !event.repeat;
     switch (cmd) {
       case 'export':
-        if (canvasOpen || fullscreen) return;
+        if (keptOver || fullscreen) return;
         take();
         if (once && !exportOpen) openFilmExport();
         return;
@@ -5757,7 +5761,7 @@ export function ProjectView({ projectId, onProject }: {
   });
   /* the film's export wherever a workbench of the film is shown (the edit, Screening…); not over the canvas, which
      makes material and has bars of its own */
-  const exportAway = canvasOpen;
+  const exportAway = keptOver;
   const topBarTools = React.useMemo(() => (<>
     {exportAway ? null : (<>
     <Tooltip label={t('projectMenu.export')} side="bottom" action="export">
@@ -5994,7 +5998,7 @@ export function ProjectView({ projectId, onProject }: {
                             ) : null}
                             {!fullscreen ? <CaptionStage previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} onPick={showCaptionLook} onPause={pause} /> : null}
                             {pointWanted && colorMode ? <PickPoint hint={t('project.pickWhiteHint')} onPick={(pt) => { setPointWanted(null); pointWanted.done(pt); }} /> : null}
-                            {split != null && workMode === 'color' ? <SplitLine at={split} onMove={setSplit} label={t('project.splitCompare')} before={t('project.compareOriginal')} after={t('project.compareGraded')} /> : null}
+                            {split != null && nowShown === 'color' ? <SplitLine at={split} onMove={setSplit} label={t('project.splitCompare')} before={t('project.compareOriginal')} after={t('project.compareGraded')} /> : null}
                             {ungraded ? (
                               <button type="button" onClick={() => setUngraded(false)}
                                 className="absolute left-2 top-2 z-20 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm transition hover:bg-black/80">
@@ -6071,7 +6075,7 @@ export function ProjectView({ projectId, onProject }: {
                     }}
                     onFullscreen={toggleFullscreen}
                     extra={<>
-                      {workMode === 'color' ? (
+                      {nowShown === 'color' ? (
                         /* the grade against the footage: graded, split (the footage left of a line), the footage alone (⇧D) */
                         <div role="radiogroup" aria-label={t('project.splitCompare')} className="flex h-7 items-center rounded-md bg-[var(--bg-field)] p-0.5">
                           {([['graded', t('project.compareGraded'), null], ['split', t('project.compareSplit'), null], ['original', t('project.compareOriginal'), keyHint('compare-grades')]] as const).map(([k, label, hint]) => {
@@ -6095,7 +6099,7 @@ export function ProjectView({ projectId, onProject }: {
 
               {/* the color workbench draws its own blocks (scopes, shots, tools) round the edit's viewer */}
               {colorMode ? <ColorDesk projectId={projectId} host={colorHost} clips={gradedClips} current={colorCurrent} timeMs={timeMs} onShot={takeShot} onSeek={(t) => seek(Math.round(t * 1000))}
-                onPickPoint={pickPoint} onRefer={chat.refer ? referShots : undefined} onAsk={chat.ask ? askAboutShots : undefined} onLeave={() => setWorkMode('edit')} /> : null}
+                onPickPoint={pickPoint} onRefer={chat.refer ? referShots : undefined} onAsk={chat.ask ? askAboutShots : undefined} onLeave={() => showWorkbench('edit')} /> : null}
               {inspectorShown ? (
                 <InBlock id="inspector">
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>
@@ -6134,7 +6138,7 @@ export function ProjectView({ projectId, onProject }: {
                     <FontScopeContext.Provider value={fontScope}>
                     <LiveGeometryInspector
                       store={geometryStore}
-                      {...(workModes.includes('motion') ? { onAnimate: (clipId: string) => { setWorkMode('motion'); setMotionReveal((was) => ({ ids: [clipId], n: (was?.n ?? 0) + 1 })); } } : {})}
+                      {...(workModes.includes('motion') ? { onAnimate: (clipId: string) => { showWorkbench('motion'); setMotionReveal((was) => ({ ids: [clipId], n: (was?.n ?? 0) + 1 })); } } : {})}
                       element={stageElement}
                       clips={selectedClips}
                       mainTrack={mainTrack}

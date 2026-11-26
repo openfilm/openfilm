@@ -2,8 +2,9 @@
  * The project's frame: what Studio's shell holds of a project for whichever workbench is shown in it, and tells it
  * through shell/frame. Its files as the folder lists them, with what is known of each (its media facts, its proxy, how
  * it was made); the media pane's operations on them (bring in, link, move, delete, reveal); the project as it was read;
- * and the toast, which the shell draws. Which workbench is shown, and the elements the plugins on bring, put where the
- * layout says (the edit among the page's panels, the canvas in its box, another plugin's surface in the panes' place),
+ * and the toast, which the shell draws. Which workbench is shown, and the elements the plugins on bring, put where their
+ * manifests and the layout say (the edit among the page's panels, the canvas in a box of its own, another plugin's
+ * surface in the panes' place),
  * are the shell's too (shell/workbenches), and so are the library, its pane and its drawer (shell/library), the top bar
  * with the page's own windows (shell/top-bar), and how the window is laid out (shell/layout).
  *
@@ -313,12 +314,13 @@ export function useProjectFrame(projectId: string) {
   const rearranging = React.useRef(false);
   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging);
 
-  /* ── how the window is laid out: the app's panel, the library, the canvas and the workbench's panes (shell/layout) ── */
+  /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
   const projectSidebar = useHoverOpen();
-  const layout = useLayout({ dockSidebar: projectSidebar.docked, canvasOpen: shown.canvasOpen, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging });
+  const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
+  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging });
 
   /* ── the library: what its pane shows of the project, whichever workbench is shown (shell/library) ── */
-  const library = useLibraryShown(projectId, { listing, mediaSources, mediaMade, toast, canvasOpen: shown.canvasOpen, openLibrary: layout.openLibrary });
+  const library = useLibraryShown(projectId, { listing, mediaSources, mediaMade, toast, showing: shown.showing, openLibrary: layout.openLibrary });
 
   /* ── the page's own windows (the projects, Settings, the desktop app's dialog), and the project's name (shell/top-bar) ── */
   const windows = usePageWindows(loaded);
@@ -333,10 +335,12 @@ export function useProjectFrame(projectId: string) {
   }, [plugins]);
   const openLink = React.useRef<(link: string) => void>(() => {});
   openLink.current = (link) => {
-    const showing = shown.nowShown === 'color' ? 'edit' : shown.nowShown;
-    /* the workbench shown first: one that shows the file too keeps the person where they are */
+    /* the workbench shown first, then the one whose element shows it (Color is the edit's): one that shows the file
+       too keeps the person where they are */
+    const { nowShown, showing } = shown;
     const claims = [...workbenchOpens()];
-    const route = routeLink(link, [...claims.filter(([name]) => name === showing), ...claims.filter(([name]) => name !== showing)], shown.workModes);
+    const rank = (name: string) => (name === nowShown ? 0 : name === showing ? 1 : 2);
+    const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
     if (!route) return;
     if ('file' in route) {
       /* one the library lists is pointed out there; one it does not (a video exported to outputs/) is opened */
@@ -344,7 +348,7 @@ export function useProjectFrame(projectId: string) {
       if (listed) library.showFile(route.file); else openUnlisted(route.file);
       return;
     }
-    if (showing !== route.workbench || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
+    if ((route.workbench !== showing && route.workbench !== nowShown) || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
     showIn(route.workbench, route.link);
   };
   /* openfilm/studio `open`, from any plugin's element */
@@ -463,7 +467,7 @@ const PLACE = { display: 'contents' } as const;
  * The project's page: its frame told, and the page itself, which is the shell's. The top bar is drawn first
  * (shell/top-bar); the arrangement among the page's panels, its blocks' slots laid out (shell/arrangement), and the
  * elements that draw into them (the edit's, a plugin's: shell/workbenches) go where the panes are, and after them what
- * takes their place: a plugin's surface, the canvas (shell/workbenches); the page's own windows, the library's pane
+ * takes their place: a plugin's surface, a kept workbench's box (shell/workbenches); the page's own windows, the library's pane
  * (shell/library) and the layout's seams and editor (shell/layout) are drawn over the page; the other places are
  * filled by the workbench for now (see `slots`), each until it is the shell's own. Nothing of a workbench is drawn
  * before the frame is told with its places, so one never reads an empty frame. While the project is being read the

@@ -110,7 +110,7 @@ const frameOf = (id: string) => { const frame = frameStore.get(); return frame?.
 type Frame = NonNullable<ReturnType<typeof frameStore.get>>;
 /** What a project's state is made from; the same inputs make the same value. */
 const inputsOf = (frame: Frame) => [
-  frame.loaded, frame.listing, frame.mediaMade, frame.mediaSources, frame.noBench, frame.surface, frame.canvasOpen, frame.chat,
+  frame.loaded, frame.listing, frame.mediaMade, frame.mediaSources, frame.showing, frame.chat,
 ] as const;
 
 /** The project's state from its frame; `was`, the last one made, gives its list of files while the listing is the same. */
@@ -121,7 +121,7 @@ function stateOf(id: string, frame: Frame, was: { inputs: ReturnType<typeof inpu
     id, name: loaded.project.name, folder: loaded.project.path, film: loaded.folder,
     files: was?.state && was.inputs[1] === listing ? was.state.files : listing ? [...listing.files, ...listing.pages] : [],
     made: frame.mediaMade, sources: frame.mediaSources,
-    shown: frame.noBench ? null : frame.surface ?? (frame.canvasOpen ? 'canvas' : 'edit'),
+    shown: frame.showing,
     chat: frame.chat ?? null,
   };
 }

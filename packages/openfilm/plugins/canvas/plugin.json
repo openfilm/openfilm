@@ -233,6 +233,8 @@
         "es": "Quien genera imágenes, planos y personajes"
       },
       "workbench": "canvas",
+      "kept": true,
+      "web": true,
       "blocks": [
         {
           "id": "canvas",

@@ -17,7 +17,8 @@ my-plugin/
   plugin.json       its manifest: `$schema`, `name` (lowercase letters, digits, `.` and `-`), `version`, `description`,
                     `author`, `license`, `repository`, `keywords`; and under `extensions["dev.openfilm"]` how people see
                     it (`title`, `summary`, `icon`, by language; its category and profile), `requires`, `workbench`,
-                    `tab`, `blocks`, `opens` and `permissions`, below
+                    `tab`, `blocks`, `opens`, where the page has its workbench (`start`, `view`, `kept`, `web`) and
+                    `permissions`, below
   skills/<name>/    its skills, each a folder with a SKILL.md (front matter with `name` and `description`, then the way
                     to work): what an agent is taught. The one named as the plugin is what an agent is taught it by
   mcp.json          its MCP servers (optional), below
@@ -416,6 +417,17 @@ const scopes = blocks.slot('grade', 'scopes');
 const stop = blocks.draw('grade', 'scopes');
 scopes.append(drawScopes());
 ```
+
+**Where the page has it.** Studio's shell names no workbench: what it does with each is what its plugin.json says.
+Without any of these, a workbench with blocks is laid out among the page's panels once it is first shown (its element
+put in the page then, and kept there for the project), and one without takes the panes' place whole.
+
+| Field | What it does | OpenFilm's own |
+|---|---|---|
+| `"start": true` | A project opens on it when none was chosen there (the first on that says so, in the person's order; else the first on), and its element is put in the page with the page, not when first shown | the edit |
+| `"view": "<workbench>"` | It is a view of that workbench: drawn by that one's element (one element for both; a `browser` module that names the same `openfilm/workbench/<name>`), in an arrangement of its own (its `blocks`), and shown as that one to the rest of the page (`shown`, a link to a file both open) | Motion and Color, views of the edit |
+| `"kept": true` | Its element is put in a box of its own over the panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its `blocks` (one main block) place the box. While it is shown, the library's "+" puts files into it (its `provide`'s `add`) | the canvas |
+| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | the edit and the canvas |
 
 **A plugin's own server code.** A plugin of anyone's brings a program for it (an element with a program, above); a
 plugin of OpenFilm's own (`plugins/<id>/`) may bring a `server.mjs` instead, whose routes Studio

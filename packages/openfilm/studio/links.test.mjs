@@ -51,10 +51,10 @@ test('a link shows what it names: the workbench of its file is shown, and the cl
       return s && Math.abs(s.moment.data.time - time) < 0.002 && JSON.stringify(s.refs.filter((r) => r.kind === 'clip').map((r) => r.data.id)) === JSON.stringify(ids);
     }, [ids, time]);
     const canvasShown = (shown) => page.waitForFunction((shown) => {
-      const box = document.querySelector('[data-workspace-canvas]');
+      const box = document.querySelector('[data-workspace-kept="canvas"]');
       return shown ? box?.getAttribute('aria-hidden') === 'false' : !box || box.getAttribute('aria-hidden') === 'true';
     }, shown);
-    const nodeSelected = (id) => page.locator(`[data-workspace-canvas] .react-flow__node[data-id="${id}"].selected`).waitFor({ state: 'visible' });
+    const nodeSelected = (id) => page.locator(`[data-workspace-kept="canvas"] .react-flow__node[data-id="${id}"].selected`).waitFor({ state: 'visible' });
     /* the edit may not take a seek until its picture is there: a link is opened again until it does */
     const opened = async (send, check) => {
       for (let tries = 0; ; tries++) {

@@ -17,7 +17,11 @@ import { seenSkills, watchSkills, type SkillEntry } from './project-sources.ts';
  * page's panels in the blocks its openfilm.json declares (lib/blocks), its own keyed by its uid.
  */
 export const pluginOfSkill = (skill: SkillEntry): Plugin => {
-  const surface = skill.tab ? {} : { workbench: skill.uid, ...(skill.blocks ? { blocks: skill.blocks } : {}) };
+  /* its workbench, laid out in its blocks, and where the page has it (lib/work-modes) */
+  const surface = skill.tab ? {} : {
+    workbench: skill.uid, ...(skill.blocks ? { blocks: skill.blocks } : {}),
+    ...(skill.start ? { start: true } : {}), ...(skill.view ? { view: skill.view } : {}), ...(skill.kept ? { kept: true } : {}), ...(skill.web ? { web: true } : {}),
+  };
   return {
     id: skill.uid, title: skill.shown?.title ?? { en: skill.name }, summary: skill.shown?.summary ?? { en: skill.description },
     ...(skill.icon ? { icon: skill.icon } : {}), ...(skill.appIcon ? { appIcon: skill.appIcon } : {}), skills: [skill.name], on: !skill.off, skill: skill.uid,

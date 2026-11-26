@@ -1,3 +1,4 @@
+import { readOlderLayout, readOlderProfiles, olderSaved } from './older-layouts.ts';
 import { readDockTree, withoutPage, type DockNode } from './workspace-dock.ts';
 /**
  * How the project's page is arranged, one arrangement for each workbench laid out in it (its name: `edit`, `canvas`, a
@@ -40,12 +41,7 @@ export interface BlockSpec {
 export interface ArrangementSpec { name: WorkspaceMode; blocks: readonly BlockSpec[] }
 export interface SavedWorkspace { id: string; name: string; layout: WorkspaceLayout }
 export const WORKSPACES_KEY = 'openfilm.workspaces.v3';
-/** Named layouts kept by earlier versions, read (never written) while there is none of this version's. */
-export const OLDER_WORKSPACES_KEY = 'openfilm.workspaces.v2';
-export const LEGACY_WORKSPACES_KEY = 'openfilm.workspaces.v1';
 export const CURRENT_WORKSPACE_KEY = 'openfilm.workspace.current.v3';
-/** The arrangements in use as an earlier version kept them (the edit's and the canvas's), read until this version keeps its own. */
-export const OLDER_CURRENT_WORKSPACE_KEY = 'openfilm.workspace.current.v2';
 export const MAX_WORKSPACES = 24;
 /** The page's own blocks as an arrangement first has them. */
 const PAGE_DEFAULTS = {
@@ -120,37 +116,8 @@ export function readWorkspaceLayout(value: unknown): WorkspaceLayout | null {
   };
 }
 
-/**
- * An arrangement as earlier versions kept it (the edit's or the canvas's, with the edit's panes as fields of their
- * own), as this version keeps it; null when it is not one.
- */
-function readOlderLayout(d: Record<string, unknown>): WorkspaceLayout | null {
-  for (const k of ['assets', 'layers', 'timeline', 'inspector', 'chat']) if (typeof d[k] !== 'boolean') return null;
-  for (const k of ['assetsWidth', 'layersWidth', 'inspectorWidth', 'chatWidth']) if (typeof d[k] !== 'number' || !Number.isFinite(d[k])) return null;
-  if (d.timelineHeight !== null && (typeof d.timelineHeight !== 'number' || !Number.isFinite(d.timelineHeight))) return null;
-  for (const [key, choices] of Object.entries({ mode: ['edit', 'canvas'], libraryDock: ['left', 'right', 'bottom', 'chat'], chatSide: ['left', 'right'], layersSide: ['left', 'right'], inspectorSide: ['left', 'right'], timelineEdge: ['top', 'bottom'] })) {
-    if (d[key] !== undefined && !choices.includes(d[key] as string)) return null;
-  }
-  if (d.libraryHeight !== undefined && (typeof d.libraryHeight !== 'number' || !Number.isFinite(d.libraryHeight))) return null;
-  const mode = (d.mode as 'edit' | 'canvas' | undefined) ?? 'edit';
-  const tree = d.tree == null ? null : readDockTree(d.tree);
-  if (d.tree != null && (!tree || !sameLeaves(tree, mode === 'canvas' ? ['canvas', 'chat', 'library'] : ['viewer', 'chat', 'library', 'layers', 'inspector', 'timeline']))) return null;
-  const blocks: Record<string, BlockPlace> = mode === 'canvas' ? { canvas: { open: true, edge: 'center', size: null } } : {
-    viewer: { open: true, edge: 'center', size: null },
-    layers: { open: d.layers as boolean, edge: (d.layersSide as PanelSide) ?? 'left', size: bound(d.layersWidth as number, 180, 600) },
-    inspector: { open: d.inspector as boolean, edge: (d.inspectorSide as PanelSide) ?? 'right', size: bound(d.inspectorWidth as number, 280, 800) },
-    timeline: { open: d.timeline as boolean, edge: (d.timelineEdge as 'top' | 'bottom') ?? 'bottom', size: d.timelineHeight === null ? null : bound(d.timelineHeight as number, 104, 1600) },
-  };
-  return {
-    mode, tree: tree && withoutPage(tree), assets: d.assets as boolean, chat: d.chat as boolean,
-    libraryDock: (d.libraryDock as LibraryDock) ?? 'chat', chatSide: (d.chatSide as PanelSide) ?? 'left',
-    assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound((d.libraryHeight as number) ?? 280, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800),
-    blocks,
-  };
-}
 
 const leavesOf = (node: DockNode): string[] => ('panel' in node ? [node.panel] : [...leavesOf(node.first), ...leavesOf(node.second)]);
-const sameLeaves = (tree: DockNode, keys: readonly string[]) => { const leaves = leavesOf(tree); return leaves.length === keys.length && keys.every((k) => leaves.includes(k)); };
 
 /**
  * `layout` with every block `spec` declares (each block it does not have yet as declared), sizes within what each
@@ -198,7 +165,7 @@ export function parseWorkspaces(raw: string | null): SavedWorkspace[] {
 }
 /** The named layouts kept in this browser: this version's, or an earlier version's until this one keeps its own. */
 export const readSavedWorkspaces = (storage: Pick<Storage, 'getItem'>): SavedWorkspace[] =>
-  parseWorkspaces(storage.getItem(WORKSPACES_KEY) ?? storage.getItem(OLDER_WORKSPACES_KEY) ?? storage.getItem(LEGACY_WORKSPACES_KEY));
+  parseWorkspaces(storage.getItem(WORKSPACES_KEY) ?? olderSaved(storage));
 export const serializeWorkspaces = (rows: readonly SavedWorkspace[]) => JSON.stringify({ version: 3, layouts: rows.slice(0, MAX_WORKSPACES) });
 /** Whether two arrangements are the same: their trees, and of the workbench's blocks those `spec` declares (the page's fields are the app's, not theirs). */
 export function sameWorkspace(a: WorkspaceLayout, b: WorkspaceLayout, spec?: ArrangementSpec): boolean {
@@ -214,15 +181,16 @@ export function keepWorkspace(rows: readonly SavedWorkspace[], entry: SavedWorks
   const next = { ...entry, name, layout };
   return rows.some(row => row.id === entry.id) ? rows.map(row => row.id === entry.id ? next : row) : [...rows, next];
 }
-/** The arrangement with the blocks `keep` says shown (by spec), the others hidden; the main block always shown. */
 /**
  * The arrangements to pick from, of the workbench's own blocks (the chat and the library are the app's, placed from the
- * chat's … menu): always its own as declared; the edit adds its layers opened for fine work (Detail).
+ * chat's … menu): always its own as declared; with a block it declares hidden at first (the edit's layers), every
+ * block shown too, for fine work (Detail).
  */
 export function workspacePresets(spec: ArrangementSpec): Array<{ id: string; layout: WorkspaceLayout }> {
   const standard = defaultWorkspace(spec);
-  const layers = spec.name === 'edit' ? standard.blocks.layers : undefined;
-  const detail = layers ? [{ id: 'detail', layout: { ...standard, blocks: { ...standard.blocks, layers: { ...layers, open: true } } } }] : [];
+  const places = Object.entries(standard.blocks);
+  const detail = places.some(([, place]) => !place.open)
+    ? [{ id: 'detail', layout: { ...standard, blocks: Object.fromEntries(places.map(([key, place]) => [key, place.open ? place : { ...place, open: true }])) } }] : [];
   return [{ id: 'standard', layout: standard }, ...detail];
 }
 /** The arrangements in use, by name, as kept (one not kept yet is its default, made once its blocks are known). */
@@ -238,23 +206,7 @@ export function readWorkspaceProfiles(storage: Pick<Storage, 'getItem'>): Worksp
       }
       return out;
     }
-    const older = JSON.parse(storage.getItem(OLDER_CURRENT_WORKSPACE_KEY) ?? 'null');
-    if (older?.version === 2) {
-      const out: Record<string, WorkspaceLayout> = {};
-      for (const mode of ['edit', 'canvas'] as const) {
-        const layout = older[mode] && typeof older[mode] === 'object' ? readOlderLayout({ ...older[mode], mode }) : null;
-        if (layout) out[mode] = layout;
-      }
-      return out;
-    }
-    const kept = (key: string) => storage.getItem(`openfilm.project.${key}`);
-    if (!['assets', 'layers', 'timeline', 'inspector', 'assetsW', 'layersW', 'inspectorW', 'timelineH'].some((key) => kept(key) !== null)) return {};
-    const flag = (key: string, fallback: boolean) => { const v = kept(key); return v === null ? fallback : v !== '0'; };
-    const size = (key: string, fallback: number) => { const n = Number(kept(key)); return Number.isFinite(n) && n > 0 ? n : fallback; };
-    const legacy = readOlderLayout({ ...PAGE_DEFAULTS, mode: 'edit', layersSide: 'left', inspectorSide: 'right', timelineEdge: 'bottom',
-      assets: flag('assets', false), layers: flag('layers', false), timeline: flag('timeline', true), inspector: flag('inspector', true),
-      assetsWidth: size('assetsW', 320), layersWidth: size('layersW', 240), inspectorWidth: size('inspectorW', 360), timelineHeight: kept('timelineH') ? size('timelineH', 200) : null });
-    return legacy ? { edit: legacy } : {};
+    return readOlderProfiles(storage);
   } catch { return {}; }
 }
 export const serializeProfiles = (profiles: WorkspaceProfiles) => JSON.stringify({ version: 3, arrangements: profiles });

@@ -5,7 +5,8 @@
  * and the one being rearranged, the app's own panel (lib/host.ts `panel`) kept in step with them, where every panel and
  * block is in the window, the library opened or closed, the layout's menu on the top bar, and the seams and the editor
  * drawn over the page. The blocks of the arrangement among the page's panels are laid out here too (shell/arrangement),
- * each in a slot its workbench draws into; the canvas's board in its own box (shell/workbenches).
+ * each in a slot its workbench draws into; a workbench kept in a box of its own (its manifest's `kept`: the canvas's
+ * board) in that box (shell/workbenches), laid out in its own arrangement.
  *
  * How a workbench's blocks are drawn where the panels are docked (the edit's timeline fitted to its tracks, its
  * inspector left out of a narrow window while idle) is the workbench's, told through its wiring (`blocks`, a sizer);
@@ -42,14 +43,18 @@ const UNKNOWN = new Map<string, ArrangementSpec>();
 const unknownSpec = (name: string): ArrangementSpec => { let spec = UNKNOWN.get(name); if (!spec) UNKNOWN.set(name, spec = { name, blocks: [] }); return spec; };
 
 /**
- * The layout of the project's page. `canvasOpen`: the canvas is shown (it has its own arrangement); `noBench`: no
- * workbench is on; `among`: the arrangement laid out among the page's panels (the edit's, or the one of the workbench
- * shown there); `specs`: every arrangement's blocks (lib/blocks); `inPage`: whether a workbench draws its blocks now
- * (its plugin on); `rearranging`: written here, whether the panels are being rearranged (the workbench shown stays the
- * one it is meanwhile, shell/workbenches).
+ * The layout of the project's page. `keptOpen`: the workbench kept in a box of its own that is shown (it has its own
+ * arrangement; null: none is); `kept`: every workbench kept in a box of its own, each laid out in its arrangement while
+ * hidden too; `noBench`: no workbench is on; `among`: the arrangement laid out among the page's panels (the edit's, or
+ * the one of the workbench shown there); `specs`: every arrangement's blocks (lib/blocks); `inPage`: whether a
+ * workbench draws its blocks now (its plugin on); `rearranging`: written here, whether the panels are being rearranged
+ * (the workbench shown stays the one it is meanwhile, shell/workbenches).
  */
-export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean> }) {
-  const { dockSidebar, canvasOpen, noBench, among, specs, inPage, rearranging } = of;
+export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean> }) {
+  const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging } = of;
+  /* the same list while it names the same ones */
+  const keptKey = of.kept.join('\n');
+  const kept = React.useMemo(() => (keptKey ? keptKey.split('\n') : []), [keptKey]);
   const t = useT();
   const language = useLanguage();
   /* the workspace's own setter, made further down */
@@ -60,9 +65,9 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   React.useEffect(() => { if (noBench && pluginsRead) updateWorkspaceRef.current({ assets: true }); }, [noBench, pluginsRead]);
 
   /* ── layout ── */
-  const workspaceMode = canvasOpen ? 'canvas' : among;
+  const workspaceMode = keptOpen ?? among;
   const specOf = React.useCallback((name: string) => specs.get(name) ?? unknownSpec(name), [specs]);
-  const shownSpec = specOf(workspaceMode), amongSpec = specOf(among), canvasSpec = specOf('canvas');
+  const shownSpec = specOf(workspaceMode), amongSpec = specOf(among);
   const { layout: storedWorkspace, layoutOf, update: commitWorkspace, nativeWidth, viewport: windowSize, storageFailed: workspaceStorageFailed } = useWorkspaceLayouts(workspaceMode, specs);
   /* the docked sidebar's width: 224 until its edge is dragged, less in a narrow window (lib/sidebar-state) */
   const draggedSidebar = useSidebarWidth();
@@ -74,7 +79,8 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
      rearranged (lib/use-workspaces) */
   const workspacePrefs = React.useMemo(() => (layoutDraft.draft ? { ...layoutDraft.draft, ...pageOf(storedWorkspace) } : storedWorkspace), [layoutDraft.draft, storedWorkspace]);
   const amongPrefs = workspaceMode === among ? workspacePrefs : layoutOf(among);
-  const canvasPrefs = workspaceMode === 'canvas' ? workspacePrefs : layoutOf('canvas');
+  /* each kept workbench's arrangement, as shown or as kept */
+  const keptPrefs = React.useMemo(() => Object.fromEntries(kept.map((name) => [name, workspaceMode === name ? workspacePrefs : layoutOf(name)])), [kept, workspaceMode, workspacePrefs, layoutOf]);
   rearranging.current = layoutDraft.draft !== null;
   const updateWorkspace = React.useCallback((patch: Partial<WorkspaceLayout>, origin?: 'host') => {
     if (layoutDraft.active.current) layoutDraft.update(patch); else commitWorkspace(patch, origin);
@@ -111,14 +117,17 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
       viewport, active?.width ?? (hostPanel && layout.chat ? workspaceChatWidth(viewport.width - viewport.left, layout.chatWidth) : 0));
   };
   const amongDock = useSame(dockOf(amongPrefs));
-  const canvasDock = useSame(dockOf(canvasPrefs));
-  const dockGeometry = canvasOpen ? canvasDock : amongDock;
+  const keptDocks = useSame(Object.fromEntries(kept.map((name) => [name, dockOf(keptPrefs[name]!)])));
+  const dockGeometry = (keptOpen != null ? keptDocks[keptOpen] : undefined) ?? amongDock;
   /* where the workbench's panels float (an arrangement with a tree of splits): each block's box in the window, in the
      room the page's panels leave; null when docked */
   const roomOf = (dock: ReturnType<typeof workspaceGeometry>) => ({ left: dock.inset.left, top: viewport.top, width: viewport.width - dock.inset.right, height: viewport.height - dock.inset.bottom });
   const amongFree = React.useMemo(() => (amongPrefs.tree ? dockFrames(amongPrefs.tree, roomOf(amongDock), visibleDockPanels(amongPrefs, amongSpec, drawnIn(amongSpec)), panelMinimum(amongSpec)) : null), [amongPrefs, amongSpec, amongDock, viewport, drawnIn]); // eslint-disable-line react-hooks/exhaustive-deps
-  const canvasFree = React.useMemo(() => (canvasPrefs.tree ? dockFrames(canvasPrefs.tree, roomOf(canvasDock), visibleDockPanels(canvasPrefs, canvasSpec), panelMinimum(canvasSpec)) : null), [canvasPrefs, canvasSpec, canvasDock, viewport]); // eslint-disable-line react-hooks/exhaustive-deps
-  const freeGeometry = canvasOpen ? canvasFree : amongFree;
+  const keptFree = React.useMemo(() => Object.fromEntries(kept.map((name) => {
+    const prefs = keptPrefs[name]!, spec = specOf(name);
+    return [name, prefs.tree ? dockFrames(prefs.tree, roomOf(keptDocks[name]!), visibleDockPanels(prefs, spec), panelMinimum(spec)) : null];
+  })), [kept, keptPrefs, specOf, keptDocks, viewport]); // eslint-disable-line react-hooks/exhaustive-deps
+  const freeGeometry = keptOpen != null ? keptFree[keptOpen] ?? null : amongFree;
 
   /* ── the blocks among the page's panels where they are docked: the room they share, measured where they are drawn
      (shell/arrangement), and each as its workbench draws it there ── */
@@ -238,8 +247,8 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   React.useLayoutEffect(() => { hostPanel?.setAssetsTop(assetsTop); }, [assetsTop, Boolean(hostPanel)]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLibrary = (open: boolean) => { updateWorkspace({ assets: open }); hostAssets?.setOpen(open); };
 
-  /* how the panes and the canvas's box are placed: the room kept round them where the panels are docked, and the
-     canvas's box where they float */
+  /* how the panes and each kept workbench's box are placed: the room kept round them where the panels are docked,
+     and the box where they float (its arrangement's main block's) */
   /* beside the app's panel, its side follows the panel's width the moment the app tells it (--host-panel-width, before
      React renders this), so a fast drag of the panel's seam leaves no gap between the two */
   const besidePanel = (style: React.CSSProperties, dock: ReturnType<typeof workspaceGeometry>, layout: WorkspaceLayout): React.CSSProperties => {
@@ -250,9 +259,11 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   };
   const places = React.useMemo(() => ({
     among: amongFree ? {} : besidePanel(insetStyle(amongDock), amongDock, amongPrefs),
-    canvas: canvasFree ? {} : besidePanel(insetStyle(canvasDock), canvasDock, canvasPrefs),
-    canvasFrame: freeBox(canvasFree?.panels[centerOf(canvasSpec)?.key ?? 'canvas']),
-  }), [amongFree, canvasFree, amongDock, canvasDock, canvasSpec, amongPrefs, canvasPrefs, workspaceMode, hostPanel?.open, hostPanel?.width]); // eslint-disable-line react-hooks/exhaustive-deps
+    kept: Object.fromEntries(kept.map((name) => {
+      const free = keptFree[name], dock = keptDocks[name]!;
+      return [name, { room: free ? {} : besidePanel(insetStyle(dock), dock, keptPrefs[name]!), frame: freeBox(free?.panels[centerOf(specOf(name))?.key ?? name]) }];
+    })) as Readonly<Record<string, { room: React.CSSProperties; frame: React.CSSProperties }>>,
+  }), [amongFree, keptFree, amongDock, keptDocks, specOf, amongPrefs, keptPrefs, kept, workspaceMode, hostPanel?.open, hostPanel?.width]); // eslint-disable-line react-hooks/exhaustive-deps
   const blockBox = React.useCallback((key: string) => freeBox(amongFree?.panels[key]), [amongFree]);
 
   /* ── what the shell draws with, and what a workbench is told: each the same one until it changes ── */
@@ -288,7 +299,7 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   return {
     workspaceMode, workspacePrefs, shownSpec, workspaceLayout: useSame(workspaceLayout), workspaceViewport, workspaceLeft, workspaceStorageFailed,
     layoutDraft: rearranged, layoutEditing, updateWorkspace, placeBlock, openBlock, previewSizes,
-    amongFree, canvasFree, freeGeometry, amongDock, canvasDock, places, blockBox, arrangement, amongDrawn, setBlockRoom, drawnIn,
+    amongFree, keptFree, freeGeometry, amongDock, keptDocks, places, blockBox, arrangement, amongDrawn, setBlockRoom, drawnIn,
     chat, chatThere, libraryPane,
     applyWorkspace: does.applyWorkspace, resetWorkspace: does.resetWorkspace, beginLayoutEdit: does.beginLayoutEdit,
     cancelLayoutEdit: does.cancelLayoutEdit, finishLayoutEdit: does.finishLayoutEdit, resetLayoutEdit: does.resetLayoutEdit, openLibrary: does.openLibrary, setPanelWidth: does.setPanelWidth,

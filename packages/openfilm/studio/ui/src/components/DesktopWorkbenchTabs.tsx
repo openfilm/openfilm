@@ -34,11 +34,13 @@ function moved(names: string[], name: string, index: number): string[] {
 /**
  * The editors' tabs, of the conversation shown beside them (none: the project's). The editor shown always has one,
  * except while the new tab is in front: every tab can be closed, leaving the new tab alone, and the editor picked there
- * gets its tab back. A conversation with none kept yet starts with the editor it shows alone; the project's, with Edit.
+ * gets its tab back. A conversation with none kept yet starts with the editor it shows alone; the project's, with the
+ * one a project opens on (`start`: its manifest says so, the edit).
  */
-function useOpenTabs(projectId: string, conversation: string | null, now: string | null, picking: boolean) {
+function useOpenTabs(projectId: string, conversation: string | null, now: string | null, picking: boolean, start: string | null) {
   const key = workbenchTabsKey(projectId, conversation);
-  const [names, setNames] = React.useState(() => readTabs(key) ?? (conversation ? [] : ['edit']));
+  const first = conversation || !start ? [] : [start];
+  const [names, setNames] = React.useState(() => readTabs(key) ?? first);
   const latest = React.useRef(names);
   const memoryOnly = React.useRef(false);
   const change = React.useCallback((update: (before: string[]) => string[]) => {
@@ -53,12 +55,12 @@ function useOpenTabs(projectId: string, conversation: string | null, now: string
   React.useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (memoryOnly.current || (event.key !== key && event.key !== null)) return;
-      latest.current = readTabs(key) ?? (conversation ? [] : ['edit']);
+      latest.current = readTabs(key) ?? (conversation || !start ? [] : [start]);
       setNames(latest.current);
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, [key, conversation]);
+  }, [key, conversation, start]);
   React.useLayoutEffect(() => {
     if (now && !picking) change(before => withTab(before, now));
   }, [change, now, picking]);
@@ -79,7 +81,7 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, plug
 }) {
   const t = useT();
   const words = usePluginWords();
-  const { names, change } = useOpenTabs(projectId, conversation, now, newTab === 'active');
+  const { names, change } = useOpenTabs(projectId, conversation, now, newTab === 'active', plugins.find((plugin) => plugin.start)?.workbench ?? null);
   // Keep temporarily disabled or still-loading plugin names in storage. Only available editors get a tab.
   const available = new Map(plugins.map(plugin => [plugin.workbench, plugin]));
   const tabs = names.flatMap(name => {

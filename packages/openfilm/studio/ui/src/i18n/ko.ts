@@ -2775,6 +2775,7 @@ export const ko: Words = {
   canvas: {
     title: '캔버스',
     toEdit: '편집으로 전환',
+    switchTo: '{name}(으)로 전환',
     openEditor: '에디터 열기',
     newWorkbenchTab: '새 탭',
     newTabSearch: "편집기 검색",
@@ -2905,8 +2906,6 @@ export const ko: Words = {
       ax: '기준점 X',
       ay: '기준점 Y',
     },
-    toCanvas: '캔버스로 전환',
-    editTitle: '편집',
     words: {
       level: '텍스트 스타일',
       body: '본문',

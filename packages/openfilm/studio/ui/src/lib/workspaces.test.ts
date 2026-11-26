@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENT_WORKSPACE_KEY, OLDER_CURRENT_WORKSPACE_KEY, OLDER_WORKSPACES_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { OLDER_CURRENT_WORKSPACE_KEY, OLDER_WORKSPACES_KEY } from './older-layouts.ts';
+import { CURRENT_WORKSPACE_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, workspaceGeometry, workspacePresets } from './workspaces.ts';
 import { arrangementOf, arrangementSpecs } from './blocks.ts';
 import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, OLDER_CANVAS, OLDER_EDIT, SPECS } from './test-arrangements.ts';
 

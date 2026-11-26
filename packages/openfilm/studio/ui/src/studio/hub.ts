@@ -110,8 +110,30 @@ export function provide(name: string, workbench: Workbench): () => void {
   const asked = waiting.get(name) ?? [];
   waiting.delete(name);
   for (const what of asked) give(workbench, what);
-  return () => { if (provided.get(name) === workbench) provided.delete(name); };
+  takers.tell();
+  return () => { if (provided.get(name) === workbench) { provided.delete(name); takers.tell(); } };
 }
+
+/* the workbenches in the page that take files (their `add`), told to the shell as they come and go */
+const takersTold = listeners<void>();
+let takersNow: ReadonlySet<string> = new Set();
+const takers = {
+  tell: () => {
+    const next = new Set([...provided].flatMap(([name, workbench]) => (workbench.add ? [name] : [])));
+    if (next.size === takersNow.size && [...next].every((name) => takersNow.has(name))) return;
+    takersNow = next;
+    takersTold.tell();
+  },
+};
+/**
+ * The shell's: the workbenches in the page that take files from others (`provide`'s `add`), the same set until one comes
+ * or goes, and the way to be told when it does: the library's "+" puts files into the one shown, when it takes them
+ * and the library is not its own (shell/library).
+ */
+export const fileTakers = {
+  get: (): ReadonlySet<string> => takersNow,
+  subscribe: (listener: () => void): (() => void) => takersTold.add(listener),
+};
 
 /** Put files of the project into the workbench `name` (its `add`); kept until it is there. */
 export function addTo(name: string, paths: readonly string[], options: { show?: boolean } = {}): void {

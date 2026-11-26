@@ -2780,6 +2780,7 @@ export const ja: Words = {
   canvas: {
     title: 'キャンバス',
     toEdit: '編集に切り替え',
+    switchTo: '{name}に切り替え',
     openEditor: 'エディターを開く',
     newWorkbenchTab: '新しいタブ',
     newTabSearch: "エディタを検索",
@@ -2910,8 +2911,6 @@ export const ja: Words = {
       ax: 'アンカーポイント X',
       ay: 'アンカーポイント Y',
     },
-    toCanvas: 'キャンバスに切り替え',
-    editTitle: '編集',
     words: {
       level: '文字スタイル',
       body: '本文',

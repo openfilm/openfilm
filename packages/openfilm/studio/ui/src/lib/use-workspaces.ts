@@ -6,10 +6,10 @@ const unknown = (name: string): ArrangementSpec => ({ name, blocks: [] });
 
 /** The page's own fields (the chat's column, the library), kept once for every arrangement. */
 export const PAGE_LAYOUT_KEY = 'openfilm.workspace.page.v1';
-/** As kept; before this version kept them once, as the edit's arrangement had them (else any's), so nothing moves. */
+/** As kept; before this version kept them once, as the first arrangement kept had them (an earlier version's first is the edit's), so nothing moves. */
 function readPage(profiles: WorkspaceProfiles): PageLayout {
   try { const kept = readPageLayout(JSON.parse(localStorage.getItem(PAGE_LAYOUT_KEY) ?? 'null')); if (kept) return kept; } catch { /* as the arrangements have them */ }
-  const from = profiles.edit ?? Object.values(profiles)[0];
+  const from = Object.values(profiles)[0];
   return from ? pageOf(from) : PAGE_DEFAULT_LAYOUT;
 }
 const pagePatch = (patch: Partial<WorkspaceLayout>): Partial<PageLayout> => Object.fromEntries(PAGE_FIELDS.flatMap((key) => (patch[key] === undefined ? [] : [[key, patch[key]]])));

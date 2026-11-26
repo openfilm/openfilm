@@ -233,6 +233,7 @@
         "es": "Creadores, operadores y coloristas que buscan una imagen de cine"
       },
       "workbench": "color",
+      "view": "edit",
       "beta": true,
       "blocks": [
         "edit:viewer",

@@ -19,13 +19,12 @@ import { api, ApiError, type ProjectFilm } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
-import { readCanvasDoc } from '@/lib/canvas';
 import { HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, openPlugins, setDesktopOffer, setExampleCanvas, usePluginsWindow } from '@/lib/plugins-window';
+import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
@@ -36,7 +35,7 @@ import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
 import { readLastSubtitleStyle } from '@/lib/subtitles';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
-import { PLUGIN_ICONS } from '@/components/library/PluginsPane';
+import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { useWorkbenchGuide, WorkbenchGuide } from '@/components/WorkbenchGuide';
 import { ProjectsPopover } from '@/components/ProjectsLibrary';
@@ -49,7 +48,7 @@ import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
 import { shortcutHint } from '@/lib/shortcut-hint';
 import { UpdateButton, WebUpdateButton } from '@/components/UpdateButton';
-import { commandTo, topBarTools } from '@/studio/hub';
+import { topBarTools } from '@/studio/hub';
 import type { useProjectFrame } from './ProjectFrame';
 import { useWiring } from './frame';
 import { useHistoryWindow } from './history';
@@ -93,7 +92,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const bar = useWiring('topBar')?.topBar;
   const {
     projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen, desktopOpen, setDesktopOpen,
-    canvasOpen, setCanvasOpen, nowShown, showWorkbench, benchPlugins, pickBench, canToggleCanvas,
+    nowShown, showWorkbench, benchPlugins, pickBench, toggleBench,
     /* the page's panels are being rearranged (shell/layout): the workbench shown stays the one it is meanwhile */
     layoutEditing,
   } = frame;
@@ -141,6 +140,9 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     }
   };
   const navigation = studioHost?.conversations;
+  const words = usePluginWords();
+  /* two workbenches to pick from: one button names the one shown, and goes to the other */
+  const shownPlugin = benchPlugins.find((p) => p.workbench === nowShown), otherPlugin = benchPlugins.find((p) => p.workbench !== nowShown);
   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
     facts={{ project: loaded.project, ...(bar ? { film: bar.film } : {}) }}
@@ -203,12 +205,13 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
         {bar?.tools}
         {/* the buttons plugins put on the bar (openfilm/studio topBar) */}
         <PluginTools />
-        {/* the edit or the canvas, in the panes' place: the one shown, by its name, and a click for the other */}
+        {/* the workbench in the panes' place: with more than two, the one shown by its name, opening the menu of them;
+            with two (the edit and the canvas), the one shown, and a click for the other */}
         {pickBench && nowShown ? <ModeSwitcher now={nowShown} plugins={benchPlugins} onPick={showWorkbench} onGuide={guide.open} disabled={layoutEditing} />
-          : canToggleCanvas ? <Tooltip label={t(canvasOpen ? 'canvas.toEdit' : 'canvas.toCanvas')} action="work-mode" side="bottom">
-          <button type="button" aria-label={t(canvasOpen ? 'canvas.toEdit' : 'canvas.toCanvas')} data-work-mode={canvasOpen ? 'canvas' : 'edit'} disabled={layoutEditing} onClick={() => setCanvasOpen(!canvasOpen)}
+          : toggleBench && nowShown && shownPlugin && otherPlugin ? <Tooltip label={t('canvas.switchTo').replace('{name}', words(otherPlugin).title)} action="work-mode" side="bottom">
+          <button type="button" aria-label={t('canvas.switchTo').replace('{name}', words(otherPlugin).title)} data-work-mode={nowShown} disabled={layoutEditing} onClick={() => showWorkbench(otherPlugin.workbench!)}
             className="flex h-[26px] shrink-0 items-center rounded-md bg-[var(--bg-hover)] px-2.5 text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-pressed)]">
-            {t(canvasOpen ? 'canvas.title' : 'canvas.editTitle')}
+            {words(shownPlugin).title}
           </button>
         </Tooltip> : null}
       </div>
@@ -439,20 +442,10 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
 
 /** The projects window and Settings: over the page, before the library's pane. */
 export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const t = useT();
   const topBar = useWiring('topBar')?.topBar;
-  const { projectId, loaded, failure, toast, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, setCanvasOpen } = frame;
+  const { projectId, loaded, failure, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen } = frame;
   /* the desktop window shows the projects as a page right of its sidebar (lib/side-page) */
   const host = useSidePageHost();
-  /* an example's canvas laid down on this film's, from the example's page (the Community's) */
-  const layExampleCanvas = React.useCallback((id: string) => {
-    void api.exampleCanvasInto(projectId, id).then((raw) => {
-      setCanvasOpen(true);
-      commandTo('canvas', { type: 'lay-board', board: readCanvasDoc(raw) });
-      toast.show(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${id}/`));
-    }, (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
-  }, [projectId, setCanvasOpen, toast, t]);
-  React.useEffect(() => { setExampleCanvas(layExampleCanvas); return () => setExampleCanvas(null); }, [layExampleCanvas]);
   if (!loaded || failure) return null;
   const projects = (
       <ProjectsPopover coverFromFrame={topBar?.coverFromFrame} open={projectsOpen} currentProjectId={projectId} embedded={Boolean(host)}

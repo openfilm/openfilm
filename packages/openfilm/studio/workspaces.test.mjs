@@ -490,6 +490,6 @@ test('Screening picked over the canvas is shown, the canvas kept under it', {tim
     assert.ok(shown.width > 400 && shown.height > 300, `Screening is laid out (${shown.width}×${shown.height})`);
     /* the canvas stays the one left for the project, under Screening, and comes back when picked */
     await showWorkbench(page, 'canvas');
-    await page.locator('[data-workspace-canvas]:not([inert])').waitFor();
+    await page.locator('[data-workspace-kept="canvas"]:not([inert])').waitFor();
   }, { plugins: { screening: true } });
 });

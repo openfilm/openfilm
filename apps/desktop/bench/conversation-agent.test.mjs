@@ -282,7 +282,7 @@ try {
   await page.locator('[data-titlebar] [data-add-workbench]').click();
   await page.locator('[data-new-workbench-page] [data-mode-option="canvas"]').click();
   await mode('canvas');
-  const canvas = page.locator('[data-workspace-canvas]');
+  const canvas = page.locator('[data-workspace-kept="canvas"]');
   await canvas.waitFor();
   await canvas.evaluate((node) => { window.fixtureCanvas = node; });
   const beforeSwitch = await app.evaluate(() => {

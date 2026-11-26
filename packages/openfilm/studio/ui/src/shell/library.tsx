@@ -6,8 +6,9 @@
  *
  * What a workbench does with the library (a file put in its film or taken in hand, a thing of the library added or
  * tried over its picture, captions, voices) it gives through the wiring (shell/frame `library`); without it those are
- * left out, and the library is only browsed. While the canvas is shown, "+" sends files to the canvas, and nothing is
- * tried over the picture.
+ * left out, and the library is only browsed. While another workbench is shown in that one's place, nothing is tried
+ * over its picture, and "+" puts files into the one shown when it takes them (`provide`'s `add`: the canvas), else
+ * into the film as before.
  *
  * Where the pane is and whether it is open are the layout's (shell/layout): the pane is drawn there with a workbench
  * in the page or none.
@@ -41,7 +42,8 @@ import { useOtherProjects } from '@/lib/other-projects';
 import type { useToast } from '@/components/Toast';
 import { WorkspaceLibraryPane } from '@/components/WorkspaceLibraryPane';
 import type { useProjectFrame } from './ProjectFrame';
-import { useWiring, wiringStore, type Wiring } from './frame';
+import { useWiring, useWiringsOf, wiringStore, type Wiring } from './frame';
+import { fileTakers } from '@/studio/hub';
 
 /** Which the media pane shows, the project's media or a place of the person's shelf (its `saved/` path): kept while
  * Studio is open, across projects. */
@@ -53,15 +55,23 @@ const nothing = () => {};
 
 /**
  * What the library shows of the project `projectId`, whichever workbench is shown. `of`: what the frame holds that it
- * reads (the project's files, where their pictures come from, how they were made, the toast, the canvas shown or not,
- * the layout's way to open the pane).
+ * reads (the project's files, where their pictures come from, how they were made, the toast, the workbench whose
+ * element is shown, the layout's way to open the pane).
  */
 export function useLibraryShown(projectId: string, of: {
-  listing: MediaListing | null; mediaSources: MediaSources; mediaMade: Record<string, MediaMade>; toast: ReturnType<typeof useToast>; canvasOpen: boolean;
+  listing: MediaListing | null; mediaSources: MediaSources; mediaMade: Record<string, MediaMade>; toast: ReturnType<typeof useToast>; showing: string | null;
   openLibrary: (open: boolean) => void;
 }) {
   const t = useT();
-  const { listing, mediaSources, mediaMade, toast, canvasOpen, openLibrary } = of;
+  const { listing, mediaSources, mediaMade, toast, showing, openLibrary } = of;
+  /* the workbenches the library works in (their wiring's `library`: the edit's), and whether the one shown is one: while
+     another is shown in its place, nothing is tried over that one's picture, a file found is taken in hand there only
+     quietly, and "+" puts files into the one shown when it takes them (`provide`'s `add`: the canvas) */
+  const libraries = useWiringsOf('library');
+  const takers = React.useSyncExternalStore(fileTakers.subscribe, fileTakers.get);
+  const libraryHere = showing == null || libraries.has(showing);
+  const filesTo = !libraryHere && showing != null && takers.has(showing) ? showing : null;
+  const libraryOwner: string | null = libraries.keys().next().value ?? null;
   const { show: showToast } = toast;
   /* a file of the media pane as a reference: shown by its poster (a video, a page) or itself (a still, on Studio's
      origin: see stillUrl) */
@@ -142,8 +152,8 @@ export function useLibraryShown(projectId: string, of: {
      the other, so without it the pane could be drawn on the file asked for before it is known to be the one in hand */
   const [askedInHand, setAskedInHand] = React.useState<{ path: string; of: NonNullable<Wiring['library']> } | null>(null);
   /**
-   * Find a file in Assets; the canvas points it out without replacing the editing selection. The pane is opened, and
-   * the file is taken in hand by the workbench shown (with the canvas over it, in hand only).
+   * Find a file in Assets; another workbench shown points it out without replacing the editing selection. The pane is
+   * opened, and the file is taken in hand by the workbench the library works in (with another shown over it, in hand only).
    */
   /* a category of the library asked for from elsewhere (the Community): the drawer opens (it shows the category) */
   React.useEffect(() => onRevealInLibrary(() => openLibrary(true)), [openLibrary]);
@@ -153,21 +163,21 @@ export function useLibraryShown(projectId: string, of: {
     const library = wiringStore.get()?.library;
     openLibrary(true);
     switchMedia('project');
-    if (!highlight && library) { setAskedInHand({ path: file.path, of: library }); library.pick(file, canvasOpen ? { quiet: true } : undefined); }
+    if (!highlight && library) { setAskedInHand({ path: file.path, of: library }); library.pick(file, libraryHere ? undefined : { quiet: true }); }
     setRevealMedia((cur) => ({ path: file.path, seq: (cur?.seq ?? 0) + 1, highlight }));
-  }, [listing, canvasOpen, switchMedia, openLibrary]);
+  }, [listing, libraryHere, switchMedia, openLibrary]);
 
   return {
     refOfFile, referOutside, onLibraryDownloadFailed, saveThings, saveFiles,
     mediaScope, switchMedia, folders, revealMedia, setRevealMedia, mediaRevealed, libraryIndex, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, libraryPlace, shelf, ownPackAt, ownPackName,
-    showFile, askedInHand,
+    showFile, askedInHand, libraryHere, filesTo, libraryOwner,
   };
 }
 
 /**
  * The library's pane with its drawer, and the seam that sizes the app's panel while the pane covers it: drawn over the
  * page, where the layout says the pane is (shell/layout), once the project was read. It is the same drawer whichever
- * workbench is shown, so what is open in it stays as the edit gives way to the canvas.
+ * workbench is shown, so what is open in it stays as one workbench gives way to another.
  */
 export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
   const t = useT();
@@ -176,7 +186,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     projectId, loaded, failure, mediaSources,
     onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onSetCover, onNewFolder, reveal,
     missingMedia, findMissing, madeWords,
-    canvasOpen, setCanvasOpen, requestCanvasFiles,
+    libraryHere, filesTo, libraryOwner, requestFiles,
     refOfFile, referOutside, onLibraryDownloadFailed, saveFiles,
     mediaScope, switchMedia, folders, revealMedia, mediaRevealed, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, askedInHand, libraryPlace, shelf, ownPackAt, ownPackName,
     toast, showWorkbench, setSettingsOpen,
@@ -245,16 +255,16 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   if (!loaded || failure) return null;
   /* the file the workbench was just asked to take in hand, until it says what is in hand (see `askedInHand`) */
   const asked = askedInHand && askedInHand.of === library ? askedInHand.path : null;
-  /* the canvas shown: a page, a sound or a template goes to the canvas, anything else to the film, which is shown;
-     nothing is tried */
-  const actions: LibraryActions = canvasOpen ? {
+  /* another workbench shown in the place of the one the library works in: nothing is tried over that one's picture; with
+     one shown that takes files, a page, a sound or a template goes to it, anything else to the film, which is shown */
+  const actions: LibraryActions = filesTo ? {
     ...library?.actions,
     add: (item) => {
-      if (['page', 'sound', 'group'].includes(item.kind)) void requestCanvasFiles(`${BUILT_IN}/${item.id}`, true);
-      else if (library) { setCanvasOpen(false); library.actions.add(item); }
+      if (['page', 'sound', 'group'].includes(item.kind)) void requestFiles(filesTo, `${BUILT_IN}/${item.id}`, true);
+      else if (library) { if (libraryOwner) showWorkbench(libraryOwner); library.actions.add(item); }
     },
     tryOut: () => {},
-  } : library?.actions ?? { add: nothing, tryOut: nothing };
+  } : !libraryHere && library ? { ...library.actions, tryOut: nothing } : library?.actions ?? { add: nothing, tryOut: nothing };
   /* what of the files a category of the drawer shows (`kinds`, null: all of them) */
   const only = (kinds: readonly ResourceKind[] | null, of: MediaListing | null): MediaListing | null => (!of || !kinds ? of
     : { ...of, files: of.files.filter((f) => kinds.includes(f.kind)), pages: kinds.includes('mg') ? of.pages : [] });
@@ -263,12 +273,12 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const addFromOther = (file: WorkspaceResource) => {
     if (!otherProject) return;
     void api.fromProject(projectId, otherProject, file.path).then(
-      (path) => { if (canvasOpen) void requestCanvasFiles(path); else library?.add({ ...file, path }, false); },
+      (path) => { if (filesTo) void requestFiles(filesTo, path); else library?.add({ ...file, path }, false); },
       (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
   };
   const media = (kinds: readonly ResourceKind[] | null) => otherProject ? (
     <OtherProjectMedia projectId={otherProject} name={otherProjects?.find((p) => p.id === otherProject)?.name} kinds={kinds}
-      {...(canvasOpen || library ? { onAdd: addFromOther } : {})} />
+      {...(filesTo || library ? { onAdd: addFromOther } : {})} />
   ) : mediaScope !== 'project' ? (
     <MediaPool
       key={mediaScope}
@@ -292,7 +302,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       browser={{ menu: libraryMenu, badge: libraryBadge, ...(libraryPlace ? { flat: true, ...(libraryPlace === 'recent' ? { recent: true } : {}) } : {}),
         /* a pack of one's own, empty: what goes in it, and the way to */
         ...(ownPackAt ? { empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } } : {}) }}
-      onAdd={canvasOpen ? (file) => { void requestCanvasFiles(file.path, true); } : library ? (file) => library.add(file, true) : undefined}
+      onAdd={filesTo ? (file) => { void requestFiles(filesTo, file.path, true); } : library ? (file) => library.add(file, true) : undefined}
     />
   ) : (
     <MediaPool
@@ -328,7 +338,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onRevealed={mediaRevealed}
       shown={paneOpen}
       litPath={library?.litPath ?? null}
-      onAdd={canvasOpen ? (file) => { void requestCanvasFiles(file.path); } : library ? (file) => library.add(file, false) : undefined}
+      onAdd={filesTo ? (file) => { void requestFiles(filesTo, file.path); } : library ? (file) => library.add(file, false) : undefined}
     />
   );
   return (
@@ -338,14 +348,14 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         rect={pane.rect}
         onResize={updateWorkspace}>
           <LibraryDrawer media={media} mediaScope={mediaScope} onMediaScope={switchMedia} mediaRequest={revealMedia?.seq} actions={actions}
-            tried={library?.tried ?? null} templateStatus={library?.templateStatus ?? NO_STATUS} previewBar={canvasOpen ? null : library?.preview.bar ?? null} previewPicture={canvasOpen ? null : library?.preview.picture ?? null} dismissRef={library?.preview.dismissRef ?? noDismiss}
-            onPreviewStart={canvasOpen ? pauseWorkbench : library?.preview.begin ?? nothing} onDownloadFailed={onLibraryDownloadFailed} shown={paneOpen} under={pane.under} beside={pane.beside}
+            tried={library?.tried ?? null} templateStatus={library?.templateStatus ?? NO_STATUS} previewBar={libraryHere ? library?.preview.bar ?? null : null} previewPicture={libraryHere ? library?.preview.picture ?? null : null} dismissRef={library?.preview.dismissRef ?? noDismiss}
+            onPreviewStart={libraryHere ? library?.preview.begin ?? nothing : pauseWorkbench} onDownloadFailed={onLibraryDownloadFailed} shown={paneOpen} under={pane.under} beside={pane.beside}
             onUpload={(files, into) => { if (into === 'project') void onImport(files, 'assets', () => {}); else void savedImport(files, into, () => {}).catch((e: unknown) => toast.showError(e instanceof Error ? e.message : String(e))); }}
             onKeep={(path, name, into) => saveFiles([{ path, name } as WorkspaceResource], into)}
             captions={library?.captions} covers={library?.covers} speak={library?.speak} recorder={library?.recorder} onServices={openServices}
             projectId={projectId} folder={loaded.project.path}
             onPickSaved={pickSavedFile}
-            onAddSaved={canvasOpen ? (file) => { void requestCanvasFiles(file.path, true); } : library ? (file) => library.add(file, true) : undefined} />
+            onAddSaved={filesTo ? (file) => { void requestFiles(filesTo, file.path, true); } : library ? (file) => library.add(file, true) : undefined} />
       </WorkspaceLibraryPane>
       {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
       <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn} /></CommunityBoundary>

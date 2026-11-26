@@ -2780,6 +2780,7 @@ export const es: Words = {
   canvas: {
     title: 'Lienzo',
     toEdit: 'Cambiar a la edición',
+    switchTo: 'Cambiar a {name}',
     openEditor: 'Abrir un editor',
     newWorkbenchTab: 'Nueva pestaña',
     newTabSearch: "Buscar editores",
@@ -2910,8 +2911,6 @@ export const es: Words = {
       ax: 'Punto de anclaje X',
       ay: 'Punto de anclaje Y',
     },
-    toCanvas: 'Cambiar al lienzo',
-    editTitle: 'Edición',
     words: {
       level: 'Estilo de texto',
       body: 'Texto',
