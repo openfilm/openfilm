@@ -6,3 +6,6 @@
 .left { top:0; bottom:0; left:-5px; width:9px; cursor:col-resize; }
 .right { top:0; bottom:0; right:-5px; width:9px; cursor:col-resize; }
 .top { top:-5px; left:0; right:0; height:9px; cursor:row-resize; }
+.bottom { bottom:-5px; left:0; right:0; height:9px; cursor:row-resize; }
+/* above the chat: its foot is the line between the two */
+.pane[data-workspace-library='top'] { border-bottom:1px solid var(--dock-line); }

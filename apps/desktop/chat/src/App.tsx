@@ -58,7 +58,8 @@ import {
   type LocalTranscriptStore,
 } from '@/lib/local-agent-run';
 import { desktopBridge, type LocalAgentFailure, type LocalAgentId, type LocalAgentTurnMeta, type ModelConnectionFailure, type PromptImage } from '@/lib/desktop-bridge';
-import { withInterruptedTask } from '@/lib/conversation-so-far';
+import { withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
+import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
 import type { TurnFileChanges } from '@/lib/file-changes';
 import { readBalance, type TurnBalance } from '@/lib/balance';
@@ -84,7 +85,7 @@ import { Divider } from './components/Divider';
 import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
-import { dropChatTurns, useProjectChat } from './lib/chat-store';
+import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
@@ -233,6 +234,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       return out;
     });
   }, [projectKey]);
+  /* the conversation shown is read: its unread mark (the sidebar's dot) goes as it is opened */
+  React.useEffect(() => {
+    if (loadSessions(projectKey).find((s) => s.id === sessionId)?.unread) editSession(sessionId, { unread: false });
+  }, [projectKey, sessionId, editSession]);
   /* the workbenches beside each conversation (its tabs, the one in front) are Studio's to keep, by the conversation
      shown (published below): Studio lib/workbench-start */
 
@@ -907,6 +912,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         : patch;
       settlers.current.get(lastTurnId ?? id)?.(saved);
       settlers.current.get(id)?.(saved);
+      /* answered while another conversation was shown: unread until it is opened (the sidebar's dot) */
+      if (sessionId !== shownSession.current) editSession(sessionId, { unread: true });
     };
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
@@ -1007,6 +1014,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
     const session = loadSessions(projectKey).find((s) => s.id === conversation);
     const agentSession = session?.agentSessions?.[by] ?? null;
+    /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
+    const soFar = (text: string) => (session?.forkedFrom && !agentSession
+      ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
     const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
@@ -1014,7 +1024,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation)])
       .then(async ([{ pictures, images }, skills, kept]) => ({
-        text: instruction + studioReferencesText(ready, { pictures }) + kept.text + undoneNote(conversation) + skills.map((s) => `\n\n${s.text}`).join(''),
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + undoneNote(conversation) + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
@@ -1145,6 +1155,20 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   };
   const onRenameSession = (id: string, title: string) => editSession(id, { title });
   const onPinSession = (id: string, pinned: boolean) => editSession(id, { pinned });
+  const onUnreadSession = (id: string, unread: boolean) => editSession(id, { unread });
+  /* a new conversation with what was said in this one so far (src/conversation-fork.mjs), shown in its place; `title`:
+     the sidebar's words for it */
+  const onForkSession = (id: string, title?: string) => {
+    const session = loadSessions(projectKey).find((s) => s.id === id);
+    if (!session) return;
+    const fresh = newSession();
+    const forked = forkConversation(session, chatTurns(projectKey), { id: fresh.id, now: fresh.createdAt,
+      title: title ?? forkTitle(session.title || t('project.untitledSession'), t('projectMenu.forkTitle')) });
+    for (const entry of forked.turns) putChatTurn(projectKey, entry);
+    setSessions((list) => { const out = [forked.session as ProjectSessionItem, ...list]; saveSessions(projectKey, out); return out; });
+    switchSession(fresh.id);
+    composerRef.current?.focus();
+  };
   /* the conversation shown, archived: a new one in its place */
   const onArchiveSession = (id: string, archived: boolean) => {
     if (archived && running.has(id)) return;
@@ -1197,7 +1221,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   editFromNavigation.current = (id, edit) => {
     if ((edit.archived || edit.deleted) && running.has(id)) return false;
     if (edit.deleted) return onDeleteSession(id);
+    if (edit.fork) { onForkSession(id, edit.fork); return true; }
     if (edit.title !== undefined) onRenameSession(id, edit.title);
+    if (edit.unread !== undefined) onUnreadSession(id, edit.unread);
     if (edit.pinned !== undefined) onPinSession(id, edit.pinned);
     if (edit.archived !== undefined) onArchiveSession(id, edit.archived);
     return true;
@@ -1371,8 +1397,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                 {titleSlot && createPortal(<ConversationTitle key={sessionId} sessionId={sessionId}
                   title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}
                   pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
-                  onRename={onRenameSession} onPin={onPinSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
-                  onNew={() => { onNewSession(); }} onReveal={() => { void app.chat.reveal(project.path); }}
+                  unread={Boolean(shownSessions.find(item => item.id === sessionId)?.unread)}
+                  onRename={onRenameSession} onPin={onPinSession} onUnread={onUnreadSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
+                  onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
+                  onNew={() => { onNewSession(); }}
                   placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
                   sessions={shownSessions}

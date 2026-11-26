@@ -29,14 +29,15 @@ export interface HostTab { id: string; projectId: string; title: string; active:
 /** Session names for navigation, separate from the much larger chat transcripts. */
 export interface HostConversationList {
   current: string | null;
-  sessions: { id: string; title: string; pinned?: boolean; updatedAt?: string }[];
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
 /**
- * A conversation changed from the sidebar: renamed, pinned or not, archived; or deleted (`deleted`, alone: its messages
- * and logs to the system's trash, it off the list).
+ * A conversation changed from the sidebar: renamed, pinned or not, archived, marked unread or read; deleted (`deleted`,
+ * alone: its messages and logs to the system's trash, it off the list); or forked (`fork`, alone: the new one's title;
+ * a new conversation with what was said in it so far).
  */
-export interface HostConversationEdit { title?: string; pinned?: boolean; archived?: boolean; deleted?: true }
+export interface HostConversationEdit { title?: string; pinned?: boolean; archived?: boolean; unread?: boolean; deleted?: true; fork?: string }
 export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: () => void }
 
 /** Settings → Developer, as the app keeps it (`developer` below). */
@@ -138,14 +139,16 @@ export interface StudioHost {
     /** Its preferred width, including while closed (when the shown width is zero). */
     preferredWidth?: number;
     side?: 'left' | 'right';
-    libraryDock?: 'left' | 'right' | 'bottom' | 'chat';
+    libraryDock?: 'left' | 'right' | 'bottom' | 'chat' | 'top';
     assets?: { open: boolean; bottom: number; beside?: number };
     setOpen: (open: boolean) => void;
     setAssetsOpen?: (open: boolean) => void;
     setWidth?: (width: number, done?: boolean) => void;
     /** Custom chat bounds, and the left edge of the workspace when native docking is used. */
     setBounds?: (bounds: { left: number; top: number; width: number; height: number } | null, workspaceLeft?: number) => void;
-    setPlacement?: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' }) => void;
+    setPlacement?: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }) => void;
+    /** the library above the chat (`top`): how much of the column's top it takes (0: none), the chat below it */
+    setAssetsTop?: (height: number) => void;
     onChange: (listener: (state: HostPanelState) => void) => void | (() => void);
   };
   /**
@@ -596,7 +599,7 @@ export function applyStudioHost(root: HTMLElement = document.documentElement) {
 }
 
 /** The app's own panel as it tells Studio of it (see `panel`). */
-export type HostPanelState = { open: boolean; width: number; preferredWidth?: number; side?: 'left' | 'right'; libraryDock?: 'left' | 'right' | 'bottom' | 'chat'; assets?: { open: boolean; bottom: number; beside?: number } };
+export type HostPanelState = { open: boolean; width: number; preferredWidth?: number; side?: 'left' | 'right'; libraryDock?: 'left' | 'right' | 'bottom' | 'chat' | 'top'; assets?: { open: boolean; bottom: number; beside?: number } };
 /** The app's own panel (see `panel`): whether it is open and how wide, its side and the library's place (null: the app
     does not say), and its assets drawer, kept current. Null without one. */
 export type HostPanel = {
@@ -605,7 +608,7 @@ export type HostPanel = {
   width: number;
   preferredWidth: number;
   side: 'left' | 'right' | null;
-  libraryDock: 'left' | 'right' | 'bottom' | 'chat' | null;
+  libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' | null;
   setOpen: (open: boolean) => void;
   /** null: the app keeps no assets of its own (Studio's left pane holds them) */
   /** `bottom`: how much of the drawer's foot the app's composer covers; `beside`: as much beside its way back to the
@@ -613,7 +616,8 @@ export type HostPanel = {
   assets: { open: boolean; bottom: number; beside: number; setOpen: (open: boolean) => void } | null;
   setWidth: (width: number, done?: boolean) => void;
   setBounds: (bounds: { left: number; top: number; width: number; height: number } | null) => void;
-  setPlacement: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' }) => void;
+  setPlacement: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }) => void;
+  setAssetsTop: (height: number) => void;
 };
 
 /**
@@ -636,7 +640,7 @@ export function useHostPanel(): HostPanel | null {
       width: Math.max(0, Number(next.width) || 0),
       preferredWidth: preferredWidth.current,
       side: next.side === 'left' || next.side === 'right' ? next.side : null,
-      libraryDock: next.libraryDock && ['left', 'right', 'bottom', 'chat'].includes(next.libraryDock) ? next.libraryDock : null,
+      libraryDock: next.libraryDock && ['left', 'right', 'bottom', 'chat', 'top'].includes(next.libraryDock) ? next.libraryDock : null,
       assetsOpen: Boolean(next.assets?.open),
       bottom: Math.max(0, Number(next.assets?.bottom) || 0),
       beside: Math.max(0, Number(next.assets?.beside ?? next.assets?.bottom) || 0),
@@ -666,6 +670,7 @@ export function useHostPanel(): HostPanel | null {
     setWidth: (width, done) => panel.setWidth?.(width, done),
     setBounds: bounds => panel.setBounds?.(bounds),
     setPlacement: placement => panel.setPlacement?.(placement),
+    setAssetsTop: height => panel.setAssetsTop?.(height),
     assets: setAssetsOpen ? { open: state.assetsOpen, bottom: state.bottom, beside: state.beside, setOpen: (open) => setAssetsOpen(open) } : null,
   };
 }

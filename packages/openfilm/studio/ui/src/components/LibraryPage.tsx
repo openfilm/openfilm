@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, FolderPlus, FolderSymlink, FolderOpen,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folder, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -29,7 +29,7 @@ import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
-import { importIntoSaved, pickFromComputer, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
+import { importIntoSaved, pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -44,6 +44,8 @@ import { PluginsPane } from './library/PluginsPane';
 import { useLibraryArrangement } from './library/arrangement';
 import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
 import { api } from '@/api';
+import { useOtherProjects } from '@/lib/other-projects';
+import { OtherProjectMedia } from './OtherProjectMedia';
 import { CategoryIcon } from './library/icons';
 import {
   nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageViewSwitch,
@@ -318,14 +320,17 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     return film.inFilm.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
   };
 
+  /* a project's media (项目): looked at, its files copied out by their right-click */
+  const projectSpot = spot.startsWith('project:') ? spot.slice('project:'.length) : null;
+  const projects = useOtherProjects(null, Boolean(projectSpot));
   /* the place's name, said in the bar's way and as the head's title */
-  const placeName = kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
+  const placeName = projectSpot ? projects?.find((p) => p.id === projectSpot)?.name ?? '' : kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
     : spot === 'packs' ? t('desktopNavigation.libAllPacks')
     : paneSpot === 'tools' ? t(toolSort === 'editors' ? 'desktopNavigation.libEditors' : toolSort === 'connectors' ? 'desktopNavigation.libConnectors' : toolSort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
     : folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
     : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
-  const note = kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
+  const note = projectSpot ? t('desktopNavigation.libProjectNote') : kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
     : spot === 'packs' ? t('desktopNavigation.libPacksNote')
     : paneSpot ? t('desktopNavigation.libToolsNote')
     : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
@@ -563,6 +568,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               ) : null}
               {spot === 'duplicates' ? (
                 <Duplicates listing={shown} />
+              ) : projectSpot ? (
+                <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
+                  <OtherProjectMedia projectId={projectSpot} name={placeName}
+                    {...(projectId && projectId !== projectSpot ? { onAdd: (file: WorkspaceResource) => { void api.fromProject(projectId, projectSpot, file.path).then(refreshSaved, () => {}); } } : {})}
+                    browser={{ explorer: { title: placeName, onUp: () => {}, canUp: false }, display: { value: display, onChange: show },
+                      control: { sort, filter: 'all', query: '' }, fixed: true }} />
+                </div>
               ) : (
                 <div ref={files} className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
                   {ready ? (
@@ -672,6 +684,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
   spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; width: number;
 }) {
   const t = useT();
+  const projects = useOtherProjects(null);
   const arranged = useLibraryArrangement();
   /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
   const arrangedAll = arrangedCategories(CATEGORIES, arranged);
@@ -801,6 +814,13 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           </div>
         </> : null}
       </>)}
+      {/* 项目: each project's own media, looked at here (its files stay in it; saved to the library or added to the
+          film open from their right-click) */}
+      {projects?.length ? section('projects', t('desktopNavigation.libProjects'), (
+        <div className="library-nav-group">
+          {projects.map((p) => item(`project:${p.id}`, <Folder {...mark} />, p.name))}
+        </div>
+      )) : null}
       {/* 插件和技能: what the person has of them, by sort (as the Community names them) */}
       {section('tools', t('desktopNavigation.libTools'), (
         <div className="library-nav-group">

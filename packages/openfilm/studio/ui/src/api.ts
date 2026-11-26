@@ -229,6 +229,10 @@ export const api = {
   readPartFilm: (id: string, folder: string) => call<{ film: Film }>(`${p(id)}/films?folder=${encodeURIComponent(folder)}`),
   edit: (id: string, base: string | null, ops: Op[], undo = false) => call<{ text: string; rev: string; value: Film; doc: Film; rebased: boolean }>(`${p(id)}/edit`, { method: 'POST', json: { base, ops, ...(undo ? { undo: true } : {}) } }),
   files: (id: string) => call<Listing>(`${p(id)}/files`),
+  /** another project's media, with where its files are served (the drawer's Other projects, the Library's Projects) */
+  filesWithFolder: (id: string) => call<Listing & { folder: string }>(`${p(id)}/files?folder=1`),
+  /** a file of another project's media copied into this one's assets: its path here */
+  fromProject: (id: string, project: string, path: string) => call<{ path: string }>(`${p(id)}/files/from-project`, { method: 'POST', json: { project, path } }).then((r) => r.path),
   /** what the project's media is missing, and the same looked for again in a folder the person points at */
   missingMedia: (id: string) => call<{ missing: MissingMedia[] }>(`${p(id)}/files/missing`).then((r) => r.missing),
   /** how the project's media was made, by path */

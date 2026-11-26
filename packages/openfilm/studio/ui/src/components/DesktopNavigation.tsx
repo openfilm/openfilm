@@ -12,7 +12,7 @@
  * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
-import { Folder, FolderOpen, Folders, LibraryBig, MessageCirclePlus, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
+import { Folder, FolderOpen, Folders, LibraryBig, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
@@ -137,7 +137,7 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
      conversation there). Either is on the list once its first message is */
   const draft = currentProject && chats?.current && !listed.some(session => session.id === chats.current) ? chats.current
     : chats && !listed.length ? NEW_CHAT : null;
-  const sessions = draft ? [{ id: draft, title: '', pinned: false, updatedAt: '' }, ...listed] : listed;
+  const sessions: Array<(typeof listed)[number]> = draft ? [{ id: draft, title: '', pinned: false, updatedAt: '' }, ...listed] : listed;
   /* asked first: its messages and logs go to the system's trash, from where they can be restored */
   const confirmDelete = <ConfirmDialog open={deleting !== null} danger
     title={t('desktopNavigation.deleteTitle')} description={t('desktopNavigation.deleteBody')}
@@ -157,13 +157,15 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
     const title = session.title || t('desktopNavigation.newChat');
     const pin = () => void change(session.id, { pinned: !session.pinned });
     const archive = () => void change(session.id, { archived: true });
+    /* as the chat's own … menu has them, with the same letters: what is done with it, then put away */
     const items: ContextMenuEntry[] = [
       /* each with its letter at its right, which runs it while the menu is open (lib/menu-keys) */
       { id: 'pin', label: t(session.pinned ? 'desktopNavigation.unpin' : 'desktopNavigation.pin'), shortcut: 'P', onSelect: pin },
       { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(session.id) },
+      { id: 'unread', label: t(session.unread ? 'desktopNavigation.markRead' : 'desktopNavigation.markUnread'), shortcut: 'U', onSelect: () => void change(session.id, { unread: !session.unread }) },
+      { id: 'fork', label: t('desktopNavigation.fork'), shortcut: 'F', onSelect: () => void change(session.id, { fork: t('desktopNavigation.forkTitle').replace('{title}', title) }) },
       { id: 'sep', separator: true },
       { id: 'archive', label: t('desktopNavigation.archive'), shortcut: 'A', onSelect: archive },
-      { id: 'sep-delete', separator: true },
       { id: 'delete', label: t('desktopNavigation.delete'), shortcut: 'D', danger: true, onSelect: () => setDeleting(session.id) },
     ];
     const owner = `session:${session.id}`;
@@ -174,7 +176,7 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
       {renaming === session.id
         ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
             onDone={name => { setRenaming(null); void change(session.id, { title: name }); }} />
-        : <button type="button" className={styles.session} data-navigation-session={session.id}
+        : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
             aria-current={currentProject && session.id === chats?.current ? 'page' : undefined} onClick={() => onOpen(projectId, session.id === NEW_CHAT ? null : session.id)}>
             <span>{title}</span>{session.pinned && <Pin size={12} aria-hidden className={styles.pinned} />}
           </button>}
@@ -383,7 +385,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
                 aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
                 onClick={event => setMenu(menuAt(event.currentTarget, items, `project:${id}`))}><MoreHorizontal size={14} aria-hidden /></button>
               <button type="button" className={styles.rowAction} data-project-new-chat={id} aria-label={t('desktopNavigation.newChat')} title={t('desktopNavigation.newChat')}
-                onClick={() => openChat(id, null)}><MessageCirclePlus size={15} aria-hidden /></button>
+                onClick={() => openChat(id, null)}><Plus size={15} aria-hidden /></button>
             </span>}
           </div>
           {isExpanded && <div id={childrenId}>

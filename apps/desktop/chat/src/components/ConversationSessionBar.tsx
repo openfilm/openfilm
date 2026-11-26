@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, FolderOpen, GalleryVerticalEnd, MessageCircle, MessageCirclePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, GalleryVerticalEnd, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -64,25 +64,28 @@ const LABEL = 'min-w-0 flex-1 truncate';
 
 /** The icon of the assets (what a film is made with), the same wherever they are opened or placed. */
 export const AssetsIcon = GalleryVerticalEnd;
-/** A new conversation: the sidebar's mark (MessageCirclePlus), the same wherever one is begun. */
-export const NewChatIcon = MessageCirclePlus;
+/** A new conversation: a plus, as the sidebar's, the same wherever one is begun. */
+export const NewChatIcon = Plus;
 
 /**
  * The conversation's title, at the left of its title bar, renamed in place; at the right a new conversation, then its
- * menu (…), which also places this column (its side of the window, and the assets in it or beside it: the app's, the
- * same for every editor, so an editor's Layout menu places its own panels only).
+ * menu (…): what the sidebar's … does with it, in its order and with its letters, and where this column is (its side
+ * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
+ * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, running, onRename, onPin, onArchive, onDelete, onNew, onReveal, placement, onPlace }: {
-  sessionId: string; title: string; pinned: boolean; running: boolean;
+export function ConversationTitle({ sessionId, title, pinned, unread, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace }: {
+  sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   onRename: (id: string, next: string) => void;
   onPin?: (id: string, pinned: boolean) => void;
+  /** marked unread (the sidebar shows its dot until it is opened again), or read */
+  onUnread?: (id: string, unread: boolean) => void;
+  /** a new conversation with what was said in this one so far, shown in its place */
+  onFork?: (id: string) => void;
   onArchive?: (id: string, archived: boolean) => void;
   /** deleted (once the person says so): its files to the system's trash, a new conversation in its place */
   onDelete?: (id: string) => void;
   /** a new conversation in its place */
   onNew?: () => void;
-  /** the folder its record is kept in, shown in the file manager */
-  onReveal?: () => void;
   /** where this column is, and the way to move it (`openAssets`: the assets opened where they now go) */
   placement?: ChatPlacement;
   onPlace?: (next: ChatPlacement, openAssets?: boolean) => void;
@@ -104,25 +107,27 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
     const frame = requestAnimationFrame(() => menuRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [more.open]);
-  /* where the column is: its side, and the assets in it or docked beside it on its side */
-  const apart = placement ? placement.libraryDock !== 'chat' : false;
+  /* where the column is: its side, and the assets over the chat (only the composer showing) or above it, the column
+     split in two */
+  const above = placement ? placement.libraryDock !== 'chat' : false;
   const place = placement && onPlace ? [
     { id: 'side', icon: placement.side === 'left' ? <PanelRight aria-hidden /> : <PanelLeft aria-hidden />,
       label: t(placement.side === 'left' ? 'projectMenu.chatRight' : 'projectMenu.chatLeft'), shortcut: 'M', before: true,
-      run: () => { const side = placement.side === 'left' ? 'right' : 'left'; onPlace({ side, libraryDock: apart ? side : 'chat' }); } },
-    { id: 'assets', icon: <AssetsIcon aria-hidden />, label: t(apart ? 'projectMenu.assetsInChat' : 'projectMenu.assetsApart'), shortcut: 'S',
-      run: () => onPlace({ side: placement.side, libraryDock: apart ? 'chat' : placement.side }, !apart) },
+      run: () => onPlace({ side: placement.side === 'left' ? 'right' : 'left', libraryDock: above ? 'top' : 'chat' }) },
+    { id: 'assets', icon: <AssetsIcon aria-hidden />, label: t(above ? 'projectMenu.assetsInChat' : 'projectMenu.assetsTop'), shortcut: 'S',
+      run: () => onPlace({ side: placement.side, libraryDock: above ? 'chat' : 'top' }, !above) },
   ] : [];
-  /* what is done with this conversation: its name, its place in the list, its files, where the column is, put away,
-     deleted; each with the letter that runs it while the menu is open */
+  /* what is done with this conversation, as the sidebar's … has it (its pin, name, unread, a fork), where the column
+     is, then put away or deleted; each with the letter that runs it while the menu is open, the sidebar's */
   const lines: { id: string; icon: React.ReactNode; label: string; shortcut: string; run: () => void; before?: boolean; danger?: boolean; disabled?: boolean; title?: string }[] = [
-    { id: 'rename', icon: <Pencil aria-hidden />, label: t('projectMenu.rename'), shortcut: 'R', run: () => setEditing(true) },
     ...(onPin ? [{ id: 'pin', icon: pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />, label: t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin'), shortcut: 'P', run: () => onPin(sessionId, !pinned) }] : []),
-    ...(onReveal ? [{ id: 'reveal', icon: <FolderOpen aria-hidden />, label: t('projectMenu.revealChat'), shortcut: 'O', run: onReveal, before: true }] : []),
+    { id: 'rename', icon: <Pencil aria-hidden />, label: t('projectMenu.rename'), shortcut: 'R', run: () => setEditing(true) },
+    ...(onUnread ? [{ id: 'unread', icon: <MessageSquareDot aria-hidden />, label: t(unread ? 'projectMenu.markRead' : 'projectMenu.markUnread'), shortcut: 'U', run: () => onUnread(sessionId, !unread) }] : []),
+    ...(onFork ? [{ id: 'fork', icon: <GitFork aria-hidden />, label: t('projectMenu.fork'), shortcut: 'F', run: () => onFork(sessionId) }] : []),
     ...place,
     ...(onArchive ? [{ id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
       disabled: running, title: running ? t('projectMenu.archiveBusy') : undefined }] : []),
-    ...(onDelete ? [{ id: 'delete', icon: <Trash2 aria-hidden />, label: t('projectMenu.delete'), shortcut: 'D', run: () => setDeleting(true), before: true, danger: true,
+    ...(onDelete ? [{ id: 'delete', icon: <Trash2 aria-hidden />, label: t('projectMenu.delete'), shortcut: 'D', run: () => setDeleting(true), danger: true,
       disabled: running, title: running ? t('projectMenu.deleteBusy') : undefined }] : []),
   ];
   return (

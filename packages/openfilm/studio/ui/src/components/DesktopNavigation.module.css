@@ -81,6 +81,10 @@
 .session { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 8px 0 36px; color: var(--text); text-align: start; }
 .session span { flex: 0 1 auto; min-width: 0; }
 .pinned { color: var(--text-faint); }
+/* a conversation not read since its agent answered (or marked unread): a dot in the indent before its title */
+.session { position: relative; }
+.session[data-unread]::before { content: ''; position: absolute; left: 22px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
+.session[data-unread] span { font-weight: 600; }
 
 .rowActions { display: none; flex: none; align-items: center; gap: 2px; padding-right: 6px; }
 .projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions, .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions { display: flex; }

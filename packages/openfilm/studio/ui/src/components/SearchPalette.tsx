@@ -9,7 +9,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Folder, Folders, LibraryBig, MessageCirclePlus, MessageSquare, Plus, Search, X } from 'lucide-react';
+import { Folder, FolderPlus, Folders, LibraryBig, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationList } from '@/lib/host';
@@ -87,8 +87,8 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
     run: () => close(() => onOpenProject(p.id)),
   }));
   const actionLines: Line[] = ([
-    { key: 'new-chat', kind: 'actions', icon: <MessageCirclePlus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) },
-    { key: 'new-project', kind: 'actions', icon: <Plus size={16} strokeWidth={1.7} />, label: t('searchPalette.newProject'), run: () => close(onNewProject) },
+    { key: 'new-chat', kind: 'actions', icon: <Plus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) },
+    { key: 'new-project', kind: 'actions', icon: <FolderPlus size={16} strokeWidth={1.7} />, label: t('searchPalette.newProject'), run: () => close(onNewProject) },
     { key: 'page-projects', kind: 'actions', icon: <Folders size={16} strokeWidth={1.7} />, label: t('projects.sideProjects'), run: () => close(() => onPage('projects')) },
     { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
     { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },

@@ -48,6 +48,7 @@ import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackN
 import { Tooltip } from '../Tooltip';
 import { RecordPane, type Recorder } from '../RecordPane';
 import { useLibraryVoices, type SpeakVoice } from '@/lib/library-voices';
+import { useOtherProjects } from '@/lib/other-projects';
 import { MY_VOICES } from '@/lib/private-voices';
 import { providerName } from '@/lib/providers';
 import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './CaptionsPane';
@@ -68,6 +69,8 @@ export const CATEGORIES: OwnCategory[] = ['media', 'voice', 'captions', 'cover',
 const COVER_CATEGORIES: string[] = ['cover', 'text', 'sticker', 'coverPicture'];
 /** The voice-over's line that records from the microphone. */
 const RECORD = 'record';
+/** the media's other projects, a section of the rail (its lines `other:<id>`) */
+const OTHER_PROJECTS = 'other-projects';
 
 /** What of a folder a category shows: all of it for the media; sounds for music and sound effects; pictures for
  * stickers; pages (and clips saved as pages) for what goes on the film as a page. */
@@ -539,7 +542,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     (line) => line.key, order);
   /* the packs of a category, under its namespaces: OpenFilm's own (官方), those got from the Community (社区) */
   const communityPacks = packsShown.filter((p) => !p.official);
-  const [folded, setFolded] = React.useState<Record<string, boolean>>(readFolded);
+  /* the other projects folded until opened (a person has many) */
+  const [folded, setFolded] = React.useState<Record<string, boolean>>(() => ({ [`media:${OTHER_PROJECTS}`]: true, ...readFolded() }));
   const fold = (id: string, closed?: boolean) => setFolded((was) => { const next = { ...was, [`${cat}:${id}`]: closed ?? !was[`${cat}:${id}`] }; keepFolded(next); return next; });
   /* the Library's own places in the media's side bar, as its page has them (components/LibraryPage): All, Recently
      added, every collection (the smart ones too); the media pane shows them as it shows a folder (shell/library) */
@@ -554,7 +558,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const ownOfKind = useOwnPacks(cat);
   const minePacks: Line[] = ownOfKind.map((pack): Line => ({ key: `${OWN_LINE}${pack.id}`, kind: 'view', name: packTitle(pack, lang), icon: Package }));
   const partLines: Line[] = ownOfKind.flatMap((pack) => pack.parts.map((part): Line => ({ key: `${OWN_LINE}${pack.id}/${part}`, kind: 'view', name: part })));
-  const lines = [...head, ...libraryViews, ...minePacks, ...partLines, ...movable];
+  /* the media's other projects (lib/other-projects), each a line: its files looked at, one added copied in first */
+  const others = useOtherProjects(projectId, cat === 'media' && !browse && Boolean(projectId));
+  const otherLines: Line[] = (others ?? []).map((p): Line => ({ key: `other:${p.id}`, kind: 'view', name: p.name, icon: Folder }));
+  const lines = [...head, ...libraryViews, ...minePacks, ...partLines, ...otherLines, ...movable];
   /* the parts a pack names (its 二级: pack.json's optional sections, each its things), by its line */
   type Part = { id: string; name: string; items: string[] };
   const partsOf = (line: Line): Part[] => {
@@ -765,9 +772,13 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     };
   };
   /* above the packs: the kind's own (本片, the new line), the starred, making some */
+  /* the media's: this film's (导入), the starred, the Library's files, the other projects' (folded, one line each) */
+  const libraryLine = libraryViews.find((l) => l.key === 'library:all');
   const railTop: RailNode[] = [
     ...head.filter((l) => l.kind === 'project' || l.kind === 'new').map(ofLine),
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
+    ...(cat === 'media' && !browse && libraryLine ? [{ ...ofLine(libraryLine), name: t('assetDrawer.railLibrary') }] : []),
+    ...(otherLines.length ? [{ key: OTHER_PROJECTS, name: t('assetDrawer.otherProjects'), children: otherLines.map(ofLine) }] : []),
     ...(generationCategory ? [generationNode] : []),
   ];
   /* the packs, every one a line however it came (OpenFilm's, others' from the Community, the person's own), in the

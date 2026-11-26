@@ -38,20 +38,20 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
     await page.route('**/api/library', route => route.fulfill({ json: { items: [], groups: {} } }));
     if(hasChat)await page.addInitScript(() => {
       if (window.top !== window) return;
-      const state = { bounds: null, open: true, preferredWidth: 420, side: 'left', libraryDock: 'left', assets: { open: false, bottom: 120 } };
+      const state = { bounds: null, open: true, preferredWidth: 420, side: 'left', libraryDock: 'left', assetsTop: 0, assets: { open: false, bottom: 120 } };
       const listeners = new Set();
       const width = () => state.open && state.bounds ? state.bounds.width : state.open ? Math.max(340, Math.min(state.preferredWidth, innerWidth - 640)) : 0;
       const snapshot = () => ({ ...state, width: width(), assets: { ...state.assets } });
       const place = () => {
         let column = document.getElementById('test-chat');
         if (!column && document.body) { column = document.createElement('aside'); column.id = 'test-chat'; column.dataset.studioHostPanel = ''; column.textContent = 'Conversation stays visible'; document.body.append(column); }
-        if (column) { column.hidden = !state.open; column.style.cssText = `position:fixed;${state.bounds ? `left:${state.bounds.left}px;top:${state.bounds.top}px;height:${state.bounds.height}px` : `top:32px;bottom:0;${state.side}:0`};width:${width()}px;background:#1c2024;color:#ddd;z-index:40;padding:20px;box-sizing:border-box`; }
+        if (column) { column.hidden = !state.open; column.style.cssText = `position:fixed;${state.bounds ? `left:${state.bounds.left}px;top:${state.bounds.top}px;height:${state.bounds.height}px` : `top:${32 + (state.libraryDock === 'top' && state.assets.open ? state.assetsTop : 0)}px;bottom:0;${state.side}:0`};width:${width()}px;background:#1c2024;color:#ddd;z-index:40;padding:20px;box-sizing:border-box`; }
         for (const listener of listeners) listener(snapshot());
       };
       window.openfilmHost = { version: 1, name: 'Test', panel: {
         label: 'Chat', get open() { return state.open; }, get width() { return width(); }, get preferredWidth() { return state.preferredWidth; }, get side() { return state.side; }, get libraryDock() { return state.libraryDock; }, get assets() { return state.assets; },
         setOpen: open => { state.open = open; place(); }, setAssetsOpen: open => { state.assets = { ...state.assets, open }; place(); },
-        setBounds: bounds => { state.bounds=bounds;place(); },
+        setBounds: bounds => { state.bounds=bounds;place(); }, setAssetsTop: height => { state.assetsTop = height; place(); },
         setWidth: width => { state.preferredWidth = width; place(); }, setPlacement: next => { Object.assign(state,next); place(); },
         onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       } };
@@ -325,12 +325,12 @@ test('finished layouts persist and restore independently for edit and canvas, in
     assert.equal(await editor(page).locator('[data-layout-palette]').count(),0,'the canvas has no panel of its own to hide');
     await editor(page).getByRole('button',{name:'Done',exact:true}).click();
     const canvas=await profile(page,'canvas',{hasTree:true});assert.ok(canvas.tree);
-    /* the chat's menu: the chat on the right, the library beside it */
-    await place(page,'right','right');
+    /* the chat's menu: the chat on the right, the library above it */
+    await place(page,'right','top');
     await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
     await library(page).waitFor();
     await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]').getBoundingClientRect(),board=document.querySelector('[data-studio-canvas]').getBoundingClientRect();
-      return chat.right===innerWidth&&Math.abs(lib.right-chat.left)<=1&&board.right<=lib.left+1&&board.left<=1;});
+      return chat.right===innerWidth&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1&&Math.abs(lib.bottom-chat.top)<=4&&board.right<=chat.left+1&&board.left<=1;});
     assert.equal(await page.locator('.react-flow__node').count(),1);
     await shot(page,'workspace-canvas-redesign.png');
     await showWorkbench(page, 'edit');
@@ -373,34 +373,45 @@ test('named layouts keep full split trees through updates, rename, undo deletion
   });
 });
 
-test('the library\'s place is the app\'s: set from the chat\'s menu, the same in every workbench, kept, and opening it never moves it', {timeout:60_000},async()=>{
+test('the library\'s place is the app\'s: over the chat or above it, set from the chat\'s menu, the same in every workbench, kept', {timeout:60_000},async()=>{
   await withWorkspace(async page=>{
     await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
     await library(page).waitFor();
     const chat=await rect(page.locator('#test-chat'));
     const over=await rect(library(page));
     assert.ok(Math.abs(over.x-chat.x)<=1&&Math.abs(over.width-chat.width)<=1,'in the chat: over its column');
-    await place(page,'left','left');
-    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]').getBoundingClientRect(),view=document.querySelector('[data-viewer-pane]').getBoundingClientRect();
-      return Math.abs(lib.left-chat.right)<=1&&view.left>=lib.right;});
-    const apart=await rect(library(page));
-    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('openfilm.workspace.page.v1')??'null')?.libraryDock==='left');
+    await place(page,'left','top');
+    const split=()=>page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect(),view=document.querySelector('[data-viewer-pane],[data-studio-canvas]')?.getBoundingClientRect();
+      return lib&&lib.width>0&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1&&Math.abs(lib.bottom-chat.top)<=4&&chat.bottom===innerHeight&&view&&view.left>=chat.right-1;});
+    await split();
+    const above=await rect(library(page));
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('openfilm.workspace.page.v1')??'null')?.libraryDock==='top');
+    /* sized from its foot: the chat below follows */
+    const seam=library(page).getByRole('separator',{name:'Resize library',exact:true});
+    await seam.focus();await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(height=>document.querySelector('[data-workspace-library]').getBoundingClientRect().height>height,above.height);
+    await split();
+    const taller=await rect(library(page));
     await showWorkbench(page,'canvas');
     await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
-    assert.deepEqual(await rect(library(page)),apart,'every workbench has it in the same place');
+    assert.deepEqual(await rect(library(page)),taller,'every workbench has it in the same place');
     for(let i=0;i<2;i++){
       await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(false));
       await library(page).waitFor({state:'hidden'});
+      await page.waitForFunction(()=>document.querySelector('#test-chat').getBoundingClientRect().top<=33,null,{timeout:3500});
       await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
-      await library(page).waitFor();
-      assert.deepEqual(await rect(library(page)),apart,'opening it again never moves it');
+      await split();
+      assert.deepEqual(await rect(library(page)),taller,'opening it again never moves it');
     }
     await page.reload();await page.locator('[data-work-mode]').first().waitFor();
-    assert.equal((await pageLayout(page)).libraryDock,'left','kept');
-    assert.equal(await page.evaluate(()=>window.openfilmHost.panel.libraryDock),'left','told to the app as it starts');
+    assert.equal((await pageLayout(page)).libraryDock,'top','kept');
+    assert.equal(await page.evaluate(()=>window.openfilmHost.panel.libraryDock),'top','told to the app as it starts');
+    /* one kept beside the work by an earlier version is above the chat */
+    await place(page,'left','left');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('openfilm.workspace.page.v1')??'null')?.libraryDock==='top');
     await place(page,'left','chat');
     await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
-    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect();return lib&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1;});
+    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect();return lib&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1&&lib.height>chat.height-40;});
   });
 });
 
@@ -412,11 +423,11 @@ test('preset thumbnail panel bounds match actual panels at the current window si
   for (const hasChat of [true, false]) await withWorkspace(async page => {
     for (const viewport of [{ width: 1800, height: 1100 }, { width: 1000, height: 700 }]) {
       await page.setViewportSize(viewport);
-      /* with a chat: also its column on the right and the library open beside it (the chat's menu) */
+      /* with a chat: also its column on the right and the library open above it (the chat's menu) */
       for (const apart of hasChat ? [false, true] : [false]) {
         const mode = 'edit';
         if (hasChat) {
-          await place(page, apart ? 'right' : 'left', apart ? 'right' : 'chat');
+          await place(page, apart ? 'right' : 'left', apart ? 'top' : 'chat');
           await page.evaluate(open => window.openfilmHost.panel.setAssetsOpen(open), apart);
           await library(page).waitFor({ state: apart ? 'visible' : 'hidden' });
         }

@@ -90,16 +90,25 @@ test('the chat places its own column from its menu, and Studio and the chat are 
   h.panel.onChange((state) => told.push([state.side, state.libraryDock]));
   h.bridge.onPlacement((placement) => seen.push(placement));
   h.panel.setPlacement({ side: 'left', libraryDock: 'chat' });
-  h.bridge.setPlacement({ side: 'right', libraryDock: 'right' });
+  h.bridge.setPlacement({ side: 'right', libraryDock: 'top' });
   assert.equal(h.column.style.right, '0px');
-  assert.equal(`${h.panel.side}/${h.panel.libraryDock}`, 'right/right');
-  assert.equal(told.at(-1).join('/'), 'right/right', 'Studio keeps it for every editor');
-  assert.equal(JSON.stringify(seen.at(-1)), JSON.stringify({ side: 'right', libraryDock: 'right' }));
-  assert.equal(JSON.stringify(h.bridge.placement()), JSON.stringify({ side: 'right', libraryDock: 'right' }));
+  assert.equal(`${h.panel.side}/${h.panel.libraryDock}`, 'right/top');
+  assert.equal(told.at(-1).join('/'), 'right/top', 'Studio keeps it for every editor');
+  assert.equal(JSON.stringify(seen.at(-1)), JSON.stringify({ side: 'right', libraryDock: 'top' }));
+  assert.equal(JSON.stringify(h.bridge.placement()), JSON.stringify({ side: 'right', libraryDock: 'top' }));
+  h.panel.setAssetsTop(300);
+  assert.equal(h.column.style.top, `${DESKTOP_TITLEBAR_HEIGHT}px`, 'closed, the assets take nothing');
   h.bridge.setAssetsOpen(true);
-  assert.equal(h.bridge.assetsOverlay(), false, 'beside the column, the assets leave the chat as it is');
+  assert.equal(h.bridge.assetsOverlay(), false, 'above the chat, the assets leave the conversation showing');
+  assert.equal(h.column.style.top, `${DESKTOP_TITLEBAR_HEIGHT + 300}px`, 'the column split: the chat below the assets');
+  h.native.saveLayout = () => {};
+  h.panel.setOpen(false);
+  assert.equal(h.bridge.assetsOpen(), false, 'in the column, they close with it');
+  h.panel.setOpen(true);
   h.bridge.setPlacement({ side: 'right', libraryDock: 'chat' });
+  h.bridge.setAssetsOpen(true);
   assert.equal(h.bridge.assetsOverlay(), true, 'in the column, over the chat');
+  assert.equal(h.column.style.top, `${DESKTOP_TITLEBAR_HEIGHT}px`);
 });
 
 test('the notification bridge defaults missing preferences to off and keeps explicit choices', async () => {

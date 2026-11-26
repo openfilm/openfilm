@@ -525,15 +525,16 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
     await editor.getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(await chat.getAttribute('data-workspace-bounds'),null);
     assert.deepEqual(await chat.boundingBox(),chatBefore);assert.equal(await lib.isVisible(),false);
-    // The chat's … menu places the assets: on their own beside the chat, the same in every workbench.
+    // The chat's … menu places the assets: above the chat, the column split in two, the same in every workbench.
     const more=page.locator('[data-conversation-more]');
     const pick=async name=>{await more.click();await page.getByRole('menuitem',{name,exact:true}).click();};
-    await pick('Show Assets on their own');
+    await pick('Show Assets above the chat');
     await lib.waitFor();
-    assert.equal(await chat.getAttribute('data-assets-open'),null,'the full conversation remains beside an independent library');
+    assert.equal(await chat.getAttribute('data-assets-open'),null,'the whole conversation still shows, under the assets');
     assert.equal(await chat.locator('.workspace-chat-divider').isVisible(),true,'the chat keeps its own divider');
+    await page.waitForFunction(()=>{const chat=document.getElementById('of-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]').getBoundingClientRect();return Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.bottom-chat.top)<=1;});
     const apart=await lib.boundingBox(),beside=await chat.boundingBox();
-    assert.ok(Math.abs(apart.x-(beside.x+beside.width))<=1,'the assets beside the chat');
+    assert.ok(Math.abs(apart.width-beside.width)<=1,'the assets as wide as the chat, above it');
     assert.equal(await lib.getByRole('button',{name:'Dock left',exact:true}).count(),0);
     const navigation=await lib.locator('[data-studio-library] nav').first().boundingBox();
     assert.ok(navigation.y-apart.y<3,'no extra header above the original categories');
@@ -546,7 +547,7 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
     assert.equal(await editor.locator('[data-layout-palette]').count(),0,'the canvas has no panel of its own to hide');
     await editor.getByRole('button',{name:'Done',exact:true}).click();
     const canvasRect=await page.locator('[data-studio-canvas]').boundingBox();
-    assert.ok(canvasRect.x>=apart.x+apart.width-1,'the canvas in the room the chat and the assets leave');
+    assert.ok(canvasRect.x>=apart.x+apart.width-1,'the canvas in the room the chat\'s column leaves');
     await page.waitForFunction(()=>{const node=document.querySelector('.react-flow__node')?.getBoundingClientRect(),canvas=document.querySelector('[data-studio-canvas]')?.getBoundingClientRect();return node&&canvas&&node.left<canvas.right&&node.right>canvas.left&&node.top<canvas.bottom&&node.bottom>canvas.top;});
     if(output)await page.screenshot({path:join(output,'workspace-desktop-canvas-redesign.png')});
     await chooseMode(page, 'edit');
@@ -570,7 +571,7 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
       await openMenu();
     }
     await closeMenu();
-    // The assets beside the chat, and the edit's panels split both ways in the room they leave.
+    // The assets above the chat, and the edit's panels split both ways in the room the column leaves.
     await page.evaluate(()=>{
       const profiles=JSON.parse(localStorage.getItem('openfilm.workspace.current.v3')),{edit}=profiles.arrangements;
       const open=(key)=>({...edit.blocks[key],open:true});
@@ -579,9 +580,9 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
       window.dispatchEvent(new StorageEvent('storage',{key:'openfilm.workspace.current.v3'}));
     });
     await pick('Move chat to the left');
-    await pick('Show Assets on their own');
+    await pick('Show Assets above the chat');
     const besideChat=()=>page.waitForFunction(()=>{const chat=document.getElementById('of-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect(),view=document.querySelector('[data-viewer-pane]')?.getBoundingClientRect();
-      return lib&&view&&!document.getElementById('of-chat').hasAttribute('data-workspace-bounds')&&Math.abs(lib.left-chat.right)<=1&&view.left>=lib.right;});
+      return lib&&view&&!document.getElementById('of-chat').hasAttribute('data-workspace-bounds')&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.bottom-chat.top)<=1&&view.left>=chat.right-1;});
     await besideChat();
     await page.reload();await page.locator('[data-viewer-pane]').waitFor();
     await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));

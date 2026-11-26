@@ -63,13 +63,19 @@ export function dockedSizes(spec: ArrangementSpec, layout: WorkspaceLayout, room
 export function workspacePreviewFrames(layout: WorkspaceLayout, spec: ArrangementSpec, viewport: {width:number;height:number}, options: {hasChat:boolean; sizes:(room: BlockRoom) => Readonly<Record<string, DrawnBlock>>}) {
   const panels:Partial<Record<DockPanel,DockRect>>={};
   const chat=options.hasChat&&layout.chat?Math.max(Math.min(layout.chatWidth,viewport.width-640),Math.min(340,viewport.width)):0;
-  const effective=!options.hasChat&&layout.libraryDock==='chat'?{...layout,libraryDock:'left' as const}:layout;
+  const inColumn=layout.libraryDock==='chat'||layout.libraryDock==='top';
+  const effective=!options.hasChat&&inColumn?{...layout,libraryDock:'left' as const}:layout;
   const geometry=workspaceGeometry(effective,viewport,chat);
   const left=geometry.inset.left,width=Math.max(0,viewport.width-left-geometry.inset.right);
   const top=33,height=Math.max(0,viewport.height-top-geometry.inset.bottom);
   if(chat)panels.chat={left:layout.chatSide==='right'?viewport.width-chat:0,top:32,width:chat,height:Math.max(0,viewport.height-32)};
   if(layout.assets) {
-    if(effective.libraryDock!=='chat')panels.library=geometry.library;
+    if(effective.libraryDock!=='chat'&&effective.libraryDock!=='top')panels.library=geometry.library;
+    else if(panels.chat&&effective.libraryDock==='top'){
+      /* above the chat: the column split, the library its top (the chat keeping at least 240) */
+      const tall=Math.round(Math.max(160,Math.min(layout.libraryHeight,panels.chat.height-240)));
+      panels.library={...panels.chat,height:tall};panels.chat={...panels.chat,top:panels.chat.top+tall,height:panels.chat.height-tall};
+    }
     else if(panels.chat)panels.library={...panels.chat};
   }
   if(layout.tree)return {...panels,...dockFrames(layout.tree,{left,top:32,width:viewport.width-geometry.inset.right,height:viewport.height-geometry.inset.bottom},visibleDockPanels(layout,spec),panelMinimum(spec)).panels};

@@ -1761,6 +1761,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* a compound clip's film uses the media of the project it is in: that one's, named from its folder. A video
            file found to be a sound alone (a song kept as an .mp4) is listed as a sound */
         const outer = compoundOuter(project.path);
+        /* `folder=1`: with where its files are served (another project's media, shown from this one) */
+        if (url.searchParams.get('folder') === '1') return json(res, 200, { ...soundsOfVideoFiles(project.path, await listFiles(project.path)), folder: pages.folderUrl(project) });
         if (outer === resolve(project.path)) return json(res, 200, soundsOfVideoFiles(project.path, await listFiles(project.path)));
         return json(res, 200, filesFrom(soundsOfVideoFiles(outer, await listFiles(outer)), relative(outer, resolve(project.path)).split(sep).join('/')));
       }
@@ -1823,6 +1825,21 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const taken = await savedCall(async () => await existingLibraryAsset(project.path, from) ?? await takeSaved(project.path, from));
       if ('path' in taken) await carryMade(project.path, taken.path);
       return json(res, 200, taken);
+    }
+    /* a file of another project's media (the drawer's Other projects, the Library's Projects), copied into this one's
+       assets: { project, path } → { path }. Only a file of that project's own media, never one outside it */
+    if (rest === 'files/from-project' && req.method === 'POST') {
+      const body = /** @type {{ project?: unknown, path?: unknown }} */ (await readJson(req) ?? {});
+      const from = typeof body.project === 'string' && body.project !== project.id ? await projectById(body.project).catch(() => null) : null;
+      if (!from) throw new HttpError(404, 'no such project');
+      const rel = typeof body.path === 'string' ? body.path : '';
+      if (!/^assets\//.test(rel) || rel.split('/').includes('..')) throw new HttpError(400, 'a file of its media, please');
+      const source = inside(from.path, rel);
+      let isFile = false;
+      try { isFile = statSync(source).isFile(); } catch { /* gone */ }
+      if (!isFile) throw new HttpError(404, 'that file is not there any more');
+      const [path] = await notifyReferences(() => bringIn(project.path, 'assets', [source], 'copy'));
+      return json(res, 200, { path });
     }
     if (rest === 'library/add' && req.method === 'POST') {
       const { path: source, mode } = await readJson(req) ?? {};

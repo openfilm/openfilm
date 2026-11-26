@@ -36,6 +36,8 @@ import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
+import { OtherProjectMedia } from '@/components/OtherProjectMedia';
+import { useOtherProjects } from '@/lib/other-projects';
 import type { useToast } from '@/components/Toast';
 import { WorkspaceLibraryPane } from '@/components/WorkspaceLibraryPane';
 import type { useProjectFrame } from './ProjectFrame';
@@ -105,7 +107,8 @@ export function useLibraryShown(projectId: string, of: {
   const libraryPlace = asked.startsWith('library:') ? asked.slice('library:'.length) : null;
   const shelf = useLibraryShelf(Boolean(libraryPlace) || asked !== 'project');
   const smart = libraryPlace?.startsWith('smart:') ? shelf?.collections.find((c) => c.id === libraryPlace.slice('smart:'.length)) ?? null : null;
-  const mediaScope = asked === 'project' || !placesRead || folders.some((p) => p.path === asked) || libraryPlace ? asked : 'project';
+  /* another project's media (`other:<id>`, the drawer's Other projects): looked at, a file added copied in first */
+  const mediaScope = asked === 'project' || asked.startsWith('other:') || !placesRead || folders.some((p) => p.path === asked) || libraryPlace ? asked : 'project';
   const switchMedia = React.useCallback((next: MediaScope) => { MEDIA_SCOPE.current = next; setMediaScope(next); }, []);
   const [revealMedia, setRevealMedia] = React.useState<{ path: string; seq: number; highlight: boolean; done?: boolean } | null>(null);
   const mediaRevealed = React.useCallback((seq: number) => {
@@ -179,7 +182,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     toast, showWorkbench, setSettingsOpen,
     libraryPane: pane, updateWorkspace, setPanelWidth,
   } = frame;
-  const paneOpen = pane.open && (pane.dock === 'chat' || frame.newWorkbenchTab !== 'active');
+  const paneOpen = pane.open && (pane.dock === 'chat' || pane.dock === 'top' || frame.newWorkbenchTab !== 'active');
   /* Settings › Services, where a voice's service is connected */
   const openServices = React.useCallback(() => { setSettingsOpen('models'); }, [setSettingsOpen]);
   /* a file of the media pane clicked is taken in hand by the workbench shown (its viewer shows it): by none, nothing */
@@ -234,6 +237,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   };
   /* the film's files that came from the Library: said so on their tiles */
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
+  const otherProjects = useOtherProjects(projectId, mediaScope.startsWith('other:'));
   const libraryPlaceName = ownPackName ? ownPackName : libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
     : shelf?.collections.find((c) => libraryPlace?.endsWith(`:${c.id}`))?.name;
   /* where the drawer writes the way out of a try when no workbench has a place for it */
@@ -254,7 +258,18 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   /* what of the files a category of the drawer shows (`kinds`, null: all of them) */
   const only = (kinds: readonly ResourceKind[] | null, of: MediaListing | null): MediaListing | null => (!of || !kinds ? of
     : { ...of, files: of.files.filter((f) => kinds.includes(f.kind)), pages: kinds.includes('mg') ? of.pages : [] });
-  const media = (kinds: readonly ResourceKind[] | null) => mediaScope !== 'project' ? (
+  /* a file of another project added here: copied into this one's assets, then added as one of its own */
+  const otherProject = mediaScope.startsWith('other:') ? mediaScope.slice('other:'.length) : null;
+  const addFromOther = (file: WorkspaceResource) => {
+    if (!otherProject) return;
+    void api.fromProject(projectId, otherProject, file.path).then(
+      (path) => { if (canvasOpen) void requestCanvasFiles(path); else library?.add({ ...file, path }, false); },
+      (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
+  };
+  const media = (kinds: readonly ResourceKind[] | null) => otherProject ? (
+    <OtherProjectMedia projectId={otherProject} name={otherProjects?.find((p) => p.id === otherProject)?.name} kinds={kinds}
+      {...(canvasOpen || library ? { onAdd: addFromOther } : {})} />
+  ) : mediaScope !== 'project' ? (
     <MediaPool
       key={mediaScope}
       projectId={mediaScope}

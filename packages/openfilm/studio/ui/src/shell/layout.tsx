@@ -107,7 +107,7 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   const dockOf = (layout: WorkspaceLayout) => {
     const active = layout.mode === workspaceMode ? hostPanel : null;
     return workspaceGeometry({ ...layout, chat: active?.open ?? layout.chat,
-      libraryDock: !hostAssets && layout.libraryDock === 'chat' ? 'left' : layout.libraryDock },
+      libraryDock: !hostAssets ? (layout.libraryDock === 'chat' || layout.libraryDock === 'top' ? 'left' : layout.libraryDock) : layout.libraryDock === 'chat' ? 'chat' : 'top' },
       viewport, active?.width ?? (hostPanel && layout.chat ? workspaceChatWidth(viewport.width - viewport.left, layout.chatWidth) : 0));
   };
   const amongDock = useSame(dockOf(amongPrefs));
@@ -141,7 +141,7 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
     const native = studioHost?.panel, before = toldHost.current;
     toldHost.current = next;
     const changed = (key: keyof WorkspaceLayout) => !before || before[key] !== next[key];
-    if (changed('chat') && !next.chat && next.libraryDock === 'chat' && native?.assets?.open) hostAssets?.setOpen(false);
+    if (changed('chat') && !next.chat && (next.libraryDock === 'chat' || next.libraryDock === 'top') && native?.assets?.open) hostAssets?.setOpen(false);
     if (changed('chatSide') || changed('libraryDock')) hostPanel?.setPlacement({ side: next.chatSide, libraryDock: next.libraryDock });
     if (changed('chat')) hostPanel?.setOpen(next.chat);
     if (changed('assets') && native?.assets?.open !== next.assets) hostAssets?.setOpen(next.assets);
@@ -223,8 +223,19 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   const chatWidth = hostPanel?.width ?? 0;
   const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
     top: viewport.top, width: chatWidth, height: viewport.height - viewport.top };
-  const independentLibrary = workspacePrefs.libraryDock !== 'chat' || !hostAssets;
+  /* the library in the app's chat column (an app that has one keeps it there): over the chat, only its composer showing
+     (`chat`), or above it, the column split in two (`top`, its height the library's, the chat keeping at least 240) */
+  const inColumn = hostAssets ? (workspacePrefs.libraryDock === 'chat' ? 'chat' as const : 'top' as const) : null;
+  const topHeight = Math.round(Math.max(160, Math.min(workspacePrefs.libraryHeight, chatLibraryRect.height - 240)));
+  const independentLibrary = !inColumn;
   const libraryOpen = independentLibrary ? assetsPaneOpen : Boolean(hostAssets?.open);
+  /* one kept beside the work before (an earlier version put it there) is above the chat now: the column holds it */
+  React.useEffect(() => {
+    if (hostAssets && workspacePrefs.libraryDock !== 'chat' && workspacePrefs.libraryDock !== 'top') updateWorkspace({ libraryDock: 'top' });
+  }, [Boolean(hostAssets), workspacePrefs.libraryDock, updateWorkspace]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* above the chat, open: the app is told how much of the column's top it takes, the chat below it */
+  const assetsTop = inColumn === 'top' && libraryOpen ? topHeight : 0;
+  React.useLayoutEffect(() => { hostPanel?.setAssetsTop(assetsTop); }, [assetsTop, Boolean(hostPanel)]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLibrary = (open: boolean) => { updateWorkspace({ assets: open }); hostAssets?.setOpen(open); };
 
   /* how the panes and the canvas's box are placed: the room kept round them where the panels are docked, and the
@@ -260,10 +271,12 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
      how much of its foot the app's composer covers (`under`; `beside`, beside the way back to the chat), and that seam
      (null: none) */
   const libraryPane = useSame({
-    open: libraryOpen, dock: independentLibrary ? dockGeometry.dock : 'chat' as const,
-    rect: independentLibrary ? dockGeometry.library : chatLibraryRect,
-    under: !independentLibrary ? hostAssets?.bottom ?? 0 : 0, beside: !independentLibrary ? hostAssets?.beside ?? 0 : 0,
-    seam: !independentLibrary && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width, bottom: hostAssets.bottom, side: workspacePrefs.chatSide } : null,
+    open: libraryOpen, dock: inColumn ?? dockGeometry.dock,
+    rect: inColumn === 'top' ? { ...chatLibraryRect, height: topHeight } : inColumn ? chatLibraryRect : dockGeometry.library,
+    under: inColumn === 'chat' ? hostAssets?.bottom ?? 0 : 0, beside: inColumn === 'chat' ? hostAssets?.beside ?? 0 : 0,
+    /* the seam that sizes the column, beside the library (the column's own is under it, or below it) */
+    seam: inColumn && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width,
+      bottom: inColumn === 'chat' ? hostAssets.bottom : viewport.height - viewport.top - topHeight, side: workspacePrefs.chatSide } : null,
   });
   const layoutEditing = Boolean(layoutDraft.draft);
   const { draft, canUndo, canRedo, checkpoint, change, undo, redo } = layoutDraft;

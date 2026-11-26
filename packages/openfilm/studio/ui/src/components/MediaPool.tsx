@@ -261,6 +261,8 @@ export interface MediaPoolProps {
     /** a place that only gathers what is elsewhere (the Library's 最近添加, 星标…): nothing is made or dropped in it, so
         no menu on its blank and no files taken from the computer (as Finder's 最近使用, Explorer's 主页) */
     gathered?: boolean;
+    /** another project's media, shown from this one: its files are not dragged out (they are copied in by Add first) */
+    noDrag?: boolean;
     /** a gathering place's own folders, listed before its files (the Library's 收藏: the folders starred) */
     gatheredFolders?: readonly string[];
     /** a folder opened (a double click, Enter) where it is, not in the pane (a gathering place's) */
@@ -1411,6 +1413,7 @@ export function MediaPool({
                 cut={browser?.transfer && clipboard?.action === 'cut' && clipboard.paths.includes(item.file.path)}
                 deferPreview={browser?.deferPreview}
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
+                noDrag={browser?.noDrag}
                 moving={() => dragKeys(item.file.path)}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
@@ -1608,7 +1611,7 @@ function NewFolderTile({ label, onDone, onCancel, row = false }: { label: string
 
 function FileTile(p: {
   file: WorkspaceResource; sources: MediaSources; duration: string;
-  cut?: boolean; copyDrag?: boolean; deferPreview?: boolean; refined?: boolean;
+  cut?: boolean; copyDrag?: boolean; noDrag?: boolean; deferPreview?: boolean; refined?: boolean;
   /** Its folder, shown under the name (search results where the name repeats). */
   where?: string | undefined;
   selected: boolean; renaming: boolean;
@@ -1661,7 +1664,7 @@ function FileTile(p: {
       data-chat-lit={p.lit ? '' : undefined}
       data-media-revealed={p.revealed ? '' : undefined}
       title={p.file.proxy?.state === 'failed' && p.proxyLabel ? `${name}\n${p.proxyLabel}` : name}
-      draggable={!p.renaming}
+      draggable={!p.renaming && !p.noDrag}
       /* a drag picks nothing: picking opens the inspector, and the pane laid out again under the pointer (or hidden for
          room) would lose the drag */
       onDragStart={(e) => {

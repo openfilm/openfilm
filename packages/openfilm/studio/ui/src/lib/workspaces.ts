@@ -7,7 +7,9 @@ import { readDockTree, withoutPage, type DockNode } from './workspace-dock.ts';
  * dimensions survive smaller windows.
  */
 export type WorkspaceMode = string;
-export type LibraryDock = 'left' | 'right' | 'bottom' | 'chat';
+/** Where the library is: docked beside the work (left, right, bottom), or in the app's chat column, over the chat
+    (`chat`, only its composer showing) or above it (`top`, the column split in two). */
+export type LibraryDock = 'left' | 'right' | 'bottom' | 'chat' | 'top';
 export type PanelSide = 'left' | 'right';
 /** Where a block sits where the panels are docked: the main block, beside it, or above or below it. */
 export type BlockEdge = 'left' | 'right' | 'top' | 'bottom' | 'center';
@@ -67,7 +69,7 @@ export function readPageLayout(value: unknown): PageLayout | null {
   const d = value as Record<string, unknown>;
   for (const k of ['assets', 'chat']) if (typeof d[k] !== 'boolean') return null;
   for (const k of ['assetsWidth', 'libraryHeight', 'chatWidth']) if (typeof d[k] !== 'number' || !Number.isFinite(d[k])) return null;
-  for (const [key, choices] of Object.entries({ libraryDock: ['left', 'right', 'bottom', 'chat'], chatSide: ['left', 'right'] })) if (!choices.includes(d[key] as string)) return null;
+  for (const [key, choices] of Object.entries({ libraryDock: ['left', 'right', 'bottom', 'chat', 'top'], chatSide: ['left', 'right'] })) if (!choices.includes(d[key] as string)) return null;
   return { assets: d.assets as boolean, chat: d.chat as boolean, libraryDock: d.libraryDock as LibraryDock, chatSide: d.chatSide as PanelSide,
     assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound(d.libraryHeight as number, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800) };
 }
@@ -100,7 +102,7 @@ export function readWorkspaceLayout(value: unknown): WorkspaceLayout | null {
   if (typeof d.mode !== 'string' || !NAME.test(d.mode)) return null;
   for (const k of ['assets', 'chat']) if (typeof d[k] !== 'boolean') return null;
   for (const k of ['assetsWidth', 'libraryHeight', 'chatWidth']) if (typeof d[k] !== 'number' || !Number.isFinite(d[k])) return null;
-  for (const [key, choices] of Object.entries({ libraryDock: ['left', 'right', 'bottom', 'chat'], chatSide: ['left', 'right'] })) if (!choices.includes(d[key] as string)) return null;
+  for (const [key, choices] of Object.entries({ libraryDock: ['left', 'right', 'bottom', 'chat', 'top'], chatSide: ['left', 'right'] })) if (!choices.includes(d[key] as string)) return null;
   if (!d.blocks || typeof d.blocks !== 'object' || Array.isArray(d.blocks)) return null;
   const blocks: Record<string, BlockPlace> = {};
   for (const [key, place] of Object.entries(d.blocks as Record<string, unknown>).slice(0, 32)) {
@@ -284,7 +286,7 @@ export function workspaceGeometry(layout: WorkspaceLayout, viewport: WorkspaceVi
   /* room kept for the workbench: more with a block open above or below its main one (the edit's timeline) */
   const workHeight = Object.values(layout.blocks).some((p) => p.open && (p.edge === 'top' || p.edge === 'bottom')) ? 360 : 240;
   const libraryHeight = Math.min(layout.libraryHeight, Math.max(0, height - workHeight));
-  const independent = layout.assets && requested !== 'chat';
+  const independent = layout.assets && requested !== 'chat' && requested !== 'top';
   const w = dock === 'bottom' ? room : libraryWidth;
   const h = dock === 'bottom' ? libraryHeight : height;
   return {

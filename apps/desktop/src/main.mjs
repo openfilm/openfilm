@@ -29,7 +29,8 @@ import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
 import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
-import { deleteConversation, readSessions, saveSessions } from './chat-store.mjs';
+import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
+import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
@@ -934,14 +935,17 @@ async function start() {
     return navigationSessions(sessions, last);
   });
   /* a conversation changed from a sidebar: by the chat that holds it when its project is open in a tab, else on disk.
-     Deleted, it is that alone: its files to the system's trash (chat-store.mjs deleteConversation), it off the list */
+     Deleted, it is that alone: its files to the system's trash (chat-store.mjs deleteConversation), it off the list.
+     Forked (`fork`: the new one's title), it is that alone too: a new conversation with what was said in it so far */
   tabHandle('desktop:conversations:edit', async (_self, { projectId, sessionId, edit }) => {
     if (typeof sessionId !== 'string' || !sessionId || !edit || typeof edit !== 'object') return false;
-    const change = edit.deleted === true ? { deleted: true } : {
-      ...(typeof edit.title === 'string' && edit.title.trim() ? { title: edit.title.trim().slice(0, 200) } : {}),
-      ...(typeof edit.pinned === 'boolean' ? { pinned: edit.pinned } : {}),
-      ...(typeof edit.archived === 'boolean' ? { archived: edit.archived } : {}),
-    };
+    const change = edit.deleted === true ? { deleted: true }
+      : typeof edit.fork === 'string' && edit.fork.trim() ? { fork: edit.fork.trim().slice(0, 200) } : {
+        ...(typeof edit.title === 'string' && edit.title.trim() ? { title: edit.title.trim().slice(0, 200) } : {}),
+        ...(typeof edit.pinned === 'boolean' ? { pinned: edit.pinned } : {}),
+        ...(typeof edit.archived === 'boolean' ? { archived: edit.archived } : {}),
+        ...(typeof edit.unread === 'boolean' ? { unread: edit.unread } : {}),
+      };
     if (!Object.keys(change).length) return false;
     const project = await navigationProject(projectId);
     const open = tabs?.list().find(tab => tab.projectId === project.id);
@@ -958,6 +962,15 @@ async function start() {
       if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
       const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
       if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
+      return true;
+    }
+    if (change.fork) {
+      const chat = loadChat(project.path);
+      const session = chat.sessions.find(one => one.id === sessionId);
+      const now = new Date().toISOString();
+      const forked = forkConversation(session, chat.turns, { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, title: change.fork, now });
+      for (const entry of forked.turns) saveTurn(project.path, entry);
+      saveSessions(project.path, { last: kept.last, sessions: [forked.session, ...kept.sessions] });
       return true;
     }
     saveSessions(project.path, { last: kept.last, sessions: kept.sessions.map(session => session.id === sessionId ? { ...session, ...change } : session) });

@@ -26,4 +26,9 @@ export interface ProjectSessionItem {
   pinned?: boolean;
   /** Out of the history's list, under Archived at its foot; still opened from there. */
   archived?: boolean;
+  /** Not read since its agent last answered while another was shown, or marked unread: a dot in the sidebar until it
+      is opened. */
+  unread?: boolean;
+  /** Forked from this conversation (src/conversation-fork.mjs): its first message to an agent tells what was said. */
+  forkedFrom?: string;
 }
