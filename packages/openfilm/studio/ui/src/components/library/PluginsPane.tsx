@@ -18,11 +18,11 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Layers, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
-import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
+import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, useLibraries, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useKeyHint } from '@/lib/keymap-store';
 import type { ActionId } from '@/lib/keymap';
 import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
@@ -1285,6 +1285,8 @@ function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
 }) {
   const t = useT();
   const lang = useLanguage();
+  const libraries = useLibraries();
+  const basedOn = libraries.filter((l) => plugin.requires?.includes(l.id)).map((l) => inLanguage(l.title, lang) ?? l.id);
   const inPage = useInSidePage();
   const { title, summary } = usePluginWords()(plugin);
   const keyHint = useKeyHint();
@@ -1339,6 +1341,8 @@ function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
               { key: 'kind', icon: isConnector ? Plug : Blocks, text: kind, note: t(isConnector ? 'work.connectorNote' : 'work.editorNote') },
               { key: 'trust', icon: BadgeCheck, text: t('work.byOpenFilm') },
               { key: 'comes', icon: Download, text: t('work.comesWith'), note: t('work.comesWithNote') },
+              /* what it builds on: the libraries it requires (the film), which come with it */
+              basedOn.length ? { key: 'based', icon: Layers, text: t('work.basedOn').replace('{names}', basedOn.join(t('work.listJoin'))), note: t('work.basedOnNote') } : null,
               profile?.difficulty ? { key: 'difficulty', icon: Gauge, text: <span className="inline-flex items-center gap-2"><Meter value={profile.difficulty} mark="dot" /></span>, note: `${t('assetDrawer.metric_difficulty')} · ${t(`assetDrawer.difficulty_${profile.difficulty}`)}` } : null,
               profile?.ease ? { key: 'ease', icon: Sparkles, text: <span className="inline-flex items-center gap-2"><Meter value={profile.ease} mark="bolt" /></span>, note: `${t('assetDrawer.metric_ease')} · ${t(`assetDrawer.ease_${profile.ease}`)}` } : null,
               audience ? { key: 'audience', icon: UsersRound, text: audience, note: t('assetDrawer.metric_audience') } : null,

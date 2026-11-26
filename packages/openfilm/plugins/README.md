@@ -81,6 +81,13 @@ builds on, and reads those first. One that requires nothing is given without the
 needs no film. No skill is given to every agent; what is is the system prompt, a few lines on where the agent is, how it
 is with the person, and how things are pointed at (Links, below).
 
+A name in `requires` may also be a library's: a plugin with `"library": true` in its manifest, what other plugins
+build on (OpenFilm's `film`: how a film is written, read, played and rendered). A library has no workbench and no
+switch, and is in none of the person's lists: it is on while a plugin on requires it (and what it requires is on with
+it), its skills go to agents then, and a plugin's page says what it builds on. Its page side is a module the page's
+import map names (`openfilm/film` for the film's: `Player`, `Preview`, `filmClipKind`, the film's things as references),
+imported by a plugin that requires it as `openfilm/studio` is.
+
 So a skill of yours says only what it adds:
 
 - what the system prompt or a skill it requires already says (how film.html is written, looking before saying it

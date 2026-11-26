@@ -17,6 +17,9 @@
  * layout: pluginSkillDir; none when it adds no way of writing, only a way of seeing). Its commands are its
  * package.json's `bin` (src/plugin-commands.mjs), so a plugin is one package: its folder holds all of it.
  *
+ *   `library` a library: what other plugins build on (the film's format, its player and engine), with no switch, no
+ *             workbench and no place in the person's list; it is on while a plugin on requires it (`requires` names
+ *             it as it names a skill), and its skills go to agents then
  *   `on`      whether it is on until the person says (the edit and the canvas are, Motion is not)
  *   `details` a few lines on what it is for, by language, on its page
  *   `category`, `difficulty`, `ease`, `audience`, `cost`   how it is listed and rated for people (profileOf)
@@ -63,7 +66,7 @@ const WORKBENCH = /^[a-z][a-z0-9-]{0,31}$/;
  * @typedef {{
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
- *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string,
+ *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true,
  * }} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
@@ -237,6 +240,12 @@ function readPlugin(dir, id) {
   if (servers) plugin.mcpServers = servers;
   if (raw.beta === true) plugin.beta = true;
   if (soon) plugin.soon = true;
+  /* a library: what others build on, with no workbench, tab or switch of its own */
+  if (raw.library === true && !soon) {
+    plugin.library = true;
+    delete plugin.workbench; delete plugin.blocks; delete plugin.tab; delete plugin.opens;
+    plugin.on = false;
+  }
   return plugin;
 }
 
@@ -253,8 +262,8 @@ export function readPlugins(dir = pluginsDir()) {
 export const PLUGINS = readPlugins();
 
 const known = (/** @type {string} */ id) => PLUGINS.find((p) => p.id === id);
-/** One the person turns on and off: it is made. */
-const chosenBy = (/** @type {Plugin} */ p) => !p.soon;
+/** One the person turns on and off: it is made, and not a library (on while a plugin needs it). */
+const chosenBy = (/** @type {Plugin} */ p) => !p.soon && !p.library;
 
 /** What the person chose, by id (only plugins they can turn, only true or false). @param {string} [home] @returns {Record<string, boolean>} */
 function chosen(home) {
@@ -275,9 +284,33 @@ export function pluginStates(home) {
   const said = chosen(home);
   /* got as an app's extensions are: one on from the start comes with OpenFilm (`builtIn`: turned off, never removed);
      any other is there once the person got it (said on or off), and removed it is back to never got */
-  return PLUGINS.map((p) => ({ ...p, on: chosenBy(p) ? said[p.id] ?? p.on : false,
+  const states = PLUGINS.map((p) => ({ ...p, on: chosenBy(p) ? said[p.id] ?? p.on : false,
     installed: chosenBy(p) && (p.on || said[p.id] !== undefined), builtIn: chosenBy(p) && p.on }));
+  /* a library is on while a plugin on requires it, as a package is there while one needs it, and comes with OpenFilm */
+  const needed = librariesNeeded(states.filter((p) => p.on));
+  return states.map((p) => (p.library ? { ...p, on: needed.has(p.id), installed: true, builtIn: true } : p));
 }
+
+/**
+ * The libraries the plugins on need, by id: each a library one of them requires, and those such a library requires,
+ * each once (a library requiring itself through others is taken once, not followed again).
+ * @param {readonly Plugin[]} on @returns {Set<string>}
+ */
+function librariesNeeded(on) {
+  const libraries = new Map(PLUGINS.filter((p) => p.library).map((p) => [p.id, p]));
+  const needed = new Set();
+  const visit = (/** @type {string} */ id) => {
+    const library = libraries.get(id);
+    if (!library || needed.has(id)) return;
+    needed.add(id);
+    for (const next of library.requires) visit(next);
+  };
+  for (const p of on) for (const id of p.requires) visit(id);
+  return needed;
+}
+
+/** The libraries a plugin builds on (its `requires` that are libraries, and theirs), by id. @param {string} id */
+export const librariesOf = (id) => [...librariesNeeded(PLUGINS.filter((p) => p.id === id))];
 
 /**
  * Turn a plugin on or off. Throws for one there is not, and for one not made yet.
@@ -287,6 +320,7 @@ export function setPluginOn(id, on, home) {
   const state = pluginStates(home).find((p) => p.id === id);
   if (!state) throw new Error(`There is no plugin "${id}".`);
   if (state.soon) throw new Error(`The ${id} plugin is not made yet.`);
+  if (state.library) throw new Error(`The ${id} plugin is a library: it is on while a plugin that needs it is.`);
   setSharedPref('plugins', { ...chosen(home), [id]: on }, home);
 }
 
@@ -298,6 +332,7 @@ export function setPluginOn(id, on, home) {
 export function removePlugin(id, home) {
   const state = pluginStates(home).find((p) => p.id === id);
   if (!state) throw new Error(`There is no plugin "${id}".`);
+  if (state.library) throw new Error(`The ${id} plugin is a library: it goes when nothing needs it.`);
   if (state.builtIn) throw new Error(`The ${id} plugin comes with OpenFilm: turn it off instead.`);
   const { [id]: _gone, ...rest } = chosen(home);
   setSharedPref('plugins', rest, home);
@@ -342,7 +377,7 @@ export const workbenchesOn = (home) => inPersonsOrder(pluginStates(home), workbe
 export function pluginsOffLine(home) {
   /* those with a workbench or a tab of the library, where the person could be sent (a connector off is simply not
      given to the agent: nothing of it to send them to) */
-  const off = pluginStates(home).filter((p) => !p.on && !p.soon && (p.workbench || p.tab));
+  const off = pluginStates(home).filter((p) => !p.on && !p.soon && !p.library && (p.workbench || p.tab));
   if (!off.length) return null;
   return `OpenFilm plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): ${off.map((p) => `${p.id} (${p.about})`).join('; ')}. `
     + 'Their workbenches are not shown, so do not send the person to one; when a task would be better done there, say so in a line, naming the plugin to get.';

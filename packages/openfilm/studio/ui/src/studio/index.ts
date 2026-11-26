@@ -49,6 +49,8 @@ export type FilmValue = Film;
 /** An edit of film.html, by clip id, as the edit writes them (studio/server/ops.mjs). */
 export type FilmOp = Op;
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection };
+/** A part of the picture, in the stage's pixels (x, y, width, height). */
+export type { StageBox } from '@/lib/host';
 /** OpenFilm's own things as its own code names them (lib/host.ts StudioRef); `chat` takes them too. */
 export type Ref = StudioRef;
 /** What is selected and where the playhead is, as the edit tells it (lib/host.ts StudioSelection); `chat.select` takes it too. */

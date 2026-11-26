@@ -9,7 +9,7 @@
  * numbered there as the chat numbers it, shown always: a number goes to its place, its × takes it out. */
 import * as React from 'react';
 import { Plus, X } from 'lucide-react';
-import type { StudioRef } from '@/lib/host';
+import type { Ref as StudioRef } from '@/studio';
 import { fitted, tickStep, tileStep, timeLabel, timeOf, zoomed, type Clock, type View } from './screening-model';
 
 /** A value of a Clock, kept current in React. */

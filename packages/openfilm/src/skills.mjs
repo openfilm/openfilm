@@ -804,10 +804,14 @@ export function requiredSkills(roots, pool) {
 export function ownSkills(home, also = []) {
   /** @type {[string, string][]} */
   const roots = [];
-  const on = pluginStates(home).filter((p) => p.on);
-  for (const p of on) for (const name of [...p.requires, ...p.skills]) roots.push([p.id, name]);
+  const states = pluginStates(home);
+  const on = states.filter((p) => p.on);
+  /* a library a plugin requires is no skill unless one has its name (the film's: its library and its skill are one name) */
+  const pool = new Map(coreSkills().map((s) => [s.name, s]));
+  const library = new Set(states.filter((p) => p.library).map((p) => p.id));
+  for (const p of on) for (const name of [...p.requires, ...p.skills]) if (pool.has(name) || !library.has(name)) roots.push([p.id, name]);
   for (const s of also) for (const name of s.requires ?? []) roots.push([s.name, name]);
-  return requiredSkills(roots, new Map(coreSkills().map((s) => [s.name, s])));
+  return requiredSkills(roots, pool);
 }
 
 /** What a skill builds on, as an agent is told it: "(after `film`)"; empty for one that builds on none. @param {{ requires?: readonly string[] }} skill */

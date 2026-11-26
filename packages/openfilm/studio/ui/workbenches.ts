@@ -87,6 +87,8 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
 const SHARED: Record<string, [string, string]> = {
   'openfilm/studio': ['studio', at('./src/studio/index.ts')],
   'openfilm/studio/react': ['studio-react', at('./src/studio/react.ts')],
+  /* the film library's page side (plugins/film), for a workbench that plays or changes a film */
+  'openfilm/film': ['film', at('./src/film/index.ts')],
   ...Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].map((name) => [name, [`shared-${name.replace('/', '-')}`, `${PAGE_COPY}${name}`]])),
 };
 

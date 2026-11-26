@@ -114,16 +114,16 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
 test('every plugin made has a switch; what is not made yet is never on, and no agent hears of it', async () => {
   const h = home();
   const state = (id) => pluginStates(h).find((p) => p.id === id);
-  /* Upcoming editors appear in the catalog alongside the available editors and connectors. */
-  assert.deepEqual(PLUGINS.map((p) => [p.id, p.on]), [['screening', false], ['edit', true], ['canvas', true], ['color', false],
+  /* Upcoming editors appear in the catalog alongside the available editors and connectors; a library has no switch */
+  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['screening', false], ['edit', true], ['canvas', true], ['color', false],
     ['sound', false], ['motion', false], ['stage', false], ['browser', false], ['composite', false],
     ['dropbox', false], ['frameio', false], ['notion', false], ['adobe', false], ['canva', false], ['vimeo', false]]);
   const { CORE_SKILLS } = await import('./skills.mjs');
   /* the film's and the media's go with none: each is there while a plugin on needs it */
   assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), [undefined, undefined, 'canvas']);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
-    [['screening', [], ['film', 'media']], ['edit', [], ['film', 'media']], ['canvas', ['canvas'], ['media']], ['color', ['color'], ['film']],
-      ['sound', [], ['film']], ['motion', ['motion'], ['film']], ['stage', ['stage'], []], ['browser', [], []], ['composite', [], ['film']],
+    [['film', [], []], ['screening', [], ['film', 'media']], ['edit', [], ['film', 'media']], ['canvas', ['canvas'], ['media']], ['color', ['color'], ['film']],
+      ['sound', [], ['film']], ['motion', ['motion'], ['film']], ['stage', ['stage'], ['film']], ['browser', [], []], ['composite', [], ['film']],
       ...['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'].map((id) => [id, [], []])]);
   mkdirSync(h, { recursive: true });
   writeFileSync(join(h, 'prefs.json'), JSON.stringify({ plugins: { sound: true, composite: true } }));
@@ -205,7 +205,8 @@ test('every plugin says what it is for, and names skills there are', async () =>
 
 test('each plugin of OpenFilm\'s own is in one category, and one made is rated, for whom and at what cost, in every language', () => {
   const langs = ['en', 'zh-CN', 'ja', 'ko', 'es'];
-  for (const p of PLUGINS) {
+  /* a library is in no list of the person's, so in no category: what the others build on */
+  for (const p of PLUGINS.filter((q) => !q.library)) {
     assert.ok(CATEGORIES.includes(p.profile?.category ?? ''), `${p.id}: its category`);
     for (const lang of langs) assert.ok(p.profile?.audience?.[lang], `${p.id}: who it is for, ${lang}`);
     if (p.soon) continue;
@@ -213,7 +214,7 @@ test('each plugin of OpenFilm\'s own is in one category, and one made is rated, 
     for (const lang of langs) assert.ok((p.details?.[lang]?.split('\n').length ?? 0) >= 2, `${p.id}: its details, ${lang}`);
   }
   /* by what it helps make, in the order a film is made */
-  assert.deepEqual(Object.fromEntries(PLUGINS.map((p) => [p.id, p.profile?.category])), {
+  assert.deepEqual(Object.fromEntries(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.profile?.category])), {
     screening: 'edit', edit: 'edit', canvas: 'material', color: 'picture',
     sound: 'sound', motion: 'picture', stage: 'material', browser: 'tool', composite: 'picture',
     dropbox: 'material', frameio: 'edit', notion: 'tool', adobe: 'picture', canva: 'picture', vimeo: 'tool',
@@ -314,4 +315,30 @@ test('OpenFilm\'s editors have their page words in every language', () => {
       assert.equal(p.showcase?.highlights?.[lang]?.length, 4, `${p.id} ${lang} highlights`);
     }
   }
+});
+
+test('a library has no switch and is no one\'s to see: it is on while a plugin on requires it, its skills given then', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-plugin-libraries-'));
+  const put = (id, ours) => { mkdirSync(join(dir, id), { recursive: true }); writeManifest(join(dir, id), { title: { en: id }, ...ours }); };
+  put('reel', { library: true, workbench: 'reel', requires: ['tape'] });
+  put('tape', { library: true });
+  put('cutter', { on: true, workbench: 'cutter', requires: ['reel'] });
+  put('notes', { on: true, workbench: 'notes' });
+  const read = Object.fromEntries(readPlugins(dir).map((p) => [p.id, p]));
+  /* a library brings no workbench, whatever it says */
+  assert.deepEqual([read.reel.library, read.reel.workbench, read.reel.on], [true, undefined, false]);
+  assert.equal(read.cutter.library, undefined);
+});
+
+test('OpenFilm\'s film library is on while an editor that builds on it is, and cannot be turned or removed by itself', () => {
+  const h = home();
+  const film = () => pluginStates(h).find((p) => p.id === 'film');
+  assert.deepEqual([film().library, film().on, film().installed, film().builtIn], [true, true, true, true], 'the edit is on as made, and builds on it');
+  assert.throws(() => setPluginOn('film', false, h), /is a library/);
+  assert.throws(() => removePlugin('film', h), /is a library/);
+  for (const id of ['edit', 'screening', 'color', 'motion', 'stage']) setPluginOn(id, false, h);
+  assert.equal(film().on, false, 'no editor that builds on it on: it is not');
+  setPluginOn('screening', true, h);
+  assert.equal(film().on, true);
+  assert.doesNotMatch(pluginsOffLine(h) ?? '', /\bfilm \(/, 'a library is never named as one to turn on');
 });

@@ -7,7 +7,7 @@
  * so the last answer is kept in this browser and used until Studio answers. A choice made before plugins were kept by
  * Studio (the ways of working, kept in this browser) is carried over once.
  */
-import { useSyncExternalStore } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 
 /** A workbench's name: `edit`, `canvas`, `motion`, or a plugin's own for the surface it brings (components/surfaces). */
@@ -45,6 +45,13 @@ export interface Plugin {
   mcpServers?: Record<string, { type: 'http'; url: string } | { type: 'stdio'; command: string }>;
   /** got (one OpenFilm comes with always is); not got, it is only in the Community's store */
   installed?: boolean;
+  /**
+   * a library: what other plugins build on (the film: its format, player and engine), with no switch and no place in
+   * the person's lists, on while a plugin on requires it (src/plugins.mjs `library`); a plugin's page says it builds on it
+   */
+  library?: boolean;
+  /** what it builds on: skills, and the libraries among them, by name (src/plugins.mjs `requires`) */
+  requires?: string[];
   /** comes with OpenFilm: turned off, never removed */
   builtIn?: boolean;
 }
@@ -192,6 +199,20 @@ export function useStudioPlugins(): readonly Plugin[] | null {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => (start(), answered ? current : null), () => null);
 }
 
+/* the plugins a person turns and sees, the libraries left out: kept for each list read, so a hook gives the same one */
+let listedOf: { from: readonly Plugin[]; list: readonly Plugin[] } | null = null;
+const listed = (all: readonly Plugin[]): readonly Plugin[] => {
+  if (listedOf?.from !== all) listedOf = { from: all, list: all.some((p) => p.library) ? all.filter((p) => !p.library) : all };
+  return listedOf.list;
+};
+
+/** The plugins the person turns and sees (no library: those are what the others build on, src/plugins.mjs `library`). */
 export function usePlugins(): readonly Plugin[] {
-  return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readPlugins, () => DEFAULT);
+  return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => listed(readPlugins()), () => DEFAULT);
+}
+
+/** The libraries, which plugins build on and a plugin's page names. */
+export function useLibraries(): readonly Plugin[] {
+  const all = useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readPlugins, () => DEFAULT);
+  return React.useMemo(() => all.filter((p) => p.library), [all]);
 }
