@@ -560,7 +560,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const partLines: Line[] = ownOfKind.flatMap((pack) => pack.parts.map((part): Line => ({ key: `${OWN_LINE}${pack.id}/${part}`, kind: 'view', name: part })));
   /* the media's other projects (lib/other-projects), each a line: its files looked at, one added copied in first */
   const others = useOtherProjects(projectId, cat === 'media' && !browse && Boolean(projectId));
-  const otherLines: Line[] = (others ?? []).map((p): Line => ({ key: `other:${p.id}`, kind: 'view', name: p.name, icon: Folder }));
+  /* the media's only: the projects once read stay read, and no other kind has them */
+  const otherLines: Line[] = cat === 'media' && !browse ? (others ?? []).map((p): Line => ({ key: `other:${p.id}`, kind: 'view', name: p.name, icon: Folder })) : [];
   const lines = [...head, ...libraryViews, ...minePacks, ...partLines, ...otherLines, ...movable];
   /* the parts a pack names (its 二级: pack.json's optional sections, each its things), by its line */
   type Part = { id: string; name: string; items: string[] };

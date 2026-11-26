@@ -147,7 +147,8 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     const sides = await rail();
     assert.equal(sides[0], 'Favorites');
     assert.deepEqual(sides.slice(-2), ['City', 'Parks']);
-    for (const name of ['Import', 'Library', 'Logos']) assert.ok(!sides.includes(name), `no ${name} outside the media`);
+    for (const name of ['Import', 'Library', 'Projects', 'Logos']) assert.ok(!sides.includes(name), `no ${name} outside the media`);
+    assert.equal(await drawer.locator('[data-rail-section="other-projects"]').count(), 0, 'the projects read for the media are the media\'s alone');
     assert.deepEqual(await drawer.locator('[data-rail-kind="pack"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-rail-line'))), ['pack:fixture/city', 'pack:fixture/parks']);
     assert.equal((await lines()).filter((key) => key === 'project' || key.startsWith('library:') || key.startsWith('saved/')).length, 0);
     assert.equal(await line('pack:fixture/city').getAttribute('aria-pressed'), 'true', 'a kind opens on its first pack');
