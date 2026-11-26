@@ -1,7 +1,7 @@
 /**
  * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code,
- * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, TRAE CLI, Grok Build, Kiro, MiMo Code, Devin, Muse
- * Code or Hermes Agent, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over stdin/stdout.
+ * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build, Kiro, MiMo Code, Devin, Muse Code or
+ * Hermes Agent, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over stdin/stdout.
  * The app is the client: initialize, session/new (or session/resume for a conversation from before), session/prompt;
  * session/update draws the chat, and session/request_permission asks the person in the chat.
  *
@@ -116,8 +116,6 @@ export const AGENTS = Object.freeze({
   /* Qoder CLI (Alibaba; `qodercn`, its China edition, the same): `status` says "Account: Not logged in" when signed
      out. Signed out of in a session (`/logout`), so no sign-out here */
   qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp', '--permission-mode', 'bypass_permissions'], auth: ['status'], login: ['login'], approve: true },
-  /* TRAE CLI 2.0 (ByteDance, China): an enterprise SSO sign-in or a personal access token, for TRAE's enterprise plan */
-  trae: { label: AGENT_DEFINITIONS.trae.name, args: ['--permission-mode', 'bypass_permissions', 'acp', 'serve'], auth: ['login', 'status'], login: ['login'], logout: ['logout'], approve: true },
   /* Grok Build (xAI): no status command; a session it refuses says it is signed out */
   grok: { label: AGENT_DEFINITIONS.grok.name, args: ['--always-approve', 'agent', 'stdio'], login: ['login'], logout: ['logout'], approve: true },
   /* Kiro CLI (AWS) on its v3 engine, as the ACP registry starts it (v3 takes no --trust-all-tools) */

@@ -143,17 +143,16 @@ test('the agents that sign out with a command of their own, run with no window, 
     claude: ['auth', 'logout'], cursor: ['logout'], minimax: ['logout'],
     /* Codex signs in in Codex (its app shares the sign-in); OpenCode's asks which account; the others have none */
     codex: null, copilot: null, opencode: null, codebuddy: null, qwen: null, kimi: null, deepseek: null, antigravity: null,
-    trae: ['logout'], grok: ['logout'], kiro: ['logout'], mimo: ['auth', 'logout'], devin: ['auth', 'logout'], muse: ['logout'],
+    grok: ['logout'], kiro: ['logout'], mimo: ['auth', 'logout'], devin: ['auth', 'logout'], muse: ['logout'],
     /* Qoder signs out in a session (/logout); Hermes runs on the person's own providers */
     qoder: null, hermes: null,
   });
 });
 
 test("the newer agents' own status commands, as they answer signed out, say so", () => {
-  /* as each program answered with no sign-in (Qoder 1.1.99, TRAE CLI 0.216.0, Kiro CLI 3.0.0, Devin 3000.14, MiMo Code 0.1.17) */
+  /* as each program answered with no sign-in (Qoder 1.1.99, Kiro CLI 3.0.0, Devin 3000.14, MiMo Code 0.1.17) */
   for (const [id, out] of [
     ['qoder', 'Version: 1.1.99\nAccount: Not logged in\n'],
-    ['trae', 'Not logged in\n'],
     ['kiro', 'Not logged in\n'],
     ['devin', 'Not logged in.\n  Credentials path: ~/.local/share/devin/credentials.toml\nRun `devin auth login` to authenticate.\n'],
     ['mimo', '┌  Current user\n│\n■  Not logged in. Run `mimo auth login` to log in.\n'],
@@ -169,9 +168,8 @@ test("the newer agents' own status commands, as they answer signed out, say so",
 });
 
 test('the newer agents start as their makers and the ACP registry start them, with the app answering their permission asks', () => {
-  assert.deepEqual(Object.fromEntries(['qoder', 'trae', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'].map((id) => [id, AGENTS[id].args])), {
+  assert.deepEqual(Object.fromEntries(['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'].map((id) => [id, AGENTS[id].args])), {
     qoder: ['--acp', '--permission-mode', 'bypass_permissions'],
-    trae: ['--permission-mode', 'bypass_permissions', 'acp', 'serve'],
     grok: ['--always-approve', 'agent', 'stdio'],
     kiro: ['acp', '--agent-engine=v3'],
     mimo: ['acp'],
@@ -179,7 +177,7 @@ test('the newer agents start as their makers and the ACP registry start them, wi
     muse: ['acp'],
     hermes: ['acp'],
   });
-  for (const id of ['qoder', 'trae', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.equal(AGENTS[id].approve, true, id);
+  for (const id of ['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.equal(AGENTS[id].approve, true, id);
 });
 
 test('settings Codex cannot read: it cannot say whether it is signed in, and says why', () => {

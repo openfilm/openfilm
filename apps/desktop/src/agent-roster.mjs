@@ -4,10 +4,10 @@
  *   · openfilm — the app's own agent (Pi), using the same OpenFilm account as Settings → Services. The cloud offers
  *     its model menu and relays requests to OpenRouter; signing out or switching accounts applies to both places.
  *
- *   · codex, claude, copilot, cursor, opencode, codebuddy, qwen, kimi, minimax, deepseek, antigravity, qoder, trae, grok,
- *     kiro, mimo, devin, muse, hermes — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot, Cursor,
- *     OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, TRAE CLI, Grok
- *     Build, Kiro, MiMo Code, Devin, Muse Code and Hermes Agent. Each uses the account its own program is signed in
+ *   · codex, claude, copilot, cursor, opencode, codebuddy, qwen, kimi, minimax, deepseek, antigravity, qoder, grok, kiro,
+ *     mimo, devin, muse, hermes — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot, Cursor,
+ *     OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build,
+ *     Kiro, MiMo Code, Devin, Muse Code and Hermes Agent. Each uses the account its own program is signed in
  *     to: connecting opens Terminal for its own sign-in command only when it is signed out (never Codex's or DeepSeek
  *     Harness's: each is signed in in its own app, so one found is connected), disconnecting only stops OpenFilm
  *     using it, and connecting again uses whichever account is signed in then. `account` says whose it is. One with a

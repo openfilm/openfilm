@@ -49,8 +49,6 @@ export const AGENT_PROGRAMS = Object.freeze({
   /* Qoder's installer links qodercli into ~/.local/bin; `qodercn` is its China edition. `qoder` last: the Qoder IDE's
      own command has that name too (an editor's launcher, which notTheAgent refuses) */
   qoder: { names: ['qodercli', 'qodercn', 'qoder'] },
-  /* TRAE CLI's installer: ~/.local/bin on a Mac, %LOCALAPPDATA%\Programs\TraeCLI\bin on Windows */
-  trae: { names: ['traecli'], dirs: (home, win) => (win ? [join(localAppData(home), 'Programs', 'TraeCLI', 'bin')] : []) },
   /* Grok Build's installer keeps it in ~/.grok/bin (%USERPROFILE%\.grok\bin) */
   grok: { names: ['grok'], dirs: (home) => [join(home, '.grok', 'bin')] },
   /* Kiro CLI: ~/.local/bin, or Kiro CLI.app when its installer gets a disk image; an MSI on Windows */
@@ -668,7 +666,6 @@ const DESKTOP_APPS = {
   minimax: { name: 'MiniMax', mac: /^MiniMax.*\.app$/i, win: (local) => folders(join(local, 'Programs'), /^MiniMax/i) },
   antigravity: { name: 'Antigravity', mac: /^(?:Google )?Antigravity\.app$/i, win: (local) => folders(join(local, 'Programs'), /^Antigravity$/i) },
   qoder: { name: 'Qoder', mac: /^Qoder\.app$/i, win: (local) => folders(join(local, 'Programs'), /^Qoder$/i) },
-  trae: { name: 'TRAE', mac: /^Trae(?: CN)?\.app$/i, win: (local) => folders(join(local, 'Programs'), /^Trae(?: CN)?$/i) },
   kiro: { name: 'Kiro', mac: /^Kiro\.app$/i, win: (local) => folders(join(local, 'Programs'), /^Kiro$/i) },
   hermes: { name: 'Hermes Agent', mac: /^Hermes Agent\.app$/i, win: () => [] },
 };
@@ -718,8 +715,6 @@ export const AGENT_INSTALLERS = Object.freeze({
   minimax: { sh: 'curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash', ps: 'irm https://filecdn.minimax.chat/public/install.ps1 | iex' },
   /* docs.qoder.com/cli/quickstart */
   qoder: { sh: 'curl -fsSL https://qoder.com/install | bash', ps: 'irm https://qoder.com/install.ps1 | iex' },
-  /* docs.trae.cn/cli_get-started-with-trae-cli-2 */
-  trae: { sh: 'curl -fsSL https://trae.cn/trae-cli/install_v2.sh | bash', ps: 'irm https://trae.cn/trae-cli/install_v2.ps1 | iex' },
   /* docs.x.ai/build/overview */
   grok: { sh: 'curl -fsSL https://x.ai/cli/install.sh | bash', ps: 'irm https://x.ai/cli/install.ps1 | iex' },
   /* kiro.dev/docs/cli/installation */

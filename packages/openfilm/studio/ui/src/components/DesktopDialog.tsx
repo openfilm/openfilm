@@ -47,7 +47,6 @@ const AGENTS: { id: string; name: string }[] = [
   { id: 'deepseek', name: 'DeepSeek Harness' },
   { id: 'antigravity', name: 'Google Antigravity' },
   { id: 'qoder', name: 'Qoder' },
-  { id: 'trae', name: 'TRAE CLI' },
   { id: 'grok', name: 'Grok Build' },
   { id: 'kiro', name: 'Kiro' },
   { id: 'mimo', name: 'MiMo Code' },

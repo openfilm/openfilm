@@ -61,7 +61,7 @@ export function agentUpdatePlan(agent, { win = process.platform === 'win32', rea
     return { kind: 'command', command: `npm install -g --prefix ${quote(prefix, win)} ${pkg.name}@${tag}` };
   }
   const command = { codex: 'update', claude: 'update', cursor: 'update', opencode: 'upgrade', copilot: 'update stable', codebuddy: 'update', kimi: 'upgrade', minimax: 'update',
-    qoder: 'update', trae: 'update', grok: 'update', kiro: 'update', mimo: 'upgrade', devin: 'update', hermes: 'update' }[id];
+    qoder: 'update', grok: 'update', kiro: 'update', mimo: 'upgrade', devin: 'update', hermes: 'update' }[id];
   if (command) return { kind: 'command', command: `${win ? '& ' : ''}${quote(agent.path, win)} ${command}` };
   if (id === 'qwen' || id === 'antigravity') return { kind: 'command', command: installCommand(id, { win }) };
   return { kind: 'link', url, managed: true };

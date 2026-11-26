@@ -15,7 +15,6 @@ const definitions = {
   deepseek: { name: 'DeepSeek Harness', install: 'https://www.deepseek.com/harness/' },
   antigravity: { name: 'Google Antigravity', install: 'https://antigravity.google/docs/getting-started?tab=cli' },
   qoder: { name: 'Qoder', install: 'https://docs.qoder.com/cli/quickstart' },
-  trae: { name: 'TRAE CLI', install: 'https://docs.trae.cn/cli_get-started-with-trae-cli-2' },
   grok: { name: 'Grok Build', install: 'https://docs.x.ai/build/overview' },
   kiro: { name: 'Kiro', install: 'https://kiro.dev/docs/cli/installation/' },
   mimo: { name: 'MiMo Code', install: 'https://github.com/XiaomiMiMo/MiMo-Code' },
