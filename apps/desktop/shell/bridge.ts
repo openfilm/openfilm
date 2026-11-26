@@ -82,13 +82,17 @@ const layout = { open: true, width: 420, min: 340, studioMin: 640, side: 'left' 
 const assets = { open: false, bottom: 120, beside: 120 };
 const assetsSignal = signal(false);
 const assetsOverlaySignal = signal(false);
+/** the column's side and where the library goes (in the column, or docked beside it): the chat's … menu sets them,
+    Studio keeps them for every workbench */
+type Placement = { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' };
+const placementSignal = signal<Placement>({ side: layout.side, libraryDock: layout.libraryDock });
 const chatOpenSignal = signal(true);
 
 /** The column's width as the window allows it: Studio keeps its least width, the chat its own while it fits. */
 let workspaceBounds: { left: number; top: number; width: number; height: number } | null = null;
 let workspaceLeft = 0;
 const shownWidth = () => workspaceBounds && layout.open ? workspaceBounds.width : (layout.open ? workspaceChatWidth(Math.max(0, innerWidth - workspaceLeft), layout.width, layout.min, layout.studioMin) : 0);
-const panelState = () => ({ open: layout.open, width: shownWidth(), preferredWidth: layout.width, assets: { open: assets.open && (layout.libraryDock !== 'chat' || layout.open), bottom: assets.bottom, beside: assets.beside } });
+const panelState = () => ({ open: layout.open, width: shownWidth(), preferredWidth: layout.width, side: layout.side, libraryDock: layout.libraryDock, assets: { open: assets.open && (layout.libraryDock !== 'chat' || layout.open), bottom: assets.bottom, beside: assets.beside } });
 const panelListeners = new Set<Listener<ReturnType<typeof panelState>>>();
 
 /** The page shows a project (not a new tab's launcher): only then is there a chat to show. */
@@ -128,6 +132,13 @@ function setChatWidth(width: number, done = false) {
   layout.width = Math.round(Math.max(layout.min, Math.min(width, 800)));
   place();
   if (done) native.saveLayout({ chatOpen: layout.open, chatWidth: layout.width });
+}
+function setPlacement(placement: Placement) {
+  if (layout.side === placement.side && layout.libraryDock === placement.libraryDock) return;
+  layout.side = placement.side; layout.libraryDock = placement.libraryDock;
+  if (assets.open && layout.libraryDock === 'chat' && !layout.open) setChatOpen(true);
+  place();
+  placementSignal.set({ side: layout.side, libraryDock: layout.libraryDock });
 }
 function setAssetsOpen(open: boolean) {
   if (open && !layout.open && layout.libraryDock === 'chat') setChatOpen(true);
@@ -374,6 +385,8 @@ export const host: StudioHost = {
     get open() { return layout.open; },
     get width() { return shownWidth(); },
     get preferredWidth() { return layout.width; },
+    get side() { return layout.side; },
+    get libraryDock() { return layout.libraryDock; },
     get assets() { return panelState().assets; },
     setOpen: setChatOpen,
     setAssetsOpen,
@@ -386,12 +399,7 @@ export const host: StudioHost = {
       workspaceLeft = left;
       place();
     },
-    setPlacement(placement) {
-      if (layout.side === placement.side && layout.libraryDock === placement.libraryDock) return;
-      layout.side = placement.side; layout.libraryDock = placement.libraryDock;
-      if (assets.open && layout.libraryDock === 'chat' && !layout.open) setChatOpen(true);
-      place();
-    },
+    setPlacement,
     onChange: (listener) => { panelListeners.add(listener); listener(panelState()); return () => { panelListeners.delete(listener); }; },
   },
   agents: native.agents,
@@ -521,6 +529,10 @@ const ready = hello.then((h) => {
   onAssets: assetsSignal.on,
   assetsOverlay: () => assetsOverlaySignal.get(),
   onAssetsOverlay: assetsOverlaySignal.on,
+  /* the column's side and the library's place, from the chat's … menu (Studio keeps them, told through the panel) */
+  placement: placementSignal.get,
+  onPlacement: placementSignal.on,
+  setPlacement,
   setComposerHeight(px: number, besidePx?: number) {
     const bottom = Math.round(px);
     if (!Number.isFinite(bottom) || bottom < 40) return;

@@ -8,10 +8,10 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, Blocks, Boxes, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
-import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
+import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
@@ -196,6 +196,9 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  * One project's conversation column: the session bar, the conversation and the composer, and the turns run with
  * the person's agent (start a turn, put back a turn a reload interrupted, settle and keep it).
  */
+/** the app tells no placement: nothing to listen to */
+const noPlacementChange = () => () => {};
+
 function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { project: Project; banners: React.ReactNode; selection: ReferenceSelection | null; assetsOpen: boolean; assetsOverlay: boolean }) {
   const t = useT();
   const projectKey = project.path;
@@ -1168,6 +1171,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   );
 
   const titleSlot = React.useSyncExternalStore(app.onConversationTitleSlot, app.conversationTitleSlot);
+  /* where this column is (its side, the assets in it or beside it): set from its … menu */
+  const placement = React.useSyncExternalStore(app.onPlacement ?? noPlacementChange, () => app.placement?.());
   const managerSlot = React.useSyncExternalStore(app.onConversationManagerSlot, app.conversationManagerSlot);
   const showManagedChat = () => {
     app.setChatOpen(true);
@@ -1334,7 +1339,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
             and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
         <Tooltip label={t('project.assets')}>
           <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
-            <Boxes size={16} strokeWidth={1.75} />
+            <AssetsIcon size={16} strokeWidth={1.75} />
           </button>
         </Tooltip>
       </div>
@@ -1364,7 +1369,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}
                   pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
                   onRename={onRenameSession} onPin={onPinSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
-                  onNew={() => { onNewSession(); }} onReveal={() => { void app.chat.reveal(project.path); }} />, titleSlot)}
+                  onNew={() => { onNewSession(); }} onReveal={() => { void app.chat.reveal(project.path); }}
+                  placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
                   sessions={shownSessions}
                   currentSessionId={sessionId}

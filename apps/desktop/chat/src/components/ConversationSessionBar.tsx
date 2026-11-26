@@ -1,12 +1,13 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, FolderOpen, MessageCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SquarePen, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, FolderOpen, GalleryVerticalEnd, MessageCircle, MessageCirclePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
 import { useT } from '@/i18n';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
+import type { ChatPlacement } from '@/app-bridge';
 import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
 import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
 import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
@@ -61,8 +62,17 @@ const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
 /* a menu line's words, cut short when too long */
 const LABEL = 'min-w-0 flex-1 truncate';
 
-/** The conversation's title, at the left of its title bar, renamed in place; its menu (…) at the right. */
-export function ConversationTitle({ sessionId, title, pinned, running, onRename, onPin, onArchive, onDelete, onNew, onReveal }: {
+/** The icon of the assets (what a film is made with), the same wherever they are opened or placed. */
+export const AssetsIcon = GalleryVerticalEnd;
+/** A new conversation: the sidebar's mark (MessageCirclePlus), the same wherever one is begun. */
+export const NewChatIcon = MessageCirclePlus;
+
+/**
+ * The conversation's title, at the left of its title bar, renamed in place; at the right a new conversation, then its
+ * menu (…), which also places this column (its side of the window, and the assets in it or beside it: the app's, the
+ * same for every editor, so an editor's Layout menu places its own panels only).
+ */
+export function ConversationTitle({ sessionId, title, pinned, running, onRename, onPin, onArchive, onDelete, onNew, onReveal, placement, onPlace }: {
   sessionId: string; title: string; pinned: boolean; running: boolean;
   onRename: (id: string, next: string) => void;
   onPin?: (id: string, pinned: boolean) => void;
@@ -73,6 +83,9 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
   onNew?: () => void;
   /** the folder its record is kept in, shown in the file manager */
   onReveal?: () => void;
+  /** where this column is, and the way to move it (`openAssets`: the assets opened where they now go) */
+  placement?: ChatPlacement;
+  onPlace?: (next: ChatPlacement, openAssets?: boolean) => void;
 }) {
   const t = useT();
   const [editing, setEditing] = React.useState(false);
@@ -91,13 +104,22 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
     const frame = requestAnimationFrame(() => menuRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [more.open]);
-  /* what is done with this conversation: a new one, its name, its place in the list, its files, put away, deleted; each
-     with the letter that runs it while the menu is open */
+  /* where the column is: its side, and the assets in it or docked beside it on its side */
+  const apart = placement ? placement.libraryDock !== 'chat' : false;
+  const place = placement && onPlace ? [
+    { id: 'side', icon: placement.side === 'left' ? <PanelRight aria-hidden /> : <PanelLeft aria-hidden />,
+      label: t(placement.side === 'left' ? 'projectMenu.chatRight' : 'projectMenu.chatLeft'), shortcut: 'M', before: true,
+      run: () => { const side = placement.side === 'left' ? 'right' : 'left'; onPlace({ side, libraryDock: apart ? side : 'chat' }); } },
+    { id: 'assets', icon: <AssetsIcon aria-hidden />, label: t(apart ? 'projectMenu.assetsInChat' : 'projectMenu.assetsApart'), shortcut: 'S',
+      run: () => onPlace({ side: placement.side, libraryDock: apart ? 'chat' : placement.side }, !apart) },
+  ] : [];
+  /* what is done with this conversation: its name, its place in the list, its files, where the column is, put away,
+     deleted; each with the letter that runs it while the menu is open */
   const lines: { id: string; icon: React.ReactNode; label: string; shortcut: string; run: () => void; before?: boolean; danger?: boolean; disabled?: boolean; title?: string }[] = [
-    ...(onNew ? [{ id: 'new', icon: <SquarePen aria-hidden />, label: t('projectMenu.newSession'), shortcut: 'N', run: onNew }] : []),
     { id: 'rename', icon: <Pencil aria-hidden />, label: t('projectMenu.rename'), shortcut: 'R', run: () => setEditing(true) },
     ...(onPin ? [{ id: 'pin', icon: pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />, label: t(pinned ? 'projectMenu.unpin' : 'projectMenu.pin'), shortcut: 'P', run: () => onPin(sessionId, !pinned) }] : []),
     ...(onReveal ? [{ id: 'reveal', icon: <FolderOpen aria-hidden />, label: t('projectMenu.revealChat'), shortcut: 'O', run: onReveal, before: true }] : []),
+    ...place,
     ...(onArchive ? [{ id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
       disabled: running, title: running ? t('projectMenu.archiveBusy') : undefined }] : []),
     ...(onDelete ? [{ id: 'delete', icon: <Trash2 aria-hidden />, label: t('projectMenu.delete'), shortcut: 'D', run: () => setDeleting(true), before: true, danger: true,
@@ -125,7 +147,13 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
           }}
           className={`${TITLE_TEXT} absolute inset-0 box-border h-[26px] w-full min-w-[160px] bg-transparent px-2 text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />}
       </div>
-      <div className="ml-auto flex shrink-0">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {onNew ? <Tooltip label={t('projectMenu.newSession')} side="bottom">
+          <button type="button" data-conversation-new aria-label={t('projectMenu.newSession')} onClick={onNew}
+            className="grid h-[26px] w-[26px] place-items-center rounded-md text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
+            <NewChatIcon size={16} aria-hidden />
+          </button>
+        </Tooltip> : null}
         <Popover bare align="end" open={more.open} onOpenChange={more.setOpen} trigger={
           <button ref={moreButton} type="button" data-conversation-more aria-haspopup="menu" aria-expanded={more.open}
             aria-controls={more.open ? menuId : undefined} aria-label={t('projectMenu.more')} title={t('projectMenu.more')}
@@ -147,7 +175,7 @@ export function ConversationTitle({ sessionId, title, pinned, running, onRename,
             {lines.map(line => <React.Fragment key={line.id}>
               {line.before ? <div role="separator" className="of-menu-sep" /> : null}
               <button type="button" role="menuitem" className="of-menu-item" disabled={line.disabled} title={line.title}
-                data-danger={line.danger ? '' : undefined} data-conversation-new={line.id === 'new' || undefined} onClick={act(line.run)}>
+                data-danger={line.danger ? '' : undefined} onClick={act(line.run)}>
                 <span className="of-menu-icon">{line.icon}</span><span className={LABEL}>{line.label}</span>
                 <span className="of-menu-hint">{line.shortcut}</span>
               </button>
@@ -211,7 +239,7 @@ export function ConversationManager({
           onRenameSession={onRenameSession} onPinSession={onPinSession} onArchiveSession={onArchiveSession}>
           <button type="button" className={menu.newButton}
             onClick={() => { if (onNewSession()) dismissSidebar(); else setAlreadyNew(true); }}>
-            <Plus size={13} strokeWidth={2} aria-hidden /><span>{t('projectMenu.newSession')}</span>
+            <NewChatIcon size={13} strokeWidth={2} aria-hidden /><span>{t('projectMenu.newSession')}</span>
           </button>
           {alreadyNew ? <div role="status" className={menu.notice}>{t('project.alreadyNew')}</div> : null}
         </SessionHistory>

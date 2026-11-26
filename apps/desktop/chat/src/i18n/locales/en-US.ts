@@ -275,6 +275,10 @@ export const enUS = {
   },
   projectMenu: {
     revealChat: 'Show chat files',
+    chatRight: 'Move chat to the right',
+    chatLeft: 'Move chat to the left',
+    assetsApart: 'Show Assets on their own',
+    assetsInChat: 'Show Assets in the chat',
     archiveBusy: 'Can\u2019t archive while it is working',
     cancel: 'Cancel',
     delete: 'Delete',

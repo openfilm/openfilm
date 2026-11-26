@@ -358,13 +358,8 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
 
   React.useEffect(() => { dismissPreview(); }, [frame.projectId, dismissPreview]);
 
-  const geometry = frame.freeGeometry;
-  const box = geometry?.panels.chat;
-  const rightChat = chatOpen && (geometry
-    ? box && box.left > geometry.root.left && box.left + box.width === geometry.root.left + geometry.root.width
-    : frame.workspacePrefs.chatSide === 'right');
-  const sideColumn = !geometry || (box && box.width < geometry.root.width && (box.left === geometry.root.left || rightChat));
-  const joinsChat = chatOpen && (!geometry || box?.top === geometry.root.top);
+  /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
+  const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
   /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
      the button. */
   const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
@@ -394,10 +389,10 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     onContextMenu={event => event.preventDefault()}>
     {corner}
     {menu}
-    <div data-chat-header className={tabStyles.chatHeader} data-split={chatOpen || undefined} data-joined={joinsChat || undefined}
-      data-edge={chatOpen && sideColumn ? (box ? 'outer' : 'inner') : undefined}
-      style={chatOpen ? { width: box ? box.width : HOST_PANEL_WIDTH } : undefined}>
-      {/* no new-conversation button of its own here: the conversation's More (…) at the title's right starts one */}
+    <div data-chat-header className={tabStyles.chatHeader} data-split={chatOpen || undefined} data-joined={chatOpen || undefined}
+      data-edge={chatOpen ? 'inner' : undefined}
+      style={chatOpen ? { width: HOST_PANEL_WIDTH } : undefined}>
+      {/* the conversation's title, its new conversation and its More (…) are the chat's own, drawn into the slot */}
       {chatOpen && <div className={tabStyles.chatTitle}>
       <div ref={navigation.setTitleSlot} className={tabStyles.titleSlot} />
     </div>}

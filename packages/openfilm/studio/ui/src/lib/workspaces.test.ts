@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENT_WORKSPACE_KEY, OLDER_CURRENT_WORKSPACE_KEY, OLDER_WORKSPACES_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, workspaceGeometry, workspacePresets } from './workspaces.ts';
+import { CURRENT_WORKSPACE_KEY, OLDER_CURRENT_WORKSPACE_KEY, OLDER_WORKSPACES_KEY, WORKSPACES_KEY, defaultWorkspace, normalizeLayout, parseWorkspaces, readSavedWorkspaces, readWorkspaceLayout, readWorkspaceProfiles, sameWorkspace, serializeProfiles, serializeWorkspaces, keepWorkspace, MAX_WORKSPACES, PAGE_FIELDS, workspaceGeometry, workspacePresets } from './workspaces.ts';
 import { arrangementOf, arrangementSpecs } from './blocks.ts';
 import { CANVAS, DEFAULT_CANVAS_WORKSPACE, DEFAULT_WORKSPACE, EDIT, OLDER_CANVAS, OLDER_EDIT, SPECS } from './test-arrangements.ts';
 
@@ -72,7 +72,8 @@ test('an arrangement gains a block its workbench declares later, keeps one it no
   assert.deepEqual(next.blocks.viewer, { open: true, edge: 'center', size: 5 });
   assert.deepEqual(next.blocks.old, { open: true, edge: 'right', size: 300 });
   const leaves = JSON.stringify(next.tree);
-  for (const key of ['viewer', 'chat', 'library', 'layers', 'inspector', 'timeline']) assert.ok(leaves.includes(`"${key}"`), key);
+  for (const key of ['viewer', 'layers', 'inspector', 'timeline']) assert.ok(leaves.includes(`"${key}"`), key);
+  for (const key of ['chat', 'library']) assert.ok(!leaves.includes(`"${key}"`), `${key}: the page's, not the tree's`);
   assert.equal(normalizeLayout(DEFAULT_WORKSPACE, EDIT), DEFAULT_WORKSPACE, 'unchanged: the same object');
 });
 
@@ -148,21 +149,14 @@ test('library geometry stays inside the window, reserves chat and never overlaps
   }
 });
 
-test('browser layouts ignore unavailable chat, an arrangement compares the blocks it declares, and presets carry their arrangement', () => {
-  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, chat: false, chatWidth: 600 }, false), true);
-  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, chat: false }, true), false);
-  assert.equal(sameWorkspace(DEFAULT_CANVAS_WORKSPACE, { ...DEFAULT_CANVAS_WORKSPACE, blocks: { ...DEFAULT_CANVAS_WORKSPACE.blocks, layers: { open: true, edge: 'left', size: 800 } } }, true, CANVAS), true);
-  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE, true), false);
-  assert.deepEqual(workspacePresets(EDIT).map((p) => p.id), ['standard', 'library', 'detail', 'focus']);
-  assert.deepEqual(workspacePresets(CANVAS).map((p) => p.id), ['standard', 'library', 'focus']);
-  for (const spec of [EDIT, CANVAS]) {
-    const presets = workspacePresets(spec);
-    assert.equal(presets.find(row => row.id === 'focus')?.layout.mode, spec.name);
-    assert.equal(presets.find(row => row.id === 'library')?.layout.libraryDock, 'left', 'the library beside the work');
-  }
-  const [standard, library, detail, focus] = workspacePresets(EDIT);
-  assert.deepEqual(library!.layout.blocks, standard!.layout.blocks, 'the library preset keeps the work as it is');
+test('an arrangement compares its own blocks and tree, not the page\'s panels, and presets place the workbench\'s blocks only', () => {
+  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, chat: false, chatWidth: 600, chatSide: 'right', libraryDock: 'left', assets: true }), true, 'the chat and the library are the app\'s');
+  assert.equal(sameWorkspace(DEFAULT_CANVAS_WORKSPACE, { ...DEFAULT_CANVAS_WORKSPACE, blocks: { ...DEFAULT_CANVAS_WORKSPACE.blocks, layers: { open: true, edge: 'left', size: 800 } } }, CANVAS), true);
+  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, { ...DEFAULT_WORKSPACE, blocks: { ...DEFAULT_WORKSPACE.blocks, layers: { ...DEFAULT_WORKSPACE.blocks.layers!, open: true } } }, EDIT), false);
+  assert.equal(sameWorkspace(DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE), false);
+  assert.deepEqual(workspacePresets(EDIT).map((p) => p.id), ['standard', 'detail']);
+  assert.deepEqual(workspacePresets(CANVAS).map((p) => p.id), ['standard']);
+  const [standard, detail] = workspacePresets(EDIT);
   assert.equal(detail!.layout.blocks.layers?.open, true, 'Detail opens the layers');
-  assert.equal(focus!.layout.chat, false);
-  assert.equal(focus!.layout.assets, false);
+  for (const key of PAGE_FIELDS) assert.equal(detail!.layout[key], standard!.layout[key], `${key} is not a preset's`);
 });

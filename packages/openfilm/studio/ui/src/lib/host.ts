@@ -127,6 +127,9 @@ export interface StudioHost {
    * then first on the left): a button in the panel opens them over it, and Studio draws them there, above the bottom
    * `bottom` px the panel keeps (its composer). `setAssetsOpen` opens or closes them from Studio; `setWidth` sizes the
    * panel from the seam beside them (the panel's own seam is under them then); `done` ends a drag.
+   *
+   * `side` and `libraryDock`, when the app tells them, are the panel's side and where the library goes (in the panel,
+   * or docked beside it), as the person set them in the panel (its … menu); Studio keeps them for every workbench.
    */
   panel?: {
     label: string;
@@ -134,6 +137,8 @@ export interface StudioHost {
     width: number;
     /** Its preferred width, including while closed (when the shown width is zero). */
     preferredWidth?: number;
+    side?: 'left' | 'right';
+    libraryDock?: 'left' | 'right' | 'bottom' | 'chat';
     assets?: { open: boolean; bottom: number; beside?: number };
     setOpen: (open: boolean) => void;
     setAssetsOpen?: (open: boolean) => void;
@@ -141,7 +146,7 @@ export interface StudioHost {
     /** Custom chat bounds, and the left edge of the workspace when native docking is used. */
     setBounds?: (bounds: { left: number; top: number; width: number; height: number } | null, workspaceLeft?: number) => void;
     setPlacement?: (placement: { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' }) => void;
-    onChange: (listener: (state: { open: boolean; width: number; preferredWidth?: number; assets?: { open: boolean; bottom: number; beside?: number } }) => void) => void | (() => void);
+    onChange: (listener: (state: HostPanelState) => void) => void | (() => void);
   };
   /**
    * The app's chat names a skill in the message being written: the library's skills call this for one tried there,
@@ -590,12 +595,17 @@ export function applyStudioHost(root: HTMLElement = document.documentElement) {
   titlebar.onChange?.(set);
 }
 
-/** The app's own panel (see `panel`): whether it is open and how wide, and its assets drawer, kept current. Null without one. */
+/** The app's own panel as it tells Studio of it (see `panel`). */
+export type HostPanelState = { open: boolean; width: number; preferredWidth?: number; side?: 'left' | 'right'; libraryDock?: 'left' | 'right' | 'bottom' | 'chat'; assets?: { open: boolean; bottom: number; beside?: number } };
+/** The app's own panel (see `panel`): whether it is open and how wide, its side and the library's place (null: the app
+    does not say), and its assets drawer, kept current. Null without one. */
 export type HostPanel = {
   label: string;
   open: boolean;
   width: number;
   preferredWidth: number;
+  side: 'left' | 'right' | null;
+  libraryDock: 'left' | 'right' | 'bottom' | 'chat' | null;
   setOpen: (open: boolean) => void;
   /** null: the app keeps no assets of its own (Studio's left pane holds them) */
   /** `bottom`: how much of the drawer's foot the app's composer covers; `beside`: as much beside its way back to the
@@ -619,12 +629,14 @@ function keepPanelWidth({ open, width }: { open: boolean; width: number }) {
 export function useHostPanel(): HostPanel | null {
   const panel = studioHost?.panel;
   const preferredWidth = React.useRef(panel?.preferredWidth || panel?.width || 420);
-  const read = (next: { open: boolean; width: number; preferredWidth?: number; assets?: { open: boolean; bottom: number; beside?: number } }) => {
+  const read = (next: HostPanelState) => {
     if ((next.preferredWidth ?? next.width) > 0) preferredWidth.current = next.preferredWidth || next.width;
     return {
       open: Boolean(next.open),
       width: Math.max(0, Number(next.width) || 0),
       preferredWidth: preferredWidth.current,
+      side: next.side === 'left' || next.side === 'right' ? next.side : null,
+      libraryDock: next.libraryDock && ['left', 'right', 'bottom', 'chat'].includes(next.libraryDock) ? next.libraryDock : null,
       assetsOpen: Boolean(next.assets?.open),
       bottom: Math.max(0, Number(next.assets?.bottom) || 0),
       beside: Math.max(0, Number(next.assets?.beside ?? next.assets?.bottom) || 0),
@@ -648,6 +660,8 @@ export function useHostPanel(): HostPanel | null {
     open: state.open,
     width: state.width,
     preferredWidth: state.preferredWidth,
+    side: state.side,
+    libraryDock: state.libraryDock,
     setOpen: (open) => panel.setOpen(open),
     setWidth: (width, done) => panel.setWidth?.(width, done),
     setBounds: bounds => panel.setBounds?.(bounds),

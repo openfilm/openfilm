@@ -11,6 +11,8 @@ export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection, Stud
 
 export type Theme = 'light' | 'dark';
 export interface Project { id: string; name: string; path: string }
+/** The chat's column: its side of the window, and the assets in it (`chat`) or docked beside it on its side. */
+export interface ChatPlacement { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' }
 /** Whether Studio has ffmpeg: the app downloads its own when the computer has none (null: not known yet). */
 export type FfmpegState = boolean | null | { state: 'downloading'; progress?: number } | { state: 'failed'; message?: string };
 /**
@@ -85,6 +87,11 @@ interface AppBridge {
   onAssetsOverlay?(listener: (open: boolean) => void): () => void;
   setAssetsOpen(open: boolean): void;
   onAssets(listener: (open: boolean) => void): () => void;
+  /** this column's side and where the assets go (in the column, or docked beside it), set from its … menu and kept by
+      Studio for every editor */
+  placement?(): ChatPlacement;
+  onPlacement?(listener: (placement: ChatPlacement) => void): () => void;
+  setPlacement?(placement: ChatPlacement): void;
   /** while the assets are open: the composer's height (all the view keeps), and the height beside the way back to the
       chat (over the drawer's middle only); and a menu of ours open (it needs the column) */
   setComposerHeight(px: number, beside?: number): void;

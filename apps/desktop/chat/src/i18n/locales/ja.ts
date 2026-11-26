@@ -274,6 +274,10 @@ export const ja: Words = {
   },
   projectMenu: {
     revealChat: 'チャットのファイルを表示',
+    chatRight: 'チャットを右側に移動',
+    chatLeft: 'チャットを左側に移動',
+    assetsApart: '素材を別のパネルに表示',
+    assetsInChat: '素材をチャット内に表示',
     archiveBusy: '実行中はアーカイブできません',
     cancel: 'キャンセル',
     delete: '削除',

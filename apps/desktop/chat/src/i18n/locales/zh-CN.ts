@@ -274,6 +274,10 @@ export const zhCN: Words = {
   },
   projectMenu: {
     revealChat: '显示对话文件',
+    chatRight: '对话栏移到右侧',
+    chatLeft: '对话栏移到左侧',
+    assetsApart: '素材单独成栏',
+    assetsInChat: '素材放回对话栏',
     archiveBusy: '对话进行中，无法归档',
     cancel: '取消',
     delete: '删除',

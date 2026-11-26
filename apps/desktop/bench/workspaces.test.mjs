@@ -467,18 +467,21 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
     };
     const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('openfilm.workspace.current.v3')).arrangements.edit);
     await page.waitForFunction(()=>localStorage.getItem('openfilm.workspace.current.v3')!==null);
-    // A saved custom layout can have a real split seam in place of the native chat divider.
+    // A rearranged workbench is laid out beside the chat, which keeps its own divider (the chat is the app's).
     await beginEdit();
+    assert.equal(await editor.locator('[data-layout-panel=chat],[data-layout-palette=chat],[data-layout-palette=library]').count(), 0, 'the chat and the library are not a workbench\'s');
     await editor.getByRole('button', {name:'Done', exact:true}).click();
-    const seam = await page.locator('[data-workspace-seam=""][aria-orientation="vertical"]').boundingBox();
-    const seamX = seam.x + seam.width / 2, seamY = seam.y + seam.height / 2;
+    const divider = await chat.locator('.workspace-chat-divider').boundingBox();
+    const seamX = divider.x + divider.width / 2, seamY = divider.y + divider.height / 2;
     const initialChat = await chat.boundingBox();
     await page.mouse.move(seamX, seamY);
     await page.mouse.down();
     await page.mouse.move(seamX + 48, seamY, {steps: 6});
     await page.mouse.up();
     const customChat = await chat.boundingBox();
-    assert.ok(customChat.width > initialChat.width + 40, 'dragging the saved layout seam resizes chat');
+    assert.ok(customChat.width > initialChat.width + 40, 'the chat\'s own divider sizes it beside a rearranged workbench');
+    assert.equal(await chat.getAttribute('data-workspace-bounds'), null, 'the chat is never in a workbench\'s tree');
+    await page.waitForFunction(right => document.querySelector('[data-viewer-pane]').getBoundingClientRect().left >= right - 1, customChat.x + customChat.width);
     const navigationToggle = page.locator('[data-project-sidebar-trigger]');
     await navigationToggle.click();
     const docked = page.locator('[data-project-sidebar][data-docked]');
@@ -488,9 +491,9 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
     await docked.waitFor({ state: 'hidden' });
     assert.deepEqual(await chat.boundingBox(), customChat, 'undocking restores the saved custom split');
     await chooseMode(page, 'canvas');
-    assert.equal((await chat.boundingBox()).width, customChat.width, 'custom split carries into a docked workbench');
+    assert.equal((await chat.boundingBox()).width, customChat.width, 'the chat is as wide in every workbench');
     await chooseMode(page, 'edit');
-    assert.deepEqual(await chat.boundingBox(), customChat, 'switching back restores the same custom side column');
+    assert.deepEqual(await chat.boundingBox(), customChat, 'switching back finds the chat as it was');
     await openMenu();
     await layout.getByRole('button', {name:'Default', exact:true}).click();
     await closeMenu();
@@ -500,17 +503,14 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
     const editTab = page.locator('[data-titlebar] [data-workbench-tab="edit"]');
     const currentProject = page.url();
     await openMenu();
-    for(const preset of ['Library','Focus','Default']) {
+    for(const gone of ['Library','Focus'])assert.equal(await layout.getByRole('button',{name:gone,exact:true}).count(),0,`${gone}: the chat's to place`);
+    for(const preset of ['Detail','Default']) {
       await layout.getByRole('button',{name:preset,exact:true}).click();
       assert.equal(await editTab.getAttribute('aria-selected'), 'true');
-      if (preset === 'Focus') await chat.waitFor({ state: 'hidden' });
-      if (preset === 'Default') await chat.waitFor();
+      assert.deepEqual(await chat.boundingBox(), chatBefore, 'a preset never moves the chat');
     }
     await closeMenu();
     await beginEdit();
-    await editor.getByRole('button',{name:'Move Chat',exact:true}).press('ArrowDown');
-    await editor.getByRole('switch',{name:'Library inside chat'}).click();
-    await editor.locator('[data-layout-palette=library]').click();
     const source=await editor.locator('[data-layout-panel=timeline]').boundingBox();
     const target=await editor.locator('[data-layout-panel=viewer]').boundingBox();
     await page.mouse.move(source.x+source.width*.8,source.y+source.height*.55);await page.mouse.down();
@@ -519,64 +519,49 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
     await page.mouse.up();
     const timeline=await page.locator('[data-workspace-timeline]').boundingBox(),viewer=await page.locator('[data-viewer-pane]').boundingBox();
     assert.ok(timeline.x<viewer.x);assert.equal(timeline.height,viewer.height);
-    const moved=await chat.boundingBox();assert.equal(moved.width,workspaceWidth);assert.equal(moved.y+moved.height,1000);
-    const inside=editor.getByRole('switch',{name:'Library inside chat'}),visible=editor.locator('[data-layout-palette=library]');
-    const independent=await lib.boundingBox();
-    for(let i=0;i<3;i++){
-      await inside.click();assert.equal(await inside.getAttribute('aria-checked'),'true');
-      assert.equal(await chat.getAttribute('data-assets-open'),'');assert.equal(await visible.getAttribute('aria-pressed'),'true');
-      await visible.click();assert.equal(await lib.isVisible(),false);assert.equal(await inside.getAttribute('aria-checked'),'true');
-      assert.equal(await chat.getAttribute('data-assets-open'),null);
-      await visible.click();assert.equal(await lib.isVisible(),true);assert.equal(await chat.getAttribute('data-assets-open'),'');
-      await inside.click();assert.equal(await inside.getAttribute('aria-checked'),'false');
-      assert.equal(await chat.getAttribute('data-assets-open'),null);
-      assert.deepEqual(await lib.boundingBox(),independent);
-    }
+    assert.deepEqual(await chat.boundingBox(),chatBefore,'the chat stays a column at its side while the editor\'s panels move');
     if(output)await page.screenshot({path:join(output,'workspace-desktop-editor-redesign.png')});
     await new Promise(done=>setTimeout(done,150));assert.deepEqual(await stored(),before);
     await editor.getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(await chat.getAttribute('data-workspace-bounds'),null);
     assert.deepEqual(await chat.boundingBox(),chatBefore);assert.equal(await lib.isVisible(),false);
-    await beginEdit();
-    await editor.getByRole('switch',{name:'Library inside chat'}).click();
-    await editor.locator('[data-layout-palette=library]').click();
-    await editor.getByRole('button',{name:'Move Library',exact:true}).press('ArrowDown');
-    await editor.getByRole('button',{name:'Done',exact:true}).click();
-    assert.equal(await editor.count(),0);
+    // The chat's … menu places the assets: on their own beside the chat, the same in every workbench.
+    const more=page.locator('[data-conversation-more]');
+    const pick=async name=>{await more.click();await page.getByRole('menuitem',{name,exact:true}).click();};
+    await pick('Show Assets on their own');
+    await lib.waitFor();
     assert.equal(await chat.getAttribute('data-assets-open'),null,'the full conversation remains beside an independent library');
-    assert.equal(await chat.locator('.workspace-chat-divider').isVisible(),false,'the actual split supplies its resize seam');
-    assert.equal((await lib.boundingBox()).width,workspaceWidth);
+    assert.equal(await chat.locator('.workspace-chat-divider').isVisible(),true,'the chat keeps its own divider');
+    const apart=await lib.boundingBox(),beside=await chat.boundingBox();
+    assert.ok(Math.abs(apart.x-(beside.x+beside.width))<=1,'the assets beside the chat');
     assert.equal(await lib.getByRole('button',{name:'Dock left',exact:true}).count(),0);
     const navigation=await lib.locator('[data-studio-library] nav').first().boundingBox();
-    assert.ok(navigation.y-(await lib.boundingBox()).y<3,'no extra header above the original categories');
-    const height=(await lib.boundingBox()).height;
-    await page.locator('[data-workspace-seam=""]').focus();await page.keyboard.press('ArrowUp');
-    assert.ok((await lib.boundingBox()).height>height);
+    assert.ok(navigation.y-apart.y<3,'no extra header above the original categories');
     await chooseMode(page, 'canvas');
     assert.equal(page.url(), currentProject, 'opening a plugin keeps the same project selected');
     await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
-    assert.equal(await lib.isVisible(),false);
+    assert.deepEqual(await lib.boundingBox(),apart,'every workbench has the assets in the same place');
     assert.equal(await chat.getAttribute('data-workspace-bounds'),null);
     await beginEdit();
-    assert.equal(await editor.locator('[data-layout-palette]').count(),2);
-    await editor.getByRole('switch',{name:'Library inside chat'}).click();
-    await editor.locator('[data-layout-palette=library]').click();
-    await editor.getByRole('button',{name:'Move Library',exact:true}).press('ArrowRight');
+    assert.equal(await editor.locator('[data-layout-palette]').count(),0,'the canvas has no panel of its own to hide');
     await editor.getByRole('button',{name:'Done',exact:true}).click();
-    const canvasRect=await page.locator('[data-studio-canvas]').boundingBox(),libraryRect=await lib.boundingBox();
-    assert.ok(canvasRect.x+canvasRect.width<=libraryRect.x);
+    const canvasRect=await page.locator('[data-studio-canvas]').boundingBox();
+    assert.ok(canvasRect.x>=apart.x+apart.width-1,'the canvas in the room the chat and the assets leave');
     await page.waitForFunction(()=>{const node=document.querySelector('.react-flow__node')?.getBoundingClientRect(),canvas=document.querySelector('[data-studio-canvas]')?.getBoundingClientRect();return node&&canvas&&node.left<canvas.right&&node.right>canvas.left&&node.top<canvas.bottom&&node.bottom>canvas.top;});
     if(output)await page.screenshot({path:join(output,'workspace-desktop-canvas-redesign.png')});
     await chooseMode(page, 'edit');
-    assert.equal((await lib.boundingBox()).width,workspaceWidth);
-    assert.equal(await chat.getAttribute('data-workspace-bounds'),'');
+    assert.deepEqual(await lib.boundingBox(),apart);
+    await pick('Show Assets in the chat');
+    await page.waitForFunction(()=>document.getElementById('of-chat')?.hasAttribute('data-assets-open'));
+    await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(false));
+    await lib.waitFor({state:'hidden'});
     // The original pane layout and the custom split tree must use the same divider standard.
     await openMenu();
-    for(const preset of ['Default','Library']){
+    for(const preset of ['Default','Detail']){
       await layout.getByRole('button',{name:preset,exact:true}).click();await closeMenu();
       for(const theme of ['light','dark']){await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);await assertThinSeams(page,`preset-${preset}/${theme}`);}
       if(preset==='Default'){
-        await page.evaluate(()=>{const profiles=JSON.parse(localStorage.getItem('openfilm.workspace.current.v3'));profiles.arrangements.edit.chatSide='right';localStorage.setItem('openfilm.workspace.current.v3',JSON.stringify(profiles));window.dispatchEvent(new StorageEvent('storage',{key:'openfilm.workspace.current.v3'}));});
+        await pick('Move chat to the right');
         await page.waitForFunction(()=>document.getElementById('of-chat')?.dataset.side==='right');
         await page.reload();await page.waitForFunction(()=>document.getElementById('of-chat')?.dataset.side==='right');
         for(const theme of ['light','dark']){await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);await assertThinSeams(page,`preset-right-chat/${theme}`);}
@@ -585,18 +570,22 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
       await openMenu();
     }
     await closeMenu();
-    // Reproduce a library above chat, with both horizontal and vertical neighboring panels.
+    // The assets beside the chat, and the edit's panels split both ways in the room they leave.
     await page.evaluate(()=>{
       const profiles=JSON.parse(localStorage.getItem('openfilm.workspace.current.v3')),{edit}=profiles.arrangements;
       const open=(key)=>({...edit.blocks[key],open:true});
-      profiles.arrangements.edit={...edit,assets:true,chat:true,libraryDock:'left',blocks:{...edit.blocks,layers:open('layers'),inspector:open('inspector'),timeline:open('timeline')},tree:{axis:'x',ratio:.26,first:{axis:'y',ratio:.6,first:{panel:'library'},second:{panel:'chat'}},second:{axis:'y',ratio:.6,first:{axis:'x',ratio:.7,first:{axis:'x',ratio:.2,first:{panel:'layers'},second:{panel:'viewer'}},second:{panel:'inspector'}},second:{panel:'timeline'}}}};
-      profiles.arrangements.canvas={mode:'canvas',chatSide:'left',assetsWidth:320,libraryHeight:280,chatWidth:420,blocks:{canvas:{open:true,edge:'center',size:null}},...profiles.arrangements.canvas,assets:true,chat:true,libraryDock:'left',tree:{axis:'x',ratio:.74,first:{axis:'y',ratio:.4,first:{panel:'library'},second:{panel:'canvas'}},second:{panel:'chat'}}};
+      profiles.arrangements.edit={...edit,blocks:{...edit.blocks,layers:open('layers'),inspector:open('inspector'),timeline:open('timeline')},tree:{axis:'y',ratio:.6,first:{axis:'x',ratio:.7,first:{axis:'x',ratio:.2,first:{panel:'layers'},second:{panel:'viewer'}},second:{panel:'inspector'}},second:{panel:'timeline'}}};
       localStorage.setItem('openfilm.workspace.current.v3',JSON.stringify(profiles));
       window.dispatchEvent(new StorageEvent('storage',{key:'openfilm.workspace.current.v3'}));
     });
-    await page.waitForFunction(()=>document.getElementById('of-chat')?.hasAttribute('data-workspace-bounds')&&document.getElementById('of-chat').getBoundingClientRect().top>32);
+    await pick('Move chat to the left');
+    await pick('Show Assets on their own');
+    const besideChat=()=>page.waitForFunction(()=>{const chat=document.getElementById('of-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect(),view=document.querySelector('[data-viewer-pane]')?.getBoundingClientRect();
+      return lib&&view&&!document.getElementById('of-chat').hasAttribute('data-workspace-bounds')&&Math.abs(lib.left-chat.right)<=1&&view.left>=lib.right;});
+    await besideChat();
     await page.reload();await page.locator('[data-viewer-pane]').waitFor();
-    await page.waitForFunction(()=>document.getElementById('of-chat')?.hasAttribute('data-workspace-bounds')&&document.getElementById('of-chat').getBoundingClientRect().top>32);
+    await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
+    await besideChat();
     for(const mode of ['edit','canvas']){
       if(mode==='canvas'){await chooseMode(page, 'canvas');await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');}
       for(const theme of ['light','dark']){await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);await assertThinSeams(page,`${mode}/${theme}`);}

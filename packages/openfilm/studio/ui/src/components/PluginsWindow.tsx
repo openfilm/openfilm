@@ -10,7 +10,7 @@ import { useCommunityService } from '@/lib/community-service';
 import { useCurrentAccount } from '@/lib/community-profiles';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Clapperboard, BookOpenText, Boxes, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Clapperboard, BookOpenText, GalleryVerticalEnd, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -172,7 +172,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           chips={[
             chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('plugins', <Blocks {...mark} />, pluginsMenu), chip('skills', <Sparkles {...mark} />, skillsMenu),
-            chip('assets', <Boxes {...mark} />, assetsMenu), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
+            chip('assets', <GalleryVerticalEnd {...mark} />, assetsMenu), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
           ]}
           trailing={line === 'mine' || line === 'sources' ? (
             <button type="button" className="flex h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-3.5 text-[13px] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]" aria-haspopup="menu" data-community-add

@@ -274,6 +274,10 @@ export const es: Words = {
   },
   projectMenu: {
     revealChat: 'Mostrar archivos del chat',
+    chatRight: 'Mover el chat a la derecha',
+    chatLeft: 'Mover el chat a la izquierda',
+    assetsApart: 'Recursos en su propio panel',
+    assetsInChat: 'Recursos dentro del chat',
     archiveBusy: 'No se puede archivar mientras trabaja',
     cancel: 'Cancelar',
     delete: 'Eliminar',

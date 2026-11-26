@@ -55,9 +55,12 @@ export function dockedSizes(spec: ArrangementSpec, layout: WorkspaceLayout, room
   return { ...out, ...plainSizes(spec, layout, room, Boolean(free), label, plain) };
 }
 
-/** A preset with no custom tree uses the docked layout, each block drawn as `sizes` says for the room it has. */
+/**
+ * An arrangement's panels as the window would show them: the page's own (the chat's column, the library beside it or in
+ * it), then the workbench's blocks in the room they leave, by its tree of splits or, with none, docked, each block
+ * drawn as `sizes` says for the room it has.
+ */
 export function workspacePreviewFrames(layout: WorkspaceLayout, spec: ArrangementSpec, viewport: {width:number;height:number}, options: {hasChat:boolean; sizes:(room: BlockRoom) => Readonly<Record<string, DrawnBlock>>}) {
-  if(layout.tree)return dockFrames(layout.tree,viewport,visibleDockPanels(layout,options.hasChat,spec),panelMinimum(spec)).panels;
   const panels:Partial<Record<DockPanel,DockRect>>={};
   const chat=options.hasChat&&layout.chat?Math.max(Math.min(layout.chatWidth,viewport.width-640),Math.min(340,viewport.width)):0;
   const effective=!options.hasChat&&layout.libraryDock==='chat'?{...layout,libraryDock:'left' as const}:layout;
@@ -69,6 +72,7 @@ export function workspacePreviewFrames(layout: WorkspaceLayout, spec: Arrangemen
     if(effective.libraryDock!=='chat')panels.library=geometry.library;
     else if(panels.chat)panels.library={...panels.chat};
   }
+  if(layout.tree)return {...panels,...dockFrames(layout.tree,{left,top:32,width:viewport.width-geometry.inset.right,height:viewport.height-geometry.inset.bottom},visibleDockPanels(layout,spec),panelMinimum(spec)).panels};
   const drawn=options.sizes({width,height});
   const center=centerOf(spec);
   const shown=spec.blocks.filter(b=>b!==center&&drawn[b.key]?.shown);

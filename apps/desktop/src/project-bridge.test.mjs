@@ -83,6 +83,25 @@ test('the conversation is docked at the window edge below the project titlebar',
   assert.equal(h.column.style.right, '0px');
 });
 
+test('the chat places its own column from its menu, and Studio and the chat are both told', async () => {
+  const h = harness();
+  await opened(h);
+  const told = [], seen = [];
+  h.panel.onChange((state) => told.push([state.side, state.libraryDock]));
+  h.bridge.onPlacement((placement) => seen.push(placement));
+  h.panel.setPlacement({ side: 'left', libraryDock: 'chat' });
+  h.bridge.setPlacement({ side: 'right', libraryDock: 'right' });
+  assert.equal(h.column.style.right, '0px');
+  assert.equal(`${h.panel.side}/${h.panel.libraryDock}`, 'right/right');
+  assert.equal(told.at(-1).join('/'), 'right/right', 'Studio keeps it for every editor');
+  assert.equal(JSON.stringify(seen.at(-1)), JSON.stringify({ side: 'right', libraryDock: 'right' }));
+  assert.equal(JSON.stringify(h.bridge.placement()), JSON.stringify({ side: 'right', libraryDock: 'right' }));
+  h.bridge.setAssetsOpen(true);
+  assert.equal(h.bridge.assetsOverlay(), false, 'beside the column, the assets leave the chat as it is');
+  h.bridge.setPlacement({ side: 'right', libraryDock: 'chat' });
+  assert.equal(h.bridge.assetsOverlay(), true, 'in the column, over the chat');
+});
+
 test('the notification bridge defaults missing preferences to off and keeps explicit choices', async () => {
   const h = harness();
   let prefs = {}, changed;

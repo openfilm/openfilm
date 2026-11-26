@@ -18,9 +18,9 @@ import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { HOST_PANEL_WIDTH, studioHost, useHostPanel, workspaceOrigin } from '@/lib/host';
 import { useStudioPlugins } from '@/lib/plugins';
 import { useWorkspaceDraft, useWorkspaceLayouts } from '@/lib/use-workspaces';
-import { carryWorkspaceChat, defaultDockTree, dockFrames, panelMinimum, visibleDockPanels, type DockRect } from '@/lib/workspace-dock';
+import { defaultDockTree, dockFrames, panelMinimum, visibleDockPanels, type DockRect } from '@/lib/workspace-dock';
 import { dockedSizes, type BlockRoom, type DrawnBlock } from '@/lib/workspace-preview';
-import { centerOf, defaultWorkspace, workspaceChatWidth, workspaceGeometry, type ArrangementSpec, type BlockPlace, type BlockSpec, type WorkspaceLayout } from '@/lib/workspaces';
+import { centerOf, defaultWorkspace, ownOf, pageOf, workspaceChatWidth, workspaceGeometry, type ArrangementSpec, type BlockPlace, type BlockSpec, type WorkspaceLayout } from '@/lib/workspaces';
 import { ProjectLayoutMenu } from '@/components/ProjectLayoutMenu';
 import { WorkspaceEditor, WorkspaceSeams } from '@/components/WorkspaceEditor';
 import type { useProjectFrame } from './ProjectFrame';
@@ -70,19 +70,9 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   const viewport = React.useMemo(() => ({ ...windowSize, ...workspaceOrigin(), left: workspaceLeft }), [windowSize, workspaceLeft]);
   const workspaceViewport = React.useMemo(() => ({ width: windowSize.width - workspaceLeft, height: windowSize.height }), [windowSize, workspaceLeft]);
   const layoutDraft = useWorkspaceDraft();
-  // Workbench tabs share the desktop column. A switch carries the live split into the incoming
-  // arrangement before its first paint. Choosing a preset or editing the current layout still applies it directly.
-  const previousWorkspace = React.useRef<WorkspaceLayout | null>(null);
-  const previous = previousWorkspace.current;
-  const nativePanel = studioHost?.panel;
-  const carried = nativePanel && previous && previous.mode !== workspaceMode
-    ? carryWorkspaceChat(previous, storedWorkspace, nativePanel, viewport.width - viewport.left)
-    : null;
-  const workspacePrefs = layoutDraft.draft ?? carried ?? storedWorkspace;
-  React.useLayoutEffect(() => {
-    previousWorkspace.current = workspacePrefs;
-    if (carried) commitWorkspace(carried);
-  }, [workspacePrefs, carried, commitWorkspace]);
+  /* the page's fields (the chat's column, the library) are the app's, the same in every arrangement and while one is
+     rearranged (lib/use-workspaces) */
+  const workspacePrefs = React.useMemo(() => (layoutDraft.draft ? { ...layoutDraft.draft, ...pageOf(storedWorkspace) } : storedWorkspace), [layoutDraft.draft, storedWorkspace]);
   const amongPrefs = workspaceMode === among ? workspacePrefs : layoutOf(among);
   const canvasPrefs = workspaceMode === 'canvas' ? workspacePrefs : layoutOf('canvas');
   rearranging.current = layoutDraft.draft !== null;
@@ -107,9 +97,27 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   const assetsPaneOpen = workspacePrefs.assets;
   /* a block is drawn when its workbench is in the page (one of another workbench's whose plugin is off is not) */
   const drawnIn = React.useCallback((spec: ArrangementSpec) => (key: string) => { const block = spec.blocks.find((b) => b.key === key); return !block || block.owner === spec.name || inPage(block.owner); }, [inPage]);
-  /* where the panels float (an arrangement with a tree of splits): each panel's box in the window; null when docked */
-  const amongFree = React.useMemo(() => (amongPrefs.tree ? dockFrames(amongPrefs.tree, viewport, visibleDockPanels(amongPrefs, Boolean(studioHost?.panel), amongSpec, drawnIn(amongSpec)), panelMinimum(amongSpec)) : null), [amongPrefs, amongSpec, viewport, drawnIn]);
-  const canvasFree = React.useMemo(() => (canvasPrefs.tree ? dockFrames(canvasPrefs.tree, viewport, visibleDockPanels(canvasPrefs, Boolean(studioHost?.panel), canvasSpec), panelMinimum(canvasSpec)) : null), [canvasPrefs, canvasSpec, viewport]);
+
+  /* ── the app Studio is embedded in (lib/host.ts): its own panel beside the panes, kept in step with the arrangement ── */
+  const hostPanel = useHostPanel();
+  /* an app that hosts Studio can keep the media in a drawer of its own panel (window.openfilmHost panel.assets): no
+     left pane then, the viewer first on the left */
+  const hostAssets = hostPanel?.assets ?? null;
+  /* the page's panels docked: the chat's column at its side, the library beside it (or in it) */
+  const dockOf = (layout: WorkspaceLayout) => {
+    const active = layout.mode === workspaceMode ? hostPanel : null;
+    return workspaceGeometry({ ...layout, chat: active?.open ?? layout.chat,
+      libraryDock: !hostAssets && layout.libraryDock === 'chat' ? 'left' : layout.libraryDock },
+      viewport, active?.width ?? (hostPanel && layout.chat ? workspaceChatWidth(viewport.width - viewport.left, layout.chatWidth) : 0));
+  };
+  const amongDock = useSame(dockOf(amongPrefs));
+  const canvasDock = useSame(dockOf(canvasPrefs));
+  const dockGeometry = canvasOpen ? canvasDock : amongDock;
+  /* where the workbench's panels float (an arrangement with a tree of splits): each block's box in the window, in the
+     room the page's panels leave; null when docked */
+  const roomOf = (dock: ReturnType<typeof workspaceGeometry>) => ({ left: dock.inset.left, top: viewport.top, width: viewport.width - dock.inset.right, height: viewport.height - dock.inset.bottom });
+  const amongFree = React.useMemo(() => (amongPrefs.tree ? dockFrames(amongPrefs.tree, roomOf(amongDock), visibleDockPanels(amongPrefs, amongSpec, drawnIn(amongSpec)), panelMinimum(amongSpec)) : null), [amongPrefs, amongSpec, amongDock, viewport, drawnIn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canvasFree = React.useMemo(() => (canvasPrefs.tree ? dockFrames(canvasPrefs.tree, roomOf(canvasDock), visibleDockPanels(canvasPrefs, canvasSpec), panelMinimum(canvasSpec)) : null), [canvasPrefs, canvasSpec, canvasDock, viewport]); // eslint-disable-line react-hooks/exhaustive-deps
   const freeGeometry = canvasOpen ? canvasFree : amongFree;
 
   /* ── the blocks among the page's panels where they are docked: the room they share, measured where they are drawn
@@ -123,40 +131,38 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   /* the arrangement among the panels as its workbenches read it (shell/frame): its blocks, their places, the room they
      share and their boxes where the panels float */
   const arrangement = React.useMemo(() => ({ spec: amongSpec, layout: amongPrefs, room: blockRoom, free: amongFree?.panels ?? null }), [amongSpec, amongPrefs, blockRoom, amongFree]);
-
-  /* ── the app Studio is embedded in (lib/host.ts): its own panel beside the panes, kept in step with the arrangement ── */
-  const hostPanel = useHostPanel();
-  /* an app that hosts Studio can keep the media in a drawer of its own panel (window.openfilmHost panel.assets): no
-     left pane then, the viewer first on the left */
-  const hostAssets = hostPanel?.assets ?? null;
   const workspaceLayout: WorkspaceLayout = { ...workspacePrefs, chat: hostPanel?.open ?? workspacePrefs.chat,
     chatWidth: hostPanel?.preferredWidth ?? workspacePrefs.chatWidth };
   const restoringHost = React.useRef(false);
-  const applyHostWorkspace = (next: WorkspaceLayout, restoreWidth = true) => {
-    const native = studioHost?.panel;
-    if (!next.chat && next.libraryDock === 'chat' && native?.assets?.open) hostAssets?.setOpen(false);
-    hostPanel?.setPlacement({ side: next.chatSide, libraryDock: next.libraryDock });
-    hostPanel?.setOpen(next.chat);
-    if (restoreWidth && native?.preferredWidth !== next.chatWidth) hostPanel?.setWidth(next.chatWidth, true);
-    if (native?.assets?.open !== next.assets) hostAssets?.setOpen(next.assets);
+  /* the page's fields as last told to the app: only those changed since are told again, so what the app changed
+     meanwhile (the assets opened from the chat right after it moved) is never put back by a value Studio had before */
+  const toldHost = React.useRef<WorkspaceLayout | null>(null);
+  const applyHostWorkspace = (next: WorkspaceLayout) => {
+    const native = studioHost?.panel, before = toldHost.current;
+    toldHost.current = next;
+    const changed = (key: keyof WorkspaceLayout) => !before || before[key] !== next[key];
+    if (changed('chat') && !next.chat && next.libraryDock === 'chat' && native?.assets?.open) hostAssets?.setOpen(false);
+    if (changed('chatSide') || changed('libraryDock')) hostPanel?.setPlacement({ side: next.chatSide, libraryDock: next.libraryDock });
+    if (changed('chat')) hostPanel?.setOpen(next.chat);
+    if (changed('assets') && native?.assets?.open !== next.assets) hostAssets?.setOpen(next.assets);
   };
   const hostApplyRef = React.useRef(applyHostWorkspace); hostApplyRef.current = applyHostWorkspace;
-  // Apply Studio changes before mirroring native drags and keyboard toggles back into the active arrangement.
+  // Apply Studio changes (as kept, from another tab) before mirroring the app's own back into the page's fields.
   React.useLayoutEffect(() => {
     const next = workspacePrefs;
     restoringHost.current = true;
     let live = true;
     queueMicrotask(() => {
       if (!live) return;
-      try { hostApplyRef.current(next, false); }
+      try { hostApplyRef.current(next); }
       finally { restoringHost.current = false; }
     });
     return () => { live = false; restoringHost.current = false; };
-  }, [workspaceMode, workspacePrefs.chat, workspacePrefs.assets, workspacePrefs.libraryDock, workspacePrefs.chatSide]);
+  }, [workspacePrefs.chat, workspacePrefs.assets, workspacePrefs.libraryDock, workspacePrefs.chatSide]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A profile loaded from storage, a tab switch or a layout draft can set the column. A native
+  // A profile loaded from storage or a layout draft can set the column. A native
   // resize only updates storage; its acknowledgement must not suppress the next live resize either.
-  const restoreWidth = Boolean(carried || layoutDraft.draft) || !nativeWidth;
+  const restoreWidth = Boolean(layoutDraft.draft) || !nativeWidth;
   const preferred = workspacePrefs.chatWidth;
   React.useLayoutEffect(() => {
     const panel = studioHost?.panel;
@@ -170,17 +176,27 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
   }, [workspaceMode, preferred, restoreWidth]);
 
   React.useEffect(() => {
-    const native = studioHost?.panel;
-    if (!hostPanel || !native || restoringHost.current) return;
     // A profile can already match the host and produce no change event. Read the current host, not an older render's
     // snapshot, so a later drag is never mistaken for an acknowledgement of that profile.
-    updateWorkspace({ chat: native.open, chatWidth: native.preferredWidth ?? hostPanel.preferredWidth,
-      ...(hostAssets && native.assets ? { assets: native.assets.open } : {}) }, 'host');
-  }, [hostPanel?.open, hostPanel?.preferredWidth, hostAssets?.open, workspaceMode, updateWorkspace]);
+    const mirror = () => {
+      const native = studioHost?.panel;
+      if (!hostPanel || !native) return;
+      /* the chat's side and the library's place, as the chat's … menu set them */
+      updateWorkspace({ chat: native.open, chatWidth: native.preferredWidth ?? hostPanel.preferredWidth,
+        ...(native.side ? { chatSide: native.side } : {}), ...(native.libraryDock ? { libraryDock: native.libraryDock } : {}),
+        ...(hostAssets && native.assets ? { assets: native.assets.open } : {}) }, 'host');
+    };
+    if (!restoringHost.current) { mirror(); return; }
+    /* Studio is telling the app its fields this moment (a microtask queued before this one): what the app changed in
+       the same render is read once it has, not lost */
+    let live = true;
+    queueMicrotask(() => { if (live && !restoringHost.current) mirror(); });
+    return () => { live = false; };
+  }, [hostPanel?.open, hostPanel?.preferredWidth, hostPanel?.side, hostPanel?.libraryDock, hostAssets?.open, workspaceMode, updateWorkspace]);
+  /* a preset or a named layout: the workbench's own blocks and tree, the page's panels left as they are */
   const applyWorkspace = (next: WorkspaceLayout) => {
     if (next.mode !== workspaceMode) return;
-    if (next.libraryDock === 'chat' && !next.chat && hostAssets) next = { ...next, assets: false };
-    updateWorkspace(next); applyHostWorkspace(next);
+    updateWorkspace(ownOf(next));
   };
   const resetWorkspace = () => applyWorkspace(defaultWorkspace(shownSpec));
   /* begun from the panes as they are drawn now: the blocks among the panels as drawn (none: as stored) */
@@ -189,32 +205,23 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
     layoutDraft.begin({ ...workspaceLayout, tree: workspaceLayout.tree ?? defaultDockTree({ ...workspaceLayout, chatWidth: hostPanel?.width || workspaceLayout.chatWidth }, shownSpec, drawn) });
   };
   const cancelLayoutEdit = () => { layoutDraft.close(); };
-  const finishLayoutEdit = () => { const next = layoutDraft.draft; if (!next) return; layoutDraft.close(); commitWorkspace(next); applyHostWorkspace(next); };
+  const finishLayoutEdit = () => { const next = layoutDraft.draft; if (!next) return; layoutDraft.close(); commitWorkspace(ownOf(next)); };
   /* the arrangement shown as it first is, its panels floating: its blocks fitted to their content (none: as declared) */
   const resetLayoutEdit = () => {
-    const next = defaultWorkspace(shownSpec);
+    const next = { ...defaultWorkspace(shownSpec), ...pageOf(workspacePrefs) };
     const fits = workspaceMode === among ? Object.fromEntries(Object.entries(amongDrawn).flatMap(([key, block]) => (block.fit != null ? [[key, block.fit]] : []))) : {};
     layoutDraft.change({ ...next, tree: defaultDockTree(next, shownSpec, fits) });
   };
-  const chatBounds = freeGeometry?.panels.chat ?? null;
-  const boundsKey = JSON.stringify(chatBounds);
+  /* the chat's column is docked at its side, never in a workbench's tree: the app is told where Studio's room starts
+     (right of the sidebar) */
   React.useLayoutEffect(() => {
     let live = true;
-    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(chatBounds, workspaceLeft); });
+    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(null, workspaceLeft); });
     return () => { live = false; };
-  }, [boundsKey, workspaceLeft]);
+  }, [workspaceLeft]);
   React.useEffect(() => () => studioHost?.panel?.setBounds?.(null), []);
-  const dockOf = (layout: WorkspaceLayout) => {
-    const active = layout.mode === workspaceMode && !layout.tree ? hostPanel : null;
-    return workspaceGeometry({ ...layout, chat: active?.open ?? layout.chat,
-      libraryDock: !hostAssets && layout.libraryDock === 'chat' ? 'left' : layout.libraryDock },
-      viewport, active?.width ?? (hostPanel && layout.chat ? workspaceChatWidth(viewport.width - viewport.left, layout.chatWidth) : 0));
-  };
-  const amongDock = useSame(dockOf(amongPrefs));
-  const canvasDock = useSame(dockOf(canvasPrefs));
-  const dockGeometry = canvasOpen ? canvasDock : amongDock;
   const chatWidth = hostPanel?.width ?? 0;
-  const chatLibraryRect = chatBounds ?? { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
+  const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
     top: viewport.top, width: chatWidth, height: viewport.height - viewport.top };
   const independentLibrary = workspacePrefs.libraryDock !== 'chat' || !hostAssets;
   const libraryOpen = independentLibrary ? assetsPaneOpen : Boolean(hostAssets?.open);
@@ -254,9 +261,9 @@ export function useLayout(of: { dockSidebar: boolean; canvasOpen: boolean; noBen
      (null: none) */
   const libraryPane = useSame({
     open: libraryOpen, dock: independentLibrary ? dockGeometry.dock : 'chat' as const,
-    rect: independentLibrary ? freeGeometry?.panels.library ?? dockGeometry.library : chatLibraryRect,
-    free: Boolean(freeGeometry), under: !independentLibrary ? hostAssets?.bottom ?? 0 : 0, beside: !independentLibrary ? hostAssets?.beside ?? 0 : 0,
-    seam: !freeGeometry && !independentLibrary && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width, bottom: hostAssets.bottom, side: workspacePrefs.chatSide } : null,
+    rect: independentLibrary ? dockGeometry.library : chatLibraryRect,
+    under: !independentLibrary ? hostAssets?.bottom ?? 0 : 0, beside: !independentLibrary ? hostAssets?.beside ?? 0 : 0,
+    seam: !independentLibrary && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width, bottom: hostAssets.bottom, side: workspacePrefs.chatSide } : null,
   });
   const layoutEditing = Boolean(layoutDraft.draft);
   const { draft, canUndo, canRedo, checkpoint, change, undo, redo } = layoutDraft;
@@ -294,12 +301,12 @@ export function LayoutMenu({ frame, className }: { frame: ReturnType<typeof useP
  * the project was read.
  */
 export function LayoutOver({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const { loaded, failure, workspacePrefs, shownSpec, benchPlugins, freeGeometry, layoutDraft, updateWorkspace, chatThere, finishLayoutEdit, cancelLayoutEdit, resetLayoutEdit } = frame;
+  const { loaded, failure, workspacePrefs, shownSpec, benchPlugins, freeGeometry, layoutDraft, updateWorkspace, finishLayoutEdit, cancelLayoutEdit, resetLayoutEdit } = frame;
   if (!loaded || failure) return null;
   return (
     <>
       {frame.newWorkbenchTab !== 'active' && freeGeometry && workspacePrefs.tree ? <WorkspaceSeams tree={workspacePrefs.tree} frames={freeGeometry} editing={Boolean(layoutDraft.draft)} onChange={tree => updateWorkspace({ tree })} onCheckpoint={layoutDraft.draft ? layoutDraft.checkpoint : undefined} /> : null}
-      {layoutDraft.draft && freeGeometry ? <WorkspaceEditor value={layoutDraft.draft} spec={shownSpec} title={benchPlugins.find((p) => p.workbench === layoutDraft.draft!.mode)?.title} frames={freeGeometry} hasChat={chatThere} onChange={layoutDraft.change}
+      {layoutDraft.draft && freeGeometry ? <WorkspaceEditor value={layoutDraft.draft} spec={shownSpec} title={benchPlugins.find((p) => p.workbench === layoutDraft.draft!.mode)?.title} frames={freeGeometry} onChange={layoutDraft.change}
         onDone={finishLayoutEdit} onCancel={cancelLayoutEdit} onUndo={layoutDraft.undo} onRedo={layoutDraft.redo} canUndo={layoutDraft.canUndo} canRedo={layoutDraft.canRedo}
         onReset={resetLayoutEdit} /> : null}
     </>

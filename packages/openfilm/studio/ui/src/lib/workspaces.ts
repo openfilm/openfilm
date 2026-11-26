@@ -1,4 +1,4 @@
-import { readDockTree, type DockNode } from './workspace-dock.ts';
+import { readDockTree, withoutPage, type DockNode } from './workspace-dock.ts';
 /**
  * How the project's page is arranged, one arrangement for each workbench laid out in it (its name: `edit`, `canvas`, a
  * plugin's). An arrangement holds the page's own blocks (the app's chat, the library) and the blocks its workbench
@@ -50,6 +50,27 @@ const PAGE_DEFAULTS = {
   tree: null, assets: false, chat: true, libraryDock: 'chat' as LibraryDock, chatSide: 'left' as PanelSide,
   assetsWidth: 320, libraryHeight: 280, chatWidth: 420,
 };
+/**
+ * The page's own fields of an arrangement: the chat's column (open, its side, its width) and the library (open, in the
+ * chat's column or beside it, its size). They are the app's, the same for every workbench (lib/use-workspaces keeps
+ * them once); a workbench's arrangement is its blocks and its tree only.
+ */
+export const PAGE_FIELDS = ['assets', 'chat', 'libraryDock', 'chatSide', 'assetsWidth', 'libraryHeight', 'chatWidth'] as const;
+export type PageLayout = Pick<WorkspaceLayout, typeof PAGE_FIELDS[number]>;
+export const pageOf = (layout: PageLayout): PageLayout => Object.fromEntries(PAGE_FIELDS.map((key) => [key, layout[key]])) as unknown as PageLayout;
+/** An arrangement's own part: its blocks and its tree, without the page's fields. */
+export const ownOf = (layout: Partial<WorkspaceLayout>): Partial<WorkspaceLayout> => Object.fromEntries(Object.entries(layout).filter(([key]) => !(PAGE_FIELDS as readonly string[]).includes(key)));
+export const PAGE_DEFAULT_LAYOUT: PageLayout = { ...PAGE_DEFAULTS };
+/** The page's fields as kept, validated; null when they are not. */
+export function readPageLayout(value: unknown): PageLayout | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const d = value as Record<string, unknown>;
+  for (const k of ['assets', 'chat']) if (typeof d[k] !== 'boolean') return null;
+  for (const k of ['assetsWidth', 'libraryHeight', 'chatWidth']) if (typeof d[k] !== 'number' || !Number.isFinite(d[k])) return null;
+  for (const [key, choices] of Object.entries({ libraryDock: ['left', 'right', 'bottom', 'chat'], chatSide: ['left', 'right'] })) if (!choices.includes(d[key] as string)) return null;
+  return { assets: d.assets as boolean, chat: d.chat as boolean, libraryDock: d.libraryDock as LibraryDock, chatSide: d.chatSide as PanelSide,
+    assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound(d.libraryHeight as number, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800) };
+}
 const placeOf = (block: BlockSpec): BlockPlace => ({ open: block.open, edge: block.edge, size: block.size });
 /** An arrangement as it first is: the page's blocks, and the workbench's as it declares them. */
 export const defaultWorkspace = (spec: ArrangementSpec): WorkspaceLayout => ({
@@ -90,7 +111,7 @@ export function readWorkspaceLayout(value: unknown): WorkspaceLayout | null {
   const tree = d.tree == null ? null : readDockTree(d.tree);
   if (d.tree != null && !tree) return null;
   return {
-    mode: d.mode, tree, assets: d.assets as boolean, chat: d.chat as boolean,
+    mode: d.mode, tree: tree && withoutPage(tree), assets: d.assets as boolean, chat: d.chat as boolean,
     libraryDock: d.libraryDock as LibraryDock, chatSide: d.chatSide as PanelSide,
     assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound(d.libraryHeight as number, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800),
     blocks,
@@ -119,7 +140,7 @@ function readOlderLayout(d: Record<string, unknown>): WorkspaceLayout | null {
     timeline: { open: d.timeline as boolean, edge: (d.timelineEdge as 'top' | 'bottom') ?? 'bottom', size: d.timelineHeight === null ? null : bound(d.timelineHeight as number, 104, 1600) },
   };
   return {
-    mode, tree, assets: d.assets as boolean, chat: d.chat as boolean,
+    mode, tree: tree && withoutPage(tree), assets: d.assets as boolean, chat: d.chat as boolean,
     libraryDock: (d.libraryDock as LibraryDock) ?? 'chat', chatSide: (d.chatSide as PanelSide) ?? 'left',
     assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound((d.libraryHeight as number) ?? 280, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800),
     blocks,
@@ -145,11 +166,11 @@ export function normalizeLayout(layout: WorkspaceLayout, spec: ArrangementSpec):
           : place.size !== null && (place.size < block.range[0] || place.size > block.range[1]) ? { ...place, size: bound(place.size, block.range[0], block.range[1]) } : place;
     if (next !== place) (blocks ??= { ...layout.blocks })[block.key] = next;
   }
-  let tree = layout.tree;
+  let tree = layout.tree && withoutPage(layout.tree);
   if (tree) {
     const leaves = leavesOf(tree);
     const center = centerOf(spec)?.key;
-    for (const key of ['chat', 'library', ...spec.blocks.map((b) => b.key)]) {
+    for (const key of spec.blocks.map((b) => b.key)) {
       if (leaves.includes(key)) continue;
       const beside = (node: DockNode): DockNode => ('panel' in node ? (node.panel === center ? { axis: 'x', ratio: 0.7, first: node, second: { panel: key } } : node) : { ...node, first: beside(node.first), second: beside(node.second) });
       tree = center && center !== key && leaves.includes(center) ? beside(tree) : { axis: 'x', ratio: 0.7, first: tree, second: { panel: key } };
@@ -177,11 +198,9 @@ export function parseWorkspaces(raw: string | null): SavedWorkspace[] {
 export const readSavedWorkspaces = (storage: Pick<Storage, 'getItem'>): SavedWorkspace[] =>
   parseWorkspaces(storage.getItem(WORKSPACES_KEY) ?? storage.getItem(OLDER_WORKSPACES_KEY) ?? storage.getItem(LEGACY_WORKSPACES_KEY));
 export const serializeWorkspaces = (rows: readonly SavedWorkspace[]) => JSON.stringify({ version: 3, layouts: rows.slice(0, MAX_WORKSPACES) });
-/** Whether two arrangements are the same, the chat's fields left out where there is no chat, and of the workbench's blocks those `spec` declares. */
-export function sameWorkspace(a: WorkspaceLayout, b: WorkspaceLayout, hasChat: boolean, spec?: ArrangementSpec): boolean {
+/** Whether two arrangements are the same: their trees, and of the workbench's blocks those `spec` declares (the page's fields are the app's, not theirs). */
+export function sameWorkspace(a: WorkspaceLayout, b: WorkspaceLayout, spec?: ArrangementSpec): boolean {
   if (a.mode !== b.mode) return false;
-  const page: Array<keyof WorkspaceLayout> = ['assets', 'chat', 'libraryDock', 'chatSide', 'assetsWidth', 'libraryHeight', 'chatWidth'];
-  if (!page.every((key) => (!hasChat && ['chat', 'chatWidth', 'chatSide'].includes(key)) || a[key] === b[key])) return false;
   if (JSON.stringify(a.tree) !== JSON.stringify(b.tree)) return false;
   const keys = spec ? spec.blocks.map((block) => block.key) : [...new Set([...Object.keys(a.blocks), ...Object.keys(b.blocks)])];
   return keys.every((key) => JSON.stringify(a.blocks[key] ?? null) === JSON.stringify(b.blocks[key] ?? null));
@@ -195,22 +214,14 @@ export function keepWorkspace(rows: readonly SavedWorkspace[], entry: SavedWorks
 }
 /** The arrangement with the blocks `keep` says shown (by spec), the others hidden; the main block always shown. */
 /**
- * The arrangements to pick from, as each editor's work wants them: always its own (as declared) and Focus (the editor
- * alone, no chat and no library). The edit adds the library beside the work (Library) and its layers opened for fine
- * work (Detail); the canvas adds the library beside the board; Screening and Color, whose work takes no material from
- * the library, have the two only.
+ * The arrangements to pick from, of the workbench's own blocks (the chat and the library are the app's, placed from the
+ * chat's … menu): always its own as declared; the edit adds its layers opened for fine work (Detail).
  */
 export function workspacePresets(spec: ArrangementSpec): Array<{ id: string; layout: WorkspaceLayout }> {
   const standard = defaultWorkspace(spec);
-  const focus = { id: 'focus', layout: { ...standard, assets: false, chat: false } };
-  const library = { id: 'library', layout: { ...standard, libraryDock: 'left' as LibraryDock, assets: true, assetsWidth: 320 } };
-  if (spec.name === 'edit') {
-    const layers = standard.blocks.layers;
-    const detail = layers ? [{ id: 'detail', layout: { ...standard, blocks: { ...standard.blocks, layers: { ...layers, open: true } } } }] : [];
-    return [{ id: 'standard', layout: standard }, library, ...detail, focus];
-  }
-  if (spec.name === 'canvas') return [{ id: 'standard', layout: standard }, library, focus];
-  return [{ id: 'standard', layout: standard }, focus];
+  const layers = spec.name === 'edit' ? standard.blocks.layers : undefined;
+  const detail = layers ? [{ id: 'detail', layout: { ...standard, blocks: { ...standard.blocks, layers: { ...layers, open: true } } } }] : [];
+  return [{ id: 'standard', layout: standard }, ...detail];
 }
 /** The arrangements in use, by name, as kept (one not kept yet is its default, made once its blocks are known). */
 export type WorkspaceProfiles = Readonly<Record<string, WorkspaceLayout>>;

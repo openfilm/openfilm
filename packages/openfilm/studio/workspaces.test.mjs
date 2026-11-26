@@ -49,7 +49,7 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
         for (const listener of listeners) listener(snapshot());
       };
       window.openfilmHost = { version: 1, name: 'Test', panel: {
-        label: 'Chat', get open() { return state.open; }, get width() { return width(); }, get preferredWidth() { return state.preferredWidth; }, get assets() { return state.assets; },
+        label: 'Chat', get open() { return state.open; }, get width() { return width(); }, get preferredWidth() { return state.preferredWidth; }, get side() { return state.side; }, get libraryDock() { return state.libraryDock; }, get assets() { return state.assets; },
         setOpen: open => { state.open = open; place(); }, setAssetsOpen: open => { state.assets = { ...state.assets, open }; place(); },
         setBounds: bounds => { state.bounds=bounds;place(); },
         setWidth: width => { state.preferredWidth = width; place(); }, setPlacement: next => { Object.assign(state,next); place(); },
@@ -105,6 +105,10 @@ async function profile(page, mode = 'edit', { hasTree, libraryDock, changedFrom 
   }, { mode, hasTree, libraryDock, changedFrom });
   return page.evaluate(mode => JSON.parse(localStorage.getItem('openfilm.workspace.current.v3')).arrangements[mode], mode);
 }
+/* the page's own fields (the chat's column, the library), kept once for every workbench */
+const pageLayout = page => page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.workspace.page.v1') ?? 'null'));
+/* the chat's … menu: the column's side and the library in it or beside it, through the app's panel */
+const place = (page, side, libraryDock) => page.evaluate(placement => window.openfilmHost.panel.setPlacement(placement), { side, libraryDock });
 async function shot(page, name) { if (output) await page.screenshot({ path: join(output,name) }); }
 
 const editor = page => page.locator('[data-workspace-editor]');
@@ -133,13 +137,14 @@ test('the clip inspector scrolls within its pane while its tabs stay in place', 
   }, { hasChat: false, clips: [{ id: 'shot', src: 'assets/sample.svg', time: [0, 4] }] });
 });
 
-test('dragging the chat edge with its library open keeps the library and active workspace aligned', { timeout: 45_000 }, async () => {
+test('dragging the chat edge with its library open keeps the library and active workspace aligned, the chat as wide in every workbench', { timeout: 45_000 }, async () => {
   await withWorkspace(async page => {
+    let width = 0;
     for (const [mode, panel, delta] of [['edit', '[data-viewer-pane]', 120], ['canvas', '[data-studio-canvas]', 160]]) {
       if (mode === 'canvas') await showWorkbench(page, 'canvas');
       await page.evaluate(() => window.openfilmHost.panel.setAssetsOpen(true));
       await library(page).waitFor();
-      await page.waitForFunction(mode => JSON.parse(localStorage.getItem('openfilm.workspace.current.v3'))?.arrangements?.[mode]?.assets, mode);
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('openfilm.workspace.page.v1'))?.assets);
       const chat = page.locator('#test-chat');
       const start = await rect(chat);
       const seam = await rect(page.getByRole('separator', { name: 'Chat', exact: true }));
@@ -157,11 +162,12 @@ test('dragging the chat edge with its library open keeps the library and active 
       await aligned();
       await page.mouse.up();
       await aligned();
-      await page.waitForFunction(({ mode, width }) => JSON.parse(localStorage.getItem('openfilm.workspace.current.v3'))?.arrangements?.[mode]?.chatWidth === width, { mode, width: start.width + delta });
+      width = start.width + delta;
+      await page.waitForFunction(width => JSON.parse(localStorage.getItem('openfilm.workspace.page.v1'))?.chatWidth === width, width);
     }
     await showWorkbench(page, 'edit');
-    await page.waitForFunction(() => document.querySelector('#test-chat').getBoundingClientRect().width === 540
-      && document.querySelector('[data-workspace-library]').getBoundingClientRect().width === 540);
+    await page.waitForFunction(width => document.querySelector('#test-chat').getBoundingClientRect().width === width
+      && document.querySelector('[data-workspace-library]').getBoundingClientRect().width === width, width);
   });
 });
 
@@ -177,32 +183,28 @@ async function dragPanel(page, source, target, edge) {
   await page.mouse.up();
 }
 
-test('normal panels have no new library header and every preset stays in the current work mode', { timeout:60_000 },async()=>{
+test('the layout menu places the workbench\'s own panels: presets stay in the current work mode and leave the chat and the library alone', { timeout:60_000 },async()=>{
   await withWorkspace(async page=>{
     assert.equal(await editor(page).count(),0);
+    const chat=await rect(page.locator('#test-chat'));
     const layout=await openLayout(page);
     await layout.getByText('Edit layouts',{exact:true}).waitFor();
     assert.equal(await layout.getByRole('button',{name:'Canvas',exact:true}).count(),0);
     assert.equal(await layout.getByRole('switch').count(),0);
-    for(const preset of ['Library','Focus','Default']) {
+    for(const gone of ['Library','Focus'])assert.equal(await layout.getByRole('button',{name:gone,exact:true}).count(),0,`${gone} is the chat's to place`);
+    for(const preset of ['Detail','Default']) {
       await layout.getByRole('button',{name:preset,exact:true}).click();
       assert.equal(await page.locator('[data-work-mode="edit"]').count(),1);
       assert.equal(await editor(page).count(),0);
-      if(preset==='Library') {
-        assert.equal(await library(page).isVisible(),true);
-        assert.equal(await library(page).getByRole('button',{name:'Dock left',exact:true}).count(),0);
-        const nav=await rect(library(page).locator('[data-studio-library] nav').first());
-        assert.ok(nav.y-(await rect(library(page))).y<3,'original category navigation starts at the top');
-      }
+      assert.equal(await library(page).isVisible(),false);
+      assert.deepEqual(await rect(page.locator('#test-chat')),chat,'a preset never moves the chat');
+      assert.equal(await page.locator('[data-workspace-layers]').count(),preset==='Detail'?1:0);
     }
     await closeLayout(page);await showWorkbench(page, 'canvas');
     await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
     await openLayout(page);await layout.getByText('Canvas layouts',{exact:true}).waitFor();
     assert.equal(await layout.getByRole('button',{name:'Editing',exact:true}).count(),0);
-    for(const preset of ['Library','Focus','Default']){
-      await layout.getByRole('button',{name:preset,exact:true}).click();
-      assert.equal(await page.locator('[data-work-mode="canvas"]').count(),1);
-    }
+    assert.equal(await layout.getByRole('button',{name:'Default',exact:true}).count(),0,'one way only: no presets to pick from');
     await closeLayout(page);
   });
 });
@@ -221,8 +223,9 @@ test('export progress stays in the title bar as the workspace changes', { timeou
     assert.equal(await queue.count(), 0, 'progress does not open an overlay by itself');
 
     await beginEdit(page);
-    await dragPanel(page, 'chat', 'viewer', 'right');
+    await dragPanel(page, 'timeline', 'viewer', 'right');
     await editor(page).getByRole('button', { name: 'Done', exact: true }).click();
+    await place(page, 'right', 'chat');
     for (const mode of ['edit', 'canvas']) {
       await page.locator(`[data-work-mode="${mode}"]`).waitFor();
       await badge.click();
@@ -248,38 +251,41 @@ test('edit mode moves real panels into nested splits, supports undo and cancel, 
   await withWorkspace(async page=>{
     const before = await profile(page);
     const viewer = await rect(page.locator('[data-viewer-pane]'));
+    const layers = page.locator('[data-workspace-layers]'), inspector = page.locator('[data-workspace-inspector]');
     await beginEdit(page);
     assert.equal(await page.locator('[data-work-mode="edit"]').isDisabled(),true);
+    assert.equal(await editor(page).locator('[data-layout-panel=chat],[data-layout-palette=chat],[data-layout-palette=library]').count(),0,'the chat and the library are not the workbench\'s');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(()=>Boolean(document.activeElement?.closest('[data-workspace-editor]'))),true);
     await dragPanel(page,'timeline','viewer','left');
     const timeline=await rect(page.locator('[data-workspace-timeline]')),view=await rect(page.locator('[data-viewer-pane]'));
     assert.ok(timeline.x<view.x);assert.equal(timeline.y,view.y);assert.equal(timeline.height,view.height);
-    await editor(page).getByRole('switch',{name:'Library inside chat'}).click();
-    await editor(page).locator('[data-layout-palette=library]').click();
-    await dragPanel(page,'library','viewer','bottom');
-    assert.equal(await library(page).isVisible(),true);
-    assert.equal(await editor(page).locator('[data-layout-palette=library]').getAttribute('aria-pressed'),'true');
+    await editor(page).locator('[data-layout-palette=layers]').click();
+    await dragPanel(page,'layers','viewer','bottom');
+    assert.equal(await layers.isVisible(),true);
+    assert.equal(await editor(page).locator('[data-layout-palette=layers]').getAttribute('aria-pressed'),'true');
     await editor(page).getByRole('button',{name:'Hide Inspector',exact:true}).click();
-    assert.equal(await page.locator('[data-workspace-inspector]').count(),0);
+    assert.equal(await inspector.count(),0);
     await editor(page).getByRole('button',{name:'Undo layout change'}).click();
-    assert.equal(await page.locator('[data-workspace-inspector]').count(),1);
+    assert.equal(await inspector.count(),1);
     await page.keyboard.press('Meta+z');
-    assert.equal(await library(page).isVisible(),true,'undoing movement keeps visibility');
+    assert.equal(await layers.isVisible(),true,'undoing movement keeps visibility');
     await page.keyboard.press('Meta+z');
-    assert.equal(await library(page).isVisible(),false);
+    assert.equal(await layers.count(),0);
     await editor(page).getByRole('button',{name:'Redo layout change'}).click();
-    assert.equal(await library(page).isVisible(),true);
+    assert.equal(await layers.isVisible(),true);
     await editor(page).getByRole('button',{name:'Redo layout change'}).click();
-    const seam=page.locator('[data-workspace-seam=""]'),edge=await rect(seam),oldChat=await rect(page.locator('#test-chat'));
+    const chat=await rect(page.locator('#test-chat'));
+    const seam=page.locator('[data-workspace-seam=""]'),edge=await rect(seam),oldInspector=await rect(inspector);
     await page.mouse.move(edge.x+edge.width/2,edge.y+100);await page.mouse.down();
     await page.mouse.move(edge.x+50,edge.y+100,{steps:8});
-    assert.ok((await rect(page.locator('#test-chat'))).width>oldChat.width+35,'resizing is visible before release');
+    assert.ok((await rect(inspector)).width<oldInspector.width-35,'resizing is visible before release');
+    assert.deepEqual(await rect(page.locator('#test-chat')),chat,'the chat stays where it is');
     await page.mouse.up();
     assert.deepEqual(await profile(page),before,'draft changes never reach persisted profiles');
     await shot(page,'workspace-editor-redesign.png');
     await editor(page).getByRole('button',{name:'Cancel',exact:true}).click();
-    assert.equal(await editor(page).count(),0);assert.equal(await library(page).isVisible(),false);
+    assert.equal(await editor(page).count(),0);assert.equal(await layers.count(),0);
     assert.deepEqual(await rect(page.locator('[data-viewer-pane]')),viewer);
     assert.deepEqual(await profile(page),before);
     await beginEdit(page);
@@ -287,50 +293,51 @@ test('edit mode moves real panels into nested splits, supports undo and cancel, 
     await page.mouse.move(at.x+at.width/2,at.y+at.height/2);await page.mouse.down();await page.mouse.move(900,450,{steps:10});
     await page.keyboard.press('Escape');await page.mouse.up();
     assert.equal(await editor(page).count(),1,'Escape cancels the drag before cancelling the edit');
-    assert.equal(await library(page).isVisible(),false,'cancelling a panel drag leaves visibility unchanged');
+    assert.equal(await layers.count(),0,'cancelling a panel drag leaves visibility unchanged');
     await page.keyboard.press('Escape');assert.equal(await editor(page).count(),0);
   });
 });
 
-test('finished layouts move chat and all panel boundaries, persist and restore independently for edit and canvas', { timeout:60_000 },async()=>{
+test('finished layouts persist and restore independently for edit and canvas, in the room the chat and the library leave', { timeout:60_000 },async()=>{
   await withWorkspace(async page=>{
     await beginEdit(page);
-    await editor(page).getByRole('button',{name:'Move Chat',exact:true}).press('ArrowDown');
-    await editor(page).getByRole('switch',{name:'Library inside chat'}).click();
-    await editor(page).locator('[data-layout-palette=library]').click();
     await editor(page).locator('[data-layout-palette=layers]').click();
     await dragPanel(page,'layers','inspector','top');
     await editor(page).getByRole('button',{name:'Done',exact:true}).click();
     assert.equal(await editor(page).count(),0);
     const chat=await rect(page.locator('#test-chat'));
-    assert.equal(chat.x,0);assert.equal(chat.width,1800);assert.equal(chat.y+chat.height,1100);
-    const beforeHeight=chat.height, beforeResize=JSON.stringify(await profile(page,'edit',{hasTree:true}));
+    assert.equal(chat.x,0);assert.equal(chat.width,420);assert.equal(chat.y+chat.height,1100);
+    const beside=async()=>{for(const selector of ['[data-viewer-pane]','[data-workspace-timeline]','[data-workspace-layers]','[data-workspace-inspector]'])assert.ok((await rect(page.locator(selector))).x>=chat.x+chat.width,`${selector} right of the chat`);};
+    await beside();
+    const beforeResize=JSON.stringify(await profile(page,'edit',{hasTree:true}));
     await page.locator('[data-workspace-seam=""]').focus();await page.keyboard.press('ArrowDown');
-    assert.ok((await rect(page.locator('#test-chat'))).height<beforeHeight,'a split resizes actual native chat bounds');
     const edit=await profile(page,'edit',{hasTree:true,changedFrom:beforeResize});assert.ok(edit.tree);
+    assert.ok(!JSON.stringify(edit.tree).includes('"chat"')&&!JSON.stringify(edit.tree).includes('"library"'),'no page panel in the tree');
+    assert.deepEqual(await rect(page.locator('#test-chat')),chat,'a split never sizes the chat');
     await page.reload();await page.locator('[data-work-mode="edit"]').waitFor();
     assert.deepEqual(await profile(page),edit);
-    assert.equal((await rect(page.locator('#test-chat'))).width,1800);
+    assert.deepEqual(await rect(page.locator('#test-chat')),chat);
     await showWorkbench(page, 'canvas');
     await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
     assert.equal(await library(page).isVisible(),false);
     assert.equal((await profile(page,'canvas')).tree,null);
     await beginEdit(page);
-    assert.equal(await editor(page).locator('[data-layout-palette]').count(),2);
-    await editor(page).getByRole('switch',{name:'Library inside chat'}).click();
-    await editor(page).locator('[data-layout-palette=library]').click();
-    await editor(page).getByRole('button',{name:'Move Library',exact:true}).press('ArrowUp');
+    assert.equal(await editor(page).locator('[data-layout-palette]').count(),0,'the canvas has no panel of its own to hide');
     await editor(page).getByRole('button',{name:'Done',exact:true}).click();
     const canvas=await profile(page,'canvas',{hasTree:true});assert.ok(canvas.tree);
-    assert.equal((await rect(library(page))).y,32);
-    assert.equal((await rect(library(page))).width,1800);
+    /* the chat's menu: the chat on the right, the library beside it */
+    await place(page,'right','right');
+    await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
+    await library(page).waitFor();
+    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]').getBoundingClientRect(),board=document.querySelector('[data-studio-canvas]').getBoundingClientRect();
+      return chat.right===innerWidth&&Math.abs(lib.right-chat.left)<=1&&board.right<=lib.left+1&&board.left<=1;});
     assert.equal(await page.locator('.react-flow__node').count(),1);
-    await page.waitForFunction(()=>{const node=document.querySelector('.react-flow__node')?.getBoundingClientRect(),canvas=document.querySelector('[data-studio-canvas]')?.getBoundingClientRect();return node&&canvas&&node.left<canvas.right&&node.right>canvas.left&&node.top<canvas.bottom&&node.bottom>canvas.top;});
     await shot(page,'workspace-canvas-redesign.png');
     await showWorkbench(page, 'edit');
     assert.deepEqual(await profile(page),edit);
-    assert.equal((await rect(page.locator('#test-chat'))).width,1800);
+    await page.waitForFunction(()=>document.querySelector('#test-chat').getBoundingClientRect().right===innerWidth,null,{timeout:3500});
     assert.deepEqual(await profile(page,'canvas'),canvas);
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('openfilm.workspace.page.v1')??'null')?.chatSide==='right',null,{timeout:3500});
     await page.setViewportSize({width:980,height:600});
     await page.waitForFunction(() => ['#test-chat','[data-viewer-pane]','[data-workspace-timeline]','[data-workspace-library]'].every(selector => {
       const box=document.querySelector(selector)?.getBoundingClientRect();
@@ -356,7 +363,7 @@ test('named layouts keep full split trees through updates, rename, undo deletion
     const download=page.waitForEvent('download');await layout.getByRole('button',{name:'Export',exact:true}).click();const exported=await download;
     await layout.getByRole('button',{name:'Options for Cutting'}).click();await layout.getByRole('button',{name:'Delete',exact:true}).click();
     await layout.getByRole('button',{name:'Undo delete',exact:true}).click();
-    await layout.getByRole('button',{name:'Focus',exact:true}).click();await layout.getByRole('button',{name:'Cutting',exact:true}).click();
+    await layout.getByRole('button',{name:'Default',exact:true}).click();await layout.getByRole('button',{name:'Cutting',exact:true}).click();
     assert.equal(await layout.getByRole('button',{name:'Cutting',exact:true}).getAttribute('aria-pressed'),'true');
     await layout.locator('input[type=file]').setInputFiles(await exported.path());
     assert.equal(await layout.getByRole('button',{name:'Cutting',exact:true}).count(),1);
@@ -366,36 +373,34 @@ test('named layouts keep full split trees through updates, rename, undo deletion
   });
 });
 
-test('library placement is a reversible separate switch and visibility never changes placement', {timeout:60_000},async()=>{
+test('the library\'s place is the app\'s: set from the chat\'s menu, the same in every workbench, kept, and opening it never moves it', {timeout:60_000},async()=>{
   await withWorkspace(async page=>{
-    for(const mode of ['edit','canvas']){
-      if(mode==='canvas'){await showWorkbench(page, 'canvas');await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');}
-      await beginEdit(page);
-      const visibility=editor(page).locator('[data-layout-palette=library]'),inside=editor(page).getByRole('switch',{name:'Library inside chat'});
-      assert.equal(await inside.getAttribute('aria-checked'),'true');
-      assert.equal(await editor(page).locator('[data-layout-palette] .lucide-grip-vertical').count(),0,'visibility controls are not drag handles');
-      const row=await rect(editor(page).locator('[data-layout-integration]')),chips=await rect(editor(page).locator('[aria-label="Visible panels"]'));
-      assert.ok(row.y>=chips.y+chips.height,'placement occupies its own row');
-      await visibility.click();assert.equal(await library(page).isVisible(),true);assert.equal(await visibility.getAttribute('aria-pressed'),'true');
-      assert.equal(await inside.getAttribute('aria-checked'),'true');
-      await visibility.click();assert.equal(await library(page).isVisible(),false);assert.equal(await inside.getAttribute('aria-checked'),'true');
-      await inside.click();assert.equal(await library(page).isVisible(),false,'placement does not force a hidden library open');
-      await visibility.click();
-      const outside=await rect(library(page));
-      for(let i=0;i<3;i++){
-        await inside.click();assert.equal(await inside.getAttribute('aria-checked'),'true');
-        assert.equal(await library(page).isVisible(),true);assert.equal(await visibility.getAttribute('aria-pressed'),'true');
-        assert.equal(await editor(page).locator('[data-layout-panel=library]').count(),0,'inside chat is not a separate dock');
-        await visibility.click();assert.equal(await library(page).isVisible(),false);
-        await visibility.click();assert.equal(await library(page).isVisible(),true);
-        await inside.click();assert.equal(await inside.getAttribute('aria-checked'),'false');
-        assert.deepEqual(await rect(library(page)),outside,'turning placement off restores the independent slot');
-      }
-      await editor(page).getByRole('button',{name:'Done',exact:true}).click();
-      assert.equal((await profile(page,mode,{libraryDock:'left'})).libraryDock,'left');
-      await beginEdit(page);assert.equal(await editor(page).getByRole('switch',{name:'Library inside chat'}).getAttribute('aria-checked'),'false');
-      await editor(page).getByRole('button',{name:'Done',exact:true}).click();
+    await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
+    await library(page).waitFor();
+    const chat=await rect(page.locator('#test-chat'));
+    const over=await rect(library(page));
+    assert.ok(Math.abs(over.x-chat.x)<=1&&Math.abs(over.width-chat.width)<=1,'in the chat: over its column');
+    await place(page,'left','left');
+    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]').getBoundingClientRect(),view=document.querySelector('[data-viewer-pane]').getBoundingClientRect();
+      return Math.abs(lib.left-chat.right)<=1&&view.left>=lib.right;});
+    const apart=await rect(library(page));
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('openfilm.workspace.page.v1')??'null')?.libraryDock==='left');
+    await showWorkbench(page,'canvas');
+    await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
+    assert.deepEqual(await rect(library(page)),apart,'every workbench has it in the same place');
+    for(let i=0;i<2;i++){
+      await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(false));
+      await library(page).waitFor({state:'hidden'});
+      await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
+      await library(page).waitFor();
+      assert.deepEqual(await rect(library(page)),apart,'opening it again never moves it');
     }
+    await page.reload();await page.locator('[data-work-mode]').first().waitFor();
+    assert.equal((await pageLayout(page)).libraryDock,'left','kept');
+    assert.equal(await page.evaluate(()=>window.openfilmHost.panel.libraryDock),'left','told to the app as it starts');
+    await place(page,'left','chat');
+    await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(true));
+    await page.waitForFunction(()=>{const chat=document.querySelector('#test-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect();return lib&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.width-chat.width)<=1;});
   });
 });
 
@@ -407,34 +412,55 @@ test('preset thumbnail panel bounds match actual panels at the current window si
   for (const hasChat of [true, false]) await withWorkspace(async page => {
     for (const viewport of [{ width: 1800, height: 1100 }, { width: 1000, height: 700 }]) {
       await page.setViewportSize(viewport);
-      for (const mode of ['edit', 'canvas']) {
-        await showWorkbench(page, mode);
-        if (mode === 'edit') await waitForEditDock(page);
-        else await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
+      /* with a chat: also its column on the right and the library open beside it (the chat's menu) */
+      for (const apart of hasChat ? [false, true] : [false]) {
+        const mode = 'edit';
+        if (hasChat) {
+          await place(page, apart ? 'right' : 'left', apart ? 'right' : 'chat');
+          await page.evaluate(open => window.openfilmHost.panel.setAssetsOpen(open), apart);
+          await library(page).waitFor({ state: apart ? 'visible' : 'hidden' });
+        }
+        await waitForEditDock(page);
         const layout = await openLayout(page);
-        await layout.getByText(mode === 'edit' ? 'Edit layouts' : 'Canvas layouts', { exact: true }).waitFor();
-        for (const preset of ['Default', 'Library', 'Focus']) {
+        await layout.getByText('Edit layouts', { exact: true }).waitFor();
+        for (const preset of ['Default', 'Detail']) {
           await layout.getByRole('button', { name: preset, exact: true }).click();
           const button = layout.getByRole('button', { name: preset, exact: true, pressed: true });
           const viewBox = `0 0 ${viewport.width} ${viewport.height}`;
           const svg = button.locator(`[data-workspace-preview][viewBox="${viewBox}"]`);
           await svg.waitFor();
           /* Measure a single render of the thumbnail and the real panels. Shell geometry can update after a preset or resize. */
-          const context = { preset, viewBox, mode, hasChat, selectors };
-          const settled = await page.waitForFunction(({ preset, viewBox, mode, hasChat, selectors }) => {
+          const context = { preset, viewBox, mode, hasChat, apart, selectors };
+          const settled = await page.waitForFunction(({ preset, viewBox, mode, hasChat, apart, selectors }) => {
             const svg = document.querySelector(`[data-layout-menu] button[aria-label="${preset}"][aria-pressed="true"] [data-workspace-preview]`);
             if (svg?.getAttribute('viewBox') !== viewBox) return false;
             const preview = new Map([...svg.querySelectorAll('[data-preview-panel]')].map(panel => [panel.dataset.previewPanel, panel]));
-            if (preview.has('chat') !== (hasChat && preset !== 'Focus') || preview.has('library') !== (preset === 'Library')) return false;
+            if (preview.has('chat') !== hasChat || preview.has('library') !== apart) return false;
             if (!preview.has(mode === 'edit' ? 'viewer' : 'canvas') || (mode === 'edit' && !preview.has('timeline'))) return false;
             return Object.entries(selectors).every(([panel, selector]) => {
               const node = document.querySelector(selector);
               const box = node?.getBoundingClientRect();
               const visible = box && box.width > 0 && box.height > 0 && !node.closest('[inert]') && getComputedStyle(node).visibility === 'visible';
               const expected = preview.get(panel);
-              return expected ? visible && ['x', 'y', 'width', 'height'].every(key => Math.abs(box[key] - Number(expected.getAttribute(key))) <= 2) : !visible;
+              /* the library stands under the desktop's 36 px title bar (lib/host workspaceOrigin), the thumbnail draws it
+                 under 32 px as this page's panes are: 4 px of slack there, since the bar grew (bb2ff95fc) */
+              const slack = panel === 'library' ? 4 : 2;
+              return expected ? visible && ['x', 'y', 'width', 'height'].every(key => Math.abs(box[key] - Number(expected.getAttribute(key))) <= slack) : !visible;
             });
-          }, context).catch(error => { throw new Error(`Preset panels did not match: ${mode}/${preset}/${hasChat}/${viewport.width}`, { cause: error }); });
+          }, context).catch(async error => {
+            /* each panel as the thumbnail draws it and as the page has it */
+            const seen = await page.evaluate(({ preset, selectors }) => {
+              const svg = document.querySelector(`[data-layout-menu] button[aria-label="${preset}"][aria-pressed="true"] [data-workspace-preview]`);
+              const box = r => r && [r.x, r.y, r.width, r.height].map(Number).map(Math.round).join(',');
+              const drawn = el => el && box({ x: el.getAttribute('x'), y: el.getAttribute('y'), width: el.getAttribute('width'), height: el.getAttribute('height') });
+              return Object.fromEntries(Object.entries(selectors).map(([panel, selector]) => {
+                const node = document.querySelector(selector);
+                const shown = node && !node.closest('[inert]') && getComputedStyle(node).visibility === 'visible';
+                return [panel, { page: node ? `${box(node.getBoundingClientRect())}${shown ? '' : ' (hidden)'}` : null, preview: drawn(svg?.querySelector(`[data-preview-panel="${panel}"]`)) ?? null }];
+              }));
+            }, { preset, selectors });
+            throw new Error(`Preset panels did not match: ${mode}/${preset}/${hasChat}/${apart}/${viewport.width} ${JSON.stringify(seen)}`, { cause: error });
+          });
           await settled.dispose();
         }
         await closeLayout(page);

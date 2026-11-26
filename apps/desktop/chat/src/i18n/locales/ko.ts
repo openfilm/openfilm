@@ -270,6 +270,10 @@ export const ko: Words = {
   },
   projectMenu: {
     revealChat: '대화 파일 보기',
+    chatRight: '대화창을 오른쪽으로 이동',
+    chatLeft: '대화창을 왼쪽으로 이동',
+    assetsApart: '에셋을 별도 패널로 표시',
+    assetsInChat: '에셋을 대화창 안에 표시',
     archiveBusy: '진행 중에는 보관할 수 없습니다',
     cancel: '취소',
     delete: '삭제',
