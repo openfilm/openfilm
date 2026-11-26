@@ -246,6 +246,15 @@ export const es: Words = {
     part: 'Parte',
     service: 'Servicio',
   },
+  /* the chat where no project is open (components/HomeChat) */
+  home: {
+    title: "¿Qué vas a hacer?",
+    note: "No hace falta abrir un proyecto: lo que digas aquí tendrá su propia carpeta entre tus proyectos, con un nombre sacado de ello, y el agente trabaja ahí.",
+    placeholder: "Di qué quieres hacer",
+    send: "Empezar",
+    untitled: "Sin título",
+    failed: "No se pudo empezar la conversación: {error}",
+  },
   project: {
     assets: "Recursos",
     backToChat: 'Volver al chat',

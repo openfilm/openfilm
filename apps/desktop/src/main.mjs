@@ -976,8 +976,11 @@ async function start() {
     saveSessions(project.path, { last: kept.last, sessions: kept.sessions.map(session => session.id === sessionId ? { ...session, ...change } : session) });
     return true;
   });
-  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId }) => {
+  /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
+     project's page with the conversation, whose chat sends it as it opens */
+  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
+    const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
     const project = await navigationProject(projectId);
     const target = tabs.open({ projectId: project.id, title: project.name });
     /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
@@ -985,7 +988,7 @@ async function start() {
        one that is not, kept as the one shown last, which its chat opens on */
     const page = views.get(target.id)?.webContents;
     const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
-    if (up) page.send('desktop:conversations:select', { projectId, sessionId });
+    if (up) page.send('desktop:conversations:select', { projectId, sessionId, ...first });
     else if (sessionId) {
       try {
         const kept = readSessions(project.path);
@@ -993,7 +996,7 @@ async function start() {
       } catch { /* told once it is shown, below */ }
     }
     if (!await showTab(target.id) || tabs.activeId() !== target.id) return false;
-    if (!up) views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId });
+    if (!up) views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId, ...first });
     return true;
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));

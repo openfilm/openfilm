@@ -28,8 +28,10 @@ interface Native {
   /* the connectors (src/connectors.mjs) */
   connectors: NonNullable<StudioHost['connectors']>;
   /* the window's tabs (src/tabs.mjs) */
-  conversations: Pick<NonNullable<StudioHost['conversations']>, 'list' | 'open'> & {
-    onSelect(listener: Listener<{projectId: string; sessionId: string | null}>): Stop;
+  conversations: Pick<NonNullable<StudioHost['conversations']>, 'list'> & {
+    /* `message`: a new conversation's first message, sent by its chat as it opens */
+    open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
   };
@@ -99,10 +101,11 @@ const shownWidth = () => workspaceBounds && layout.open ? workspaceBounds.width 
 const panelState = () => ({ open: layout.open, width: shownWidth(), preferredWidth: layout.width, side: layout.side, libraryDock: layout.libraryDock, assets: { open: assets.open && (!inColumn() || layout.open), bottom: assets.bottom, beside: assets.beside } });
 const panelListeners = new Set<Listener<ReturnType<typeof panelState>>>();
 
-/** The page shows a project (not a new tab's launcher): only then is there a chat to show. */
-const onProject = () => /^\/projects\/[\w-]+/.test(location.pathname);
 function place() {
-  column.hidden = !layout.open || !onProject();
+  /* a project's page has its conversations; the window's home has a chat too, where a conversation begun makes a
+     folder of its own (chat/src/components/HomeChat). A page that showed a project and left it keeps that project's
+     chat mounted, hidden, while the projects cover it */
+  column.hidden = !layout.open || (!onProject() && project.get() !== null);
   column.style.width = `${shownWidth()}px`;
   column.style.top = `${(workspaceBounds?.top ?? TOP_BAR) + (layout.libraryDock === 'top' && assets.open && !workspaceBounds ? assetsTop : 0)}px`;
   column.style.left = workspaceBounds ? `${workspaceBounds.left}px` : layout.side === 'left' ? `${workspaceLeft}px` : 'auto';
@@ -176,19 +179,20 @@ const project = signal<Project | null>(null);
 const conversationList = signal<HostProjectConversations | null>(null);
 const titleSlot = signal<HTMLElement | null>(null);
 const managerSlot = signal<ConversationManagerSlot | null>(null);
-let pendingConversation: { projectId: string; sessionId: string | null } | null = null;
-let conversationAction: { projectId: string; select: (id: string | null) => void } | null = null;
+/* a conversation asked for (with a new one's first message) before the project's chat listens, given to it once it does */
+let pendingConversation: { projectId: string; sessionId: string | null; message?: string } | null = null;
+let conversationAction: { projectId: string; select: (id: string | null, message?: string) => void } | null = null;
 /* the chat of the project shown changes its own conversations (the sidebar asks it; another window's sidebar too) */
 let conversationEditor: { projectId: string; edit: (id: string, edit: HostConversationEdit) => boolean } | null = null;
 native.conversations.onEdit(request => {
   if (request.projectId === projectId() && conversationEditor?.projectId === request.projectId) conversationEditor.edit(request.sessionId, request.edit);
 });
 
-function selectConversation(request: {projectId: string; sessionId: string | null}) {
+function selectConversation(request: {projectId: string; sessionId: string | null; message?: string}) {
   if (request.projectId !== projectId()) return;
   setChatOpen(true);
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
-  if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId);
+  if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message);
   else pendingConversation = request; // a cold project may still be reading its on-disk chat
 }
 native.conversations.onSelect(selectConversation);
@@ -327,6 +331,9 @@ const update: NonNullable<StudioHost['update']> = {
   },
   check: async () => (await native.checkForUpdate()) as HostUpdateState | null,
 };
+
+/** The page shows a project (its chat is its conversations); else it is the window's home, or a page that left one. */
+const onProject = () => /^\/projects\/[\w-]+/.test(location.pathname);
 
 /* ── Studio's host ── */
 const mac = native.platform === 'darwin';
@@ -475,19 +482,21 @@ const ready = hello.then((h) => {
     conversationEditor = editor;
     return () => { if (conversationEditor === editor) conversationEditor = null; };
   },
-  onSelectConversation: (projectId: string, select: (id: string | null) => void) => {
+  onSelectConversation: (projectId: string, select: (id: string | null, message?: string) => void) => {
     const action = { projectId, select };
     conversationAction = action;
     if (pendingConversation?.projectId === projectId) {
       const request = pendingConversation;
       pendingConversation = null;
-      select(request.sessionId);
+      select(request.sessionId, request.message);
     }
     return () => { if (conversationAction === action) conversationAction = null; };
   },
   workbench: workbench.get,
   onWorkbench: workbench.on,
   showWorkbench: (projectId: string, id: string) => command?.({ type: 'show-workbench', projectId, workbench: id }),
+  /* a conversation of a project shown in its tab; a new one's first message sent by its chat (the chat at home) */
+  openConversation: (projectId: string, sessionId: string | null, message?: string) => native.conversations.open(projectId, sessionId, message),
   onChatOpen: chatOpenSignal.on,
   onStudioBrowser: native.onStudioBrowser,
   /* Studio failing to start leaves no page to tell: the app shows that itself (src/main.mjs) */

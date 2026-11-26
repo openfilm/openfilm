@@ -242,6 +242,15 @@ export const ko: Words = {
     part: '구간',
     service: '서비스',
   },
+  /* the chat where no project is open (components/HomeChat) */
+  home: {
+    title: "무엇을 만들까요?",
+    note: "프로젝트를 열지 않아도 됩니다. 여기서 말한 내용은 프로젝트 안에 자기 폴더를 받고, 그 내용으로 이름이 붙습니다. 에이전트는 그곳에서 작업합니다.",
+    placeholder: "만들고 싶은 것을 말해 주세요",
+    send: "시작",
+    untitled: "제목 없음",
+    failed: "대화를 시작하지 못했습니다: {error}",
+  },
   project: {
     assets: "에셋",
     backToChat: '채팅으로 돌아가기',

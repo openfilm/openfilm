@@ -621,6 +621,12 @@ export type HostPanel = {
 };
 
 /**
+ * Studio's to the app's chat in the same page, where no project is open (the window's home): take the person's words,
+ * a new conversation begun there (its first message makes a folder of its own: the chat's HomeChat). A window event.
+ */
+export const HOME_CHAT = 'openfilm:home-chat';
+
+/**
  * The panel's width as --host-panel-width on the page, set the moment the app tells it: what sits beside the panel
  * reads it from there, so while the panel's seam is dragged the two move in the same frame, before Studio renders.
  */

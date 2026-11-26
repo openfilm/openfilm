@@ -1,13 +1,15 @@
 /**
  * The desktop window with no project open (a first start, or every tab closed): the same window as a project's page,
  * with no project in it. The sidebar (its search, the projects, the Community, the library, the person's projects and
- * their conversations, the account) and, right of it, one of its pages, the projects when none is asked for: from
- * there a project is made, opened or fetched, and it opens in its tab in front of this. The Community, the library,
- * the person's profile and their creator studio are reached from the sidebar as on a project's page.
+ * their conversations, the account), the app's chat beside it, and, right of them, one of its pages, the projects when
+ * none is asked for: from there a project is made, opened or fetched, and it opens in its tab in front of this. A
+ * conversation begun in the chat here needs no project: its first message makes one, a folder of its own (the chat's
+ * HomeChat). The Community, the library, the person's profile and their creator studio are reached from the sidebar
+ * as on a project's page.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { studioHost } from '@/lib/host';
+import { studioHost, useHostPanel } from '@/lib/host';
 import { useHoverOpen } from '@/lib/hover-open';
 import { openProject } from '@/lib/navigate';
 import { useSidePageHost } from '@/lib/side-page';
@@ -41,11 +43,19 @@ export function DesktopHome() {
   const host = useSidePageHost();
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
   React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
+  /* the app's chat, right of the docked sidebar (told where that ends), the pages beside it */
+  const panel = useHostPanel();
+  const workspaceLeft = projectSidebar.docked ? dockedSidebarWidth(dragged, width) : 0;
+  React.useLayoutEffect(() => {
+    let live = true;
+    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(null, workspaceLeft); });
+    return () => { live = false; };
+  }, [workspaceLeft]);
   const navigation = studioHost?.conversations;
   if (!navigation) return null;
   const frame: DesktopFrame = {
-    projectId: '', projectSidebar, workspaceLeft: projectSidebar.docked ? dockedSidebarWidth(dragged, width) : 0,
-    chat: null, freeGeometry: null, workspacePrefs: { chatSide: 'left' }, layoutEditing: false,
+    projectId: '', projectSidebar, workspaceLeft,
+    chat: panel ? { open: panel.open } : null, freeGeometry: null, workspacePrefs: { chatSide: panel?.side ?? 'left' }, layoutEditing: false,
     projectsOpen, setProjectsOpen, setLoaded: () => {}, toast, settingsOpen, setSettingsOpen,
   };
   return (

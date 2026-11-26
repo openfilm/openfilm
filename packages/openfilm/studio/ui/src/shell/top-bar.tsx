@@ -19,7 +19,7 @@ import { api, ApiError, type ProjectFilm } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
-import { HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
+import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
@@ -346,8 +346,13 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       frame.toast.showError(t('projects.localProjectFailed'));
     }
   };
-  /* a conversation needs a project: with none open (the home), a new project */
-  const newChat = () => { if (home) { void newProject(); return; } showPage(null); void navigation.open(frame.projectId, null); };
+  /* a new conversation: in the project open; with none (the home), in the chat there, whose first message makes a
+     folder of its own (the chat's HomeChat) */
+  const newChat = () => {
+    if (home) { studioHost?.panel?.setOpen(true); window.dispatchEvent(new Event(HOME_CHAT)); return; }
+    showPage(null);
+    void navigation.open(frame.projectId, null);
+  };
   /* a project renamed from the sidebar: the one open here through its page's own state, so its title and folder follow */
   const renameProject = async (id: string, name: string) => {
     const project = await api.rename(id, name);
@@ -363,6 +368,9 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
 
   /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
   const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
+  /* the window's home with its chat open (where a conversation begun makes a folder of its own): its pages are drawn
+     beside the chat's column, as a project's editor is, not over it */
+  const besideChat = home && chatOpen;
   /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
      the button. */
   const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
@@ -388,7 +396,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   </div>;
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
-    className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
+    className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked && !besideChat ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
     {corner}
     {menu}
@@ -422,7 +430,8 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
      Esc not taken in the page closes it */
   const pageHost = <div ref={setSidePageHost} data-side-page-host={page ?? undefined} data-docked={docked || undefined} aria-hidden={!page || undefined}
     className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"
-    style={{ left: workspaceLeft, top: 0, display: page ? undefined : 'none' }}
+    style={{ left: besideChat && !rightChat ? `calc(${workspaceLeft}px + ${HOST_PANEL_WIDTH})` : workspaceLeft, right: besideChat && rightChat ? HOST_PANEL_WIDTH : 0,
+      top: 0, display: page ? undefined : 'none' }}
     onKeyDown={event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as HTMLElement;

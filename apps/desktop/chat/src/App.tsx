@@ -15,6 +15,7 @@ import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components
 import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
+import { HomeChat } from '@/components/HomeChat';
 import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
 import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
@@ -183,6 +184,8 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
       <div className="flex min-h-0 flex-1 flex-col">
         {project && chatReady
           ? <ChatPane key={`${project.id}:${project.path}`} project={project} banners={banners} selection={selection && selection.projectId === project.id ? selection : null} assetsOpen={assetsOpen} assetsOverlay={assetsOverlay} />
+          /* no project open (the window's home): a conversation begun here makes a folder of its own (HomeChat) */
+          : !project && !/^\/projects\//.test(location.pathname) ? <HomeChat banners={banners} />
           : (
             <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)]">
               <div className="flex flex-1 items-center justify-center"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" /></div>
@@ -1243,12 +1246,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId) });
   }, [project.id, shownSessions, sessionId]);
   React.useEffect(() => () => app.publishConversations(null), []);
-  const selectFromNavigation = React.useRef<(id: string | null) => void>(() => {});
-  selectFromNavigation.current = id => {
-    if (id === null) onNewSession();
+  const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
+  selectFromNavigation.current = (id, message) => {
+    if (id === null) { onNewSession(); if (message) setFirstMessage(message); }
     else if (shownSessions.some(session => session.id === id && !session.archived)) onSelectSession(id);
   };
-  React.useEffect(() => app.onSelectConversation(project.id, id => selectFromNavigation.current(id)), [project.id]);
+  React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
+  /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
+     it): put in the composer once the chat is read and the new conversation shows, then sent as the person would */
+  const [firstMessage, setFirstMessage] = React.useState<string | null>(null);
+  const firstPlaced = React.useRef(false);
+  React.useEffect(() => {
+    if (firstMessage == null || !chatRestored || !blank) return;
+    if (!firstPlaced.current) { firstPlaced.current = true; composerRef.current?.setText(firstMessage); return; }
+    if (!latestDraft.current.trim()) return;
+    firstPlaced.current = false;
+    setFirstMessage(null);
+    submitFollowUp();
+  });
   /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
      one that is working is not archived or deleted */
   const editFromNavigation = React.useRef<(id: string, edit: HostConversationEdit) => boolean>(() => false);

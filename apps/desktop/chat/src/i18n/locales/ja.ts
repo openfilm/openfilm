@@ -246,6 +246,15 @@ export const ja: Words = {
     part: 'パート',
     service: 'サービス',
   },
+  /* the chat where no project is open (components/HomeChat) */
+  home: {
+    title: "何を作りますか？",
+    note: "プロジェクトを開いていなくても大丈夫です。ここで話したことにはプロジェクトの中に専用のフォルダーが作られ、その内容から名前が付きます。エージェントはそこで作業します。",
+    placeholder: "作りたいものを入力",
+    send: "始める",
+    untitled: "無題",
+    failed: "会話を始められませんでした：{error}",
+  },
   project: {
     assets: "素材",
     backToChat: 'チャットに戻る',

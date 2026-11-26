@@ -247,6 +247,15 @@ export const enUS = {
     part: 'Part',
     service: 'Service',
   },
+  /* the chat where no project is open (components/HomeChat) */
+  home: {
+    title: "What will you make?",
+    note: "No project needs to be open: what you say here gets a folder of its own among your projects, named from it, and the agent works there.",
+    placeholder: "Say what you want to make",
+    send: "Start",
+    untitled: "Untitled",
+    failed: "Couldn’t start the conversation: {error}",
+  },
   project: {
     assets: "Assets",
     backToChat: 'Back to chat',

@@ -246,6 +246,15 @@ export const zhCN: Words = {
     part: '片段',
     service: '服务',
   },
+  /* the chat where no project is open (components/HomeChat) */
+  home: {
+    title: "想做点什么？",
+    note: "不用先打开项目：在这里说的话会在你的项目里得到一个自己的文件夹，用它起名，智能体就在那里干活。",
+    placeholder: "说说你想做什么",
+    send: "开始",
+    untitled: "未命名",
+    failed: "没能开始对话：{error}",
+  },
   project: {
     assets: "素材",
     backToChat: '返回到对话',
