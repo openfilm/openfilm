@@ -25,6 +25,8 @@ const old = (root, ...rels) => { const then = new Date(Date.now() - 3600_000); f
 /** A project with media, a link to media kept elsewhere, versions, a conversation, and a cache of every kind. */
 async function project(name) {
   const { path: root, id } = await createProject(name);
+  /* a film in it (a new project has none yet: src/project-folder.mjs) */
+  writeFileSync(join(root, 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   const before = (await projectUsage(root)).total;
   put(root, 'assets/a.mp4', 1000);
   const nas = realpathSync(mkdtempSync(join(tmpdir(), 'of-storage-nas-')));

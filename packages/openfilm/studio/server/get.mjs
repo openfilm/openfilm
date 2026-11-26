@@ -33,7 +33,8 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { createHash } from 'node:crypto';
 import { mediaTransfer } from './media-transfer.mjs';
 import { fileURLToPath } from 'node:url';
-import { FILM_FILE, clipKind } from '../../src/film-doc.mjs';
+import { clipKind } from '../../src/film-doc.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 import { spokenLines } from './captions.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';
 import { readable } from './files.mjs';
@@ -977,7 +978,7 @@ export async function getRoute(req, res, parts, asks, made) {
   if ((parts[0] === 'pending' || parts[0] === 'recover') && parts.length === 1 && req.method === 'POST') {
     const folder = /** @type {{ folder?: unknown }} */ (await readJson(req) ?? {}).folder;
     const root = resolve(String(folder ?? ''));
-    if (!(await stat(join(root, FILM_FILE)).catch(() => null))?.isFile()) throw new HttpError(400, 'folder: a project');
+    if (!isProjectFolder(root)) throw new HttpError(400, 'folder: a project');
     return json(res, 200, parts[0] === 'pending' ? { runs: await pendingRuns(root) } : await recoverRuns(root, made ? { made } : {}));
   }
   if (parts.length || req.method !== 'POST') throw new HttpError(404, 'no such API');
@@ -987,7 +988,8 @@ export async function getRoute(req, res, parts, asks, made) {
   res.once('close', () => { if (!res.writableEnded) controller.abort(); });
   try {
     const root = resolve(String(body.folder ?? ''));
-    if (!(await stat(join(root, FILM_FILE)).catch(() => null))?.isFile()) throw usage(`${root} is not a project; \`openfilm open\` makes one`);
+    /* a project, film or none (src/project-folder.mjs): media is made for one with no film yet too */
+    if (!isProjectFolder(root)) throw usage(`${root} is not a project; \`openfilm open\` makes one`);
     const given = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? /** @type {Record<string, unknown>} */ (body.args) : {};
     const text = await runGet(root, String(body.verb ?? ''), given, {
       ...(typeof body.via === 'string' && body.via ? { via: body.via } : {}),

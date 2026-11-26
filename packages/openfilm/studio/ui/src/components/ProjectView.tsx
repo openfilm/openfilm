@@ -29,7 +29,7 @@ import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type 
 import { coversApi, coverThumb, type CoverList } from '@/lib/covers';
 import { CoverDesigner } from './cover/CoverDesigner';
 import { useLanguage, useT } from '@/i18n';
-import { useFilm, type OutsideStep, type Step } from '@/editor/use-film';
+import { emptyFilm, useFilm, type OutsideStep, type Step } from '@/editor/use-film';
 import { Player } from '@/editor/player';
 import { Preview, type FilmInfo, type PlayedReport, type PreviewHandle } from '@/editor/Preview';
 import { usePreviewRenders } from '@/editor/use-preview-renders';
@@ -280,11 +280,22 @@ export function ProjectView({ projectId, onProject }: {
      workbench kept in a box of its own (the canvas) is shown over it */
   const motionOpen = nowShown === 'motion';
   const keptOver = keptOpen != null;
-  /** film.html is missing from the folder (an agent writing it again, or it lost): said on the picture until it is back */
-  const [filmMissing, setFilmMissing] = React.useState(false);
+  /**
+   * film.html not in the folder: `none`, the project has no film yet (it was not there as the project opened, nor since:
+   * a project need not have one, src/project-folder.mjs): an empty film is edited, the first edit written starts it, and
+   * the picture offers to start it; `gone`, it was there and went (an agent writing it again, or it lost): said on the
+   * picture until it is back, and edits wait. Null: it is there.
+   */
+  const [filmMissing, setFilmMissing] = React.useState<'none' | 'gone' | null>(null);
+  const filmNoneRef = React.useRef(false);
+  filmNoneRef.current = filmMissing === 'none';
   /* what the shell's first read of the project said of film.html, taken as it is drawn (never painted before it is) */
   const [firstReadSeen, setFirstReadSeen] = React.useState<typeof firstRead>(null);
-  if (firstRead && firstRead !== firstReadSeen) { setFirstReadSeen(firstRead); setFilmMissing(Boolean(firstRead.filmMissing)); }
+  if (firstRead && firstRead !== firstReadSeen) {
+    setFirstReadSeen(firstRead);
+    filmNoneRef.current = Boolean(firstRead.filmMissing);
+    setFilmMissing(firstRead.filmMissing ? 'none' : null);
+  }
   /** why the picture could not draw the film (shown on the stage; the timeline then places clips by film.html alone) */
   const [previewError, setPreviewError] = React.useState<string | null>(null);
   const previewErrorRef = React.useRef(previewError);
@@ -300,7 +311,7 @@ export function ProjectView({ projectId, onProject }: {
       if (previewErrorRef.current && (event.type === 'film' || event.type === 'files')) { preview.current?.reload?.(); }
       /* film.html alone gone: the project stays open (an agent at work in it goes on), and the picture says so until
          the film is back; a page opened while it was missing reads it then */
-      if (event.type === 'film-missing') { setFilmMissing(true); return; }
+      if (event.type === 'film-missing') { setFilmMissing((was) => (was === 'none' ? 'none' : 'gone')); return; }
       if (event.type !== 'files') return;
       /* a page, or a file pages use, changed on disk: the picture is drawn from them again. So is a media file a clip
          plays, made again in place (a render written over the last one): its element would go on playing what it
@@ -326,8 +337,10 @@ export function ProjectView({ projectId, onProject }: {
   const [undone, setUndone] = React.useState<PersonEdit[]>([]);
   const personSteps = React.useRef<readonly Step[]>([]);
   const settledEdits = React.useRef(new Set<PersonEdit>());
-  /* the film as loaded: a new project name (a rename, or the snapshot a reconnecting page is sent) leaves it as it is */
-  const initial = React.useMemo(() => (loaded?.doc && loaded.value ? { value: loaded.value, rev: loaded.rev } : null), [loaded?.doc, loaded?.value, loaded?.rev]);
+  /* the film as loaded: a new project name (a rename, or the snapshot a reconnecting page is sent) leaves it as it is;
+     a project with no film yet has an empty one */
+  const initial = React.useMemo(() => (loaded?.doc && loaded.value ? { value: loaded.value, rev: loaded.rev }
+    : loaded?.filmMissing ? { value: emptyFilm(), rev: loaded.rev } : null), [loaded?.doc, loaded?.value, loaded?.rev, loaded?.filmMissing]);
   React.useEffect(() => { if (initial) lastServerDoc.current = initial.value; }, [initial]);
   /* the film with every edit made here, at once: an edit begun before the one before it was drawn (a color typed,
      then a stroke added with the same click) starts from it, not from the film before it */
@@ -354,8 +367,8 @@ export function ProjectView({ projectId, onProject }: {
     }
   }, []), (latest) => {
     adoptFilm(latest);
-    setFilmMissing(Boolean(latest.filmMissing));
-  }, { presentOnDraw: true, editUnavailable: t('project.filmBroken') });
+    setFilmMissing((was) => (!latest.filmMissing ? null : was === 'none' ? 'none' : 'gone'));
+  }, { presentOnDraw: true, editUnavailable: t('project.filmBroken'), noFilmYet: () => filmNoneRef.current });
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
   const { candidate, present } = film;
@@ -4848,8 +4861,16 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => { if (awaitingFiles) void listFiles(); }, [awaitingFiles, rawListing, listFiles]);
   /* while an agent changes the film, a file gone is on its way: its clips wait, and the viewer says nothing of it */
   const agentWorking = useAgentWorking();
-  const unreadableFilm = film.broken ?? (!film.film && loaded && !loaded.doc ? loaded : null);
-  const filmProblem = filmMissing ? 'missing' : unreadableFilm?.rev ?? null;
+  const unreadableFilm = film.broken ?? (!film.film && loaded && !loaded.doc && !loaded.filmMissing ? loaded : null);
+  const filmProblem = filmMissing === 'gone' ? 'missing' : unreadableFilm?.rev ?? null;
+  /* the film started as it is (empty): film.html written, so an agent and every tool see the project's film */
+  const [startingFilm, setStartingFilm] = React.useState(false);
+  const startFilm = React.useCallback(async () => {
+    setStartingFilm(true);
+    try { await api.startFilm(projectId); }
+    catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); }
+    finally { setStartingFilm(false); }
+  }, [projectId, toast]);
   const showFilmProblem = useSettledProblem(filmProblem, agentWorking);
   const timelineTrouble = React.useMemo(() => (agentWorking && [...mediaTrouble.values()].includes('missing')
     ? new Map([...mediaTrouble].map(([src, why]) => [src, why === 'missing' ? 'waiting' as const : why])) : mediaTrouble), [agentWorking, mediaTrouble]);
@@ -5902,9 +5923,17 @@ export function ProjectView({ projectId, onProject }: {
                       <span className="rounded-md bg-[var(--bg-raised)] px-2.5 py-1 text-[12.5px] text-[var(--text)] shadow-sm">{t('project.dropOnPicture')}</span>
                     </div>
                   ) : null}
-                  {showFilmProblem && filmMissing ? (
+                  {showFilmProblem && filmMissing === 'gone' ? (
                     <div data-film-missing="" className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
                       <p role="status" className="max-w-[min(30rem,90%)] rounded-lg bg-black/70 px-3.5 py-2 text-center text-[12.5px] leading-snug text-white/90">{t('project.filmMissing')}</p>
+                    </div>
+                  ) : null}
+                  {/* no film yet: an empty one is edited (what is put on the timeline starts it), or started here as it is */}
+                  {filmMissing === 'none' && !timelineTracks.some((track) => track.blocks.length) ? (
+                    <div data-film-none="" className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                      <p role="status" className="max-w-[min(26rem,90%)] text-[13px] leading-relaxed text-white/80">{t('project.noFilmYet')}</p>
+                      <button type="button" data-start-film="" disabled={startingFilm} onClick={() => void startFilm()}
+                        className="pointer-events-auto rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition hover:brightness-110 disabled:opacity-60">{t('project.startFilm')}</button>
                     </div>
                   ) : null}
                   {value ? (
@@ -6041,7 +6070,7 @@ export function ProjectView({ projectId, onProject }: {
                     filmProblem ? null : <p className="max-w-[280px] text-center text-[12.5px] text-[var(--text-faint)]">{t('project.filmEmptyHint')}</p>
                   )}
                 </div>
-                {showFilmProblem && !filmMissing && unreadableFilm ? (
+                {showFilmProblem && filmMissing !== 'gone' && unreadableFilm ? (
                   <div data-film-broken="" className="mx-2 mb-1 flex items-start gap-2 rounded-md border border-[var(--warn)] px-2.5 py-1.5 text-[12px] leading-snug text-[var(--text)]">
                     <TriangleAlert size={14} className="mt-px shrink-0 text-[var(--warn)]" aria-hidden />
                     <div className="min-w-0">

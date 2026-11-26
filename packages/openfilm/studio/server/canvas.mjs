@@ -31,7 +31,7 @@
  */
 import { mkdir, open, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { FILM_FILE } from '../../src/film-doc.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 import { WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../src/canvas-attachments.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError, json, readJson } from './http.mjs';
@@ -605,7 +605,8 @@ export async function agentCanvasRoute(req, res, changed) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');
   const body = /** @type {{ folder?: unknown, ops?: unknown, by?: unknown }} */ (await readJson(req));
   const root = resolve(String(body.folder ?? ''));
-  if (!(await stat(join(root, FILM_FILE)).catch(() => null))?.isFile()) return json(res, 200, { ok: false, code: 2, text: `${root} is not a project; \`openfilm open\` makes one` });
+  /* a project, film or none (src/project-folder.mjs): a board needs no film */
+  if (!isProjectFolder(root)) return json(res, 200, { ok: false, code: 2, text: `${root} is not a project; \`openfilm open\` makes one` });
   /* the board the person has in front of them */
   const showing = shown.get(root);
   const board = showing && (await isBoard(root, showing)) ? showing : MAIN_BOARD;

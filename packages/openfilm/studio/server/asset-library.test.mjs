@@ -252,14 +252,15 @@ test('disconnected folders keep last-seen media, reconnect under the same identi
 test('adding an asset is idempotent, leaves the timeline unchanged, and the editor reuses the chosen copy', async () =>
   fixture(async ({ call }) => {
     const { project } = await call('projects', 'POST', { name: 'Library test' });
-    const film = await readFile(join(project.path, 'film.html'), 'utf8');
+    /* a new project has no film yet (src/project-folder.mjs): taking a thing of the library writes none */
+    const film = await readFile(join(project.path, 'film.html'), 'utf8').catch(() => null);
     const first = await call(`projects/${project.id}/library/add`, 'POST', { path: 'saved/logo.svg', mode: 'copy' });
     assert.ok(first.taken.path.startsWith('assets/'));
     assert.equal((await lstat(join(project.path, first.taken.path))).isSymbolicLink(), false);
     const again = await call(`projects/${project.id}/library/add`, 'POST', { path: 'saved/logo.svg', mode: 'link' });
     assert.deepEqual(again, first, 'an existing binding is not silently changed from copy to reference');
     assert.deepEqual(await call(`projects/${project.id}/saved/take`, 'POST', { path: 'saved/logo.svg' }), first.taken);
-    assert.equal(await readFile(join(project.path, 'film.html'), 'utf8'), film);
+    assert.equal(await readFile(join(project.path, 'film.html'), 'utf8').catch(() => null), film);
     assert.equal((await readdir(join(project.path, 'assets'))).filter((name) => name.endsWith('.svg')).length, 1);
     const usage = await call('saved/usage?path=saved%2Flogo.svg');
     assert.deepEqual(

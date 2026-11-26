@@ -1,15 +1,15 @@
 // @ts-check
 /**
  * The folders under the home folder, for the web editor's "Open folder…" (a browser cannot give a folder's path): one
- * folder's subfolders at a time, each marked when it holds a film.html. Nothing outside the home folder is shown, by
+ * folder's subfolders at a time, each marked when it is a project (src/project-folder.mjs: one Studio has, or one
+ * holding a film.html). Nothing outside the home folder is shown, by
  * any path or link: a link to a folder outside it is left out, and a path that resolves outside it is refused.
  * Hidden folders are left out; a folder this account cannot read is refused, as the system refuses it.
  */
-import { existsSync } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { FILM_FILE } from '../../src/film-doc.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 
 export class BrowseError extends Error {
   /** @param {string} message @param {number} status @param {string} code */
@@ -34,7 +34,7 @@ const denied = (e) => ['EACCES', 'EPERM'].includes(/** @type {NodeJS.ErrnoExcept
 
 /**
  * One folder's subfolders. `path`: a folder under `root` (none: `root` itself). Answers the folder by its real path,
- * its parent (null at the root), whether it holds a film, and its folders, sorted by name.
+ * its parent (null at the root), whether it is a project, and its folders, sorted by name.
  * @param {string | null | undefined} path @param {{ root?: string }} [options]
  */
 export async function browseFolder(path, { root = homedir() } = {}) {
@@ -54,7 +54,7 @@ export async function browseFolder(path, { root = homedir() } = {}) {
     if (denied(e)) throw new BrowseError('You do not have permission to open this folder.', 403, 'denied');
     throw e;
   }
-  /** @type {{ name: string, path: string, film: boolean }[]} */
+  /** @type {{ name: string, path: string, project: boolean }[]} */
   const folders = [];
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
@@ -64,7 +64,7 @@ export async function browseFolder(path, { root = homedir() } = {}) {
       const target = await realpath(at).catch(() => null);
       if (!target || !within(top, target) || !(await stat(target).then((s) => s.isDirectory(), () => false))) continue;
     } else if (!entry.isDirectory()) continue;
-    folders.push({ name: entry.name, path: at, film: existsSync(join(at, FILM_FILE)) });
+    folders.push({ name: entry.name, path: at, project: isProjectFolder(at) });
   }
   folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
   return {
@@ -72,7 +72,7 @@ export async function browseFolder(path, { root = homedir() } = {}) {
     root: top,
     parent: real === top ? null : dirname(real),
     name: basename(real),
-    film: existsSync(join(real, FILM_FILE)),
+    project: isProjectFolder(real),
     folders: folders.slice(0, MOST),
     more: folders.length > MOST,
   };

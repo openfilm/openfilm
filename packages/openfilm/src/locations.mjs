@@ -14,6 +14,7 @@
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isProjectFolder } from './project-folder.mjs';
 
 /** Studio's own home (its settings and keys, not the person's work): OPENFILM_HOME, else ~/.openfilm. */
 export const studioHomeDir = () => process.env.OPENFILM_HOME || join(homedir(), '.openfilm');
@@ -92,15 +93,15 @@ export function chooseFolder(key, value) {
 export const libraryRoot = () => chosenFolder('projectsFolder') ?? libraryDefault();
 
 /**
- * The projects in a library, by full path: its folders that hold a film (film.html, or Studio's `.film/id` for one
- * that lost it), not hidden ones. Nothing deeper: a project is a folder of the library.
+ * The projects in a library, by full path: its folders that are projects (src/project-folder.mjs: Studio's `.film/id`,
+ * or a film.html), not hidden ones. Nothing deeper: a project is a folder of the library.
  */
 export function libraryProjects(root = libraryRoot(), saved = savedRoot()) {
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
       .map((d) => join(root, d.name))
-      .filter((folder) => relative(folder, saved) !== '' && (existsSync(join(folder, 'film.html')) || existsSync(join(folder, '.film', 'id'))));
+      .filter((folder) => relative(folder, saved) !== '' && isProjectFolder(folder));
   } catch {
     return [];
   }

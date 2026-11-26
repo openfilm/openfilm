@@ -27,12 +27,12 @@ const api = async (path, { method = 'GET', body } = {}) => {
   return { status: res.status, body: await res.json() };
 };
 
-test('a folder is opened only when it holds a film (create false); a folder without one is said with its code', async () => {
+test('a folder is opened only when it is a project (create false); one that is not is said with its code', async () => {
   const plain = join(scratch, 'plain');
   mkdirSync(plain);
   const asked = await api('projects', { method: 'POST', body: { path: plain, create: false } });
-  assert.deepEqual([asked.status, asked.body.code], [409, 'no-film']);
-  /* the person said yes: a film is started there */
+  assert.deepEqual([asked.status, asked.body.code], [409, 'not-project']);
+  /* the person said yes: it is made a project (src/project-folder.mjs), no film written */
   const started = await api('projects', { method: 'POST', body: { path: plain } });
   assert.equal(started.status, 200);
   assert.equal(started.body.project.name, 'plain');

@@ -375,3 +375,18 @@ test('film.html deleted for good: the notice stays, the history lists its versio
   await notice(page).waitFor({ state: 'detached', timeout: 5000 });
   assert.equal(new URL(page.url()).pathname, address);
 });
+
+test('a project with no film yet: the edit offers to start one, an empty film shown meanwhile, nothing written until it is', { timeout: 60_000 }, async (t) => {
+  /* a project need not have a film (src/project-folder.mjs): this one never had one */
+  const { root, page } = await open(t, 'No film yet', async ({ root: folder }) => { await unlink(join(folder, 'film.html')); });
+  const offer = page.locator('[data-film-none]');
+  await offer.waitFor({ state: 'visible', timeout: 10_000 });
+  assert.match(await offer.innerText(), /This project has no film yet/);
+  assert.equal(await notice(page).count(), 0, 'not said to be missing: it never was there');
+  await page.waitForTimeout(1500);
+  assert.equal(existsSync(join(root, 'film.html')), false, 'nothing written by opening it');
+  await page.locator('[data-start-film]').click();
+  await offer.waitFor({ state: 'detached', timeout: 10_000 });
+  assert.deepEqual(readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value, { stage: { w: 1920, h: 1080 }, tracks: [] });
+  assert.equal(await notice(page).count(), 0);
+});

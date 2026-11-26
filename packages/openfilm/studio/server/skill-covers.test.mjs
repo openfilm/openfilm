@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { filmHtml } from '../../src/film-doc.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addSkills } from '../../src/skills.mjs';
@@ -166,6 +167,8 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
     method, headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
   });
   const project = (await (await api('/api/projects', { method: 'POST', body: { path: join(root, 'film') } })).json()).project;
+  /* a film in it (a new project has none yet: src/project-folder.mjs), which the plugins' pages read and write */
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
   const listed = async (query = `?project=${project.id}`) => (await (await api(`/api/skills${query}`)).json()).skills;
   const board = (await listed()).find((k) => k.uid === 'local/board');
   assert.equal((await listed()).find((k) => k.uid === 'local/plain').surface, undefined);

@@ -32,8 +32,8 @@ test('a folder\'s folders, sorted, hidden ones and files left out, film folders 
   assert.deepEqual(top.folders.map((f) => f.name), ['Desktop', 'Films', 'films-link']);
   const films = await browseFolder(join(root, 'Films'), { root });
   assert.equal(films.parent, root);
-  assert.deepEqual(films.folders.map((f) => [f.name, f.film]), [['Launch', true], ['notes', false]]);
-  assert.equal((await browseFolder(join(root, 'Films', 'Launch'), { root })).film, true);
+  assert.deepEqual(films.folders.map((f) => [f.name, f.project]), [['Launch', true], ['notes', false]]);
+  assert.equal((await browseFolder(join(root, 'Films', 'Launch'), { root })).project, true);
 });
 
 test('nothing outside the home folder: not by a path, a .. or a link', async () => {

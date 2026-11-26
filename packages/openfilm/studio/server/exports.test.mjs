@@ -1857,6 +1857,11 @@ test('the API: where exports go and what can be made here; several at once; open
       method, headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
     });
     const { project } = await (await api('/projects', { method: 'POST', body: { path: join(scratch, 'Api') } })).json();
+    /* a new project has no film yet (src/project-folder.mjs): its film is not exported until it has one */
+    const none = await api(`/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } });
+    assert.equal(none.status, 409);
+    assert.equal((await none.json()).code, 'no-film');
+    writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
     const listed = await (await api(`/projects/${project.id}/exports`)).json();
     assert.deepEqual(listed.exports, []);
     assert.equal(listed.folder, exportsRoot());

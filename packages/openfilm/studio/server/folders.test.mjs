@@ -72,6 +72,9 @@ test('deleting a folder answers the projects that were in it; deleting those mov
 test('the film\'s length is listed once Studio has learnt it, and only while film.html is unchanged', async () => {
   const { body: { project } } = await api('projects', { method: 'POST', body: { name: 'Long' } });
   const film = join(project.path, 'film.html');
+  /* a new project has no film yet (src/project-folder.mjs), nor a length: this one is given one */
+  assert.equal((await api('projects')).body.projects.find((p) => p.id === project.id).duration, undefined);
+  writeFileSync(film, JSON.stringify({ stage: { w: 1920, h: 1080 }, tracks: [] }));
   const stat = statSync(film);
   mkdirSync(join(project.path, '.film', 'cache'), { recursive: true });
   writeFileSync(join(project.path, '.film', 'cache', 'film-duration.json'), JSON.stringify({ film: `${stat.mtimeMs}:${stat.size}`, duration: 12.5 }));

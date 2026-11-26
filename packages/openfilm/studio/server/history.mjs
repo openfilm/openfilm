@@ -188,8 +188,8 @@ const NOT_KEPT = /(^|\/)(\.[^/]*|node_modules|dist|build)(\/|$)/;
  * @param {string} root @returns {Promise<Map<string, number>>}
  */
 export async function versionFiles(root) {
+  /* the film and what it uses, when it has one; a project with no film yet (src/project-folder.mjs) is kept all the same */
   const held = await filmClosure(folderView(root));
-  if (!held.size) return held;
   for (const [path, size] of await projectFiles(root)) {
     if (!held.has(path) && !isMediaFile(path) && size <= UNUSED_MAX && !NOT_KEPT.test(path)) held.set(path, size);
   }
@@ -356,8 +356,8 @@ const LISTED = 500;
 /**
  * Where the history is: the version checked out (null: none yet), and what the folder holds that it does not: the
  * files added, modified and deleted, and what that does to the film (null: nothing). A project never saved holds all
- * it has as changes. `filmMissing`: the folder has no film.html, so all the version holds counts as deleted, and
- * restoreFilm is how it comes back.
+ * it has as changes. `filmMissing`: the folder has lost the film.html the version holds (filmLost), and restoreFilm is
+ * how it comes back; a project with no film yet has none to lose.
  * @param {string} root @param {Options} [o] @returns {Promise<Status>}
  */
 export function status(root, { onProgress } = {}) {
@@ -368,12 +368,23 @@ export function status(root, { onProgress } = {}) {
     const changes = files.length
       ? { count: files.length, summary: await summarize(root, head, null, files.map((p) => p.path)), files: files.slice(0, LISTED) }
       : null;
-    return { head, branch: head ? (await currentBranch(root)) || null : 'main', changes, ...(filmIsMissing(root) ? { filmMissing: true } : {}) };
+    return { head, branch: head ? (await currentBranch(root)) || null : 'main', changes, ...(await filmLost(root) ? { filmMissing: true } : {}) };
   });
 }
 
-/** Whether the folder at `root` has no film.html (a version then holds none of its files: versionFiles). */
+/** Whether the folder at `root` has no film.html. */
 const filmIsMissing = (/** @type {string} */ root) => !statSync(join(root, FILM_FILE), { throwIfNoEntry: false })?.isFile();
+
+/**
+ * Whether the folder's film is lost: film.html is not there, and the version checked out holds one. A project with no
+ * film yet (src/project-folder.mjs) has none to lose: its versions hold what it has (its boards, its notes).
+ * @param {string} root
+ */
+async function filmLost(root) {
+  if (!filmIsMissing(root)) return false;
+  const head = await headOf(root);
+  return Boolean(head && (await git(root, ['ls-tree', '--name-only', head, '--', FILM_FILE]).catch(() => '')).trim());
+}
 
 /**
  * What a version is, as its trailer says: `named` (saved by the person with a message), `saved` (by the person,
@@ -587,13 +598,13 @@ async function commitFolder(repo, kind, text, progress) {
 /**
  * Commit the folder as a version. By the person: `message` is theirs (none: 'saved'); with nothing changed it is
  * refused ('nothing'). On its own (`kind` 'auto' or 'agent'): null unless the film changed (filmChanged). Returns the
- * version. Without film.html there is none to save (it would hold nothing: versionFiles): refused ('missing-film'), and
- * on its own, null.
+ * version. Without the film.html the version checked out holds (lost: filmLost), refused ('missing-film'), and on its
+ * own, null: restoreFilm brings it back first. A project with no film yet is saved as it is.
  * @param {string} root @param {{ message?: string, kind?: 'auto' | 'agent' } & Options} [o] @returns {Promise<string | null>}
  */
 export function saveVersion(root, { message = '', kind, onProgress } = {}) {
   return queued(root, async () => {
-    if (filmIsMissing(root)) {
+    if (await filmLost(root)) {
       if (kind) return null;
       throw new HistoryError('film.html is missing, so there is nothing to save: restore it first', 409, 'missing-film');
     }

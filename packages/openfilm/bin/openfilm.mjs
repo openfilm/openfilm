@@ -30,10 +30,11 @@ ${[
 const COMMAND_HELP = {
   open: `openfilm open [folder | url]
 
-  folder   a new film: a folder named after it (made if missing); or an existing project
-           A folder that is not a project yet gets an empty film.html, 1920 × 1080 (its viewport <meta>) with no
-           tracks; nothing else is created. Not a code project
-           (package.json, Cargo.toml, go.mod, pyproject.toml…): the film gets a folder of its own inside it.
+  folder   a new project: a folder named after it (made if missing); or an existing project
+           A folder that is not a project yet becomes one (Studio keeps its id in .film/); nothing of the work is
+           written: it has no film until film.html is written (the edit starts it, or an agent writes it). Not a
+           code project (package.json, Cargo.toml, go.mod, pyproject.toml…): the project gets a folder of its own
+           inside it.
   url      a film on GitHub or GitLab: a repository (https://github.com/owner/repo) or a folder in one
            (…/tree/main/<folder>), copied into the projects library without its git history, then opened
   without  the project around the current folder, else the one opened last, else Studio's projects (where the
@@ -152,10 +153,7 @@ const OF_SKILL = /** @type {Record<string, string>} */ ({ look: 'film', render: 
 const skillThere = async (/** @type {string} */ cmd) => {
   const skill = OF_SKILL[cmd];
   if (!skill) return true;
-  const { existsSync } = await import('node:fs');
-  const { dirname, join } = await import('node:path');
-  let project = null;
-  for (let up = process.cwd(); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, 'film.html'))) { project = up; break; }
+  const project = (await import('../src/project-folder.mjs')).projectAround(process.cwd());
   if ((await import('../src/skills.mjs')).skillGiven(skill, { project })) return true;
   console.error(`${RUN} ${cmd}: ${cmd} is the ${skill === 'film' ? 'film\'s' : 'media\'s'}, and no plugin on uses it now: the person turns one on under Mine in Community (the edit, for one), the button beside the chat's "+".`);
   return false;
@@ -237,8 +235,9 @@ if (ofPlugin != null) {
   };
   /**
    * Show a project in Studio; `.film/opened` marks a project Studio has shown. A folder named is made a project when it is
-   * not one; with none, the project around the current folder, else the one opened last: the current folder (a code
-   * repository, the home folder) is never made a project unasked.
+   * not one (Studio gives it an id: src/project-folder.mjs; no film is written: the edit starts one when the film is
+   * first written); with none, the project around the current folder, else the one opened last: the current folder (a
+   * code repository, the home folder) is never made a project unasked.
    * @param {string | null} folder
    */
   async function open(folder) {
@@ -250,7 +249,8 @@ if (ofPlugin != null) {
     }
     const { openInStudio } = await import('../studio/client.mjs');
     const { existsSync, mkdirSync, statSync, writeFileSync } = await import('node:fs');
-    const { dirname, join, resolve } = await import('node:path');
+    const { join, resolve } = await import('node:path');
+    const { isProjectFolder, projectAround } = await import('../src/project-folder.mjs');
     const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
     /* a person at a terminal has no browser of an agent's: theirs opens at once */
     const now = !process.env.OPENFILM_NO_BROWSER && Boolean(process.stdout.isTTY && process.stdin.isTTY);
@@ -258,16 +258,14 @@ if (ofPlugin != null) {
     if (!existsSync(new URL('../studio/ui/dist/index.html', import.meta.url))) {
       console.error('Studio\'s editor is not built in this checkout: run `npm run build:ui` (npm install does it).');
     }
-    /** the project `from` is in (it, or a folder above it), if any */
-    const around = (from) => { for (let up = from; up !== dirname(up); up = dirname(up)) if (existsSync(join(up, 'film.html'))) return up; return null; };
-    let asked = folder == null ? around(process.cwd()) : resolve(folder);
+    let asked = folder == null ? projectAround(process.cwd()) : resolve(folder);
     if (asked && existsSync(asked) && !statSync(asked).isDirectory()) return { ok: false, usage: true, lines: [`${RUN} open: ${asked} is a file; a project is a folder`] };
     /* a folder inside a project (scenes/, assets/) is the project around it, as look and render take it */
-    if (asked && existsSync(asked) && !existsSync(join(asked, 'film.html'))) asked = around(asked) ?? asked;
+    if (asked && existsSync(asked) && !isProjectFolder(asked)) asked = projectAround(asked) ?? asked;
     /* a code project is not a film: the film gets a folder of its own (a folder of media kept in git is fine) */
     const MANIFESTS = ['package.json', 'Cargo.toml', 'go.mod', 'pyproject.toml', 'requirements.txt', 'Gemfile', 'pom.xml', 'build.gradle', 'composer.json', 'Package.swift'];
     const code = (dir) => MANIFESTS.some((name) => existsSync(join(dir, name)));
-    if (asked && existsSync(asked) && !existsSync(join(asked, 'film.html')) && code(asked)) {
+    if (asked && existsSync(asked) && !isProjectFolder(asked) && code(asked)) {
       return { ok: false, usage: true, lines: [`${RUN} open: ${asked} is a code project, not a film; give the film a folder of its own: \`${RUN} open <name>\` makes <name>/ here`] };
     }
     try {

@@ -28,7 +28,8 @@ import { Worker } from 'node:worker_threads';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { GL_COUNT, HOST_FLAG, folderFiles } from '../../src/host.mjs';
 import { readableLink, referenceSource } from '../../src/media-links.mjs';
-import { clipKind } from '../../src/film-doc.mjs';
+import { DEFAULT_STAGE, clipKind, filmHtml } from '../../src/film-doc.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { readPrefs } from './prefs.mjs';
 import { onUndecoded, readyProxy, undecodable, undecodedNow } from './proxies.mjs';
@@ -121,6 +122,9 @@ export function servable(root, plain) {
   return !back || !back.split(sep).some((part) => part.startsWith('.'));
 }
 
+/** The film a project with none yet is previewed as: empty, at the stage's first size. */
+const NO_FILM = filmHtml({ stage: { ...DEFAULT_STAGE }, tracks: [] });
+
 /**
  * The film origin's server, not listening yet: the files of the folder each token reaches (`rootOf`, null for none),
  * answered as the module's head says. `editorOrigin`: the only origin its pages answer, and that may read them.
@@ -142,6 +146,9 @@ export function filmServer({ editorOrigin, rootOf }) {
     inject: `<script>${HOST_FLAG}${GL_COUNT}${PAGE_SCALE}</script>${scripts(BRIDGE)}`,
     timelineInject: `<script>${HOST_FLAG}</script>${scripts(BRIDGE, STAGE)}`,
     staleRevisionPage: `<!doctype html>${scripts("parent.postMessage({ source: 'openfilm-film', type: 'revision-stale' }, __EDITOR__);")}`,
+    /* a project with no film yet (src/project-folder.mjs): the preview plays an empty one, which the edit fills as it
+       starts the film; nothing is written. Only a project's own folder: a version's snapshot cleared is not found */
+    ...(isProjectFolder(root) ? { noFilm: NO_FILM } : {}),
     headers: policy(),
     /* heavy footage is played from its proxy once it is made, while proxies are on, and footage the editor's browser
        does not decode whether they are or not (proxies.mjs); else from a copy made for footage a render's browser does

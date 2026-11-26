@@ -381,14 +381,14 @@ export function ProjectsPopover({
 
   /** The card may have gone since the last refresh: check before opening a tab or entering the editor. */
   async function openListed(project: LibraryProject) {
-    if (project.missing) { lib.flash(t(project.missingReason === 'film' ? 'projects.missingFilmOpen' : 'projects.missingOpen')); return; }
+    if (project.missing) { lib.flash(t('projects.missingOpen')); return; }
     setBusy('opening');
     try {
       const { project: current } = await within(api.opened(project.id), LIST_WAIT_MS);
       if (current.missing) {
         setBusy(null);
         lib.retryLoad();
-        lib.flash(t(current.missingReason === 'film' ? 'projects.missingFilmOpen' : 'projects.missingOpen'));
+        lib.flash(t('projects.missingOpen'));
         return;
       }
       go(project.id, 'opening');
@@ -396,7 +396,7 @@ export function ProjectsPopover({
       setBusy(null);
       lib.retryLoad();
       lib.flash(e instanceof ApiError && (e.status === 404 || e.status === 410)
-        ? t(e.body.code === 'missing-film' ? 'projects.missingFilmOpen' : 'projects.missingOpen')
+        ? t('projects.missingOpen')
         : t('projects.openFolderFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
     }
   }
@@ -463,8 +463,8 @@ export function ProjectsPopover({
   }
 
   /**
-   * A folder picked: opened when it holds a film; one without is asked about first (`start`: the person already chose
-   * to start a film there). Throws what to say.
+   * A folder picked: opened when it is a project already (src/project-folder.mjs); one that is not is asked about first
+   * (`start`: the person already chose to make it one). Throws what to say.
    */
   async function openPicked(folder: string, start: boolean) {
     let project: { id: string };
@@ -473,7 +473,7 @@ export function ProjectsPopover({
       project = start ? await api.openFolder(folder) : await sourcesApi.openExisting(folder);
     } catch (e) {
       setBusy(null);
-      if (e instanceof SourceError && e.code === 'no-film') { setAskStart(folder); return; }
+      if (e instanceof SourceError && e.code === 'not-project') { setAskStart(folder); return; }
       if (e instanceof SourceError && e.code === 'not-found') throw new Error(t('projects.browse.error.notFound'));
       throw e;
     }
@@ -497,7 +497,7 @@ export function ProjectsPopover({
     try {
       await sourcesApi.locate(project.id, folder);
     } catch (e) {
-      if (e instanceof SourceError && e.code === 'no-film') throw new Error(t('projects.locateNoFilm'));
+      if (e instanceof SourceError && e.code === 'not-project') throw new Error(t('projects.locateNotProject'));
       throw e;
     }
     setBrowser(null);
@@ -698,9 +698,9 @@ export function ProjectsPopover({
       ) : null}
       <ConfirmDialog
         open={!!askStart}
-        title={t('projects.startFilmTitle')}
-        description={t('projects.startFilmDesc').replace('{name}', (askStart ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '')}
-        confirmLabel={t('projects.startFilm')}
+        title={t('projects.makeProjectTitle')}
+        description={t('projects.makeProjectDesc').replace('{name}', (askStart ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '')}
+        confirmLabel={t('projects.makeProject')}
         cancelLabel={t('confirm.cancel')}
         onCancel={() => setAskStart(null)}
         onConfirm={() => {

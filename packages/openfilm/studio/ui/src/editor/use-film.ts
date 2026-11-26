@@ -10,15 +10,23 @@
  *
  * Undo and redo are edits too, worked out by clip id from the film before and after (`inverse`), so undoing a move
  * puts that clip back without putting back what the agent changed meanwhile.
+ *
+ * A project need not have a film (src/project-folder.mjs). While it has none yet (`noFilmYet`: film.html was not there
+ * as the project opened, and has not been since), the film here is an empty one, edited as any: the first edit written
+ * starts the film (the server writes film.html). One that goes missing once it was there is waited for, as a film that
+ * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyOps, EditError } from '../../../server/ops.mjs';
-import { filmHead } from '../../../../src/film-doc.mjs';
+import { DEFAULT_STAGE, filmHead } from '../../../../src/film-doc.mjs';
 import { api, ApiError, projectEvents, type Film, type Op, type ProjectFilm } from '../api';
 import { inverse } from './undo';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 
 export type FilmState = { value: Film; rev: string };
+
+/** The film of a project with none yet: empty, at the stage's first size (src/film-doc.mjs DEFAULT_STAGE). */
+export const emptyFilm = (): Film => ({ stage: { ...DEFAULT_STAGE }, tracks: [] });
 type FilmCandidate = FilmState & { head?: string; before: FilmState | null };
 
 /**
@@ -35,7 +43,9 @@ export type OutsideStep = { undo: () => Promise<string | null>; redo: () => Prom
  * The film of a project, editable. With `presentOnDraw` the workbench calls `present` once the candidate has drawn.
  * `onChange` then receives `presented` along with the committed film.
  */
-export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.' } = {}) {
+export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.', noFilmYet = () => false }: { presentOnDraw?: boolean; editUnavailable?: string; noFilmYet?: () => boolean } = {}) {
+  const noneYet = useRef(noFilmYet);
+  noneYet.current = noFilmYet;
   const [state, setState] = useState<FilmState | null>(presentOnDraw ? null : initial);
   const [candidate, setCandidate] = useState<FilmCandidate | null>(null);
   const candidateRef = useRef(candidate);
@@ -88,10 +98,12 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
 
   /** Accept a disk snapshot only while it still belongs to this view and no newer edit superseded it. */
   const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: boolean } = {}) => {
-    const latest = await api.film(projectId, signal);
+    const read0 = await api.film(projectId, signal);
     if (!accept()) return 'stale';
-    read.current(latest);
-    if (latest.filmMissing || !latest.doc || !latest.value) {
+    read.current(read0);
+    /* no film yet: an empty one, which the first edit written starts */
+    const latest = read0.filmMissing && noneYet.current() ? { ...read0, value: emptyFilm(), doc: emptyFilm() } : read0;
+    if ((latest.filmMissing && !noneYet.current()) || !latest.doc || !latest.value) {
       prepare(null);
       brokenRev.current = latest.rev;
       setBroken(latest.filmMissing ? null : { rev: latest.rev, problems: latest.problems });
@@ -160,7 +172,8 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       /* The stream's initial project snapshot comes after the watcher is attached. Catch a write between the
          first HTTP read and that attachment, and recheck when a temporarily missing file is reported. */
       else if (event.type === 'project') request();
-      else if (event.type === 'film-missing') { brokenRev.current ??= 'missing'; request(); }
+      /* gone once it was there: waited for (one never there is none yet: noFilmYet) */
+      else if (event.type === 'film-missing') { if (!noneYet.current()) brokenRev.current ??= 'missing'; request(); }
     });
     const visible = () => { if (document.visibilityState === 'visible') request(); };
     document.addEventListener('visibilitychange', visible);

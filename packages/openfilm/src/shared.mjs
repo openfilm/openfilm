@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, FrameError, launch, serve } from './host.mjs';
 import { FILM_FILE, readFilmFile } from './film-doc.mjs';
 import { readableLink, referenceSource } from './media-links.mjs';
+import { projectAround } from './project-folder.mjs';
 import { Bus, RATE, clipChain } from './sound-engine.mjs';
 import { renderSound } from './sound-render.mjs';
 
@@ -29,7 +30,11 @@ export function locate(target = '.', base = undefined) {
       if (existsSync(join(up, FILM_FILE))) { file = join(up, FILM_FILE); break; }
     }
   }
-  if (!existsSync(file)) throw new Error(`${target}: no ${FILM_FILE} here or above, and no index.html ('openfilm open' makes a project)`);
+  if (!existsSync(file)) {
+    const project = isDir ? projectAround(abs) : null;
+    throw new Error(project ? `${target}: the project ${project} has no ${FILM_FILE} yet: it has a film once one is written (the edit starts it in Studio)`
+      : `${target}: no ${FILM_FILE} here or above, and no index.html ('openfilm open' makes a project)`);
+  }
   const dir = dirname(file);
   const root = base !== undefined && file.startsWith(resolve(base) + sep) ? resolve(base) : projectOf(dir);
   const entry = relative(root, file).split(sep).join('/');
@@ -132,15 +137,12 @@ export async function open(target, opts = {}) {
 }
 
 /**
- * Where a tool's output belongs: the project the agent is working in (the nearest film.html above the current
- * folder), else the one above `start`, else `start` itself. A page in scenes/ or a file in a materials folder
- * outside the project still writes into the project's .film/cache.
+ * Where a tool's output belongs: the project the agent is working in (src/project-folder.mjs: the nearest above the
+ * current folder that Studio has, or that holds a film), else the one above `start`, else `start` itself. A page in
+ * scenes/ or a file in a materials folder outside the project still writes into the project's .film/cache.
  */
 export function homeFor(start) {
-  for (const from of [process.cwd(), start]) {
-    for (let up = resolve(from); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, FILM_FILE))) return up;
-  }
-  return resolve(start);
+  return projectAround(process.cwd()) ?? projectAround(start) ?? resolve(start);
 }
 
 export function outDir(root, sub) {

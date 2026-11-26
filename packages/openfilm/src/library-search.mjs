@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryFile, libraryIndex, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
 import { CJK, fold, readText, stem, tagsIn, vocabulary, wordsOf } from './library-words.mjs';
+import { projectAround } from './project-folder.mjs';
 
 /** What can be looked for, and the library's category of each. */
 export const KINDS = /** @type {const} */ ({ music: 'music', sound: 'sound', transition: 'transition', effect: 'effect', filter: 'filter', sticker: 'sticker', text: 'text', template: 'template' });
@@ -283,11 +284,8 @@ export function previewOf(item) {
 /** What a thing is taken by: its name in the Community (`sticker/heart`), else its place in the library. @param {Item} item */
 const takenBy = (item) => item.cid ?? `${BUILT_IN}/${item.id}`;
 
-/** The project `from` is in (it, or a folder above it), if any. @param {string} from */
-export function projectAround(from) {
-  for (let up = resolve(from); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, 'film.html'))) return up;
-  return null;
-}
+/** The project `from` is in (it, or a folder above it: src/project-folder.mjs), if any. */
+export { projectAround };
 
 /** An option of a library verb, as `openfilm get` lists options. */
 const PROMPT = { value: 'text' };

@@ -24,7 +24,7 @@ import { pipeline } from 'node:stream';
 import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { EditError, editProjectFilm, pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
+import { EditError, changeProjectFilm, editProjectFilm, pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
 import { compoundOuter, readPartFilm, writePartFilm } from './parts.mjs';
 import { COVERS, PARTS, compoundFolder, srcInto } from './compound.mjs';
 import { CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restoreCover, setMainCover } from './covers.mjs';
@@ -77,6 +77,7 @@ import { editOwnPack, ownPacks } from './own-packs.mjs';
 import { addLibraryAsset, assetCatalog, assetUsage, filmAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
 import { FILM_FILE, clipKind, isPage, soundOnly } from '../../src/film-doc.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/host.mjs';
 import { captionTrackRoutes } from './caption-tracks.mjs';
 import { binDelete, binList, binRestore, recycle } from './recycle-bin.mjs';
@@ -461,8 +462,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (folder != null && (typeof folder !== 'string' || !folder)) throw new HttpError(400, 'which folder?');
       /* a relative path would be read from Studio's own folder, not the caller's */
       if (folder != null && !isAbsolute(folder)) throw new HttpError(400, 'the folder\'s full path, please');
-      /* the last one still there as a project: a folder whose film.html was taken away is not made one again */
-      const last = folder == null ? (await listProjects({ listedOnly: true })).find((p) => !p.missing && existsSync(join(p.path, FILM_FILE))) : null;
+      /* the last one still there as a project (src/project-folder.mjs): a folder that is no longer one is not made one again */
+      const last = folder == null ? (await listProjects({ listedOnly: true })).find((p) => !p.missing && isProjectFolder(p.path)) : null;
       const project = folder != null ? await openProject(folder) : last ? await openProject(last.path) : null;
       const to = project ? `/projects/${encodeURIComponent(project.id)}` : '/';
       /* an agent is given an address with its own key; a browser Studio opens itself, Studio's */
@@ -1380,19 +1381,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       try { return await work(); }
       finally { if (before !== mediaReferences(project.path)) watchers.emit(project.path, { type: 'files' }); }
     };
-    /* Never enter or write into a project removed outside Studio, even if cache writers left its folder behind.
-       `film`: false where film.html alone missing is no reason to refuse (the project itself, as its page opens) */
-    const requireProject = ({ film = true } = {}) => {
-      const missing = projectMissing(project.path);
-      if (missing === 'folder' || (missing && film)) throw new HttpError(410, missing === 'film' ? 'This project’s film.html is missing.'
-        : 'This project’s folder is not there any more: it was moved, renamed or deleted.', { code: missing === 'film' ? 'missing-film' : 'missing' });
+    /* Never enter or write into a project removed outside Studio, even if cache writers left its folder behind. A
+       project need not have a film (src/project-folder.mjs): film.html missing (none yet, being written again, or lost)
+       is no reason to refuse. Its page says so, and the edit writes the film when it starts it (studio/ui editor/use-film:
+       one gone while the page was open is waited for, its version history there to bring it back from) */
+    const requireProject = () => {
+      if (projectMissing(project.path) === 'folder') throw new HttpError(410, 'This project’s folder is not there any more: it was moved, renamed or deleted.', { code: 'missing' });
     };
-    /* film.html missing from a folder still there (an agent writing it again, or it lost): the project stays open, and
-       says so; its version history is there to bring film.html back from; what writes the film waits for it */
-    const filmOptional = (!rest && req.method === 'GET') || rest === 'opened' || parts[2] === 'history';
-    if (!(!rest && req.method === 'DELETE')) {
-      requireProject({ film: !filmOptional });
-    }
+    if (!(!rest && req.method === 'DELETE')) requireProject();
     /* ── subtitles: the film's lines, the person's subtitle style, translation (see captions.mjs) ── */
     if (await captionRoutes(req, res, project.path, rest, { translate: (root) => subtitleTranslator(root, { askAgent }), transcribe: await subtitleTranscriber() })) return;
     /* caption tracks: a track's WebVTT file, read and written whole (caption-tracks.mjs) */
@@ -1425,7 +1421,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (req.method === 'GET') {
         if (chosenFolder('savedFolder')) await notifyReferences(() => repairLibraryReferences(project.path));
         const film = await settleProjectFilm(project.path);
-        requireProject({ film: false });
+        requireProject();
         /* opened: its card in the projects list gets a picture before the list first shows it */
         if (film.doc?.tracks.some((t) => t.clips.length)) warmFilmPoster(project.path, pages.folderUrl(project));
         /* `filmMissing`: read as an empty film, and said to be missing (see watch.mjs `film-missing`) */
@@ -1586,6 +1582,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the chat's next message: the note for its agent (`agent`: app:<conversation>), as `GET /api/kept` gives one */
     if (rest === 'kept' && req.method === 'GET') {
       return json(res, 200, personEdits.noteFor(project.path, (url.searchParams.get('agent') || 'app:unknown').slice(0, 200)) ?? { line: null });
+    }
+    /* the film started as it is, empty (the edit's "Start a film"): film.html written in a project with no film yet
+       (src/project-folder.mjs), nothing done to one that has a film. Answers its revision */
+    if (rest === 'film' && req.method === 'POST') {
+      const done = await changeProjectFilm(project.path, (value, current) => (current.text.trim() ? null : { value }));
+      return json(res, 200, { rev: done?.rev ?? (await readProjectFilm(project.path)).rev });
     }
     if (rest === 'edit' && req.method === 'POST') {
       const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('./film.mjs').Op[], undo?: boolean }} */ (await readJson(req));
@@ -1994,6 +1996,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (req.method === 'POST') {
         exportRoots.set(project.id, project.path);
         const body = /** @type {any} */ (await readJson(req));
+        /* the film exported: there is none yet (the project itself, its folder, is still exported) */
+        /** @type {unknown[]} */
+        const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
+        if (projectMissing(project.path) === 'film' && kinds.some((kind) => kind !== 'project')) throw new HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
         const blur = (await readProjectSettings(project.path)).motionBlur;
         const withSampling = (/** @type {any} */ ask) => blur?.enabled && ask?.kind === 'video' && !ask.clip && ask.samples === undefined
           ? { ...ask, samples: blur.samples, shutter: ask.shutter ?? blur.shutter }

@@ -6,7 +6,6 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, setOnSidebar, unlistProject, ProjectError } from './projects.mjs';
 import { chooseFolder } from '../../src/locations.mjs';
-import { readFilmFile } from '../../src/film-doc.mjs';
 
 let scratch;
 beforeEach(() => {
@@ -16,10 +15,11 @@ beforeEach(() => {
   delete process.env.OPENFILM_SHARED_HOME;
 });
 
-test('opening a new folder makes it a project: an empty film, .film/ with an id, kept out of git', async () => {
+test('opening a new folder makes it a project: .film/ with an id, kept out of git; no film until one is written', async () => {
   const p = await openProject(join(scratch, 'Launch'));
   assert.equal(p.name, 'Launch');
-  assert.deepEqual(readFilmFile(readFileSync(join(p.path, 'film.html'), 'utf8')).value, { stage: { w: 1920, h: 1080 }, tracks: [] });
+  assert.equal(existsSync(join(p.path, 'film.html')), false, 'the edit writes the film as it starts it');
+  assert.equal(p.missing, false, 'a project with no film yet is no missing one');
   assert.equal(readFileSync(join(p.path, '.film', 'id'), 'utf8').trim(), p.id);
   assert.equal(readFileSync(join(p.path, '.film', '.gitignore'), 'utf8'), '*\n');
 });
@@ -39,6 +39,7 @@ test('an existing film.html is never touched, and reopening keeps the id and mov
 test('existing projects in an old installation stay accessible while new projects are refused there', async (t) => {
   const installed = join(scratch, 'OpenFilm');
   const old = await openProject(join(installed, 'Old project'));
+  writeFileSync(join(old.path, 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   const before = readFileSync(join(old.path, 'film.html'), 'utf8');
   const prior = process.env.OPENFILM_INSTALL_DIR;
   process.env.OPENFILM_INSTALL_DIR = installed;
@@ -62,7 +63,7 @@ test('a damaged project index recovers the linked project and preserves the dama
   assert.deepEqual((await listProjects()).map(p => p.id), [project.id, external.id]);
   const oldIndex = readdirSync(process.env.OPENFILM_HOME).find(name => name.endsWith('.damaged'));
   assert.equal(readFileSync(join(process.env.OPENFILM_HOME, oldIndex), 'utf8'), corrupted);
-  assert.ok(existsSync(join(external.path, 'film.html')));
+  assert.ok(existsSync(join(external.path, '.film', 'id')));
 
   rmSync(path);
   assert.deepEqual((await listProjects()).map(p => p.id), [project.id, external.id]);
@@ -82,6 +83,7 @@ test('duplicate creates an independent edit in the same project group with a uni
   await moveProjectToFolder(source.id, group.id);
   const taken = await createProject('Launch 副本');
   const contents = {
+    'film.html': '{"stage":{"w":1920,"h":1080},"tracks":[]}',
     'assets/take.wav': 'original media',
     'parts/shot/film.html': 'compound edit',
     '.film/settings.json': '{"fps":25}',
@@ -165,13 +167,17 @@ test('a failed duplicate leaves the library and source untouched', { skip: proce
   const source = await openProject(join(scratch, 'linked-edit'));
   const other = join(scratch, 'external.html');
   writeFileSync(other, 'original');
-  rmSync(join(source.path, 'film.html'));
   symlinkSync(other, join(source.path, 'film.html'));
   await assert.rejects(duplicateProject(source.id), /editable files must be inside/);
   assert.deepEqual(readdirSync(process.env.OPENFILM_LIBRARY), []);
   assert.equal(readFileSync(other, 'utf8'), 'original');
   assert.deepEqual((await listProjects()).map((p) => p.id), [source.id]);
+  /* with no film (none yet), it is copied all the same; with its folder gone, not */
   rmSync(join(source.path, 'film.html'));
+  const copy = await duplicateProject(source.id);
+  assert.equal(existsSync(join(copy.path, 'film.html')), false);
+  assert.equal(readFileSync(join(copy.path, '.film', 'id'), 'utf8').trim(), copy.id);
+  rmSync(source.path, { recursive: true });
   await assert.rejects(duplicateProject(source.id), (e) => e.status === 410);
 });
 
@@ -216,7 +222,7 @@ test('renaming a project renames its folder; a taken name is refused', async () 
   await openProject(join(scratch, 'taken'));
   const renamed = await renameProject(p.id, 'Launch / v2');
   assert.equal(renamed.name, 'Launch v2');
-  assert.ok(existsSync(join(scratch, 'Launch v2', 'film.html')) && !existsSync(join(scratch, 'draft')));
+  assert.ok(existsSync(join(scratch, 'Launch v2', '.film', 'id')) && !existsSync(join(scratch, 'draft')));
   await assert.rejects(renameProject(p.id, 'taken'), (e) => e instanceof ProjectError && e.status === 409 && /"taken" is taken/.test(e.message));
   /* spaces stay as typed (only what a file system refuses goes), as media names keep them */
   assert.equal((await renameProject(p.id, ' My  Film ✨ 日本 ')).name, 'My  Film ✨ 日本');
@@ -270,28 +276,24 @@ test('forgetting a project leaves its folder; a deleted folder shows as missing'
   const p = await openProject(join(scratch, 'keep'));
   await forgetProject(p.id);
   assert.equal((await listProjects()).length, 0);
-  assert.ok(existsSync(join(p.path, 'film.html')));
+  assert.ok(existsSync(join(p.path, '.film', 'id')));
   const q = await openProject(join(scratch, 'gone'));
   (await import('node:fs')).rmSync(q.path, { recursive: true });
   assert.equal((await listProjects()).find((x) => x.id === q.id).missing, true);
-  /* caches or other remaining files do not make a folder without its film a project */
+  /* a project with no film (none yet, or its film.html taken away) is one all the same: not missing */
   const r = await openProject(join(scratch, 'no-film'));
-  const film = readFileSync(join(r.path, 'film.html'), 'utf8');
-  rmSync(join(r.path, 'film.html'));
-  assert.equal((await listProjects()).find((x) => x.id === r.id).missing, true);
-  assert.equal((await projectById(r.id)).missingReason, 'film');
-  writeFileSync(join(r.path, 'film.html'), film);
-  assert.equal((await projectById(r.id)).missing, false, 'restoring the file makes it available again');
+  assert.equal((await listProjects()).find((x) => x.id === r.id).missing, false);
+  assert.equal((await projectById(r.id)).missingReason, undefined);
   writeFileSync(join(r.path, 'film.html'), '');
   assert.equal((await projectById(r.id)).missing, false, 'an existing empty file can still be edited');
   rmSync(join(r.path, 'film.html'));
-  mkdirSync(join(r.path, 'film.html'));
-  assert.equal((await projectById(r.id)).missingReason, 'film', 'a directory named film.html is not a film file');
+  assert.equal((await projectById(r.id)).missing, false, 'its film taken away, it is still there');
 });
 
 test('a project removed from the list keeps its files and can be added back by opening its folder', async () => {
   const p = await createProject('Keep on disk');
   const file = join(p.path, 'film.html');
+  writeFileSync(file, '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   const original = readFileSync(file, 'utf8');
   const folder = await createFolder('Archive');
   await moveProjectToFolder(p.id, folder.id);
@@ -323,13 +325,14 @@ test('a project taken off the desktop sidebar stays on the projects list, and is
   assert.equal((await projectById(p.id)).offSidebar, undefined);
 });
 
-test('taking an unavailable project off the list preserves its remaining assets and history', async () => {
+test('a project with no film is deleted as any project is: its folder to the recycle bin, off the list', async (t) => {
+  const prior = process.env.OPENFILM_SHARED_HOME;
+  process.env.OPENFILM_SHARED_HOME = join(scratch, 'shared');
+  t.after(() => { if (prior === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = prior; });
   const project = await openProject(join(scratch, 'remaining-files'));
-  rmSync(join(project.path, 'film.html'));
   writeFileSync(join(project.path, 'keep.txt'), 'work to recover');
   await deleteProject(project.id);
-  assert.equal(readFileSync(join(project.path, 'keep.txt'), 'utf8'), 'work to recover');
-  assert.equal(readFileSync(join(project.path, '.film', 'id'), 'utf8').trim(), project.id);
+  assert.equal(existsSync(project.path), false);
   assert.ok(!(await listProjects()).some((p) => p.id === project.id));
 });
 
@@ -340,15 +343,18 @@ test('the disk root, the home folder and files are not projects', async () => {
   await assert.rejects(openProject(join(scratch, 'a.txt')), /is a file/);
 });
 
-test('opened only when there is a film (create false): a folder without one is said, and nothing is written', async () => {
+test('opened only when it is a project already (create false): a folder that is not is said, and nothing is written', async () => {
   const empty = join(scratch, 'plain');
   mkdirSync(empty);
-  await assert.rejects(openProject(empty, { create: false }), (e) => e instanceof ProjectError && e.code === 'no-film');
+  await assert.rejects(openProject(empty, { create: false }), (e) => e instanceof ProjectError && e.code === 'not-project');
   assert.ok(!existsSync(join(empty, '.film')) && !existsSync(join(empty, 'film.html')));
   await assert.rejects(openProject(join(scratch, 'nowhere'), { create: false }), (e) => e.code === 'not-found');
   assert.ok(!existsSync(join(scratch, 'nowhere')));
   writeFileSync(join(empty, 'film.html'), '<!doctype html>');
   assert.equal((await openProject(empty, { create: false })).name, 'plain');
+  /* one Studio has (its id), with a film or none */
+  const made = await openProject(join(scratch, 'no film yet'));
+  assert.equal((await openProject(made.path, { create: false })).id, made.id);
 });
 
 test('a moved project is located: same id and place in the list, its history with it; a wrong folder is refused', async () => {
@@ -357,9 +363,9 @@ test('a moved project is located: same id and place in the list, its history wit
   mkdirSync(join(scratch, 'moved'));
   renameSync(p.path, join(scratch, 'moved', 'after'));
   assert.equal((await listProjects()).find((x) => x.id === p.id).missing, true);
-  /* not a film; another project of the list */
+  /* not a project; another project of the list */
   mkdirSync(join(scratch, 'not-a-film'));
-  await assert.rejects(locateProject(p.id, join(scratch, 'not-a-film')), (e) => e.code === 'no-film');
+  await assert.rejects(locateProject(p.id, join(scratch, 'not-a-film')), (e) => e.code === 'not-project');
   await assert.rejects(locateProject(p.id, join(scratch, 'other')), (e) => e.code === 'listed');
   await assert.rejects(locateProject(p.id, join(scratch, 'nowhere')), (e) => e.code === 'not-found');
   const found = await locateProject(p.id, join(scratch, 'moved', 'after'));
@@ -369,6 +375,7 @@ test('a moved project is located: same id and place in the list, its history wit
   assert.deepEqual((await listProjects()).map((x) => x.id), [other.id, p.id], 'its place in the list stays');
   /* a folder that lost its .film/id (copied without it) gets the project's */
   const q = await openProject(join(scratch, 'q'));
+  writeFileSync(join(q.path, 'film.html'), '<!doctype html>');
   renameSync(q.path, join(scratch, 'q2'));
   (await import('node:fs')).rmSync(join(scratch, 'q2', '.film'), { recursive: true });
   await locateProject(q.id, join(scratch, 'q2'));

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { pipeline } from 'node:stream';
-import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -99,6 +99,9 @@ const TYPES = {
 
 /** @typedef {(file: string, luts: string[], time: [number, number] | null) => { key: string, from?: number } | { making: true } | null | Promise<{ key: string, from?: number } | { making: true } | null>} Grade */
 
+/** The revision of a film.html not there: an empty text's (studio/server/film.mjs revOf). */
+const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
+
 /**
  * A handler that serves the files of `root` for one request, at `path` (the part of the URL inside the folder): HTML
  * with `inject` put before any page script (unless `?film-host=0`, the page as a visitor sees it), media with ranges.
@@ -113,9 +116,12 @@ const TYPES = {
  * `grade(file, luts, time)` says a video graded by LUT files (SPEC.md `--of-lut`), of which a clip plays `time` ([in,
  * out] source seconds, or null): the key of its graded copy (seekable.mjs gradeKey) and the source second it starts at
  * (`from`) once it is made, `making` while it is, null when it is played as it is. Without it, every video is.
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][] }} [options]
+ * `noFilm`: what the folder's film.html is served as while it is not there (a project with no film yet: an empty film,
+ * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
+ * Without it, a film.html not there is not found.
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string }} [options]
  */
-export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, renderRanges } = {}) {
+export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, renderRanges, noFilm } = {}) {
   root = resolve(root);
   const rootFilm = join(root, FILM_FILE);
   const scope = renderRanges ? `<script>window.filmHost.renderRanges=${JSON.stringify(renderRanges)}</script>` : '';
@@ -204,6 +210,15 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       return true;
     }
     const linked = referenceSource(root, asked);
+    /* the folder's film while there is none: the empty film the host gave (`noFilm`), played as the film is */
+    if (noFilm != null && asked === rootFilm && !linked && !existsSync(asked)) {
+      const headers = { ...extraHeaders, 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
+      const revision = query?.get('film-rev');
+      if (revision && revision !== NO_FILM_REV) { res.writeHead(409, headers).end(staleRevisionPage ?? 'The film has changed.'); return true; }
+      /* as a visitor sees it (`film-host=0`), or played by the timeline */
+      res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : query?.get('film-host') === '0' ? noFilm : timelinePage(noFilm, true));
+      return true;
+    }
     try { statSync(linked ?? asked); } catch { missed?.(asked); res.writeHead(404, extraHeaders).end('not found'); return true; }
     // a link out of the folder is not followed: a film from elsewhere can bring one to any of the person's files. Only
     // media the person linked is (src/media-links.mjs)

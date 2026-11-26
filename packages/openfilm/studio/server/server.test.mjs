@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { desktopInstaller, opener, startStudio } from './server.mjs';
-import { filmHtml } from '../../src/film-doc.mjs';
+import { filmHtml, readFilmFile } from '../../src/film-doc.mjs';
 
 let studio, scratch, opened, openedFiles;
 before(async () => {
@@ -178,7 +178,9 @@ test('openfilm open: `now` opens the person\'s browser at once (a person at a te
 test('read, edit by id, and a stale edit on a clip the agent removed comes back 409 with the film as it is', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Edit') } })).json();
   const read = await (await api(`/api/projects/${project.id}`)).json();
-  assert.deepEqual(read.doc, { stage: { w: 1920, h: 1080 }, tracks: [] });
+  /* no film yet (src/project-folder.mjs): read as none, and the first edit starts it */
+  assert.equal(read.filmMissing, true);
+  assert.equal(read.doc, null);
 
   const added = await (await api(`/api/projects/${project.id}/edit`, { method: 'POST', body: { base: read.rev, ops: [{ op: 'insert', clip: { src: 'title.html' } }] } })).json();
   assert.equal(added.doc.tracks[0].clips[0].id, 'title');
@@ -284,6 +286,8 @@ test('rename waits for this project’s running or queued exports, but other pro
   const running = await create('Exporting draft');
   const waiting = await create('Queued draft');
   const other = await create('Idle draft');
+  /* each with a film (a new project has none yet) */
+  for (const made of [running, waiting, other]) writeFileSync(join(made.path, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
   const film = join(running.path, 'film.html');
   const originalFilm = readFileSync(film, 'utf8');
   const copyFile = fsPromises.copyFile;
@@ -692,31 +696,33 @@ test('a project whose folder is gone says so, never takes Studio down, and can b
   assert.ok(!(await (await api('/api/projects')).json()).projects.some((p) => p.id === project.id));
 });
 
-test('a removed film keeps the project open but says so; nothing writes the film until it is back; remaining files are preserved on removal', async () => {
+test('a project without film.html is one all the same: it opens and says so, its routes answer, the film is started when it is first written, and it is deleted as any', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Film removed externally') } })).json();
-  rmSync(join(project.path, 'film.html'));
+  assert.ok(!existsSync(join(project.path, 'film.html')), 'a project is made with no film (src/project-folder.mjs)');
   writeFileSync(join(project.path, 'keep.txt'), 'remaining work');
-  /* the project itself opens (its page says film.html is missing), and so does its stream, which says so at once */
+  /* the project itself opens (its page says there is no film.html), and so does its stream, which says so at once */
   const opened = await api(`/api/projects/${project.id}`);
   assert.equal(opened.status, 200);
   assert.equal((await opened.json()).filmMissing, true);
   assert.equal((await api(`/api/projects/${project.id}/opened`, { method: 'POST' })).status, 200);
   const told = await collect(`/api/projects/${project.id}/events`, (events) => events.some((e) => e.type === 'film-missing'));
   assert.ok(told.some((e) => e.type === 'film-missing') && !told.some((e) => e.type === 'gone'));
-  for (const [rest, options] of [
-    ['/files', {}],
-    ['/edit', { method: 'POST', body: { ops: [{ op: 'insert', clip: { src: 'title.html' } }] } }],
-  ]) {
-    const response = await api(`/api/projects/${project.id}${rest}`, options);
-    assert.equal(response.status, 410, rest);
-    assert.equal((await response.json()).code, 'missing-film');
-  }
-  assert.ok(!existsSync(join(project.path, 'film.html')), 'opening or editing never recreates the removed film');
+  assert.equal((await api(`/api/projects/${project.id}/files`)).status, 200, 'its files are listed');
   const listed = (await (await api('/api/projects')).json()).projects.find((p) => p.id === project.id);
-  assert.equal(listed.missing, true);
-  assert.equal(listed.missingReason, 'film');
+  assert.equal(listed.missing, false, 'a project with no film is not a missing one');
+  /* its film exported: there is none */
+  assert.equal((await api(`/api/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } })).status, 409);
+  /* started as it is (the edit's Start a film), then edited; started again, nothing changes */
+  assert.equal((await api(`/api/projects/${project.id}/film`, { method: 'POST' })).status, 200);
+  const empty = readFileSync(join(project.path, 'film.html'), 'utf8');
+  assert.deepEqual(readFilmFile(empty).value, { stage: { w: 1920, h: 1080 }, tracks: [] });
+  assert.equal((await api(`/api/projects/${project.id}/film`, { method: 'POST' })).status, 200);
+  assert.equal(readFileSync(join(project.path, 'film.html'), 'utf8'), empty);
+  const edited = await api(`/api/projects/${project.id}/edit`, { method: 'POST', body: { ops: [{ op: 'insert', clip: { src: 'title.html' } }] } });
+  assert.equal(edited.status, 200);
+  /* deleted: its folder to the trash, as any project's */
   assert.equal((await api(`/api/projects/${project.id}`, { method: 'DELETE' })).status, 200);
-  assert.equal(readFileSync(join(project.path, 'keep.txt'), 'utf8'), 'remaining work');
+  assert.ok(!existsSync(project.path));
   assert.equal((await api('/api/health')).status, 200);
 });
 
@@ -948,7 +954,7 @@ test('Update is not run from a source checkout (git pull updates it), nor withou
 
 test('`openfilm open` without a folder opens the project opened last, and makes none', async () => {
   const before = (await (await api('/api/projects')).json()).projects;
-  const last = before.find((p) => !p.missing && existsSync(join(p.path, 'film.html')));
+  const last = before.find((p) => !p.missing);
   const res = await api('/api/open', { method: 'POST', body: { fallback: 0 } });
   assert.equal(res.status, 200);
   const { project, url } = await res.json();
@@ -1198,13 +1204,13 @@ test('Settings moves the library: how many projects it holds, then the folder an
   assert.equal(done.failed.length, 0);
   assert.equal(done.locations.projects.path, to);
   assert.equal(done.locations.projects.chosen, true);
-  assert.ok(existsSync(join(to, 'To move', 'film.html')));
+  assert.ok(existsSync(join(to, 'To move', '.film', 'id')));
   const listed = (await (await api('/api/projects')).json()).projects.find((p) => p.id === project.id);
   assert.equal(listed.path, join(realpathSync(to), 'To move'), 'the same project, at its new folder');
   assert.equal((await api('/api/locations/projects', { method: 'PUT', body: { path: 'relative' } })).status, 400);
   const back = await (await api('/api/locations/projects', { method: 'PUT', body: { path: null, move: true } })).json();
   assert.equal(back.locations.projects.chosen, false);
-  assert.ok(existsSync(join(back.locations.projects.path, 'To move', 'film.html')), 'and back to the default');
+  assert.ok(existsSync(join(back.locations.projects.path, 'To move', '.film', 'id')), 'and back to the default');
 });
 
 test('a project deleted: every page showing it is told it is gone; several deleted at once all leave the list', async () => {

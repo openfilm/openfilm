@@ -14,7 +14,7 @@ export interface StudioVersion { version: string; latest: string | null; newer: 
   update?: { status: 'updating' | 'failed'; version: string; error?: string } }
 
 /** `cover`: when the person set a cover of its own (studio/server/cover.mjs), absent when it has none. */
-export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder' | 'film'; working?: boolean; cover?: number;
+export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder'; working?: boolean; cover?: number;
   /** taken off the desktop sidebar's list (still on the projects list) */
   offSidebar?: boolean };
 export type Clip = { src: string; id: string; at?: number; time?: [number] | [number, number]; disabled?: true; reverse?: true;
@@ -227,6 +227,8 @@ export const api = {
   openPartFilm: (id: string, folder: string) => call<{ project: Project }>(`${p(id)}/films/open`, { method: 'POST', json: { folder } }),
   /** A compound clip's film, as it says. */
   readPartFilm: (id: string, folder: string) => call<{ film: Film }>(`${p(id)}/films?folder=${encodeURIComponent(folder)}`),
+  /** The film started as it is, empty, in a project with no film yet: film.html written (nothing done to one with a film). */
+  startFilm: (id: string) => call<{ rev: string }>(`${p(id)}/film`, { method: 'POST' }),
   edit: (id: string, base: string | null, ops: Op[], undo = false) => call<{ text: string; rev: string; value: Film; doc: Film; rebased: boolean }>(`${p(id)}/edit`, { method: 'POST', json: { base, ops, ...(undo ? { undo: true } : {}) } }),
   files: (id: string) => call<Listing>(`${p(id)}/files`),
   /** another project's media, with where its files are served (the drawer's Other projects, the Library's Projects) */
@@ -505,9 +507,10 @@ export function projectEvents(id: string, on: (event: FolderEvent) => void): () 
     /* back after Studio was away: the film, the files and the history may all have changed meanwhile */
     const stop = listen(`${p(id)}/events`, tell, {
       onBack: () => { tell({ type: 'film', rev: '' }); tell({ type: 'files' }); tell({ type: 'history' }); },
-      /* off the list, or missing its folder: gone (an unreadable list says nothing). Missing only film.html is not */
+      /* off the list, or missing its folder: gone (an unreadable list says nothing). Without film.html it is a project
+         with no film, not a gone one */
       /* every project Studio knows: one taken off the projects list is not gone */
-      gone: () => call<{ projects: Project[] }>('projects?all=1').then((r) => { const found = r.projects.find((x) => x.id === id); return !found || (found.missing && found.missingReason !== 'film'); }),
+      gone: () => call<{ projects: Project[] }>('projects?all=1').then((r) => { const found = r.projects.find((x) => x.id === id); return !found || found.missing; }),
     });
     stream = { stop, listeners };
     streams.set(id, stream);

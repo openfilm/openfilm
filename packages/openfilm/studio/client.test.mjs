@@ -37,7 +37,8 @@ test('the CLI starts one Studio in the background, reuses it, and it cleans up w
     const opened = await openInStudio(join(scratch, 'Film'), { fallback: 0, say: (line) => said.push(line) });
     assert.equal(opened.project.name, 'Film');
     assert.ok(opened.url.startsWith(`${first.origin}/open?key=`));
-    assert.ok(existsSync(join(scratch, 'Film', 'film.html')));
+    /* made a project (Studio's id in it), with no film yet: src/project-folder.mjs */
+    assert.ok(existsSync(join(scratch, 'Film', '.film', 'id')));
     /* `open` uses the one running: the pages open on it stay */
     assert.equal(said.length, 1);
     assert.equal((JSON.parse(readFileSync(join(scratch, 'home', 'run.json'), 'utf8'))).pid, first.pid);
@@ -112,7 +113,7 @@ test('`openfilm open` never makes the current folder a project unasked, nor a co
     assert.equal(cli(scratch, media).status, 0, 'a folder of media kept in git is fine');
     const made = cli(repo, 'launch-video');
     assert.equal(made.status, 0, made.stderr);
-    assert.ok(existsSync(join(repo, 'launch-video', 'film.html')), 'the film gets its own folder');
+    assert.ok(existsSync(join(repo, 'launch-video', '.film', 'id')), 'the project gets its own folder');
     const again = cli(scratch);
     assert.match(again.stdout, new RegExp(`project {2}.*launch-video`), 'alone: the project opened last');
   } finally {

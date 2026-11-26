@@ -3,7 +3,9 @@
  * Projects: folders, and the list of them (~/.openfilm/studio.json): every project in the library (src/locations.mjs,
  * one folder each, found again at each listing) and the ones opened from elsewhere. Projects removed from the list
  * keep their registration for open editors and can be added back by opening their folder. A project is its folder, and
- * everything about it is in the folder, so moving or copying the folder moves or copies the project:
+ * everything about it is in the folder, so moving or copying the folder moves or copies the project. A folder is one
+ * once Studio gave it an id (src/project-folder.mjs); it need not have a film: film.html is written when the film is
+ * first written (the edit starts it), and a project of boards or notes alone has none:
  *
  *   film.html, its pages and code, assets/   the work
  *   .film/id, .film/subtitles.json           its id (a copy gets its own) and the subtitles' style (captions.mjs)
@@ -23,8 +25,8 @@ import { constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { EMPTY_FILM } from './film.mjs';
-import { FILM_FILE, filmHtml } from '../../src/film-doc.mjs';
+import { FILM_FILE } from '../../src/film-doc.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { CLONE_MIN_BYTES, cloneFile, eachLimited } from './clone.mjs';
 import { coverAt } from './cover.mjs';
@@ -38,7 +40,7 @@ export const TOOL_DIR = '.film';
 export const PROJECT_PARTS = /** @type {const} */ (['history', 'chat', 'logs']);
 
 export class ProjectError extends Error {
-  /** `code`, when the editor says it in its own words ('not-found', 'no-film', 'listed'). @param {string} message @param {number} status @param {string} [code] */
+  /** `code`, when the editor says it in its own words ('not-found', 'not-project', 'listed'). @param {string} message @param {number} status @param {string} [code] */
   constructor(message, status = 400, code) {
     super(message);
     this.status = status;
@@ -175,10 +177,11 @@ async function folderId(/** @type {string} */ folder, /** @type {StudioState} */
 }
 
 /**
- * Open a folder as a project: it is made when missing; an empty film.html goes in when there is none (an existing one
- * is never touched); `.film/` keeps itself out of the folder's own git. Returns the project and puts it first in the list.
- * `create` false: only a folder that is there and holds a film opens (else 'not-found' or 'no-film', and nothing is
- * written), so the editor can ask before it starts a film in a folder.
+ * Open a folder as a project: it is made when missing, and given an id when it has none (`.film/id`: what makes it a
+ * project, src/project-folder.mjs); nothing of the work is written (no film: the edit starts one when the film is first
+ * written); `.film/` keeps itself out of the folder's own git. Returns the project and puts it first in the list.
+ * `create` false: only a folder that is there and is a project already opens (else 'not-found' or 'not-project', and
+ * nothing is written), so the editor can ask before it makes a folder a project.
  * @param {string} path @param {{ create?: boolean }} [options]
  */
 export async function openProject(path, { create = true } = {}) {
@@ -186,14 +189,13 @@ export async function openProject(path, { create = true } = {}) {
   refuse(asked);
   if (existsSync(asked) && !statSync(asked).isDirectory()) throw new ProjectError(`${asked} is a file; a project is a folder`);
   if (!create && !existsSync(asked)) throw new ProjectError('That folder does not exist.', 404, 'not-found');
-  if (!create && !existsSync(join(asked, FILM_FILE))) throw new ProjectError('There is no film.html in that folder.', 409, 'no-film');
-  if (!existsSync(join(asked, FILM_FILE))) requireNewProjectFolder(asked);
+  if (!create && !isProjectFolder(asked)) throw new ProjectError('That folder is not a project yet.', 409, 'not-project');
+  if (!isProjectFolder(asked)) requireNewProjectFolder(asked);
   await mkdir(join(asked, TOOL_DIR), { recursive: true });
   /* one folder is one project however it is reached (through a link; /var and /private/var on macOS) */
   const folder = realpathSync(asked);
   refuse(folder);
   await writeFile(join(folder, TOOL_DIR, '.gitignore'), '*\n');
-  if (!existsSync(join(folder, FILM_FILE))) await writeFile(join(folder, FILM_FILE), filmHtml(EMPTY_FILM), { flag: 'wx' }).catch(() => {});
   return exclusive(async () => {
     const state = await readState();
     const id = await folderId(folder, state);
@@ -259,7 +261,7 @@ async function rebaseCopyLinks(/** @type {string} */ source, /** @type {string} 
 export async function duplicateProject(/** @type {string} */ id, /** @type {string | undefined} */ name) {
   const source = (await readState()).recent.find((r) => r.id === id);
   if (!source) throw new ProjectError('no such project', 404);
-  if (projectMissing(source.path)) throw new ProjectError('The project is missing.', 410);
+  if (projectMissing(source.path) === 'folder') throw new ProjectError('The project is missing.', 410);
   const clean = folderName(name ?? `${basename(source.path)} copy`);
   const root = resolve(libraryRoot());
   requireNewProjectFolder(root);
@@ -303,14 +305,14 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
       for (const [folder, mode] of closed) await chmod(folder, mode).catch(() => {});
     }
     await rebaseCopyLinks(source.path, staging);
-    if (projectMissing(staging)) throw new ProjectError('The project’s film could not be copied.', 409);
+    if (existsSync(join(source.path, FILM_FILE)) && !existsSync(join(staging, FILM_FILE))) throw new ProjectError('The project’s film could not be copied.', 409);
     await mkdir(join(staging, TOOL_DIR), { recursive: true });
     await writeFile(join(staging, TOOL_DIR, '.gitignore'), '*\n');
 
     return await exclusive(async () => {
       const state = await readState();
       const current = state.recent.find((r) => r.id === id);
-      if (current?.path !== source.path || projectMissing(source.path)) throw new ProjectError('The project moved or was removed while it was being copied.', 409);
+      if (current?.path !== source.path || projectMissing(source.path) === 'folder') throw new ProjectError('The project moved or was removed while it was being copied.', 409);
       let path = join(library, clean);
       for (let n = 2; ; n++) {
         try { await mkdir(path); break; }
@@ -322,7 +324,7 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
         for (const child of await readdir(staging)) {
           if (child !== FILM_FILE) await rename(join(staging, child), join(path, child));
         }
-        await rename(join(staging, FILM_FILE), join(path, FILM_FILE));
+        if (existsSync(join(staging, FILM_FILE))) await rename(join(staging, FILM_FILE), join(path, FILM_FILE));
         const copyId = await folderId(path, state);
         const group = state.folders.some((f) => f.id === current.folderId) ? current.folderId : undefined;
         const entry = { id: copyId, path, openedAt: Date.now(), ...(group ? { folderId: group } : {}) };
@@ -341,18 +343,19 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
 }
 
 /**
- * A project as the API gives it: `createdAt` is when its folder was made; `duration` (s) the film's length when Studio
+ * A project as the API gives it: `missing` when its folder is not there (one without film.html is a project with no
+ * film yet, not a missing one); `createdAt` is when its folder was made; `duration` (s) the film's length when Studio
  * has drawn the film since film.html last changed (its poster), else absent; `folderId` its folder in the list; `cover`
  * when the person last set a cover of its own (cover.mjs), else absent.
  */
 const describe = (/** @type {Recent} */ r) => {
   const created = statSync(r.path, { throwIfNoEntry: false });
-  const missingReason = projectMissing(r.path);
+  const gone = projectMissing(r.path) === 'folder';
   const duration = filmDuration(r.path);
   const cover = coverAt(r.path);
   return {
-    id: r.id, path: r.path, name: basename(r.path), openedAt: r.openedAt, missing: Boolean(missingReason),
-    ...(missingReason ? { missingReason } : {}),
+    id: r.id, path: r.path, name: basename(r.path), openedAt: r.openedAt, missing: gone,
+    ...(gone ? { missingReason: 'folder' } : {}),
     createdAt: created ? Math.round(created.birthtimeMs || created.ctimeMs) : r.openedAt,
     ...(duration != null ? { duration } : {}),
     ...(r.folderId ? { folderId: r.folderId } : {}),
@@ -542,7 +545,7 @@ export async function markOpened(/** @type {string} */ id) {
 /**
  * A project whose folder was moved or renamed outside Studio, found again: the list points at `path` from now on,
  * with the same id, so its place in the list stays (its history is in the folder, and follows it: history.mjs). The
- * folder must hold a film, and not be another project of the list.
+ * folder must be a project (src/project-folder.mjs), and not another project of the list.
  * @param {string} id @param {string} path
  */
 export async function locateProject(id, path) {
@@ -555,7 +558,7 @@ export async function locateProject(id, path) {
     if (!existsSync(asked) || !statSync(asked).isDirectory()) throw new ProjectError('That folder does not exist.', 404, 'not-found');
     const folder = realpathSync(asked);
     refuse(folder);
-    if (!existsSync(join(folder, FILM_FILE))) throw new ProjectError('There is no film.html in that folder.', 409, 'no-film');
+    if (!isProjectFolder(folder)) throw new ProjectError('That folder is not a project.', 409, 'not-project');
     const other = state.recent.find((r) => r.id !== id && (r.path === folder || sameFolder(r.path, folder)));
     if (other) throw new ProjectError(`That folder is already in the list, as “${basename(other.path)}”.`, 409, 'listed');
     await mkdir(join(folder, TOOL_DIR), { recursive: true });
@@ -617,7 +620,8 @@ export async function deleteProject(/** @type {string} */ id) {
   if (!found) throw new ProjectError('no such project', 404);
   const canonical = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   if ([libraryRoot(), savedRoot()].some(path => canonical(path) === canonical(found.path))) throw new ProjectError('Library roots cannot be deleted.', 403);
-  if (!projectMissing(found.path)) await recycle(found.path, 'project');
+  /* there (with a film or none): to the recycle bin; a folder gone is only taken off the list */
+  if (projectMissing(found.path) !== 'folder') await recycle(found.path, 'project');
   await forgetProject(id);
 }
 

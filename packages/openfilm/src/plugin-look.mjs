@@ -21,16 +21,14 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { projectAround } from './project-folder.mjs';
 import { parseTarget, shown, UsageError } from './shared.mjs';
 
 /** A moment or a stretch as `look` takes it: `4.5` or `3-6`. */
 const TIME = /^\d+(\.\d+)?(-\d+(\.\d+)?)?$/;
 
-/** The project around a folder: the nearest one above it with film.html, or null. @param {string} from */
-const around = (from) => {
-  for (let up = resolve(from); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, 'film.html'))) return up;
-  return null;
-};
+/** The project around a folder (src/project-folder.mjs), or null. */
+const around = projectAround;
 
 /**
  * The project a look (or a render) works on: the one around `cwd`, else the one around what it looks at (the first

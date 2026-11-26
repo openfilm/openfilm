@@ -12,14 +12,11 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { FILM_FILE } from './film-doc.mjs';
+import { projectAround } from './project-folder.mjs';
 import { addSkills, asRun, folderSize, skillsNamed, holdsSkills, migrateMySkills, mySkillsDir, readSkill, removeSkill, skillText, skillUid, skillsIn, usableSkills, PROJECT_SKILLS } from './skills.mjs';
 
-/** The project around a folder (the nearest film.html above), or null. @param {string} from */
-export function projectAround(from) {
-  for (let up = resolve(from); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, FILM_FILE))) return up;
-  return null;
-}
+/** The project around a folder (src/project-folder.mjs: the nearest above that Studio has, or that holds a film), or null. */
+export { projectAround };
 
 const SOURCE = { project: 'this project', mine: 'yours', official: 'installed' };
 /** where one came from, for the list: OpenFilm's own, the community's (by whose it is), yours, or this project's */

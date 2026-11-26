@@ -599,7 +599,7 @@ export function ProjectsView({
     const project = 'project' in entry ? entry.project : null;
     const date = project?.openedAt ?? folder!.createdAt;
     const status = project?.missing
-      ? t(project.missingReason === 'film' ? 'projects.missingFilm' : 'projects.missing')
+      ? t('projects.missing')
       : project?.working
       ? t('projects.agentRunning')
       : '';

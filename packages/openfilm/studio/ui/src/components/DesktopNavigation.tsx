@@ -217,7 +217,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename,
   /* the projects read again when the tabs change (one opened or closed elsewhere) and when this page is shown again:
      every page's list is the same, so going from one to another never changes it */
   const tabProjects = tabs.map(tab => tab.projectId).join('\n');
-  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.offSidebar && (!project.missing || project.missingReason === 'film'))), []);
+  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.offSidebar && !project.missing)), []);
   React.useEffect(() => {
     let live = true;
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });

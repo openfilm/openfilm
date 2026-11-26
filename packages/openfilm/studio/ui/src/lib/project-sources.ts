@@ -15,13 +15,14 @@ import { refreshPlugins, type PluginTab, type Profile } from './plugins.ts';
 import type { Featured } from './community-featured.ts';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 
-export type BrowseFolder = { name: string; path: string; film: boolean };
+/** A folder under the home folder, and whether it is a project (one Studio has, or one holding a film: src/project-folder.mjs). */
+export type BrowseFolder = { name: string; path: string; project: boolean };
 export type BrowseListing = {
   path: string;
   root: string;
   parent: string | null;
   name: string;
-  film: boolean;
+  project: boolean;
   folders: BrowseFolder[];
   more: boolean;
   places: { id: string; path: string }[];
