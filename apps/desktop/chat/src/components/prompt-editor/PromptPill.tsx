@@ -11,10 +11,8 @@
  */
 
 import React from 'react';
-import {
-  AudioLines, Blocks, Brackets, Captions, Clapperboard, Clock3, Crop, Film, Loader2, Mic, MousePointer2, Music, Paperclip,
-  Quote, Rows3, Shapes, SquareDashed, Video, Waves,
-} from 'lucide-react';
+import { Blocks, Brackets, Clock3, Loader2, MousePointer2, Paperclip } from 'lucide-react';
+import { markOf } from 'openfilm/studio-ui/lib/marks.ts';
 import {
   splitPromptReferenceText,
   type PromptDisplay,
@@ -23,89 +21,46 @@ import {
 import { Tooltip } from '@/components/Tooltip';
 import type { PromptReferenceKind } from './prompt-text';
 
-/* The `@` menu uses this table too, so a menu row and the pill it becomes share an icon. */
+/*
+ * The chat's own kinds of pill and of row in the `@` menu, each with its mark. A thing pointed at in Studio is a
+ * `thing`: its mark and colour are its own (a reference's `icon` and `tone`, lib/marks in Studio), whoever's thing.
+ */
 export const PILL_ICON: Record<PromptReferenceKind, React.ComponentType<{ size?: number; className?: string }>> = {
+  thing: Paperclip,
+  /* the @ menu's "current selection": what is picked, where the person works */
   element: MousePointer2,
-  region: Crop,
+  /* the @ menu's "current time" and "current range" */
   time: Clock3,
-  /* A range: the in and out brackets, as marked on the timeline ruler. */
   range: Brackets,
-  /* A whole track: rows, matching the timeline. */
-  track: Rows3,
-  /* A subtitle line: quotes, since the label is the spoken words themselves. */
-  subtitle: Quote,
-  showcase: Film,
   /* Files get one icon regardless of video, image or audio: the file name says which,
      and a paperclip reads more clearly than three similar file icons. */
   file: Paperclip,
-  /* A canvas card: an empty frame. Text and image cards share it; the name says which. */
-  card: SquareDashed,
   /* A skill: blocks, a piece of craft inserted into the sentence. Other pills point at
-     things in the film; this one points at a way of working. */
+     things; this one points at a way of working. */
   skill: Blocks,
-  /* An example film (another film, not this one): a clapperboard. */
-  example: Clapperboard,
-  /* A voice of the library, to speak a voice-over in: a sound's lines, not a clip's microphone. */
-  voice: AudioLines,
-  /* Timeline clips: the icon follows the clip's kind on the timeline, so the pill
-     matches the clip the user just picked. */
-  clipMg: Shapes,
-  clipVideo: Video,
-  clipVoice: Mic,
-  clipSfx: Waves,
-  clipMusic: Music,
-  clipCaption: Captions,
 };
 
 /**
- * Unknown kinds fall back to a paperclip.
+ * A pill's mark: its own (a mark's name, or a picture its plugin gave), else its kind's, else a paperclip.
  *
  * A stored `kind` is a string, not this table's enum (see `promptReferenceSchema` in
  * @openfilm/shared): kinds come and go, but old messages keep theirs. A missing icon is
  * better than a message that fails to render.
  */
-function iconFor(kind: string): React.ComponentType<{ size?: number; className?: string }> {
-  return PILL_ICON[kind as PromptReferenceKind] ?? Paperclip;
+function iconFor(reference: Pick<StoredPromptReference, 'kind' | 'icon'>): React.ComponentType<{ size?: number; className?: string }> | string {
+  const icon = reference.icon;
+  if (icon && /^data:image\//.test(icon)) return icon;
+  return markOf(icon) ?? PILL_ICON[reference.kind as PromptReferenceKind] ?? Paperclip;
 }
 
 /**
- * Each kind's color, drawn on the icon's small square.
- *
- * Clips use the timeline's colors (`--clip-*`), so a pill matches its clip. Things in the
- * picture (an element, a region) use the stage's selection teal they light up in. Times use
- * amber, apart from the playhead's colors. Things outside the film (files, canvas cards,
- * skills) have no color.
- */
-const PILL_TONE: Partial<Record<PromptReferenceKind, string>> = {
-  element: '#0fa596',
-  region: '#0fa596',
-  time: '#d48a1f',
-  range: '#d48a1f',
-  subtitle: 'var(--clip-text)',
-  clipMg: 'var(--clip-page)',
-  clipVideo: 'var(--clip-video)',
-  clipVoice: 'var(--clip-audio)',
-  clipSfx: 'var(--clip-audio)',
-  clipMusic: 'var(--clip-audio)',
-  clipCaption: 'var(--clip-text)',
-};
-
-/**
- * Kinds that lead somewhere in the film when clicked (seek there, point it out in the
- * picture). Files and showcases point outside the film; the canvas moves to its own cards.
- */
-const REVEALABLE_PILL_KINDS = new Set<string>([
-  'element', 'region', 'time', 'range', 'track', 'subtitle', 'card',
-  'clipMg', 'clipVideo', 'clipVoice', 'clipSfx', 'clipMusic', 'clipCaption',
-]);
-
-/**
- * Whether clicking leads somewhere: the kind points into the film, or the host recorded
- * what it points at (`target`), such as a file dragged in from Studio's assets.
+ * Whether clicking leads somewhere: the host recorded what it points at (`target`: a reference, a file dragged in from
+ * Studio's assets), or it is a skill, which opens on its page in the Community.
  */
 export function canRevealPill(reference: StoredPromptReference): boolean {
-  /* a skill opens on its page in the Community */
-  return Boolean(reference.target) || REVEALABLE_PILL_KINDS.has(reference.kind) || reference.kind === 'skill';
+  const target = reference.target as { link?: unknown; shows?: unknown } | undefined;
+  if (target && target.shows === false && !target.link) return false;
+  return Boolean(target) || reference.kind === 'skill';
 }
 
 /** A pill's hover card: what it is, and label/value rows (already translated by the host). */
@@ -266,8 +221,9 @@ export function PromptPill({
   /** A file still on its way (a spinner over its picture), or one that could not be had (a red edge). */
   state?: 'pending' | 'failed';
 }) {
-  const Icon = iconFor(reference.kind);
-  const tone = PILL_TONE[reference.kind as PromptReferenceKind];
+  const Icon = iconFor(reference);
+  /* its colour, as its plugin gave it (a CSS colour or a variable of the page's); none: the field's grey */
+  const tone = reference.tone && /^(?:#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\)|(?:rgb|hsl|oklch|color-mix)a?\([^;{}]*\)|[a-z]+)$/i.test(reference.tone) ? reference.tone : undefined;
   const image = reference.image;
   const pictured = usePictureLoads(image?.src) && image ? image : null;
   const aspect = pictured ? pictureAspect(pictured) : 1;
@@ -327,7 +283,9 @@ export function PromptPill({
             ? { background: tone, color: '#fff' }
             : { background: 'var(--bg-field)', color: 'var(--text-muted)' }}
         >
-          <Icon size={10} className="shrink-0" />
+          {typeof Icon === 'string'
+            ? <img src={Icon} alt="" className="h-[10px] w-[10px] shrink-0" draggable={false} />
+            : <Icon size={10} className="shrink-0" />}
         </span>
       )}
       <span className="truncate">{reference.label}</span>

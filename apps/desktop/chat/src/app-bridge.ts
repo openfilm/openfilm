@@ -2,11 +2,12 @@
  * The parts of `window.openfilmDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostWorkbench, StudioRef, StudioSelection } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
-/* what Studio and the chat say to each other about the film is Studio's own contract (its lib/host.ts) */
-export type { StageBox, StudioCommand, StudioRef, StudioRefImage, StudioSelection } from 'openfilm/studio-ui/lib/host.ts';
+/* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
+   lib/references): references, whoever's things they are */
+export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection, StudioCommand } from 'openfilm/studio-ui/lib/host.ts';
 
 export type Theme = 'light' | 'dark';
 export interface Project { id: string; name: string; path: string }
@@ -17,7 +18,7 @@ export type FfmpegState = boolean | null | { state: 'downloading'; progress?: nu
  * (`error`: 'agent-busy' | 'exporting' | 'install-failed'); a failed check is the menu's to say.
  */
 interface AppBridge {
-  hello(): Promise<{ platform: string; flavor: string; theme: Theme; language: string; chatOpen: boolean; project: Project | null; selection: StudioSelection | null; ffmpeg: FfmpegState; version: string; chatMin: number }>;
+  hello(): Promise<{ platform: string; flavor: string; theme: Theme; language: string; chatOpen: boolean; project: Project | null; selection: ReferenceSelection | null; ffmpeg: FfmpegState; version: string; chatMin: number }>;
   onTheme(listener: (theme: Theme) => void): () => void;
   /** Studio's language (its <html lang>) */
   onLanguage(listener: (language: string) => void): () => void;
@@ -36,12 +37,12 @@ interface AppBridge {
   onChatOpen(listener: (open: boolean) => void): () => void;
   onStudioBrowser(listener: (state: { state: 'downloading' | 'ready' | 'failed'; message?: string }) => void): () => void;
   onStudioFailed(listener: (message: string) => void): () => void;
-  onRefer(listener: (ref: StudioRef) => void): () => void;
+  onRefer(listener: (reference: Reference) => void): () => void;
   /** a reference Studio takes out of the message being written again */
-  onUnrefer?(listener: (ref: StudioRef) => void): () => void;
+  onUnrefer?(listener: (reference: Reference) => void): () => void;
   onFfmpeg(listener: (state: FfmpegState) => void): () => void;
   /** take the person to a reference in Studio */
-  showInStudio(ref: StudioRef): void;
+  showInStudio(reference: Reference): void;
   /** take the person to what a link of the project names (`film.html#<clip>`, `film.html#t=12.5`, a file), in Studio */
   openInStudio?(link: string): void;
   /** an example's folder on this computer, fetched when needed (a reference to one, as its message is sent) */
@@ -55,23 +56,27 @@ interface AppBridge {
   /** a skill picked or tried in Studio's skills: named in the message being written (`newConversation`: in a new one) */
   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void): () => void;
   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
-  onAsk?(listener: (request: { text: string; refs: StudioRef[] }) => void): () => void;
+  onAsk?(listener: (request: { text: string; refs: Reference[] }) => void): () => void;
   /** "Add a skill" in the examples */
   onAddSkill?(listener: () => void): () => void;
   /** name a skill in the message being written (as one picked in the examples) */
   useSkill?(skill: { name: string; description: string }): void;
-  /** the reference with its picture: the viewer as it is now, for one that shows it (lib/host.ts StudioRefImage) */
-  withPicture(ref: StudioRef): Promise<StudioRef>;
+  /** the reference with its picture: what its workbench shows now, for one that asks for it (lib/references `viewer`) */
+  withPicture(reference: Reference): Promise<Reference>;
+  /** what each link names, as Studio's workbenches describe it (null: none does), for the agent's links in its reply */
+  describeInStudio?(links: string[]): Promise<Array<Reference | null>>;
+  /** the references of a message about to be sent, finished by their workbenches (what is fetched only then) */
+  completeInStudio?(references: Reference[]): Promise<Reference[]>;
   /** light in Studio what a hovered pill points at, without moving there (null: the pointer left it) */
-  highlightInStudio(ref: StudioRef | null): void;
+  highlightInStudio(reference: Reference | null): void;
   /** the references of the message being written, in its order: Studio marks them with their numbers ([] once sent) */
-  draftRefsInStudio(refs: StudioRef[]): void;
+  draftRefsInStudio(references: Reference[]): void;
   /** what the pointer is over in Studio (null: nothing it points at): pills pointing at the same thing light up */
-  onStudioHover(listener: (ref: StudioRef | null) => void): () => void;
+  onStudioHover(listener: (reference: Reference | null) => void): () => void;
   /** the skills an empty conversation offers (Studio's, with a cover, not turned off), in their order */
   /** the project's files (Studio's listing), for the @ menu */
   projectFiles(): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
-  onSelection(listener: (selection: StudioSelection) => void): () => void;
+  onSelection(listener: (selection: ReferenceSelection) => void): () => void;
   setChatWidth(width: number, done?: boolean): void;
   setChatOpen(open: boolean): void;
   /** the project's assets, drawn by Studio over this column while open (main.mjs `assets`) */

@@ -4,9 +4,8 @@
  */
 import { STUDIO_REF_TYPE } from 'openfilm/studio-ui/lib/host.ts';
 import { RESOURCE_DRAG_TYPE, readResourceDragData } from 'openfilm/studio-ui/lib/resource-drag.ts';
-import type { StudioRef } from '@/app-bridge';
-
-const KINDS = new Set(['clip', 'layer', 'region', 'time', 'range', 'track', 'file', 'subtitle']);
+import { plainReference, readReference } from 'openfilm/studio-ui/lib/references.ts';
+import type { Reference } from '@/app-bridge';
 
 /** Whether a drag or a paste carries Studio's things (a drag shows only its types until the drop). */
 export function transferHasStudioRefs(data: Pick<DataTransfer, 'types'>): boolean {
@@ -16,25 +15,24 @@ export function transferHasStudioRefs(data: Pick<DataTransfer, 'types'>): boolea
 
 /**
  * The references a drop or a paste carries, none when it carries none. The data comes from outside the chat and may
- * not be what Studio put there: anything not shaped as a reference is left out.
+ * not be what Studio put there: anything not shaped as a reference is left out (lib/references readReference). A file
+ * dragged from the media pane without them is a plain reference to that file, which Studio describes when it is sent.
  */
-export function studioRefsFromTransfer(data: Pick<DataTransfer, 'getData' | 'types'>): StudioRef[] {
+export function studioRefsFromTransfer(data: Pick<DataTransfer, 'getData' | 'types'>): Reference[] {
   const types = [...data.types];
   if (types.includes(STUDIO_REF_TYPE)) {
     try {
       const list: unknown = JSON.parse(data.getData(STUDIO_REF_TYPE));
-      return (Array.isArray(list) ? list : [list]).filter((ref): ref is StudioRef => Boolean(ref) && typeof ref === 'object' && KINDS.has((ref as { kind?: unknown }).kind as string));
+      return (Array.isArray(list) ? list : [list]).flatMap((value) => {
+        const owner = value && typeof value === 'object' && typeof (value as { owner?: unknown }).owner === 'string' ? (value as { owner: string }).owner : '';
+        const read = readReference(value, owner);
+        return 'reference' in read ? [read.reference] : [];
+      });
     } catch {
       return [];
     }
   }
   const file = types.includes(RESOURCE_DRAG_TYPE) ? readResourceDragData(data) : null;
-  if (!file) return [];
-  return [{
-    kind: 'file',
-    path: file.path,
-    fileKind: file.kind,
-    ...(file.durationMs ? { duration: file.durationMs / 1000 } : {}),
-    ...(file.w && file.h ? { w: file.w, h: file.h } : {}),
-  }];
+  const reference = file ? plainReference(file.path) : null;
+  return reference ? [reference] : [];
 }

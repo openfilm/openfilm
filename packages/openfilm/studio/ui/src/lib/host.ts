@@ -1,5 +1,21 @@
 import React from 'react';
 import { DESKTOP_TITLEBAR_HEIGHT } from './workspaces.ts';
+import type { Reference, ReferenceSelection } from './references.ts';
+
+export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection } from './references.ts';
+
+/**
+ * What Studio answers the app's chat about references (StudioHost `serve`): the reference each link names, as the
+ * workbench that shows its file describes it (null: none); where a reference's `viewer` picture is on screen (the
+ * element, and how many of its pixels around the reference's `crop` to keep with it), null when it is not on screen;
+ * and the references of a message about to be sent, finished by their workbenches (what is fetched or measured only
+ * then: an example's folder on this computer).
+ */
+export interface StudioReferences {
+  describe: (links: readonly string[]) => Promise<Array<Reference | null>>;
+  frame: (reference: Reference) => { element: Element; pad: number } | null;
+  complete: (references: readonly Reference[]) => Promise<Reference[]>;
+}
 
 /**
  * The app Studio is embedded in, when there is one. An app that shows Studio in its own window (rather than a browser
@@ -70,14 +86,21 @@ export interface StudioHost {
    * marked on the timeline; else the frame at the playhead) and from a box drawn on the picture with ⌘ held.
    * Studio's things can also be dragged into the app's composer: they carry STUDIO_REF_TYPE (see there).
    */
-  refer?: (ref: StudioRef) => void;
+  refer?: (reference: Reference) => void;
   /** A reference taken out of the message being written again (the person closed what it marks in Studio). */
-  unrefer?: (ref: StudioRef) => void;
+  unrefer?: (reference: Reference) => void;
   /**
    * A question for the chat, written for the person: `text` in the message being written, `refs` as its references
    * (the examples' "Explain how it's made"). Sent only when the person sends it.
    */
-  ask?: (request: { text: string; refs: StudioRef[] }) => void;
+  ask?: (request: { text: string; refs: Reference[] }) => void;
+  /**
+   * What Studio answers the app's chat about references, given once as Studio starts: `describe`, the reference each
+   * link names (null: none), for the links an agent writes and the pills kept in a conversation; `frame`, where a
+   * reference's `viewer` picture is taken from (the element on screen and how much around its `crop` to keep), null
+   * when it is not on screen.
+   */
+  serve?: (studio: StudioReferences) => void;
   /** The desktop composer's model picker and the options to use for the next canvas writing request. */
   canvasWriting?: {
     Picker: React.ComponentType<{ triggerClassName?: string; isolated?: boolean; onSelection?: (model: HostWritingModel | null) => void }>;
@@ -87,12 +110,12 @@ export interface StudioHost {
    * What is selected in the project shown and where the playhead is, each time either changes (the time a few times
    * a second while playing): what a chat's "@current selection" and "@current time" point at.
    */
-  onSelection?: (selection: StudioSelection) => void;
+  onSelection?: (selection: ReferenceSelection) => void;
   /**
    * What the pointer is over in Studio, each time that changes (null: nothing it points at): a clip's block on the
-   * timeline, a layer on the picture. A chat lights its pills that point at the same thing.
+   * timeline, a layer on the picture, a node of a board. A chat lights its pills that point at the same thing.
    */
-  onHover?: (ref: StudioRef | null) => void;
+  onHover?: (reference: Reference | null) => void;
   /**
    * A panel of the app's own on Studio's left, under the top bar (its chat), drawn by the app in Studio's page: Studio's
    * top bar runs over it; below the bar Studio leaves `width` px free for it while it is open, and its Layout menu
@@ -471,9 +494,9 @@ export type StudioRef = (
 ) & { image?: StudioRefImage };
 
 /**
- * The drag type Studio's things carry when dragged out (a clip, a layer, the marked range, a file of the media pane,
- * a subtitle line or the words picked in it):
- * a JSON array of StudioRef. The app's composer takes them as references.
+ * The drag type a thing pointed at carries when dragged out of Studio (a clip, a layer, the marked range, a file of the
+ * media pane, a thing of a plugin's): a JSON array of references (lib/references). The app's composer takes them as
+ * its pills.
  */
 export const STUDIO_REF_TYPE = 'application/x-openfilm-ref';
 
@@ -513,6 +536,13 @@ export type StudioCommand =
      shows its file shown, and showing it */
   | { type: 'open'; link: string }
   | { type: 'show-subtitle'; start: number; end: number }
+  /* the app's chat, of a reference (lib/references): its pill pressed (shown where it is), the pill under the pointer
+     (lit there; null: none), the references of the message being written (marked there). The shell gives each to the
+     workbench it is a thing of */
+  | { type: 'show-reference'; reference: Reference }
+  | { type: 'highlight-reference'; reference: Reference | null }
+  | { type: 'draft-references'; references: Reference[] }
+  /* the edit's own, of OpenFilm's own things as Studio names them (the shell's, from the three above) */
   | { type: 'highlight'; ref: StudioRef | null }
   | { type: 'draft-refs'; refs: StudioRef[] }
   /* the app's chat sends the person to Settings (an agent to set up) */

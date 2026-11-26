@@ -6,7 +6,7 @@
  */
 import * as React from 'react';
 import { useT } from '@/i18n';
-import { studioHost } from '@/lib/host';
+import { chat } from '@/studio';
 import { openProject } from '@/lib/navigate';
 import { closePlugins, exampleCanvasNow } from '@/lib/plugins-window';
 import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
@@ -68,14 +68,14 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const refOf = (e: Example) => ({ kind: 'example' as const, id: e.id, title: e.title, url: e.url, ...(e.description ? { description: e.description } : {}) });
   /* over a film (a project is open): the example, or a part of it, pointed at in its chat; how it was made asked there;
      its canvas laid down on the film's */
-  const refer = projectId && studioHost?.refer ? (e: Example, part: ExamplePart) => {
+  const refer = projectId && chat.refer ? (e: Example, part: ExamplePart) => {
     void sourcesApi.exampleFolder(e.id).catch(() => {});
-    studioHost?.refer?.({ ...refOf(e), ...(part ? { start: part.from, end: part.to, ...(part.segment ? { segment: part.segment } : {}) } : {}) });
+    chat.refer?.({ ...refOf(e), ...(part ? { start: part.from, end: part.to, ...(part.segment ? { segment: part.segment } : {}) } : {}) });
     closePlugins();
   } : undefined;
-  const explain = projectId && studioHost?.ask ? (e: Example, canvas: boolean) => {
+  const explain = projectId && chat.ask ? (e: Example, canvas: boolean) => {
     void sourcesApi.exampleFolder(e.id).catch(() => {});
-    studioHost?.ask?.({ text: t(canvas ? 'gallery.explainAskCanvas' : 'gallery.explainAsk'), refs: [{ ...refOf(e), ...(canvas ? { canvas: true } : {}) }] });
+    chat.ask?.({ text: t(canvas ? 'gallery.explainAskCanvas' : 'gallery.explainAsk'), refs: [{ ...refOf(e), ...(canvas ? { canvas: true } : {}) }] });
     closePlugins();
   } : undefined;
   const layCanvas = projectId ? exampleCanvasNow() : null;

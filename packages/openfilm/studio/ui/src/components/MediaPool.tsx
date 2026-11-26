@@ -65,6 +65,7 @@ import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
 import { clearResourceDrag, dragPicture, setResourceDragData } from '@/lib/resource-drag';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
+import { referenceOf } from '@/lib/own-references';
 import {
   formatClipDuration,
   formatFileSize,
@@ -1666,7 +1667,7 @@ function FileTile(p: {
       onDragStart={(e) => {
         setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.file);
         dragPicture(e);
-        if (p.studioRef) e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([p.studioRef()]));
+        if (p.studioRef) e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([referenceOf(p.studioRef())]));
         /* any file can go into a folder of this pane: a page's links are written again as it moves (Studio) */
         e.dataTransfer.setData(FOLDER_DRAG, p.moving().join('\n'));
         if (p.copyDrag) e.dataTransfer.setData(COPY_DRAG, '1');

@@ -170,6 +170,39 @@ So a plugin of yours:
   things have time, `xywh=` where they have a picture, and lights what the link names for a moment, so it is found.
 - leaves the way links are written to the system prompt: a skill of yours says to link what it changed, not how.
 
+## References: your things in the chat
+
+What the person points at in your workbench goes into the app's chat as fully as a clip of the film does: a pill with
+your words, mark, colour and picture, a card when the pointer rests on it, lit in your workbench while the pointer is on
+its pill (and the other way round), shown when pressed, and for the agent a numbered link with a line of what it is.
+OpenFilm's own things (a clip, a layer, a region of the picture, a moment, a range, a track, a subtitle line, a canvas
+node, a file, a voice, an example film) are references made the same way; the chat knows no kind of thing, only this.
+
+A reference is an object:
+
+| Field | What it is |
+|---|---|
+| `link` | Where it is: a link to the project (Links, above), or an `https:` address for a thing outside it. Without one, `id` |
+| `id` | Its own id, for a thing that is no place (a band of an equalizer): the chat calls it `<your plugin>:<kind>:<id>` |
+| `kind` | What it is, in your words: lowercase letters, digits and `-` (`node`, `band`) |
+| `label` | The pill's words |
+| `facts` | What the agent is told of it after its link: one line in English, what it is, its numbers with their units, and how to go on with it (`openfilm color look 12.5`, the model to make it again with) |
+| `owner` | Your workbench's name (its element's `plugin` attribute) |
+| `detail` | Quieter words after the label (a length, a service) |
+| `icon` | Its mark: one of `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `audio`, `palette`, `layers`, `projector`, `spline`, `box`, `globe`, `pointer`, `crop`, `clock`, `brackets`, `rows`, `quote`, `paperclip`, `frame`, `shapes`, `video`, `mic`, `waves`, `music`, `captions`, `blocks`, `image`, `pen`, `type`, `sparkles`, `sliders`, `sun`, `wand`, `camera`, `user`, `map-pin`, `file-text`, `table`, `chart`, `square`, `circle`, `star`, `tag`, `bookmark`, `link`, `hash`, `list`, `grid`, `message`; or a picture of your own as a `data:` SVG or PNG |
+| `tone` | The colour its mark sits on: a CSS colour, or one of the page's colour variables (`var(--clip-video)`) |
+| `image` | Its picture: `{ src }` (an address the page loads, or a `data:` picture), or `{ viewer: true }`, what your workbench shows now, taken by the app as the person points (`frame`, below); `crop` the part meant, in pixels of `stage`, the size the picture shows |
+| `card` | Its card: `{ title, rows: [[label, value]…], text?: [paragraph…] }`, in the person's language |
+| `data` | Your own fields, kept with the pill (in a conversation too) and given back to you with it |
+
+`chat` (below) takes them, and your workbench says what it knows of its things to the chat through `provide` (below):
+`describe(link)` makes a reference of a link to one of your files (the agent's links in its replies, pills kept in a
+conversation), `hover(reference)` lights the thing whose pill is under the pointer, `draft(references)` marks those in
+the message being written, `reveal(reference)` shows one that has no link, `frame(reference)` says what element a
+`viewer` picture is taken of (mark the overlays to leave out of it `data-capture-hide`), and `complete(reference)`
+finishes one as its message is sent (what is worth measuring only then). A reference dragged out of your workbench
+carries `application/x-openfilm-ref`: a JSON array of references, which the chat takes as pills.
+
 ## An element: `openfilm/studio`
 
 The module named by `browser` default-exports a custom element (a class that extends `HTMLElement`). Studio defines it,
@@ -245,10 +278,12 @@ export default class FileCount extends HTMLElement {
   its own and work whatever the element is drawn with. Buttons stay until taken off: take them off as the element goes, or
   while it is not the workbench shown (`shown`).
 
-**The app's chat** (the desktop app; in a browser each is `undefined`). `chat.refer(ref)` puts a reference in the message
-being written; `chat.select(selection)` says what is selected and where the playhead is (`{ projectId, time, refs }`);
-`chat.hover(ref)` says what the pointer is over (`null`: nothing). A reference is `{ kind: 'file', path, fileKind }`,
-`{ kind: 'time', time }`, `{ kind: 'clip', id, … }` and so on (`StudioRef` in `studio/ui/src/lib/host.ts`).
+**The app's chat** (the desktop app; in a browser each is `undefined`). Each takes references (References, above).
+`chat.refer(reference)` puts one in the message being written, `chat.unrefer(reference)` takes it out again;
+`chat.select({ projectId, refs, range, moment })` says what is selected, the stretch marked and where the person is
+(the chat's "@current selection", "@current range" and "@current time"); `chat.hover(reference)` says what the pointer
+is over (`null`: nothing); `chat.ask({ text, refs })` puts words and references in the message, sent when the person
+sends it.
 
 **Between workbenches.**
 
@@ -259,7 +294,8 @@ being written; `chat.select(selection)` says what is selected and where the play
   `links.box(fragment)` the part of the picture of its `xywh=`, each null when it has none.
 - `open(link)`: send the person to what a link names (Links, above): `open('film.html#' + id)` after putting a clip in
   the film shows the edit with it selected.
-- `provide(name, { add, command, opens, show, settle, restored })`: what your own workbench takes while it is there;
+- `provide(name, { add, command, opens, show, settle, restored, describe, hover, draft, reveal, frame, complete })`: what
+  your own workbench takes while it is there (the last six are about its references: References, above);
   returns the way to take it back. `add(paths, { show })` is called for `addTo`; `command(command)` for a command meant
   for it alone. `opens`: the files it shows, as patterns of paths in the project (`film.html`, `.film/canvas.json`,
   `looks/*.cube`, `**/*.cube`: `*` in a name, `**` across folders, matched against the whole path); a link to one of

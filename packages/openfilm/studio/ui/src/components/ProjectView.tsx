@@ -178,6 +178,8 @@ import { isTextField, isTypingTarget } from './typing-target';
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
 import { blocks, chat, onCommand, openSettings, provide } from '@/studio';
+import { filmRefOfLink, referenceOf } from '@/lib/own-references';
+import type { Reference } from '@/lib/references';
 import { attachedBlocks, blockKey, TOP_BTN, useFrame, usePublishWiring, useSteady } from '@/studio/internal';
 
 /** How far a caption track's translation sits above it (% of the frame): about a line. */
@@ -3277,6 +3279,15 @@ export function ProjectView({ projectId, onProject }: {
      ref (the menus' callbacks outlive the render they were made in, and the versions come later) */
   const refSource = React.useRef<ClipFrameSource>({ projectId });
   const refOfBlock = (b: TimelineBlock) => clipRef(b, refSource.current);
+  /* what a link to the film names, as the edit's reference: what an agent points back at in the app's chat */
+  const describeFilm = React.useRef<(link: string) => Reference | null>(() => null);
+  describeFilm.current = (link) => {
+    const ref = filmRefOfLink(link, (id) => {
+      const block = blocksRef.current.find((b) => b.clipId === id);
+      return block ? refOfBlock(block) : null;
+    });
+    return ref ? referenceOf(ref, stageRef.current) : null;
+  };
   /* a layer where it is drawn now: the picture reports the thing in hand (geometryStore) once it has measured it */
   const refOfLayer = (el: StageElement): StudioRef => {
     const g = geometryStore.get();
@@ -4230,7 +4241,7 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => { if (!colorMode) setPointWanted((was) => { was?.done(null); return null; }); }, [colorMode]);
   /* a request for the agent about shots, written into the chat's message for the person to send */
   const askAboutShots = React.useCallback((text: string, ids: readonly string[]) => {
-    studioHost?.ask?.({ text, refs: blocksRef.current.flatMap((b) => (b.clipId && ids.includes(b.clipId) ? [refOfBlock(b)] : [])) });
+    chat.ask?.({ text, refs: blocksRef.current.flatMap((b) => (b.clipId && ids.includes(b.clipId) ? [refOfBlock(b)] : [])) });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const referShots = React.useCallback((ids: readonly string[]) => {
     for (const b of blocksRef.current) if (b.clipId && ids.includes(b.clipId)) chat.refer?.(refOfBlock(b));
@@ -5625,9 +5636,11 @@ export function ProjectView({ projectId, onProject }: {
       const command = filmCommandOf(parseLink(link)?.fragment ?? null);
       if (command) hostCommands.current(command);
     };
+    const describe = (link: string) => describeFilm.current(link);
     const leaveEdit = provide('edit', {
       opens: [FILM],
       show,
+      describe,
       add: (paths, { show }) => {
         const { listing: listed } = forShell.current;
         const all = listed ? [...listed.files, ...listed.pages] : [];
@@ -5638,7 +5651,7 @@ export function ProjectView({ projectId, onProject }: {
       settle: () => forHistory.current.settle(),
       restored: () => forHistory.current.restored(),
     });
-    const leaveMotion = provide('motion', { opens: [FILM], show });
+    const leaveMotion = provide('motion', { opens: [FILM], show, describe });
     return () => { leaveMotion(); leaveEdit(); };
   }, []);
   React.useEffect(() => onCommand((command) => hostCommands.current(command)), []);
@@ -6062,7 +6075,7 @@ export function ProjectView({ projectId, onProject }: {
 
               {/* the color workbench draws its own blocks (scopes, shots, tools) round the edit's viewer */}
               {colorMode ? <ColorDesk projectId={projectId} host={colorHost} clips={gradedClips} current={colorCurrent} timeMs={timeMs} onShot={takeShot} onSeek={(t) => seek(Math.round(t * 1000))}
-                onPickPoint={pickPoint} onRefer={chat.refer ? referShots : undefined} onAsk={studioHost?.ask ? askAboutShots : undefined} onLeave={() => setWorkMode('edit')} /> : null}
+                onPickPoint={pickPoint} onRefer={chat.refer ? referShots : undefined} onAsk={chat.ask ? askAboutShots : undefined} onLeave={() => setWorkMode('edit')} /> : null}
               {inspectorShown ? (
                 <InBlock id="inspector">
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>

@@ -69,7 +69,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
 
     const seek = async (time) => {
       await page.evaluate((time) => window.studioCommand({ type: 'seek', time }), time);
-      await page.waitForFunction((time) => window.lastSelection?.time === time, time);
+      await page.waitForFunction((time) => window.lastSelection?.moment?.data.time === time, time);
     };
     await seek(2);
     assert.equal(await page.getByRole('button', { name: 'Time range', exact: true }).count(), 0);
@@ -80,7 +80,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await page.getByRole('menuitem', { name: /Mark in/ }).click();
     await seek(3);
     await page.keyboard.press('o');
-    await page.waitForFunction(() => window.lastSelection?.range?.start === 1 && window.lastSelection.range.end === 3);
+    await page.waitForFunction(() => window.lastSelection?.range?.data.start === 1 && window.lastSelection.range.data.end === 3);
 
     await page.getByRole('button', { name: 'Export range', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });

@@ -18,7 +18,9 @@ import { useT } from '@/i18n';
 import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
 import { studioHost, type StudioCommand } from '@/lib/host';
-import { linkOfCommand, routeLink } from '@/lib/links';
+import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { commandOfOwn, exampleFolder, ownFrame, referenceOf, studioRefOf } from '@/lib/own-references';
+import type { Reference } from '@/lib/references';
 import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
@@ -29,7 +31,7 @@ import type { ImportProgress } from '@/components/MediaPool';
 import { Toast, useToast } from '@/components/Toast';
 import { BrandLoadingScreen } from '@/components/BrandLoadingScreen';
 import { NewWorkbenchPage } from '@/components/NewWorkbenchPage';
-import { forgetAsked, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
+import { completeReference, describeLinks, draftReferences, forgetAsked, frameOf, hoverReference, revealReference, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
 import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
@@ -341,6 +343,24 @@ export function useProjectFrame(projectId: string) {
       return;
     }
     if (command.type === 'open') { if (typeof command.link === 'string') openLink.current(command.link); return; }
+    /* the app's chat, of a reference: OpenFilm's own things as their code knows them (the edit lights and marks them,
+       each shown as before); anyone's by the workbench it is a thing of (studio/hub) */
+    if (command.type === 'show-reference') {
+      const own = studioRefOf(command.reference);
+      if (own) appCommand.current(commandOfOwn(own)); else revealReference(command.reference);
+      return;
+    }
+    if (command.type === 'highlight-reference') {
+      const own = studioRefOf(command.reference);
+      tellCommand({ type: 'highlight', ref: own });
+      hoverReference(own ? null : command.reference);
+      return;
+    }
+    if (command.type === 'draft-references') {
+      tellCommand({ type: 'draft-refs', refs: command.references.flatMap((reference) => studioRefOf(reference) ?? []) });
+      draftReferences(command.references.filter((reference) => !studioRefOf(reference)));
+      return;
+    }
     const link = linkOfCommand(command);
     if (link) { openLink.current(link); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
@@ -355,6 +375,40 @@ export function useProjectFrame(projectId: string) {
     tellCommand(command);
   };
   React.useEffect(() => { studioHost?.onCommand?.((command) => appCommand.current(command)); }, []);
+
+  /* ── references (lib/references), as the app's chat asks of them: what a link names (as the workbench that shows its
+     file describes it; a file of the project as the library lists it; else a plain one), and where a reference's
+     picture of the viewer is on screen ── */
+  const fileReference = React.useRef<(path: string) => Reference | null>(() => null);
+  fileReference.current = (path) => {
+    const file = listing?.files.find((f) => f.path === path) ?? listing?.pages.find((f) => f.path === path);
+    return file ? referenceOf(library.refOfFile(file)) : null;
+  };
+  React.useEffect(() => {
+    studioHost?.serve?.({
+      describe: async (links) => {
+        const described = await describeLinks(links);
+        return described.map((reference, i) => {
+          /* a workbench's own description stands; a plain one of a file is the library's */
+          if (!reference || reference.owner) return reference;
+          const read = parseLink(links[i]!);
+          return read && !read.fragment ? fileReference.current(read.path) ?? reference : reference;
+        });
+      },
+      frame: (reference) => {
+        const own = studioRefOf(reference);
+        return own ? ownFrame({ ...own, ...(reference.image ? { image: reference.image } : {}) }) : frameOf(reference);
+      },
+      /* an example film's folder is fetched as its message is sent (where its film.html and canvas are read) */
+      complete: (references) => Promise.all(references.map(async (reference) => {
+        const own = studioRefOf(reference);
+        if (own?.kind !== 'example') return own ? reference : completeReference(reference);
+        if (own.folder) return reference;
+        const folder = await exampleFolder(own.id).catch(() => undefined);
+        return folder ? { ...referenceOf({ ...own, folder }), ...(reference.image ? { image: reference.image } : {}) } : reference;
+      })),
+    });
+  }, []);
   React.useEffect(() => {
     if (shown.pluginsRead && loaded?.project.id === projectId) {
       studioHost?.workbenchChanged?.({ projectId, current: shown.nowShown, available: shown.workModes });

@@ -126,6 +126,7 @@ import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '@/lib/thumb-frame
 import { THUMB_CELL_PX } from '@/lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '@/lib/timeline-prefs';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
+import { referenceOf } from '@/lib/own-references';
 import { orderedRange, rangeLabel, type FilmRange } from '@/lib/studio-refs';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '@/lib/chat-marks';
 import { formatRulerLabel, formatTimecode, frameAt, frameMs, secondFrames, snapToFrame, stepFrames, useTimecodeFps } from '@/lib/timecode';
@@ -5282,7 +5283,7 @@ export const Timeline = React.memo(function Timeline({
                     title={rangeRef ? t('host.rangeDrag') : undefined}
                     onDragStart={(e) => {
                       if (!rangeRef || !range) return;
-                      e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([rangeRef(range)]));
+                      e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([referenceOf(rangeRef(range))]));
                       e.dataTransfer.setData('text/plain', label);
                       e.dataTransfer.effectAllowed = 'copy';
                     }}

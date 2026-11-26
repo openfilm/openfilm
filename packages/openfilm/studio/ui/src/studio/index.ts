@@ -17,6 +17,8 @@
  */
 import { api, type Film, type MediaMade, type Op } from '@/api';
 import { studioHost, type StudioCommand, type StudioRef, type StudioSelection } from '@/lib/host';
+import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
+import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ImportProgress } from '@/components/MediaPool';
 import type { SettingsSection } from '@/components/settings/SettingsModal';
@@ -46,9 +48,10 @@ export type FileMade = MediaMade;
 export type FilmValue = Film;
 /** An edit of film.html, by clip id, as the edit writes them (studio/server/ops.mjs). */
 export type FilmOp = Op;
-/** Something pointed at for the app's chat: a clip, a layer, a moment, a file… (lib/host.ts StudioRef). */
+export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection };
+/** OpenFilm's own things as its own code names them (lib/host.ts StudioRef); `chat` takes them too. */
 export type Ref = StudioRef;
-/** What is selected and where the playhead is, as the app's chat is told it. */
+/** What is selected and where the playhead is, as the edit tells it (lib/host.ts StudioSelection); `chat.select` takes it too. */
 export type Selection = StudioSelection;
 /** What the app asks Studio to show. */
 export type Command = StudioCommand;
@@ -175,22 +178,76 @@ export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
 
+/* OpenFilm's own things, as its own code names them: made into references here, as anyone's are given */
+const ownKind = (value: unknown): value is StudioRef =>
+  !!value && typeof value === 'object' && !('facts' in value) && (value as { kind?: unknown }).kind as string in OWN_KIND_OWNER;
+
+/** A reference as a plugin gave it, or one of OpenFilm's own things made into one; null (and a warning) when it is not one. */
+function asReference(value: Reference | StudioRef | null | undefined, stage?: { w: number; h: number } | null): Reference | null {
+  if (!value) return null;
+  if (ownKind(value)) return referenceOf(value, stage);
+  const owner = typeof (value as Reference).owner === 'string' && (value as Reference).owner ? (value as Reference).owner : 'plugin';
+  const read = readReference(value, owner);
+  if ('error' in read) { console.warn(`openfilm/studio chat: ${read.error}`); return null; }
+  return read.reference;
+}
+
+/** A selection as a plugin gives it, or as the edit tells it (its clips, its range, its playhead and the stage). */
+function asSelection(selection: ReferenceSelection | StudioSelection): ReferenceSelection {
+  if ('time' in selection && typeof selection.time === 'number') {
+    const own = selection as StudioSelection;
+    const stage = own.stage ?? null;
+    return {
+      projectId: own.projectId,
+      refs: own.refs.flatMap((ref) => asReference(ref, stage) ?? []),
+      range: own.range ? referenceOf({ kind: 'range', start: own.range.start, end: own.range.end, clipIds: [] }, stage) : null,
+      moment: referenceOf({ kind: 'time', time: own.time, image: { viewer: true } }, stage),
+    };
+  }
+  const given = selection as ReferenceSelection;
+  return {
+    projectId: given.projectId,
+    refs: (given.refs ?? []).flatMap((ref) => asReference(ref) ?? []),
+    range: asReference(given.range ?? null),
+    moment: asReference(given.moment ?? null),
+  };
+}
+
 /**
- * The app's chat, in an app that has one (the desktop app); in a browser each is undefined. `refer`: a reference put in
- * the message being written; `unrefer`: one taken out of it again. `select`: what is selected now and where the
- * playhead is (its "@current selection").
- * `hover`: what the pointer is over (null: nothing), whose pills the chat lights.
+ * The app's chat, in an app that has one (the desktop app); in a browser each is undefined. A thing is given to it as
+ * a reference (lib/references, plugins/README.md References): its link, its pill's words and mark, its card, what the
+ * agent is told of it. `refer`: put in the message being written; `unrefer`: taken out of it again. `select`: what is
+ * selected now, the stretch marked and where the person is (the chat's "@current selection", "@current range",
+ * "@current time"). `hover`: what the pointer is over (null: nothing), whose pills the chat lights. `ask`: words for the
+ * chat with references, sent when the person sends them.
  */
 export const chat: {
-  readonly refer: ((ref: Ref) => void) | undefined;
-  readonly unrefer: ((ref: Ref) => void) | undefined;
-  readonly select: ((selection: Selection) => void) | undefined;
-  readonly hover: ((ref: Ref | null) => void) | undefined;
+  readonly refer: ((reference: Reference | Ref) => void) | undefined;
+  readonly unrefer: ((reference: Reference | Ref) => void) | undefined;
+  readonly select: ((selection: ReferenceSelection | Selection) => void) | undefined;
+  readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
+  readonly ask: ((request: { text: string; refs: ReadonlyArray<Reference | Ref> }) => void) | undefined;
 } = {
-  get refer() { return studioHost?.refer; },
-  get unrefer() { return studioHost?.unrefer; },
-  get select() { return studioHost?.onSelection; },
-  get hover() { return studioHost?.onHover; },
+  get refer() {
+    const refer = studioHost?.refer;
+    return refer && ((value: Reference | Ref) => { const reference = asReference(value); if (reference) refer(reference); });
+  },
+  get unrefer() {
+    const unrefer = studioHost?.unrefer;
+    return unrefer && ((value: Reference | Ref) => { const reference = asReference(value); if (reference) unrefer(reference); });
+  },
+  get select() {
+    const select = studioHost?.onSelection;
+    return select && ((selection: ReferenceSelection | Selection) => select(asSelection(selection)));
+  },
+  get hover() {
+    const hover = studioHost?.onHover;
+    return hover && ((value: Reference | Ref | null) => hover(asReference(value)));
+  },
+  get ask() {
+    const ask = studioHost?.ask;
+    return ask && ((request: { text: string; refs: ReadonlyArray<Reference | Ref> }) => ask({ text: request.text, refs: request.refs.flatMap((ref) => asReference(ref) ?? []) }));
+  },
 };
 
 /** Buttons on the top bar, drawn before the workbench switch: `owner`'s (a plugin's id) in place of those it put there before; null takes them off. */

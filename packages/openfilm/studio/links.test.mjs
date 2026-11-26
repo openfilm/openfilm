@@ -47,7 +47,8 @@ test('a link shows what it names: the workbench of its file is shown, and the cl
     /** The clips selected and the playhead, once they are `ids` and `time`. */
     const selected = (ids, time) => page.waitForFunction(([ids, time]) => {
       const s = window.selection;
-      return s && Math.abs(s.time - time) < 0.002 && JSON.stringify(s.refs.filter((r) => r.kind === 'clip').map((r) => r.id)) === JSON.stringify(ids);
+      /* references (lib/references): the edit's own thing rides along as `data` */
+      return s && Math.abs(s.moment.data.time - time) < 0.002 && JSON.stringify(s.refs.filter((r) => r.kind === 'clip').map((r) => r.data.id)) === JSON.stringify(ids);
     }, [ids, time]);
     const canvasShown = (shown) => page.waitForFunction((shown) => {
       const box = document.querySelector('[data-workspace-canvas]');

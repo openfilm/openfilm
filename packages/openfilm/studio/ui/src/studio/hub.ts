@@ -6,7 +6,8 @@
  * writes these too (shell/ProjectFrame, shell/top-bar), as the one page module they share.
  */
 import type { StudioCommand } from '@/lib/host';
-import { CANVAS_FILES, FILM } from '@/lib/links';
+import { CANVAS_FILES, FILM, claimantOf, parseLink } from '@/lib/links';
+import { plainReference, type Reference } from '@/lib/references';
 
 /** Several told of a change, each until it stops listening. */
 function listeners<T>() {
@@ -46,6 +47,29 @@ export interface Workbench {
   opens?: readonly string[];
   /** Show what a link to one of its files names (`film.html#t=12.5`, `.film/canvas.json#<node>`); it is shown already. */
   show?: (link: string) => void;
+  /**
+   * What a link to one of its files names, as a reference for the app's chat (lib/references: its pill's words and
+   * mark, its card, what the agent is told): for a link an agent writes in its reply, a pill kept in a conversation, a
+   * link dragged into the chat. Null: it names nothing now. Without it, the chat draws a plain pill for the link.
+   */
+  describe?: (link: string) => Reference | null | Promise<Reference | null>;
+  /** Show one of its things that has no link (a reference of its own given without one), by the reference. */
+  reveal?: (reference: Reference) => void;
+  /** The app's chat points at one of its things (its pill under the pointer): light it; null, light nothing. */
+  hover?: (reference: Reference | null) => void;
+  /** Its things in the message being written in the app's chat (marked while they are; empty: none). */
+  draft?: (references: readonly Reference[]) => void;
+  /**
+   * Where a reference of its own that asks for a `viewer` picture is on screen: the element the app takes the picture
+   * of (`crop` is in the pixels of `stage`, that element's size), and how much around the crop to keep. Null: it is not
+   * on screen now, and the reference goes without a picture. Overlays marked `data-capture-hide` step aside meanwhile.
+   */
+  frame?: (reference: Reference) => { element: Element; pad?: number } | null;
+  /**
+   * One of its references, finished as the message it is in is sent: what is worth fetching or measuring only then
+   * (a long measurement, a file to bring), its facts written again with it. Without it, it is sent as it was given.
+   */
+  complete?: (reference: Reference) => Reference | Promise<Reference>;
   /**
    * The project's version history is opened, or is about to save a version or put the project's files back: stop
    * what plays, and write what is still waiting to be written. The history waits for the promise before it saves or
@@ -152,6 +176,74 @@ export function setOpener(next: (link: string) => void): () => void {
   opener = next;
   for (const link of toOpen.splice(0)) next(link);
   return () => { if (opener === next) opener = null; };
+}
+
+/* ── references (lib/references): what each workbench says of its things to the app's chat ── */
+
+/** The workbench a reference is a thing of: its owner while that one is there, else the one that shows its link's file. */
+function holderOf(reference: Pick<Reference, 'owner' | 'link'>): Workbench | null {
+  const own = provided.get(reference.owner);
+  if (own) return own;
+  const read = reference.link ? parseLink(reference.link) : null;
+  if (!read) return null;
+  const name = claimantOf(read.path, workbenchOpens(), [...provided.keys()]);
+  return name ? provided.get(name) ?? null : null;
+}
+
+/**
+ * The shell's: the reference each link names, as the workbench that shows its file describes it (its `describe`);
+ * a link no workbench there describes is a plain one (lib/references plainReference); null for what is not a link to
+ * the project.
+ */
+export async function describeLinks(links: readonly string[]): Promise<Array<Reference | null>> {
+  return Promise.all(links.map(async (link) => {
+    const read = parseLink(link);
+    if (!read) return null;
+    const name = claimantOf(read.path, workbenchOpens(), [...provided.keys()]);
+    const described = name ? await Promise.resolve(provided.get(name)?.describe?.(link) ?? null).catch(() => null) : null;
+    return described ?? plainReference(link);
+  }));
+}
+
+/** The shell's: a reference of a plugin's shown (its link opened, or, without one, its workbench's `reveal`). */
+export function revealReference(reference: Reference): void {
+  if (reference.link && parseLink(reference.link)) { open(reference.link); return; }
+  holderOf(reference)?.reveal?.(reference);
+}
+
+let hovered: Workbench | null = null;
+/** The shell's: the chat's pill under the pointer lit by the workbench it is a thing of (null: none). */
+export function hoverReference(reference: Reference | null): void {
+  const holder = reference ? holderOf(reference) : null;
+  if (hovered && hovered !== holder) hovered.hover?.(null);
+  hovered = holder;
+  holder?.hover?.(reference);
+}
+
+/** The shell's: the references of the message being written, each workbench told of its own (empty: none of its). */
+export function draftReferences(references: readonly Reference[]): void {
+  const byHolder = new Map<Workbench, Reference[]>();
+  for (const reference of references) {
+    const holder = holderOf(reference);
+    if (holder) byHolder.set(holder, [...(byHolder.get(holder) ?? []), reference]);
+  }
+  for (const workbench of provided.values()) workbench.draft?.(byHolder.get(workbench) ?? []);
+}
+
+/** The shell's: a reference of a message about to be sent, finished by its workbench (its `complete`), else as it is. */
+export async function completeReference(reference: Reference): Promise<Reference> {
+  const complete = holderOf(reference)?.complete;
+  if (!complete) return reference;
+  try {
+    const done = await complete(reference);
+    return done && typeof done.facts === 'string' && done.id === reference.id ? done : reference;
+  } catch { return reference; }
+}
+
+/** The shell's: where a reference's `viewer` picture is taken from, as its workbench says (null: not on screen). */
+export function frameOf(reference: Reference): { element: Element; pad: number } | null {
+  const frame = holderOf(reference)?.frame?.(reference);
+  return frame ? { element: frame.element, pad: Math.max(0, frame.pad ?? 0) } : null;
 }
 
 /** The shell's: every workbench there settled (its `settle`) before the version history saves or puts files back. */

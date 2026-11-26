@@ -16,7 +16,8 @@ import { onRevealInLibrary } from '@/lib/library-reveal';
 import * as React from 'react';
 import { api, type MediaMade } from '@/api';
 import { useLanguage, useT } from '@/i18n';
-import { HOST_PANEL_WIDTH, studioHost, workspaceOrigin, type HostPanel } from '@/lib/host';
+import { HOST_PANEL_WIDTH, workspaceOrigin, type HostPanel } from '@/lib/host';
+import { chat } from '@/studio';
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
 import type { Plugin } from '@/lib/plugins';
 import { OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
@@ -67,13 +68,13 @@ export function useLibraryShown(projectId: string, of: {
   /* a file of the media library or of Saved pointed at for the agent: brought into the project first (how it was made comes
      with it), so what the agent is given is a file of the project it can use as it is */
   const referOutside = React.useCallback(async (file: WorkspaceResource) => {
-    if (!studioHost?.refer) return;
+    if (!chat.refer) return;
     try {
       const taken = await api.takeSaved(projectId, file.path);
       if (!('path' in taken)) return;
       const made = (await api.mediaMade(projectId).catch(() => ({} as Record<string, MediaMade>)))[taken.path];
       const { bundle: _bundle, ...rest } = file;
-      studioHost.refer(refOfFile({ ...rest, path: taken.path }, made));
+      chat.refer?.(refOfFile({ ...rest, path: taken.path }, made));
     } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); }
   }, [projectId, refOfFile, toast]);
   /* a sound, a piece of music or a template's music of the library could not be fetched: said */
@@ -271,7 +272,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onReveal={savedActions.reveal}
       onPick={onPick}
       onBring={(paths, into, mode) => savedActions.bring(paths, into, mode)}
-      {...(studioHost?.refer ? { onReferFile: (file: WorkspaceResource) => void referOutside(file) } : {})}
+      {...(chat.refer ? { onReferFile: (file: WorkspaceResource) => void referOutside(file) } : {})}
       scope="saved"
       browser={{ menu: libraryMenu, badge: libraryBadge, ...(libraryPlace ? { flat: true, ...(libraryPlace === 'recent' ? { recent: true } : {}) } : {}),
         /* a pack of one's own, empty: what goes in it, and the way to */
@@ -307,7 +308,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       saveFolders={folders}
       scope="project"
       badgeOf={filmBadge}
-      {...(studioHost?.refer ? { fileRef: refOfFile, onRefer: studioHost.refer } : {})}
+      {...(chat.refer ? { fileRef: refOfFile, onRefer: chat.refer } : {})}
       reveal={revealMedia}
       onRevealed={mediaRevealed}
       shown={paneOpen}

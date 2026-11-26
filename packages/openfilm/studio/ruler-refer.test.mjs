@@ -96,9 +96,11 @@ test('with the app\'s chat, a ruler click moves the playhead and a ⌘-click (Ct
     await page.mouse.up();
     await page.keyboard.up(key);
     const refs = await referred();
-    assert.deepEqual(refs.map((r) => r.kind), ['time', 'range']);
-    assert.ok(refs[0].time > 0 && refs[0].time * 1000 < clicked);
-    assert.ok(refs[1].start < refs[1].end);
+    /* references (lib/references) of the edit's: what they are, and the edit's own thing as `data` */
+    assert.deepEqual(refs.map((r) => [r.owner, r.kind]), [['edit', 'time'], ['edit', 'range']]);
+    assert.ok(refs[0].data.time > 0 && refs[0].data.time * 1000 < clicked);
+    assert.ok(refs[1].data.start < refs[1].data.end);
+    assert.match(refs[0].facts, /^moment \d+\.\d{3} s$/);
     assert.equal(await playhead(), dragged);
     assert.equal(await draft.count(), 0, 'release removes the live preview');
     assert.equal(await page.evaluate(() => document.body.classList.contains('tl-pinning')), false);

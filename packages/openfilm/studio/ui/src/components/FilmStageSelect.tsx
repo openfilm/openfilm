@@ -3328,6 +3328,8 @@ function FilmStageSelectImpl({
     <div
       ref={host}
       data-film-select
+      /* it steps aside while the app takes a picture of the film for the chat (its frames and handles are not the film's) */
+      data-capture-hide=""
       /* words typed in place or a crop open: a film loaded again behind the picture waits (ViewerZoom's busy); a mask
          is only while its knobs are held, as any drag */
       data-stage-busy={editingText != null || cropping ? '' : undefined}

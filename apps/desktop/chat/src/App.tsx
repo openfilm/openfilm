@@ -78,7 +78,8 @@ import { conversationAgent, conversationPrefs, keptPrefs } from '@/lib/conversat
 import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
 import type { TranscriptItem } from '@/lib/agent-transcript';
 import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
-import { app, type FfmpegState, type Project, type SkillListing, type StudioRef, type StudioSelection } from './app-bridge';
+import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
+import { plainReference } from 'openfilm/studio-ui/lib/references.ts';
 import { Divider } from './components/Divider';
 import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
@@ -95,10 +96,9 @@ interface ChatMessage {
   agent: LocalAgentId;
   instruction: string;
   display: Turn['promptDisplay'];
-  refs: StudioRef[];
+  refs: Reference[];
   files: Array<Omit<DesktopAttachment, 'file' | 'previewUrl'>>;
   skills: string[];
-  stage: StudioSelection['stage'] | null;
 }
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
@@ -119,7 +119,7 @@ const MAKE_SKILL = 'openfilm:make-skill';
 
 export function App({ initialProject, initialSelection, initialFfmpeg }: {
   initialProject: Project | null;
-  initialSelection: StudioSelection | null;
+  initialSelection: ReferenceSelection | null;
   initialFfmpeg: FfmpegState;
 }) {
   const t = useT();
@@ -127,7 +127,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
   const [ffmpeg, setFfmpeg] = React.useState<FfmpegState>(initialFfmpeg);
   const [browser, setBrowser] = React.useState<{ state: string; message?: string } | null>(null);
   const [studioFailed, setStudioFailed] = React.useState<string | null>(null);
-  const [selection, setSelection] = React.useState<StudioSelection | null>(initialSelection);
+  const [selection, setSelection] = React.useState<ReferenceSelection | null>(initialSelection);
   /* the project's assets open over this column (Studio draws them; the chat keeps only its composer, below them) */
   const [assetsOpen, setAssetsOpen] = React.useState<boolean>(() => app.assetsOpen?.() ?? false);
   const [assetsOverlay, setAssetsOverlay] = React.useState(() => app.assetsOverlay?.() ?? app.assetsOpen?.() ?? false);
@@ -196,7 +196,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  * One project's conversation column: the session bar, the conversation and the composer, and the turns run with
  * the person's agent (start a turn, put back a turn a reload interrupted, settle and keep it).
  */
-function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { project: Project; banners: React.ReactNode; selection: StudioSelection | null; assetsOpen: boolean; assetsOverlay: boolean }) {
+function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { project: Project; banners: React.ReactNode; selection: ReferenceSelection | null; assetsOpen: boolean; assetsOverlay: boolean }) {
   const t = useT();
   const projectKey = project.path;
 
@@ -268,7 +268,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     return done;
   }
 
-  /* The clips' files and the project's serving URL for audio links in replies (lib/studio-film). */
+  /* The project's serving URL for audio links in replies (lib/studio-film). */
   const [projectFolder, setProjectFolder] = React.useState<string | null>(null);
   React.useEffect(() => {
     let current = true;
@@ -384,7 +384,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const [followUp, setFollowUp] = React.useState('');
   const [followUpRefs, setFollowUpRefs] = React.useState<PromptReference[]>([]);
   /** what the person pointed at in Studio for this message, by pill id */
-  const [studioRefs, setStudioRefs] = React.useState<Map<string, StudioRef>>(() => new Map());
+  const [studioRefs, setStudioRefs] = React.useState<Map<string, Reference>>(() => new Map());
   const [online, setOnline] = React.useState(() => navigator.onLine);
   React.useEffect(() => {
     const changed = () => setOnline(navigator.onLine);
@@ -469,14 +469,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     ])).catch(() => {});
   }, []);
   /** Studio's things become this message's pills (what each points at is kept by its pill's id) */
-  const takeStudioRefs = React.useCallback((refs: StudioRef[]): PromptReference[] => {
+  const takeStudioRefs = React.useCallback((refs: Reference[]): PromptReference[] => {
     const pills = refs.map((ref) => refPill(undefined, ref));
     setStudioRefs((map) => {
       const next = new Map(map);
       refs.forEach((ref, i) => next.set(pills[i]!.id, ref));
       return next;
     });
-    /* one pointed at here (⌘L, @) that shows the viewer: the pill is there at once, its picture follows once taken */
+    /* one pointed at here (⌘L, @) whose picture is what its workbench shows: the pill is there at once, its picture
+       follows once taken */
     refs.forEach((ref, i) => {
       if (!ref.image?.viewer) return;
       const id = pills[i]!.id;
@@ -547,6 +548,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const mentionProviders = React.useMemo<MentionProvider[]>(() => {
     const picked = selection?.refs ?? [];
     const range = selection ? selectionRange(selection) : null;
+    const moment = selection ? selectionMoment(selection) : null;
     const pickedDetail = picked.length ? `${refPill(undefined, picked[0]!).label}${picked.length > 1 ? ` +${picked.length - 1}` : ''}` : '';
     return [
       {
@@ -557,8 +559,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           kind: 'time',
           label: t('mention.currentTime'),
           keywords: ['current time', 'now', 'timestamp'],
-          ...(selection ? { detail: refPill(undefined, { kind: 'time', time: selection.time }).label } : { disabled: true, disabledHint: t('mention.currentTimeUnavailable') }),
-          select: () => (selection ? takeStudioRefs([selectionMoment(selection)]) : null),
+          ...(moment ? { detail: moment.label } : { disabled: true, disabledHint: t('mention.currentTimeUnavailable') }),
+          select: () => (moment ? takeStudioRefs([moment]) : null),
         },
         /* the range marked on the timeline's ruler, while there is one */
         ...(range ? [{
@@ -626,7 +628,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   }), [takeStudioRefs]);
 
   /* a reference closed in Studio (the × on what it marks): its pills taken out of the message being written */
-  const unreferRef = React.useRef<(ref: StudioRef) => void>(() => {});
+  const unreferRef = React.useRef<(ref: Reference) => void>(() => {});
   React.useEffect(() => app.onUnrefer?.((ref) => unreferRef.current(ref)), []);
 
   /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
@@ -671,7 +673,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         ...(file.state === 'failed' && file.error ? { text: [file.error] } : {}),
       };
     }
-    return pillCard(pill, t);
+    return pillCard(pill);
   }, [t, nameableSkills, skillWords, attachmentOf]);
   const revealPill = React.useCallback((pill: { id: string; label: string; target?: Record<string, unknown> }) => {
     /* a skill: its page in the library; anything else: where it is in Studio */
@@ -698,13 +700,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
    * Studio lights the pills here that point at the same thing.
    */
   const pillHover = React.useMemo(() => {
-    let over: StudioRef | null = null;
+    let over: Reference | null = null;
     const listeners = new Set<() => void>();
     const hover: PromptPillHover = {
       hover: (pill) => {
         /* a file of the project lights up in Studio's media; one elsewhere on the disk is in no pane there */
         const path = pill && !pill.target ? projectFilePath(fileReferencePath(pill.id)) : null;
-        app.highlightInStudio(pill ? refFromPill(pill) ?? (path ? { kind: 'file', path, fileKind: pill.kind } : null) : null);
+        app.highlightInStudio(pill ? refFromPill(pill) ?? (path ? plainReference(path) : null) : null);
       },
       lit: (pill) => {
         if (!over) return false;
@@ -713,7 +715,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       },
       subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     };
-    const set = (ref: StudioRef | null) => { over = ref; for (const listener of listeners) listener(); };
+    const set = (ref: Reference | null) => { over = ref; for (const listener of listeners) listener(); };
     return { hover, set };
   }, []);
   React.useEffect(() => app.onStudioHover(pillHover.set), [pillHover]);
@@ -969,7 +971,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     undone.current.add(sessionId);
     setFollowUpError(done.missed.length ? t('undo.missed').replace('{names}', done.missed.slice(0, 3).join(', ') + (done.missed.length > 3 ? ` (+${done.missed.length - 3})` : '')) : null);
     const display = entry.promptDisplay ?? { text: entry.prompt, references: [] };
-    const studio = new Map<string, StudioRef>();
+    const studio = new Map<string, Reference>();
     const files: PromptReference[] = [];
     const named: PromptReference[] = [];
     /* kept as the composer had them */
@@ -996,17 +998,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   React.useEffect(() => { if (active) setUndoAsk(null); }, [active]);
 
   function sendMessage(message: ChatMessage, files: DesktopAttachment[] = message.files, recovery?: ChatTurn): Promise<void> {
-    const { id, sessionId: conversation, agent: by, instruction, display, refs, stage } = message;
+    const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
     const session = loadSessions(projectKey).find((s) => s.id === conversation);
     const agentSession = session?.agentSessions?.[by] ?? null;
     const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
-    const withFolders = Promise.all(refs.map(async (ref) => (ref.kind === 'example' && !ref.folder
-      ? { ...ref, folder: await app.exampleFolder?.(ref.id).catch(() => undefined) } : ref)));
-    const prepared = withFolders.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation)])
+    /* each finished by its workbench as it is sent (an example's folder fetched) */
+    const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
+    const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation)])
       .then(async ([{ pictures, images }, skills, kept]) => ({
-        text: instruction + studioReferencesText(ready, { stage, pictures }) + kept.text + undoneNote(conversation) + skills.map((s) => `\n\n${s.text}`).join(''),
+        text: instruction + studioReferencesText(ready, { pictures }) + kept.text + undoneNote(conversation) + skills.map((s) => `\n\n${s.text}`).join(''),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
@@ -1021,7 +1023,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const blocker = attachmentBlocker(attached, t);
     if (blocker) { setFollowUpError(blocker); return; }
     const attachedById = new Map(attached.map((f) => [f.id, f]));
-    const used: StudioRef[] = [];
+    const used: Reference[] = [];
     const instruction = resolvePromptReferences(followUp, (pillId, index) => {
       const ref = studioRefs.get(pillId);
       if (!ref) return null;
@@ -1042,7 +1044,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       refs: used.filter(Boolean),
       skills: activatedSkillIds(followUpRefs),
       files: attached.map(({ file: _file, previewUrl: _preview, ...kept }) => kept),
-      stage: selection?.stage ?? null,
     };
     setFollowUpError(null);
     if (assetsOverlay) app.setAssetsOpen(false);
@@ -1096,7 +1097,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     } else restart();
   };
 
-  const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, StudioRef>; files: PromptReference[]; skills: PromptReference[] }>());
+  const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
   const switchSession = (id: string) => {
     if (id === shownSession.current) return;
     const text = latestDraft.current;

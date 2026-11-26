@@ -11,7 +11,7 @@
  */
 import { flushSync } from 'react-dom';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, StudioCommand, StudioHost, StudioRef, StudioSelection } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -208,48 +208,49 @@ addEventListener('popstate', () => { projectReady = follow(); place(); });
 projectReady = follow();
 
 /* ── between Studio and the chat: what is selected, what is referenced, what Studio is asked to show ── */
-const selection = signal<StudioSelection | null>(null);
-const refer = events<StudioRef>();
+const selection = signal<ReferenceSelection | null>(null);
+const refer = events<Reference>();
 /* a reference taken out of the message being written, from Studio (what it marked closed there) */
-const unrefer = events<StudioRef>();
+const unrefer = events<Reference>();
 /* a skill tried in Studio's library, to be named in the message; and "Add a skill" */
 const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
 const skillAdd = events<void>();
-const asked = events<{ text: string; refs: StudioRef[] }>();
+const asked = events<{ text: string; refs: Reference[] }>();
 /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
-const hover = signal<StudioRef | null>(null);
+const hover = signal<Reference | null>(null);
+/** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
+let studio: StudioReferences | null = null;
 let command: ((command: StudioCommand) => void) | null = null;
 const fullScreen = signal(false);
 native.onFullScreen((full) => fullScreen.set(full));
 
 /*
- * ── a reference's picture of the viewer (StudioRefImage `viewer`): what the person sees there now, taken by the app as
- * they point at it. The picture's overlays (selection frames, handles, Studio's toolbars) step aside for that frame;
- * the subtitles stay, they are part of the picture. Without a viewer on screen, or when the app cannot take it, the
- * reference goes without a picture.
+ * ── a reference's picture of what its workbench shows (lib/references `viewer`): what the person sees there now,
+ * taken by the app as they point at it, from the element the workbench names (Studio `serve`'s `frame`: the film's
+ * picture for OpenFilm's own things). The overlays (selection frames, handles, toolbars) step aside for that frame;
+ * what is part of the picture stays. Without the element on screen, or when the app cannot take it, the reference
+ * goes without a picture.
  */
 let pictured: Promise<void> = Promise.resolve();
 const captureStyle = document.createElement('style');
-captureStyle.textContent = '[data-capturing] [data-film-select], [data-capturing] [data-capture-hide] { visibility: hidden !important; }';
+captureStyle.textContent = '[data-capturing] [data-capture-hide] { visibility: hidden !important; }';
 document.head.append(captureStyle);
 const nextFrame = () => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); });
-async function withPicture(ref: StudioRef): Promise<StudioRef> {
-  const image = ref.image;
-  if (!image?.viewer) return ref;
-  const { image: _viewer, ...bare } = ref;
+async function withPicture(reference: Reference): Promise<Reference> {
+  const image = reference.image;
+  if (!image?.viewer) return reference;
+  const { image: _viewer, ...bare } = reference;
   document.documentElement.toggleAttribute('data-capturing', true);
   try {
     await nextFrame();
-    const film = [...document.querySelectorAll<HTMLIFrameElement>('iframe[title="film"]')]
-      .find((f) => f.getBoundingClientRect().width > 0 && getComputedStyle(f).visibility !== 'hidden');
-    if (!film) return bare as StudioRef;
-    const r = film.getBoundingClientRect();
+    const frame = studio?.frame(reference) ?? null;
+    if (!frame) return bare;
+    const r = frame.element.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return bare;
     let box = { x: r.left, y: r.top, width: r.width, height: r.height };
     if (image.crop && image.stage?.w) {
       const k = r.width / image.stage.w;
-      /* an element is shown with what is around it (a line of text alone is a strip the agent cannot place); a region
-         is what the person drew, as drawn */
-      const pad = ref.kind === 'layer' ? Math.max(120, Math.max(image.crop.w, image.crop.h) / 2) : 0;
+      const pad = frame.pad;
       const crop = { x: image.crop.x - pad, y: image.crop.y - pad, w: image.crop.w + 2 * pad, h: image.crop.h + 2 * pad };
       const left = Math.max(r.left, r.left + crop.x * k);
       const top = Math.max(r.top, r.top + crop.y * k);
@@ -258,7 +259,7 @@ async function withPicture(ref: StudioRef): Promise<StudioRef> {
       box = { x: left, y: top, width: right - left, height: bottom - top };
     }
     const jpeg = await native.capture(box).catch(() => null);
-    return (jpeg ? { ...bare, image: { src: `data:image/jpeg;base64,${jpeg}` } } : bare) as StudioRef;
+    return jpeg ? { ...bare, image: { src: `data:image/jpeg;base64,${jpeg}` } } : bare;
   } finally {
     document.documentElement.toggleAttribute('data-capturing', false);
   }
@@ -348,14 +349,15 @@ export const host: StudioHost = {
   ...(mac ? { titlebar: { get inset() { return fullScreen.get() ? 0 : INSET; }, onChange: (listener: Listener<number>) => { fullScreen.on((full) => listener(full ? 0 : INSET)); } } } : {}),
   ...(windows ? { titlebar: { inset: 0, insetRight: INSET_RIGHT } } : {}),
   /* in order, each with its picture: two pointed at quickly must not swap or share a screenshot */
-  refer: (ref) => {
+  refer: (reference) => {
     setChatOpen(true);
-    pictured = pictured.then(() => withPicture(ref)).then((done) => refer.set(done));
+    pictured = pictured.then(() => withPicture(reference)).then((done) => refer.set(done));
   },
   /* after any reference still being pictured, so one closed at once is not put back after */
-  unrefer: (ref) => { pictured = pictured.then(() => unrefer.set(ref)); },
+  unrefer: (reference) => { pictured = pictured.then(() => unrefer.set(reference)); },
   onSelection: (next) => selection.set(next),
-  onHover: (ref) => hover.set(ref ?? null),
+  onHover: (reference) => hover.set(reference ?? null),
+  serve: (answers) => { studio = answers; },
   onCommand: (listener) => {
     command = listener;
     /* an openfilm:// link opens the Community on what it names: the one that opened the app, once Studio listens */
@@ -419,29 +421,6 @@ const ready = hello.then((h) => {
 });
 
 /* ── the chat's bridge ── */
-/** Where a reference takes the person: the clip selected, the moment, the range marked, the box shown, the track, the
-    file. A layer whose place on the picture Studio told is shown as that box (it is what was pointed at); one without,
-    by its clip. */
-function commandFor(ref: StudioRef): StudioCommand {
-  switch (ref.kind) {
-    case 'clip': return { type: 'select-clip', id: ref.id, loc: ref.loc, seek: true };
-    case 'layer': return ref.box && typeof ref.time === 'number'
-      ? { type: 'show-box', time: ref.time, box: ref.box }
-      : { type: 'select-clip', id: ref.clipId, loc: ref.loc, seek: true };
-    case 'region': return { type: 'show-box', time: ref.time, box: ref.box };
-    case 'time': return { type: 'seek', time: ref.time };
-    case 'range': return { type: 'show-range', start: ref.start, end: ref.end };
-    case 'track': return { type: 'show-track', track: ref.track };
-    case 'file': return { type: 'show-file', path: ref.path };
-    case 'node': return { type: 'show-node', id: ref.id };
-    case 'subtitle': return { type: 'show-subtitle', start: ref.start, end: ref.end };
-    /* another film: the examples, where it came from */
-    case 'example': return { type: 'show-examples', open: { kind: 'example', id: ref.id } };
-    /* a voice: Services, where its service is connected */
-    case 'voice': return { type: 'settings', section: 'providers' };
-  }
-}
-
 (window as unknown as { openfilmDesktop: unknown }).openfilmDesktop = {
   bridgeVersion: '1',
   platform: native.platform,
@@ -497,9 +476,9 @@ function commandFor(ref: StudioRef): StudioCommand {
   onStudioFailed: () => () => {},
   onRefer: refer.on,
   onUnrefer: unrefer.on,
-  onSelection: (listener: Listener<StudioSelection>) => selection.on((s) => { if (s) listener(s); }),
+  onSelection: (listener: Listener<ReferenceSelection>) => selection.on((s) => { if (s) listener(s); }),
   onFfmpeg: native.onFfmpeg,
-  showInStudio: (ref: StudioRef) => command?.(commandFor(ref)),
+  showInStudio: (reference: Reference) => command?.({ type: 'show-reference', reference }),
   openInStudio: (link: string) => command?.({ type: 'open', link }),
   /* an example's folder on this computer (Studio fetches it when needed), for a reference to one in a message sent */
   async exampleFolder(id: string) {
@@ -515,11 +494,19 @@ function commandFor(ref: StudioRef): StudioCommand {
   onAddSkill: skillAdd.on,
   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => skillPicked.set(skill),
   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */
-  withPicture: (ref: StudioRef) => { const done = pictured.then(() => withPicture(ref)); pictured = done.then(() => {}); return done; },
+  withPicture: (reference: Reference) => { const done = pictured.then(() => withPicture(reference)); pictured = done.then(() => {}); return done; },
+  /* the references of a message about to be sent, finished by their workbenches (an example's folder fetched) */
+  completeInStudio: async (references: Reference[]): Promise<Reference[]> => {
+    try { return studio ? await studio.complete(references) : references; } catch { return references; }
+  },
+  /* what links name, as Studio's workbenches describe them (an agent's links in its reply; none: not described) */
+  describeInStudio: async (links: string[]): Promise<Array<Reference | null>> => {
+    try { return studio ? await studio.describe(links) : links.map(() => null); } catch { return links.map(() => null); }
+  },
   /* what a pill hovered in the chat points at, lit in Studio while it is (null: none); and the references of the
      message being written, numbered there */
-  highlightInStudio: (ref: StudioRef | null) => command?.({ type: 'highlight', ref }),
-  draftRefsInStudio: (refs: StudioRef[]) => command?.({ type: 'draft-refs', refs }),
+  highlightInStudio: (reference: Reference | null) => command?.({ type: 'highlight-reference', reference }),
+  draftRefsInStudio: (references: Reference[]) => command?.({ type: 'draft-references', references }),
   onStudioHover: hover.on,
   /* the project's files, for the @ menu: Studio's own listing (this page is Studio's, so its API is too) */
   async projectFiles() {

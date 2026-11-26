@@ -61,6 +61,13 @@ export const promptReferenceSchema = z.object({
   /** A short suffix, e.g. a time like 0:12. */
   detail: z.string().max(64).optional(),
   /**
+   * Its mark: a name from the app's marks (`clock`, `video`, `palette`…), or the address of a picture of its plugin's
+   * own (`data:` SVG or PNG). None: its kind's mark, else a generic one.
+   */
+  icon: z.string().min(1).max(8192).optional(),
+  /** The colour its mark sits on: a CSS colour, or one of the app's colour variables (`var(--clip-video)`). */
+  tone: z.string().min(1).max(64).optional(),
+  /**
    * A thumbnail: `src` is the host's own address; `crop` is the part it points at, in pixels of `stage` (the image
    * shows the whole stage).
    */
