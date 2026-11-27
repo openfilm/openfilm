@@ -71,10 +71,25 @@
               }
             },
             "additionalProperties": {
-              "type": [
-                "string",
-                "number",
-                "boolean"
+              "oneOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                }
               ]
             }
           },

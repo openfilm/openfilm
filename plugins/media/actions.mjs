@@ -14,7 +14,7 @@ import { getMedia, keptNote } from 'openfilm/plugin-command';
 export async function get(input, { say, cwd }) {
   const { what, ...options } = input;
   const words = [...(typeof what === 'string' && what ? [what] : []),
-    ...Object.entries(options).flatMap(([name, value]) => (value === true ? [`--${name}`] : value === false || value == null ? [] : [`--${name}`, String(value)]))];
+    ...Object.entries(options).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === true ? [`--${name}`] : one === false || one == null ? [] : [`--${name}`, String(one)])))];
   /* what the person changed in Studio meanwhile, said once first */
   const note = await keptNote(cwd).catch(() => null);
   if (note) { say(note.line); await note.said(); }

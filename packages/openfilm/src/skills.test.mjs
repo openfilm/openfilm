@@ -345,8 +345,11 @@ test("a skill's openfilm.json: its version, kind, order, mark and media; anythin
   assert.deepEqual(readSkill(skill(join(root, 'b'), 'b', 'Does b.', 'How.', { 'openfilm.json': JSON.stringify({ blocks: [{ id: 'scopes', edge: 'left', size: 300 }, 'edit:viewer', { id: 'Bad' }] }) }), 'mine')?.blocks, [{ id: 'scopes', edge: 'left', size: 300 }, 'edit:viewer']);
   assert.equal(read?.blocks, undefined);
   mkdirSync(join(root, 'c'));
+  writeFileSync(join(root, 'c', 'SKILL.md'), '---\nname: c\ndescription: Does c.\nversion: 1.4.0\n---\nHow.\n');
+  assert.equal(readSkill(join(root, 'c'), 'mine')?.version, '1.4.0');
+  /* a version is Semantic Versioning's (src/plugin-rules.mjs): one written otherwise is left out */
   writeFileSync(join(root, 'c', 'SKILL.md'), '---\nname: c\ndescription: Does c.\nversion: 1.4\n---\nHow.\n');
-  assert.equal(readSkill(join(root, 'c'), 'mine')?.version, '1.4');
+  assert.equal(readSkill(join(root, 'c'), 'mine')?.version, undefined);
 });
 
 test('where the person\'s skills came from: a folder, or the address commitSkills was given; forgotten when removed', async () => {

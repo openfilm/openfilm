@@ -55,7 +55,9 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
     ask.close();
   }
   const answer = await runAction(action, input, { project, cwd, run, say, confirmed });
-  for (const line of answer.lines) out(line);
+  /* a wrong command (no project, a word it does not take) is said on standard error; what it found, failed or not, on
+     standard output, as the commands did */
+  for (const line of answer.lines) (answer.usage ? say : out)(line);
   return answer.ok ? 0 : answer.usage ? 2 : 1;
 }
 

@@ -145,8 +145,13 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
   const valueOf = (/** @type {string} */ field, /** @type {string} */ text) => {
     const type = typeOf(field);
     if (type === 'number' || type === 'integer') {
+      /* said as a command says it: what it is and from what to what, before anything starts */
       const n = Number(text);
-      if (!text.trim() || !Number.isFinite(n)) throw new InputError(`--${field} is a number, not ${text}`);
+      const { minimum: lo, maximum: hi } = props[field] ?? {};
+      const whole = type === 'integer';
+      if (!text.trim() || !Number.isFinite(n) || (whole && !Number.isInteger(n)) || (lo !== undefined && n < lo) || (hi !== undefined && n > hi)) {
+        throw new InputError(`--${field} is ${whole ? 'a whole number' : 'a number'}${lo !== undefined && hi !== undefined ? ` from ${lo} to ${hi}` : ''}, not ${text}`);
+      }
       return n;
     }
     if (type === 'boolean') return text === 'true' || text === '1' || text === 'yes';
@@ -174,6 +179,8 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
     if (typeOf(field) === 'boolean' && inline === undefined && (words[i + 1] === undefined || words[i + 1].startsWith('--'))) { input[field] = true; continue; }
     const text = inline ?? words[++i];
     if (text === undefined) throw new InputError(`--${key} needs a value`);
+    /* a field its schema leaves open, given twice or more: each, in a list (the media's get takes `--image` so) */
+    if (!(field in props)) { input[field] = input[field] === undefined ? text : [...[input[field]].flat(), text]; continue; }
     input[field] = typeOf(field) === 'array' && !/^\s*\[|^-$|\.json$/i.test(text) ? [...(/** @type {unknown[]} */ (input[field] ?? [])), text] : valueOf(field, text);
   }
   action.args.forEach((field, i) => {
