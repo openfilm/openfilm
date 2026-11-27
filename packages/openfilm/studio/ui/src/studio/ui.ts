@@ -29,3 +29,7 @@ export { ProviderMark } from '@/components/settings/ProviderMark';
 /* a pane's bar in the dock (its title, its buttons, its toggle), and a button of the top bar */
 export { PANE_BAR, PANE_BTN, PANE_BTN_ON, PANE_ICON, PANE_TITLE, PANE_TOGGLE, PANE_TOGGLE_ICON } from '@/components/dock-pane-bar';
 export { TOP_BTN } from '@/shell/top-bar';
+/* a file of the project previewed, its kind's mark; a library category's icon; the captions' mark */
+export { CLEAR, KIND_ICON, MediaPreview } from '@/components/MediaPreview';
+export { CategoryIcon } from '@/components/library/icons';
+export { CcMark } from '@/components/CcMark';

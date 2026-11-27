@@ -24,10 +24,11 @@ import {
 
 import {
   compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf,
-  filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag,
-  parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook,
-  type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride,
-  type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock,
+  filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isFilterLayer,
+  isSvgTextTag, isTextClip, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps,
+  withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform,
+  type Motion, type MotionBlur, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle,
+  type StageGeometry, type TimelineBlock,
 } from 'openfilm/film';
 import { useT } from 'openfilm/studio/react';
 import { groupDragged, wrapDeg, type GroupDrag } from '@/lib/stage-gesture';
@@ -57,7 +58,6 @@ import type { MaskShape } from '@/lib/clip-mask';
 import type { FadeMs } from '@/lib/clip-fade';
 import { PictureInput, PropertiesSection, type PropsHost } from './PropertiesSection';
 import { TextInspector } from './TextInspector';
-import { isFilterLayer, isTextClip } from '@/lib/library';
 import type { ColorHost } from '@/lib/color-files';
 import { ClipColorSection } from './inspector-color';
 import { FilterLayerSection } from './FilterLayerSection';
@@ -65,7 +65,6 @@ import { propOf, withProp, withoutProp, type ComponentProp } from '@/lib/compone
 import { layerTarget } from '@/lib/stage-layers';
 import type { StagePictureActions } from './stage-menu';
 import { InspectorCategory, InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './InspectorWorkspace';
-import type { MotionBlur } from '@/api';
 import type { PreviewRenderControl } from '@/editor/use-preview-renders';
 import { VideoEffectsSection, type VisionStatusReader } from './VideoEffectsSection';
 

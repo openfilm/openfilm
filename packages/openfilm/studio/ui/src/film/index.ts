@@ -11,6 +11,7 @@
  *
  * Reading and writing film.html are `openfilm/studio`'s `project(id).film` (`read`, `write`).
  */
+import { api } from '@/api';
 export * from './model';
 
 /* played */
@@ -30,3 +31,44 @@ export * from '@/lib/covers';
 export * from '@/lib/subtitles';
 /* Studio's subtitles answer; a subtitle track as film.html declares it is FilmCaptionTrack */
 export type { FilmCaptions } from '@/lib/subtitles';
+
+/*
+ * The film's routes in Studio, as a workbench that changes a film asks them (each takes the project's id first): the
+ * film read (`film`) and changed by ops (`edit`), one started where there is none (`startFilm`); a page clip's file
+ * read and written (`readPage`, `writePage`); a part of the film kept as a film of its own and opened (`writePartFilm`,
+ * `readPartFilm`, `openPartFilm`); a clip brought from another project (`bringClip`); sound measured (`loudness`,
+ * `mixLoudness`); files the film names that are gone (`missingMedia`); its cover (`setCover`); its markers; a still made
+ * from a clip (`freezeFrame`); its settings (frame rate, tracks' names and heights, motion blur).
+ */
+export const filmApi = {
+  film: api.film, edit: api.edit, startFilm: api.startFilm,
+  readPage: api.readPage, writePage: api.writePage,
+  writePartFilm: api.writePartFilm, readPartFilm: api.readPartFilm, openPartFilm: api.openPartFilm,
+  bringClip: api.bringClip, loudness: api.loudness, mixLoudness: api.mixLoudness,
+  missingMedia: api.missingMedia, setCover: api.setCover, markers: api.markers, putMarkers: api.putMarkers,
+  freezeFrame: api.freezeFrame, settings: api.settings, patchSettings: api.patchSettings,
+};
+/* what they answer with and are asked: the film as Studio reads it, its clips and ops, a project's settings */
+export type { Clip, Film, MotionBlur, Op, ProjectFilm, ProjectSettings, PropValue, SavedGroupClip } from '@/api';
+
+
+/*
+ * The library's things on the timeline (lib/library): the cuts a thing goes on and a track cut for it (`cutsOf`,
+ * `cutTrack`, `onCut`), a clip that is one of them (`isLibraryClip`, `isTextClip`, `isLibrarySticker`,
+ * `isLibraryEffect`, `isFilterLayer`, `fromLibrary`), its box on the picture (`libraryBox`), a group of them placed
+ * (`placedGroup`), a look of it written into a clip's style (`withLibraryLook`), a component's variables (`withRootVars`).
+ */
+export {
+  cutTrack, cutsOf, fromLibrary, isFilterLayer, isLibraryClip, isLibraryEffect, isLibrarySticker, isTextClip, libraryBox, onCut, placedGroup,
+  withLook as withLibraryLook, withRootVars,
+} from '@/lib/library';
+/*
+ * The library drawer's film panes, which the edit fills: the film's captions (`CaptionsPane`: made from speech,
+ * translated, styled) and their looks (`CaptionPresets`), its covers (`CoversPane`), a transition shown on a picture, a
+ * text style's sample.
+ */
+export { CaptionsPane, type CaptionsActions, type CaptionsMake, type CaptionsSource } from '@/components/library/CaptionsPane';
+export { CaptionPresets, SavedLookTiles, captionLookVars, useSavedLooks } from '@/components/CaptionPresets';
+export { CoversPane, type CoversActions } from '@/components/library/CoversPane';
+export { TransitionOnPicture } from '@/components/library/OnPicture';
+export { TextStyleSample } from '@/components/library/TextStyleSample';

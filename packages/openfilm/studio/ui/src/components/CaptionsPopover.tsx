@@ -7,7 +7,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './library/CaptionsPane';
+import { CaptionsPane, type CaptionsActions, type CaptionsSource } from 'openfilm/film';
 
 const WIDTH = 360;
 const HEIGHT = 480;

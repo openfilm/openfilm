@@ -6,12 +6,10 @@
  * Pure: what a change writes (each clip's style, and the files) is worked out here from the clip's style and the texts
  * of its files; lib/color-files reads and writes them.
  */
-import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT } from '../../../../src/color/chain.mjs';
-import { adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade } from '../../../../src/color/adjust.mjs';
-import { elementsOf, newCtf, setOp } from '../../../../src/color/edit.mjs';
+import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
 import { declared, withDeclarations, withGrade } from 'openfilm/film';
 
-export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from '../../../../src/color/adjust.mjs';
+export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from 'openfilm/color';
 
 /** A video clip, as far as its color goes. */
 export type ColorClip = { id: string; style: string | undefined };

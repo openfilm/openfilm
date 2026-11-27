@@ -418,3 +418,31 @@ export { attachedBlocks, blockKey } from './blocks';
 export type { BlockPlace } from '@/lib/workspaces';
 export type { DockRect } from '@/lib/workspace-dock';
 export type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';
+
+/**
+ * What Studio tells the pages of a project as it happens (`projectEvents(id, listener)`: the film or its files changed,
+ * a version, an export…), and whether the page is connected to it now (`studioConnection`); a project's files as listed
+ * (`ProjectListing`); what a thing of Saved used here answers (`SavedTaken`, `project(id).takeSaved`).
+ */
+export { projectEvents, studioConnection, type Listing as ProjectListing } from '@/api';
+export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
+
+
+/**
+ * OpenFilm's library as the assets drawer shows it (lib/library): its items (`LibraryItem`; `useLibraryIndex` in
+ * openfilm/studio/react), one by its id, its path or the clip it went into (`itemByCid`, `builtInItem`,
+ * `libraryItemOfClip`), its name in the person's language (`nameOf`), its files (`libraryUrl`, `pageUrl`, `posterUrl`,
+ * `previewUrl`, `templatePreviewUrl`), a drag of it (`libraryDragItem`), what the person added (`inLibrary`, `setAdded`;
+ * `useLibraryAdded`); `BUILT_IN`, where Saved names it; the text component and its first words (`TEXT_COMPONENT`,
+ * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`), and making a
+ * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
+ */
+export {
+  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemOfClip, libraryUrl, nameOf, pageUrl,
+  posterUrl, previewUrl, setAdded, templatePreviewUrl, type LibraryItem,
+} from '@/lib/library';
+export type { LibraryActions } from '@/components/library/LibraryDrawer';
+export {
+  GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot, type GenerationActions,
+  type GenerationInput, type GenerationSlot, type GenerationStatus,
+} from '@/lib/asset-generation';

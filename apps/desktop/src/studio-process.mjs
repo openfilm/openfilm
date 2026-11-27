@@ -29,7 +29,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { startStudio, vaultSealer } from 'openfilm/studio';
+import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount } from 'openfilm/desktop-account';
 import { launch } from 'openfilm/host';
 import { recordProblem } from 'openfilm/problems';

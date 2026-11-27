@@ -7,9 +7,8 @@
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import type { Clip } from '../api.ts';
+import { framingOf, type Clip, type FilmOverride } from 'openfilm/film';
 import { replaceClip, type ReplaceFile } from './clip-replace.ts';
-import { framingOf, type FilmOverride } from 'openfilm/film';
 import { propsOf, propValue, type ComponentProp } from './component-props.ts';
 
 /** The attribute that says which template a clip came from. */

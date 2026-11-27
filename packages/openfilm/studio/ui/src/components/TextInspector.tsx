@@ -6,19 +6,17 @@
  */
 import * as React from 'react';
 import { Ban, Plus } from 'lucide-react';
-import { useLanguage, useT } from 'openfilm/studio/react';
+import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
-import { inLibrary, nameOf, posterUrl, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem } from '@/lib/library';
+import { inLibrary, nameOf, posterUrl, setAdded, type LibraryItem } from 'openfilm/studio';
 import {
-  currentOf, LOOK_VARS, MOTION_VARS, packToAdd, TEXT_DEFAULTS, textVars, textWords, withLook, withMotion, withVars,
-  withWords, type MotionSlot,
+  currentOf, LOOK_VARS, MOTION_VARS, packToAdd, SavedLookTiles, TEXT_DEFAULTS, TextStyleSample, textVars, textWords,
+  useSavedLooks, withLook, withMotion, withVars, withWords, type MotionSlot,
 } from 'openfilm/film';
 import { ColorField, FIELD, NumField, Row, Section, Segmented, SelectField } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { Tooltip } from 'openfilm/studio/ui';
 import { FontScopeContext } from '@/lib/use-fonts';
-import { SavedLookTiles, useSavedLooks } from './CaptionPresets';
-import { TextStyleSample } from './library/TextStyleSample';
 import type { PropsHost } from './PropertiesSection';
 
 type Overrides = Record<string, unknown>[];

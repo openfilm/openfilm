@@ -7,7 +7,6 @@
 import * as React from 'react';
 import { AudioLines, HardDriveUpload, Replace, Snowflake } from 'lucide-react';
 
-import { api, projectEvents, type Clip, type Film, type Op, type ProjectSettings } from '@/api';
 import { useKeyHint, useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '@/lib/clip-replace';
 import { freezeSourceMs, planFreeze } from '@/lib/freeze-frame';
@@ -17,9 +16,12 @@ import {
 } from '@/lib/markers';
 import type { ClipEdit } from '@/lib/film-clip-edits';
 import { retimeMarkers } from '@/lib/clip-retime';
-import { historyMoved, type ActionId, type MediaListing } from 'openfilm/studio';
+import { historyMoved, projectEvents, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '@/lib/solo';
-import type { EditModel, Player, TimelineBlock, TimelineTrack } from 'openfilm/film';
+import {
+  filmApi, type Clip, type EditModel, type Film, type Op, type Player, type ProjectSettings, type TimelineBlock,
+  type TimelineTrack,
+} from 'openfilm/film';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '@/lib/track-heights';
 import type { OutsideStep } from '@/editor/use-film';
@@ -48,7 +50,7 @@ export function useEditorTools({
   heights: ReadonlyMap<number, number>;
   film: Film | null;
   settings: ProjectSettings | null;
-  patchSettings: (patch: Parameters<typeof api.patchSettings>[1]) => void;
+  patchSettings: (patch: Parameters<typeof filmApi.patchSettings>[1]) => void;
   player: React.MutableRefObject<Player>;
   /** where the playhead is, ms */
   timeRef: React.MutableRefObject<number>;
@@ -88,7 +90,7 @@ export function useEditorTools({
   React.useEffect(() => {
     let live = true;
     setMarkers([]);
-    const load = () => { void api.markers(projectId).then((raw) => { if (live) setMarkers(parseMarkers(raw)); }, () => {}); };
+    const load = () => { void filmApi.markers(projectId).then((raw) => { if (live) setMarkers(parseMarkers(raw)); }, () => {}); };
     load();
     const stop = projectEvents(projectId, (event) => { if (historyMoved(event)) load(); });
     return () => { live = false; stop(); };
@@ -96,7 +98,7 @@ export function useEditorTools({
   const writeMarkers = React.useCallback((next: Marker[]): Promise<string | null> => {
     setMarkers(next);
     markersRef.current = next;
-    const done = writes.current.then(() => api.putMarkers(projectId, next)).then(() => null, (e: Error) => e.message);
+    const done = writes.current.then(() => filmApi.putMarkers(projectId, next)).then(() => null, (e: Error) => e.message);
     writes.current = done;
     return done;
   }, [projectId]);
@@ -247,7 +249,7 @@ export function useEditorTools({
     try {
       const measured = await Promise.all(heardBlocks.map(async (b) => {
         const { from, to } = measuredSpan(b);
-        try { return { b, lufs: (await api.loudness(projectId, b.src!, from, to, b.stream)).lufs, error: null as string | null }; }
+        try { return { b, lufs: (await filmApi.loudness(projectId, b.src!, from, to, b.stream)).lufs, error: null as string | null }; }
         catch (e) { return { b, lufs: null, error: (e as Error).message }; }
       }));
       const edits: ClipEdit[] = [];
@@ -281,7 +283,7 @@ export function useEditorTools({
     if (srcMs == null || !clip || !block.src) { toast.show(t('editorTools.freezeOutside')); return; }
     if (filmRef.current!.tracks[ti]!.locked) { toast.show(t('timeline.trackLocked')); return; }
     let still: string;
-    try { still = await api.freezeFrame(projectId, block.src, srcMs); }
+    try { still = await filmApi.freezeFrame(projectId, block.src, srcMs); }
     catch (e) { toast.showError(t('editorTools.freezeFail').replace('{reason}', (e as Error).message)); return; }
     /* the still goes in between at the playhead: what follows on that track moves on (with linkage, what
        rides on the main track along) */

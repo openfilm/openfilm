@@ -1,13 +1,12 @@
 import React from 'react';
 import {
-  formatClipDuration, formatFileSize, proxyText, type MediaSources, type ProjectFile as WorkspaceResource,
-  type ProjectFileKind as WorkspaceResourceKind,
+  formatClipDuration, formatFileSize, proxyText, type FileMade as MediaMade, type MediaSources,
+  type ProjectFile as WorkspaceResource, type ProjectFileKind as WorkspaceResourceKind,
 } from 'openfilm/studio';
 import { Check, Copy, Download, File as FileIcon, RefreshCw, Unlink } from 'lucide-react';
-import type { MediaMade } from '@/api';
 import { useT } from 'openfilm/studio/react';
 import { InspectorPanel } from './InspectorPanel';
-import { KIND_ICON, MediaPreview } from './MediaPreview';
+import { KIND_ICON, MediaPreview } from 'openfilm/studio/ui';
 
 /**
  * How a file was made, for the inspector to say (MadeSection): what is on record of it, the project's files by path

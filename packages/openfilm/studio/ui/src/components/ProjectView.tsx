@@ -19,37 +19,43 @@ import { splitFor, textAnimOf, type TextAnim } from '@/lib/text-animator';
 import { elementModel, elementStatic, elementSubject, readElementMotion, sameElement, writeElementMotion, type ElementCommit } from '@/lib/element-motion';
 import { transformModel, type TransformCommit } from './KeyframesSection';
 import { staticTransform, transformEdits } from '@/lib/clip-transform';
-import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type MediaMade, type Op, type ProjectSettings, type SavedGroupClip } from '@/api';
 import { CoverDesigner } from './cover/CoverDesigner';
-import { useFrame, useKeyHint, useLanguage, useMediaImages, usePublishWiring, useSteady, useT } from 'openfilm/studio/react';
+import {
+  useFrame, useKeyHint, useLanguage, useLibraryAdded, useMediaImages, usePublishWiring, useRecorder, useSteady, useT,
+} from 'openfilm/studio/react';
 import {
   addCue, animationsOf, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipRef,
   compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick,
-  cutMovesOn, declarations, declared, dissolvedOf, editModelOf, EFFECTS, effectsOf, exactRate, FILM,
-  FILM_SUBTITLE_LANGUAGES, filmClipKind, filmCommandOf, filmDocLoc, filmFrameBox, filmRefOfLink, filmShape,
+  cutMovesOn, cutsOf, cutTrack, declarations, declared, dissolvedOf, editModelOf, EFFECTS, effectsOf, exactRate, FILM,
+  FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmCommandOf, filmDocLoc, filmFrameBox, filmRefOfLink, filmShape,
   filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs,
-  freshLink, headsOf, headStyle, isLibraryText, joinedStyle, JUMP_FRAMES, laneOfBlock, layerRef, layoutTracks,
-  linkedIds, loopBack, madeOfSpeech, magnetOn, mainTrackOf, markRange, missingStreams, momentRef, MOTION_PROPS,
-  orderedRange, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange,
-  planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed,
-  planTransition, PLAYBACK_SPEED_MAX, Player, playStart, presetsOn, Preview, rangeRef, readMotion, readVtt,
-  referenceOf, regionRef, restStyle, setCueRule, setTimecodeFps, shifted, shuttleRate, slowestSpeed, snapToFrame,
-  soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, subtitleRef, takesMotion, textVars, trackRef,
-  TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, valueAt, withAnimations, withCutMove,
-  withDeclarations, withEffects, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords,
-  writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts,
-  type ClipFrameSource, type CoverList, type EditMode, type EffectProp, type FilmBox, type FilmDoc, type FilmFrameId,
-  type FilmInfo, type FilmOverride, type FilmRange, type FilmValue, type KeyedProp, type MediaFacts, type MgTransform,
-  type Motion, type MotionProp, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport,
-  type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry,
-  type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan,
+  freshLink, fromLibrary, headsOf, headStyle, isLibraryClip, isLibraryText, isTextClip, joinedStyle, JUMP_FRAMES,
+  laneOfBlock, layerRef, layoutTracks, libraryBox, linkedIds, loopBack, madeOfSpeech, magnetOn, mainTrackOf, markRange,
+  missingStreams, momentRef, MOTION_PROPS, onCut, orderedRange, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf,
+  pictureCuts, placeCues, placedGroup, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition,
+  planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, playStart,
+  presetsOn, Preview, rangeRef, readMotion, readVtt, referenceOf, regionRef, restStyle, setCueRule, setTimecodeFps,
+  shifted, shuttleRate, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames,
+  subtitleRef, takesMotion, textVars, trackRef, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem,
+  valueAt, withAnimations, withCutMove, withDeclarations, withEffects, withIds, withLibraryLook as withLook,
+  withMotion, withPendingBlocks, withPreset, withRootVars, withStreams, withWords, writePreviewPref, writeVtt,
+  type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type CaptionsActions, type CaptionsMake, type Clip,
+  type ClipFacts, type ClipFrameSource, type CoverList, type EditMode, type EffectProp, type Film, type FilmBox,
+  type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmRange, type FilmValue, type KeyedProp,
+  type MediaFacts, type MgTransform, type Motion, type MotionProp, type NodeOverride, type Op, type OverridePivot,
+  type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type ProjectSettings,
+  type SavedGroupClip, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock,
+  type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan,
 } from 'openfilm/film';
 import {
-  appHost as studioHost, attachedBlocks, blockKey, comboOf, currentKeymap, factsOfProbe, isComputerFileDrag, keyAction,
-  parseCombo, parseLink, resourceKindOf, savedSources, saveToEntry, srcHitsAsset, type BlockPlace, type BlockRoom,
-  type BlockSizer, type Command as StudioCommand, type DockRect, type LibraryVoice, type MediaSources,
-  type ProjectFile as WorkspaceResource, type Ref as StudioRef, type Reference, type ResourceDragItem, type StageBox,
-  type VoiceAccess, type VoiceSpeech,
+  ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap,
+  defaultTextWords, factsOfProbe, inLibrary, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
+  libraryItemOfClip, libraryUrl, makeMedia, nameOf, pageUrl, parseCombo, parseLink, project, projectEvents,
+  resourceKindOf, savedSources, saveToEntry, setAdded, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom,
+  type BlockSizer, type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions,
+  type LibraryItem, type LibraryVoice, type MediaSources, type ProjectFile as WorkspaceResource,
+  type ProjectListing as Listing, type Ref as StudioRef, type Reference, type ResourceDragItem, type SavedTaken,
+  type StageBox, type VoiceAccess, type VoiceSpeech,
 } from 'openfilm/studio';
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '@/editor/use-film';
 import { usePreviewRenders } from '@/editor/use-preview-renders';
@@ -57,7 +63,7 @@ import { changesPicture, colorFiles } from '@/lib/picture-files';
 import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost } from '@/lib/color-files';
 import { draftOf, filterWrite } from '@/lib/clip-color';
 import { ColorDesk, type GradedClip } from '@/plugins/color/ColorDesk';
-import { filterUrl } from '../../../../src/color/adjust.mjs';
+import { filterUrl } from 'openfilm/color';
 import { replaceClip, type ReplaceFamily } from '@/lib/clip-replace';
 import { fillFor, filmLength, filmTemplate, isSlotSrc, markedClips, placeFrame, retimedTemplate, templateFolderOf, templateMark, templateMarks, templateOf, templateOfFolder, withPlaceFrame } from '@/lib/template-instance';
 import { keepTemplateFilm, TemplateFilmSection, TemplateSection, type TemplateHost } from '@/components/TemplateSection';
@@ -73,9 +79,6 @@ import { attrsOf, pasteAttrs, type AttrGroup, type CopiedAttrs } from '@/lib/cli
 import { cutPoints, nextCut } from '@/lib/timeline-nav';
 import { anyLocked, lockedEdits } from '@/lib/track-lock';
 import { placeMedia, type SourceRange } from '@/lib/media-place';
-import { BUILT_IN, TEXT_COMPONENT, builtInItem, inLibrary, itemByCid, setAdded, useLibraryAdded, cutTrack, cutsOf, defaultTextWords, fromLibrary, isLibraryClip, isTextClip, libraryItemOfClip, libraryBox, libraryDragItem, libraryUrl, nameOf, onCut, pageUrl, placedGroup, withLook, withRootVars, type LibraryItem } from '@/lib/library';
-import type { LibraryActions } from '@/components/library/LibraryDrawer';
-import type { CaptionsActions, CaptionsMake } from '@/components/library/CaptionsPane';
 import { LibraryTrial, type TemplatePreviewState } from '@/components/library/LibraryTrial';
 import { useLibraryGeneration } from '@/components/library/useLibraryGeneration';
 import { hugText } from '@/lib/text-box';
@@ -146,7 +149,6 @@ import { idsIn, pastedElsewhere, pastedPage, withoutPaste, withPaste, type Paste
 import { pasteTargets, targetById } from '@/lib/layer-paste-target';
 import { PropertiesSection, type PropsHost } from './PropertiesSection';
 import type { LayerPropsActions } from './FilmInspector';
-import { useRecorder } from './RecordPane';
 import { deliveryGainDb, deliveryLoudness, onDeliveryLoudness } from '@/lib/delivery-loudness';
 import { groupInsertAt, groupInsertOps, keyframesOps } from '@/lib/saved-insert';
 import { pageClips, pageMayHave, similarEdits } from '@/lib/similar-layers';
@@ -703,10 +705,10 @@ export function ProjectView({ projectId, onProject }: {
   const trackHeights = React.useMemo(() => trackHeightsOf(settings?.trackHeights ?? [], film.film?.tracks ?? []), [settings?.trackHeights, film.film]);
   React.useEffect(() => {
     setSettings(null);
-    void api.settings(projectId).then(setSettings, () => setSettings({}));
+    void filmApi.settings(projectId).then(setSettings, () => setSettings({}));
   }, [projectId]);
-  const patchSettings = React.useCallback((patch: Parameters<typeof api.patchSettings>[1]) =>
-    api.patchSettings(projectId, patch).then(setSettings, (e: Error) => { toast.showError(e.message); }), [projectId, toast]);
+  const patchSettings = React.useCallback((patch: Parameters<typeof filmApi.patchSettings>[1]) =>
+    filmApi.patchSettings(projectId, patch).then(setSettings, (e: Error) => { toast.showError(e.message); }), [projectId, toast]);
   /* the rate frames are counted in: the project's own, else its first footage's (on the film by time, then the
      project's other videos), else 30 */
   const footageRate = React.useMemo(() => footageFps([
@@ -1720,7 +1722,7 @@ export function ProjectView({ projectId, onProject }: {
     const draft = compoundOf(current as unknown as FilmValue, ids, ends, `${PARTS}/compound`);
     if (!draft) return null;
     try {
-      const { folder } = await api.writePartFilm(projectId, 'compound', draft.film as unknown as Film);
+      const { folder } = await filmApi.writePartFilm(projectId, 'compound', draft.film as unknown as Film);
       const made = compoundOf(filmRef.current as unknown as FilmValue, ids, ends, folder);
       if (!made) return null;
       const err = await edit(made.ops as Op[], clipStep('history.stepCompound', ids));
@@ -1734,7 +1736,7 @@ export function ProjectView({ projectId, onProject }: {
     const folder = compoundFolder(block.src);
     if (!folder || !block.clipId) return null;
     try {
-      const { film: inner } = await api.readPartFilm(projectId, folder);
+      const { film: inner } = await filmApi.readPartFilm(projectId, folder);
       const ops = dissolvedOf(filmRef.current as unknown as FilmValue, block.clipId, inner as unknown as FilmValue, folder);
       return ops ? await edit(ops as Op[], clipStep('history.stepUncompound', [block.clipId])) : null;
     } catch (e) {
@@ -1745,7 +1747,7 @@ export function ProjectView({ projectId, onProject }: {
   const enterCompound = React.useCallback((block: TimelineBlock) => {
     const folder = compoundFolder(block.src);
     if (!folder) return;
-    void api.openPartFilm(projectId, folder).then(({ project }) => onProject(project.id), (e) => toast.showError(e instanceof Error ? e.message : String(e)));
+    void filmApi.openPartFilm(projectId, folder).then(({ project }) => onProject(project.id), (e) => toast.showError(e instanceof Error ? e.message : String(e)));
   }, [projectId, onProject, toast]);
   const [clipboard, setClipboard] = React.useState<readonly TimelineClipboardItem[]>([]);
   /* layers copied (lib/layer-clipboard): kept in the browser, so another window or project pastes them too; the
@@ -1845,7 +1847,7 @@ export function ProjectView({ projectId, onProject }: {
         /* each page's files (copied from several clips: each one's), all under the same place here */
         let prefix = '';
         for (const src of new Set(board.clips.map((c) => c.src))) {
-          const brought = (await api.bringClip(projectId, board.project, { src })).src;
+          const brought = (await filmApi.bringClip(projectId, board.project, { src })).src;
           prefix = brought.slice(0, brought.length - src.length);
         }
         moved = (path) => `${prefix}${path}`;
@@ -1863,7 +1865,7 @@ export function ProjectView({ projectId, onProject }: {
     for (const goal of goals) {
       const into = doc.tracks.flatMap((track) => track.clips).find((c) => c.id === goal.clip)!;
       let page: { text: string; rev: string };
-      try { page = await api.readPage(projectId, into.src); } catch (e) { await undoAll(); return e instanceof Error ? e.message : String(e); }
+      try { page = await filmApi.readPage(projectId, into.src); } catch (e) { await undoAll(); return e instanceof Error ? e.message : String(e); }
       let out: PastedPage | null = null;
       if (goal.kind === 'own') {
         const targets = pasteTargets(page.text, goal.layers);
@@ -1928,7 +1930,7 @@ export function ProjectView({ projectId, onProject }: {
         let rev: string | null = null;
         for (let k = 2; rev == null; k++) {
           path = `${stem} ${k}${ext}`;
-          rev = await api.writePage(projectId, path, text, null).catch((e: unknown) => {
+          rev = await filmApi.writePage(projectId, path, text, null).catch((e: unknown) => {
             if (e instanceof ApiError && e.status === 409 && k < 50) return null;
             throw e;
           });
@@ -1939,13 +1941,13 @@ export function ProjectView({ projectId, onProject }: {
           src: path,
           step: {
             /* written since (the agent): kept, the clip goes back to the page it showed */
-            undo: () => api.writePage(projectId, path, null, made, true).then(() => null, () => null),
-            redo: () => api.writePage(projectId, path, text, null).then(() => null),
+            undo: () => filmApi.writePage(projectId, path, null, made, true).then(() => null, () => null),
+            redo: () => filmApi.writePage(projectId, path, text, null).then(() => null),
           },
         };
       }
       const path = into.src;
-      const made = await api.writePage(projectId, path, text, page.rev);
+      const made = await filmApi.writePage(projectId, path, text, page.rev);
       /* an undo of a page written since takes out what the paste wrote, and says where it was, for the redo */
       let undone: { rev: string | null; at: number[]; text: string } | null = null;
       return {
@@ -1953,21 +1955,21 @@ export function ProjectView({ projectId, onProject }: {
         step: {
           undo: async () => {
             try {
-              await api.writePage(projectId, path, page.text, made, true);
+              await filmApi.writePage(projectId, path, page.text, made, true);
               undone = null;
               return null;
             } catch (e) {
               if (!(e instanceof ApiError && e.status === 409)) throw e;
-              const now = await api.readPage(projectId, path);
+              const now = await filmApi.readPage(projectId, path);
               const back = withoutPaste(now.text, out.inserted);
               if (back == null) return t('layers.pasteChanged');
-              undone = { rev: await api.writePage(projectId, path, back.text, now.rev, true), at: back.at, text: back.text };
+              undone = { rev: await filmApi.writePage(projectId, path, back.text, now.rev, true), at: back.at, text: back.text };
               return null;
             }
           },
           redo: async () => {
-            if (!undone) await api.writePage(projectId, path, text, page.rev);
-            else await api.writePage(projectId, path, withPaste(undone.text, out.inserted, undone.at), undone.rev);
+            if (!undone) await filmApi.writePage(projectId, path, text, page.rev);
+            else await filmApi.writePage(projectId, path, withPaste(undone.text, out.inserted, undone.at), undone.rev);
             return null;
           },
         },
@@ -2043,8 +2045,8 @@ export function ProjectView({ projectId, onProject }: {
     const placed = mark ? markedClips(laid, mark) : laid;
     const music = item?.music ? builtInItem(`${BUILT_IN}/${item.music}`) : null;
     if (!item?.music || !music) return placed;
-    let taken: Awaited<ReturnType<typeof api.takeSaved>>;
-    try { taken = await api.takeSaved(projectId, `${BUILT_IN}/${item.music}`); } catch { return placed; }
+    let taken: SavedTaken;
+    try { taken = await project(projectId).takeSaved(`${BUILT_IN}/${item.music}`); } catch { return placed; }
     if (!('path' in taken)) return placed;
     const len = Math.min(item.durationMs ?? 0, music.durationMs ?? Infinity) / 1000;
     /* under every track of the film, where its sound tracks are (a new track past the last goes last, ops.mjs) */
@@ -2073,8 +2075,8 @@ export function ProjectView({ projectId, onProject }: {
    */
   /** A template of the library as a film of its own, laid out for this picture, its files taken into the project. */
   const buildTemplateFilm = React.useCallback(async (item: LibraryItem): Promise<{ film: FilmValue; name: string; length: number } | null> => {
-    let taken: Awaited<ReturnType<typeof api.takeSaved>>;
-    try { taken = await api.takeSaved(projectId, `${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return null; }
+    let taken: SavedTaken;
+    try { taken = await project(projectId).takeSaved(`${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return null; }
     if (!('clips' in taken)) return null;
     const name = item.id.replace(/\//g, '-');
     /* its clips named from a folder under parts/ (any: they are all as deep) */
@@ -2088,7 +2090,7 @@ export function ProjectView({ projectId, onProject }: {
     if (!made) return;
     const { film: inner, name, length: len } = made;
     let folder: string;
-    try { ({ folder } = await api.writePartFilm(projectId, name, inner as unknown as Film)); } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); return; }
+    try { ({ folder } = await filmApi.writePartFilm(projectId, name, inner as unknown as Film)); } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); return; }
     keepTemplateFilm(folder, inner);
     const before = new Set(blocksRef.current.flatMap((b) => (b.clipId ? [b.clipId] : [])));
     const failed = await edit([{ op: 'insert', clip: { src: `${folder}/film.html`, time: [0, len] } as never, at, track: track ?? { insert: 0 } }] as never, 'history.stepDrop');
@@ -2103,7 +2105,7 @@ export function ProjectView({ projectId, onProject }: {
        this project's files goes */
     if (file.fromProject) {
       let path: string;
-      try { path = await api.fromProject(projectId, file.fromProject, file.path); } catch (e) { return e instanceof Error ? e.message : String(e); }
+      try { path = await project(projectId).fileFrom(file.fromProject, file.path); } catch (e) { return e instanceof Error ? e.message : String(e); }
       const { fromProject: _from, ...rest } = file;
       return dropAssetRef.current({ ...rest, path }, target, atMs);
     }
@@ -2117,8 +2119,8 @@ export function ProjectView({ projectId, onProject }: {
       const style = builtInItem(file.saved);
       const textStyle = style?.kind === 'textstyle' ? style : null;
       const from = textStyle ? `${BUILT_IN}/${TEXT_COMPONENT}` : file.saved;
-      let taken: Awaited<ReturnType<typeof api.takeSaved>>;
-      try { taken = await api.takeSaved(projectId, from); } catch (e) { return e instanceof Error ? e.message : String(e); }
+      let taken: SavedTaken;
+      try { taken = await project(projectId).takeSaved(from); } catch (e) { return e instanceof Error ? e.message : String(e); }
       /* a group: its tracks new ones, where it was dropped */
       if ('clips' in taken) return edit(groupInsertOps(await templateClips(file.saved, taken.clips), plan.at, groupInsertAt(plan.track), editModel(), taken.keyframes), 'history.stepDrop');
       if ('path' in taken) {
@@ -2209,8 +2211,8 @@ export function ProjectView({ projectId, onProject }: {
    * targeted track; a group on new tracks at the top, from the playhead.
    */
   const placeSaved = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean } = {}) => {
-    let taken: Awaited<ReturnType<typeof api.takeSaved>>;
-    try { taken = await api.takeSaved(projectId, file.path); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
+    let taken: SavedTaken;
+    try { taken = await project(projectId).takeSaved(file.path); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
     if ('path' in taken) {
       const { bundle: _bundle, ...rest } = file;
       await addMedia({ ...rest, path: taken.path }, how);
@@ -2232,7 +2234,7 @@ export function ProjectView({ projectId, onProject }: {
   const placeFromSource = React.useCallback((mode: EditMode, range: SourceRange | null) => {
     if (pickedMedia && pickedFrom) {
       /* another project's: copied into this one's assets first */
-      void api.fromProject(projectId, pickedFrom.project, pickedMedia.path).then(
+      void project(projectId).fileFrom(pickedFrom.project, pickedMedia.path).then(
         (path) => addMedia({ ...pickedMedia, path }, { mode, range, atPlayhead: true, follow: true }),
         (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
     } else if (pickedMedia && pickedSaved) void placeSaved(pickedMedia, { mode, range, atPlayhead: true, follow: true });
@@ -2405,8 +2407,8 @@ export function ProjectView({ projectId, onProject }: {
         at = Math.max(0, Math.round(here.atMs - (item.durationMs ?? 0) / 2) / 1000);
         track = cutTrack(timelineTracks, here.track, at, item.durationMs ?? 0);
       }
-      let taken: Awaited<ReturnType<typeof api.takeSaved>>;
-      try { taken = await api.takeSaved(projectId, `${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
+      let taken: SavedTaken;
+      try { taken = await project(projectId).takeSaved(`${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
       const before = clipIds();
       if ('path' in taken) {
         if (await addMedia({ path: taken.path, name, dir: '', size: 0, kind: item.kind === 'file' ? drag.kind : 'audio', mtimeMs: 0, ...(drag.durationMs ? { durationMs: drag.durationMs } : {}) }, { atPlayhead: true })) {
@@ -2444,8 +2446,8 @@ export function ProjectView({ projectId, onProject }: {
     const filterLayer = async (item: LibraryItem) => {
       if (!item.filter) return;
       const name = nameOf(item.name, language);
-      let taken: Awaited<ReturnType<typeof api.takeSaved>>;
-      try { taken = await api.takeSaved(projectId, `${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
+      let taken: SavedTaken;
+      try { taken = await project(projectId).takeSaved(`${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
       if (!('clip' in taken)) return;
       const before = clipIds();
       const at = snapToFrame(timeRef.current) / 1000;
@@ -2874,7 +2876,7 @@ export function ProjectView({ projectId, onProject }: {
     if (why) toast.showError(why);
   }, [film.film, pendingDrops, spans, mediaFacts, shownTracks, tools.timeline.solo.tracks, mainTrack, clipFades, filmTransitions, edit, toast, t]);
   /* a template put in as one compound clip: its film read from its folder (TemplateFilmSection keeps each) */
-  const loadTemplateFilm = React.useCallback(async (dir: string) => (await api.readPartFilm(projectId, dir)).film as unknown as FilmValue, [projectId]);
+  const loadTemplateFilm = React.useCallback(async (dir: string) => (await filmApi.readPartFilm(projectId, dir)).film as unknown as FilmValue, [projectId]);
   /*
    * What the inspector offers of a template put in as one compound clip (`block`, its film `film` in `dir`): its places,
    * words, looks, switches, pictures and sound (lib/template-instance filmTemplate). A change writes its film again in a
@@ -2891,7 +2893,7 @@ export function ProjectView({ projectId, onProject }: {
     /* the film as it is to be, written in a folder of its own; the clip shown from there (and changed so, `also`) */
     const rewriteFilm = async (next: FilmValue, label: string, also: { prop: string; value: unknown }[] = [], name = dir.split('/').pop()!.replace(/-\d+$/, '')) => {
       let made: string;
-      try { ({ folder: made } = await api.writePartFilm(projectId, name, next as unknown as Film)); } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); return; }
+      try { ({ folder: made } = await filmApi.writePartFilm(projectId, name, next as unknown as Film)); } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); return; }
       keepTemplateFilm(made, next);
       const err = await edit([{ op: 'props', edits: [{ clip: block.clipId!, prop: 'src', value: `${made}/film.html` }, ...also.map((x) => ({ clip: block.clipId!, ...x }))] }] as never, label);
       if (err) toast.showError(err);
@@ -3064,7 +3066,7 @@ export function ProjectView({ projectId, onProject }: {
         const len = Math.round((to - from) * 1000) / 1000;
         if (!(len > 0.2) || Math.abs(len - was) < 0.01) continue;
         let made: string;
-        try { ({ folder: made } = await api.writePartFilm(projectId, dir.split('/').pop()!.replace(/-\d+$/, ''), retimedTemplate(film as never, len) as unknown as Film)); } catch { continue; }
+        try { ({ folder: made } = await filmApi.writePartFilm(projectId, dir.split('/').pop()!.replace(/-\d+$/, ''), retimedTemplate(film as never, len) as unknown as Film)); } catch { continue; }
         keepTemplateFilm(made, retimedTemplate(film as never, len));
         for (let i = edits.length - 1; i >= 0; i--) if (edits[i]!.clip === id && (edits[i]!.prop === 'start' || edits[i]!.prop === 'end')) edits.splice(i, 1);
         edits.push({ clip: id, prop: 'src', value: `${made}/film.html` }, { clip: id, prop: 'start', value: 0 }, { clip: id, prop: 'end', value: len });
@@ -3089,13 +3091,13 @@ export function ProjectView({ projectId, onProject }: {
   const replaceDroppedAsset = React.useCallback(async (block: TimelineBlock, file: ResourceDragItem, atMs: number): Promise<string | null> => {
     let source = file;
     if (file.fromProject) {
-      try { source = { ...file, path: await api.fromProject(projectId, file.fromProject, file.path) }; } catch (e) { return e instanceof Error ? e.message : String(e); }
+      try { source = { ...file, path: await project(projectId).fileFrom(file.fromProject, file.path) }; } catch (e) { return e instanceof Error ? e.message : String(e); }
       delete source.fromProject;
     }
     if (file.saved) {
       const item = builtInItem(file.saved);
       if (item?.kind === 'group') return t('editorTools.replaceKind');
-      const taken = await api.takeSaved(projectId, item?.kind === 'textstyle' ? `${BUILT_IN}/${TEXT_COMPONENT}` : file.saved);
+      const taken = await project(projectId).takeSaved(item?.kind === 'textstyle' ? `${BUILT_IN}/${TEXT_COMPONENT}` : file.saved);
       if ('clips' in taken) return t('editorTools.replaceKind');
       source = { ...file, path: 'path' in taken ? taken.path : taken.clip.src };
     }
@@ -4628,7 +4630,7 @@ export function ProjectView({ projectId, onProject }: {
     let live = true;
     const sounds = info.sounds, duration = info.duration;
     const wait = window.setTimeout(() => {
-      void api.mixLoudness(projectId, sounds, duration).then((r) => { if (live) setMixLufs({ key: mixKey, lufs: r.lufs }); }, () => {});
+      void filmApi.mixLoudness(projectId, sounds, duration).then((r) => { if (live) setMixLufs({ key: mixKey, lufs: r.lufs }); }, () => {});
     }, 800);
     return () => { live = false; window.clearTimeout(wait); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4849,7 +4851,7 @@ export function ProjectView({ projectId, onProject }: {
   const [startingFilm, setStartingFilm] = React.useState(false);
   const startFilm = React.useCallback(async () => {
     setStartingFilm(true);
-    try { await api.startFilm(projectId); }
+    try { await filmApi.startFilm(projectId); }
     catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); }
     finally { setStartingFilm(false); }
   }, [projectId, toast]);
@@ -4890,7 +4892,7 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => {
     if (!linkMissing && !clipMissing) { setMissingMedia([]); return undefined; }
     let live = true;
-    void api.missingMedia(projectId).then((missing) => { if (live) setMissingMedia(missing); }, () => {});
+    void filmApi.missingMedia(projectId).then((missing) => { if (live) setMissingMedia(missing); }, () => {});
     return () => { live = false; };
   }, [projectId, rawListing, linkMissing, clipMissing]);
   /* what "Make another" made is picked once the listing has it (it may have it before the run answers, or after) */
@@ -4906,7 +4908,7 @@ export function ProjectView({ projectId, onProject }: {
     const folder = loaded?.project.path;
     if (!folder || !made.again) return;
     try {
-      const receipt = JSON.parse(await api.make(folder, made.again.verb, made.again.args, { via: made.again.via, ...(made.again.model ? { model: made.again.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
+      const receipt = JSON.parse(await makeMedia(folder, made.again.verb, made.again.args, { via: made.again.via, ...(made.again.model ? { model: made.again.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
       const path = receipt.src ?? receipt.images?.[0]?.src;
       if (!path) return;
       setPickWhenListed(path);
@@ -5548,7 +5550,7 @@ export function ProjectView({ projectId, onProject }: {
   /* the film at the playhead, drawn by Studio as the projects list will show it */
   const coverFromFrame = () => {
     if (previewError || totalMs <= 0) { toast.show(t('project.filmNotReady')); return; }
-    void api.setCover(projectId, { ms: Math.max(0, Math.min(totalMs - 1, timeRef.current)) })
+    void filmApi.setCover(projectId, { ms: Math.max(0, Math.min(totalMs - 1, timeRef.current)) })
       .then(coverSet, () => toast.showError(t('projects.coverFailed')));
   };
   /* ── the film's covers (lib/covers, studio/server/covers.mjs): the tile at the head of the main track opens the cover
@@ -5628,7 +5630,7 @@ export function ProjectView({ projectId, onProject }: {
     restored: () => {
       film.forget();
       readFilm();
-      void api.settings(projectId).then(setSettings, () => {});
+      void filmApi.settings(projectId).then(setSettings, () => {});
     },
   };
   /* the picture's menu is built before this: it reaches export through a ref */

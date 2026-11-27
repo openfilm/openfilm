@@ -10,7 +10,7 @@ import * as React from 'react';
 import { HardDriveUpload, ImageIcon, Plus, RotateCcw } from 'lucide-react';
 
 import { useT } from 'openfilm/studio/react';
-import type { FilmOverride } from 'openfilm/film';
+import { isLibraryClip, type FilmOverride } from 'openfilm/film';
 import {
   ROOT, fieldOf, isFontVar, labelOf, pathIsAt, relativeTo, valueOf, type TemplateControls, type VarField,
 } from '@/lib/template-controls';
@@ -18,7 +18,6 @@ import {
   propOf, propValue, renamedProp, withProp, withPropValue, withPropsReset, withoutProp, type ComponentProp, type PropValue,
 } from '@/lib/component-props';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';
-import { isLibraryClip } from '@/lib/library';
 import { readResourceDragData, RESOURCE_DRAG_TYPE } from 'openfilm/studio';
 import { ColorField, FIELD, INPUT, NumField, Section, SectionAction } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';

@@ -3,8 +3,7 @@
  * Worked out from the two films, not by remembering the files, so undoing puts back one clip without putting back
  * what the agent changed meanwhile.
  */
-import type { Clip, Film, Op } from '../api';
-import { alike, clipsById, DEFAULT_STAGE } from 'openfilm/film';
+import { alike, clipsById, DEFAULT_STAGE, type Clip, type Film, type Op } from 'openfilm/film';
 
 /** Deep copy of plain JSON. */
 const copy = <T,>(v: T): T => structuredClone(v);

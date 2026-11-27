@@ -1,16 +1,14 @@
 import React from 'react';
-import { api, type Op } from '@/api';
 import { useT } from 'openfilm/studio/react';
 import {
-  assetDropInsert, snapToFrame, type PendingDrop, type PictureCut, type StageSize, type TimelineBlock,
-  type TimelineTrack, type TransitionAsk,
+  assetDropInsert, filmApi, snapToFrame, type Op, type PendingDrop, type PictureCut, type StageSize,
+  type TimelineBlock, type TimelineTrack, type TransitionAsk,
 } from 'openfilm/film';
 import {
-  GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot,
-  type GenerationActions, type GenerationInput, type GenerationSlot, type GenerationStatus,
-} from '@/lib/asset-generation';
-import { appHost as studioHost, type ResourceDragItem } from 'openfilm/studio';
-import { BUILT_IN, builtInItem, itemByCid } from '@/lib/library';
+  agentWrite, appHost as studioHost, BUILT_IN, builtInItem, GENERATION_VERBS, generationDesign, generationFile,
+  generationPlaceholder, generationPrompt, generationSlot, itemByCid, makeMedia, type GenerationActions,
+  type GenerationInput, type GenerationSlot, type GenerationStatus, type ResourceDragItem,
+} from 'openfilm/studio';
 import { receiptOf } from 'openfilm/make';
 
 type Result =
@@ -69,7 +67,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       if (verb === 'asr') {
         if (!speech?.src || !speech.clipId) throw new Error(t('assetGeneration.speechHint'));
         const path = speech.src.split('#')[0]!;
-        await api.make(folder, verb, { src: path }, pick);
+        await makeMedia(folder, verb, { src: path }, pick);
         const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ name: job.id, clips: [speech.clipId] }),
@@ -90,7 +88,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
         if (input.ratio) args['aspect-ratio'] = input.ratio;
       }
       if (verb === 'music' || verb === 'sfx') args.sec = String(input.seconds);
-      const receipt = receiptOf<{ src?: string; dur?: number; w?: number; h?: number }>(await api.make(folder, verb, args, pick));
+      const receipt = receiptOf<{ src?: string; dur?: number; w?: number; h?: number }>(await makeMedia(folder, verb, args, pick));
       if (!receipt.src) throw new Error(t('assetGeneration.missingResult'));
       const actual = typeof receipt.dur === 'number' && receipt.dur > 0 ? receipt.dur : input.seconds;
       const length = verb === 'tts' ? actual : Math.min(input.seconds, actual);
@@ -103,7 +101,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
 
     if (!input.writing || verb) throw new Error(t('assetGeneration.connectModel'));
     const direction = cut ? `${input.prompt}\n\nShots at the cut: ${job.cutNames}` : input.prompt;
-    const { text } = await api.agentWrite(projectId, generationPrompt(input.kind, direction), [], input.writing);
+    const { text } = await agentWrite(projectId, generationPrompt(input.kind, direction), [], input.writing);
     const design = generationDesign(input.kind, text, input.seconds);
     if (design.kind === 'transition') {
       if (!cut) throw new Error(t('assetDrawer.noCut'));
@@ -119,9 +117,9 @@ export function useLibraryGeneration(options: Options): GenerationActions {
     }
     const html = design.kind === 'page' ? design.html
       : `<!doctype html><meta charset="utf-8"><script>window.film={duration:${input.seconds},frame(){}}</script>`;
-    await api.writePage(projectId, job.placeholder.path, html, null);
+    await filmApi.writePage(projectId, job.placeholder.path, html, null);
     if (input.kind === 'template') {
-      const { folder } = await api.writePartFilm(projectId, job.id, {
+      const { folder } = await filmApi.writePartFilm(projectId, job.id, {
         stage: settings.stage() ?? { w: 1920, h: 1080 },
         tracks: [{ clips: [{ id: 'title-card', src: `../../${job.placeholder.path}`, time: [0, input.seconds] }] }],
       });

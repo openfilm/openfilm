@@ -3,9 +3,8 @@ import React from 'react';
 
 import { Popover } from 'openfilm/studio/ui';
 
-import { projectEvents, studioConnection } from '@/api';
 import { useT } from 'openfilm/studio/react';
-import { appHost as studioHost } from 'openfilm/studio';
+import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,

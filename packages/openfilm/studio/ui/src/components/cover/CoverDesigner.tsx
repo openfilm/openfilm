@@ -13,28 +13,27 @@
  */
 import React from 'react';
 import { Ban, Plus, Type } from 'lucide-react';
-import { useLanguage, useT } from 'openfilm/studio/react';
-import { api, type Film, type Op, type ProjectFilm } from '@/api';
+import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { useFilm } from '@/editor/use-film';
 import {
-  compactScale, COVER_SHAPES, coversApi, coverThumb, filmDocLoc, filmShots, filmSrcIsPage, frameMoment, isCoverLook,
-  isCoverPicture, libraryLookPage, parseFilmDocLoc, Preview, shapeOf, withWords, type CoverList, type CoverLook,
-  type CoverShape, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement,
+  compactScale, COVER_SHAPES, coversApi, CoversPane, coverThumb, filmApi, filmDocLoc, filmShots, filmSrcIsPage,
+  frameMoment, isCoverLook, isCoverPicture, isLibrarySticker, libraryBox, libraryLookPage, parseFilmDocLoc, Preview,
+  shapeOf, withRootVars, withWords, type CoverList, type CoverLook, type CoversActions, type CoverShape, type Film,
+  type FilmDoc, type FilmInfo, type FilmOverride, type Op, type PreviewHandle, type ProjectFilm, type StageElement,
 } from 'openfilm/film';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
 import { LargeDialog } from 'openfilm/studio/ui';
-import { CoversPane, type CoversActions } from '../library/CoversPane';
 import { CoverBottom, CoverFeed, CoverSafeArea, CoverTopBar } from './CoverChrome';
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverAiPanel, CoverLookPreview, madePath, readLooksAhead, type CoverMakeAsk } from './CoverAi';
 import { CoverInspector, type CoverLayer } from './CoverInspector';
-import {
-  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, isLibrarySticker, libraryBox, nameOf, pageUrl, posterUrl, useLibraryIndex, withRootVars, type LibraryItem,
-} from '@/lib/library';
 import { hugText } from '@/lib/text-box';
 import { propsOf, propValue, withPropValue } from '@/lib/component-props';
 import { layerTarget, pageClipOf } from '@/lib/stage-layers';
 import { nextOverrides, type OverrideGeometry } from '@/lib/film-overrides';
-import { appHost as studioHost } from 'openfilm/studio';
+import {
+  appHost as studioHost, BUILT_IN, builtInItem, defaultTextWords, makeMedia, nameOf, pageUrl, posterUrl, project,
+  TEXT_COMPONENT, type LibraryItem,
+} from 'openfilm/studio';
 
 type Tab = 'look' | 'text' | 'sticker' | 'picture';
 const PICTURE_LINES = ['film', 'local', 'color', 'ai'] as const;
@@ -171,7 +170,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
   const [loaded, setLoaded] = React.useState<ProjectFilm | null>(null);
   React.useEffect(() => {
     let live = true;
-    void api.film(open.id).then((got) => {
+    void filmApi.film(open.id).then((got) => {
       if (!live) return;
       if (!design.has(open.folder)) design.set(open.folder, got.text);
       setLoaded(got);
@@ -198,7 +197,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
   const [outer, setOuter] = React.useState<{ seconds: number | null; shots: number[] } | null>(null);
   React.useEffect(() => {
     let live = true;
-    void Promise.all([coversApi.length(projectId), api.film(projectId).catch(() => null)]).then(([seconds, f]) => {
+    void Promise.all([coversApi.length(projectId), filmApi.film(projectId).catch(() => null)]).then(([seconds, f]) => {
       if (live) setOuter({ seconds, shots: filmShots(f?.value ?? null) });
     });
     return () => { live = false; };
@@ -339,7 +338,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
     const file = pictureFile();
     const had = pictureNow;
     if (!file || !had || !root) return;
-    const text = await api.make(root, 'cutout', { src: file, out: `cover-${name}-subject-${Date.now().toString(36)}` }, {});
+    const text = await makeMedia(root, 'cutout', { src: file, out: `cover-${name}-subject-${Date.now().toString(36)}` }, {});
     await edit([{ op: 'insert', clip: { src: `../../${madePath(text)}`, time: [0, 1], ...(had.clip.box ? { box: had.clip.box } : {}), ...(had.clip.style ? { style: had.clip.style } : {}) }, track: { insert: had.track } } as never], 'covers.stepCutout');
   };
   const make = (ask: CoverMakeAsk) => job('picture', async () => {
@@ -348,7 +347,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
     const ref = ask.fromPicture ? pictureFile() : null;
     if (ask.keepSubject && !clips.some((c) => /-subject/.test(c.clip.src))) await cutSubject();
     const lead = ask.keepSubject ? COVER_BACKGROUND_LEAD : ref ? COVER_REDRAW_LEAD : COVER_PICTURE_LEAD;
-    const text = await api.make(root, 'image', {
+    const text = await makeMedia(root, 'image', {
       /* a name of its own each time: every picture made is kept to go back to */
       out: `cover-${name}-picture-${Date.now().toString(36)}`, prompt: `${lead}${ask.words}`, ratio: shapeOf(stage).ratio, quality: 'high', ...(ref ? { ref: [ref] } : {}),
     }, {});
@@ -415,7 +414,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
   const addThing = (item: LibraryItem | null) => job('add', async () => {
     const style = item?.kind === 'textstyle' ? item : null;
     const from = item && !style ? `${BUILT_IN}/${item.id}` : `${BUILT_IN}/${TEXT_COMPONENT}`;
-    const taken = await api.takeSaved(open.id, from);
+    const taken = await project(open.id).takeSaved(from);
     if (!('clip' in taken)) return;
     const own = builtInItem(from);
     const shaped = libraryBox(style?.w ? style : own, stage);

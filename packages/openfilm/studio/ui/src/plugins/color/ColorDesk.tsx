@@ -18,28 +18,18 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Check, Download, Eye, EyeOff, Link2, MessageSquarePlus, Minus, Palette, Pipette, Plus, RotateCcw, Sparkles, Unlink, Upload, Wand2, X } from 'lucide-react';
-import { addPluginWords } from '@/i18n';
+import { chainOf, partsOf, roleOf, withChain, OUTPUT, SDR_INPUT, adjustOf, curvesOf, filterOfUrl, hueCurvesOf, isEmptyLayer, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PLAIN_CURVE, ZONE_LIMIT, type HueCurve, type Points, type RgbCurve, type Wheel, type Zone, parseColorTransform, leftOut, elementsOf, newCtf, setOp, bake, cubeText } from 'openfilm/color';
 import { blocks, chat, pluginApi, project as projectOf, toast } from '@/studio';
 import { useBlock } from '@/studio/react';
-import { MenuSelect } from '@/components/MenuSelect';
-import { useLanguage, useT } from 'openfilm/studio/react';
-import { Tooltip } from 'openfilm/studio/ui';
-import { nameOf, useLibraryIndex, type LibraryItem } from '@/lib/library';
+import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
+import { MenuSelect, Tooltip } from 'openfilm/studio/ui';
+import { addPluginWords, nameOf, type LibraryItem } from 'openfilm/studio';
 import { MIXED, type Mixed } from '@/lib/mixed';
 import {
   ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, copyWrite, detachWrite, draftOf, filterWrite, inputWrite, isFilter, layerWrite,
   ownPath, removeWrite, shareWrite, type AdjustKey, type ColorClip, type ColorText, type ColorWrite,
 } from '@/lib/clip-color';
 import { STANDARD, useColorFiles, readColorTexts, writtenHere, type ColorHost } from '@/lib/color-files';
-import { chainOf, partsOf, roleOf, withChain, OUTPUT, SDR_INPUT } from '../../../../../src/color/chain.mjs';
-import {
-  adjustOf, curvesOf, filterOfUrl, hueCurvesOf, isEmptyLayer, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PLAIN_CURVE, ZONE_LIMIT,
-  type HueCurve, type Points, type RgbCurve, type Wheel, type Zone,
-} from '../../../../../src/color/adjust.mjs';
-import { parseColorTransform } from '../../../../../src/color/ctf.mjs';
-import { leftOut } from '../../../../../src/color/page-grade.mjs';
-import { elementsOf, newCtf, setOp } from '../../../../../src/color/edit.mjs';
-import { bake, cubeText } from '../../../../../src/color/ops.mjs';
 import { CurveEditor } from './CurveEditor';
 import { ScopeView, usePictures, useScopes, useThumbs, type Chain, type Scope } from './Scope';
 import type { FromWorker, Picked } from './scope-worker';

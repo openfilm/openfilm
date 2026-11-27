@@ -5,11 +5,12 @@
  * and is refused when it changed since, so nothing someone else wrote is written over.
  */
 import * as React from 'react';
-import { api, ApiError } from '@/api';
 import type { OutsideStep } from '@/editor/use-film';
 import inRec709 from '../../../../src/color/transforms/in-rec709.ctf?raw';
 import outRec709 from '../../../../src/color/transforms/out-rec709.ctf?raw';
 import type { ColorText } from './clip-color.ts';
+import { filmApi } from 'openfilm/film';
+import { ApiError } from 'openfilm/studio';
 
 /** OpenFilm's own files for ordinary video, written into a project when a clip's chain first names them. */
 export const STANDARD: Readonly<Record<string, string>> = { 'looks/in-rec709.ctf': inRec709, 'looks/out-rec709.ctf': outRec709 };
@@ -37,7 +38,7 @@ function read(projectId: string, path: string): Read | Promise<Read> {
   const k = key(projectId, path);
   const had = files.get(k);
   if (had !== undefined) return had;
-  const p = api.readPage(projectId, path).then(
+  const p = filmApi.readPage(projectId, path).then(
     (r): Read => r,
     (e: unknown): Read => { if (e instanceof ApiError && e.status === 404) return null; throw e; },
   ).then((r) => { if (files.get(k) === p) { files.set(k, r); tell(); } return r; }, () => { if (files.get(k) === p) files.delete(k); return null; });
@@ -88,13 +89,13 @@ export function useColorFiles(projectId: string, paths: readonly string[]): { te
 export async function writeColorFiles(projectId: string, writes: readonly { path: string; text: string }[]): Promise<OutsideStep | string> {
   const done: { path: string; was: Read; text: string; rev: string | null }[] = [];
   const back = async () => {
-    for (const d of [...done].reverse()) await api.writePage(projectId, d.path, d.was?.text ?? null, d.rev, true).catch(() => null);
+    for (const d of [...done].reverse()) await filmApi.writePage(projectId, d.path, d.was?.text ?? null, d.rev, true).catch(() => null);
   };
   try {
     for (const w of writes) {
       const was = await read(projectId, w.path);
       if (was?.text === w.text) continue;
-      const rev = await api.writePage(projectId, w.path, w.text, was?.rev ?? null);
+      const rev = await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null);
       files.set(key(projectId, w.path), rev ? { text: w.text, rev } : null);
       written.set(key(projectId, w.path), w.text);
       done.push({ path: w.path, was, text: w.text, rev });
@@ -112,7 +113,7 @@ export async function writeColorFiles(projectId: string, writes: readonly { path
       const from = to === 'was' ? d.rev : d.was?.rev ?? null;
       const text = to === 'was' ? d.was?.text ?? null : d.text;
       try {
-        const rev = await api.writePage(projectId, d.path, text, from, to === 'was');
+        const rev = await filmApi.writePage(projectId, d.path, text, from, to === 'was');
         files.set(key(projectId, d.path), rev && text != null ? { text, rev } : null);
         written.set(key(projectId, d.path), text);
       } catch (e) {

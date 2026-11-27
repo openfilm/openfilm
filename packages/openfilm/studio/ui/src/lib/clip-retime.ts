@@ -18,10 +18,9 @@
  */
 import {
   animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS,
-  vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches,
-  type Vtt,
+  vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Op,
+  type PropValue, type Switches, type Vtt,
 } from 'openfilm/film';
-import type { Op, PropValue } from '../api.ts';
 import type { FadeMs } from './clip-fade.ts';
 import type { Marker } from './markers.ts';
 

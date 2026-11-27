@@ -17,12 +17,11 @@
  */
 import * as React from 'react';
 
-import type { Op } from '@/api';
 import {
   applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS,
   moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX,
   snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane,
-  type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack,
+  type EditModel, type EditPlan, type MoveMode, type Op, type SnapTarget, type TimelineBlock, type TimelineTrack,
   type TrackDest, type TrackDrop,
 } from 'openfilm/film';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '@/lib/clip-speed';

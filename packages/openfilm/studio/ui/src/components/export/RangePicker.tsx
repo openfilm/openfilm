@@ -1,7 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Pause, Play, Plus, Volume2, VolumeX, X } from 'lucide-react';
-import { api } from '@/api';
-import { formatTimecode, frameMs, Player, Preview, snapToFrame, stepFrames, type FilmInfo, type PreviewHandle } from 'openfilm/film';
+import { filmApi, formatTimecode, frameMs, Player, Preview, snapToFrame, stepFrames, type FilmInfo, type PreviewHandle } from 'openfilm/film';
 import { useT } from 'openfilm/studio/react';
 import { clampView, filmFrameUrl, momentAt, stepFor, STRIP_WHOLE, stripZoomMax, viewShowing, type StripView } from '@/lib/export-moments';
 import { EXPORT_RANGE_MAX, parseExportTime, readExportRange, type ExportRangeDraft, type RangeDelivery } from '@/lib/export-range';
@@ -85,7 +84,7 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
     setFolder(null);
     setReady(false);
     setFailed(false);
-    void api.film(projectId).then((film) => { if (live) setFolder(film.folder); }, () => { if (live) setFailed(true); });
+    void filmApi.film(projectId).then((film) => { if (live) setFolder(film.folder); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [projectId, attempt]);
   React.useEffect(() => {

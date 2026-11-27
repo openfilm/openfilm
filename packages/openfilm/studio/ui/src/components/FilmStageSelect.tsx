@@ -43,12 +43,12 @@ import { linkedOutlines } from '@/components/film-stage-hit';
 import type { StageArrange, StageArrangeResult, StageMenuContext } from '@/components/stage-menu';
 import { useT } from 'openfilm/studio/react';
 import {
-  compactScale, cropOf, declared, filmClipKind, filmDocLoc, filmSrcKind, parseFilmDocLoc, pxOf, regionBox,
-  regionClipIds, regionTexts, spanShows, withWords, type ClipLook, type ClipSpan, type Crop, type FilmBox,
-  type FilmDoc, type KeyPress, type NodeOverride, type PreviewHandle, type StageElement, type StageElementStyle,
-  type StageEvent, type StageGeometry, type StageNodeKind, type StageNodeParent, type StagePicture,
+  compactScale, cropOf, declared, filmClipKind, filmDocLoc, filmSrcKind, isLibraryClip, isTextClip, parseFilmDocLoc,
+  pxOf, regionBox, regionClipIds, regionTexts, spanShows, withRootVars, withWords, type ClipLook, type ClipSpan,
+  type Crop, type FilmBox, type FilmDoc, type KeyPress, type NodeOverride, type PreviewHandle, type StageElement,
+  type StageElementStyle, type StageEvent, type StageGeometry, type StageNodeKind, type StageNodeParent,
+  type StagePicture,
 } from 'openfilm/film';
-import { isLibraryClip, isTextClip, withRootVars } from '@/lib/library';
 import { TEXT_ROOM } from '@/lib/text-box';
 import type { OverrideGeometry } from '@/lib/film-overrides';
 import {

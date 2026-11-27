@@ -13,7 +13,7 @@
  */
 import * as React from 'react';
 
-import { mediaFetch, mediaImage } from './media-queue.ts';
+import { mediaFetch, mediaImage } from 'openfilm/studio';
 
 /** A strip as loaded: its image's address, its grid, each picture's size, and each one's moment in the file (ms). */
 export type ThumbStrip = { url: string; cols: number; rows: number; w: number; h: number; times: readonly number[] };

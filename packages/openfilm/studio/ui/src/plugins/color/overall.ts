@@ -2,7 +2,7 @@
  * The wheel of the whole picture, as the color workbench and the edit's inspector both draw it: its puck is the white
  * balance (the layer's temperature and tint), its line the exposure (src/color/adjust).
  */
-import { ADJUST_RANGE, type AdjustKey, type Wheel } from '../../../../../src/color/adjust.mjs';
+import { ADJUST_RANGE, type AdjustKey, type Wheel } from 'openfilm/color';
 
 const WARM = 0.0015;
 export const overallWheel = (temperature: number, tint: number, exposure: number): Wheel => ({

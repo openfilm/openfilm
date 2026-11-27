@@ -5,8 +5,7 @@
  * clip's length. A picture is replaced by a picture (a video, a still, a page), a sound by a sound (a sound file, or a
  * video's own sound).
  */
-import type { Clip, PropValue } from '../api.ts';
-import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from 'openfilm/film';
+import { filmSrcIsPage, filmSrcIsStill, filmSrcKind, type Clip, type PropValue } from 'openfilm/film';
 
 export type ReplaceFile = { path: string; kind: string; durationMs?: number; endless?: boolean };
 

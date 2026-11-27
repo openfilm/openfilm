@@ -516,7 +516,25 @@ film plugin's own. What making media with a model is asked is
 `openfilm/make`: the kinds made (`MAKE_KINDS`), the shapes (`IMAGE_RATIOS`, `VIDEO_RATIOS`) and lengths (`MAKE_SECONDS`,
 `lengthOf`, `lengthRange`), how a clip is made from what it is given (`VIDEO_MODES`, `modesFor`, `modeOf`), what a model
 makes as its service says (`ModelSpec`), and a run's receipt (`receiptOf`); Node loads it by the same name (the
-package's `./make`), so a workbench's code tested in Node imports it alike.
+package's `./make`), so a workbench's code tested in Node imports it alike. `openfilm/color` is how a film's pictures
+are graded (the adjustments, a clip's chain of transforms, CTF files, a chain compiled and baked into a LUT, a page's
+grade), as the edit's adjustments, the Color workbench and its scopes' worker use it; it loads by that name on the
+page, in a worker and in Node alike.
+
+What OpenFilm's library is (its items, their names, files and drags, what the person added: `LibraryItem`,
+`itemByCid`, `nameOf`, `pageUrl`…; `useLibraryIndex`), what Studio tells a project's pages as it happens
+(`projectEvents`) and whether the page is connected (`studioConnection`), and what a thing of Saved used here answers
+(`SavedTaken`) are `openfilm/studio`'s too; the library drawer's parts a workbench fills or shows are there as well
+(`LibraryActions`, a generation's slot; `useRecorder`, `useAssetPlaybackKey`; `MediaPreview`, `CategoryIcon`, `CcMark` in
+`openfilm/studio/ui`). The film's own routes are `openfilm/film`'s `filmApi` (the film read and changed by ops, a page
+clip's file, a part of it kept as a film of its own, its markers, sound measured, its cover, a still from a clip, its
+settings), with the film's types (`Film`, `Clip`, `Op`, `ProjectSettings`…), the library's things on the timeline
+(`cutTrack`, `isTextClip`, `libraryBox`, `withLibraryLook`…) and the drawer's film panes (`CaptionsPane`,
+`CaptionPresets`, `CoversPane`, `TextStyleSample`, `TransitionOnPicture`).
+
+In Node (a plugin's tests), `openfilm/studio` gives the part of Studio's page interface that needs no page (a project's
+media fetched one at a time), as `openfilm/film`, `openfilm/make` and `openfilm/color` give theirs; Studio's server is
+`openfilm/server`.
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the

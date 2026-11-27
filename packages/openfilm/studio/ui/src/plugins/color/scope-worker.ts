@@ -12,10 +12,7 @@
  *
  * A chain's files are given as text, so a grade being dragged (not written yet) is measured as it is shown.
  */
-import { parseColorTransform } from '../../../../../src/color/ctf.mjs';
-import { bake, compile, sampleBaked } from '../../../../../src/color/ops.mjs';
-import { adjustOf, withAdjust, ADJUST_RANGE } from '../../../../../src/color/adjust.mjs';
-import { pageStages, stagesFunction } from '../../../../../src/color/page-grade.mjs';
+import { parseColorTransform, bake, compile, sampleBaked, adjustOf, withAdjust, ADJUST_RANGE, pageStages, stagesFunction } from 'openfilm/color';
 import { measure } from '../../../../../plugins/color/measure.mjs';
 
 export type Scope = 'waveform' | 'parade' | 'vectorscope' | 'histogram';

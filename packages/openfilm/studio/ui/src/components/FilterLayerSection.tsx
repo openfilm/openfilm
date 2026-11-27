@@ -5,7 +5,7 @@
  */
 import { useLanguage, useT } from 'openfilm/studio/react';
 import { gradeFilter, gradeOf } from 'openfilm/film';
-import { BUILT_IN, builtInItem, nameOf } from '@/lib/library';
+import { BUILT_IN, builtInItem, nameOf } from 'openfilm/studio';
 import { Section, SliderField } from './inspector-fields';
 
 const BACKDROP = /(^|;)\s*backdrop-filter\s*:\s*([^;]*)/i;

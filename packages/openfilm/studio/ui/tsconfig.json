@@ -33,6 +33,9 @@
       "openfilm/film": [
         "src/film/index.ts"
       ],
+      "openfilm/color": [
+        "../../src/color/index.mjs"
+      ],
       "openfilm/make": [
         "./src/lib/make.ts"
       ],

@@ -8,8 +8,8 @@
  * from it: a colorist's hue curves.
  */
 import * as React from 'react';
-import { evalCurve, fitCurve, HUE_CURVE_SPLINE } from '../../../../../src/color/bspline.mjs';
-import type { HueCurve, Points, RgbCurve } from '../../../../../src/color/adjust.mjs';
+import { evalCurve, fitCurve, HUE_CURVE_SPLINE } from 'openfilm/color';
+import type { HueCurve, Points, RgbCurve } from 'openfilm/color';
 
 export type CurveKind = RgbCurve | HueCurve;
 

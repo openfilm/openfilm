@@ -9,7 +9,7 @@
  */
 import * as React from 'react';
 
-import { mediaImage } from './media-queue.ts';
+import { mediaImage } from 'openfilm/studio';
 
 /** The picture files the server is asked a small copy of. */
 const SMALL_COPY = /\.(png|jpe?g|bmp|webp|avif|gif)$/i;

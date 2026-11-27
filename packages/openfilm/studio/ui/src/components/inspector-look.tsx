@@ -13,7 +13,7 @@ import {
   SquareDashed, Star, Strikethrough, Underline,
 } from 'lucide-react';
 
-import { useLanguage, type useT } from 'openfilm/studio/react';
+import { useLanguage, useLibraryIndex, type useT } from 'openfilm/studio/react';
 import {
   ADJUST_KEYS, adjustOf, backdropBlurCss, backdropBlurOf, BLEND_MODES, cropCss, cropForRatio, cropOf, cropRatio,
   declarations, FADE_DEFAULT, filterParts, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
@@ -28,7 +28,7 @@ import {
 } from '@/lib/clip-mask';
 import type { MaskSession } from '@/lib/stage-mask';
 import { previewSettled, type Look, type LookEdit, type LookRead, type LookSet } from '@/lib/look';
-import { nameOf, useLibraryIndex } from '@/lib/library';
+import { nameOf } from 'openfilm/studio';
 import { knownAvailable, stylesOf } from '@/lib/font-menu';
 import {
   NAMED_WEIGHTS, isItalic, joinFontFamily, parseStyleValue, snapStyle, splitFontFamily, styleOptions, styleValue, weightKey, weightNumber,

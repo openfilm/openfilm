@@ -17,10 +17,10 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOps, DEFAULT_STAGE, EditError, filmHead } from 'openfilm/film';
-import { api, ApiError, projectEvents, type Film, type Op, type ProjectFilm } from '../api';
+import { applyOps, DEFAULT_STAGE, EditError, filmApi, filmHead, type Film, type Op, type ProjectFilm } from 'openfilm/film';
 import { inverse } from './undo';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
+import { ApiError, projectEvents } from 'openfilm/studio';
 
 export type FilmState = { value: Film; rev: string };
 
@@ -97,7 +97,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
 
   /** Accept a disk snapshot only while it still belongs to this view and no newer edit superseded it. */
   const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: boolean } = {}) => {
-    const read0 = await api.film(projectId, signal);
+    const read0 = await filmApi.film(projectId, signal);
     if (!accept()) return 'stale';
     read.current(read0);
     /* no film yet: an empty one, which the first edit written starts */
@@ -221,7 +221,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     const written = queue.current.then(async (): Promise<string | null> => {
       let done;
       try {
-        done = await api.edit(projectId, ref.current?.rev ?? null, ops, record === 'undo');
+        done = await filmApi.edit(projectId, ref.current?.rev ?? null, ops, record === 'undo');
         if (typeof done?.rev !== 'string' || !done.value) throw new Error('Studio did not return the saved film.');
       } catch (e) {
         pending.current -= 1;

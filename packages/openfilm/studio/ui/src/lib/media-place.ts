@@ -9,10 +9,9 @@
  * clip dragged there does); anywhere else it is put down, never cutting what is there — a taken spot opens a track
  * beside it.
  */
-import type { Op } from '../api.ts';
 import {
   assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn, newTrackSide, planRoom, snapToFrame,
-  soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type StageSize, type Switches, type TrackDest,
+  soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type Op, type StageSize, type Switches, type TrackDest,
 } from 'openfilm/film';
 import type { ResourceDragItem } from 'openfilm/studio';
 

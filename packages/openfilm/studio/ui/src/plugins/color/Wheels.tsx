@@ -9,7 +9,7 @@
  */
 import * as React from 'react';
 import { RotateCcw } from 'lucide-react';
-import { wheelAt, wheelColor, type Wheel } from '../../../../../src/color/adjust.mjs';
+import { wheelAt, wheelColor, type Wheel } from 'openfilm/color';
 
 /** Where red is round a wheel, as a vectorscope draws it (radians, counterclockwise from the right). */
 const RED_AT = (103 / 180) * Math.PI;
