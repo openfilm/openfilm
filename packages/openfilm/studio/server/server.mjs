@@ -76,7 +76,8 @@ import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibra
 import { editOwnPack, ownPacks } from './own-packs.mjs';
 import { addLibraryAsset, assetCatalog, assetUsage, filmAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
-import { FILM_FILE, clipKind, isPage, soundOnly } from '../../src/film-doc.mjs';
+import { FILM_FILE } from '../../src/film-doc.mjs';
+import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
 import { captionTrackRoutes } from './caption-tracks.mjs';

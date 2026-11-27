@@ -1,8 +1,8 @@
 /**
  * film.html: what it says. The one reading of a project's edit, shared by everything that plays it: Studio (its
  * preview and its export), and `look` / `render` (the timeline, timeline.mjs). A film that one of them accepts the
- * other accepts, and the same clip lands at the same seconds and the same place in both. Plain JavaScript with no
- * dependencies, so a browser page can import it as it is.
+ * other accepts, and the same clip lands at the same seconds and the same place in both. Plain JavaScript that imports
+ * only media-kind.mjs (what kind of media a file is), served beside it, so a browser page can import it as it is.
  *
  * The file is HTML; what it says is a value (`{ stage, tracks: [{ clips }] }`), the one every reader and editor works
  * on. The file is read into that value and the value written back into the file, changing only what changed.
@@ -14,6 +14,10 @@
  *   clipSpan(clip, …)       → which seconds of its source a clip plays, and how long it lasts on the film
  *   pictureRect(kind, …)    → where a clip's picture lands on the stage (its `box`)
  */
+import { clipKind } from './media-kind.mjs';
+
+/* what kind of media a file is: the kernel's (media-kind.mjs), given here as before */
+export { clipKind, hasPicture, isPage, isStill, soundOnly } from './media-kind.mjs';
 
 export const FILM_FILE = 'film.html';
 /** The stage of a film that says none. */
@@ -33,15 +37,6 @@ const TRIM_EPS = 1e-6;
 /* film.html's seconds are written to the millisecond, and Studio's timeline counts a file's length in whole
    milliseconds rounded down: a trim one millisecond past a file's length is its end */
 const PAST_END_EPS = 0.001 + TRIM_EPS;
-
-const STILL_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'bmp', 'svg']);
-
-/** A still picture (it has no length of its own: its clip's `time` is how long it stays). */
-export function isStill(src) {
-  /* `> 0`: a name with no dot, or a dot file (`.jpg`), is not a picture */
-  const dot = src.lastIndexOf('.');
-  return dot > 0 && STILL_EXTENSIONS.has(src.slice(dot + 1).toLowerCase());
-}
 
 /**
  * What a sound is for: `sfx`, `music` and `voice` by a folder it is in (where openfilm get saves them:
@@ -80,25 +75,6 @@ function srcPath(value) {
   return value.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } });
 }
 
-/** A web page clip: an .html file that sets `window.film` (SPEC.md). */
-export function isPage(src) {
-  return /\.html?$/i.test(src);
-}
-
-const SOUND_EXTENSIONS = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'weba']);
-const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv']);
-
-/** What a clip is, from its `src`: a web page, a video, a still picture or a sound; null when it is none of them. */
-export function clipKind(src) {
-  if (typeof src !== 'string') return null;
-  if (isPage(src)) return 'page';
-  if (isStill(src)) return 'still';
-  const ext = src.slice(src.lastIndexOf('.') + 1).toLowerCase();
-  if (VIDEO_EXTENSIONS.has(ext)) return 'video';
-  if (SOUND_EXTENSIONS.has(ext)) return 'sound';
-  return null;
-}
-
 /**
  * What a clip is: its file's kind (clipKind), but a clip of a video's sound alone (`sound: true`, an <audio> of a
  * video file in film.html, as when its sound is taken apart from its picture) is a sound.
@@ -106,24 +82,6 @@ export function clipKind(src) {
 export function kindOf(clip) {
   const kind = clipKind(clip?.src);
   return clip?.sound === true && kind === 'video' ? 'sound' : kind;
-}
-
-/** A clip that draws a picture (everything but a sound). */
-export function hasPicture(src) {
-  const kind = clipKind(src);
-  return kind != null && kind !== 'sound';
-}
-
-/**
- * A video file that is a sound alone: a song kept as an .mp4 (a download that is AAC and nothing else). Its ending says
- * video; probing it found a sound and no picture (a cover picture kept in the file is not one). It is put in a film as
- * what it is, a sound (`sound: true`, an <audio> of the file), and a <video> of it is shown as one: it never draws.
- * `facts`: what probing found, Studio's (`width`) or the host's (`w`), and whether there is a sound (`audio`).
- * @param {unknown} src @param {{ width?: unknown, w?: unknown, audio?: unknown } | null | undefined} facts
- */
-export function soundOnly(src, facts) {
-  if (clipKind(src) !== 'video' || facts?.audio !== true) return false;
-  return !(Number(facts.width ?? facts.w) > 0);
 }
 
 /* ── reading ─────────────────────────────────────────────────────────────── */

@@ -15,7 +15,7 @@ import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audioClips, audioDirection, fileOf, knowAudioChannels, mix, soundIndex } from '../../src/shared.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
-import { clipKind, soundOnly } from '../../src/film-doc.mjs';
+import { clipKind, soundOnly } from '../../src/media-kind.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';

@@ -32,7 +32,7 @@ import { createReadStream, readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
-import { clipKind } from '../../src/film-doc.mjs';
+import { clipKind } from '../../src/media-kind.mjs';
 import { filmClosure, folderView } from './closure.mjs';
 import { probe } from './derived.mjs';
 import { projectFiles } from './exports.mjs';

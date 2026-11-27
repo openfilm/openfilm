@@ -33,7 +33,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { createHash } from 'node:crypto';
 import { mediaTransfer } from './media-transfer.mjs';
 import { fileURLToPath } from 'node:url';
-import { clipKind } from '../../src/film-doc.mjs';
+import { clipKind } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
 import { spokenLines } from './captions.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';

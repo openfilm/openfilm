@@ -57,6 +57,8 @@ export const GL_COUNT = `(()=>{const H=window.filmHost;if(!H||H.gl!=null)return;
 const TIMELINE = readFileSync(fileURLToPath(new URL('./timeline.mjs', import.meta.url)), 'utf8');
 /* what film.html says, as Studio reads it too: the timeline imports it from here */
 const FILM_DOC = readFileSync(fileURLToPath(new URL('./film-doc.mjs', import.meta.url)), 'utf8');
+/* what kind of media a file is (the kernel's): film-doc imports it from beside it */
+const MEDIA_KIND = readFileSync(fileURLToPath(new URL('./media-kind.mjs', import.meta.url)), 'utf8');
 /* a page clip's overrides, applied: the timeline imports it from here, and so do Studio's thumbnails of a page clip */
 const OVERRIDES = readFileSync(fileURLToPath(new URL('./overrides.mjs', import.meta.url)), 'utf8');
 /* the timeline's reading of caption tracks' WebVTT (SPEC §1 Captions) */
@@ -143,6 +145,10 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
     }
     if (path.endsWith('/__film/film-doc.mjs')) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(FILM_DOC);
+      return true;
+    }
+    if (path.endsWith('/__film/media-kind.mjs')) {
+      res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(MEDIA_KIND);
       return true;
     }
     if (path.endsWith('/__film/captions.mjs')) {

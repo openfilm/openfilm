@@ -25,7 +25,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
-import { clipKind } from '../../src/film-doc.mjs';
+import { clipKind } from '../../src/media-kind.mjs';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
 import { decodedAnywhere } from '../../src/seekable.mjs';
 import { keyGap, probe } from './derived.mjs';
