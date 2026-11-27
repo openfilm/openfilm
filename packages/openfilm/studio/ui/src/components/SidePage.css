@@ -405,6 +405,10 @@
 .files-body .library-edge:hover::after, .files-body .library-edge[data-dragging]::after { background: var(--accent); }
 /* 素材's kinds: their highlight as wide as the side's other lines */
 .library-kind-row > .library-nav-item { width: 100%; }
+/* a kind held and moved: no line lights under the pointer (the one held follows it a frame behind, and a quick move
+   slipped the pointer onto its neighbours, the light jumping between them); the one held, lifted, keeps one light */
+.library-nav[data-kind-dragging] .library-nav-item, .library-nav[data-kind-dragging] .library-nav-item:hover { background: transparent; }
+.library-nav[data-kind-dragging] .library-kind-row[data-kind-held] > .library-nav-item { background: var(--nav-hover, var(--bg-hover)); }
 /* 文件's toolbar as every Library page's (its search first), its commands and switch the explorer's */
 .files-commandbar { height: auto; padding: 22px var(--page-x, 32px) 14px; border-bottom: 0; gap: 4px; }
 .files-commandbar .side-page-search { flex: 0 1 280px; min-width: 160px; }

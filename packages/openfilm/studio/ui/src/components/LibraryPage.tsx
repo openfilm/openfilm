@@ -831,7 +831,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
     </section>
   );
   return (
-    <nav className="library-nav" aria-label={t('desktopNavigation.library')} style={{ width }}>
+    <nav className="library-nav" aria-label={t('desktopNavigation.library')} style={{ width }} data-kind-dragging={kindDrag ? '' : undefined}>
       {/* 文件: the person's files as a file manager has them: where they are, how they are gathered, what to tidy */}
       {section('files', t('desktopNavigation.libFiles'), <>
         <div className="library-nav-group">

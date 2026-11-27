@@ -4720,13 +4720,6 @@ export const Timeline = React.memo(function Timeline({
             <SplitGlyph size={16} />
           </ToolButton>
         ) : null}
-        {onCaptions && !layers ? (
-          <span data-captions-tool="" className="contents">
-            <ToolButton onClick={(event) => onCaptions(event.currentTarget)} active={Boolean(captionsOpen)} label={t('assetDrawer.cat_captions')}>
-              <CaptionsIcon size={16} />
-            </ToolButton>
-          </span>
-        ) : null}
         {/* the middle is for status: "Editing source…" and errors (not among the tools, where it would look like one) */}
         <div className="flex min-w-0 flex-1 items-center justify-center">
           {crumb && !(dropBusy || drag.saving || dropError || drag.error || notice) ? (
@@ -4827,6 +4820,17 @@ export const Timeline = React.memo(function Timeline({
         >
           <ZoomIn size={15} />
         </ToolButton>
+        {/* 字幕, at the toolbar's end: made in the inspector, lit while they are */}
+        {onCaptions && !layers ? (
+          <>
+            <span className="mx-0.5 h-4 w-px" style={{ background: TL.toolbarDivider }} />
+            <span data-captions-tool="" className="contents">
+              <ToolButton onClick={(event) => onCaptions(event.currentTarget)} active={Boolean(captionsOpen)} label={t('assetDrawer.cat_captions')}>
+                <CaptionsIcon size={16} />
+              </ToolButton>
+            </span>
+          </>
+        ) : null}
       </div>
 
       {/* ── Body: the track area scrolls the heads vertically and the ruler horizontally. ── */}

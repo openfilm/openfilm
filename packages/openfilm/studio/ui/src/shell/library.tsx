@@ -352,7 +352,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   return (
     <>
       {pane.seam ? <PanelSeam panel={{ label: pane.seam.label, width: pane.seam.width, setWidth: setPanelWidth }} bottom={pane.seam.bottom} side={pane.seam.side} workspaceLeft={frame.workspaceLeft} /> : null}
-      <WorkspaceLibraryPane open={paneOpen} dock={pane.dock}
+      <WorkspaceLibraryPane open={paneOpen} dock={pane.dock} side={'side' in pane ? pane.side : undefined}
         rect={pane.rect}
         onResize={updateWorkspace}>
           <LibraryDrawer media={media} mediaScope={mediaScope} onMediaScope={switchMedia} mediaRequest={revealMedia?.seq} actions={actions}

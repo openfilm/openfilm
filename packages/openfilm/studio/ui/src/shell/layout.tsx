@@ -283,6 +283,8 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
      (null: none) */
   const libraryPane = useSame({
     open: libraryOpen, dock: inColumn ?? dockGeometry.dock,
+    /* in the chat's column: the side it is on (its line toward the work, as the column's own) */
+    ...(inColumn ? { side: workspacePrefs.chatSide } : {}),
     rect: inColumn === 'top' ? { ...chatLibraryRect, height: topHeight } : inColumn ? chatLibraryRect : dockGeometry.library,
     under: inColumn === 'chat' ? hostAssets?.bottom ?? 0 : 0, beside: inColumn === 'chat' ? hostAssets?.beside ?? 0 : 0,
     /* the seam that sizes the column, beside the library (the column's own is under it, or below it) */

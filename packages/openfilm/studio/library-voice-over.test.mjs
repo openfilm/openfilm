@@ -56,15 +56,18 @@ test('voice-over is the library’s, captions the timeline’s: recording is a l
     await drawer.getByRole('button', { name: 'Music', exact: true }).click();
     await drawer.locator('[data-record-pane]').waitFor({ state: 'detached' });
     await voices.locator('[data-recording]').waitFor();
-    /* captions made from the timeline's Captions meanwhile: it still records */
-    await page.locator('[data-captions-tool] button').click();
-    const captions = page.locator('[data-captions-popover]');
+    /* captions made from the timeline's Captions (at the toolbar's end), in the inspector, meanwhile: it still records */
+    const tool = page.locator('[data-captions-tool] button');
+    await tool.click();
+    const captions = page.locator('[data-inspector-panel]:has([data-captions-maker])');
+    await captions.waitFor();
+    assert.equal(await tool.getAttribute('aria-pressed'), 'true', 'lit while captions are made');
     assert.deepEqual(await captions.getByRole('tab').allInnerTexts(), ['From speech', 'Subtitle file', 'By hand']);
     await captions.getByRole('tab', { name: 'By hand', exact: true }).click();
     await captions.locator('[data-captions-new-track]').waitFor();
     await voices.locator('[data-recording]').waitFor();
-    await page.keyboard.press('Escape');
-    await captions.waitFor({ state: 'detached' });
+    await tool.click();
+    await page.locator('[data-captions-maker]').waitFor({ state: 'detached' });
     await page.waitForTimeout(1200);
     /* back on voice-over: on the recording */
     await voices.click();

@@ -104,7 +104,7 @@ import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, ty
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
-import { CaptionsPopover } from './CaptionsPopover';
+import { CaptionsMaker } from './CaptionsMaker';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '../lib/caption-tracks';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type KeptCue } from '../lib/caption-blocks';
 
@@ -838,7 +838,9 @@ export function ProjectView({ projectId, onProject }: {
   const [pickedSaved, setPickedSaved] = React.useState(false);
   /* the file picked is one of another project's media (the drawer's Projects): shown from there, copied in when used */
   const [pickedFrom, setPickedFrom] = React.useState<{ project: string; sources: MediaSources } | null>(null);
-  const [inspectorContent, setInspectorContent] = React.useState<'selection' | 'captions' | WorkspaceResource>('selection');
+  /* what the inspector shows: the selection, the cues picked ('captions'), captions being made ('make-captions', the
+     timeline's 字幕), or a file of the media */
+  const [inspectorContent, setInspectorContent] = React.useState<'selection' | 'captions' | 'make-captions' | WorkspaceResource>('selection');
   const subs = useFilmSubtitles(projectId);
   /** Cues of a caption track picked (on its row, or on the picture): their look and words in the inspector. */
   const showCaptionLook = React.useCallback(() => {
@@ -5700,8 +5702,13 @@ export function ProjectView({ projectId, onProject }: {
      the film at the playhead or taken in hand (shown in the viewer and the inspector), the library's things added or
      tried over the picture, the captions, the voices. Each the same one until it changes (useSteady) */
   /* the captions' panel of the edit's toolbar: where its button is while it is open */
-  const [captionsAt, setCaptionsAt] = React.useState<DOMRect | null>(null);
-  const closeCaptions = React.useCallback(() => setCaptionsAt(null), []);
+  /* the timeline's 字幕: captions made in the inspector (components/CaptionsMaker); pressed again, the selection again */
+  const makingCaptions = inspectorOpen && inspectorContent === 'make-captions';
+  const toggleCaptions = () => {
+    if (makingCaptions) { setInspectorContent('selection'); return; }
+    setInspectorContent('make-captions');
+    setInspectorOpen(true);
+  };
   const libraryCaptions = useSteady<CaptionsActions>({
               heard: heardClips, making: captionsMaking || subs.transcribing, problem: subtitleProblem,
               picked: captionPicked, pick: pickCaptionClip, choosing: setCaptionChoosing,
@@ -6119,6 +6126,8 @@ export function ProjectView({ projectId, onProject }: {
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>
                   {typeof inspectorContent === 'object' ? (
                     <ResourceInspector file={inspectorContent} url={(pickedFrom && inspectorContent === pickedMedia ? pickedFrom.sources : pickedSaved && inspectorContent === pickedMedia ? savedSources : mediaSources).file(inspectorContent)} made={madeFor(inspectorContent)} width={inspectorShownWidth} onClose={closeInspector} />
+                  ) : inspectorContent === 'make-captions' ? (
+                    <CaptionsMaker actions={libraryCaptions} width={inspectorShownWidth} onClose={closeInspector} />
                   ) : inspectorContent === 'captions' ? (
                     <CaptionInspector projectId={projectId} width={inspectorShownWidth} onClose={closeInspector} timeMs={timeMs} onSeek={seek} onTranslated={addTranslation}
                       infoOf={captionInfoOf} onCut={cutRanges} onAdd={addCaption} />
@@ -6271,8 +6280,8 @@ export function ProjectView({ projectId, onProject }: {
                     } : {})}
                     commandsRef={timelineCommands}
                     /* 字幕: made from the edit's toolbar (the chat's Assets has no captions) */
-                    onCaptions={(anchor) => setCaptionsAt((at) => (at ? null : anchor.getBoundingClientRect()))}
-                    captionsOpen={Boolean(captionsAt)}
+                    onCaptions={toggleCaptions}
+                    captionsOpen={makingCaptions}
                     onDuplicate={duplicateBlocks}
                     onPlayRange={playRange}
                     thumbs={shownThumbs}
@@ -6328,7 +6337,6 @@ export function ProjectView({ projectId, onProject }: {
                     onReplaceDrop={replaceDroppedAsset}
                   />
                   )}
-                  {captionsAt ? <CaptionsPopover anchor={captionsAt} actions={libraryCaptions} onClose={closeCaptions} /> : null}
                   {motionOpen ? (compBlock ? compMotion.overlay : filmMotion.overlay) : null}
                   {newLayerMenu ? <ContextMenu x={newLayerMenu.x} y={newLayerMenu.y} items={newLayerItems()} onClose={() => setNewLayerMenu(null)} /> : null}
                 </div>
