@@ -60,6 +60,7 @@ import {
 } from '@/lib/local-agent-run';
 import { desktopBridge, type LocalAgentFailure, type LocalAgentId, type LocalAgentTurnMeta, type ModelConnectionFailure, type PromptImage } from '@/lib/desktop-bridge';
 import { withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
+import { undoNotes } from '@/lib/undo-notes';
 import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
 import type { TurnFileChanges } from '@/lib/file-changes';
@@ -966,12 +967,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     ).finally(() => { afterStop(id); });
   }
 
-  /* the conversations whose last turn the person undid, told to their agent with the next message there */
-  const undone = React.useRef(new Set<string>());
-  const undoneNote = (conversation: string): string => {
-    if (!undone.current.delete(conversation)) return '';
-    return '\n\n<studio_note>The person undid your last turn: what it changed in the project\'s files is back as it was before it (changes made since, by the person or anyone, kept), and its message is out of the chat.</studio_note>';
-  };
+  /* what the person undid in a conversation (its last turns, an earlier turn's changes), told with the next message
+     there to the agent whose turns they were, not to another the conversation goes on with (lib/undo-notes) */
+  const [notesOfUndo] = React.useState(undoNotes);
   /**
    * Undo the conversation's last turn: what it changed in the files taken back as it found them (Studio keeps that in
    * the project's history; what changed since stays), the turn out of the conversation, and its message back in the
@@ -983,7 +981,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     undoLocalAgentTurn(projectKey, entry.assetId);
     setTurns((list) => list.filter((item) => item.id !== entry.assetId));
     touchSession(sessionId, (s) => ({ turns: Math.max(0, s.turns - 1) }));
-    undone.current.add(sessionId);
+    notesOfUndo.undone(sessionId, entry.agent ?? agent);
     const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
     const kept = done.kept ?? [];
     setFollowUpError(done.missed.length ? t('undo.missed').replace('{names}', names(done.missed)) : kept.length ? t('undo.kept').replace('{names}', names(kept)) : null);
@@ -1006,15 +1004,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   };
   const undoNow = React.useRef(undoTurn);
   undoNow.current = undoTurn;
-  /* the conversations where the person undid an earlier turn's changes, with its files: told to their agent next */
-  const reverted = React.useRef(new Map<string, string[]>());
-  const revertedNote = (conversation: string): string => {
-    const files = reverted.current.get(conversation);
-    if (!files) return '';
-    reverted.current.delete(conversation);
-    const named = files.slice(0, 8).join(', ') + (files.length > 8 ? ', …' : '');
-    return `\n\n<studio_note>The person undid what an earlier turn of yours changed in the project's files (${named}): they are back as that turn found them, with what changed since kept. Read them again before you change them.</studio_note>`;
-  };
   /**
    * Undo what an earlier turn changed in the files, the turn kept in the conversation (its file list's Undo these
    * changes): Studio takes back that turn's changes, keeping what changed since, as for the last turn.
@@ -1023,7 +1012,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const done = await app.chat.undo?.(project.path, entry.assetId).catch(() => null);
     if (!done?.ok) { setFollowUpError(done?.code === 'failed' ? t('undo.failed').replace('{error}', done.error ?? '') : t('undo.gone')); return; }
     setTurns((list) => list.map((item) => (item.id === entry.assetId ? { ...item, undoable: false, changesUndone: true } : item)));
-    reverted.current.set(sessionId, (entry.fileChanges ?? []).map((f) => f.path));
+    notesOfUndo.reverted(sessionId, entry.agent ?? agent, (entry.fileChanges ?? []).map((f) => f.path));
     const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
     const kept = done.kept ?? [];
     setFollowUpError(done.missed.length ? t('undo.missed').replace('{names}', names(done.missed)) : kept.length ? t('undo.kept').replace('{names}', names(kept)) : null);
@@ -1061,7 +1050,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation), switched])
       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
-        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + undoneNote(conversation) + revertedNote(conversation) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
