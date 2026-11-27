@@ -8,7 +8,7 @@ import { filmHtml } from './film-doc.mjs';
 import { launch, serve } from './host.mjs';
 import { render } from './render.mjs';
 import { signature } from './render-resume.mjs';
-import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, hasAlpha, madeCopy, seekableCopies, slowSeeking, sweepSeek } from './seekable.mjs';
+import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, hasAlpha, madeCopy, partsOf, seekableCopies, slowSeeking, sweepSeek } from './seekable.mjs';
 import { hash } from './shared.mjs';
 import { look } from './look.mjs';
 
@@ -114,6 +114,119 @@ test('a render serves the film\'s slow-seeking videos as their copies', ffmpeg, 
     const done = await render([dir], { out: join(dir, 'out.mp4'), workers: 2, silent: true, straight: false, onProgress() {} });
     assert.ok(existsSync(done.out));
     assert.equal(readdirSync(join(dir, '.film/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part')).length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a video whose frames are not on its frame rate\'s grid (30.3 a second, as screen and meeting recordings are) keeps every frame at its time in its copies', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-vfr-'));
+  try {
+    const file = join(dir, 'vfr.mp4');
+    /* 33 ms a frame, said to be 30 a second: the encoder's grid of 1/30 s had two frames on one step, and dropped one */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=1000/33', '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast',
+      '-g', '120', '-keyint_min', '120', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '30000', '-r', '1000/33', file]);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-c', 'copy', '-bsf:v', 'h264_metadata=tick_rate=60:fixed_frame_rate_flag=0', join(dir, 'said.mp4')]);
+    for (const fine of [false, true]) {
+      const copy = /** @type {string} */ ((await seekableCopies([file], dir, { fine })).get(file));
+      assert.deepEqual(times(copy), times(file), fine ? 'the master export\'s copy' : 'the preview\'s copy');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a long video that seeks slowly gets a copy of the parts the film plays, its frames at their times, which the preview never plays', { ...ffmpeg, timeout: 240_000 }, async () => {
+  assert.deepEqual(partsOf([[100, 101], [102.5, 103], [400, 401]], 600), [[99, 104], [399, 402]], 'a second either side, those near joined');
+  assert.deepEqual(partsOf([[0.4, 2]], 2.5), [[0, 2.5]], 'within the video');
+  assert.equal(partsOf([]), null);
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-long-'));
+  try {
+    const file = join(dir, 'long.mp4');
+    /* eleven minutes, a key frame every 5 s: too long to copy whole */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64x36:rate=10', '-t', '660', '-c:v', 'libx264', '-preset', 'ultrafast',
+      '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', file]);
+    assert.equal(await slowSeeking(file), null, 'no copy of all of it');
+    assert.equal((await seekableCopies([file], dir)).size, 0, 'nor without the parts played');
+    for (const fine of [false, true]) {
+      const played = new Map([[file, /** @type {[number, number][]} */ ([[100, 102], [400.05, 401.5]])]]);
+      const copy = /** @type {string} */ ((await seekableCopies([file], dir, { fine, played })).get(file));
+      assert.match(copy, fine ? /-p[0-9a-f]{8}-fine\.mp4$/ : /-p[0-9a-f]{8}\.mp4$/);
+      const inParts = (/** @type {number[]} */ all) => all.filter((t) => (t >= 99 && t < 103) || (t >= 399.05 && t < 402.5));
+      assert.deepEqual(inParts(times(copy)), inParts(times(file)), 'the parts\' frames where they are in the file');
+      assert.equal(times(copy).at(-1), times(file).at(-1), 'its last frame the file\'s: as long as the file');
+      assert.ok(times(copy).length < 120, 'its parts alone, and the file\'s first and last moments');
+      assert.equal(await slowSeeking(copy), null, 'the copy seeks fast');
+      /* B-frames, their order put back across the parts' joins, kept the browser waiting seconds a frame */
+      assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=has_b_frames', '-of', 'csv=p=0', copy]).toString().trim(), '0');
+      assert.equal((await seekableCopies([file], dir, { fine, played })).get(file), copy, 'found by the next render of those parts');
+    }
+    assert.equal(madeCopy(file, dir), null, 'the preview finds none');
+    /* other parts: another copy */
+    const other = (await seekableCopies([file], dir, { played: new Map([[file, /** @type {[number, number][]} */ ([[200, 201]])]]) })).get(file);
+    assert.ok(other && !other.endsWith('-fine.mp4') && kept(join(dir, '.film/cache/seek')).filter((f) => /-p[0-9a-f]{8}/.test(f)).length === 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a render of a film that plays parts of a long video draws from a copy of those parts the frames the video itself gives', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-seekable-long-render-'));
+  try {
+    /* in High, as footage is: Chromium on a Mac shows a Baseline stream's colors otherwise (by several levels), so a
+       copy (High) would not be compared with its own picture */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=1000/33', '-t', '620', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high',
+      '-g', '150', '-keyint_min', '150', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '30000', join(dir, 'long.mp4')]);
+    /* and a page in the film that plays the same file at its own times, none of them in the film's parts */
+    writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#000"><video id="v" src="long.mp4" muted preload="auto" style="display:block;width:160px;height:90px"></video><script>'
+      + 'const v = document.getElementById("v"); window.film = { duration: 4, width: 160, height: 90, ready: new Promise((r) => (v.readyState >= 2 ? r() : v.addEventListener("loadeddata", r, { once: true }))),'
+      + ' frame(t) { v.currentTime = 200 + t; } };</script>');
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'p', src: 'page.html', at: 0, time: [0, 3.4], box: { x: 160, y: 90, w: 160, h: 90 } }] },
+      { clips: [{ id: 'a', src: 'long.mp4', at: 0, time: [300.2, 302.2] }, { id: 'b', src: 'long.mp4', at: 2, time: [500.5, 502.5], speed: 1.4 }] },
+    ] }));
+    const frames = (/** @type {string} */ out) => execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 28 });
+    /* lossless, so a part of the picture is not changed by what its encoder makes of the rest */
+    const quiet = { workers: 1, silent: true, straight: false, compose: false, fps: 30, onProgress() {},
+      format: { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'format=yuv420p' } };
+    const plain = await render([dir], { ...quiet, out: join(dir, 'plain.mp4'), seekable: false });
+    const b = frames(plain.out), size = 320 * 180;
+    /* the preview's kind of copy (on the chip where there is one) and a master export's (on the processor) */
+    for (const fine of [false, true]) {
+      const copied = await render([dir], { ...quiet, fine, out: join(dir, `copied${fine ? '-fine' : ''}.mp4`) });
+      assert.equal(kept(join(dir, '.film/cache/seek')).filter((f) => (fine ? /-p[0-9a-f]{8}-fine\.mp4$/ : /-p[0-9a-f]{8}\.mp4$/).test(f)).length, 1, 'a copy of the parts');
+      const a = frames(copied.out);
+      assert.equal(a.length, b.length);
+      /* each frame the one the video gives there: a frame off (the test picture moves every frame) is far further.
+         A master's copy (x264, near lossless) of this test picture is shown a few levels off by Chromium on a Mac, as
+         its copy of a whole video is (not of footage): its frames are told by the nearest */
+      const apart = (/** @type {number} */ f, /** @type {number} */ g) => {
+        let sum = 0;
+        for (let i = 0; i < size; i++) sum += Math.abs(a[f * size + i] - b[g * size + i]);
+        return sum / size;
+      };
+      const frameCount = a.length / size;
+      for (let f = 0; f < frameCount; f++) {
+        const own = apart(f, f);
+        assert.ok(own < (fine ? 15 : 2), `${fine ? 'master: ' : ''}frame ${f}: ${own.toFixed(2)} levels apart`);
+        for (const g of [f - 1, f + 1]) if (g >= 0 && g < frameCount && apart(f, g) > 0) assert.ok(apart(f, g) > own, `${fine ? 'master: ' : ''}frame ${f} is nearer frame ${g}`);
+      }
+    }
+    /* the film is served the copy: one made negative (its frames at the same times) is what the next render shows */
+    const seek = join(dir, '.film/cache/seek');
+    const copy = join(seek, /** @type {string} */ (kept(seek).find((f) => /-p[0-9a-f]{8}\.mp4$/.test(f))));
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', copy, '-vf', 'negate', '-fps_mode', 'passthrough', '-enc_time_base', 'demux', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '8', join(dir, 'negative.mp4')]);
+    execFileSync('mv', [join(dir, 'negative.mp4'), copy]);
+    const negative = frames((await render([dir], { ...quiet, out: join(dir, 'negative.mp4') })).out);
+    /* the film's own clips from it; the page's video from the file, which has the page's times */
+    let film = 0, page = 0, filmPixels = 0, pagePixels = 0;
+    for (let i = 0; i < negative.length; i++) {
+      const x = i % 320, y = Math.floor(i / 320) % 180;
+      /* the page's box, inside its edges (where the film's clip under it shows through a little) */
+      if (x >= 162 && y >= 92 && x < 318 && y < 178) { page += Math.abs(negative[i] - b[i]); pagePixels++; } else if (x < 158 || y < 88) { film += Math.abs(negative[i] - b[i]); filmPixels++; }
+    }
+    assert.ok(film / filmPixels > 40, `the film's clips drawn from the copy: ${(film / filmPixels).toFixed(1)} levels from the file's frames`);
+    assert.ok(page / pagePixels < 2, `the page's video from the file: ${(page / pagePixels).toFixed(1)} levels apart`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -566,11 +679,11 @@ test('a video clip without --of-lut gets the same copy as ever, named as ever, a
     writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'slow.mp4', at: 0, time: [0, 3], style: 'opacity: 0.9' }] }] }));
     await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
     const stat = statSync(file);
-    const named = `${hash(Buffer.from(`3\0${file}\0${stat.size}\0${stat.mtimeMs}`))}.mp4`;
+    const named = `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}`))}.mp4`;
     assert.deepEqual(kept(join(dir, '.film/cache/seek')).filter((f) => !f.includes('.part')), [named]);
     assert.equal(madeCopy(file, dir), join(dir, '.film/cache/seek', named));
     /* the render said the copy it played is used, and of what; then it swept the folder, where nothing was old */
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, '.film/cache/seek', `${named}.used`), 'utf8')), { v: 3, file, size: stat.size, mtimeMs: stat.mtimeMs });
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, '.film/cache/seek', `${named}.used`), 'utf8')), { v: 4, file, size: stat.size, mtimeMs: stat.mtimeMs });
     assert.equal(existsSync(join(dir, '.film/cache/seek/.swept')), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -586,7 +699,7 @@ test('a copy says what it is a copy of; the one of a file changed since is swept
     clip(file, 120);
     const was = statSync(file);
     const first = /** @type {string} */ ((await seekableCopies([file], dir)).get(file));
-    assert.deepEqual(JSON.parse(readFileSync(`${first}.used`, 'utf8')), { v: 3, file, size: was.size, mtimeMs: was.mtimeMs });
+    assert.deepEqual(JSON.parse(readFileSync(`${first}.used`, 'utf8')), { v: 4, file, size: was.size, mtimeMs: was.mtimeMs });
     const known = signature(first);
     assert.equal(madeCopy(file, dir), first);
     assert.equal(signature(first), known, 'said to be used, the copy is as a resumed render knows it');
@@ -625,7 +738,7 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
     const first = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(before));
     const source = statSync(file), look = statSync(lut);
     assert.deepEqual(JSON.parse(readFileSync(`${first}.used`, 'utf8')),
-      { v: 3, file, size: source.size, mtimeMs: source.mtimeMs, luts: [{ file: lut, size: look.size, mtimeMs: look.mtimeMs }] });
+      { v: 4, file, size: source.size, mtimeMs: source.mtimeMs, luts: [{ file: lut, size: look.size, mtimeMs: look.mtimeMs }] });
     /* the preview asks for it by its key alone: used, and what it is a copy of stays written */
     assert.equal(gradedCopy(dir, before), first);
     assert.equal(JSON.parse(readFileSync(`${first}.used`, 'utf8')).file, file);

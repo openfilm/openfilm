@@ -112,9 +112,10 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * `headers` go on every response (a host adds its own policy); the film (film.html) is played by the built-in
  * timeline, and gets `timelineInject` instead of `inject` (a host that drives it, like Studio, adds its bridge there). Returns false when the path is not inside
  * `root`, or leads out of it through a link.
- * `swap(file, query)` may name another file to serve in a file's place (a render's fast-seeking copy of a video,
- * seekable.mjs; the preview's proxy of heavy footage, studio/server/proxies.mjs; a video's graded copy, asked as
- * `?of-grade=` its key); not for `?film-facts`, which asks what the file is.
+ * `swap(file, query, source, referer)` may name another file to serve in a file's place (a render's fast-seeking copy
+ * of a video, seekable.mjs; the preview's proxy of heavy footage, studio/server/proxies.mjs; a video's graded copy,
+ * asked as `?of-grade=` its key); not for `?film-facts`, which asks what the file is. `referer`: the page that asked,
+ * as its request says (a render's copy of some parts of a video goes to the film that plays them alone).
  * `missed(file)` is told of a file in the folder asked for and not there, or refused (a link out of the folder): a
  * render keys its chunks on those too, as the page would draw otherwise once the file is there.
  * `grade(file, luts, time)` says a video graded by LUT files (SPEC.md `--of-lut`), of which a clip plays `time` ([in,
@@ -123,7 +124,7 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * `noFilm`: what the folder's film.html is served as while it is not there (a project with no film yet: an empty film,
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found.
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string }} [options]
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string }} [options]
  */
 export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, renderRanges, noFilm } = {}) {
   root = resolve(root);
@@ -231,7 +232,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
     if (!inRoot) { missed?.(asked); return false; }
     /* Reads for source bytes or metadata bypass the picture used by the timeline. */
     const original = query?.has('film-facts') || query?.has('of-original');
-    const file = (original ? null : swap?.(asked, query, linked ?? asked)) ?? linked ?? asked;
+    const file = (original ? null : swap?.(asked, query, linked ?? asked, req.headers.referer)) ?? linked ?? asked;
     /* given up while its file was being made (a media element that seeked on, a page closed): nothing to send, and a
        pipe to the closed response would throw */
     if (res.destroyed) return true;

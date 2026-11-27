@@ -105,6 +105,54 @@ test('a render with no format of its own encodes on the graphics chip when it ca
   }
 });
 
+test('a master whose film the tabs draw is checked for its encoder, and stays on it when the picture keeps: the check once failed at once, and sent every such master to the processor', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-keeps-'));
+  try {
+    /* flat colors that change by whole steps: nothing an encoder holds still */
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><body style="margin:0"><div id="box" style="width:320px;height:180px"></div><script>'
+      + 'window.film = { duration: 2, width: 320, height: 180, frame(t) { document.getElementById("box").style.background = `hsl(${Math.floor(t * 4) * 90}, 80%, 50%)`; } };</script>');
+    const pix = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
+    /** @type {string[]} */
+    const told = [];
+    const done = await render([dir], { workers: 2, silent: true, fps: 10, onProgress() {}, out: join(dir, 'out.mp4'), onEncoder: (/** @type {string} */ e) => told.push(e),
+      format: { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20'], pix }, keepsChange: { video: ['-c:v', 'mpeg4', '-q:v', '3'], pix } });
+    assert.equal(done.encoder, 'libx264', `kept on its encoder: ${told.join(' → ')}`);
+    /* written down: the film as it is is not checked again */
+    const book = JSON.parse(readFileSync(join(dir, '.film/cache/render/keeps-change.json'), 'utf8'));
+    assert.deepEqual(Object.values(book).map((c) => c.kept), [true]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a master whose film the tabs draw is drawn while its check runs, and drawn again with the other encoder when the check finds its picture not kept', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-not-kept-'));
+  try {
+    /* a flat gray whose every pixel moves by a level from frame to frame, as a dither does */
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><body style="margin:0"><canvas id="c" width="320" height="180"></canvas><script>'
+      + 'const ctx = document.getElementById("c").getContext("2d", { willReadFrequently: true });'
+      + 'window.film = { duration: 2, width: 320, height: 180, frame(t) { let s = Math.round(t * 1000) + 7; const d = ctx.createImageData(320, 180);'
+      + ' for (let i = 0; i < d.data.length; i += 4) { s = (s * 1103515245 + 12345) & 0x7fffffff; d.data[i] = d.data[i + 1] = d.data[i + 2] = 100 + (s >> 30); d.data[i + 3] = 255; } ctx.putImageData(d, 0, 0); } };</script>');
+    /* an encoding that smooths it still (as the chip's does a dark gradient's dither), beside one that keeps it */
+    const told = [];
+    const done = await render([dir], { workers: 2, silent: true, fps: 10, onProgress() {}, out: join(dir, 'out.mp4'), onEncoder: (/** @type {string} */ e) => told.push(e),
+      format: { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30'], pix: 'gblur=sigma=4,format=yuv420p' },
+      keepsChange: { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-x264-params', 'log-level=error'], pix: 'format=yuv420p' } });
+    assert.deepEqual(told, ['libx264', 'libx264'], 'told the encoder it began with, then the one it ends with');
+    const frames = parseInt(execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', done.out]).toString(), 10);
+    assert.equal(frames, 20);
+    /* drawn again losslessly: the dither is in the film */
+    const gray = execFileSync('ffmpeg', ['-v', 'error', '-i', done.out, '-frames:v', '2', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    let changed = 0;
+    for (let i = 0; i < 320 * 180; i++) if (gray[i] !== gray[320 * 180 + i]) changed++;
+    assert.ok(changed > 320 * 180 * 0.2, `the dither moves from frame to frame: ${changed} pixels changed`);
+    const book = JSON.parse(readFileSync(join(dir, '.film/cache/render/keeps-change.json'), 'utf8'));
+    assert.deepEqual(Object.values(book).map((c) => c.kept), [false]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a format with a ceiling: a film that comes to more than it is encoded once more at the bitrate as its parts are joined; one under it is left as drawn', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-render-ceiling-'));
   try {

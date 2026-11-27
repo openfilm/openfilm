@@ -73,6 +73,8 @@ const pageLayers = () => {
       css.opacity !== '1' && 'opacity', !flat(css.mixBlendMode) && 'blend', !flat(css.clipPath) && 'clip-path', !flat(css.maskImage) && 'mask',
       !flat(css.animationName) && 'animation', !(css.transform === 'none' || moved) && 'transform', !flat(css.rotate) && 'rotate', !flat(css.scale) && 'scale',
       !flat(css.translate) && 'translate', !flat(css.boxShadow) && 'shadow', !flat(css.backdropFilter) && 'backdrop-filter',
+      /* a part of the picture shown (a crop, as the edit's zoom writes it): not a box ffmpeg fits the whole picture to */
+      !flat(css.getPropertyValue('object-view-box')) && 'object-view-box',
       [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.borderTopWidth, css.borderRightWidth,
         css.borderBottomWidth, css.borderLeftWidth, css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].some((v) => parseFloat(v) !== 0) && 'border',
       !['rgba(0, 0, 0, 0)', 'transparent'].includes(css.backgroundColor) && 'background',

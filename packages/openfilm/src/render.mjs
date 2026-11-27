@@ -10,7 +10,7 @@ import { memoryError } from './browser-memory.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
-import { browserCopies, filmGrades, filmVideos, gradedCopies, gradeKey, gradeRange, sweepSeek } from './seekable.mjs';
+import { browserCopies, filmGrades, filmVideoParts, filmVideos, gradedCopies, gradeKey, gradeRange, partialCopy, sweepSeek } from './seekable.mjs';
 import { ffmpeg, filmSound, fmt, hash, kill, locate, mix, open, outDir, parseTarget, shown, UsageError, write } from './shared.mjs';
 import { burned } from './burn.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
@@ -123,11 +123,21 @@ export async function render(args, opts = {}) {
   let copies = new Map();
   /** @type {Map<string, string>} the graded copies of the film's videos graded by LUTs, by their keys (seekable.mjs) */
   let graded = new Map();
-  const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file) => {
+  /** the film's page, as a request's referer names it (its path in the folder): set once the film is known */
+  let filmPath = /** @type {string | null} */ (null);
+  const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
     if (clipKind(file) === 'video') videos.add(file);
     if (!used.has(file)) used.set(file, signature(file));
     if (source !== file && !used.has(source)) used.set(source, signature(source));
-    return graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null;
+    const copy = copies.get(file);
+    /* a copy of the parts the film plays of a long video goes to the film alone: a page in it that plays the same
+       file may play another part, which the copy does not have (one that does not say who asked gets the file) */
+    if (copy && partialCopy(copy)) {
+      let asker = null;
+      try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
+      if (filmPath == null || asker !== filmPath) return graded.get(query?.get('of-grade') ?? '') ?? null;
+    }
+    return graded.get(query?.get('of-grade') ?? '') ?? copy ?? null;
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
@@ -182,6 +192,7 @@ export async function render(args, opts = {}) {
     await Promise.allSettled(open.map((page) => page.then((p) => p.close())));
   };
   const film = isFilm ? entry : opts.root ? FILM_FILE : null;
+  filmPath = film ? `/${decodeURI(film)}` : null;
   const source = film === FILM_FILE ? { timeline: opts.timeline, renderRanges } : undefined;
   /* the film's videos graded by LUTs (SPEC.md --of-lut) get their graded copies, the ones the preview plays (a master
      export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
@@ -330,9 +341,11 @@ export async function render(args, opts = {}) {
   /** @type {Map<{ a: number, b: number }, import('./compose.mjs').Plan>} the chunks composed here, each with its plan */
   const composedPlans = new Map();
   if (composing) for (const c of composedChunks) composedPlans.set(c, composePlan(composing.film, composing.states, f0, c.a, c.b, fps, end));
-  /* the browsers draw the rest: as many as those frames are worth */
-  const drawnFrames = Math.max(1, chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0));
-  const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), drawnFrames, each)), drawnFrames, chunks.length));
+  /* the browsers draw the rest: as many as those frames are worth. (Named apart from keeps-change's drawnFrames, which
+     the check below calls: a count of this name hid it, and every master drawn by the tabs went to the processor's
+     encoder, its check failing at once) */
+  const framesToDraw = Math.max(1, chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0));
+  const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), framesToDraw, each)), framesToDraw, chunks.length));
   /** @type {string[]} videos whose copy could not be made: drawn as they are, said as it happens and in the result */
   const uncopied = [];
   /* the videos get copies this browser plays: those it does not decode here (ProRes; HEVC without a chip for it), and
@@ -356,7 +369,9 @@ export async function render(args, opts = {}) {
       console.error(`openfilm render: ${shown(file)}: a copy this browser plays could not be made, so it is drawn as it is`);
     };
     try {
-      copies = await browserCopies(browser, site.url, root, files, { signal: opts.signal, slow: total >= fps * 2, fine: !!opts.fine, failed });
+      /* what the film plays of each file: a long one gets a copy of those parts (seekable.mjs) */
+      const played = film ? filmVideoParts(root, film, source) : undefined;
+      copies = await browserCopies(browser, site.url, root, files, { signal: opts.signal, slow: total >= fps * 2, fine: !!opts.fine, failed, played });
     } catch (e) {
       await probe.close();
       await pool?.give(lent, { retire: true });
@@ -487,6 +502,8 @@ export async function render(args, opts = {}) {
        film is encoded by the processor's encoder instead (keeps-change.mjs) */
     /** @type {{ check: Promise<{ kept: boolean }>, abort: AbortController, format: typeof format } | null} a chip master drawn while its check runs */
     let swap = null;
+    /** @type {{ page: FilmPage, until: Promise<unknown> } | null} the tab drawing the check's moments, which draws the film's frames once it has told */
+    let checkingIn = null;
     if (opts.keepsChange && !clearFormat) {
       const moments = momentsOf(f0, f1);
       /* a film checked before, as it is now (its film, its files, the same encoder): not checked again */
@@ -496,8 +513,16 @@ export async function render(args, opts = {}) {
       /** @type {Record<string, { kept: boolean, alike: number | null, at: number }>} */
       let known = {};
       try { known = JSON.parse(readFileSync(book, 'utf8')); } catch { known = {}; }
+      /* a check that failed said nothing of the film (and was once written down as `kept: false`, which sent every
+         export of it to the processor after): checked again */
+      if (known[key] && !known[key].kept && known[key].alike == null) delete known[key];
       /* each moment made as the export makes it: composed by ffmpeg where the film is, else drawn by a tab */
       const composedAt = (/** @type {number} */ f) => [...composedPlans.keys()].some((c) => f >= c.a && f < c.b);
+      /* the moments the tabs would draw are drawn by one tab, one moment after another (three at once in one tab sought
+         it back and forth across the film, a minute for the five moments of a film of footage and pages, and a picture
+         taken there could be another moment's): the last, which joins the others once the check has told */
+      const checkTab = pages[pages.length - 1];
+      let drawing = Promise.resolve();
       const framesOf = async (/** @type {number[]} */ run) => {
         if (composing && run.every(composedAt)) {
           const plan = composePlan(composing.film, composing.states, f0, run[0], run[0] + run.length, fps, end);
@@ -506,19 +531,29 @@ export async function render(args, opts = {}) {
           for (const pic of plan.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
           return composeFrames(plan, composing.film, { size, scale, rate, pictures: over });
         }
-        return drawnFrames(pages[0], run, fps, end);
+        const mine = drawing.then(() => drawnFrames(checkTab, run, fps, end));
+        drawing = mine.then(() => {}, () => {});
+        return mine;
       };
-      const checking = known[key] ? Promise.resolve(known[key]) : keepsChange(moments, framesOf, { format }).catch(() => ({ kept: false, alike: null })).then((check) => {
+      const drawnMoments = moments.some((run) => !(composing && run.every(composedAt)));
+      /* one that fails (a page that throws) is encoded by the processor's encoder, the safe side, and is not written
+         down: the next export checks again */
+      const checking = known[key] ? Promise.resolve(known[key]) : keepsChange(moments, framesOf, { format }).then((check) => {
         const kept = Object.fromEntries([...Object.entries(known).sort((x, y) => y[1].at - x[1].at).slice(0, 19), [key, { ...check, at: Date.now() }]]);
         try { writeFileSync(book, JSON.stringify(kept)); } catch { /* checked again next time */ }
         return check;
+      }, (e) => {
+        console.error(`openfilm render: the check of the chip's encoder failed (${e instanceof Error ? e.message : e}): encoded on the processor`);
+        return { kept: false, alike: null };
       });
       checking.catch(() => {});
-      /* a film composed at every moment looked at is checked beside its first frames, on the chip (it is all but
-         always kept: the frames go on); one drawn by the tabs is checked first, its moments drawn by the tab that
-         would be drawing */
-      if (!known[key] && composing && moments.every((run) => run.every(composedAt))) {
+      /* a film not checked before is checked beside its first frames, on the chip (it is all but always kept: the
+         frames go on, and the export moves at once), the tab drawing its moments joining the others after; one that is
+         not kept is drawn again with the processor's master. One drawn by a single tab is checked first, and one
+         checked before is drawn as it was told */
+      if (!known[key] && (!drawnMoments || pages.length > 1)) {
         swap = { check: checking, abort: new AbortController(), format: { ...container, ...opts.keepsChange } };
+        if (drawnMoments) checkingIn = { page: checkTab, until: checking };
         void checking.then((c) => { if (!c.kept) swap?.abort.abort(); });
       } else if (!(await unlessCancelled(checking)).kept) {
         format = { ...container, ...opts.keepsChange };
@@ -646,7 +681,7 @@ export async function render(args, opts = {}) {
         }
       };
       const reading = Promise.all(Array.from({ length: Math.min(together, Math.max(1, readQueue.length)) }, readOne)).then(() => {});
-      const runs = [...pages.map((film) => draw(film)()), reading];
+      const runs = [...pages.map((film) => (checkingIn?.page === film ? checkingIn.until.then(() => draw(film)()) : draw(film)())), reading];
       try {
         await unlessCancelled(Promise.all(runs));
         /* what could not be read straight: drawn now, from a copy the browser plays where it needs one */

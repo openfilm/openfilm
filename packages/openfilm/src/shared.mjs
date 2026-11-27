@@ -105,7 +105,7 @@ export async function open(target, opts = {}) {
   const site = await serve(loc.root, {
     timeline: opts.timeline,
     renderRanges: opts.renderRanges,
-    swap: (file, query, source) => opts.swap?.(file, query, source) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null,
+    swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null,
     missed: opts.missed,
     grade: opts.grade ?? ((file, luts, time) => {
       const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range);

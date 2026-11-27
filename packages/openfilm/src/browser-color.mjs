@@ -211,12 +211,17 @@ window.film = { duration: 1, width: ${w}, height: ${h},
       return null;
     } finally {
       rmSync(work, { recursive: true, force: true });
-      delete learn[key];
     }
-  })());
+  })().then((learned) => {
+    /* learned: its file says so from now on. Not: not tried again in this process, where a film's every clip of this
+       kind would open the page again (two seconds each: a film of forty clips from one interview waited 77 s for a
+       table the browser never showed flat) */
+    if (learned) delete learn[key];
+    return learned;
+  }));
   return learning;
 }
-/** @type {Record<string, Promise<string | null>>} tables being learned in this process, by their key */
+/** @type {Record<string, Promise<string | null>>} tables being learned in this process, and those that could not be, by their key */
 const learn = {};
 
 /**

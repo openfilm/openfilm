@@ -3,7 +3,9 @@
 // the decoding of up to a few hundred. And some footage the browser does not decode at all: ProRes in any browser,
 // HEVC on a machine without a chip for it. Before rendering, such a video gets a copy the browser plays, with a key
 // frame every quarter second, all but lossless (with its alpha, when it has one), made once and kept in the project's
-// cache; the render's pages are served the copy, and the sound is still mixed from the original.
+// cache; the render's pages are served the copy, and the sound is still mixed from the original. A video too long to
+// copy whole (an hour's interview, a meeting's recording) gets a copy of the parts the render's film plays of it, each
+// frame at its own time in the file: the film plays it as it would the file, and the preview never does.
 //
 // A video clip graded by LUTs (its style's `--of-lut`, SPEC.md) always gets a copy of its own, graded: its picture read
 // at the file's own bit depth into 16-bit RGB, through each LUT in turn, then written as 8-bit H.264 tagged with sRGB's
@@ -17,7 +19,8 @@
 // one used for a month, or whose file or LUTs changed since, are swept away (sweepSeek, cache-sweep.mjs).
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { clipOutsideRanges, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
@@ -28,13 +31,20 @@ import { ffmpeg, fileOf, hash, kill, outDir } from './shared.mjs';
 const SLOW_GOP_S = 0.5;
 /** The copy's key frames: four a second. */
 const COPY_GOP_S = 0.25;
-/** A longer video is left as it is: copying it all could take longer than the render it would speed up. */
+/** A longer video is not copied whole: copying it all could take longer than the render it would speed up. A render
+    that plays parts of it gets a copy of those parts alone, when they come to no more than this (partsOf). */
 const MAX_SECONDS = 10 * 60;
+/** A part of a long video is copied with this much either side of what its clips play: a seek lands near its ends. */
+const PART_MARGIN_S = 1;
+/** Parts closer than this are copied as one: each part decodes the file from the key frame before it. */
+const PART_JOIN_S = 2;
 /** Bigger than this is not copied at its size (H.264 stops at 4096 on a side in most decoders): left as it is when it
     plays, else copied scaled down to fit. */
 const MAX_SIDE = 4096;
-/** Changing how copies are made makes new ones (3: a VP9's or an HEVC's alpha was not seen, and its copy was without it). */
-const VERSION = 3;
+/** Changing how copies are made makes new ones (3: a VP9's or an HEVC's alpha was not seen, and its copy was without it;
+    4: the encoder kept frame times on a grid of its frame rate, so a video at 30.3 frames a second, as screen and
+    meeting recordings are, lost a frame in ten in its copy and showed the rest late, by seconds after a minute). */
+const VERSION = 4;
 /** A copy on the graphics chip that writes nothing for this long has hung (VideoToolbox does on some virtual Macs):
     stopped, and made on the processor. */
 const STALL_MS = 15_000;
@@ -85,10 +95,11 @@ export async function keyFrameGap(file) {
 
 /**
  * What a copy of `file` would be made from: its first video stream, when it is one worth copying (8-bit 4:2:0, no
- * alpha, not too big or long, key frames far apart). Null when it is better left alone.
- * @param {string} file
+ * alpha, not too big or long, key frames far apart). Null when it is better left alone. `long`: a video longer than a
+ * whole copy is made of is told too (its `seconds` say so), for a copy of some parts of it.
+ * @param {string} file @param {{ long?: boolean }} [options]
  */
-export async function slowSeeking(file) {
+export async function slowSeeking(file, { long = false } = {}) {
   let info;
   try {
     info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json']));
@@ -96,7 +107,7 @@ export async function slowSeeking(file) {
   const stream = info.streams?.[0];
   const seconds = Number(info.format?.duration);
   if (!stream || !['yuv420p', 'yuvj420p'].includes(String(stream.pix_fmt)) || hasAlpha(stream)) return null;
-  if (!(seconds > 0) || seconds > MAX_SECONDS || stream.width > MAX_SIDE || stream.height > MAX_SIDE) return null;
+  if (!(seconds > 0) || (seconds > MAX_SECONDS && !long) || stream.width > MAX_SIDE || stream.height > MAX_SIDE) return null;
   const [n, d] = String(stream.avg_frame_rate).split('/').map(Number);
   const fps = n > 0 && d > 0 ? n / d : 30;
   const gap = await keyFrameGap(file);
@@ -109,14 +120,42 @@ export const decodedAnywhere = (/** @type {{ codec_name?: string, pix_fmt?: stri
   (s.codec_name === 'h264' && ['yuv420p', 'yuvj420p'].includes(String(s.pix_fmt))) || ['vp8', 'vp9', 'av1'].includes(String(s.codec_name));
 
 /**
+ * The parts of a video a copy of some of it holds: `played` (source seconds, `[from, to]` each, as clips play them)
+ * PART_MARGIN_S either side, within [0, `seconds`], those under PART_JOIN_S apart joined, in order. Null for none.
+ * @param {[number, number][]} played @param {number} [seconds] the video's length
+ * @returns {[number, number][] | null}
+ */
+export function partsOf(played, seconds = Infinity) {
+  const round = (/** @type {number} */ t) => Math.round(t * 1000) / 1000;
+  const joined = joinSpans(played.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b >= a)
+    .map(([a, b]) => /** @type {[number, number]} */ ([round(Math.max(0, a - PART_MARGIN_S)), round(Math.min(seconds, b + PART_MARGIN_S))])));
+  return joined.length ? joined : null;
+}
+
+/** Spans in order, those under PART_JOIN_S apart joined. @param {[number, number][]} spans @returns {[number, number][]} */
+function joinSpans(spans) {
+  /** @type {[number, number][]} */
+  const joined = [];
+  for (const [a, b] of spans.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+    const last = joined.at(-1);
+    if (last && a - last[1] < PART_JOIN_S) last[1] = Math.max(last[1], b);
+    else joined.push([a, b]);
+  }
+  return joined;
+}
+
+/**
  * What a render needs of a video: a copy because its browser does not decode it here (`unplayable`: ProRes in any
  * browser, HEVC without a chip for it, 10-bit H.264…, asked of the browser itself with `plays`; `alpha` when its
  * picture has one to keep), or because it seeks slowly (`slow`, slowSeeking, only when `slow` is asked for); null for
- * neither. `w` and `h` are the copy's size: `scaled` when that is smaller than the video's.
- * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean }} [options]
- * @returns {Promise<{ why: 'unplayable' | 'slow', fps: number, w: number, h: number, alpha: boolean, scaled?: true } | null>}
+ * neither. `w` and `h` are the copy's size: `scaled` when that is smaller than the video's. A video too long to copy
+ * whole that seeks slowly, of which the render plays only `played` (source seconds), gets a copy of those `parts`
+ * (partsOf) when they come to no more than a whole copy would be: an hour's interview of which a film plays a few
+ * minutes.
+ * @param {string} file @param {{ plays?: (file: string) => Promise<boolean>, slow?: boolean, played?: [number, number][] | null }} [options]
+ * @returns {Promise<{ why: 'unplayable' | 'slow', fps: number, w: number, h: number, alpha: boolean, scaled?: true, parts?: [number, number][] } | null>}
  */
-export async function copyNeed(file, { plays, slow = true } = {}) {
+export async function copyNeed(file, { plays, slow = true, played = null } = {}) {
   let info;
   try {
     info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=codec_name,width,height,avg_frame_rate,${ALPHA_ENTRIES}`, '-of', 'json']));
@@ -136,8 +175,12 @@ export async function copyNeed(file, { plays, slow = true } = {}) {
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
   }
   if (w > MAX_SIDE || h > MAX_SIDE) return null;
-  const slowly = slow ? await slowSeeking(file) : null;
-  return slowly ? { why: 'slow', fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false } : null;
+  const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length) }) : null;
+  if (!slowly) return null;
+  const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
+  if (slowly.seconds <= MAX_SECONDS) return need;
+  const parts = partsOf(played ?? [], slowly.seconds);
+  return parts && parts.reduce((n, [a, b]) => n + b - a, 0) <= MAX_SECONDS ? { ...need, parts, seconds: slowly.seconds } : null;
 }
 
 /** Where `file`'s copy is kept in `root`'s cache, by the file's version: the path without its extension. */
@@ -192,6 +235,32 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
 }
 
 /**
+ * What the film's video clips play of each of their files, as filmVideos finds them (its clips that are on): the
+ * source seconds of each clip (`#t=`), or null for a file a clip plays all of (no `#t=` end).
+ * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
+ * @returns {Map<string, [number, number][] | null>}
+ */
+export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
+  /** @type {Map<string, [number, number][] | null>} */
+  const played = new Map();
+  let doc;
+  try { doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(film)), 'utf8')).doc; } catch { return played; }
+  for (const track of doc?.tracks ?? []) {
+    if (renderRanges && track.hidden) continue;
+    for (const clip of track.clips) {
+      if (kindOf(clip) !== 'video' || clip.disabled || clipOutsideRanges(clip, renderRanges)) continue;
+      let file;
+      try { file = fileOf(root, film, srcHref(clip.src)); } catch { continue; }
+      const time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
+      const before = played.get(file);
+      if (before === null) continue;
+      played.set(file, time ? [...(before ?? []), time] : null);
+    }
+  }
+  return played;
+}
+
+/**
  * In a page: whether the browser shows the first frame of the video at `url`. One it does not decode (ProRes; HEVC
  * without a chip for it) fails at once, or loads it and shows nothing: a file it can read but not decode has no
  * picture, and a film drawn from it is black.
@@ -215,11 +284,11 @@ export const firstFrame = (url) => new Promise((done) => {
  * The copies `browser` needs of `files` to show them (seekableCopies, kept in `root`'s cache), each file asked of the
  * browser itself through a page that loads it from the site at `origin`, which serves `root`. `slow`: slow-seeking
  * ones too. A map from a file to its copy; it never fails: a video that can't be copied stays as it is, and is told
- * to `failed`.
+ * to `failed`. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean, fine?: boolean, failed?: (file: string) => void }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean, fine?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
-export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, failed } = {}) {
+export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, failed, played } = {}) {
   if (!files.length) return new Map();
   /** @type {Promise<import('playwright-core').Page> | null} */
   let tester = null;
@@ -229,7 +298,7 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
     return (await tester).evaluate(firstFrame, url).catch(() => false);
   };
   try {
-    return await seekableCopies(files, root, { signal, plays, slow, fine, failed });
+    return await seekableCopies(files, root, { signal, plays, slow, fine, failed, played });
   } catch {
     return new Map();
   } finally {
@@ -242,11 +311,13 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * from a file to its copy. A file that is fine as it is, or whose copy fails, is not in it; one whose copy fails is
  * told to `failed`. `plays`: whether the render's browser decodes a file; `slow`: whether slow-seeking ones get a copy
  * too (a render of more than a moment). `fine`: copies for a master export, kept apart from the preview's: as near the
- * file as a browser plays, so a dark gradient keeps its grain instead of breaking into bands.
+ * file as a browser plays, so a dark gradient keeps its grain instead of breaking into bands. `played`: what the render
+ * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
+ * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, fine?: boolean, failed?: (file: string) => void }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean, fine?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
  */
-export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, failed } = {}) {
+export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, failed, played } = {}) {
   const copies = new Map();
   outDir(root, 'seek');
   /* two at a time: on the processor each one keeps several cores busy; on the graphics chip it leaves them free */
@@ -260,15 +331,20 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       /* madeCopy finds it from now on, without waiting out a miss it remembers; it is used now, whichever it is */
       const known = (/** @type {string} */ copy) => {
         copies.set(file, copy);
-        markUsed(copy, sourceNote(file, stat));
-        if (!copy.endsWith(FINE)) found.set(`${root}\0${file}\0${stat.size}\0${stat.mtimeMs}`, { copy, at: Date.now() });
+        /* one of some parts goes a day after its last use (staleCopy): a film edited since plays other parts */
+        markUsed(copy, partialCopy(copy) ? { ...sourceNote(file, stat), partial: true } : sourceNote(file, stat));
+        if (!copy.endsWith(FINE) && !partialCopy(copy)) found.set(`${root}\0${file}\0${stat.size}\0${stat.mtimeMs}`, { copy, at: Date.now() });
       };
-      const made = [fine ? `${base}${FINE}` : `${base}.mp4`, `${base}.webm`].find((f) => existsSync(f));
+      /* a copy of the parts a render plays of a long file: named by them (and the copy whole, were one there, first) */
+      const wanted = played?.get(file) ? partsOf(/** @type {[number, number][]} */ (played.get(file))) : null;
+      const ofParts = wanted ? `${base}-p${hash(Buffer.from(JSON.stringify(wanted))).slice(0, 8)}` : null;
+      const made = [fine ? `${base}${FINE}` : `${base}.mp4`, `${base}.webm`, ...(ofParts ? [fine ? `${ofParts}${FINE}` : `${ofParts}.mp4`] : [])].find((f) => existsSync(f));
       if (made) { known(made); continue; }
-      const need = await copyNeed(file, { plays, slow });
+      const need = await copyNeed(file, { plays, slow, played: wanted ? played?.get(file) : null });
       if (!need) continue;
       /* with an alpha to keep: VP9, which every Chromium decodes with its alpha; else H.264 */
-      const out = need.alpha ? `${base}.webm` : fine ? `${base}${FINE}` : `${base}.mp4`;
+      const named = need.parts && ofParts ? ofParts : base;
+      const out = need.alpha ? `${base}.webm` : fine ? `${named}${FINE}` : `${named}.mp4`;
       /* one copy of a file at a time in this process (pages drawn at once may share a source): a render asking for one
          being made waits for it, and makes it itself when the render making it was cancelled */
       const shared = () => {
@@ -292,12 +368,14 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
 /**
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
- * picture is read into RGB with.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, range?: { from: number, to: number } }} CopyNeed
+ * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
  */
 
 /** The end of a master export's copy's name, beside the preview's `.mp4`. */
 const FINE = '-fine.mp4';
+/** Whether a copy holds some parts of its video only (seekableCopies): played by the render it was made for, never by the preview. @param {string} copy */
+export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?\.mp4$/.test(copy);
 
 /** @type {Map<string, Promise<'made' | 'failed' | 'cancelled'>>} the copies being made in this process, by their path */
 const making = new Map();
@@ -321,38 +399,31 @@ async function makeCopy(file, out, need, signal, fine = false) {
   const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
-  const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding) => {
-    const chip = Boolean(encoder) || decoding.length > 0;
-    /* a chip that hung is not tried again for this copy: straight to the processor */
-    if (chip && stalled) throw new Error('the graphics chip hung');
-    /* cancelled while the chip was asked what it can do, before any encoder: none is started */
+  /**
+   * One ffmpeg: the picture of `input` (its options and `-i`) encoded with `coding` into `target`, the same frames at
+   * the same times (passthrough: no frame is added or dropped; and the frames' times as the file says them, not put
+   * on a grid of its frame rate, which a file at 30.3 frames a second does not fit), the picture only. On the chip,
+   * `target` must keep growing: one that does not for STALL_MS is stopped.
+   * @param {string[]} input @param {string[]} coding @param {string} target @param {boolean} chip @param {Record<string, string>} [where]
+   */
+  const encode = async (input, coding, target, chip, where = {}) => {
+    /* cancelled a moment before this encoder: none is started */
     if (signal?.aborted) throw new Error('cancelled');
-    /* graded: the LUTs read from the copy's folder by names with nothing to escape (gradeLuts) */
-    const graded = need.luts?.length ? gradeFilter(need, need.alpha ? 'yuva420p' : encoder ? 'nv12' : 'yuv420p') : null;
-    /* the same frames at the same times (passthrough: no frame is added or dropped), the picture only */
-    /* a part of the file (need.range): from its first second, its picture starting at 0 */
-    const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
-    const run = ffmpeg([...decoding, ...trim, '-i', file, '-map', '0:v:0', '-an', '-sn', '-dn', '-fps_mode', 'passthrough',
-      ...(graded ? ['-vf', graded] : need.scaled ? ['-vf', `scale=${need.w}:${need.h}`] : []),
-      ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
-        '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
-        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(graded ? GRADED_TAGS : await colorTagsOf(file))]
-          : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
-            ...(graded ? h264ColorTags(GRADED_TAGS) : [])]), part], graded ? { cwd: dirname(out) } : {});
+    const copied = coding[0] === '-c' && coding[1] === 'copy';
+    const run = ffmpeg([...input, '-map', '0:v:0', '-an', '-sn', '-dn', ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...coding, target], where);
     /* its whole tree: an ffmpeg that is a shim (Windows' package managers) runs the real one as its child */
     const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
     /* cancelled while the source's color tags were read, a moment before the encoder started: an abort that has
        happened is never heard, and the copy would be made to its end for a render that is gone */
     if (signal?.aborted) stop();
-    /* on the chip, the part must keep growing: one that does not for STALL_MS is stopped */
     let watch;
     const hung = new Promise((_, fail) => {
       if (!chip) return;
       let size = -1, since = Date.now();
       watch = setInterval(() => {
         let now = 0;
-        try { now = statSync(part).size; } catch { /* not there yet */ }
+        try { now = statSync(target).size; } catch { /* not there yet */ }
         if (now !== size) { size = now; since = Date.now(); return; }
         if (Date.now() - since < STALL_MS) return;
         stalled = true;
@@ -364,6 +435,68 @@ async function makeCopy(file, out, need, signal, fine = false) {
       }, 1000);
     });
     try { await Promise.race([run.done, hung]); } finally { clearInterval(watch); signal?.removeEventListener('abort', stop); }
+  };
+  const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding) => {
+    const chip = Boolean(encoder) || decoding.length > 0;
+    /* a chip that hung is not tried again for this copy: straight to the processor */
+    if (chip && stalled) throw new Error('the graphics chip hung');
+    /* cancelled while the chip was asked what it can do, before any encoder: none is started */
+    if (signal?.aborted) throw new Error('cancelled');
+    /* graded: the LUTs read from the copy's folder by names with nothing to escape (gradeLuts) */
+    const graded = need.luts?.length ? gradeFilter(need, need.alpha ? 'yuva420p' : encoder ? 'nv12' : 'yuv420p') : null;
+    const coding = [
+      ...(graded ? ['-vf', graded] : need.scaled ? ['-vf', `scale=${need.w}:${need.h}`] : []),
+      ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
+        '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
+        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(graded ? GRADED_TAGS : await colorTagsOf(file))]
+          : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
+            ...(graded ? h264ColorTags(GRADED_TAGS) : [])]),
+    ];
+    if (need.parts) return encodeParts(coding, decoding, chip);
+    /* a part of the file (need.range): from its first second, its picture starting at 0 */
+    const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
+    await encode([...decoding, ...trim, '-i', file], coding, part, chip, graded ? { cwd: dirname(out) } : {});
+  };
+  /**
+   * The parts of a long file (need.parts), each encoded with its own frames' times, then put one after another in the
+   * copy, each where it is in the file: between two parts the copy holds the frame before (never asked for: the film
+   * plays only these parts). With the file's first frame and its last, it begins where the file does and is as long.
+   * @param {string[]} coding @param {string[]} decoding @param {boolean} chip
+   */
+  const encodeParts = async (coding, decoding, chip) => {
+    const seconds = need.seconds ?? Infinity;
+    const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
+    const spans = joinSpans([...(need.parts ?? []), ...ends]);
+    /* each part from the frame at or after its start, read from the packets there (not decoded): its times are the
+       file's, so the copy's offsets come to each part's first frame exactly */
+    const firsts = await Promise.all(spans.map(async ([a]) => {
+      const at = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%${a + 3}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']))
+        .trim().split('\n').map(Number).filter((t) => Number.isFinite(t) && t >= a - 1e-6);
+      return at.length ? Math.min(...at) : null;
+    }));
+    /* at least a frame each: a part shorter than its first frame's length would write nothing */
+    const kept = spans.flatMap(([, b], i) => (firsts[i] == null ? [] : [{ from: /** @type {number} */ (firsts[i]), to: Math.max(b, /** @type {number} */ (firsts[i]) + 0.05) }]));
+    if (!kept.length) throw new Error('no frames in the parts');
+    const work = mkdtempSync(join(tmpdir(), 'openfilm-parts-'));
+    try {
+      const queue = kept.map((_, i) => i);
+      const one = async () => {
+        for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+          const { from, to } = kept[i];
+          /* no B-frames: their order put back across the parts' joins, the browser waited seconds for a frame it never showed */
+          await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`), chip);
+        }
+      };
+      /* three at a time on the chip, two on the processor (each keeps several cores busy) */
+      await Promise.all(Array.from({ length: Math.min(kept.length, chip ? 3 : 2) }, one));
+      /* each part is said to last until the next one's first frame, in whole microseconds, so its offset in the copy
+         comes to that frame's time in the file */
+      const us = kept.map((s) => Math.round(/** @type {number} */ (s.from) * 1e6));
+      writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...kept.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < kept.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
+      await encode(['-f', 'concat', '-safe', '0', '-i', join(work, 'parts.ffconcat')], ['-c', 'copy'], part, false);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   };
   /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder: it never fails
      the render that asked for the copy */
@@ -676,7 +809,7 @@ export function gradeSoon(file, luts, root, time = null) {
 /* ── copies no longer used ────────────────────────────────────────────────── */
 
 /** A copy's name in the seek folder: a file's or a graded one (`-fine`: a master export's), or a LUT a grade read. */
-const COPY_NAME = '(?:[0-9a-f]{12}(?:-fine)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
+const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
 const KEPT = {
   copy: new RegExp(`^${COPY_NAME}$`),
   /* a copy or a LUT while it is written (makeCopy, makeGraded, bakedGrade) */
@@ -701,10 +834,12 @@ function changed(noted) {
  * Whether a copy can't be used again, by its note (sourceNote, gradeNote): made by an older way of making copies, or
  * from a file or a LUT that has changed since, so nothing is named as it is any more. A LUT is told by its size and
  * time, not read: one saved again unchanged counts as changed, and its copy is made again if it was not used that day.
+ * A copy of some parts of a long video (`partial`) is for the film as it was: once a day goes by unused it is not kept,
+ * so a film exported after each change does not leave a copy of each.
  * @param {Record<string, unknown>} note
  */
 function staleCopy(note) {
-  return Number(note.v) < VERSION || changed(note) || (Array.isArray(note.luts) && note.luts.some(changed));
+  return Number(note.v) < VERSION || note.partial === true || changed(note) || (Array.isArray(note.luts) && note.luts.some(changed));
 }
 
 /**

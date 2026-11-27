@@ -1240,11 +1240,14 @@ function wakePage(c) {
     const href = url(c.row.src).href;
     const before = el.getAttribute('src') === href ? null : el.contentDocument;
     if (before) el.src = href;
-    const t0 = performance.now();
+    /* ten seconds on the real clock: a host holds performance.now() at the frame's t (FILM_CLOCK), so a frame asked
+       far ahead of the one the page began opening in (an export's check of a few moments across the film) ran the
+       film's clock past the limit at once, and a page still loading failed the export */
+    const t0 = realNow();
     const film = () => (el.contentDocument !== before ? el.contentWindow?.film : null);
     while (!(film() && typeof film().frame === 'function')) {
       if (c.waking !== mine) return;
-      if (performance.now() - t0 > 10000) throw new Error(`${c.row.src}: window.film with a frame() function did not appear`);
+      if (realNow() - t0 > 10000) throw new Error(`${c.row.src}: window.film with a frame() function did not appear`);
       await new Promise((r) => setTimeout(r, 20));
     }
     const win = el.contentWindow;
