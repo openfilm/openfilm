@@ -86,6 +86,8 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
        packs; the person's folders are not lines of it (the Library line reaches them) */
     await line('project').waitFor();
     await section(pack).waitFor();
+    /* the other projects come with the projects' list, which may answer after the packs */
+    await section('other-projects').waitFor();
     assert.deepEqual(await rail(), ['Import', 'Favorites', 'Library', 'Projects', 'Logos']);
     assert.deepEqual(await lines(), ['project', 'library:all', part]);
     assert.equal((await lines()).filter((key) => key.startsWith('saved/')).length, 0, 'no folder of the person’s is a line');
