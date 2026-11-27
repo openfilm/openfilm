@@ -68,7 +68,7 @@ test('in Studio: the person edits while the agent writes film.html whole from an
   const kept = async () => (await api(`/api/kept?folder=${encodeURIComponent(made.path)}&agent=pid:42`)).json();
   assert.equal((await kept()).line, null);
   const now = await (await api(`/api/projects/${made.id}`)).json();
-  const edited = await api(`/api/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [
+  const edited = await api(`/api/plugins/film/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [
     { op: 'props', edits: [{ clip: 'title', prop: 'box', value: { x: 300, y: 120, w: 640, h: 360 } }, { clip: 'title', prop: 'at', value: 2 }] },
   ] } });
   assert.equal(edited.status, 200);
@@ -125,7 +125,7 @@ test('a chat turn undone: what the turn added goes, the person\'s edit made sinc
   assert.deepEqual((await (await api(`/api/projects/${made.id}/history/turns`)).json()).turns.map((t) => [t.turn, t.undone]), [['local:u1', false]]);
   /* the person, after it: the title moved */
   const now = await (await api(`/api/projects/${made.id}`)).json();
-  const edited = await api(`/api/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [{ op: 'props', edits: [{ clip: 'title', prop: 'at', value: 2 }] }] } });
+  const edited = await api(`/api/plugins/film/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [{ op: 'props', edits: [{ clip: 'title', prop: 'at', value: 2 }] }] } });
   assert.equal(edited.status, 200);
   await pause(300);
 
@@ -320,7 +320,7 @@ test('N5: a version the person saves does not end the keeping: an older copy aft
   const start = F([page('t', { at: 1 }), page('u', { at: 5 })]);
   write(made.path, start);
   const now = await (await api(`/api/projects/${made.id}`)).json();
-  await api(`/api/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [{ op: 'set', clip: 't', field: 'at', value: 4 }] } });
+  await api(`/api/plugins/film/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [{ op: 'set', clip: 't', field: 'at', value: 4 }] } });
   assert.equal((await api(`/api/projects/${made.id}/history/save`, { method: 'POST', body: { message: 'mine' } })).status, 200);
   write(made.path, start);
   await settleProjectFilm(made.path);

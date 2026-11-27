@@ -212,10 +212,6 @@ export const api = {
   },
   /** the person opened it here: the one `openfilm open` alone comes back to */
   opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }),
-  /* `undo`: the edit puts back an earlier one (Studio keeps the person's edits over an agent's writes until then) */
-  /** The film started as it is, empty, in a project with no film yet: film.html written (nothing done to one with a film). */
-  startFilm: (id: string) => call<{ rev: string }>(`${p(id)}/film`, { method: 'POST' }),
-  edit: (id: string, base: string | null, ops: Op[], undo = false) => call<{ text: string; rev: string; value: Film; doc: Film; rebased: boolean }>(`${p(id)}/edit`, { method: 'POST', json: { base, ops, ...(undo ? { undo: true } : {}) } }),
   files: (id: string) => call<Listing>(`${p(id)}/files`),
   /** another project's media, with where its files are served (the drawer's Other projects, the Library's Projects) */
   filesWithFolder: (id: string) => call<Listing & { folder: string }>(`${p(id)}/files?folder=1`),

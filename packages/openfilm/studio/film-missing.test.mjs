@@ -251,7 +251,7 @@ test('a failed edit and a failed recovery read cannot stall later disk changes o
   const { root, page, address } = await open(t, 'Recover a failed edit');
   await shown(page).getByRole('heading', { name: 'Before' }).waitFor();
   let failedEdit = false, failedRead = false;
-  await page.route((url) => url.pathname === `/api${address}/edit`, (route) => {
+  await page.route((url) => url.pathname === `/api/plugins/film${address}/edit`, (route) => {
     if (failedEdit) return route.continue();
     failedEdit = true;
     return route.fulfill({ status: 503, json: { error: 'Save temporarily unavailable' } });
@@ -271,7 +271,7 @@ test('a failed edit and a failed recovery read cannot stall later disk changes o
   await writeFile(join(root, 'film.html'), film('card2.html'));
   await shown(page, 'card2.html').getByRole('heading', { name: 'After failed save' }).waitFor({ timeout: 6000 });
   await block.click({ position: { x: 18, y: 10 } });
-  const saved = page.waitForResponse((res) => new URL(res.url()).pathname === `/api${address}/edit` && res.ok());
+  const saved = page.waitForResponse((res) => new URL(res.url()).pathname === `/api/plugins/film${address}/edit` && res.ok());
   await page.keyboard.press('Shift+E');
   await saved;
   const { doc } = readFilmFile(await readFile(join(root, 'film.html'), 'utf8'));
@@ -314,7 +314,7 @@ test('an older refresh response cannot undo a newer edit in the open timeline', 
     await captured.promise;
     const first = page.locator('[data-block-id^="card#"]');
     await first.click({ position: { x: 18, y: 10 } });
-    const saved = page.waitForResponse((res) => new URL(res.url()).pathname === `/api${address}/edit` && res.ok());
+    const saved = page.waitForResponse((res) => new URL(res.url()).pathname === `/api/plugins/film${address}/edit` && res.ok());
     await page.keyboard.press('Shift+E');
     await saved;
     const extra = page.locator('[data-block-title="card2"]');

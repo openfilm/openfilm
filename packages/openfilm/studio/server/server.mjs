@@ -24,7 +24,7 @@ import { pipeline } from 'node:stream';
 import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { EditError, changeProjectFilm, editProjectFilm, pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
+import { pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
 import { compoundOuter } from './parts.mjs';
 import { COVERS, PARTS, compoundFolder, srcInto } from './compound.mjs';
 import { readPage, writePage } from './page-text.mjs';
@@ -1557,23 +1557,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the chat's next message: the note for its agent (`agent`: app:<conversation>), as `GET /api/kept` gives one */
     if (rest === 'kept' && req.method === 'GET') {
       return json(res, 200, personEdits.noteFor(project.path, (url.searchParams.get('agent') || 'app:unknown').slice(0, 200)) ?? { line: null });
-    }
-    /* the film started as it is, empty (the edit's "Start a film"): film.html written in a project with no film yet
-       (src/project-folder.mjs), nothing done to one that has a film. Answers its revision */
-    if (rest === 'film' && req.method === 'POST') {
-      const done = await changeProjectFilm(project.path, (value, current) => (current.text.trim() ? null : { value }));
-      return json(res, 200, { rev: done?.rev ?? (await readProjectFilm(project.path)).rev });
-    }
-    if (rest === 'edit' && req.method === 'POST') {
-      const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('./film.mjs').Op[], undo?: boolean }} */ (await readJson(req));
-      try {
-        return json(res, 200, await editProjectFilm(project.path, base, ops ?? [], { undo: undo === true }));
-      } catch (e) {
-        if (!(e instanceof EditError)) throw e;
-        /* the person's view is out of date or the edit cannot be: send the film as it is now with the reason */
-        const now = await readProjectFilm(project.path);
-        throw new HttpError(e.kind === 'conflict' ? 409 : 422, e.message, { rev: now.rev, doc: now.doc });
-      }
     }
     /* a video's sound, made a file of its own beside it (files.mjs extractAudio) */
     if (rest === 'files/audio' && req.method === 'POST') {

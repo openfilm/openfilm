@@ -23,7 +23,7 @@
 export * from './film-doc.mjs';
 export { alike, clipsById, filmDiff, unitsOf } from './film-diff.mjs';
 export { EditError, applyOps, studioKind, trackKind } from '../studio/server/ops.mjs';
-export { EMPTY_FILM, editProjectFilm, readProjectFilm } from '../studio/server/film.mjs';
+export { EMPTY_FILM, changeProjectFilm, editProjectFilm, readProjectFilm } from '../studio/server/film.mjs';
 export { STUDIO_STATE, clipFile, filmClosure, folderView } from '../studio/server/closure.mjs';
 export { merge3 } from '../studio/server/person-merge.mjs';
 export { FRAME_RATES, patchProjectSettings, readProjectSettings } from '../studio/server/project-settings.mjs';

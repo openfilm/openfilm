@@ -173,8 +173,9 @@ export function project(id: string): Project {
         const read = await api.film(id);
         return { text: read.text, rev: read.rev, value: read.value, problems: read.problems, missing: Boolean(read.filmMissing) };
       },
+      /* the film library's (plugins/film/server.mjs): the film changed by ops from the revision read */
       write: async (ops, rev) => {
-        const done = await api.edit(id, rev, [...ops]);
+        const done = await pluginApi('film').post<{ rev: string; value: Film; rebased: boolean }>(`projects/${encodeURIComponent(id)}/edit`, { base: rev, ops: [...ops] });
         return { rev: done.rev, value: done.value, rebased: done.rebased };
       },
       subscribe: (listener) => projectEvents(id, (event) => { if (event.type === 'film') listener(); }),

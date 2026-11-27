@@ -11,7 +11,7 @@
  *
  * Reading and writing film.html are `openfilm/studio`'s `project(id).film` (`read`, `write`).
  */
-import { api, type Film as FilmOfApi, type MotionBlur as FilmMotionBlur, type Project as FilmProject, type ProjectSettings as FilmProjectSettings } from '@/api';
+import { api, type Film as FilmOfApi, type MotionBlur as FilmMotionBlur, type Op as FilmOp, type Project as FilmProject, type ProjectSettings as FilmProjectSettings } from '@/api';
 import { pluginApi } from '@/lib/plugin-api';
 export * from './model';
 
@@ -45,7 +45,13 @@ export type { FilmCaptions } from '@/lib/subtitles';
 const film = pluginApi('film');
 const p = (id: string) => `projects/${encodeURIComponent(id)}`;
 export const filmApi = {
-  film: api.film, edit: api.edit, startFilm: api.startFilm,
+  film: api.film,
+  /** the film changed by ops from the revision `base` (`undo`: the edit puts back an earlier one: Studio keeps the
+      person's edits over an agent's writes until then) */
+  edit: (id: string, base: string | null, ops: FilmOp[], undo = false) =>
+    film.post<{ text: string; rev: string; value: FilmOfApi; doc: FilmOfApi; rebased: boolean }>(`${p(id)}/edit`, { base, ops, ...(undo ? { undo: true } : {}) }),
+  /** the film started as it is, empty, in a project with no film yet: film.html written (nothing done to one with a film) */
+  startFilm: (id: string) => film.post<{ rev: string }>(`${p(id)}/film`),
   readPage: api.readPage, writePage: api.writePage,
   /** a compound clip's film written in a folder of its own under parts/: that folder */
   writePartFilm: (id: string, name: string, part: FilmOfApi) => film.post<{ folder: string }>(`${p(id)}/films`, { name, film: part }),

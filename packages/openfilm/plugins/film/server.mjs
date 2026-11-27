@@ -4,6 +4,11 @@
  * `/api/plugins/film/` while a plugin that needs the film is on, and what it tells the kernel's version history of the
  * film (history.mjs here):
  *
+ *   projects/<p>/film            POST → { rev }: the film started as it is, empty (the edit's "Start a film"),
+ *                                film.html written in a project with no film yet, nothing done to one that has one
+ *   projects/<p>/edit            POST { base, ops, undo? } → { text, rev, value, doc, rebased }: the film changed by
+ *                                ops (film.mjs), from the revision the person saw (409 with the film as it is now when
+ *                                that is out of date, 422 when the edit cannot be)
  *   projects/<p>/markers         its markers (markers.mjs): GET → { markers }, PUT { markers } → { markers }, the whole
  *                                list as kept
  *   projects/<p>/settings        the editor's settings of the film (frame rate, tracks' names and heights, motion
@@ -23,7 +28,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import {
-  CoverFilmError, FRAME_RATES, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover,
+  CoverFilmError, EditError, FRAME_RATES, changeProjectFilm, editProjectFilm, readProjectFilm, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover,
   madeCoverPictures, makeCover, patchProjectSettings, readPartFilm, readProjectSettings, restoreCover, setMainCover, writePartFilm,
 } from 'openfilm/film-core';
 import { exportsRoot, openProject, reveal } from 'openfilm/plugin-server';
@@ -55,6 +60,25 @@ export default (studio) => {
       }
     });
   return {
+    /* the film started as it is, empty: film.html written in a project with no film yet (src/project-folder.mjs),
+       nothing done to one that has a film. Answers its revision */
+    'POST /projects/:project/film': async ({ params }) => {
+      const at = await root(params.project);
+      const done = await changeProjectFilm(at, (value, current) => (current.text.trim() ? null : { value }));
+      return { rev: done?.rev ?? (await readProjectFilm(at)).rev };
+    },
+    'POST /projects/:project/edit': async ({ req, params }) => {
+      const at = await root(params.project);
+      const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('openfilm/film-core').Op[], undo?: boolean }} */ (await studio.readJson(req));
+      try {
+        return await editProjectFilm(at, base, ops ?? [], { undo: undo === true });
+      } catch (e) {
+        if (!(e instanceof EditError)) throw e;
+        /* the person's view is out of date or the edit cannot be: the film as it is now goes with the reason */
+        const now = await readProjectFilm(at);
+        throw new studio.HttpError(e.kind === 'conflict' ? 409 : 422, e.message, { rev: now.rev, doc: now.doc });
+      }
+    },
     'GET /projects/:project/markers': async ({ params }) => ({ markers: await readMarkers(await root(params.project)) }),
     'PUT /projects/:project/markers': async ({ req, params }) => {
       const body = await studio.readJson(req);
