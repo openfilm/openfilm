@@ -15,7 +15,7 @@
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronLeft, ChevronRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
@@ -1059,15 +1059,15 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           spacing however wide the panel is, and more than fit scroll sideways (a wheel too), fading at the edge while
           the line under them runs whole; a button at the end takes them to their last (») and back to their first («),
           for a mouse without a sideways wheel */}
-      {/* the kinds, as CapCut's bar: each its icon (20) over its name (12, semibold, white; the one shown both in the
-          accent, its icon filled), a column at least 60 wide (a longer name widens its own), the bar 56 high; a narrow
-          drawer scrolls it (the wheel too), a small rounded › at its end taking it there and back */}
-      {only ? null : <div className="flex h-14 shrink-0 items-center border-b border-[var(--border)] bg-[var(--bg-panel)]" data-studio-host-panel="">
+      {/* the kinds, measured on CapCut's bar: 42 high, each kind 49 wide (a longer name widens its own), its icon 16 over
+          its name (11, bold, white; the one shown both in the accent, its icon filled), 3 between them; a narrow drawer
+          scrolls it (the wheel too), » at its end taking it there and back */}
+      {only ? null : <div className="flex h-[42px] shrink-0 items-stretch border-b border-[var(--border)] bg-[var(--bg-panel)]" data-studio-host-panel="">
         <nav
           ref={bar.ref}
           onScroll={bar.read}
           onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}
-          className={`flex h-full min-w-0 flex-1 overflow-x-auto px-1.5 [scrollbar-width:none] ${bar.end || !bar.over ? '' : '[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]'}`}
+          className={`flex h-full min-w-0 flex-1 overflow-x-auto px-1 [scrollbar-width:none] ${bar.end || !bar.over ? '' : '[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]'}`}
         >
           <div className="flex h-full w-max shrink-0">
           {categories.map((id) => (
@@ -1076,11 +1076,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               type="button"
               onClick={() => show(id)}
               aria-pressed={cat === id}
-              className={`relative flex h-full min-w-[60px] shrink-0 flex-col items-center justify-center gap-[5px] whitespace-nowrap px-1.5 text-[12px] font-semibold leading-[14px] outline-none focus-visible:text-[var(--accent)] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
+              className={`relative flex h-full min-w-[49px] shrink-0 flex-col items-center justify-center gap-[3px] whitespace-nowrap px-1 text-[11px] font-bold leading-[13px] outline-none focus-visible:text-[var(--accent)] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
             >
               {/* the one shown: its icon and name in the accent, nothing else; the voice-over's with a red dot while it records */}
               <span className="relative flex">
-                <CategoryMark id={id} tabs={tabs} on={cat === id} size={20} />
+                <CategoryMark id={id} tabs={tabs} on={cat === id} size={16} />
                 {id === 'voice' && recording ? <span data-recording="" className="absolute -right-[3px] -top-[1px] h-[7px] w-[7px] animate-pulse rounded-full bg-[var(--err)]" aria-hidden /> : null}
               </span>
               {categoryName(id)}
@@ -1091,8 +1091,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         {bar.over ? (
           <button type="button" onClick={bar.toggle} title={t(bar.end ? 'assetDrawer.catsStart' : 'assetDrawer.catsMore')}
             aria-label={t(bar.end ? 'assetDrawer.catsStart' : 'assetDrawer.catsMore')}
-            className="mr-1.5 grid h-8 w-5 shrink-0 place-items-center rounded-[5px] bg-[var(--bg-pressed)] text-[var(--text-muted)] hover:bg-[var(--border-strong)] hover:text-[var(--text)]">
-            {bar.end ? <ChevronLeft size={14} strokeWidth={2.2} /> : <ChevronRight size={14} strokeWidth={2.2} />}
+            className="grid w-8 shrink-0 place-items-center text-[var(--text-muted)] hover:text-[var(--text)]">
+            {bar.end ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
           </button>
         ) : null}
       </div>}
