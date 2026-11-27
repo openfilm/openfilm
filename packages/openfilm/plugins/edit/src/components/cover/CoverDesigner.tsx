@@ -1,29 +1,31 @@
 /**
  * The cover design: one large window over the edit, the size of the other large windows (the projects, settings). The
- * film stays as it is under it: nothing is opened, no tab. On its left what a cover is made of (Templates by category,
- * Words, Stickers, the Picture); in the middle the cover, picked and moved and its words typed on it as on the edit's
- * picture, with undo, the picture fitted again, a picture of this computer or made with AI and the strip of the film a
- * moment is taken from under it; on its right the picture's tools, the template's words and the layers. Across its top
- * a tab for each shape the film has a cover in. Cancel (and Esc, and the window's close) puts back every cover the
- * design reached as it was when it opened, and takes away those it made; Set as cover keeps them, the one shown the
- * film's main cover.
+ * film stays as it is under it: nothing is opened, no tab. Across its top the shapes a cover is made in (3:4, 16:9,
+ * 9:16, 1:1), side by side, the one shown lit. On its left what a cover is made of, the Picture first (a moment of the
+ * film, a picture of this computer, a color, one made with AI), then Templates, Words, Stickers; in the middle the
+ * cover, picked and moved and its words typed on it as on the edit's picture, and under it the film as a strip whose
+ * white frame is dragged to the moment taken, the cover showing the film there as it goes (as CapCut's); on its right
+ * the picture's tools and the layers. Its foot: the film's covers taken away (to the Recycle Bin), Cancel (and Esc, and
+ * the window's close) putting back every cover the design reached as it was when it opened and taking away those it
+ * made, Set as cover keeping them, the one shown the film's main cover.
  *
  * A cover is a film of one frame (studio/server/covers.mjs), edited here with the edit's own parts: its film
  * (editor/use-film) on the cover's own project, drawn by the edit's Preview and picked by its FilmStageSelect.
  */
 import React from 'react';
 import { Ban, Plus, Type } from 'lucide-react';
+import workspace from '../InspectorWorkspace.module.css';
 import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { useFilm } from '../../editor/use-film';
 import {
-  compactScale, COVER_SHAPES, coversApi, CoversPane, coverThumb, filmApi, filmDocLoc, filmShots, filmSrcIsPage,
+  compactScale, COVER_SHAPES, coversApi, CoversPane, filmApi, filmDocLoc, filmShots, filmSrcIsPage,
   frameMoment, isCoverLook, isCoverPicture, isLibrarySticker, libraryBox, libraryLookPage, parseFilmDocLoc, Preview,
-  shapeOf, withRootVars, withWords, type CoverList, type CoverLook, type CoversActions, type CoverShape, type Film,
+  shapeOf, TextStyleSample, withRootVars, withWords, type CoverList, type CoverLook, type CoversActions, type CoverShape, type Film,
   type FilmDoc, type FilmInfo, type FilmOverride, type Op, type PreviewHandle, type ProjectFilm, type StageElement,
 } from 'openfilm/film';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
-import { LargeDialog } from 'openfilm/studio/ui';
-import { CoverBottom, CoverFeed, CoverSafeArea, CoverTopBar } from './CoverChrome';
+import { ConfirmDialog, LargeDialog } from 'openfilm/studio/ui';
+import { CoverFeed, CoverFooter, CoverFrameBar, CoverHeader, CoverSafeArea, type CoverScrub } from './CoverChrome';
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverAiPanel, CoverLookPreview, madePath, readLooksAhead, type CoverMakeAsk } from './CoverAi';
 import { CoverInspector, type CoverLayer } from './CoverInspector';
 import { hugText } from '../../lib/text-box';
@@ -35,7 +37,9 @@ import {
   TEXT_COMPONENT, type LibraryItem,
 } from 'openfilm/studio';
 
-type Tab = 'look' | 'text' | 'sticker' | 'picture';
+/* the picture first: what a cover is begins with the moment of the film it shows (as CapCut's cover) */
+type Tab = 'picture' | 'look' | 'text' | 'sticker';
+const TABS: readonly Tab[] = ['picture', 'look', 'text', 'sticker'];
 const PICTURE_LINES = ['film', 'local', 'color', 'ai'] as const;
 const NO_SHOTS: readonly number[] = [];
 
@@ -118,38 +122,47 @@ export function CoverDesigner({ projectId, filmTitle, filmMs, atMs, filmStage, t
     await reload();
     await openFolder(folder);
   });
-  const exportCovers = (folders: string[]) => job('export', async () => {
-    if (!folders.length) return;
-    const { files } = await coversApi.draw(projectId, folders);
-    toast.show(t('covers.exported').replace('{n}', String(files.length)));
+  /* a shape picked in the header: its cover, or one made from the one shown */
+  const pickShape = (shape: CoverShape, cover: { folder: string } | null) => {
+    if (cover) { void openFolder(cover.folder).catch(failed); return; }
+    addShape(shape);
+  };
+  /* the film's covers taken away, once the person says so: every one, to the Recycle Bin (the tile is the dashed
+     Cover again) */
+  const [removing, setRemoving] = React.useState(false);
+  const removeAll = () => job('finish', async () => {
+    const all = (await coversApi.list(projectId)).covers;
+    for (const c of all) await coversApi.discard(projectId, c.folder).catch(() => {}); // eslint-disable-line no-await-in-loop
+    design.current.clear();
+    toast.show(t('covers.removed'));
+    onClose();
   });
 
   return (
     <LargeDialog label={t('covers.designTitle')} onClose={cancel} closeLabel={t('covers.cancel')}>
       <div data-cover-design="" className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-[var(--border)] pr-14">
-          <CoverTopBar covers={list?.covers ?? []} current={open?.folder ?? ''} main={list?.main ?? null}
-            thumbOf={(c) => coverThumb(projectId, c, 96)} safe={safe} feed={feed} onSafe={setSafe} onFeed={setFeed}
-            onOpen={(c) => { void openFolder(c.folder).catch(failed); }}
-            onAddShape={addShape}
-            onMain={(c) => { void coversApi.main(projectId, c.folder).then(reload, failed); }}
-            onExport={exportCovers} />
-        </div>
+        <CoverHeader covers={list?.covers ?? []} current={open?.folder ?? ''} main={list?.main ?? null}
+          safe={safe} feed={feed} onSafe={setSafe} onFeed={setFeed} onShape={pickShape} />
         {open ? (
-          <CoverEditor key={open.id} toast={toast} projectId={projectId} open={open} list={list} filmTitle={filmTitle} busy={busy} job={job} safe={safe} feed={feed}
-            design={design.current} reload={reload} failed={failed} onCancel={cancel} onDone={done} />
+          <CoverEditor key={open.id} toast={toast} projectId={projectId} filmStage={filmStage} open={open} list={list} filmTitle={filmTitle} busy={busy} job={job} safe={safe} feed={feed}
+            design={design.current} reload={reload} failed={failed} onCancel={cancel} onDone={done} onRemove={() => setRemoving(true)} />
         ) : (
           <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--text-faint)]">{t('covers.making')}</div>
         )}
       </div>
+      <ConfirmDialog open={removing} danger title={t('covers.removeTitle')} description={t('covers.removeBody')}
+        confirmLabel={t('covers.remove')} cancelLabel={t('covers.cancel')}
+        onCancel={() => setRemoving(false)} onConfirm={() => { setRemoving(false); removeAll(); }} />
     </LargeDialog>
   );
 }
 
 /** The cover open in the design: its film, edited here. */
-function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe, feed, design, reload, failed, onCancel, onDone }: {
+function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy, job, safe, feed, design, reload, failed, onCancel, onDone, onRemove }: {
   toast: CoverSay;
   projectId: string;
+  /** the film's own shape (what the strip's moments are drawn in) */
+  filmStage: { w: number; h: number };
   open: Open;
   list: CoverList | null;
   filmTitle: string;
@@ -162,6 +175,8 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
   failed: (e: unknown) => void;
   onCancel: () => void;
   onDone: (settled: () => Promise<unknown>) => void;
+  /** the film's covers taken away (asked first) */
+  onRemove: () => void;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -192,13 +207,21 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
   const [held, setHeld] = React.useState<readonly string[]>([]);
   const [ai, setAi] = React.useState(false);
   const [tryLook, setTryLook] = React.useState<CoverLook | null>(null);
-  const [tab, setTab] = React.useState<Tab>('look');
-  const [line, setLine] = React.useState('');
-  const [outer, setOuter] = React.useState<{ seconds: number | null; shots: number[] } | null>(null);
+  const [tab, setTab] = React.useState<Tab>('picture');
+  const [line, setLine] = React.useState('film');
+  /* the film where the strip's frame is being dragged (seconds; null: not dragged), and the frame taken last, shown
+     over the cover until its picture is in (so the cover never jumps back to the moment before) */
+  const [scrub, setScrub] = React.useState<CoverScrub | null>(null);
+  const [taking, setTaking] = React.useState<number | null>(null);
+  /* the strip's picture last dragged over (shown at the moment let go until the film there is drawn) */
+  const near = React.useRef<string | null>(null);
+  /* the pointer came over the strip: the film is loaded to follow a drag */
+  const [woke, setWoke] = React.useState(false);
+  const [outer, setOuter] = React.useState<{ seconds: number | null; shots: number[]; folder: string | null } | null>(null);
   React.useEffect(() => {
     let live = true;
     void Promise.all([coversApi.length(projectId), filmApi.film(projectId).catch(() => null)]).then(([seconds, f]) => {
-      if (live) setOuter({ seconds, shots: filmShots(f?.value ?? null) });
+      if (live) setOuter({ seconds, shots: filmShots(f?.value ?? null), folder: f?.folder ?? null });
     });
     return () => { live = false; };
   }, [projectId]);
@@ -314,8 +337,13 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
       : [{ op: 'insert', clip: { id: 'frame', time: [0, 1], ...clip }, track: { insert: film.film?.tracks.length ?? 0 } }]) as never, label);
   };
   const moment = (seconds: number) => job('frame', async () => {
-    const { clip } = await coversApi.frame(projectId, here, seconds);
-    await putPicture(clip, 'covers.stepFrame');
+    setTaking(seconds);
+    try {
+      const { clip } = await coversApi.frame(projectId, here, seconds);
+      await putPicture(clip, 'covers.stepFrame');
+      /* the film there stays over the cover until the cover has its new picture to show */
+      if (loaded) await loadedImage(new URL(clip.src.split('#')[0]!, loaded.folder.endsWith('/') ? loaded.folder : `${loaded.folder}/`).href);
+    } finally { setTaking(null); }
   });
   const local = (file: File) => job('picture', async () => {
     const picture = await coversApi.upload(projectId, file);
@@ -448,34 +476,37 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
     : tab === 'picture' ? PICTURE_LINES.map((id) => ({ id, name: t(`covers.line_${id}`) })) : [];
   const pickTab = (next: Tab) => { setTab(next); setLine(next === 'picture' ? 'film' : ''); };
 
+  /* the film over the cover while the strip's frame is dragged, and at the moment let go until its picture is in */
+  const live = scrub ? scrub.seconds : taking;
   return (
-    <div className="flex min-h-0 flex-1">
-      {/* what a cover is made of */}
-      <div className="flex w-[380px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--dialog-side)]">
-        <div role="tablist" className="m-3 mb-0 grid grid-cols-4 gap-0.5 rounded-lg bg-[var(--bg-field)] p-0.5">
-          {(['look', 'text', 'sticker', 'picture'] as const).map((id) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} data-cover-tab-left={id} onClick={() => pickTab(id)}
-              className={`h-7 rounded-md text-[12.5px] transition ${tab === id ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-              {t(`covers.tab_${id}`)}
-            </button>
-          ))}
-        </div>
-        <div className="flex min-h-0 flex-1 pt-2">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1">
+        {/* what a cover is made of: the picture first */}
+        <div className="flex w-[340px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--dialog-side)]">
+          <div className={workspace.tabs} role="tablist" aria-label={t('covers.designTitle')}>
+            {TABS.map((id) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} data-cover-tab-left={id} onClick={() => pickTab(id)}
+                className={tab === id ? workspace.selectedTab : undefined}>
+                {t(`covers.tab_${id}`)}
+              </button>
+            ))}
+          </div>
           {rail.length ? (
-            <nav className="flex w-[76px] shrink-0 flex-col gap-0.5 overflow-y-auto px-2 py-1">
+            /* what the tab holds, by kind: a row of chips, scrolled sideways when they are many */
+            <nav className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-1 pt-2.5 [scrollbar-width:none]" aria-label={t(`covers.tab_${tab}`)}>
               {rail.map((r) => (
                 <button key={r.id} type="button" aria-current={line === r.id ? 'true' : undefined} onClick={() => setLine(r.id)} data-cover-rail={r.id}
-                  className={`rounded-md px-2 py-1.5 text-left text-[12px] transition ${line === r.id ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
+                  className={`h-7 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12px] transition ${line === r.id ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
                   {r.name}
                 </button>
               ))}
             </nav>
           ) : null}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-1">
             {tab === 'look' ? <CoversPane actions={actions} category="cover" line={line} />
               : tab === 'picture' ? <CoversPane actions={actions} category="coverPicture" line={line} />
                 : tab === 'text' ? (
-                  <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1">
+                  <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-2">
                     {lookWords.length ? (
                       <section className="mb-4" data-cover-look-words="">
                         <p className="mb-2 text-[11.5px] font-medium text-[var(--text-muted)]">{t('covers.lookWords')}</p>
@@ -495,55 +526,118 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
                     <Things items={textStyles} busy={busy != null} onAdd={addThing} language={language} />
                   </div>
                 ) : (
-                  <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1">
+                  <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-2">
                     <Things items={stickers} busy={busy != null} onAdd={addThing} language={language} contain />
                   </div>
                 )}
           </div>
         </div>
-      </div>
 
-      {/* the cover */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative min-h-0 flex-1 px-6 pb-2 pt-4">
-          <Fitted stage={stage}>
-            {loaded ? (
-              <Preview ref={preview} folder={loaded.folder.endsWith('/') ? loaded.folder : `${loaded.folder}/`} stage={stage} time={() => 0} onKey={(e) => keys.current(e)}
-                onInfo={setInfo} onSpans={(spans) => setInfo((had) => (had ? { ...had, spans } : had))}>
-                {film.film ? (
-                  <FilmStageSelect previewRef={preview} stage={stage} doc={film.film as unknown as FilmDoc} spans={info?.spans ?? []} timeMs={0}
-                    onSelectElement={(el) => { setPicked(el); setHeld(el?.kind === 'clip' && el.clipLoc ? [el.clipLoc] : []); }}
-                    linkedLocs={held} onSelectClips={(locs) => setHeld([...locs])} onEditClip={editBlocks} controlRef={stageControl}
-                    onTransformLayer={transformLayer} onTransformLayers={transformLayers} onEditTextInline={editTextInline} />
-                ) : null}
-              </Preview>
-            ) : null}
-            {tryLook ? <CoverLookPreview stage={stage} picture={pictureView} look={libraryLookPage(tryLook)} /> : null}
-            {safe ? <CoverSafeArea stage={stage} /> : null}
-          </Fitted>
-          <button type="button" data-cover-ai-pill="" onClick={() => setAi(true)}
-            className="absolute bottom-3 right-6 z-20 flex h-9 items-center gap-2 rounded-full bg-[rgba(30,30,34,.92)] px-4 text-[12.5px] text-white shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent)_60%,transparent),0_8px_24px_rgba(0,0,0,.4)] transition hover:bg-[rgba(40,40,46,.95)]">
-            <span className="text-[var(--accent)]">✦</span>{t('covers.aiPill')}
-          </button>
+        {/* the cover, and under it the film a moment is taken from */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative min-h-0 flex-1 px-8 pb-2 pt-6">
+            <Fitted stage={stage}>
+              {loaded ? (
+                <Preview ref={preview} folder={loaded.folder.endsWith('/') ? loaded.folder : `${loaded.folder}/`} stage={stage} time={() => 0} onKey={(e) => keys.current(e)}
+                  onInfo={setInfo} onSpans={(spans) => setInfo((had) => (had ? { ...had, spans } : had))}>
+                  {film.film ? (
+                    <FilmStageSelect previewRef={preview} stage={stage} doc={film.film as unknown as FilmDoc} spans={info?.spans ?? []} timeMs={0}
+                      onSelectElement={(el) => { setPicked(el); setHeld(el?.kind === 'clip' && el.clipLoc ? [el.clipLoc] : []); }}
+                      linkedLocs={held} onSelectClips={(locs) => setHeld([...locs])} onEditClip={editBlocks} controlRef={stageControl}
+                      onTransformLayer={transformLayer} onTransformLayers={transformLayers} onEditTextInline={editTextInline} />
+                  ) : null}
+                </Preview>
+              ) : null}
+              {tryLook ? <CoverLookPreview stage={stage} picture={pictureView} look={libraryLookPage(tryLook)} /> : null}
+              {woke && outer?.folder ? <LiveFilm folder={outer.folder} stage={filmStage} at={live} near={scrub?.near ?? near.current} /> : null}
+              {safe ? <CoverSafeArea stage={stage} /> : null}
+            </Fitted>
+          </div>
+          <CoverFrameBar outerId={projectId} filmSeconds={outer?.seconds ?? null} frameAt={frameMoment(pictureNow?.clip.src)} busy={busy}
+            canUndo={film.canUndo} canRedo={film.canRedo} onUndo={film.undo} onRedo={film.redo} onFill={fill}
+            onScrub={(at) => { if (at) near.current = at.near; setScrub(at); }} onMoment={moment} onWake={() => setWoke(true)} />
         </div>
-        <CoverBottom outerId={projectId} filmSeconds={outer?.seconds ?? null} frameAt={frameMoment(pictureNow?.clip.src)} busy={busy}
-          canUndo={film.canUndo} canRedo={film.canRedo} onUndo={film.undo} onRedo={film.redo} onFill={fill}
-          onMoment={moment} onLocal={local} onAi={() => setAi(true)} onCancel={onCancel} onDone={() => onDone(film.settled)} />
-      </div>
 
-      {/* the picture's tools and the layers */}
-      <div className="flex w-[260px] shrink-0 flex-col border-l border-[var(--border)]">
-        {feed && coverInfo ? <div className="px-3.5 pt-3.5"><CoverFeed projectId={projectId} cover={coverInfo} title={filmTitle} inline /></div> : null}
-        <CoverInspector layers={layers} picture={pictureSaid} picked={held[0] ?? picked?.clipLoc ?? null} busy={busy} blurred={blurred}
-          onPick={(loc) => { setPicked(null); setHeld([loc]); }} onMove={moveLayer} onCutout={() => job('cutout', cutSubject)} onBlur={blur} onFill={fill}
-          onSource={() => pickTab('picture')} onAi={() => setAi(true)} />
+        {/* the picture's tools and the layers */}
+        <div className="flex w-[260px] shrink-0 flex-col border-l border-[var(--border)]">
+          {feed && coverInfo ? <div className="px-3.5 pt-3.5"><CoverFeed projectId={projectId} cover={coverInfo} title={filmTitle} inline /></div> : null}
+          <CoverInspector layers={layers} picture={pictureSaid} picked={held[0] ?? picked?.clipLoc ?? null} busy={busy} blurred={blurred}
+            onPick={(loc) => { setPicked(null); setHeld([loc]); }} onMove={moveLayer} onCutout={() => job('cutout', cutSubject)} onBlur={blur} onFill={fill}
+            onSource={() => pickTab('picture')} onAi={() => setAi(true)} />
+        </div>
       </div>
+      <CoverFooter busy={busy} canRemove={(list?.covers.length ?? 0) > 0} onRemove={onRemove} onCancel={onCancel} onDone={() => onDone(film.settled)} />
 
       {ai ? (
         <CoverAiPanel ratio={shapeOf(stage).ratio} hasPicture={pictureFile() != null} busy={busy === 'picture'}
           made={list?.made ?? []} thumbOf={actions.thumbOf} agent={Boolean(studioHost?.ask)}
           onMake={make} onUse={use} onAgent={agent} onClose={() => setAi(false)} />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The film itself over the cover, at the moment the strip's frame is dragged to: the edit's own Preview of it, which
+ * follows a drag as the timeline's picture does (`scrub`), filling the cover as the moment's picture will. Loaded once
+ * the pointer first comes over the strip and kept, unseen, between drags. The strip's own picture nearest the moment
+ * shows in its place until it has drawn a moment exactly, and again while a moment the frame rests on takes a while
+ * (a clip not loaded yet): never a black cover.
+ */
+function LiveFilm({ folder, stage, at, near }: { folder: string; stage: { w: number; h: number }; at: number | null; near: string | null }) {
+  const handle = React.useRef<PreviewHandle>(null);
+  const box = React.useRef<HTMLDivElement>(null);
+  const [room, setRoom] = React.useState({ w: 0, h: 0 });
+  const [ready, setReady] = React.useState(false);
+  const atRef = React.useRef(at ?? 0);
+  if (at != null) atRef.current = at;
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const seen = new ResizeObserver(() => setRoom({ w: el.clientWidth, h: el.clientHeight }));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  /* it has drawn a moment exactly (what a drag shows is the film from then on) */
+  const [warm, setWarm] = React.useState(false);
+  /* the moment the frame rests on is still being drawn after a while: the strip's picture shows meanwhile */
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (!ready) return;
+    void handle.current?.cue?.(atRef.current).then((drawn) => { if (drawn) setWarm(true); });
+  }, [ready]);
+  /* each step of the drag followed as the timeline's picture follows it (what is not loaded yet is not waited for), and
+     the moment drawn exactly once the frame rests a little (as the edit's seek when a drag ends) */
+  React.useEffect(() => {
+    const film = handle.current;
+    if (!ready || at == null || !film) return undefined;
+    film.scrub(at);
+    setSlow(false);
+    let live = true;
+    let late = 0;
+    const rest = window.setTimeout(() => {
+      late = window.setTimeout(() => { if (live) setSlow(true); }, 200);
+      void (film.cue ? film.cue(at) : Promise.resolve(true)).then((drawn) => {
+        if (!live) return;
+        window.clearTimeout(late);
+        setSlow(false);
+        if (drawn) setWarm(true);
+      });
+    }, 120);
+    return () => { live = false; window.clearTimeout(rest); window.clearTimeout(late); };
+  }, [ready, at]);
+  /* the film as large as fills the cover (its middle shown), as the moment's picture is fitted */
+  const k = room.w > 0 ? Math.max(room.w / stage.w, room.h / stage.h) : 0;
+  const w = Math.ceil(stage.w * k), h = Math.ceil(stage.h * k);
+  return (
+    <div ref={box} data-cover-live={at != null ? '' : undefined} aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 z-[4] overflow-hidden bg-black ${at != null ? 'opacity-100' : 'opacity-0'}`}>
+      {k > 0 ? (
+        <div className={`absolute ${warm ? '' : 'opacity-0'}`} style={{ width: w, height: h, left: (room.w - w) / 2, top: (room.h - h) / 2 }}>
+          <Preview ref={handle} folder={folder.endsWith('/') ? folder : `${folder}/`} stage={stage} time={() => atRef.current} onInfo={() => setReady(true)} />
+        </div>
+      ) : null}
+      {near && (!warm || slow) ? <img src={near} alt="" draggable={false} data-cover-live-near="" className="absolute inset-0 h-full w-full object-cover" /> : null}
     </div>
   );
 }
@@ -596,7 +690,10 @@ function Things({ items, busy, onAdd, language, contain = false }: {
       {items.map((item) => (
         <button key={item.id} type="button" disabled={busy} onClick={() => onAdd(item)} title={nameOf(item.name, language)} data-cover-thing={item.id}
           className="group relative aspect-square overflow-hidden rounded-md bg-[var(--bg-field)] ring-1 ring-[var(--border)] transition hover:ring-[var(--accent)] disabled:opacity-50">
-          <img src={posterUrl(item)} alt="" loading="lazy" draggable={false} className={`absolute inset-0 h-full w-full ${contain ? 'object-contain p-2.5' : 'object-cover'}`} />
+          {item.kind === 'textstyle'
+            /* a words' style is drawn as the Library draws it: its words in it on a dark card */
+            ? <TextStyleSample vars={item.vars} lang={language} />
+            : <img src={posterUrl(item)} alt="" loading="lazy" draggable={false} className={`absolute inset-0 h-full w-full ${contain ? 'object-contain p-2.5' : 'object-cover'}`} />}
           <span className="absolute right-1 top-1 hidden h-5 w-5 items-center justify-center rounded bg-black/60 text-white group-hover:flex"><Plus size={12} /></span>
         </button>
       ))}
@@ -604,3 +701,12 @@ function Things({ items, busy, onAdd, language, contain = false }: {
   );
 }
 
+/** An image in the browser's cache (or given up on after a while): what is drawn next shows it at once. */
+function loadedImage(url: string, wait = 2000): Promise<void> {
+  return new Promise((done) => {
+    const img = new Image();
+    const timer = window.setTimeout(done, wait);
+    img.onload = img.onerror = () => { window.clearTimeout(timer); window.requestAnimationFrame(() => done()); };
+    img.src = url;
+  });
+}

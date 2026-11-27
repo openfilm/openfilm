@@ -5567,12 +5567,23 @@ export function ProjectView({ projectId, onProject }: {
     void coversApi.draw(projectId, folders).then(({ files }) => toast.show(t('covers.exported').replace('{n}', String(files.length))),
       (e) => toast.showError(t('covers.failed').replace('{error}', e instanceof Error ? e.message : String(e))));
   };
+  /* the film's covers taken away (to the Recycle Bin): the tile is the dashed Cover again */
+  const removeCovers = (folders: string[]) => {
+    void (async () => {
+      for (const folder of folders) await coversApi.discard(projectId, folder); // eslint-disable-line no-await-in-loop
+    })().then(() => toast.show(t('covers.removed')),
+      (e) => toast.showError(t('covers.failed').replace('{error}', e instanceof Error ? e.message : String(e)))).finally(readCovers);
+  };
   const coverTile = React.useMemo(() => ({
     thumb: mainCoverInfo ? coverThumb(projectId, mainCoverInfo, 200) : null,
     open: () => setCoverOpen(true),
     menu: (): ContextMenuEntry[] => [
       { id: 'open', label: mainCoverInfo ? t('covers.menuOpen') : t('covers.tileNewTip'), onSelect: () => setCoverOpen(true) },
-      ...(coverList?.covers.length ? [{ id: 'export', label: t('covers.menuExport'), onSelect: () => exportCovers(coverList.covers.map((c) => c.folder)) }] : []),
+      ...(coverList?.covers.length ? [
+        { id: 'export', label: t('covers.menuExport'), onSelect: () => exportCovers(coverList.covers.map((c) => c.folder)) },
+        { id: 'remove-gap', separator: true as const },
+        { id: 'remove', label: t('covers.remove'), note: t('covers.removeNote'), danger: true, onSelect: () => removeCovers(coverList.covers.map((c) => c.folder)) },
+      ] : []),
     ],
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [mainCoverInfo, coverList, projectId, t]);

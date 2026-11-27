@@ -4807,7 +4807,7 @@ export const Timeline = React.memo(function Timeline({
             onChange={(e) => zoomTo(sliderToZoom(Number(e.target.value), spanMs))}
             disabled={!(hasLanes && spanMs > 0)}
             aria-label={t('timeline.zoom')}
-            className="tl-zoom hidden h-[3px] w-[78px] shrink-0 cursor-pointer disabled:opacity-40 @lg:block"
+            className="tl-zoom hidden h-[3px] w-[56px] shrink-0 cursor-pointer disabled:opacity-40 @lg:block"
             style={{ '--pos': zoomToSlider(zoom, spanMs) } as React.CSSProperties}
           />
         </Tooltip>
@@ -5403,12 +5403,14 @@ function OpsButton({
   );
 }
 
-/** CC: captions (the timeline's 字幕), as players mark them, drawn as the toolbar's other icons are */
+/** CC: captions (the timeline's 字幕), as players mark them: a rounded box, two square Cs open to the right, drawn
+    as the toolbar's other icons are */
 function CaptionsIcon({ size = 16 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="14" rx="2.5" />
-      <path d="M10.4 10.3a2.4 2.4 0 1 0 0 3.4M16.2 10.3a2.4 2.4 0 1 0 0 3.4" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.75" />
+      <path d="M10.6 10.4v-.1a1.3 1.3 0 0 0-1.3-1.3H8.1a1.3 1.3 0 0 0-1.3 1.3v3.4A1.3 1.3 0 0 0 8.1 15h1.2a1.3 1.3 0 0 0 1.3-1.3v-.1" />
+      <path d="M17.2 10.4v-.1a1.3 1.3 0 0 0-1.3-1.3h-1.2a1.3 1.3 0 0 0-1.3 1.3v3.4a1.3 1.3 0 0 0 1.3 1.3h1.2a1.3 1.3 0 0 0 1.3-1.3v-.1" />
     </svg>
   );
 }

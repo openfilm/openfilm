@@ -1,11 +1,11 @@
 /**
  * The cover design's own parts around the picture (lib/covers): the tile beside the edit's main track that opens it,
- * its top bar (a tab for each shape the film has a cover in, the safe areas, the feed preview), what is under the
- * picture (undo, a picture of this computer or made with AI, the strip of the film a moment is taken from, Cancel and
- * Set as cover), the cover as a feed shows it, and the places a platform's buttons cover it.
+ * its header (the shapes, the safe areas, the feed preview), what is under the picture (undo, the picture fitted, the
+ * strip of the film a moment is taken from), its foot (the covers taken away, Cancel, Set as cover), the cover as a
+ * feed shows it, and the places a platform's buttons cover it.
  */
 import React from 'react';
-import { Grid2x2, Maximize, PanelTopOpen, PenLine, Plus, Redo2, Sparkles, Undo2 } from 'lucide-react';
+import { Grid2x2, Maximize, PanelTopOpen, PenLine, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { COVER_SHAPES, coverThumb, FEED_WIDTH, filmThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from 'openfilm/film';
@@ -57,62 +57,52 @@ export function CoverTile({ thumb, size, leftGap, onOpen, menu }: {
   );
 }
 
-/** The cover design's header (its window's top): its name, a tab for each shape the film has a cover in (the main one first), a new shape, the safe areas, the feed preview. */
-export function CoverTopBar({ covers, current, main, thumbOf, safe, feed, onOpen, onAddShape, onMain, onExport, onSafe, onFeed }: {
+/** The shapes in the order the header offers them: the wide film's, the tall film's, the feed's 3:4, the square. */
+const HEADER_SHAPES: readonly CoverShape['id'][] = ['landscape', 'vertical', 'portrait', 'square'];
+
+/**
+ * The cover design's header: its name; the shapes a cover is made in, side by side (the one shown lit, a dot on the
+ * film's main one; a shape with no cover yet is made from the one shown when picked); the safe areas, the feed preview.
+ */
+export function CoverHeader({ covers, current, main, safe, feed, onShape, onSafe, onFeed }: {
   covers: readonly CoverInfo[];
+  /** the cover open (its folder) */
   current: string;
   main: string | null;
-  thumbOf: (cover: CoverInfo) => string;
   safe: boolean;
   feed: boolean;
-  onOpen: (cover: CoverInfo) => void;
-  onAddShape: (shape: CoverShape) => void;
-  onMain: (cover: CoverInfo) => void;
-  onExport: (folders: string[]) => void;
+  /** a shape picked: its cover (null: none yet, to be made) */
+  onShape: (shape: CoverShape, cover: CoverInfo | null) => void;
   onSafe: (on: boolean) => void;
   onFeed: (on: boolean) => void;
 }) {
   const t = useT();
-  const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
-  const tabMenu = (cover: CoverInfo): ContextMenuEntry[] => [
-    { id: 'main', label: t('covers.setMain'), checked: cover.folder === main, onSelect: () => onMain(cover) },
-    { id: 'export', label: t('covers.exportThis'), onSelect: () => onExport([cover.folder]) },
-    { id: 'all', label: t('covers.menuExport'), onSelect: () => onExport(covers.map((c) => c.folder)) },
-  ];
-  const addMenu = (): ContextMenuEntry[] => COVER_SHAPES.map((s) => ({
-    id: s.id, label: `${t(`covers.shape_${s.id}`)} ${s.ratio}`, note: t(`covers.where_${s.id}`), onSelect: () => onAddShape(s),
-  }));
+  const shown = covers.find((c) => c.folder === current) ?? null;
   return (
-    <div data-cover-topbar="" className="@container flex h-[60px] shrink-0 items-center gap-1 px-5 text-[12.5px]">
-      <span className="mr-4 shrink-0 text-[17px] font-semibold tracking-[-0.01em] text-[var(--text)]">{t('covers.designTitle')}</span>
-      <div role="tablist" aria-label={t('covers.shapes')} className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
-        {[...covers].sort((a, b) => Number(b.folder === main) - Number(a.folder === main)
-          || COVER_SHAPES.indexOf(shapeOf(a.stage)) - COVER_SHAPES.indexOf(shapeOf(b.stage))).map((c) => {
-          const s = shapeOf(c.stage);
-          const on = c.folder === current;
+    <div data-cover-topbar="" className="@container flex h-14 shrink-0 items-center gap-3 border-b border-[var(--border)] pl-5 pr-14 text-[12.5px]">
+      <span className="shrink-0 text-[15px] font-semibold text-[var(--text)]">{t('covers.designTitle')}</span>
+      <div role="tablist" aria-label={t('covers.shapes')} className="ml-3 flex items-center gap-0.5 rounded-lg bg-[var(--bg-field)] p-0.5">
+        {HEADER_SHAPES.map((id) => {
+          const shape = COVER_SHAPES.find((s) => s.id === id)!;
+          const cover = covers.find((c) => shapeOf(c.stage).id === id) ?? null;
+          const on = shown ? shapeOf(shown.stage).id === id : false;
           return (
-            <button key={c.folder} type="button" role="tab" aria-selected={on} data-cover-tab={c.folder}
-              onClick={() => { if (!on) onOpen(c); }}
-              onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items: tabMenu(c) }); }}
-              title={`${t(`covers.shape_${s.id}`)} ${s.ratio} · ${t(`covers.where_${s.id}`)}${c.folder === main ? ` · ${t('covers.mainTip')}` : ''}`}
-              className={`group flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 transition ${on ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
-              <img src={thumbOf(c)} alt="" draggable={false} className="h-[18px] max-w-[32px] rounded-[2px] object-contain" />
-              <span className="whitespace-nowrap"><span className="hidden @[900px]:inline">{t(`covers.shape_${s.id}`)} </span><span className={on ? '' : 'text-[var(--text-faint)]'}>{s.ratio}</span></span>
-              {c.folder === main ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-label={t('covers.mainTip')} /> : null}
+            <button key={id} type="button" role="tab" aria-selected={on} data-cover-shape={id} data-cover-tab={cover?.folder}
+              onClick={() => { if (!on) onShape(shape, cover); }}
+              title={`${t(`covers.shape_${id}`)} ${shape.ratio} · ${t(`covers.where_${id}`)}${cover && cover.folder === main ? ` · ${t('covers.mainTip')}` : ''}`}
+              className={`relative flex h-7 items-center gap-1.5 rounded-md px-2.5 transition ${on ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
+              <ShapeMark shape={shape} size={13} />
+              <span className="tabular-nums">{shape.ratio}</span>
+              <span className="hidden @[820px]:inline">{t(`covers.shape_${id}`)}</span>
+              {cover && cover.folder === main ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-label={t('covers.mainTip')} /> : null}
             </button>
           );
         })}
-        <button type="button" data-cover-add="" title={t('covers.addShapeTip')}
-          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4, items: addMenu() }); }}
-          className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-          <Plus size={13} /><span className="hidden @[640px]:inline">{t('covers.addShape')}</span>
-        </button>
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         <Toggle on={safe} onClick={() => onSafe(!safe)} icon={<Grid2x2 size={14} />} label={t('covers.safe')} tip={t('covers.safeTip')} />
         <Toggle on={feed} onClick={() => onFeed(!feed)} icon={<PanelTopOpen size={14} />} label={t('covers.feed')} tip={t('covers.feedTip')} />
       </div>
-      {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
     </div>
   );
 }
@@ -127,11 +117,15 @@ function Toggle({ on, onClick, icon, label, tip }: { on: boolean; onClick: () =>
 }
 
 /**
- * Under the cover: undo, redo and the picture fitted again; a picture of this computer, one made with AI, or the film as
- * a strip of its moments (a click, or ← → once it has the keyboard, Shift a second at a time, takes that moment; the one
- * taken is marked); and Cancel (the cover put back as it was when the design began) or Set as cover.
+ * Under the cover: undo, redo and the picture fitted again, the moment taken; and the film as a strip of its moments,
+ * a white frame on the one taken (as CapCut's cover). The frame is dragged along the strip, or the strip pressed
+ * anywhere: the cover shows the film there as it goes (`onScrub`: the moment and the strip's own picture nearest it,
+ * drawn already; null once let go), and the moment let go at is taken (`onMoment`). The pointer coming over the strip
+ * (or the keyboard into it) says a drag may come (`onWake`), so the film is loaded to follow it before it starts.
+ * ← → move it a frame once it has the keyboard, Shift a second.
  */
-export function CoverBottom({ outerId, filmSeconds, frameAt, busy, canUndo, canRedo, onUndo, onRedo, onFill, onMoment, onLocal, onAi, onCancel, onDone }: {
+export type CoverScrub = { seconds: number; near: string | null };
+export function CoverFrameBar({ outerId, filmSeconds, frameAt, busy, canUndo, canRedo, onUndo, onRedo, onFill, onScrub, onMoment, onWake }: {
   outerId: string;
   filmSeconds: number | null;
   frameAt: number | null;
@@ -141,80 +135,117 @@ export function CoverBottom({ outerId, filmSeconds, frameAt, busy, canUndo, canR
   onUndo: () => void;
   onRedo: () => void;
   onFill: () => void;
+  onScrub: (at: CoverScrub | null) => void;
   onMoment: (seconds: number) => void;
-  onLocal: (file: File) => void;
-  onAi: () => void;
-  onCancel: () => void;
-  onDone: () => void;
+  onWake?: () => void;
 }) {
   const t = useT();
   const strip = React.useRef<HTMLDivElement>(null);
-  const input = React.useRef<HTMLInputElement>(null);
   const [width, setWidth] = React.useState(0);
+  const [drag, setDrag] = React.useState<number | null>(null);
+  /* pressed and moving (a ref: the move right after the press comes before the state is drawn) */
+  const dragging = React.useRef(false);
   const [hover, setHover] = React.useState<number | null>(null);
   React.useEffect(() => {
     const el = strip.current;
-    if (!el) return;
+    if (!el) return undefined;
     const seen = new ResizeObserver(() => setWidth(el.clientWidth));
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
   const length = filmSeconds ?? 0;
-  const count = width > 0 && length > 0 ? Math.max(1, Math.floor(width / 72)) : 0;
+  const HEIGHT = 52;
+  const slot = Math.round((HEIGHT * 16) / 9);
+  const count = width > 0 && length > 0 ? Math.max(1, Math.round(width / slot)) : 0;
+  const slotMs = (i: number) => ((i + 0.5) / count) * length * 1000;
+  /* the strip's picture under a moment: the same address its slot loaded, so it shows at once */
+  const nearOf = (seconds: number) => (count > 0 ? filmThumb(outerId, slotMs(Math.max(0, Math.min(count - 1, Math.floor((seconds / length) * count)))), 192) : null);
   const at = (clientX: number) => {
     const r = strip.current!.getBoundingClientRect();
     return Math.max(0, Math.min(length, ((clientX - r.left) / r.width) * length));
   };
+  /* the frame follows the pointer each frame of the screen, not each event */
+  const frame = React.useRef(0);
+  const scrubTo = (seconds: number) => {
+    dragging.current = true;
+    setDrag(seconds);
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => onScrub({ seconds, near: nearOf(seconds) }));
+  };
+  const end = (seconds: number | null) => {
+    dragging.current = false;
+    cancelAnimationFrame(frame.current);
+    setDrag(null);
+    onScrub(null);
+    if (seconds != null) onMoment(seconds);
+  };
+  const shown = drag ?? (busy === 'frame' ? null : frameAt);
+  const said = drag ?? hover;
   const icon = 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-35';
-  const square = 'flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-[var(--bg-field)] text-[10.5px] transition hover:bg-[var(--bg-hover)] disabled:opacity-50';
+  const handleW = Math.min(slot, Math.max(24, width));
   return (
-    <div data-cover-bottom="" className="flex shrink-0 flex-col gap-2 px-3 pb-3 pt-1">
+    <div data-cover-bottom="" className="flex shrink-0 flex-col gap-2 px-6 pb-4 pt-2">
       <div className="flex h-7 items-center gap-1 text-[11.5px]">
         <button type="button" className={icon} disabled={!canUndo} onClick={onUndo} title={t('covers.undo')} aria-label={t('covers.undo')}><Undo2 size={15} /></button>
         <button type="button" className={icon} disabled={!canRedo} onClick={onRedo} title={t('covers.redo')} aria-label={t('covers.redo')}><Redo2 size={15} /></button>
         <button type="button" className={`${icon} w-auto gap-1 px-1.5`} onClick={onFill} title={t('covers.fillTip')}><Maximize size={14} />{t('covers.fill')}</button>
-        <span className="ml-3 tabular-nums text-[var(--text-faint)]">
-          {busy === 'frame' ? t('covers.takingFrame') : hover != null ? clock(hover, true) : frameAt != null ? `${t('covers.ofFilm')} ${clock(frameAt, true)}` : t('covers.pickFrame')}
+        <span className="ml-auto tabular-nums text-[var(--text-muted)]">
+          {busy === 'frame' && drag == null ? t('covers.takingFrame') : said != null ? clock(said, true) : frameAt != null ? `${t('covers.ofFilm')} ${clock(frameAt, true)}` : t('covers.pickFrame')}
         </span>
       </div>
-      <div className="flex items-stretch gap-2">
-        <button type="button" className={`${square} text-[var(--text-muted)] hover:text-[var(--text)]`} disabled={busy != null} onClick={() => input.current?.click()} title={t('covers.localTip')}>
-          <Plus size={16} /><span>{t('covers.localShort')}</span>
-        </button>
-        <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onLocal(f); }} />
-        <button type="button" data-cover-ai-open="" className={`${square} text-[var(--accent)]`} disabled={busy === 'picture'} onClick={onAi} title={t('covers.aiTitle')}>
-          <Sparkles size={16} /><span>{busy === 'picture' ? t('covers.working') : t('covers.aiShort')}</span>
-        </button>
-        <div ref={strip} role="slider" tabIndex={0} aria-label={t('covers.pickFrame')} aria-valuemin={0} aria-valuemax={length} aria-valuenow={frameAt ?? 0} data-cover-strip=""
-          className={`relative h-14 min-w-0 flex-1 cursor-pointer overflow-hidden rounded-lg bg-[var(--bg-field)] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${busy === 'frame' ? 'opacity-60' : ''}`}
-          onPointerMove={(e) => length > 0 && setHover(at(e.clientX))}
-          onPointerLeave={() => setHover(null)}
-          onClick={(e) => { if (length > 0 && busy == null) onMoment(at(e.clientX)); }}
-          onKeyDown={(e) => {
-            if (busy != null || length <= 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const step = (e.shiftKey ? 1 : 1 / 25) * (e.key === 'ArrowLeft' ? -1 : 1);
-            onMoment(Math.max(0, Math.min(length, (frameAt ?? 0) + step)));
-          }}>
-          <div className="absolute inset-0 flex">
-            {Array.from({ length: count }, (_, i) => (
-              <img key={i} src={filmThumb(outerId, ((i + 0.5) / count) * length * 1000)} alt="" draggable={false} className="h-full min-w-0 flex-1 object-cover" />
-            ))}
-          </div>
-          {hover != null && length > 0 ? <span className="pointer-events-none absolute inset-y-0 w-px bg-white/80" style={{ left: `${(hover / length) * 100}%` }} /> : null}
-          {frameAt != null && length > 0 ? (
-            <span data-cover-taken="" className="pointer-events-none absolute inset-y-0 w-[3px] -translate-x-1/2 rounded-full bg-[#ffcc00] shadow-[0_0_0_1px_rgba(0,0,0,.6)]"
-              style={{ left: `${(Math.min(frameAt, length) / length) * 100}%` }} />
-          ) : null}
+      <div ref={strip} role="slider" tabIndex={0} aria-label={t('covers.pickFrame')} aria-valuemin={0} aria-valuemax={length} aria-valuenow={shown ?? 0} data-cover-strip=""
+        className="relative cursor-grab touch-none select-none overflow-visible rounded-lg bg-[var(--bg-field)] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:cursor-grabbing"
+        style={{ height: HEIGHT }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || length <= 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          scrubTo(at(e.clientX));
+        }}
+        onPointerEnter={onWake} onFocus={onWake}
+        onPointerMove={(e) => { if (length <= 0) return; if (dragging.current) scrubTo(at(e.clientX)); else setHover(at(e.clientX)); }}
+        onPointerUp={(e) => { if (dragging.current) end(at(e.clientX)); }}
+        onPointerCancel={() => { if (dragging.current) end(null); }}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={(e) => {
+          if (busy != null || length <= 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const step = (e.shiftKey ? 1 : 1 / 25) * (e.key === 'ArrowLeft' ? -1 : 1);
+          onMoment(Math.max(0, Math.min(length, (frameAt ?? 0) + step)));
+        }}>
+        <div className="absolute inset-0 flex overflow-hidden rounded-lg">
+          {Array.from({ length: count }, (_, i) => (
+            <img key={i} src={filmThumb(outerId, slotMs(i), 192)} alt="" draggable={false} className="pointer-events-none h-full min-w-0 flex-1 object-cover" />
+          ))}
         </div>
+        {hover != null && drag == null && length > 0 ? <span className="pointer-events-none absolute inset-y-0 w-px bg-white/70" style={{ left: `${(hover / length) * 100}%` }} /> : null}
+        {shown != null && length > 0 ? (
+          <span data-cover-taken="" className="pointer-events-none absolute -inset-y-[3px] rounded-[7px] border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,.55),0_4px_14px_rgba(0,0,0,.45)]"
+            style={{ width: handleW, left: `clamp(0px, calc(${(Math.min(shown, length) / length) * 100}% - ${handleW / 2}px), calc(100% - ${handleW}px))` }} />
+        ) : null}
       </div>
-      <div className="flex items-center justify-end gap-2">
-        <button type="button" data-cover-cancel="" onClick={onCancel} disabled={busy === 'finish'}
-          className="h-8 rounded-md bg-[var(--bg-field)] px-4 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('covers.cancel')}</button>
-        <button type="button" data-cover-done="" onClick={onDone} disabled={busy === 'finish'}
-          className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-black transition hover:brightness-110 disabled:opacity-50">{t('covers.setAsCover')}</button>
-      </div>
+    </div>
+  );
+}
+
+/** The design's foot: the film's covers taken away (when it has any), Cancel, Set as cover. */
+export function CoverFooter({ busy, canRemove, onRemove, onCancel, onDone }: {
+  busy: string | null; canRemove: boolean; onRemove: () => void; onCancel: () => void; onDone: () => void;
+}) {
+  const t = useT();
+  return (
+    <div data-cover-footer="" className="flex h-14 shrink-0 items-center gap-2 border-t border-[var(--border)] px-5">
+      {canRemove ? (
+        <button type="button" data-cover-remove="" onClick={onRemove} disabled={busy === 'finish'}
+          className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--err)] disabled:opacity-50">
+          <Trash2 size={14} />{t('covers.remove')}
+        </button>
+      ) : null}
+      <span className="flex-1" />
+      <button type="button" data-cover-cancel="" onClick={onCancel} disabled={busy === 'finish'}
+        className="h-8 rounded-md bg-[var(--bg-field)] px-4 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('covers.cancel')}</button>
+      <button type="button" data-cover-done="" onClick={onDone} disabled={busy === 'finish'}
+        className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-black transition hover:brightness-110 disabled:opacity-50">{t('covers.setAsCover')}</button>
     </div>
   );
 }
