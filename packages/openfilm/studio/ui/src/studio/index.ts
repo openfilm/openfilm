@@ -457,3 +457,23 @@ export {
   GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot, type GenerationActions,
   type GenerationInput, type GenerationSlot, type GenerationStatus,
 } from '@/lib/asset-generation';
+
+/*
+ * What a plugin that shows or edits a film takes of the editor, beside the film's own (`openfilm/film`, the film
+ * library's page side, which reaches the editor only through these): the film's records as Studio answers them,
+ * Studio's calls a film asks (`projectCalls`; the film library's `filmApi` gives them with its own routes), the
+ * library's things on the timeline (lib/library), the timeline's keys, what the chat names of a film's things
+ * (lib/studio-refs, own-references) and the film's links.
+ */
+export type {
+  Clip, Film, MotionBlur, Op, ProjectFilm, ProjectSettings, PropEdit, PropValue, SavedGroupClip, Project as ProjectRecord,
+} from '@/api';
+export { projectCalls, chromiumBased } from './base';
+export {
+  type LibraryNames, cutTrack, cutsOf, fromLibrary, isFilterLayer, isLibraryClip, isLibraryEffect, isLibrarySticker, isTextClip,
+  libraryBox, onCut, placedGroup, withLook as withLibraryLook, withRootVars,
+} from '@/lib/library';
+export * from '@/lib/timeline-keys';
+export * from '@/lib/studio-refs';
+export { filmRefOfLink, referenceOf } from '@/lib/own-references';
+export { FILM, filmCommandOf } from '@/lib/links';

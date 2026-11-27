@@ -17,12 +17,9 @@ import { Ban, Plus, Type } from 'lucide-react';
 import workspace from '../InspectorWorkspace.module.css';
 import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { useFilm } from '../../editor/use-film';
-import {
-  compactScale, COVER_SHAPES, coversApi, CoversPane, filmApi, filmDocLoc, filmShots, filmSrcIsPage,
-  frameMoment, isCoverLook, isCoverPicture, isLibrarySticker, libraryBox, libraryLookPage, parseFilmDocLoc, Preview,
-  shapeOf, TextStyleSample, withRootVars, withWords, type CoverList, type CoverLook, type CoversActions, type CoverShape, type Film,
-  type FilmDoc, type FilmInfo, type FilmOverride, type Op, type PreviewHandle, type ProjectFilm, type StageElement,
-} from 'openfilm/film';
+import { compactScale, COVER_SHAPES, coversApi, filmApi, filmDocLoc, filmShots, filmSrcIsPage, frameMoment, isCoverLook, isCoverPicture, libraryLookPage, parseFilmDocLoc, Preview, shapeOf, withWords, type CoverList, type CoverLook, type CoverShape, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement } from 'openfilm/film';
+import { CoversPane, TextStyleSample, type CoversActions } from 'openfilm/studio/ui';
+import { isLibrarySticker, libraryBox, withRootVars, type Film, type Op, type ProjectFilm } from 'openfilm/studio';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
 import { ConfirmDialog, LargeDialog } from 'openfilm/studio/ui';
 import { CoverFeed, CoverFooter, CoverFrameBar, CoverHeader, CoverSafeArea, type CoverScrub } from './CoverChrome';

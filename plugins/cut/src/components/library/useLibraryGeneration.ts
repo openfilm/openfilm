@@ -1,9 +1,7 @@
 import React from 'react';
 import { useT } from 'openfilm/studio/react';
-import {
-  assetDropInsert, filmApi, snapToFrame, type Op, type PendingDrop, type PictureCut, type StageSize,
-  type TimelineBlock, type TimelineTrack, type TransitionAsk,
-} from 'openfilm/film';
+import { assetDropInsert, filmApi, snapToFrame, type PendingDrop, type PictureCut, type StageSize, type TimelineBlock, type TimelineTrack, type TransitionAsk } from 'openfilm/film';
+import { type Op } from 'openfilm/studio';
 import {
   agentWrite, appHost as studioHost, BUILT_IN, builtInItem, GENERATION_VERBS, generationDesign, generationFile,
   generationPlaceholder, generationPrompt, generationSlot, itemByCid, makeMedia, type GenerationActions,

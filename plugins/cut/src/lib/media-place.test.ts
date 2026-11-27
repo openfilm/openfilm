@@ -5,7 +5,7 @@ import { filmHtml } from '../../../film/lib/film-doc.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import { placeMedia } from './media-place.ts';
 import { factsOfProbe, mediaListingOf, resourceKindOf } from '../../../../packages/openfilm/studio/ui/src/lib/workspace-resources.ts';
-import type { EditTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-edit.ts';
+import type { EditTrack } from '../../../film/src/lib/timeline-edit.ts';
 
 const clip = (id: string, s: number, e: number, link?: string) => ({ id, startMs: s * 1000, endMs: e * 1000, inMs: 0, speed: 1, sourceMs: 60_000, ...(link ? { link } : {}) });
 /** Pictures on top, sounds under them, as film.html has them. */

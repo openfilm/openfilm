@@ -100,9 +100,9 @@ it), its skills go to agents then, and a plugin's page says what it builds on. I
 import map names (`openfilm/film` for the film's), imported by a plugin that requires it as `openfilm/studio` is. The
 film's is what a workbench that shows or changes a film builds on instead of making its own: film.html read and written,
 its clips, its time (timecode, frames, speeds), how a clip looks and moves, its picture, its subtitles, its timeline and
-the edits planned on it, export settings, its things as the chat names them, how two films differ; and on the page what
+the edits planned on it, export settings, how two films differ; and on the page what
 draws and plays it (`Preview`, `Player`, the player's controls) and asks Studio for it (export jobs, covers, subtitles
-made from speech). The part that needs no page (studio/ui/src/film/model.ts) is what Node and a worker get by the same
+made from speech). The part that needs no page (plugins/film/src/model.ts) is what Node and a worker get by the same
 name, the package's `./film`, so a workbench's code tested in Node or run in a worker imports it alike.
 
 So a skill of yours says only what it adds:
@@ -589,9 +589,17 @@ What OpenFilm's library is (its items, their names, files and drags, what the pe
 (`LibraryActions`, a generation's slot; `useRecorder`, `useAssetPlaybackKey`; `MediaPreview`, `CategoryIcon`, `CcMark` in
 `openfilm/studio/ui`). The film's own routes are `openfilm/film`'s `filmApi` (the film read and changed by ops, a page
 clip's file, a part of it kept as a film of its own, its markers, sound measured, its cover, a still from a clip, its
-settings), with the film's types (`Film`, `Clip`, `Op`, `ProjectSettings`…), the library's things on the timeline
-(`cutTrack`, `isTextClip`, `libraryBox`, `withLibraryLook`…) and the drawer's film panes (`CaptionsPane`,
-`CaptionPresets`, `CoversPane`, `TextStyleSample`, `TransitionOnPicture`).
+settings). What the editor has of a film beside it is `openfilm/studio`'s: the film's records as Studio answers them
+(`Film`, `Clip`, `Op`, `ProjectSettings`…), the library's things on the timeline (`cutTrack`, `isTextClip`, `libraryBox`,
+`withLibraryLook`…), what the chat names of a film's things (`momentRef`, `regionRef`, `clipRef`…), the timeline's keys
+and the film's links; the drawer's film panes (`CaptionsPane`, `CaptionPresets`, `CoversPane`, `TextStyleSample`,
+`TransitionOnPicture`) are `openfilm/studio/ui`'s.
+
+The film's page side is the film library's own code (`plugins/film/src`), a library's page side as anyone's would be.
+It takes of the editor only `openfilm/studio/base` (Studio's routes a plugin asks, `pluginApi`, and those a film asks,
+`projectCalls`; `useT`, `Tooltip`, `chromiumBased`, `libraryUrl`, `JUMP_FRAMES`: services none of which shows a film)
+and types of `openfilm/studio`, and the editor's own code that shows a film (a version's preview, the drawer's film
+panes) takes it only as `openfilm/film`: the page loads each once, in that order, never one waiting on the other.
 
 In Node (a plugin's tests), `openfilm/studio` gives the part of Studio's page interface that needs no page (a project's
 media fetched one at a time), as `openfilm/film`, `openfilm/make` and `openfilm/color` give theirs; Studio's server is
@@ -602,8 +610,9 @@ Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/plugin-serve
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the
-generation composer's look), so a workbench looks and behaves as the editor does; `openfilm/film` the film's player controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon`
-with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as Cut uses them.
+generation composer's look), so a workbench looks and behaves as the editor does; `openfilm/film` the film's player
+controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon` with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`,
+`SpeedFace`, `PLAYBACK_SPEEDS`), as Cut uses them.
 
 OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with
 the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would: Cut and Canvas. Each is a package of the

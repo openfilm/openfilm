@@ -33,7 +33,7 @@ import { LibraryPage } from '@/components/LibraryPage';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
-import { readLastSubtitleStyle } from '@/lib/subtitles';
+import { readLastSubtitleStyle } from 'openfilm/film';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';

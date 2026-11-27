@@ -8,7 +8,8 @@
  *
  * Pure: the timeline draws a drag's fade from here while the hand is still on the handle, and writes it on release.
  */
-import { clipFade, type Op } from 'openfilm/film';
+import { clipFade } from 'openfilm/film';
+import { type Op } from 'openfilm/studio';
 
 /** In and out, in ms. */
 export type FadeMs = readonly [number, number];

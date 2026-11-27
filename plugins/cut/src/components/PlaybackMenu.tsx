@@ -20,7 +20,7 @@ export type PlaybackSettings = {
  * speed one segmented control under its line. Nothing here takes focus on click: the next Space still plays.
  */
 export function PlaybackMenu({ size, disabled, settings }: {
-  /** its icon's size, as the bar it is in has its player buttons (player-controls/MediaButtons) */
+  /** its icon's size, as the bar it is in has its player buttons (plugins/film/src/controls/MediaButtons) */
   size: number;
   disabled?: boolean;
   settings: PlaybackSettings;

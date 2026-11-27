@@ -22,14 +22,8 @@ import {
   MoveHorizontal, Replace, RotateCcw, Scissors, Unlink2, Waypoints, X,
 } from 'lucide-react';
 
-import {
-  compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf,
-  filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isFilterLayer,
-  isSvgTextTag, isTextClip, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps,
-  withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform,
-  type Motion, type MotionBlur, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle,
-  type StageGeometry, type TimelineBlock,
-} from 'openfilm/film';
+import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf, filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from 'openfilm/film';
+import { isFilterLayer, isTextClip, type MotionBlur } from 'openfilm/studio';
 import { useT } from 'openfilm/studio/react';
 import { groupDragged, wrapDeg, type GroupDrag } from '../lib/stage-gesture';
 import type { OverrideGeometry } from '../lib/film-overrides';

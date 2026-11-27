@@ -5,7 +5,7 @@
 import type { Language } from '@/i18n';
 import * as React from 'react';
 import { BUILT_IN, TEXT_COMPONENT, builtInItem, libraryUrl, pageUrl } from '@/lib/library';
-import { TEXT_DEFAULTS } from '@/lib/text-look';
+import { TEXT_DEFAULTS } from 'openfilm/film';
 
 /* the display fonts the text component comes with (library/text/text/files/fonts), on Studio's page under names of
    their own, so that no font menu here takes them for fonts this computer has */

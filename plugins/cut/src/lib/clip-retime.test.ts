@@ -6,7 +6,7 @@ import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import {
   planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, retimedStyle, slowestSpeeds,
 } from './clip-retime.ts';
-import type { EditClip, EditModel, EditTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-edit.ts';
+import type { EditClip, EditModel, EditTrack } from '../../../film/src/lib/timeline-edit.ts';
 
 /*
  * As in timeline-edit's tests: every plan is applied to film.html's value by the server's own code (ops.mjs), and the

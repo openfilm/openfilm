@@ -4,7 +4,7 @@ import {
   clipFrameUrl, clipRef, fileRef, layerRef, markRange, orderedRange, rangeClipIds, rangeLabel, rangeRef,
   momentRef, regionBox, regionClipIds, regionRef, regionTexts, subtitleRef, trackRef,
 } from './studio-refs.ts';
-import type { TimelineBlock, TimelineTrack } from './timeline-layout';
+import type { TimelineBlock, TimelineTrack } from '../../../../../../plugins/film/src/lib/timeline-layout';
 
 const at = { projectId: 'my film' };
 const block = (over: Partial<TimelineBlock>): TimelineBlock => ({ id: 'b', title: 'clip', startMs: 0, endMs: 4000, kind: 'video', ...over });

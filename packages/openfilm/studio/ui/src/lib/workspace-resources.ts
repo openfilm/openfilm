@@ -6,8 +6,8 @@
  * The host fills a `MediaListing` from Studio's API (`GET files`, plus `media?what=probe` for lengths and sizes) with
  * `mediaListingOf`, and turns the pane's callbacks into `PUT/PATCH/DELETE files` and `POST folders`.
  */
-import { clipKind, soundOnly } from '../../../../../../plugins/film/lib/film-doc.mjs';
-import type { FilmOverride } from './film.ts';
+import { clipKind, soundOnly } from '../../../../src/media-kind.mjs';
+import type { FilmOverride } from 'openfilm/film';
 import { mediaFetch } from './media-queue.ts';
 import type { RecycleRefusal } from './recycle.ts';
 

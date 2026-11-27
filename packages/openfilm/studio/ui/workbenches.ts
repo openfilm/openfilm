@@ -93,8 +93,11 @@ const SHARED: Record<string, [string, string]> = {
   'openfilm/studio/react': ['studio-react', at('./src/studio/react.ts')],
   /* Studio's own controls for an element drawn with React (Tooltip…) */
   'openfilm/studio/ui': ['studio-ui', at('./src/studio/ui.ts')],
-  /* the film library's page side (plugins/film), for a workbench that plays or changes a film */
-  'openfilm/film': ['film', at('./src/film/index.ts')],
+  /* the editor's services a library's page side builds on, none of which shows a film (the film library's takes only these) */
+  'openfilm/studio/base': ['studio-base', at('./src/studio/base.ts')],
+  /* the film library's page side (plugins/film/src), for a workbench that plays or changes a film, and for the editor's
+     own code that shows one: it is reached by this name alone */
+  'openfilm/film': ['film', at('../../../../plugins/film/src/index.ts')],
   /* what making media with a model is asked (lib/make): Node loads the same module by this name (the package's ./make) */
   'openfilm/make': ['make', at('./src/lib/make.ts')],
   /* how a film's pictures are graded (src/color): Cut's adjustments, a grading plugin's, a worker, Node alike */

@@ -27,7 +27,7 @@ import { stillThere } from '@/lib/project-delete';
 import { studioHost } from '@/lib/host';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
 import { LIST_WAIT_MS, within } from '@/lib/projects-page';
-import { readLastSubtitleStyle } from '@/lib/subtitles';
+import { readLastSubtitleStyle } from 'openfilm/film';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProjectsView, type LibraryProject } from './ProjectsView';
 import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';

@@ -13,12 +13,8 @@
  */
 import React from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
-import {
-  CAPTION_DEFAULTS, captionLookSet, captionLookVars, CaptionPresets, cuePlain, cueRule, cueSettings,
-  FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule,
-  setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, useSavedLooks, varsOf, withSettings,
-  WORDS_AT, type Vtt,
-} from 'openfilm/film';
+import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from 'openfilm/film';
+import { captionLookVars, CaptionPresets, useSavedLooks } from 'openfilm/studio/ui';
 import { appHost as studioHost } from 'openfilm/studio';
 import { useLanguage, useT } from 'openfilm/studio/react';
 import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '../lib/caption-tracks';

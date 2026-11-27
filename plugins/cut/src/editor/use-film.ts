@@ -17,7 +17,8 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOps, DEFAULT_STAGE, EditError, filmApi, filmHead, type Film, type Op, type ProjectFilm } from 'openfilm/film';
+import { applyOps, DEFAULT_STAGE, EditError, filmApi, filmHead } from 'openfilm/film';
+import { type Film, type Op, type ProjectFilm } from 'openfilm/studio';
 import { inverse } from './undo';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, projectEvents } from 'openfilm/studio';

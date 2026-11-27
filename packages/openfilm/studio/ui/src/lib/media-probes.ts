@@ -1,5 +1,5 @@
 import type { Listing } from '../api.ts';
-import { filmSrcKind } from './film.ts';
+import { filmSrcKind } from 'openfilm/film';
 
 /** Probe media the film uses even outside the media pane's assets/ tree. */
 export function mediaProbeTargets(listing: Listing | null, sources: readonly string[], changed: number) {

@@ -8,7 +8,7 @@ import React from 'react';
 import { Ban, ImagePlus, Sparkles } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { nameOf } from '@/lib/library';
-import { COVER_COLORS, filmThumb, lookPoster, type CoverLook, type CoverLooks } from '@/lib/covers';
+import { COVER_COLORS, filmThumb, lookPoster, type CoverLook, type CoverLooks } from 'openfilm/film';
 
 const HOVER_MS = 260;
 import { FOOT_ROOM } from './AudioList';

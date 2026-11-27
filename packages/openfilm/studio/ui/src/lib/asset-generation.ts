@@ -1,9 +1,9 @@
-import { assetClipKindOf, pendingDropOf, type AssetDropTarget, type PendingDrop } from './asset-timeline.ts';
+import { assetClipKindOf, pendingDropOf, type AssetDropTarget, type PendingDrop } from 'openfilm/film';
 import type { ModelSpec } from './make';
 import type { HostWritingModel } from './host';
 import type { ProviderVerb, ProvidersState } from './providers';
 import type { ResourceDragItem } from './resource-drag';
-import type { TimelineTrack } from './timeline-layout';
+import type { TimelineTrack } from 'openfilm/film';
 
 export const GENERATABLE = ['media', 'voice', 'captions', 'template', 'sound', 'music', 'text', 'sticker', 'filter', 'effect', 'transition'] as const;
 export type GenerationCategory = typeof GENERATABLE[number];

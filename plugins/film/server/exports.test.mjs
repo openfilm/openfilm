@@ -15,7 +15,7 @@ import { pptxParts } from './slides.mjs';
 import { filmSubtitleSrt, parseFilmSubtitleStyle } from '../../../packages/openfilm/studio/server/film-subtitle.mjs';
 import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
 import { launch } from '../lib/host.mjs';
-import { layoutTracks } from '../../../packages/openfilm/studio/ui/src/lib/timeline-layout.ts';
+import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { readProjectFilm } from './film.mjs';
 import { JIANYING_DRAFT_PATH } from './jianying.mjs';

@@ -15,7 +15,8 @@ import {
   BUILT_IN, builtInItem, defaultTextWords, nameOf, pageUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT,
   type LibraryItem,
 } from 'openfilm/studio';
-import { libraryBox, TransitionOnPicture } from 'openfilm/film';
+import { libraryBox } from 'openfilm/studio';
+import { TransitionOnPicture } from 'openfilm/studio/ui';
 import { PANE_BAR, PANE_BTN, PANE_ICON } from 'openfilm/studio/ui';
 
 /* a motion tried again and again: in, a while shown, out */

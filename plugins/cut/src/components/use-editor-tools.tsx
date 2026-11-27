@@ -18,10 +18,8 @@ import type { ClipEdit } from '../lib/film-clip-edits';
 import { retimeMarkers } from '../lib/clip-retime';
 import { historyMoved, projectEvents, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '../lib/solo';
-import {
-  filmApi, type Clip, type EditModel, type Film, type Op, type Player, type ProjectSettings, type TimelineBlock,
-  type TimelineTrack,
-} from 'openfilm/film';
+import { filmApi, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from 'openfilm/film';
+import { type Clip, type Film, type Op, type ProjectSettings } from 'openfilm/studio';
 import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '../lib/track-heights';
 import type { OutsideStep } from '../editor/use-film';

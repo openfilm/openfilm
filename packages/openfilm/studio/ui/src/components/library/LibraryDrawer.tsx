@@ -43,7 +43,7 @@ import { TextStyleSample } from './TextStyleSample';
 import { useSavedLooks } from '../CaptionPresets';
 import { arrangedCategories } from '@/lib/library-categories';
 import { PLAIN } from './OnPicture';
-import { isClipMotion } from '@/lib/clip-presets';
+import { isClipMotion } from 'openfilm/film';
 import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackNames } from './arrangement';
 import { Tooltip } from '../Tooltip';
 import { RecordPane, type Recorder } from '../RecordPane';

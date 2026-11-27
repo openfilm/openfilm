@@ -4,7 +4,8 @@
  * by the still's length (with linkage, what rides on the main track along); an overwrite has the still
  * cover that much of the video after the playhead. The still looks as the video does (its box, class and style).
  */
-import { planRoom, snapToFrame, type Clip, type EditMode, type EditModel, type Op, type Switches, type TimelineBlock } from 'openfilm/film';
+import { planRoom, snapToFrame, type EditMode, type EditModel, type Switches, type TimelineBlock } from 'openfilm/film';
+import { type Clip, type Op } from 'openfilm/studio';
 
 /** How long a freeze frame lasts: 3 s. */
 export const FREEZE_MS = 3000;

@@ -1,8 +1,8 @@
 /**
  * The surfaces of plugins: a plugin's workbench is a whole surface of its own, shown in the panes' place beside the
  * library and the app's chat, as the canvas is. It is given the project and nothing of another plugin's: it reads and
- * writes the film itself with the editor's own parts (editor/use-film for the film and its edits, editor/Preview for
- * the picture, editor/player for the clock), so no workbench reaches into another.
+ * writes the film itself with the editor's own parts (editor/use-film for the film and its edits, plugins/film/src/player/Preview for
+ * the picture, plugins/film/src/player/player for the clock), so no workbench reaches into another.
  *
  * OpenFilm's own workbenches are elements their plugins bring (plugins/<id>: its package.json's `browser`), which the
  * shell lays out where the layout says (shell/workbenches: the edit among the page's panels, the canvas in its box).

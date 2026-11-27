@@ -17,9 +17,10 @@
  * plugin's files by path (the film's reading and writing are the film library's, plugins/film/: its lib/ and server/),
  * importing the film's public names or naming its file in their code ('film.html'), which the film library holds or
  * hooks in (none, since the film's modules left the kernel); and the kernel's files naming a workbench by its id. The
- * editor's page code that reaches a plugin's Node-side files by path (`pageReadsPlugins`: the page's film model reads
- * the film library's lib/ until it moves there too). And the plugins' own folders (`plugins/<id>/`): the kernel's
- * files they import by path, which they may not once each is a package of its own.
+ * editor's page code reaching a plugin's files by path (`pageReadsPlugins`: none; the film's page side is the film
+ * library's, plugins/film/src) and the editor's files using the film by its public name (`pageNamesFilm`, `openfilm/film`:
+ * its features that show or change a film). And the plugins' own folders (`plugins/<id>/`): the kernel's files they
+ * import by path, which they may not once each is a package of its own.
  *
  * An import is read as the bundler and Node read it: a query (`?raw`, `?url`) names the same file. A file named by its
  * place beside the code (`new URL('../x', import.meta.url)`: a worker, a file or folder it reads or runs) is reached
@@ -110,7 +111,7 @@ const entriesOf = (/** @type {string} */ name) => {
 const ENTRIES = new Map(workbenches.map((name) => [name, entriesOf(name)]));
 const isEntry = (/** @type {string} */ file) => [...ENTRIES.values()].some((list) => list.includes(file));
 /* the public modules a plugin's element may import by name (workbenches.ts SHARED), as files */
-const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'studio/ui.ts', 'film/index.ts', 'lib/make.ts'].map((p) => join(UI, p));
+const PUBLIC = ['studio/index.ts', 'studio/react.ts', 'studio/ui.ts', 'studio/base.ts', 'lib/make.ts'].map((p) => join(UI, p));
 const isPublic = (/** @type {string} */ file) => PUBLIC.includes(file);
 
 /* the shell's own: from main.tsx, never into a workbench's entry (the shell loads those by name, as any plugin's), and
@@ -161,8 +162,13 @@ const NAMES_FILM = /['"`]film\.html['"`]|\/film\.html\b/;
 const FILM_NAMES = /^openfilm\/film(?:-core|-server|-doc)?$/;
 const knowsFilm = kernel.filter((f) => pathsOf(f).some((to) => Boolean(to && inPlugins(to))) || importsOf(f).some((spec) => FILM_NAMES.test(spec))
   || NAMES_FILM.test(code(f).replace(/^[ \t]*\/\/.*$/gm, '')));
-/* the editor's page code (not a workbench's) reaching a plugin's files other than its page code by path */
-const pageReadsPlugins = [...new Set(uiAll.filter((f) => shell.has(f) || !by.has(f)).flatMap((f) => pathsOf(f).filter((to) => to && inPlugins(to) && !isPage(to)).map((to) => `${rel(f)} → ${rel(/** @type {string} */ (to))}`)))].sort();
+/* the editor's page code (not a workbench's) reaching a plugin's files by path: none, the film library's page side
+   (plugins/film/src) included, which it reaches by its public name */
+const pageReadsPlugins = [...new Set(uiAll.filter((f) => shell.has(f) || !by.has(f)).flatMap((f) => pathsOf(f).filter((to) => to && inPlugins(to)).map((to) => `${rel(f)} → ${rel(/** @type {string} */ (to))}`)))].sort();
+/* and those using the film by that name (`openfilm/film`): the editor's own features that show or change a film (a
+   version's preview, the library's film panes, the subtitle look a project starts with), which are to be the film
+   library's contributions in turn */
+const pageNamesFilm = uiAll.filter((f) => importsOf(f).some((spec) => spec === 'openfilm/film')).map(rel).sort();
 /* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame); the
    cut's is the clipboard's and the film's too (a transition's place), so a line that copies, pastes, names its action
    or a place is not counted for it */
@@ -203,7 +209,7 @@ const shellIntoWorkbench = [...shell].filter((f) => importsOf(f).some((spec) => 
  */
 export const report = {
   page: { workbenches: page, shared: { files: shared.length, lines: lines(shared) }, shell: { files: shell.size, lines: lines(shell) }, unreached: unreached.length, shellIntoWorkbench },
-  kernel: { knowsFilm: knowsFilm.map(rel).sort(), namesWorkbench, pageReadsPlugins },
+  kernel: { knowsFilm: knowsFilm.map(rel).sort(), namesWorkbench, pageReadsPlugins, pageNamesFilm },
   plugins: { imports: pluginImports },
 };
 
@@ -214,6 +220,7 @@ export const allowed = (/** @type {typeof report} */ r) => ({
   doors: Object.fromEntries(r.page.workbenches.map((w) => [w.name, w.doors])),
   knowsFilm: r.kernel.knowsFilm,
   pageReadsPlugins: r.kernel.pageReadsPlugins,
+  pageNamesFilm: r.kernel.pageNamesFilm,
   namesWorkbench: Object.fromEntries(r.kernel.namesWorkbench.map((x) => [x.file, x.n])),
   pluginImports: r.plugins.imports,
 });

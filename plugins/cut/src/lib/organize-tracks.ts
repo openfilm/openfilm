@@ -1,4 +1,5 @@
-import { clipSpan, filmClipKind, isLibraryText, plainTrack, type Film, type Op } from 'openfilm/film';
+import { clipSpan, filmClipKind, isLibraryText, plainTrack } from 'openfilm/film';
+import { type Film, type Op } from 'openfilm/studio';
 
 type Span = { id: string; start: number; end: number };
 const overlaps = (a: Span, b: Span) => a.start < b.end - 1e-9 && b.start < a.end - 1e-9;

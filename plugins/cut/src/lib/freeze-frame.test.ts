@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyOps } from '../../../film/server/ops.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import { freezeSourceMs, planFreeze } from './freeze-frame.ts';
-import type { EditTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-edit.ts';
+import type { EditTrack } from '../../../film/src/lib/timeline-edit.ts';
 
 /* each plan applied to film.html's value by the server's own code (ops.mjs), read back as src@at#time */
 const clip = (id: string, s: number, e: number) => ({ id, startMs: s * 1000, endMs: e * 1000, inMs: 0, speed: 1, sourceMs: 60_000 });

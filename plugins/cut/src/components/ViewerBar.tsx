@@ -9,7 +9,7 @@ import { LiveText, type PlaybackClock } from './LiveTime';
 import { PlaybackMenu, type PlaybackSettings } from './PlaybackMenu';
 import { Tooltip } from 'openfilm/studio/ui';
 
-/** The speed's and full screen's icons in this bar (Screening's, in a taller bar, are larger: player-controls/MediaButtons). */
+/** The speed's and full screen's icons in this bar (Screening's, in a taller bar, are larger: plugins/film/src/controls/MediaButtons). */
 const MEDIA_ICON = 18;
 
 /** The bar's buttons: the pane-bar size (22×22, icon 14) plus a keyboard focus ring (Tab must show where it is). */

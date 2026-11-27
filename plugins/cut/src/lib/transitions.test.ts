@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { applyOps } from '../../../film/server/ops.mjs';
 import { clipFade, parseFilm } from '../../../film/lib/film-doc.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
-import type { EditClip, EditModel, EditTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-edit.ts';
+import type { EditClip, EditModel, EditTrack } from '../../../film/src/lib/timeline-edit.ts';
 import {
   cutForClick, cutNear, findTransitions, foldHeads, headsOf, pictureCuts, planRemoveTransition, planResizeTransition, planTransition,
   type ClipFacts, type FactsOf, type TransitionOpts,
-} from '../../../../packages/openfilm/studio/ui/src/lib/transitions.ts';
+} from '../../../film/src/lib/transitions.ts';
 import { fadeEdits, fadeFromPointer, fadeHandleX } from './clip-fade.ts';
 
 /*

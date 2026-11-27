@@ -5,7 +5,7 @@
  */
 import * as React from 'react';
 import { useT } from 'openfilm/studio/react';
-import { CaptionsPane, type CaptionsActions, type CaptionsSource } from 'openfilm/film';
+import { CaptionsPane, type CaptionsActions, type CaptionsSource } from 'openfilm/studio/ui';
 import { InspectorPanel } from './InspectorPanel';
 
 export function CaptionsMaker({ actions, width, onClose }: { actions: CaptionsActions; width: number; onClose: () => void }) {

@@ -2,8 +2,8 @@
  * Studio's API, as the editor calls it (studio/server/server.mjs). Same origin, so the launch key travels as the
  * cookie `/open` set; writes are refused from any other origin.
  */
-import type { ExportJob } from '@/lib/export-jobs';
-import type { SubtitleStyle } from '@/lib/subtitles';
+import type { ExportJob } from 'openfilm/film';
+import type { SubtitleStyle } from 'openfilm/film';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { watchStudioVersion } from '@/lib/studio-version';
 

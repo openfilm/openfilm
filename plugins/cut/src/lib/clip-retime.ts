@@ -16,11 +16,8 @@
  *
  * Both come back as film.html's operations (plugins/film/server/ops.mjs), one write and one undo step. Pure.
  */
-import {
-  animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS,
-  vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Op,
-  type PropValue, type Switches, type Vtt,
-} from 'openfilm/film';
+import { animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS, vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches, type Vtt } from 'openfilm/film';
+import { type Op, type PropValue } from 'openfilm/studio';
 import type { FadeMs } from './clip-fade.ts';
 import type { Marker } from './markers.ts';
 

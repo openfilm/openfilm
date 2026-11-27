@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generationDesign, generationFile, generationPlaceholder, generationSlot } from './asset-generation.ts';
-import type { TimelineTrack } from './timeline-layout.ts';
+import type { TimelineTrack } from '../../../../../../plugins/film/src/lib/timeline-layout.ts';
 
 const row = (index: number, role: 'video' | 'audio', blocks: TimelineTrack['blocks'] = [], locked = false): TimelineTrack => ({
   lane: `doc-${index}`, docIndex: index, kind: role === 'audio' ? 'audio' : 'visual', role, index: 1, name: null, blocks, locked,

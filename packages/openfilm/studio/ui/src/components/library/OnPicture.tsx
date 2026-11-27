@@ -9,7 +9,7 @@
  */
 import * as React from 'react';
 import { pageUrl, type LibraryItem } from '@/lib/library';
-import { cardBody, cutCardKeyframes } from '@/lib/clip-presets';
+import { cardBody, cutCardKeyframes } from 'openfilm/film';
 
 /** The picture with none of the person's own: a quiet light on a gradient. */
 export const PLAIN = `data:image/svg+xml,${encodeURIComponent(

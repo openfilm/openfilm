@@ -7,9 +7,9 @@
 import React from 'react';
 import type { Language } from '../i18n';
 import type { ResourceDragItem } from './resource-drag';
-import type { TransitionKind } from './transitions';
-import { declared, withDeclarations } from './clip-look.ts';
-import { gradeFilter, gradeOf, withGrade, type Grade } from './grade.ts';
+import type { TransitionKind } from 'openfilm/film';
+import { declared, withDeclarations } from 'openfilm/film';
+import { gradeFilter, gradeOf, withGrade, type Grade } from 'openfilm/film';
 
 /** What a path names OpenFilm's library by, as `saved/` names Saved. */
 export const BUILT_IN = 'openfilm';
@@ -255,7 +255,8 @@ export function defaultTextWords(): string {
 
 /** A file of the library by its place there. */
 /* `v`: the pictures were drawn again in place (2026-10-31): a copy kept from before is not used */
-export const libraryUrl = (rel: string): string => `/api/library/file?path=${encodeURIComponent(rel)}&v=2`;
+import { libraryUrl } from './library-url.ts';
+export { libraryUrl };
 /** A page of the library, served as a page (for a try over the viewer's picture). */
 export const pageUrl = (item: LibraryItem): string => `/api/library/pages/${`${item.id}/files/${item.src ?? ''}`.split('/').map(encodeURIComponent).join('/')}`;
 /* a media picture is its own poster */

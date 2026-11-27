@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addMarker, changeMarker, markerClip, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker } from './markers.ts';
-import type { TimelineBlock, TimelineTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-layout';
+import type { TimelineBlock, TimelineTrack } from '../../../film/src/lib/timeline-layout';
 
 const clip = (clipId: string, startMs: number, endMs: number, inMs = 0, speed?: number): TimelineBlock => ({
   id: `row:${clipId}`, title: clipId, kind: 'video', startMs, endMs, clipId, loc: `film.html#0.${clipId}`, inMs, ...(speed ? { speed } : {}),

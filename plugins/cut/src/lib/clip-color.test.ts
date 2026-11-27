@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adjustWrite, clipAdjust, clipFilter, draftOf, filterWrite, isFilter, type ColorText } from './clip-color.ts';
-import { gradeFilter } from '../../../../packages/openfilm/studio/ui/src/lib/grade.ts';
+import { gradeFilter } from '../../../film/src/lib/grade.ts';
 
 const STANDARD = { 'looks/in-rec709.ctf': '<in/>', 'looks/out-rec709.ctf': '<out/>' };
 const grade = { mix: [1.05, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.95, 0], sat: 0.9 };

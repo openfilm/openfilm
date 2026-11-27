@@ -30,7 +30,7 @@ const same = (/** @type {Float32Array} */ a, /** @type {Float32Array} */ b) => a
 const peak = (/** @type {Float32Array[]} */ chs) => chs.reduce((m, c) => c.reduce((a, v) => Math.max(a, Math.abs(v)), m), 0);
 
 /**
- * The preview's worklet module (studio/ui/src/editor/sound-worklet.ts) loaded in Node, as the audio thread loads it:
+ * The preview's worklet module (plugins/film/src/player/sound-worklet.ts) loaded in Node, as the audio thread loads it:
  * its processors by name, `sampleRate` and `currentFrame` given as that scope gives them.
  * @returns {Promise<Map<string, new (options: object) => { port: { onmessage: ((e: { data: unknown }) => void) | null }, process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean }>>}
  */
@@ -41,7 +41,7 @@ async function worklet() {
   scope.registerProcessor = (/** @type {string} */ name, /** @type {unknown} */ processor) => processors.set(name, processor);
   scope.sampleRate = RATE;
   scope.currentFrame = 0;
-  await import(`../studio/ui/src/editor/sound-worklet.ts?${Math.random()}`);
+  await import(`../../../plugins/film/src/player/sound-worklet.ts?${Math.random()}`);
   return processors;
 }
 

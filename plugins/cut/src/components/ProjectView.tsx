@@ -16,30 +16,9 @@ import {
 } from 'openfilm/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import {
-  addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipRef,
-  compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick,
-  cutMovesOn, cutsOf, cutTrack, declared, dissolvedOf, editModelOf, exactRate, FILM, FILM_SUBTITLE_LANGUAGES,
-  filmApi, filmClipKind, filmCommandOf, filmDocLoc, filmFrameBox, filmRefOfLink, filmShape, filmSrcIsPage,
-  filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink,
-  fromLibrary, headsOf, headStyle, isLibraryClip, isLibraryText, isTextClip, joinedStyle, JUMP_FRAMES, laneOfBlock,
-  layerRef, layoutTracks, libraryBox, linkedIds, loopBack, madeOfSpeech, magnetOn, mainTrackOf, markRange,
-  missingStreams, momentRef, onCut, orderedRange, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts,
-  placeCues, placedGroup, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition,
-  planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, playStart,
-  presetsOn, Preview, rangeRef, readMotion, readVtt, referenceOf, regionRef, restStyle, setCueRule, setTimecodeFps,
-  shifted, shuttleRate, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf,
-  stepFrames, subtitleRef, takesMotion, textVars, trackRef, TRANSITION_MS, untouchedSpeech, usePreviewPrefs,
-  useSettledProblem, withCutMove, withIds, withLibraryLook as withLook, withMotion, withPendingBlocks, withPreset,
-  withRootVars, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit,
-  type AssetRunInsert, type CaptionsActions, type CaptionsMake, type Clip, type ClipFacts, type ClipFrameSource,
-  type CoverList, type EditMode, type Film, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo,
-  type FilmOverride, type FilmRange, type FilmValue, type MediaFacts, type MgTransform, type Motion,
-  type NodeOverride, type Op, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot,
-  type PreviewHandle, type ProjectSettings, type SavedGroupClip, type StageElement, type StageElementStyle,
-  type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk,
-  type TransitionPlan,
-} from 'openfilm/film';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from 'openfilm/film';
+import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmRefOfLink, fromLibrary, isLibraryClip, isTextClip, JUMP_FRAMES, layerRef, libraryBox, loopBack, markRange, momentRef, onCut, orderedRange, placedGroup, playStart, rangeRef, referenceOf, regionRef, shuttleRate, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type SavedGroupClip } from 'openfilm/studio';
+import { type CaptionsActions, type CaptionsMake } from 'openfilm/studio/ui';
 import {
   ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem, libraryItemOfClip,

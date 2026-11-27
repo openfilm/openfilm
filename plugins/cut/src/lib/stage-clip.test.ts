@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { liveLookStands } from './stage-clip.ts';
-import type { FilmDoc } from '../../../../packages/openfilm/studio/ui/src/lib/film.ts';
+import type { FilmDoc } from '../../../film/src/lib/film.ts';
 
 const docWith = (style?: string) => ({ tracks: [{ clips: [{ id: 'v', src: 'v.mp4', ...(style == null ? {} : { style }) }] }] }) as unknown as FilmDoc;
 

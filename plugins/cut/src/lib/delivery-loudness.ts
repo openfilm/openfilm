@@ -1,7 +1,7 @@
 /**
  * The loudness a film is delivered at: the export's choice (LUFS, true peaks under -1 dBTP; null: as mixed), -14 until
  * the person picks another. The preview turns the film's sound by the same amount and catches its peaks the same way
- * (editor/player `setDelivery`), so what is heard while editing is what the export gives.
+ * (plugins/film/src/player/player `setDelivery`), so what is heard while editing is what the export gives.
  *
  * Kept with the export's settings (components/export/ExportCenter, `openfilm.exportCenter.v1`); a change is told to
  * this window at once, and to Studio's other windows through the storage event.

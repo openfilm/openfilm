@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearResourceDrag, peekResourceDrag, readResourceDragData, setResourceDragData } from './resource-drag.ts';
-import { assetDropInsert, assetDropPreview, assetRunMs, pendingDropOf } from './asset-timeline.ts';
+import { assetDropInsert, assetDropPreview, assetRunMs, pendingDropOf } from '../../../../../../plugins/film/src/lib/asset-timeline.ts';
 
 test('a source range survives drag serialization and determines both preview and written clip length', () => {
   const values = new Map<string, string>();

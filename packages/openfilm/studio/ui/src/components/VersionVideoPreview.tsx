@@ -2,8 +2,8 @@
 import React from 'react';
 import { Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { api } from '@/api';
-import { Preview, type FilmInfo, type PreviewHandle } from '@/editor/Preview';
-import { Player } from '@/editor/player';
+import { Preview, type FilmInfo, type PreviewHandle } from 'openfilm/film';
+import { Player } from 'openfilm/film';
 import { useT } from '@/i18n';
 import { historyApi, type VersionPreview } from '@/lib/project-history';
 

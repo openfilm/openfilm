@@ -7,7 +7,7 @@ import React from 'react';
 import { Ban, X } from 'lucide-react';
 import { FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_LOOKS, subtitleStyleVtt } from '../../../server/film-subtitle.mjs';
 import { useT } from '@/i18n';
-import { lookVars } from '@/lib/caption-look';
+import { lookVars } from 'openfilm/film';
 
 /** A caption look's variables (lib/caption-look), from its CSS as film-subtitle writes it. */
 export function captionLookVars(id: string): Record<string, string> {

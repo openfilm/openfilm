@@ -5,11 +5,11 @@
  * clips a range or a box takes in, which frame stands for a clip) are the same wherever the reference comes from.
  */
 import type { StageBox, StudioRef } from './host';
-import { filmSrcIsStill, parseFilmDocLoc } from './film.ts';
-import type { StageElement } from './stage-types';
-import type { SubtitleCue } from './subtitles';
-import { formatTimecode } from './timecode.ts';
-import type { TimelineBlock, TimelineTrack } from './timeline-layout';
+import { filmSrcIsStill, parseFilmDocLoc } from 'openfilm/film';
+import type { StageElement } from 'openfilm/film';
+import type { SubtitleCue } from 'openfilm/film';
+import { formatTimecode } from 'openfilm/film';
+import type { TimelineBlock, TimelineTrack } from 'openfilm/film';
 import type { WorkspaceResource } from './workspace-resources';
 
 type Stage = { w: number; h: number };

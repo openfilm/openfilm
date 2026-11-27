@@ -9,10 +9,8 @@ import { Ban, Plus } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { joinFontFamily, splitFontFamily } from '../lib/font-styles';
 import { inLibrary, nameOf, posterUrl, setAdded, type LibraryItem } from 'openfilm/studio';
-import {
-  currentOf, LOOK_VARS, MOTION_VARS, packToAdd, SavedLookTiles, TEXT_DEFAULTS, TextStyleSample, textVars, textWords,
-  useSavedLooks, withLook, withMotion, withVars, withWords, type MotionSlot,
-} from 'openfilm/film';
+import { currentOf, LOOK_VARS, MOTION_VARS, packToAdd, TEXT_DEFAULTS, textVars, textWords, withLook, withMotion, withVars, withWords, type MotionSlot } from 'openfilm/film';
+import { SavedLookTiles, TextStyleSample, useSavedLooks } from 'openfilm/studio/ui';
 import { ColorField, FIELD, NumField, Row, Section, Segmented, SelectField } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { Tooltip } from 'openfilm/studio/ui';

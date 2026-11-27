@@ -12,7 +12,7 @@ import React from 'react';
 import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Image as ImageIcon, LayoutGrid, Pencil, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
-import { formatDuration } from '@/lib/export-jobs';
+import { formatDuration } from 'openfilm/film';
 import { useClickOpen } from '@/lib/click-open';
 import { posterRetryDelay, posterTry } from '@/lib/projects-page';
 import { studioHost, type HostTab } from '@/lib/host';

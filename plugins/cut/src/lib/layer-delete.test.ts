@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pointersOf, propsWithoutDeleted, withDeleted } from './layer-delete.ts';
 import type { ComponentProp } from './component-props.ts';
-import type { FilmOverride } from '../../../../packages/openfilm/studio/ui/src/lib/film.ts';
+import type { FilmOverride } from '../../../film/src/lib/film.ts';
 
 test('a deleted layer keeps one entry: display none, where its first was', () => {
   const all: FilmOverride[] = [

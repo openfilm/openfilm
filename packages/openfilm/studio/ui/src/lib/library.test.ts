@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { coverLook, fetchLibraryItem, libraryBox, cutTrack, cutsOf, fromLibrary, isFilterLayer, isLibraryEffect, isTextClip, withRootVars, libraryDragItem, lookOf, onCut, placedGroup, soundLook, waveUrl, withLook, type LibraryItem } from './library.ts';
-import { gradeFilter } from './grade.ts';
+import { gradeFilter } from '../../../../../../plugins/film/src/lib/grade.ts';
 
 const page: LibraryItem = { id: 'effects/snow', cat: 'effect', group: 'ambience', name: { en: 'Snow' }, kind: 'page', durationMs: 4000, src: 'snow.html' };
 const sound: LibraryItem = { id: 'sounds/whoosh.m4a', cat: 'sound', group: 'transition', name: { en: 'Whoosh' }, kind: 'sound', durationMs: 700 };

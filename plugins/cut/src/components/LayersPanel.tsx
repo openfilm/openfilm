@@ -22,7 +22,8 @@ import {
 } from '../lib/layers-tree';
 import type { StageArrangeResult } from './stage-menu';
 import { PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE, Tooltip } from 'openfilm/studio/ui';
-import { filmSrcIsStill, isLibrarySticker, parseFilmDocLoc } from 'openfilm/film';
+import { filmSrcIsStill, parseFilmDocLoc } from 'openfilm/film';
+import { isLibrarySticker } from 'openfilm/studio';
 
 const ROW_H = 26;
 const INDENT = 12;

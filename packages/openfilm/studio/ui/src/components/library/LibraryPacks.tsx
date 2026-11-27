@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { isClipMotion } from '@/lib/clip-presets';
+import { isClipMotion } from 'openfilm/film';
 import { byOpenFilm, inLibrary, makerName, nameOf, setAdded, TEXT_COMPONENT, useLibraryAdded, useLibraryIndex, type LibraryCategory, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { libraryMeta, useLibraryShelf, type LibraryCollection } from '@/lib/library-meta';
 import { packKey, shelfActions, useLibraryPlaces } from '@/lib/library-places';

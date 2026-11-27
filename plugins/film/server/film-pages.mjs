@@ -23,7 +23,7 @@ const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
 const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
 /*
  * A page in the preview's film draws at the pixels the viewer shows it at: its devicePixelRatio is the one the editor
- * put in the film's address (`film-dpr`, editor/Preview.tsx), so a canvas sized by it (SPEC §3) is no larger than what is
+ * put in the film's address (`film-dpr`, plugins/film/src/player/Preview.tsx), so a canvas sized by it (SPEC §3) is no larger than what is
  * seen. The film's own videos and pictures, and every page drawn for an export, are as the screen is.
  */
 const PAGE_SCALE = `(()=>{try{if(parent===window)return;const k=Number(new URL(parent.location.href).searchParams.get('film-dpr'));if(k>0)Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>k})}catch{}})();`;

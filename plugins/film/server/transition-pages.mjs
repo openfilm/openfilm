@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The pages a transition puts under its clips (the timeline's dip to white, studio/ui/src/lib/transitions.ts): one
+ * The pages a transition puts under its clips (the timeline's dip to white, plugins/film/src/lib/transitions.ts): one
  * per kind, in the project's `transitions/` folder, written once and then kept as it is (the person or an agent may
  * have changed it).
  *

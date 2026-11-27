@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';
-import { sizeTargetBitrate } from './ui/src/lib/export-spec.ts';
+import { sizeTargetBitrate } from '../../../plugins/film/src/lib/export-spec.ts';
 
 test('a video export asks a bitrate or a file size in place of the quality, in each language', { timeout: 90_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-export-target-'));

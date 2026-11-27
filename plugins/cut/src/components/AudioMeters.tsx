@@ -3,7 +3,7 @@
  * holds the loudest of late) and RMS (the solid bar inside it), on a dBFS scale. A channel that reached 0 dBFS lights
  * its clip light at the top until it is clicked.
  *
- * Drawn on a canvas once a frame while the film plays, from the player's mix (editor/player.ts levels); paused, the
+ * Drawn on a canvas once a frame while the film plays, from the player's mix (plugins/film/src/player/player.ts levels); paused, the
  * bars fall back and then nothing runs at all.
  */
 import * as React from 'react';

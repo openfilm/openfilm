@@ -5,6 +5,12 @@
  *
  *   media     a project's media fetched one at a time, as the page reads it (`mediaFetch`, `mediaImage`)
  *   names     the one rule for names and uids (`isName`, `isUid`; src/plugin-rules.mjs)
+ *   a film's  the timeline's keys, what the chat names of a film's things, the film's links (as index.ts gives them
+ *             beside the film's own, `openfilm/film`)
  */
 export { mediaFetch, mediaImage } from '../lib/media-queue.ts';
 export { isName, isUid } from '../../../../src/plugin-rules.mjs';
+export * from '../lib/timeline-keys.ts';
+export * from '../lib/studio-refs.ts';
+export { filmRefOfLink, referenceOf } from '../lib/own-references.ts';
+export { FILM, filmCommandOf } from '../lib/links.ts';

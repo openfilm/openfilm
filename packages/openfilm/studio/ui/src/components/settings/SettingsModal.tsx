@@ -10,7 +10,7 @@ import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Lo
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
-import { usePreviewPrefs, writePreviewPref } from '@/lib/preview-prefs';
+import { usePreviewPrefs, writePreviewPref } from 'openfilm/film';
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
 import { api, type StudioPrefs, type StudioVersion } from '@/api';

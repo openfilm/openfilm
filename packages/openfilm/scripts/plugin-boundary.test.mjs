@@ -23,6 +23,7 @@ test('a workbench walks into no more of the shell\'s files than it did: what it 
 test('the kernel reads the film in no more files, and names no more workbenches, than it did', () => {
   assert.deepEqual(added(was.knowsFilm, now.knowsFilm), [], 'a kernel file reading or writing the film: the film library says it, through its hooks (plugin-hooks.mjs) or as its own code');
   assert.deepEqual(added(was.pageReadsPlugins, now.pageReadsPlugins), [], 'the editor\'s page reaching a plugin\'s files by path: through a public module (openfilm/film) or the plugin\'s own page code');
+  assert.deepEqual(added(was.pageNamesFilm, now.pageNamesFilm), [], 'an editor file using the film (openfilm/film): the film library brings that feature, through a plug-in point');
   for (const [file, n] of Object.entries(now.namesWorkbench)) {
     assert.ok(n <= (was.namesWorkbench[file] ?? 0), `${file} names a workbench ${n} times (${was.namesWorkbench[file] ?? 0} before): read it from the plugins' manifests`);
   }
@@ -36,7 +37,7 @@ test('a plugin\'s own folder imports no more of the kernel\'s insides than it di
 
 test('the baseline is what is: a set that shrank is written again', () => {
   const size = (/** @type {ReturnType<typeof allowed>} */ a) => [
-    Object.values(a.doors).flat().length, a.knowsFilm.length, (a.pageReadsPlugins ?? []).length,
+    Object.values(a.doors).flat().length, a.knowsFilm.length, (a.pageReadsPlugins ?? []).length, (a.pageNamesFilm ?? []).length,
     Object.values(a.namesWorkbench).reduce((n, x) => n + x, 0), Object.values(a.pluginImports).flat().length,
   ];
   assert.deepEqual(size(now), size(was), AGAIN);

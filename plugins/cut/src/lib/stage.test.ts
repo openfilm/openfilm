@@ -6,7 +6,7 @@ import { frameAabb, visibleFrame } from './stage-crop.ts';
 import { clipFieldPart, clipFields, compactBox, transformOf } from './stage-clip.ts';
 import { alignShift, distributeShifts, insideFrame, movedOffset, pivotCenter, resizedFrame, scaledLayer, turnedLayer, unionRect, wrapDeg } from './stage-gesture.ts';
 import { layerTarget, recoverableLayers, recoverLayer } from './stage-layers.ts';
-import type { FilmDoc } from '../../../../packages/openfilm/studio/ui/src/lib/film.ts';
+import type { FilmDoc } from '../../../film/src/lib/film.ts';
 
 const close = (actual: number, expected: number, digits = 2) => assert.ok(Math.abs(actual - expected) < 10 ** -digits / 2, `${actual} ≈ ${expected}`);
 const box = { w: 100, h: 50 };
