@@ -43,14 +43,15 @@
   "studio/ui/src/components/ProjectsLibrary.tsx": 3,
   "studio/ui/src/components/library/PublishFlows.tsx": 3,
   "src/browser.mjs": 2,
+  "src/plugins.mjs": 2,
   "src/video-lut.mjs": 2,
   "studio/server/transcripts.mjs": 2,
   "studio/ui/src/components/ProjectLayoutMenu.tsx": 2,
   "studio/ui/src/lib/community-share.ts": 2,
   "studio/ui/src/lib/older-layouts.ts": 2,
+  "studio/ui/src/studio/index.ts": 2,
   "src/doctor.mjs": 1,
   "src/library-words.mjs": 1,
-  "src/plugins.mjs": 1,
   "src/skills.mjs": 1,
   "src/timeline.mjs": 1,
   "src/video-effects.mjs": 1,
@@ -71,7 +72,7 @@
   "studio/ui/src/lib/references.ts": 1,
   "studio/ui/src/lib/workspaces.ts": 1,
   "studio/ui/src/studio/hub.ts": 1,
-  "studio/ui/src/studio/index.ts": 1
+  "studio/ui/src/studio/react.ts": 1
  },
  "pluginImports": {}
 }

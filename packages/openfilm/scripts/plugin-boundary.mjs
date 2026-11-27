@@ -148,7 +148,7 @@ const unreached = uiAll.filter((f) => !shell.has(f) && !by.has(f));
 /* ── the rest of the kernel ──────────────────────────────────────────────── */
 
 /* the film's reading and writing, and film-core.mjs, their public face for plugins' Node code (`openfilm/film-core`) */
-const FILM = /(^|\/)(film-doc|film-core|timeline|closure|ops|person-merge|film-diff|render|look|host)\.mjs$/;
+const FILM = /(^|\/)(film-doc|film-core|timeline|closure|ops|person-merge|film-diff|render|look|host|film-command)\.mjs$/;
 const kernel = [...sources(join(PKG, 'src'), /\.mjs$/), ...sources(join(PKG, 'studio', 'server'), /\.mjs$/), ...sources(join(PKG, 'bin'), /\.mjs$/)];
 /* or names the film's file in its code ('film.html', a path ending in it), which no import shows */
 const NAMES_FILM = /['"`]film\.html['"`]|\/film\.html\b/;
