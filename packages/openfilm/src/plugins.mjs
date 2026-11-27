@@ -47,16 +47,16 @@
  * skill of OpenFilm's own and told which plugins there are to turn on (pluginsOffLine).
  */
 import { readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { pluginsDir } from './plugins-dir.mjs';
 import { setSharedPref, sharedPref } from './locations.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
 
 export { readMcpServers };
 
-/** The plugins that come with OpenFilm, each a folder (OPENFILM_PLUGINS: another folder of them, which a test makes). */
-export const pluginsDir = () => process.env.OPENFILM_PLUGINS || join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins');
+/* the plugins that come with OpenFilm, each a folder (plugins-dir.mjs) */
+export { pluginsDir };
 
 /** Where one of a plugin's skills is: `skills/<name>/` in its folder. @param {string} id @param {string} skill its name @param {string} [dir] */
 export const pluginSkillDir = (id, skill, dir = pluginsDir()) => join(dir, id, 'skills', skill);

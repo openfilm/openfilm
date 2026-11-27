@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isProjectFolder, projectAround } from './project-folder.mjs';
+import { isProjectFolder, projectAround, projectMarks } from './project-folder.mjs';
 
 test('a project is a folder Studio has (its id) or one holding a film; the one around a folder is the nearest above', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-project-folder-'));
@@ -27,4 +27,35 @@ test('a project is a folder Studio has (its id) or one holding a film; the one a
   assert.equal(projectAround(page), null);
   /* nor is a plain folder */
   assert.equal(projectAround(root), null);
+});
+
+test('what marks a project besides its id is what the installed plugins open: none with no plugin, a pattern never', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-project-marks-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cloned = join(root, 'cloned');
+  mkdirSync(cloned, { recursive: true });
+  writeFileSync(join(cloned, 'film.html'), '<!doctype html>');
+  /* no plugin: only Studio's id makes a project */
+  const none = join(root, 'no-plugins');
+  mkdirSync(none);
+  assert.deepEqual(projectMarks(none), []);
+  /* a plugin that opens a file, and one whose `opens` is a pattern or leaves the folder */
+  const some = join(root, 'plugins');
+  for (const [id, opens] of [['boards', ['boards/main.json', 'boards/*.json']], ['odd', ['stage/**', '../out.html', '/abs.html']]]) {
+    mkdirSync(join(some, id), { recursive: true });
+    writeFileSync(join(some, id, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: id, extensions: { 'dev.openfilm': { title: { en: id }, opens } } }));
+  }
+  assert.deepEqual(projectMarks(some), ['boards/main.json']);
+  const saved = process.env.OPENFILM_PLUGINS;
+  t.after(() => { if (saved === undefined) delete process.env.OPENFILM_PLUGINS; else process.env.OPENFILM_PLUGINS = saved; });
+  process.env.OPENFILM_PLUGINS = none;
+  assert.equal(isProjectFolder(cloned), false, 'film.html marks nothing without a plugin that opens it');
+  process.env.OPENFILM_PLUGINS = some;
+  assert.equal(isProjectFolder(cloned), false);
+  mkdirSync(join(cloned, 'boards'));
+  writeFileSync(join(cloned, 'boards', 'main.json'), '{}');
+  assert.equal(isProjectFolder(cloned), true, 'a file a plugin opens makes it one');
+  /* OpenFilm's own: the edit opens film.html, the canvas its board */
+  delete process.env.OPENFILM_PLUGINS;
+  assert.deepEqual(projectMarks(), ['.film/canvas.json', 'film.html']);
 });

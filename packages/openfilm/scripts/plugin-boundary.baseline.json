@@ -21,7 +21,6 @@
   "src/direct.mjs",
   "src/library-search.mjs",
   "src/overrides.mjs",
-  "src/project-folder.mjs",
   "src/seekable.mjs",
   "src/shared.mjs",
   "studio/server/captions.mjs",
