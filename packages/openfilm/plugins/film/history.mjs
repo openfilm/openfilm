@@ -8,7 +8,10 @@
  */
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, folderView, kindOf, merge3, readFilmFile, STUDIO_STATE, unitsOf } from 'openfilm/film-core';
+import {
+  alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, filmReplaced, folderView, kindOf, merge3, readFilmFile, settleFiles, settleProjectFilm,
+  STUDIO_STATE, unitsOf,
+} from 'openfilm/film-core';
 import { TOOL_DIR } from 'openfilm/plugin-server';
 
 /* what a page may draw with */
@@ -60,6 +63,16 @@ export function mergeFilm(base, ours, theirs) {
 export const history = {
   kept: (root) => filmClosure(folderView(root)),
   state: STUDIO_STATE,
+  /* before a version is saved: a write of an agent's not merged yet is merged first, so the version has the person's
+     edits (person-edits.mjs) */
+  async settle(root) {
+    await settleProjectFilm(root);
+    await settleFiles(root);
+  },
+  /* film.html put back as a version had it: the person's edits kept over agents' writes are let go */
+  replaced(root, paths) {
+    if (!paths || paths.includes(FILM_FILE)) filmReplaced(root);
+  },
   async summary({ before, after, paths }) {
     const was = clipsOf((await before(FILM_FILE)) ?? '');
     const now = clipsOf((await after(FILM_FILE)) ?? '');

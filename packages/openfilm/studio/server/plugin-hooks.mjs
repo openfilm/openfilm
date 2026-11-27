@@ -20,6 +20,12 @@
  *   merge                 { [pattern]: (base, ours, theirs) => { text, clash } | null }   how a file it opens merges
  *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
  *                                            what is there now; null when it cannot, and the lines are merged then
+ *   settle(root)          before a version is saved: what it has of the folder not settled yet settled (the film
+ *                                            library's: an agent's write merged with the person's edits), so the
+ *                                            version has them
+ *   replaced(root, paths) its files put back as a version had them (`paths`, null: the whole folder): what it kept of
+ *                                            them before is let go (the person's edits of the film, kept over agents'
+ *                                            writes)
  *
  * Beside `history`, its `watch` (watch.mjs Follow) is a file of the project it follows on its own, which Studio's watch
  * of the project settles and tells its pages of (the film library's film.html), and its `opened(root, { folder })` → object says what it adds to a project as its page opens it, merged
@@ -46,6 +52,8 @@ import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
  *   lost?: (root: string, o: { held: (path: string) => Promise<boolean> }) => Promise<boolean>,
  *   restorable?: readonly string[],
  *   merge?: Record<string, MergeDriver>,
+ *   settle?: (root: string) => Promise<unknown>,
+ *   replaced?: (root: string, paths: readonly string[] | null) => void,
  * }} HistoryHooks
  */
 

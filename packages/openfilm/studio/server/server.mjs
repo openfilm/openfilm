@@ -24,7 +24,7 @@ import { pipeline } from 'node:stream';
 import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
+import { pageClipLook, readProjectFilm } from './film.mjs';
 import { compoundOuter } from './parts.mjs';
 import { COVERS, PARTS, compoundFolder, srcInto } from './compound.mjs';
 import { readPage, writePage } from './page-text.mjs';
@@ -62,7 +62,7 @@ import { projectMissing } from './project-presence.mjs';
 import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { FILM_PAGE, PageFrameError, closePageFrames, compoundSound, filmPoster, pageFacts, pageFrame } from './pageframes.mjs';
-import { openedByPlugins, watchedByPlugins } from './plugin-hooks.mjs';
+import { historyHooks, openedByPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { COVER_FRAME_W, CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
 import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
@@ -1499,9 +1499,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       if (history[0] === 'save' && req.method === 'POST') {
         const { message } = /** @type {{ message?: string }} */ (await readJson(req));
-        /* a write of the agent's not merged yet is merged first, so the version has the person's edits */
-        await settleProjectFilm(project.path);
-        await personEdits.settleFiles(project.path);
+        /* what the plugins have of the folder not settled yet is settled first (plugin-hooks.mjs `settle`), so the version has it */
+        for (const hooks of await historyHooks()) await hooks.settle?.(project.path);
         const sha = await saveVersion(project.path, { message: String(message ?? ''), onProgress: onProgress('save') });
         historyChanged(project.path);
         return json(res, 200, { commit: sha });
@@ -1514,27 +1513,27 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, done);
       }
       if (history[0] === 'discard' && req.method === 'POST') {
-        /* the folder goes back as a version had it: the person's edits before are not kept over it */
-        personEdits.filmReplaced(project.path);
+        /* the folder goes back as a version had it: what the plugins kept of it before is let go (`replaced`) */
+        for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
         const done = await discardChanges(project.path, { onProgress: onProgress('discard') });
         folderMoved(project.path);
-        return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
+        return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
       }
       if (history[0] === 'checkout' && req.method === 'POST') {
         const { commit: target, discard } = /** @type {{ commit?: string, discard?: boolean }} */ (await readJson(req));
-        personEdits.filmReplaced(project.path);
+        for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
         const done = await checkoutVersion(project.path, String(target ?? ''), { discard: discard === true, onProgress: onProgress('checkout') });
         folderMoved(project.path);
         /* `missing`: media of that version history no longer has (left as it is in the folder); `kept`: files the
            trash would not take (left where they are, the version checked out around them) */
-        return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
+        return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
       }
       if (history[0] === 'film' && history.length === 1 && req.method === 'POST') {
         const { commit: target } = /** @type {{ commit?: string }} */ (await readJson(req));
-        personEdits.filmReplaced(project.path);
+        for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
         const done = await restoreLost(project.path, String(target ?? ''), { onProgress: onProgress('restore') });
         historyChanged(project.path, { moved: true });
-        return json(res, 200, { ...done, ...(await readProjectFilm(project.path)) });
+        return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
       }
       /* an agent's turns (history-turns.mjs): kept by the app as each settles, listed (its chat offers Undo on those), undone */
       if (history[0] === 'turns' && history.length === 1 && req.method === 'GET') return json(res, 200, { turns: await turnsKept(project.path) });
@@ -1543,8 +1542,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, await keepTurn(project.path, history[1], { agent, session, files: files ?? [] }));
       }
       if (history[0] === 'turns' && history.length === 3 && history[2] === 'undo' && req.method === 'POST') {
-        /* film.html about to be put back: Studio takes what is written for its own, not an agent's write to merge */
-        const done = await undoTurn(project.path, history[1], { replacing: (paths) => { if (paths.includes(FILM_FILE)) personEdits.filmReplaced(project.path); } });
+        /* files about to be put back: the plugins that keep something of them let it go (plugin-hooks.mjs `replaced`) */
+        const told = await historyHooks();
+        const done = await undoTurn(project.path, history[1], { replacing: (paths) => { for (const hooks of told) hooks.replaced?.(project.path, paths); } });
         /* plugins' state put back (a canvas's boards) is outside the folder's watch: the workbenches that show it read it again */
         if (done.state.length) watchers.emit(project.path, { type: 'restored', paths: done.state });
         return json(res, 200, { ok: true, ...done });
