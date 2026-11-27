@@ -6,7 +6,7 @@
  * told of it asks Studio for (`{ find, token }`, answered `{ found, root }`).
  */
 import { parentPort, workerData } from 'node:worker_threads';
-import { listenLocal } from '../../src/host.mjs';
+import { listenLocal } from '../../src/listen-local.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { filmServer } from './pages.mjs';
 import { markUndecoded } from './proxies.mjs';

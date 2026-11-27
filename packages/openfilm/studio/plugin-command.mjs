@@ -15,7 +15,7 @@
  *   lookProject, runLook       a plugin's look run as the convention says (`openfilm <plugin> look …`): the project it
  *                              works on, and the look given what was asked (LookArgs), its findings printed
  *   launch, serve, open        a browser launched as OpenFilm draws films, a film's folder served to it, and a film
- *                              opened in one once it is ready (host.mjs; shared.mjs's open)
+ *                              opened in one once it is ready (browser.mjs, host.mjs; shared.mjs's open)
  *   render(args, opts)         a film rendered to a video, as `openfilm render` renders one (render.mjs)
  *   mediaFacts(file)           a media file's facts, as ffprobe tells them: its length, its picture's size, its sound
  *   ffmpeg(args, opts), kill   ffmpeg run (a time limit, a folder, its frames counted), a process stopped with its children
@@ -30,7 +30,8 @@ export { agentWho, ensureStudio, post } from './client.mjs';
 export { UsageError, ffmpeg, kill, open } from '../src/shared.mjs';
 export { projectAround } from '../src/project-folder.mjs';
 export { lookProject, runLook } from '../src/plugin-look.mjs';
-export { launch, mediaFacts, serve } from '../src/host.mjs';
+export { launch } from '../src/browser.mjs';
+export { mediaFacts, serve } from '../src/host.mjs';
 export { render } from '../src/render.mjs';
 
 export const OPENFILM_BIN = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));

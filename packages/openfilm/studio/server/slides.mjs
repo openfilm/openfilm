@@ -6,7 +6,7 @@
  * speaker notes), zipped with zip.mjs: no library. The PDF is Chromium's own printing of a page with one picture per
  * sheet, each sheet the picture's size.
  */
-import { launch } from '../../src/host.mjs';
+import { launch } from '../../src/browser.mjs';
 import { zipFiles } from './zip.mjs';
 
 /** @typedef {{ jpeg: Buffer, w: number, h: number, label: string }} SlidePage */

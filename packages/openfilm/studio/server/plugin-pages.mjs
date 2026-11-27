@@ -39,7 +39,8 @@ import { mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { folderFiles, listenLocal } from '../../src/host.mjs';
+import { folderFiles } from '../../src/host.mjs';
+import { listenLocal } from '../../src/listen-local.mjs';
 import { replaceFile, tempPath } from './atomic.mjs';
 import { ownHost, servable } from './pages.mjs';
 

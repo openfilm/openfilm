@@ -28,6 +28,7 @@
   "exports": {
     "./film-doc": "./src/film-doc.mjs",
     "./host": "./src/host.mjs",
+    "./browser": "./src/browser.mjs",
     "./engine": "./src/engine.mjs",
     "./shared": "./src/shared.mjs",
     "./look": "./src/look.mjs",

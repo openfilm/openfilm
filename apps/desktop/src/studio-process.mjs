@@ -31,7 +31,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount } from 'openfilm/desktop-account';
-import { launch } from 'openfilm/host';
+import { launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
 import { nodeProgram } from 'openfilm/node-program';
 

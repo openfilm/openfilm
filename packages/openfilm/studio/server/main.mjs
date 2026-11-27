@@ -34,7 +34,7 @@ if (process.env.OPENFILM_STUDIO_WORKER !== '1') await supervise();
 
 const { startStudio } = await import('./server.mjs');
 const { closePageFrames } = await import('./pageframes.mjs');
-const { closeBrowsers } = await import('../../src/host.mjs');
+const { closeBrowsers } = await import('../../src/browser.mjs');
 const { recordProblem } = await import('../../src/problems.mjs');
 
 /* A browser's pipe that breaks (Playwright then throws where nothing can catch it) ends only the work on that browser:

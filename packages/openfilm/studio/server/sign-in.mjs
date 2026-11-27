@@ -17,7 +17,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
-import { listenLocal } from '../../src/host.mjs';
+import { listenLocal } from '../../src/listen-local.mjs';
 
 /**
  * @typedef {{ page: string, token: string, revoke: string }} SignIn the provider's connect page, where a code is

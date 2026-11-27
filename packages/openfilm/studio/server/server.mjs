@@ -78,7 +78,7 @@ import { addLibraryAsset, assetCatalog, assetUsage, filmAssets, catalogListing, 
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
 import { FILM_FILE, clipKind, isPage, soundOnly } from '../../src/film-doc.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
-import { listenLocal } from '../../src/host.mjs';
+import { listenLocal } from '../../src/listen-local.mjs';
 import { captionTrackRoutes } from './caption-tracks.mjs';
 import { binDelete, binList, binRestore, recycle } from './recycle-bin.mjs';
 import { allowProjectSkill, appIconIn, revocationOf, revokedNow, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';

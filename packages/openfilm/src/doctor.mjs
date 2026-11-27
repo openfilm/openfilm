@@ -122,7 +122,7 @@ const size = (bytes) => (bytes < 1e6 ? `${Math.round(bytes / 1e3)} kB` : bytes <
  * @returns {Promise<{ version: string, renderer: string | null, chipVideo: string[] } | null>}
  */
 async function filmBrowser() {
-  const { launch } = await import('./host.mjs');
+  const { launch } = await import('./browser.mjs');
   let browser;
   try { browser = await launch(); }
   catch (e) { if (/Executable doesn't exist/.test(String(/** @type {Error} */ (e).message))) return null; throw e; }
