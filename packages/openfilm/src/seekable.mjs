@@ -42,8 +42,8 @@ const PART_JOIN_S = 2;
     plays, else copied scaled down to fit. */
 const MAX_SIDE = 4096;
 /** Changing how copies are made makes new ones (3: a VP9's or an HEVC's alpha was not seen, and its copy was without it;
-    4: the encoder kept frame times on a grid of its frame rate, so a video at 30.3 frames a second, as screen and
-    meeting recordings are, lost a frame in ten in its copy and showed the rest late, by seconds after a minute). */
+    4: the encoder put frame times on a grid of its frame rate, so footage whose frames are not on it (30.3 a second, as
+    screen and meeting recordings are) had nearly every frame moved, by up to a frame: the one next to it was shown). */
 const VERSION = 4;
 /** A copy on the graphics chip that writes nothing for this long has hung (VideoToolbox does on some virtual Macs):
     stopped, and made on the processor. */
@@ -457,47 +457,10 @@ async function makeCopy(file, out, need, signal, fine = false) {
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
     await encode([...decoding, ...trim, '-i', file], coding, part, chip, graded ? { cwd: dirname(out) } : {});
   };
-  /**
-   * The parts of a long file (need.parts), each encoded with its own frames' times, then put one after another in the
-   * copy, each where it is in the file: between two parts the copy holds the frame before (never asked for: the film
-   * plays only these parts). With the file's first frame and its last, it begins where the file does and is as long.
-   * @param {string[]} coding @param {string[]} decoding @param {boolean} chip
-   */
-  const encodeParts = async (coding, decoding, chip) => {
-    const seconds = need.seconds ?? Infinity;
-    const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
-    const spans = joinSpans([...(need.parts ?? []), ...ends]);
-    /* each part from the frame at or after its start, read from the packets there (not decoded): its times are the
-       file's, so the copy's offsets come to each part's first frame exactly */
-    const firsts = await Promise.all(spans.map(async ([a]) => {
-      const at = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%${a + 3}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']))
-        .trim().split('\n').map(Number).filter((t) => Number.isFinite(t) && t >= a - 1e-6);
-      return at.length ? Math.min(...at) : null;
-    }));
-    /* at least a frame each: a part shorter than its first frame's length would write nothing */
-    const kept = spans.flatMap(([, b], i) => (firsts[i] == null ? [] : [{ from: /** @type {number} */ (firsts[i]), to: Math.max(b, /** @type {number} */ (firsts[i]) + 0.05) }]));
-    if (!kept.length) throw new Error('no frames in the parts');
-    const work = mkdtempSync(join(tmpdir(), 'openfilm-parts-'));
-    try {
-      const queue = kept.map((_, i) => i);
-      const one = async () => {
-        for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
-          const { from, to } = kept[i];
-          /* no B-frames: their order put back across the parts' joins, the browser waited seconds for a frame it never showed */
-          await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`), chip);
-        }
-      };
-      /* three at a time on the chip, two on the processor (each keeps several cores busy) */
-      await Promise.all(Array.from({ length: Math.min(kept.length, chip ? 3 : 2) }, one));
-      /* each part is said to last until the next one's first frame, in whole microseconds, so its offset in the copy
-         comes to that frame's time in the file */
-      const us = kept.map((s) => Math.round(/** @type {number} */ (s.from) * 1e6));
-      writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...kept.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < kept.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
-      await encode(['-f', 'concat', '-safe', '0', '-i', join(work, 'parts.ffconcat')], ['-c', 'copy'], part, false);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  };
+  /* the parts of a long file (need.parts): each encoded with its own frames' times (writeParts); the join copied */
+  const encodeParts = (/** @type {string[]} */ coding, /** @type {string[]} */ decoding, /** @type {boolean} */ chip) =>
+    writeParts(file, part, { parts: need.parts ?? [], seconds: need.seconds, coding, decoding, together: chip ? 3 : 2,
+      encode: (input, how, out) => encode(input, how, out, chip && !(how[0] === '-c' && how[1] === 'copy')) });
   /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder: it never fails
      the render that asked for the copy */
   const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
@@ -521,6 +484,51 @@ async function makeCopy(file, out, need, signal, fine = false) {
       if (i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? '')) { drop(); return 'failed'; }
       await new Promise((r) => setTimeout(r, i * 100));
     }
+  }
+}
+
+/**
+ * `parts` of `file` (source seconds, as partsOf gives them) written to `target`, an MP4 whose every frame is where it is
+ * in the file: each part encoded on its own with its frames' times (`-copyts`), from the frame at or after its start
+ * (read from the packets there, not decoded), then the parts put one after another, each said to last until the next
+ * one's first frame (in whole microseconds, so its offset comes to that frame's time exactly). Between two parts it
+ * holds the frame before: what plays only these parts never sees it. With the file's first frame and its last, it
+ * begins where the file does and is as long. No B-frames: their order put back across the joins kept a browser waiting
+ * seconds for a frame it never showed. `encode(input, coding, out)` runs one ffmpeg: `input` its options and `-i`,
+ * `coding` its output options (the picture's encoding, then the part's own), into `out`; `together` parts at once;
+ * `onPart` told the share of parts written.
+ * @param {string} file @param {string} target
+ * @param {{ parts: [number, number][], seconds?: number, coding: string[], decoding?: string[], together?: number,
+ *   encode: (input: string[], coding: string[], out: string) => Promise<unknown>, onPart?: (share: number) => void }} how
+ */
+export async function writeParts(file, target, { parts, seconds = Infinity, coding, decoding = [], together = 2, encode, onPart }) {
+  const ends = /** @type {[number, number][]} */ (Number.isFinite(seconds) ? [[0, 0.1], [Math.max(0, seconds - 0.3), seconds]] : [[0, 0.1]]);
+  const spans = joinSpans([...parts, ...ends]);
+  const firsts = await Promise.all(spans.map(async ([a]) => {
+    const at = (await probe(file, ['-select_streams', 'v:0', '-read_intervals', `${a}%${a + 3}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']))
+      .trim().split('\n').map(Number).filter((t) => Number.isFinite(t) && t >= a - 1e-6);
+    return at.length ? Math.min(...at) : null;
+  }));
+  /* at least a frame each: a part shorter than its first frame's length would write nothing */
+  const kept = spans.flatMap(([, b], i) => (firsts[i] == null ? [] : [{ from: /** @type {number} */ (firsts[i]), to: Math.max(b, /** @type {number} */ (firsts[i]) + 0.05) }]));
+  if (!kept.length) throw new Error('no frames in the parts');
+  const work = mkdtempSync(join(tmpdir(), 'openfilm-parts-'));
+  try {
+    const queue = kept.map((_, i) => i);
+    let written = 0;
+    const one = async () => {
+      for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+        const { from, to } = kept[i];
+        await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`));
+        onPart?.(++written / kept.length);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(kept.length, together)) }, one));
+    const us = kept.map((k) => Math.round(k.from * 1e6));
+    writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...kept.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < kept.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
+    await encode(['-f', 'concat', '-safe', '0', '-i', join(work, 'parts.ffconcat')], ['-c', 'copy'], target);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
 }
 

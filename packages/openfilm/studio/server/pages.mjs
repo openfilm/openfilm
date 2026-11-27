@@ -33,7 +33,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { readPrefs } from './prefs.mjs';
-import { onUndecoded, readyProxy, undecodable, undecodedNow } from './proxies.mjs';
+import { onUndecoded, partsProxy, readyProxy, undecodable, undecodedNow } from './proxies.mjs';
 import { gradedCopy, gradeSoon, madeCopy } from '../../src/seekable.mjs';
 import { isPreviewKey, previewDir } from './preview-cache.mjs';
 import { MediaError, probe, soundOf } from './derived.mjs';
@@ -162,7 +162,11 @@ export function filmServer({ editorOrigin, rootOf }) {
       if (graded) return graded;
       const { proxies } = readPrefs();
       const rel = relative(root, file).split(sep).join('/');
-      return (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
+      /* the part a clip plays (`?of-time=from,to`, timeline.mjs): from a proxy of the film's parts of a long video
+         when the part is in it (proxies.mjs partsProxy) */
+      const time = query?.get('of-time')?.split(',').map(Number);
+      const parts = proxies.on && time?.length === 2 && time.every(Number.isFinite) ? partsProxy(root, rel, proxies.height, time[0], time[1]) : null;
+      return parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
     },
     /* a video graded by LUTs: its graded copy begun in the project's cache, the preview playing it as it is meanwhile */
     grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time) => gradeSoon(file, luts, root, time),

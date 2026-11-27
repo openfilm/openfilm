@@ -14,7 +14,7 @@
  * through the wiring, when the operation runs.
  */
 import * as React from 'react';
-import { api, PREFS_EVENT, type MediaMade, type MissingMedia } from '@/api';
+import { api, PREFS_EVENT, projectEvents, type MediaMade, type MissingMedia } from '@/api';
 import { useT } from '@/i18n';
 import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
@@ -152,7 +152,15 @@ export function useProjectFrame(projectId: string) {
     };
     askProxies.current = () => { window.clearTimeout(timer); void ask(); };
     void ask();
-    return () => { alive = false; window.clearTimeout(timer); askProxies.current = null; };
+    /* the film changed: a long video's proxy is of the parts the film plays (studio/server/proxies.mjs), asked for
+       again a moment after the changes stop, so the parts it plays now get theirs */
+    let filmTimer = 0;
+    const stopFilm = projectEvents(projectId, (event) => {
+      if (event.type !== 'film') return;
+      window.clearTimeout(filmTimer);
+      filmTimer = window.setTimeout(() => { if (alive) askProxies.current?.(); }, 1500);
+    });
+    return () => { alive = false; window.clearTimeout(timer); window.clearTimeout(filmTimer); stopFilm(); askProxies.current = null; };
   }, [rawListing, projectId, prefsTick]);
   const listing = React.useMemo<MediaListing | null>(
     () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made) : null),

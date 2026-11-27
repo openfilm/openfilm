@@ -18,27 +18,38 @@
  *
  * A proxy is kept for as long as it is used: each says when it was last used and what it is a proxy of, and the ones no
  * one used for a month, or whose footage changed since, are swept away (sweepProxies, src/cache-sweep.mjs).
+ *
+ * A video longer than LONG_S of which the film plays some parts (an hour's interview, a meeting's recording) gets a
+ * proxy of those parts alone (its frames where they are in the file, src/seekable.mjs writeParts): seconds to make
+ * where all of it took minutes and a gigabyte, beside an export begun meanwhile. The preview asks for a clip's video
+ * with the part it plays (`?of-time=`, timeline.mjs), and is given this proxy only when the part is in it (partsProxy):
+ * a clip moved past it plays its file until the film's new parts have theirs. It goes a day after its last use.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
-import { decodedAnywhere } from '../../src/seekable.mjs';
+import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
 import { keyGap, probe } from './derived.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
 
-/** Changing how proxies are made makes new ones. */
-const VERSION = 2;
+/** Changing how proxies are made makes new ones (3: the encoder put frame times on a grid of its frame rate, so footage
+    whose frames are not on it (30.3 a second, as screen and meeting recordings are) had nearly every frame moved in its
+    proxy, by up to a frame: the preview showed the one next to the frame an export draws). */
+const VERSION = 3;
 /** Decoded at full speed by every browser, 8-bit: light enough as it is, up to 1080p. */
 const LIGHT_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);
 const LIGHT_PIXFMTS = new Set(['yuv420p', 'yuvj420p']);
 /** A key frame every half second. */
 const GOP_S = 0.5;
+/** A video longer than this gets a proxy of the parts the film plays of it (when they come to no more than this), not
+    of all of it. */
+const LONG_S = 10 * 60;
 
 /** Key frames further apart than this (s) make a scrub slow: each seek decodes from the one before it. */
 const SLOW_GOP_S = 0.5;
@@ -130,14 +141,51 @@ export function readyProxy(/** @type {string} */ root, /** @type {string} */ rel
   } catch { return null; }
 }
 
+/** The name of a proxy of `parts` of a video (its base, proxyFile). @param {string} base @param {[number, number][]} parts */
+const partsName = (base, parts) => `${base}-p${createHash('sha1').update(JSON.stringify(parts)).digest('hex').slice(0, 8)}`;
+
+/** @type {Map<string, { at: number, found: { file: string, parts: [number, number][] }[] }>} each video's proxies of parts, as last looked for (by its base) */
+const partsSeen = new Map();
+/**
+ * A proxy of parts of `rel` at `height` holding all of [`from`, `to`] (source seconds: the part a clip plays), when one
+ * is made; else null. Each says its parts in its note. Asked on every request a playing clip makes: what is in the
+ * folder is looked at again two seconds on. One found is said to be used.
+ * @param {string} root @param {string} rel @param {number} height @param {number} from @param {number} to
+ */
+export function partsProxy(root, rel, height, from, to) {
+  try {
+    const { base, note } = proxyFile(root, rel, height);
+    let seen = partsSeen.get(base);
+    if (!seen || Date.now() - seen.at > 2000) {
+      const dir = proxiesDir(root), name = `${basename(base)}-p`;
+      /** @type {{ file: string, parts: [number, number][] }[]} */
+      const found = [];
+      for (const entry of readdirSync(dir)) {
+        if (!entry.startsWith(name) || !/^[0-9a-f]{20}-p[0-9a-f]{8}\.mp4$/.test(entry)) continue;
+        try {
+          const parts = JSON.parse(readFileSync(join(dir, `${entry}.used`), 'utf8')).parts;
+          if (Array.isArray(parts)) found.push({ file: join(dir, entry), parts });
+        } catch { /* its note not written yet */ }
+      }
+      seen = { at: Date.now(), found };
+      partsSeen.set(base, seen);
+    }
+    const hit = seen.found.find(({ parts }) => parts.some(([a, b]) => from >= a - 1e-3 && to <= b + 1e-3));
+    if (!hit || !existsSync(hit.file)) return null;
+    markUsed(hit.file, { ...note, parts: hit.parts });
+    return hit.file;
+  } catch { return null; }
+}
+
 const KEPT = {
-  copy: /^[0-9a-f]{20}\.(?:mp4|webm)$/,
-  /* a proxy while it is written (make) */
-  part: /^[0-9a-f]{20}\.(?:mp4|webm)\.part\.(?:mp4|webm)$/,
+  copy: /^[0-9a-f]{20}(?:-p[0-9a-f]{8})?\.(?:mp4|webm)$/,
+  /* a proxy while it is written (make, makeParts) */
+  part: /^[0-9a-f]{20}(?:-p[0-9a-f]{8})?\.(?:mp4|webm)\.part\.(?:mp4|webm)$/,
   /* made by an older way of making proxies, or of a file that is there and no longer the one it was made from (gone,
-     it may only be on a disk that is not plugged in: not told from a file removed) */
+     it may only be on a disk that is not plugged in: not told from a file removed); one of some parts is for the film
+     as it was, and goes once a day passes unused */
   stale: (/** @type {Record<string, unknown>} */ note) => {
-    if (Number(note.v) < VERSION) return true;
+    if (Number(note.v) < VERSION || Array.isArray(note.parts)) return true;
     if (typeof note.file !== 'string') return false;
     try {
       const now = sourceNote(note.file, statSync(note.file));
@@ -259,14 +307,16 @@ export async function playChecks(root, rels) {
 /**
  * What the preview needs for the project's videos `rels` at `height`: a proxy made for each heavy one while proxies are
  * `on`, and for each the editor's browser does not decode (`undecoded`, remembered for the rest of this launch) on or
- * off, those first (asked for when not made yet). Returns the state of each; the others are left out.
+ * off, those first (asked for when not made yet). Returns the state of each; the others are left out. `played`: what
+ * the film plays of each video (source seconds, `[from, to]` each; null for all of it), for a proxy of the parts of a
+ * long one (LONG_S).
  * @param {string} root @param {string[]} rels @param {number} height
- * @param {{ on?: boolean, undecoded?: string[] }} [options]
+ * @param {{ on?: boolean, undecoded?: string[], played?: Map<string, [number, number][] | null> }} [options]
  * @returns {Promise<Record<string, ProxyState>>}
  */
-export async function ensureProxies(root, rels, height, { on = true, undecoded: told = [] } = {}) {
+export async function ensureProxies(root, rels, height, { on = true, undecoded: told = [], played } = {}) {
   lighten = on;
-  return queueProxies(root, rels, height, on, told);
+  return queueProxies(root, rels, height, on, told, played);
 }
 
 /** A direct player's compatibility copy, independent of the timeline's performance setting. */
@@ -275,8 +325,8 @@ export async function ensurePlayback(/** @type {string} */ root, /** @type {stri
   return states[rel] ?? { state: 'failed', needed: true };
 }
 
-/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told */
-async function queueProxies(root, rels, height, on, told) {
+/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] */
+async function queueProxies(root, rels, height, on, told, played) {
   /** @type {Record<string, ProxyState>} */
   const states = Object.create(null);
   for (const rel of rels) {
@@ -294,16 +344,33 @@ async function queueProxies(root, rels, height, on, told) {
     if (!needed && !(on && (heavy(facts) || await slowToScrub(root, rel, facts)))) continue;
     const mark = needed ? { needed: /** @type {const} */ (true) } : {};
     if (existsSync(out)) { markUsed(out, note); states[rel] = { state: 'ready', ...mark }; continue; }
+    const seconds = Number(facts.duration) > 0 ? Number(facts.duration) : 0;
+    /* a long video the film plays parts of, which the editor's browser decodes as it is: a proxy of those parts (a clip
+       past them plays its file, partsProxy) */
+    const wanted = !needed && !alpha && seconds > LONG_S && played?.get(rel) ? partsOf(/** @type {[number, number][]} */ (played.get(rel)), seconds) : null;
+    const parts = wanted && wanted.reduce((n, [a, b]) => n + b - a, 0) <= LONG_S ? wanted : null;
+    const target = parts ? `${partsName(base, parts)}.mp4` : out;
+    const said = parts ? { ...note, parts } : note;
+    if (parts) {
+      /* the film's parts as they were: one not begun is not made, one being made is stopped */
+      for (const [key, other] of jobs) {
+        if (key === target || !key.startsWith(`${base}-p`)) continue;
+        jobs.delete(key);
+        other.stop?.abort();
+      }
+      if (existsSync(target)) { markUsed(target, said); states[rel] = { state: 'ready' }; continue; }
+    }
     /* asked for once; one that failed (footage ffmpeg cannot read) is said, not tried again and again */
-    let job = jobs.get(out);
+    let job = jobs.get(target);
     if (!job) {
       const size = proxySize(Number(facts.width), Number(facts.height), height);
       const fps = Number(facts.fps) > 0 ? Number(facts.fps) : 30;
-      const seconds = Number(facts.duration) > 0 ? Number(facts.duration) : 0;
       /** @type {ProxyState & { make?: (signal: AbortSignal) => Promise<void> }} */
       const fresh = { state: 'waiting' };
-      fresh.make = (signal) => proxy(abs, out, size, fps, seconds, String(facts.codec), alpha, (ratio) => { fresh.ratio = ratio; }, signal).then(() => markUsed(out, note));
-      jobs.set(out, fresh);
+      const progress = (/** @type {number} */ ratio) => { fresh.ratio = ratio; };
+      fresh.make = (signal) => (parts ? partsProxyOf(abs, target, size, fps, seconds, String(facts.codec), parts, progress, signal)
+        : proxy(abs, out, size, fps, seconds, String(facts.codec), alpha, progress, signal)).then(() => { markUsed(target, said); partsSeen.delete(base); });
+      jobs.set(target, fresh);
       job = fresh;
     }
     if (needed) job.needed = true;
@@ -348,6 +415,58 @@ async function proxy(abs, out, size, fps, seconds, codec, alpha, progress, signa
 }
 
 /**
+ * Make a proxy of `parts` of a video (src/seekable.mjs writeParts), the way proxy makes one of all of it: decoded and
+ * written on the graphics chip when it can, else (or when it fails) by x264. Its picture alone: the timeline's sound
+ * is the file's. Stopped by `signal`.
+ * @param {string} abs @param {string} out @param {{ w: number, h: number }} size @param {number} fps @param {number} seconds
+ * @param {string} codec the footage's @param {[number, number][]} parts @param {(ratio: number) => void} progress @param {AbortSignal} signal
+ */
+async function partsProxyOf(abs, out, size, fps, seconds, codec, parts, progress, signal) {
+  const chip = await hardwareEncoder('h264', await encoders());
+  const run = (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding, low = false) => makeParts(abs, out, size, fps, seconds, parts, progress, encoder, decoding, signal, low);
+  if (chip && processorDecodes(codec)) {
+    try { return await run(chip, [], true); } catch (e) { if (signal.aborted) throw e; }
+  }
+  await onTheChip(chip, (encoder, decoding) => run(encoder, decoding), signal);
+}
+
+/**
+ * Make one proxy of parts of a video: each part through ffmpeg (writeParts), the whole through a hidden name, renamed
+ * once whole. As make does: `encoder` the chip's or null for x264, `decoding` the chip's input options, `low` at low
+ * priority.
+ * @param {string} abs @param {string} out @param {{ w: number, h: number }} size @param {number} fps @param {number} seconds
+ * @param {[number, number][]} parts @param {(ratio: number) => void} progress @param {string | null} encoder @param {string[]} decoding
+ * @param {AbortSignal} signal @param {boolean} low
+ */
+async function makeParts(abs, out, size, fps, seconds, parts, progress, encoder, decoding, signal, low) {
+  mkdirSync(join(out, '..'), { recursive: true });
+  const part = `${out}.part.mp4`;
+  const gop = Math.max(1, Math.round(fps * GOP_S));
+  const coding = ['-vf', `scale=${size.w}:${size.h}`, ...(encoder
+    ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, Math.max(2e6, size.w * size.h * fps * 0.1), { gop }), ...h264ColorTags(await colorTagsOf(abs))]
+    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'])];
+  /** @param {string[]} input @param {string[]} how @param {string} target */
+  const run = (input, how, target) => new Promise((done, fail) => {
+    const copied = how[0] === '-c' && how[1] === 'copy';
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...input, '-map', '0:V:0', '-an', '-sn', '-dn',
+      ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', 'demux']), ...how, target], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, signal });
+    if (low) try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* left as it is */ }
+    let err = '';
+    proc.stderr.on('data', (d) => { err += d; });
+    let stopped = /** @type {Error | null} */ (null);
+    proc.on('error', (e) => { if (proc.pid === undefined) fail(e); else stopped = e; });
+    proc.on('close', (code) => (!stopped && code === 0 ? done(undefined) : fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`))));
+  });
+  try {
+    await writeParts(abs, part, { parts, seconds, coding, decoding, together: 2, encode: run, onPart: (share) => progress(Math.min(0.99, share)) });
+    renameSync(part, out);
+  } catch (e) {
+    try { rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the next run writes over it */ }
+    throw e;
+  }
+}
+
+/**
  * Make one proxy: through a hidden name, renamed once whole. ffmpeg turns a turned video upright (as it is shown),
  * which is the size asked for. `encoder`: the graphics chip's (about x264's quality at crf 23), with the source's
  * color tags, which it keeps only when told them; null for x264. `decoding`: the input options that decode on the chip.
@@ -366,7 +485,7 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
     : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p'];
   return new Promise((done, fail) => {
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...decoding, '-i', abs,
-      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-vf', `scale=${size.w}:${size.h}`, ...codec,
+      '-map', '0:V:0', '-map', '0:a?', '-sn', '-dn', '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-vf', `scale=${size.w}:${size.h}`, ...codec,
       ...(alpha ? ['-c:a', 'libopus'] : ['-c:a', 'aac', '-profile:a', 'aac_low', '-movflags', '+faststart']),
       '-ac', '2', '-b:a', '160k', '-progress', 'pipe:1', '-nostats', part], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
     if (low) try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* left as it is */ }

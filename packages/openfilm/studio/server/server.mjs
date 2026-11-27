@@ -1673,20 +1673,25 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { proxies } = readPrefs();
       const { undecoded } = /** @type {{ undecoded?: unknown }} */ (await readJson(req));
       const paths = new Set((await listFiles(project.path)).files.filter((f) => f.kind === 'video').map((f) => f.path));
-      /* the footage most of the film's clips play first: its proxy is made first, the one a scrub needs most */
+      /* the footage most of the film's clips play first: its proxy is made first, the one a scrub needs most. What
+         they play of each (a long video gets a proxy of those parts, proxies.mjs): each clip's `#t=`, null for all */
       const uses = new Map();
-      for (const track of /** @type {{ clips: { src: string }[] }[]} */ ((await readProjectFilm(project.path).catch(() => null))?.doc?.tracks ?? [])) {
+      /** @type {Map<string, [number, number][] | null>} */
+      const played = new Map();
+      for (const track of /** @type {{ clips: { src: string, time?: number[] }[] }[]} */ ((await readProjectFilm(project.path).catch(() => null))?.doc?.tracks ?? [])) {
         for (const clip of track.clips) {
           let path = String(clip.src).split(/[?#]/)[0].replace(/^(?:\.\/)+/, '');
           if (!paths.has(path)) try { path = decodeURIComponent(path); } catch { /* as written */ }
           if (clipKind(path) !== 'video' || !servable(project.path, path)) continue;
           paths.add(path);
           uses.set(path, (uses.get(path) ?? 0) + 1);
+          const time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
+          if (played.get(path) !== null) played.set(path, time ? [...(played.get(path) ?? []), time] : null);
         }
       }
       const videos = [...paths].sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0));
       const told = Array.isArray(undecoded) ? undecoded.filter((rel) => typeof rel === 'string' && paths.has(rel)) : [];
-      const states = await ensureProxies(project.path, videos, proxies.height, { on: proxies.on, undecoded: told });
+      const states = await ensureProxies(project.path, videos, proxies.height, { on: proxies.on, undecoded: told, played });
       return json(res, 200, { on: proxies.on, height: proxies.height, states, checks: await playChecks(project.path, videos) });
     }
     if (rest === 'playback' && (req.method === 'GET' || req.method === 'POST')) {

@@ -123,10 +123,11 @@ test('a video whose frames are not on its frame rate\'s grid (30.3 a second, as 
   const dir = mkdtempSync(join(tmpdir(), 'of-seekable-vfr-'));
   try {
     const file = join(dir, 'vfr.mp4');
-    /* 33 ms a frame, said to be 30 a second: the encoder's grid of 1/30 s had two frames on one step, and dropped one */
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=1000/33', '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast',
-      '-g', '120', '-keyint_min', '120', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '30000', '-r', '1000/33', file]);
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-c', 'copy', '-bsf:v', 'h264_metadata=tick_rate=60:fixed_frame_rate_flag=0', join(dir, 'said.mp4')]);
+    /* frames 32 and 34 ms apart in turn, said to be 30 a second: on the encoder's grid of 1/30 s nearly every one moved */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=1000/33', '-t', '6', '-vf', 'settb=1/30000,setpts=PTS+if(mod(N\\,2)\\,30\\,0)',
+      '-fps_mode', 'passthrough', '-enc_time_base', '1/30000', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '120', '-keyint_min', '120', '-sc_threshold', '0',
+      '-pix_fmt', 'yuv420p', '-video_track_timescale', '30000', file]);
+    assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'csv=p=0', file]).toString().trim(), '30/1');
     for (const fine of [false, true]) {
       const copy = /** @type {string} */ ((await seekableCopies([file], dir, { fine })).get(file));
       assert.deepEqual(times(copy), times(file), fine ? 'the master export\'s copy' : 'the preview\'s copy');

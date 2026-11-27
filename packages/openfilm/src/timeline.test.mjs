@@ -394,6 +394,50 @@ test('a film whose read of its own file is cut (a load Studio drops) reads it ag
 });
 
 
+test('an editor\'s preview asks for a video clip\'s file with the part the clip plays, and again once it plays another; an exact host asks for the file', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-part-asked-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30', '-t', '6', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')]);
+  const value = { stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'clip.mp4', time: [1, 3] }] }] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(value));
+  /** @type {(string | null)[]} the part each request for the video's picture said */
+  const asked = [];
+  const site = await serve(dir, { swap: (file, query) => {
+    if (file.endsWith('clip.mp4') && !query?.has('film-sound')) asked.push(query?.get('of-time') ?? null);
+    return null;
+  } });
+  const browser = await launch();
+  try {
+    const preview = await browser.newPage();
+    await preview.goto(`${site.url}/film.html?film-missing=skip`);
+    await preview.waitForFunction(() => Boolean(window.film));
+    await preview.evaluate(() => window.film.ready);
+    await preview.evaluate(() => window.film.frame(0.5));
+    assert.ok(asked.length && asked.every((part) => part === '1,3'), `asked: ${asked.join(' ')}`);
+    /* trimmed past it: its file asked for again, with the part it plays now, out to whole seconds */
+    asked.length = 0;
+    value.tracks[0].clips[0].time = [1.6, 4.2];
+    assert.equal(await preview.evaluate((v) => window.__filmEditor.update(v), value), true);
+    await preview.evaluate(() => window.film.frame(0.5));
+    assert.ok(asked.includes('1,5') && !asked.includes('1,3'), `asked: ${asked.join(' ')}`);
+    /* trimmed inside it: the file it has holds that part, nothing asked for anew */
+    asked.length = 0;
+    value.tracks[0].clips[0].time = [2.1, 3.9];
+    assert.equal(await preview.evaluate((v) => window.__filmEditor.update(v), value), true);
+    await preview.evaluate(() => window.film.frame(0.5));
+    assert.ok(asked.every((part) => part === '1,5'), `asked: ${asked.join(' ')}`);
+    /* an export's frames: the file, as ever */
+    asked.length = 0;
+    const exact = await FilmPage.open(browser, site.url, 'film.html');
+    await exact.seek(0.5);
+    await exact.close();
+    assert.ok(asked.length && asked.every((part) => part === null), `asked: ${asked.join(' ')}`);
+  } finally {
+    await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a missing file stops a film, said by its name; an editor\'s preview (film-missing=skip) plays on past it', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-missing-'));
   writeFileSync(join(dir, 'here.html'), page('here', 2));

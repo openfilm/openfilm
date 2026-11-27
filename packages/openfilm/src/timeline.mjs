@@ -1062,6 +1062,28 @@ const AWAKE_MAX = 12;   // videos holding their files at once, besides those on 
 const LOAD_MS = 30_000; // how long an export's frame waits for a video's file before that is an error
 
 /**
+ * The part of its file a video clip plays, as an editor's preview asks for its file (`?of-time=from,to`, source seconds,
+ * out to whole ones: a trim dragged within a second asks for nothing new): a host that keeps a proxy of some parts of a
+ * long video (Studio's) plays it from that only when the part is in it. An exact host's frames come from the file (or
+ * a copy of it) as they always did: null there, and for a clip that plays to its file's end.
+ */
+const partOf = (row) => (!EXACT_HOST && row.time?.length === 2 && row.time.every(Number.isFinite) ? `${Math.floor(row.time[0])},${Math.ceil(row.time[1])}` : null);
+/** Whether a clip's file, asked for with `had` (partOf), holds the part `now`: the same, or one inside it. */
+const partHeld = (now, had) => {
+  if (now === had) return true;
+  if (!now || !had) return false;
+  const [a, b] = now.split(',').map(Number), [c, d] = had.split(',').map(Number);
+  return a >= c && b <= d;
+};
+/** A video clip's file, with the part it plays (partOf), which it is given again when that changes (see the row's update). */
+function clipHref(c) {
+  const href = url(c.row.src);
+  const part = c.part = partOf(c.row);
+  if (part) href.searchParams.set('of-time', part);
+  return href.href;
+}
+
+/**
  * Give a video its file, to start at its source second `from` (the frame it is wanted at): a file loaded at its start
  * and sought after decodes two frames for one picture, and takes half as long again. Resolves once its first frame is
  * there (or it failed: a frame of it then shows nothing). A page is opened (see wakePage).
@@ -1114,9 +1136,9 @@ function wake(c, from = null) {
       c.gradedSrc = href;
       if (!href) void liveGrade(ask).then((lut) => { if (!signal.aborted && c.graded === ask) c.liveLut = lut; });
       playsFrom(v, copy?.from ?? 0);
-      loadSource(href ?? url(c.row.src).href);
+      loadSource(href ?? clipHref(c));
     }).catch((error) => { clean(); pending.reject(error); });
-  } else loadSource(url(c.row.src).href);
+  } else loadSource(clipHref(c));
   return pending.promise;
 }
 
@@ -1820,8 +1842,10 @@ function settle(c, row, track, ti) {
   c.end = c.at + c.span.length;
   lengthNow = null;
   c.fade = fittedFade(clipFade(row), c.span.length);
-  /* a video whose LUTs changed lets its file go, and is given it graded as it is now when drawn next (see wake) */
-  if (c.kind === 'video' && c.awake && gradeAsk(row) !== c.graded) { rest(c); window.__filmEditor.redraw?.(); }
+  /* a video whose LUTs changed lets its file go, and is given it graded as it is now when drawn next (see wake); so
+     does one that plays past the part it was given its file for (a proxy of the film's parts may not have it, see
+     partOf): trimmed inward, it keeps it */
+  if (c.kind === 'video' && c.awake && (gradeAsk(row) !== c.graded || (!c.gradedSrc && !partHeld(partOf(row), c.part)))) { rest(c); window.__filmEditor.redraw?.(); }
   /* a page or a still whose LUTs changed is drawn through them as they are now (not over an editor's draft) */
   if ((c.kind === 'page' || c.kind === 'still') && !c.pictureDraft && pictureFiles(row).join(' ') !== (c.gradeKey ?? '')) regradePicture(c);
   /* a page that sets no size of its own is laid out at its clip's size, else the stage's */
