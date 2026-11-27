@@ -17,6 +17,8 @@
  *                      three-way merge of two writes (person-merge.mjs merge3)
  *   its settings       the editor's settings of a project: its frame rate, its tracks' names and heights, motion blur
  *                      (studio/server/project-settings.mjs readProjectSettings, patchProjectSettings, FRAME_RATES)
+ *   its parts          a compound clip's film, written under parts/ and read back (studio/server/parts.mjs), and its
+ *                      covers, each a film of one frame under covers/: listed, made, drawn (studio/server/covers.mjs)
  */
 export * from './film-doc.mjs';
 export { alike, clipsById, filmDiff, unitsOf } from './film-diff.mjs';
@@ -25,6 +27,11 @@ export { EMPTY_FILM, editProjectFilm, readProjectFilm } from '../studio/server/f
 export { STUDIO_STATE, clipFile, filmClosure, folderView } from '../studio/server/closure.mjs';
 export { merge3 } from '../studio/server/person-merge.mjs';
 export { FRAME_RATES, patchProjectSettings, readProjectSettings } from '../studio/server/project-settings.mjs';
+export { readPartFilm, writePartFilm } from '../studio/server/parts.mjs';
+export {
+  CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
+  makeCover, restoreCover, setMainCover,
+} from '../studio/server/covers.mjs';
 export { fileOf } from './media-links.mjs';
 
 /**

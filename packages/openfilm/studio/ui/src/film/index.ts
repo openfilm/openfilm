@@ -11,7 +11,7 @@
  *
  * Reading and writing film.html are `openfilm/studio`'s `project(id).film` (`read`, `write`).
  */
-import { api, type MotionBlur as FilmMotionBlur, type ProjectSettings as FilmProjectSettings } from '@/api';
+import { api, type Film as FilmOfApi, type MotionBlur as FilmMotionBlur, type Project as FilmProject, type ProjectSettings as FilmProjectSettings } from '@/api';
 import { pluginApi } from '@/lib/plugin-api';
 export * from './model';
 
@@ -47,7 +47,12 @@ const p = (id: string) => `projects/${encodeURIComponent(id)}`;
 export const filmApi = {
   film: api.film, edit: api.edit, startFilm: api.startFilm,
   readPage: api.readPage, writePage: api.writePage,
-  writePartFilm: api.writePartFilm, readPartFilm: api.readPartFilm, openPartFilm: api.openPartFilm,
+  /** a compound clip's film written in a folder of its own under parts/: that folder */
+  writePartFilm: (id: string, name: string, part: FilmOfApi) => film.post<{ folder: string }>(`${p(id)}/films`, { name, film: part }),
+  /** a compound clip's film, as it says */
+  readPartFilm: (id: string, folder: string) => film.get<{ film: FilmOfApi }>(`${p(id)}/films?folder=${encodeURIComponent(folder)}`),
+  /** a compound clip's film opened to edit: a project of its own, served from this one's folder */
+  openPartFilm: (id: string, folder: string) => film.post<{ project: FilmProject }>(`${p(id)}/films/open`, { folder }),
   bringClip: api.bringClip, loudness: api.loudness, mixLoudness: api.mixLoudness,
   missingMedia: api.missingMedia, setCover: api.setCover,
   /** its markers (`.film/markers.json`, the edit's lib/markers): the whole list, read and written */

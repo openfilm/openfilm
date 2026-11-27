@@ -7,13 +7,16 @@
  * package as it is.
  *
  *   a project       TOOL_DIR, the folder of a project Studio keeps its own files in (`.film`); projectById,
- *                   listProjects; isProjectFolder
+ *                   listProjects; openProject (a folder opened as a project, `{ create: false }`: one that is
+ *                   one already); isProjectFolder
  *   its files       inside (a file of it to write, checked to be in it), readable (to read: a linked one followed),
  *                   inProject, bringIn (files copied or linked in), cleanName; writeAtomic; moveToTrash (the computer's
  *                   trash), recycle (Studio's recycle bin)
  *   its media       probe (a file's facts: its kind, size, length), frame (a picture of a clip at a moment), and how
  *                   each of its files was made (readMediaMade, media-made.mjs)
- *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates, characters)
+ *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates, characters);
+ *                   exportsRoot, where exports go when none is picked; reveal(file), a file shown in the system's file
+ *                   manager
  *   the library     libraryIndex (the Library's items: the editor's own and the Community's), resolveLibraryId (an
  *                   item by its place or its name in the Community), refreshCommunity (the Community's catalog read again)
  *   answering       HttpError, json, readJson (http.mjs)
@@ -27,7 +30,7 @@
  */
 import { fileURLToPath } from 'node:url';
 
-export { TOOL_DIR, listProjects, projectById } from './projects.mjs';
+export { TOOL_DIR, listProjects, openProject, projectById } from './projects.mjs';
 export { isProjectFolder } from '../../src/project-folder.mjs';
 export { bringIn, cleanName, inProject, inside, readable } from './files.mjs';
 export { writeAtomic } from './atomic.mjs';
@@ -35,7 +38,8 @@ export { moveToTrash } from './trash.mjs';
 export { recycle } from './recycle-bin.mjs';
 export { frame, probe } from './derived.mjs';
 export { readMade as readMediaMade } from './media-made.mjs';
-export { sharedHome } from '../../src/locations.mjs';
+export { exportsRoot, sharedHome } from '../../src/locations.mjs';
+export { reveal } from './reveal.mjs';
 export { HttpError, json, readJson } from './http.mjs';
 export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';
 export { writeProjectFacts } from './project-facts.mjs';

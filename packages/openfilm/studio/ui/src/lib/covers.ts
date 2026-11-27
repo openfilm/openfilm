@@ -5,6 +5,7 @@
  * from, and Studio's calls for them, made on the project the covers are of.
  */
 import { libraryUrl, type LibraryNames } from './library';
+import { pluginApi } from './plugin-api';
 
 /** A cover of the project, as listed. */
 export interface CoverInfo {
@@ -137,6 +138,14 @@ export const coverThumb = (projectId: string, cover: CoverInfo, w = 320): string
 export const filmThumb = (projectId: string, ms: number, w = 160): string =>
   `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=film.html&ms=${Math.round(ms)}&w=${w}`;
 
+/* a cover's routes are the film library's (plugins/film/server.mjs, under `/api/plugins/film/`) */
+const film = pluginApi('film');
+const covers = <T>(projectId: string, path: string, body?: unknown): Promise<T> => {
+  const at = `projects/${encodeURIComponent(projectId)}/${path}`;
+  return body === undefined ? film.get<T>(at) : film.post<T>(at, body);
+};
+
+/** Studio's own (a file's facts, read as the media pane does). */
 async function call<T>(projectId: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/${path}`, body === undefined
     ? { cache: 'no-store' }
@@ -154,21 +163,21 @@ export interface CoverClip { id: string; src: string; time: [number, number]; bo
 export type CoverOrigin = { at?: number; picture?: string; color?: string };
 
 export const coversApi = {
-  list: (projectId: string) => call<CoverList>(projectId, 'covers'),
+  list: (projectId: string) => covers<CoverList>(projectId, 'covers'),
   /** a new cover in `stage`: its picture from `origin`, `look` over it; or `from` a cover copied to this shape */
   make: (projectId: string, ask: { name: string; stage: { w: number; h: number }; look?: string; from?: string } & CoverOrigin) =>
-    call<{ folder: string }>(projectId, 'covers', ask),
-  open: (projectId: string, folder: string) => call<{ project: { id: string } }>(projectId, 'covers/open', { folder }),
-  frame: (projectId: string, folder: string, at: number) => call<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at }),
-  picture: (projectId: string, folder: string, ask: { picture: string } | { color: string }) => call<{ clip: CoverClip }>(projectId, 'covers/picture', { folder, ...ask }),
-  look: (projectId: string, folder: string, look: string) => call<{ clip: CoverClip }>(projectId, 'covers/look', { folder, look }),
-  main: (projectId: string, folder: string) => call<{ main: string }>(projectId, 'covers/main', { folder }),
+    covers<{ folder: string }>(projectId, 'covers', ask),
+  open: (projectId: string, folder: string) => covers<{ project: { id: string } }>(projectId, 'covers/open', { folder }),
+  frame: (projectId: string, folder: string, at: number) => covers<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at }),
+  picture: (projectId: string, folder: string, ask: { picture: string } | { color: string }) => covers<{ clip: CoverClip }>(projectId, 'covers/picture', { folder, ...ask }),
+  look: (projectId: string, folder: string, look: string) => covers<{ clip: CoverClip }>(projectId, 'covers/look', { folder, look }),
+  main: (projectId: string, folder: string) => covers<{ main: string }>(projectId, 'covers/main', { folder }),
   /** a cover put back as it was (its film.html then), or one made in a cancelled design taken away */
-  restore: (projectId: string, folder: string, text: string) => call<object>(projectId, 'covers/restore', { folder, text }),
-  discard: (projectId: string, folder: string) => call<object>(projectId, 'covers/discard', { folder }),
+  restore: (projectId: string, folder: string, text: string) => covers<object>(projectId, 'covers/restore', { folder, text }),
+  discard: (projectId: string, folder: string) => covers<object>(projectId, 'covers/discard', { folder }),
   /** covers drawn as pictures: into `folder` (none: the exports folder), shown there unless `reveal` is false */
   draw: (projectId: string, folders: string[], format: 'jpg' | 'png' = 'jpg', where: { folder?: string; reveal?: boolean } = {}) =>
-    call<{ files: string[] }>(projectId, 'covers/draw', { folders, format, ...where }),
+    covers<{ files: string[] }>(projectId, 'covers/draw', { folders, format, ...where }),
   /** how long the film is, in seconds (null: it has no end) */
   length: async (projectId: string) => {
     const facts = await call<{ duration?: number }>(projectId, 'media?what=probe&path=film.html').catch(() => null);

@@ -25,9 +25,8 @@ import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { EditError, changeProjectFilm, editProjectFilm, pageClipLook, readProjectFilm, settleProjectFilm } from './film.mjs';
-import { compoundOuter, readPartFilm, writePartFilm } from './parts.mjs';
+import { compoundOuter } from './parts.mjs';
 import { COVERS, PARTS, compoundFolder, srcInto } from './compound.mjs';
-import { CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restoreCover, setMainCover } from './covers.mjs';
 import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
@@ -104,6 +103,7 @@ import { chosenFolder, locations, savedRoot, sharedPref } from '../../src/locati
 import { doctor } from '../../src/doctor.mjs';
 import { recentProblems } from '../../src/problems.mjs';
 import { exportDiagnostics } from './diagnostics.mjs';
+import { reveal } from './reveal.mjs';
 
 /** @typedef {import('./http.mjs').Req} Req @typedef {import('./http.mjs').Res} Res */
 
@@ -1575,66 +1575,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         throw new HttpError(e.kind === 'conflict' ? 409 : 422, e.message, { rev: now.rev, doc: now.doc });
       }
     }
-    /* a compound clip's film: written in a folder of its own under parts/ as it is made, read as it is taken apart
-       (parts.mjs, compound.mjs); the film itself changes by an edit, as any */
-    if (rest === 'films' && req.method === 'POST') {
-      const { name, film } = /** @type {{ name?: string, film?: import('./ops.mjs').FilmValue }} */ (await readJson(req));
-      if (!film || !Array.isArray(film.tracks)) throw new HttpError(400, 'a film is needed');
-      try {
-        return json(res, 200, { folder: await writePartFilm(project.path, String(name ?? 'compound'), film) });
-      } catch (e) {
-        throw new HttpError(422, e instanceof Error ? e.message : String(e));
-      }
-    }
-    /* a compound clip's film opened to edit: a project of its own, served from this one's folder (pages.mjs) */
-    if (rest === 'films/open' && req.method === 'POST') {
-      const { folder } = /** @type {{ folder?: string }} */ (await readJson(req));
-      try { await readPartFilm(project.path, String(folder ?? '')); } catch (e) { throw new HttpError(404, e instanceof Error ? e.message : String(e)); }
-      return json(res, 200, { project: await openProject(join(project.path, String(folder)), { create: false }) });
-    }
-    /* the film's covers (covers.mjs): listed (the one the film is shown by among them), made (from a moment of the film,
-       a picture, a color, a look, or another cover), opened to edit as a compound clip's film is, given another
-       picture or look, one made the film's own, and drawn as pictures */
-    if (rest === 'covers' || rest.startsWith('covers/')) {
-      try {
-        if (rest === 'covers' && req.method === 'GET') {
-          const covers = await listCovers(project.path);
-          return json(res, 200, { covers, main: await mainCover(project.path, covers), looks: await coverLooks(), made: await madeCoverPictures(project.path) });
-        }
-        const ask = /** @type {{ folder?: unknown, folders?: unknown, at?: unknown, picture?: unknown, color?: unknown, look?: unknown, name?: unknown, stage?: unknown, from?: unknown, format?: unknown, reveal?: unknown, text?: unknown }} */ (await readJson(req));
-        if (rest === 'covers' && req.method === 'POST') return json(res, 200, { folder: await makeCover(project.path, ask) });
-        if (rest === 'covers/open' && req.method === 'POST') {
-          const { abs } = coverFolder(project.path, ask.folder);
-          return json(res, 200, { project: await openProject(abs, { create: false }) });
-        }
-        if (rest === 'covers/frame' && req.method === 'POST') return json(res, 200, { clip: await coverFrame(project.path, ask.folder, ask.at) });
-        if (rest === 'covers/look' && req.method === 'POST') return json(res, 200, { clip: await coverLook(project.path, ask.folder, ask.look) });
-        if (rest === 'covers/picture' && req.method === 'POST') return json(res, 200, { clip: await coverPicture(project.path, ask.folder, ask) });
-        if (rest === 'covers/main' && req.method === 'POST') return json(res, 200, { main: await setMainCover(project.path, ask.folder) });
-        /* a design cancelled: a cover put back as it was, one made in it taken away */
-        if (rest === 'covers/restore' && req.method === 'POST') { await restoreCover(project.path, ask.folder, ask.text); return json(res, 200, {}); }
-        if (rest === 'covers/discard' && req.method === 'POST') { await discardCover(project.path, ask.folder); return json(res, 200, {}); }
-        if (rest === 'covers/draw' && req.method === 'POST') {
-          const folders = Array.isArray(ask.folders) ? ask.folders : [];
-          /* into the folder a video was exported to with them (`~` the home folder), else the exports folder */
-          const wanted = typeof ask.folder === 'string' ? ask.folder.replace(/^~(?=$|[\\/])/, homedir()) : '';
-          const files = await drawCovers(project.path, folders, wanted && isAbsolute(wanted) ? wanted : exportsRoot(), ask.format === 'png' ? 'png' : 'jpg');
-          /* shown where they were put, as an export is, unless they went with a video (its tray shows that) */
-          if (files[0] && ask.reveal !== false) reveal(files[0]);
-          return json(res, 200, { files });
-        }
-      } catch (e) {
-        if (e instanceof CoverFilmError) throw new HttpError(e.status, e.message);
-        throw e;
-      }
-    }
-    if (rest === 'films' && req.method === 'GET') {
-      try {
-        return json(res, 200, { film: await readPartFilm(project.path, url.searchParams.get('folder') ?? '') });
-      } catch (e) {
-        throw new HttpError(404, e instanceof Error ? e.message : String(e));
-      }
-    }
     /* a video's sound, made a file of its own beside it (files.mjs extractAudio) */
     if (rest === 'files/audio' && req.method === 'POST') {
       const { path: from } = /** @type {{ path?: string }} */ (await readJson(req));
@@ -2389,18 +2329,6 @@ function sendEditor(/** @type {Res} */ res, /** @type {string} */ dir, /** @type
   /* no referrer: the page's address holds the key, and a link it opens must not carry it to another site */
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...headers });
   res.end(existsSync(page) ? readFileSync(page) : '<!doctype html><meta charset="utf-8"><title>OpenFilm Studio</title><p>The editor is not built: run <code>npm run build:ui</code>.</p>');
-}
-
-/** A file in the system's file manager, selected. */
-function reveal(/** @type {string} */ file) {
-  /* Explorer takes `/select,"<path>"` as one argument, quoted inside: Node's own quoting of a path with spaces it
-     does not read (export names always have spaces) */
-  if (process.platform === 'win32') {
-    try { spawn('explorer.exe', [`/select,"${file}"`], { stdio: 'ignore', detached: true, windowsVerbatimArguments: true }).on('error', () => {}).unref(); } catch { /* no file manager */ }
-    return;
-  }
-  const [cmd, ...args] = process.platform === 'darwin' ? ['open', '-R', file] : ['xdg-open', join(file, '..')];
-  try { spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* no file manager */ }
 }
 
 /**

@@ -213,12 +213,6 @@ export const api = {
   /** the person opened it here: the one `openfilm open` alone comes back to */
   opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }),
   /* `undo`: the edit puts back an earlier one (Studio keeps the person's edits over an agent's writes until then) */
-  /** A compound clip's film written in a folder of its own under parts/ (studio/server/parts.mjs): that folder. */
-  writePartFilm: (id: string, name: string, film: Film) => call<{ folder: string }>(`${p(id)}/films`, { method: 'POST', json: { name, film } }),
-  /** A compound clip's film opened to edit: a project of its own, served from this one's folder. */
-  openPartFilm: (id: string, folder: string) => call<{ project: Project }>(`${p(id)}/films/open`, { method: 'POST', json: { folder } }),
-  /** A compound clip's film, as it says. */
-  readPartFilm: (id: string, folder: string) => call<{ film: Film }>(`${p(id)}/films?folder=${encodeURIComponent(folder)}`),
   /** The film started as it is, empty, in a project with no film yet: film.html written (nothing done to one with a film). */
   startFilm: (id: string) => call<{ rev: string }>(`${p(id)}/film`, { method: 'POST' }),
   edit: (id: string, base: string | null, ops: Op[], undo = false) => call<{ text: string; rev: string; value: Film; doc: Film; rebased: boolean }>(`${p(id)}/edit`, { method: 'POST', json: { base, ops, ...(undo ? { undo: true } : {}) } }),
