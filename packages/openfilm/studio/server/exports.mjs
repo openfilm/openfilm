@@ -79,7 +79,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { fileURLToPath } from 'node:url';
 import { FilmPage, launch } from '../../src/host.mjs';
 import { alphaCompositeFilter, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, holdsQuality, onTheChip, prores709, proresOptions, unheld } from '../../src/encoders.mjs';
-import { audioDirection, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../../src/shared.mjs';
+import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open } from '../../src/shared.mjs';
 import { defaultWorkers, machine, renderWorkerLimit } from '../../src/render.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../../src/loudness.mjs';
 import { selectionClips } from '../../src/render-ranges.mjs';
@@ -1518,6 +1518,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const ask = /** @type {NleAsk} */ (job.ask);
     const fcp = ask.format === 'fcpxml';
     const app = ask.format === 'jianying' || ask.format === 'capcut' ? ask.format : null;
+    const xmeml = !fcp && !app;
     /* a draft goes where its app lists its drafts, when the app is on this computer; a drafts folder that refuses the
        write (security software, or the app's own permissions on it) leaves the draft in the exports folder, said so */
     const draftsDir = app ? drafts(app) : null;
@@ -1588,6 +1589,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
       let loaded;
+      /** @type {(import('../../src/host.mjs').FilmSound & { fade?: [number, number] })[]} */
+      const nestedSounds = xmeml ? probe.film.meta.sounds : [];
+      const probeUrl = new URL(probe.entry, probe.site.url);
       let browserVersion = '';
       try {
         browserVersion = probe.browser.version();
@@ -1686,6 +1690,28 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                 enabled: heard, role: soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
                 ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) });
+            }
+          } else if (xmeml && kind === 'page' && compoundFolder(row.src)) {
+            /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
+               on the outer timeline, including nested cuts, fades and gain. */
+            for (const sound of nestedSounds.filter((s) => s.clip.startsWith(`${row.id}/`))) {
+              checkSound(sound);
+              if (sound.to === undefined || sound.to <= sound.from) continue;
+              const url = new URL(sound.src, probeUrl);
+              const src = decodeURIComponent(url.pathname.slice(1));
+              const source = url.origin === probeUrl.origin ? inProject(root, src) : null;
+              if (!source) throw new ExportError(`Cannot export audio clip "${sound.clip}": ${sound.src} is not a project path.`);
+              const f = await factsOf(source);
+              if (f.hasAudio === undefined) throw new ExportError(`Cannot inspect the audio in compound clip "${sound.clip}" (${src}); check that the media file can be read.`);
+              const stream = sound.stream ?? 1;
+              if (stream > (f.sounds ?? 1)) throw new ExportError(`Cannot export audio clip "${sound.clip}" (${src}#track=${stream}): the source does not have this audio stream.`);
+              if (!f.hasAudio) continue;
+              const own = stream > 1 ? await soundOfFile(source, stream, join(scratch, 'sounds'), signal) : null;
+              sounds.push({ id: sound.clip, src: own ? `${src}#track=${stream}` : src, path: own ?? source,
+                at: sound.at, from: sound.from, to: sound.to, speed: sound.speed, volume: sound.volume, enabled: heard,
+                role: soundStem(src), track: ti, facts: own ? await factsOf(own) : f,
+                ...(own ? { extracted: `${basename(src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
+                ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}) });
             }
           }
         }

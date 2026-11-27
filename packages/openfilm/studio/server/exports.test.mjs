@@ -1246,7 +1246,7 @@ test('editing software: an xmeml folder; pages rendered with alpha, footage plac
     ['Cut.xml', 'Cut.srt', 'media/Cut - footage.wav', 'media/Cut - voice.wav', 'media/badge.png', 'media/slow.mov', 'media/title-2.mov', 'media/title.mov']);
   const xml = readFileSync(stems.out, 'utf8');
   assert.match(xml, /<pathurl>file:\/\/localhost\/[^<]*\/Cut\/footage\/shot%20one\.mp4<\/pathurl>/, 'linked to the footage where it is');
-  assert.ok(!xml.includes('<link>'), 'a stem is not linked to a picture');
+  assert.doesNotMatch(xml, /<link>\s*<linkclipref>[^<]*<\/linkclipref>\s*<mediatype>video<\/mediatype>/, 'a stem is not linked to a picture');
 });
 
 test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media beside it, subtitles a text track', { ...ffmpeg, timeout: 240_000 }, async () => {
@@ -1946,13 +1946,65 @@ test("a drafts folder that refuses a new folder is told apart, and the probe lea
   }
 });
 
+test('Premiere XML keeps the audible sound inside a trimmed compound, as clips and as stems', ffmpeg, async () => {
+  const folder = join(scratch, 'Compound audio');
+  mkdirSync(join(folder, 'parts', 'interview'), { recursive: true });
+  const camera = 'Camera #2.mov';
+  const source = join(folder, camera);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:rate=25:duration=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-map', '0:v', '-map', '1:a', '-map', '2:a',
+    '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', source]);
+  const original = readFileSync(source);
+  const stage = { w: 160, h: 90 };
+  const inner = filmHtml({ stage, tracks: [
+    { clips: [{ src: `../../${camera}`, id: 'camera', volume: 0, time: [0, 2] }] },
+    { clips: [{ src: `../../${camera}`, id: 'mic', sound: true, stream: 2, speed: 2, volume: 0.5, time: [0.2, 1.8], overrides: [{ fade: [0.32, 0.2] }] }] },
+  ] });
+  const part = 'parts/interview/film.html';
+  writeFileSync(join(folder, part), inner);
+  const outer = filmHtml({ stage, tracks: [
+    { clips: [{ src: part, id: 'interview', at: 0.4, time: [0.2, 0.72], overrides: [{ fade: [0.16, 0.12] }] }] },
+    { hidden: true, clips: [{ src: part, id: 'hidden', at: 0, time: [0.2, 0.72] }] },
+  ] });
+  writeFileSync(join(folder, 'film.html'), outer);
+  for (const audio of ['clips', 'stems']) {
+    const done = await exported({ kind: 'nle', format: 'xml', fps: 25, audio, subtitles: false, workers: 1 }, `Interview ${audio}`, folder);
+    const [{ error, found }] = await parseXml([readFileSync(done.out, 'utf8')], (doc) => [...doc.querySelectorAll('sequence > media > audio > track > clipitem')].map((clip) => {
+      const get = (selector) => clip.querySelector(selector)?.textContent;
+      const speed = [...clip.querySelectorAll('parameter')].find((p) => p.querySelector('parameterid')?.textContent === 'speed');
+      return { name: get('name'), enabled: get('enabled'), start: get('start'), end: get('end'), from: get('in'), to: get('out'), url: get('file > pathurl'),
+        speed: speed?.querySelector('value')?.textContent, fade: [...clip.querySelectorAll('keyframe > value')].map((key) => key.textContent) };
+    }));
+    assert.equal(error, null);
+    assert.ok(found.length > 0, 'the compound must yield an audio track');
+    if (audio === 'clips') {
+      assert.equal(found.length, 2, 'one mono clip per compound');
+      const heard = found.find((clip) => clip.enabled === 'TRUE');
+      const disabled = found.find((clip) => clip.enabled === 'FALSE');
+      assert.deepEqual([heard, disabled].map(({ name, enabled, start, end, from, to, speed, fade }) => ({ name, enabled, start, end, from, to, speed, fade })), [
+        { name: 'interview/mic', enabled: 'TRUE', start: '10', end: '23', from: '15', to: '41', speed: '200', fade: ['0', '0.5', '0.5', '0'] },
+        { name: 'hidden/mic', enabled: 'FALSE', start: '0', end: '13', from: '15', to: '41', speed: '200', fade: ['0', '0.5', '0.5', '0'] },
+      ]);
+    }
+    const exportedSound = fileURLToPath(found.find((clip) => clip.url).url);
+    const level = (...range) => Number(/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats',
+      '-i', exportedSound, ...range, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
+    assert.ok(level() > -60, 'the exported sound is from the unmuted microphone');
+    if (audio === 'stems') assert.ok(level('-t', '0.25') < -85, 'the hidden compound at the beginning is left out of the mix');
+  }
+  assert.deepEqual(readFileSync(source), original);
+  assert.equal(readFileSync(join(folder, part), 'utf8'), inner);
+  assert.equal(readFileSync(join(folder, 'film.html'), 'utf8'), outer);
+});
+
 test('a recording\'s other sounds (#track=) go into an editing project as files of their own, and into the mix', ffmpeg, async () => {
   const folder = join(scratch, 'Several sounds');
   mkdirSync(folder);
-  /* a loud first sound, a quiet second (mono), a silent third: as OBS keeps the microphone and the computer apart */
+  /* A first sound on the right channel only, a quiet mono second, and a silent third. */
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:rate=25:duration=2',
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
-    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:a', '-t', '2', '-filter:a:1', 'volume=0.1', '-ac:a:1', '1',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:a', '-t', '2', '-filter:a:0', 'pan=stereo|c0=0*c0|c1=c0',
+    '-filter:a:1', 'volume=0.1', '-ac:a:1', '1',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(folder, 'rec.mp4')]);
   const tracks = [
     { clips: [{ id: 'rec', src: 'rec.mp4', time: [0, 2], attrs: { 'data-link': 'rec' } }] },
@@ -1960,15 +2012,24 @@ test('a recording\'s other sounds (#track=) go into an editing project as files 
     { clips: [{ id: 'pc', src: 'rec.mp4', sound: true, stream: 3, time: [0, 2], attrs: { 'data-link': 'rec' } }] },
   ];
   writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks }));
-  const level = (file) => Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
+  const level = (file, channel) => {
+    const filter = channel === undefined ? 'volumedetect' : `pan=mono|c0=c${channel},volumedetect`;
+    const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', filter, '-f', 'null', '-'], { encoding: 'utf8' });
+    return Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(stderr)?.[1]);
+  };
   const done = await exported({ kind: 'nle', fps: 25, audio: 'clips' }, 'Several sounds', folder);
   const media = join(dirname(done.out), 'media');
   assert.deepEqual(readdirSync(media).sort(), ['rec - sound 2.m4a', 'rec - sound 3.m4a', 'rec.mp4']);
   const [first, second, third] = [level(join(media, 'rec.mp4')), level(join(media, 'rec - sound 2.m4a')), level(join(media, 'rec - sound 3.m4a'))];
   assert.ok(first > second + 15 && second > -60, `each its own sound: ${first}, ${second}`);
   assert.ok(third < -80, `the third is silent: ${third}`);
+  const footage = join(media, 'rec.mp4');
+  assert.ok(level(footage, 0) < -80 && level(footage, 1) > -30, 'the original sound is only on the right channel');
   const xml = readFileSync(done.out, 'utf8');
-  assert.equal(xml.match(/<clipitem /g)?.length, 4, 'the picture, its sound and the other two');
+  const [{ error, found }] = await parseXml([xml], (doc) => [...doc.querySelectorAll('sequence > media > audio > track > clipitem')]
+    .map((clip) => [clip.querySelector('name').textContent, Number(clip.querySelector('sourcetrack > trackindex').textContent)]));
+  assert.equal(error, null);
+  assert.deepEqual(found.sort(), [['mic', 1], ['pc', 1], ['pc', 2], ['rec', 1], ['rec', 2]], 'the XML addresses each source channel');
   /* the film's sound as a file: every sound heard, the quiet second added to the first */
   const sound = await exported({ kind: 'audio', format: 'wav' }, 'Several sounds mix', folder);
   const alone = await exported({ kind: 'audio', format: 'wav' }, 'First alone', (() => {

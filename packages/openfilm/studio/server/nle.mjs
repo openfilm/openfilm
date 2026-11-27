@@ -649,11 +649,27 @@ const speedXml = (/** @type {number} */ speed, /** @type {'video' | 'audio'} */ 
 /**
  * The timeline as an xmeml v4 document. A file is written whole the first time a clip uses it and referred to after
  * (one source used three times is one source in the editor, not three); links name the other clip's track and place
- * (both from 1), so all clips are placed before any is written.
+ * (both from 1), so audio channels must be laid out before any clips are written.
  * @param {NleTimeline} timeline
  */
 export function xmemlDocument(timeline) {
   const files = new Map(timeline.files.map((f) => [f.id, f]));
+  const channelsOf = (/** @type {NleClip} */ clip) => files.get(clip.fileId)?.audio?.channels ?? 1;
+  /** @typedef {{ index: number, count: number }} AudioChannel */
+  /** @type {{ track: NleTrack, channel?: AudioChannel }[]} */
+  const audioTracks = timeline.audio.flatMap((track) => {
+    const count = track.clips.reduce((max, clip) => Math.max(max, channelsOf(clip)), 1);
+    if (count > 2) return [{ track }];
+    /* Premiere stores a stereo track as two adjacent XML tracks. Each half reads its own source channel.
+       In a mixed track, the mono clips appear only once. */
+    return Array.from({ length: count }, (_, offset) => {
+      const index = offset + 1;
+      const clips = track.clips.filter((clip) => channelsOf(clip) >= index).map((clip) => channelsOf(clip) === 2 ? {
+        ...clip, id: index === 1 ? clip.id : `${clip.id}-ch2`, linkGroup: clip.linkGroup ?? clip.id,
+      } : clip);
+      return { track: { ...track, clips }, channel: { index, count } };
+    });
+  });
   const written = new Set();
   /** @type {Map<string, { clip: NleClip, media: 'video' | 'audio', track: number, index: number }[]>} */
   const groups = new Map();
@@ -661,17 +677,18 @@ export function xmemlDocument(timeline) {
     if (clip.linkGroup) groups.set(clip.linkGroup, [...(groups.get(clip.linkGroup) ?? []), { clip, media, track: ti + 1, index: ci + 1 }]);
   }));
   place(timeline.video, 'video');
-  place(timeline.audio, 'audio');
+  place(audioTracks.map(({ track }) => track), 'audio');
   const rate = timeline.rate;
 
-  const clipXml = (/** @type {NleClip} */ clip, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad) => {
+  const clipXml = (/** @type {NleClip} */ clip, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => {
     const file = files.get(clip.fileId);
     if (!file) throw new Error(`clip ${clip.id} points at a missing file ${clip.fileId}`);
     /* Sequence placement uses sequence frames; original-media cuts use that file's native frame clock. */
     const native = file.nativeRate ?? rate;
     const sourceFrame = (/** @type {number} */ frame) => Math.round(frame / rate.fps * native.fps);
+    const channelType = channel ? ` premiereChannelType="${channelsOf(clip) === 1 ? 'mono' : 'stereo'}"` : '';
     const lines = [
-      `${pad}<clipitem id="${xmlEscape(clip.id)}">`, `${pad}  <name>${xmlEscape(clip.name)}</name>`,
+      `${pad}<clipitem id="${xmlEscape(clip.id)}"${channelType}>`, `${pad}  <name>${xmlEscape(clip.name)}</name>`,
       `${pad}  <enabled>${bool(clip.enabled)}</enabled>`, `${pad}  <duration>${sourceFrame(file.durationFrames)}</duration>`,
       rateXml(native, `${pad}  `),
       `${pad}  <start>${clip.start}</start>`, `${pad}  <end>${clip.end}</end>`, `${pad}  <in>${sourceFrame(clip.in)}</in>`, `${pad}  <out>${sourceFrame(clip.out)}</out>`,
@@ -682,7 +699,7 @@ export function xmemlDocument(timeline) {
     if (written.has(file.id)) lines.push(`${pad}  <file id="${xmlEscape(file.id)}"/>`);
     else { written.add(file.id); lines.push(fileXml(file, rate, `${pad}  `)); }
     if (media === 'audio') {
-      lines.push(`${pad}  <sourcetrack>`, `${pad}    <mediatype>audio</mediatype>`, `${pad}    <trackindex>1</trackindex>`, `${pad}  </sourcetrack>`);
+      lines.push(`${pad}  <sourcetrack>`, `${pad}    <mediatype>audio</mediatype>`, `${pad}    <trackindex>${channel?.index ?? 1}</trackindex>`, `${pad}  </sourcetrack>`);
       if (clip.gain != null || clip.levels) lines.push(levelXml(clip.gain ?? 1, `${pad}  `,
         clip.levels?.map((key) => ({ ...key, when: sourceFrame(clip.in + key.when * (clip.speed ?? 1)) }))));
     } else if (clip.motion) lines.push(motionXml(clip.motion, `${pad}  `));
@@ -699,25 +716,30 @@ export function xmemlDocument(timeline) {
     return lines.join('\n');
   };
 
-  const trackXml = (/** @type {NleTrack} */ track, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad) => [
-    media === 'audio' ? `${pad}<track premiereTrackType="Stereo">` : `${pad}<track>`,
-    ...track.clips.map((c) => clipXml(c, media, `${pad}  `)),
+  const trackXml = (/** @type {NleTrack} */ track, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad, /** @type {AudioChannel | undefined} */ channel) => [
+    channel ? `${pad}<track currentExplodedTrackIndex="${channel.index - 1}" totalExplodedTrackCount="${channel.count}" premiereTrackType="${channel.count === 1 ? 'Mono' : 'Stereo'}">`
+      : media === 'audio' ? `${pad}<track premiereTrackType="Stereo">` : `${pad}<track>`,
+    ...(channel ? [`${pad}  <outputchannelindex>${channel.index}</outputchannelindex>`] : []),
+    ...track.clips.map((c) => clipXml(c, media, `${pad}  `, channel)),
     `${pad}  <enabled>${bool(track.enabled)}</enabled>`, `${pad}  <locked>FALSE</locked>`, `${pad}</track>`,
   ].join('\n');
 
   const p = '        ';
+  const exploded = audioTracks.some(({ channel }) => channel) ? ' explodedTracks="true"' : '';
+  const outputs = [1, 2].map((index) => `${p}  <group><index>${index}</index><numchannels>1</numchannels><downmix>0</downmix><channel><index>${index}</index></channel></group>`);
   return [
-    '<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE xmeml>', '<xmeml version="4">', '  <sequence id="sequence-1">',
+    '<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE xmeml>', '<xmeml version="4">', `  <sequence id="sequence-1"${exploded}>`,
     `    <name>${xmlEscape(timeline.name)}</name>`, `    <duration>${timeline.durationFrames}</duration>`,
     rateXml(rate, '    '), timecodeXml(rate, '    '), '    <in>-1</in>', '    <out>-1</out>', '    <media>', '      <video>',
     `${p}<format>`, `${p}  <samplecharacteristics>`, rateXml(rate, `${p}    `),
     `${p}    <width>${timeline.width}</width>`, `${p}    <height>${timeline.height}</height>`,
     `${p}    <anamorphic>FALSE</anamorphic>`, `${p}    <pixelaspectratio>square</pixelaspectratio>`, `${p}    <fielddominance>none</fielddominance>`,
     `${p}  </samplecharacteristics>`, `${p}</format>`,
-    ...timeline.video.map((t) => trackXml(t, 'video', p)),
+    ...timeline.video.map((t) => trackXml(t, 'video', p, undefined)),
     '      </video>', '      <audio>', `${p}<numOutputChannels>2</numOutputChannels>`,
     `${p}<format>`, `${p}  <samplecharacteristics>`, `${p}    <depth>16</depth>`, `${p}    <samplerate>48000</samplerate>`, `${p}  </samplecharacteristics>`, `${p}</format>`,
-    ...timeline.audio.map((t) => trackXml(t, 'audio', p)),
+    ...(exploded ? [`${p}<outputs>`, ...outputs, `${p}</outputs>`] : []),
+    ...audioTracks.map(({ track, channel }) => trackXml(track, 'audio', p, channel)),
     '      </audio>', '    </media>', '  </sequence>', '</xmeml>', '',
   ].join('\n');
 }
