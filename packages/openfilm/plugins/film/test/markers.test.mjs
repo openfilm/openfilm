@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MARKERS_FILE, parseMarkers, readMarkers, writeMarkers } from './markers.mjs';
+import { MARKERS_FILE, parseMarkers, readMarkers, writeMarkers } from '../markers.mjs';
 
 test('markers are read one by one: what is not one is left out', () => {
   assert.deepEqual(parseMarkers([

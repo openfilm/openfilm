@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../src/film-doc.mjs';
-import { writeMarkers } from './server/markers.mjs';
+import { writeMarkers } from '../plugins/film/markers.mjs';
 import { patchProjectSettings } from './server/project-settings.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';

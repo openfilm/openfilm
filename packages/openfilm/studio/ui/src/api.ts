@@ -232,15 +232,6 @@ export const api = {
   /** how the project's media was made, by path */
   mediaMade: (id: string) => call<{ made: Record<string, MediaMade> }>(`${p(id)}/files/made`).then((r) => r.made),
   reconnectMedia: (id: string, folder: string) => call<{ found: number; missing: MissingMedia[] }>(`${p(id)}/files/reconnect`, { method: 'POST', json: { folder } }),
-  /** the editor's settings of the project (`.film/settings.json`): its frame rate, its tracks' names */
-  settings: (id: string) => call<{ settings: ProjectSettings }>(`${p(id)}/settings`).then((r) => r.settings),
-  /** change some of them (null takes one away); answers them all as kept */
-  patchSettings: (id: string, patch: { fps?: number | null; trackNames?: ProjectSettings['trackNames'] | null; trackHeights?: ProjectSettings['trackHeights'] | null; motionBlur?: MotionBlur | null }) => (
-    call<{ settings: ProjectSettings }>(`${p(id)}/settings`, { method: 'PATCH', json: patch }).then((r) => r.settings)
-  ),
-  /** its markers (`.film/markers.json`, lib/markers): the whole list, read and written */
-  markers: (id: string) => call<{ markers: unknown }>(`${p(id)}/markers`).then((r) => r.markers),
-  putMarkers: (id: string, markers: unknown[]) => call<{ markers: unknown }>(`${p(id)}/markers`, { method: 'PUT', json: { markers } }).then((r) => r.markers),
   /** words written by the person's own agent (studio/server/agent-write.mjs): a canvas's note, a prompt; 409 without one */
   agentWrite: (id: string, prompt: string, inputs: string[], model?: HostWritingModel, attachments: string[] = []) =>
     call<{ text: string }>(`${p(id)}/agent-write`, { method: 'POST', json: { prompt, inputs, model, attachments } }),

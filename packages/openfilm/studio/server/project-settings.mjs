@@ -13,13 +13,12 @@
  *
  *   motionBlur   temporal sampling for Studio video exports.
  *
- *   GET   settings            → { settings }
- *   PATCH settings            → { settings } (null takes a setting away)
+ * The film library's routes read and change them (plugins/film/server.mjs: `projects/<p>/settings`, GET and PATCH).
  */
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { writeAtomic } from './atomic.mjs';
-import { HttpError, json, readJson } from './http.mjs';
+import { HttpError } from './http.mjs';
 import { TOOL_DIR } from './projects.mjs';
 
 export const PROJECT_SETTINGS_FILE = `${TOOL_DIR}/settings.json`;
@@ -133,20 +132,4 @@ export async function patchProjectSettings(root, patch) {
   await mkdir(dirname(join(root, PROJECT_SETTINGS_FILE)), { recursive: true });
   await writeAtomic(join(root, PROJECT_SETTINGS_FILE), `${JSON.stringify(kept, null, 2)}\n`);
   return kept;
-}
-
-/**
- * `settings` of a project. True when it was this route.
- * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} root @param {string} rest
- */
-export async function projectSettingsRoute(req, res, root, rest) {
-  if (rest !== 'settings') return false;
-  if (req.method === 'GET') { json(res, 200, { settings: await readProjectSettings(root) }); return true; }
-  if (req.method === 'PATCH') {
-    const body = await readJson(req);
-    if (!isRecord(body)) throw new HttpError(400, 'which settings? { fps?, trackNames?, trackHeights?, motionBlur? }');
-    json(res, 200, { settings: await patchProjectSettings(root, body) });
-    return true;
-  }
-  return false;
 }

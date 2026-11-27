@@ -95,8 +95,7 @@ import { freshProviders, providersRoute } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { captionRoutes, writeSubtitleStyle } from './captions.mjs';
-import { projectSettingsRoute, readProjectSettings } from './project-settings.mjs';
-import { markersRoute } from './markers.mjs';
+import { readProjectSettings } from './project-settings.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
 import { transitionPageRoutes } from './transition-pages.mjs';
@@ -1385,10 +1384,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* caption tracks: a track's WebVTT file, read and written whole (caption-tracks.mjs) */
     if (await captionTrackRoutes(req, res, project.path, rest, url, { translate: (root) => subtitleTranslator(root, { askAgent }) })) return;
     /* ── end subtitles ── */
-    /* the editor's settings of the project: its frame rate, its tracks' names (see project-settings.mjs) */
-    if (await projectSettingsRoute(req, res, project.path, rest)) return;
-    /* its markers (markers.mjs): Studio's own, beside film.html */
-    if (await markersRoute(req, res, project.path, rest)) return;
     /* words written by the person's own agent, for a canvas's note or a prompt (agent-write.mjs) */
     if (await agentWriteRoute(req, res, rest, askAgent, project.path)) return;
     /* a clip trimmed, its sound or its shots taken out, cropped: on this computer (clip-tools.mjs) */

@@ -11,7 +11,8 @@
  *
  * Reading and writing film.html are `openfilm/studio`'s `project(id).film` (`read`, `write`).
  */
-import { api } from '@/api';
+import { api, type MotionBlur as FilmMotionBlur, type ProjectSettings as FilmProjectSettings } from '@/api';
+import { pluginApi } from '@/lib/plugin-api';
 export * from './model';
 
 /* played */
@@ -40,13 +41,24 @@ export type { FilmCaptions } from '@/lib/subtitles';
  * `mixLoudness`); files the film names that are gone (`missingMedia`); its cover (`setCover`); its markers; a still made
  * from a clip (`freezeFrame`); its settings (frame rate, tracks' names and heights, motion blur).
  */
+/* the film library's own routes (plugins/film/server.mjs, under `/api/plugins/film/`) */
+const film = pluginApi('film');
+const p = (id: string) => `projects/${encodeURIComponent(id)}`;
 export const filmApi = {
   film: api.film, edit: api.edit, startFilm: api.startFilm,
   readPage: api.readPage, writePage: api.writePage,
   writePartFilm: api.writePartFilm, readPartFilm: api.readPartFilm, openPartFilm: api.openPartFilm,
   bringClip: api.bringClip, loudness: api.loudness, mixLoudness: api.mixLoudness,
-  missingMedia: api.missingMedia, setCover: api.setCover, markers: api.markers, putMarkers: api.putMarkers,
-  freezeFrame: api.freezeFrame, settings: api.settings, patchSettings: api.patchSettings,
+  missingMedia: api.missingMedia, setCover: api.setCover,
+  /** its markers (`.film/markers.json`, the edit's lib/markers): the whole list, read and written */
+  markers: (id: string) => film.get<{ markers: unknown }>(`${p(id)}/markers`).then((r) => r.markers),
+  putMarkers: (id: string, markers: unknown[]) => film.put<{ markers: unknown }>(`${p(id)}/markers`, { markers }).then((r) => r.markers),
+  freezeFrame: api.freezeFrame,
+  /** the editor's settings of the film (`.film/settings.json`): its frame rate, its tracks' names and heights, motion blur */
+  settings: (id: string) => film.get<{ settings: FilmProjectSettings }>(`${p(id)}/settings`).then((r) => r.settings),
+  /** change some of them (null takes one away); answers them all as kept */
+  patchSettings: (id: string, patch: { fps?: number | null; trackNames?: FilmProjectSettings['trackNames'] | null; trackHeights?: FilmProjectSettings['trackHeights'] | null; motionBlur?: FilmMotionBlur | null }) =>
+    film.patch<{ settings: FilmProjectSettings }>(`${p(id)}/settings`, patch).then((r) => r.settings),
 };
 /* what they answer with and are asked: the film as Studio reads it, its clips and ops, a project's settings */
 export type { Clip, Film, MotionBlur, Op, ProjectFilm, ProjectSettings, PropValue, SavedGroupClip } from '@/api';
