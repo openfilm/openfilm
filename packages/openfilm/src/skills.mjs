@@ -43,6 +43,7 @@ import { extendsOf, opensOf, placingOf, PLUGINS, pluginSkillDir, pluginStates, p
 import { readBlocks } from './plugin-blocks.mjs';
 import { NAME, UID, VERSION, nameFrom } from './plugin-rules.mjs';
 import { assertInstallable } from './plugin-check.mjs';
+import { actionsOf } from './actions.mjs';
 import { isPluginFolder, readManifest } from './plugin-manifest.mjs';
 
 const mkdirSyncSafe = (/** @type {string} */ dir) => mkdirSync(dir, { recursive: true });
@@ -360,7 +361,7 @@ export function parseSkillFile(text) {
 /**
  * @typedef {{ uid: string, name: string, description: string, folder: string, source: SkillSource, file: string,
  *   scripts: string[], over?: SkillSource[], shown?: SkillShown, version?: string, page?: string, commands?: Record<string, string>, program?: string, element?: string,
- *   manifest?: import('./plugin-manifest.mjs').Manifest['from'], skills?: string[], license?: string } & SkillLook} Skill
+ *   manifest?: import('./plugin-manifest.mjs').Manifest['from'], skills?: string[], license?: string, actions?: import('./actions.mjs').Action[] } & SkillLook} Skill
  *   `uid`: whose it is and its name (SKILL_UID). `over`: the places that had the same skill (its uid), which this one
  *   takes the place of. `version`: its openfilm.json's, else its front matter's. `page`: its surface (SKILL_PAGE), when
  *   it has one. `commands`: the commands it brings (commandsIn), by name. `program`: the program it brings (programIn). `element`: the element it brings
@@ -409,9 +410,12 @@ const fileIn = (folder, name) => (typeof name === 'string' && /^[\w./-]{1,200}$/
  * @param {string} folder @returns {{ shown?: SkillShown, version?: string } & SkillLook}
  */
 function openfilmJson(folder) {
-  let raw;
-  try { raw = JSON.parse(readFileSync(join(folder, 'openfilm.json'), 'utf8')); } catch { raw = undefined; }
-  return lookOf(folder, raw);
+  return lookOf(folder, rawOpenfilmJson(folder));
+}
+
+/** A skill's openfilm.json as written, or undefined. @param {string} folder @returns {Record<string, any> | undefined} */
+function rawOpenfilmJson(folder) {
+  try { return JSON.parse(readFileSync(join(folder, 'openfilm.json'), 'utf8')); } catch { return undefined; }
 }
 
 /**
@@ -510,7 +514,10 @@ export function readSkill(folder, source) {
   /* one of the person's is whose its origin says (kept beside it, skillOrigins) */
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
-  return { uid: skillUid(source, name, origin), name, description: (fields.description ?? '').trim(), folder, source, file, scripts: scriptsIn(folder), ...extra,
+  const uid = skillUid(source, name, origin);
+  /* what it does for others (src/actions.mjs), run apart as anyone's is */
+  const actions = actionsOf(rawOpenfilmJson(folder)?.actions, uid, folder);
+  return { uid, name, description: (fields.description ?? '').trim(), folder, source, file, scripts: scriptsIn(folder), ...extra, ...(actions.length ? { actions } : {}),
     ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commandsIn(folder, name) ? { commands: commandsIn(folder, name) } : {}), ...(programIn(folder) ? { program: programIn(folder) } : {}), ...(elementIn(folder) ? { element: elementIn(folder) } : {}) };
 }
 
@@ -534,9 +541,11 @@ function readPluginFolder(folder, source, manifest) {
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
   const commands = commandsIn(folder, name), program = programIn(folder), element = elementIn(folder);
+  const uid = skillUid(source, name, origin);
+  const actions = actionsOf(/** @type {Record<string, unknown>} */ (manifest.openfilm).actions, uid, folder);
   return {
-    uid: skillUid(source, name, origin), name, description: (fields.description || manifest.description || '').trim(), folder, source, file,
-    scripts: scriptsIn(folder), ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}),
+    uid, name, description: (fields.description || manifest.description || '').trim(), folder, source, file,
+    scripts: scriptsIn(folder), ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}), ...(actions.length ? { actions } : {}),
     ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commands ? { commands } : {}), ...(program ? { program } : {}), ...(element ? { element } : {}),
   };
 }

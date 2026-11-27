@@ -204,6 +204,16 @@
         "pattern": "^[^/\\\\](?!.*(?:^|/)\\.\\.(?:/|$)).*$"
       }
     },
+    "parts": {
+      "description": "The folders of a project that hold parts of it, each written <folder>/* (parts/*: every folder in its parts/): a project in one of them is a part of the project around it, listed with it, not on its own (the film library's: a compound clip's film, a cover). src/project-folder.mjs reads it.",
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[^/\\\\*?\\[\\]{}.][^/\\\\*?\\[\\]{}]*/\\*$"
+      }
+    },
     "category": {
       "description": "What it helps make: material (shots, pictures, sets), edit (cutting and reviewing), picture (color, motion, compositing), sound, recipe (a whole way of making a kind of film) or tool.",
       "enum": [
@@ -454,6 +464,79 @@
         }
       },
       "additionalProperties": false
+    },
+    "actions": {
+      "description": "What it does for others, each declared once and made into a tool an agent calls (openfilm mcp), a command (openfilm <plugin> <action>, or its own word), and a call from a page or another plugin (src/actions.mjs). By name, a name as every name is.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "maxProperties": 32,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "title",
+          "description",
+          "effects",
+          "run"
+        ],
+        "properties": {
+          "title": {
+            "description": "Its name for people (a command palette's line), by language.",
+            "$ref": "#/$defs/words"
+          },
+          "description": {
+            "description": "What it does and when to use it, said for an agent (its tool's description).",
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          },
+          "effects": {
+            "description": "What asking for it does: read (nothing), write (it changes the project; the version history takes it back), spend (it costs money), send (it sends something out). One that spends or sends is asked of the person first.",
+            "enum": [
+              "read",
+              "write",
+              "spend",
+              "send"
+            ]
+          },
+          "input": {
+            "description": "A JSON Schema of its input, an object: checked before it runs; an agent's tool takes it as its input schema.",
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "args": {
+            "description": "As a command, its words in order are these fields of the input (the last an array takes the rest).",
+            "type": "array",
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "run": {
+            "description": "The module of its folder that runs it and the function it exports: file.mjs#name (default without #): async (input, context) => { ok, lines, data? }.",
+            "type": "string",
+            "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}\\.(mjs|js)(#[A-Za-z_$][\\w$]*)?$"
+          },
+          "command": {
+            "description": "A word openfilm <word> runs it by too, while its plugin is on (the film's look). Never a word of OpenFilm's own; of two plugins on that say the same, the first in their order has it.",
+            "$ref": "#/$defs/name"
+          },
+          "default": {
+            "description": "openfilm <plugin> with no action named runs it.",
+            "const": true
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "$defs": {

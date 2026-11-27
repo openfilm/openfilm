@@ -321,6 +321,13 @@ export const blocks = {
 export { addTo, onCommand, open, pluginApi, provide };
 
 /**
+ * The plugins' actions (src/actions.mjs): `actions.list(projectId)`, what there are for a project now; and
+ * `actions.run(projectId, '<plugin>.<action>', input, { confirmed })`, one run as an agent's tool or a command runs it,
+ * its answer (`{ ok, lines, data?, said }`). One that spends or sends runs once the person agreed (`confirmed`).
+ */
+export { actions, type ActionAnswer, type ActionInfo } from '@/lib/actions';
+
+/**
  * A plugin's own words, in each language it has: `files`, its `i18n/<language>.json` by path (as a bundler's glob
  * gives them, `import.meta.glob('../i18n/*.json', { eager: true, import: 'default' })`), said then as
  * `plugin.<id>.<key>` in the person's language (`useT` in `openfilm/studio/react`), English where one lacks a word.

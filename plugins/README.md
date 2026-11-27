@@ -1,7 +1,7 @@
 # Making a plugin
 
 A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent is taught (a skill), and what shows outside the
-conversation (a workbench in Studio, commands). The plugins that come with OpenFilm are the folders beside this file: Cut (`cut`), Canvas (`canvas`) and the Browser
+conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside this file: Cut (`cut`), Canvas (`canvas`) and the Browser
 (`browser`), and the film and media libraries they build on (`film`, `media`). They are made the same way as anyone's;
 OpenFilm's other plugins reach people as anyone's do, through the Community.
 
@@ -15,15 +15,18 @@ the namespace the specification gives a client, `extensions["dev.openfilm"]`, wh
 
 ```
 my-plugin/
-  plugin.json       its manifest: `$schema`, `name` (lowercase letters, digits, `.` and `-`), `version`, `description`,
-                    `author`, `license`, `repository`, `keywords`; and under `extensions["dev.openfilm"]` how people see
-                    it (`title`, `summary`, `icon`, by language; its category and profile), `requires`, `workbench`,
-                    `tab`, `blocks`, `opens`, `parts`, where the page has its workbench (`start`, `view`, `kept`, `web`)
-                    and `permissions`, below
+  plugin.json       its manifest: `$schema`, `name` (lowercase letters and digits, words joined by single hyphens),
+                    `version` (1.2.3), `description`, `author`, `license`, `repository`, `keywords`; and under
+                    `extensions["dev.openfilm"]` how people see it (`title`, `summary`, `icon`, by language; its
+                    category and profile), `requires`, `workbench`, `tab`, `blocks`, `opens`, `parts`, where the page
+                    has its workbench (`start`, `view`, `kept`, `web`), `extends`, `actions`, `engines` and
+                    `permissions`, below. Every field is in one schema, the same for OpenFilm's own plugins and
+                    anyone's (packages/openfilm/openfilm.schema.json), checked as a plugin is installed and before it
+                    is shared: `openfilm publish <folder>` says what is not as it says
   skills/<name>/    its skills, each a folder with a SKILL.md (front matter with `name` and `description`, then the way
                     to work): what an agent is taught. The one named as the plugin is what an agent is taught it by
   mcp.json          its MCP servers (optional), below
-  package.json      what runs (optional): `browser`, `bin`, `scripts.start`
+  package.json      what runs (optional): `browser`, `scripts.start` (and `bin`, commands before actions)
   index.html        a page shown as its workbench (optional)
 ```
 
@@ -161,16 +164,56 @@ drawer is closed, it is moved out of sight, and moved back when the tab is shown
 and then `connectedCallback`; keep what the element holds across one (let it go only if `isConnected` is still false a
 moment after `disconnectedCallback`, as OpenFilm's own elements do).
 
-`bin` gives commands: `"bin": { "look": "look.mjs" }` is `openfilm my-plugin look`, for an agent and for other plugins alike.
-A `bin` that is one file is one command, `openfilm my-plugin`. A command of a plugin of OpenFilm's own reaches the
-Studio running by `openfilm/plugin-command`: `ensureStudio()`, `post(run, path, body)` (its own routes are
-`/api/plugins/<id>/…`), `agentWho()` (the agent running it, to mark what it adds) and `UsageError`; the project around
-the folder it was run in is `OPENFILM_PROJECT`. The canvas's `openfilm canvas` is written so (`plugins/canvas/canvas.mjs`).
-The same module gives what a command draws a film with (a browser launched as OpenFilm draws films, `launch`; a film's
-folder served to it, `serve`; a film opened in one once it is ready, `open`; a film rendered, `render`), a media file's
-facts (`mediaFacts`), ffmpeg run (`ffmpeg`, `kill`), the project around a folder (`projectAround`), a plugin's `look`
-run as the convention says (`lookProject`, `runLook`) and the `openfilm` command's own file (`OPENFILM_BIN`, run with
-Node). What it reads or changes of the film is `openfilm/film-core`'s (below).
+### What it does for others: `actions`
+
+What a plugin does for others is declared once, as actions, and OpenFilm makes each into every way to ask for it: a tool
+an agent calls (`openfilm mcp` serves them to any agent host by the Model Context Protocol: `claude mcp add openfilm --
+openfilm mcp`), a command (`openfilm <plugin> <action> …`), a line of Studio's search (⌘K) for one that needs nothing
+more, and a call from a page or another plugin (`actions.run` in `openfilm/studio`, Studio's `/api/actions`). The input
+is the same JSON for each, checked by the action's schema.
+
+```json
+"actions": {
+  "tint": {
+    "title": { "en": "Tint the clips", "zh-CN": "给片段调色调" },
+    "description": "Tint the clips named, warm or cool, as their style says it: for an agent, when to use it.",
+    "effects": "write",
+    "args": ["clips"],
+    "input": { "type": "object", "properties": {
+      "clips": { "type": "array", "items": { "type": "string" }, "description": "the clips' ids" },
+      "warmth": { "type": "number", "minimum": -1, "maximum": 1 }
+    }, "required": ["clips"], "additionalProperties": false },
+    "run": "actions.mjs#tint"
+  }
+}
+```
+
+- `effects`: what asking for it does. `read` nothing; `write` it changes the project (the version history takes it
+  back); `spend` it costs money; `send` it sends something out. One that spends or sends runs only once the person said
+  yes: a command asks them at a terminal (`--confirm` when they already did), an agent is told to ask them first and
+  calls it with `_confirmed: true`, a page asks them and says `confirmed`; an agent never says it for them.
+- `args`: as a command, its words in order are these fields (the last an array takes the rest): `openfilm grade tint c1
+  c2 --warmth 0.4`. Any field is `--field value`, and `--json '{…}'` the input whole; a list or an object is JSON, a
+  `.json` file's name, or `-` for standard input. `openfilm grade tint --help` says what it takes, from the schema.
+- `run`: the module of the plugin's folder and the function it exports, `async (input, context) => answer`: `context` is
+  `{ project, folder, cwd, run, say }` (the project around, its own folder, where it was asked from, how `openfilm` is
+  typed, a line said meanwhile); the answer `{ ok, lines, data? }` (`usage: true` when what was asked is wrong). OpenFilm's
+  own plugins' run in OpenFilm; anyone else's in a process of their own, as long as the plugin is on.
+- `command`: a word of its own, `openfilm <word>` (the film library's `look` and `render`, the media library's `get`),
+  never one of OpenFilm's own (`open`, `skills`, `publish`, `mcp`…); `default: true`, run by `openfilm <plugin>` alone
+  (the canvas's `read`).
+
+`openfilm actions` lists every action there is now. What an action needs of OpenFilm in Node is `openfilm/plugin-command`:
+the Studio running (`ensureStudio()`, `post(run, path, body)`, a plugin's own routes being `/api/plugins/<id>/…`), who
+runs it (`agentWho()`, to mark what it adds), the film's look and render as their commands run them (`runFilmCommand`),
+media got (`getMedia`), what the person changed meanwhile (`keptNote`), a browser launched as OpenFilm draws films
+(`launch`, `serve`, `open`, `render`), a media file's facts (`mediaFacts`), ffmpeg (`ffmpeg`, `kill`), the project around a
+folder (`projectAround`), a plugin's look run as the convention says (`lookProject`, `runLook`) and the `openfilm` command's
+own file (`OPENFILM_BIN`). What it reads or changes of the film is `openfilm/film-core`'s (below). Cut's `add`
+(`plugins/cut/add.mjs`) and the canvas's actions (`plugins/canvas/actions.mjs`) are written so.
+
+A plugin's `bin` (package.json) still gives commands the way it did before actions, `openfilm my-plugin <command>`, each
+file run with the words typed: an agent's host cannot list them as tools, so declare actions instead.
 
 A film never depends on a plugin. What a plugin writes into `film.html` is standard HTML and CSS and files of the project,
 so the film plays and renders with the plugin off.
@@ -201,36 +244,25 @@ person could say, in each language) offered on its page.
 
 ### `look`: what an agent sees of your dimension
 
-A workbench plugin lets an agent check its work without the interface: a `look` command that tells the film as your
-workbench sees it, in numbers and pictures, as `openfilm look` tells the picture and the sound (`openfilm cut look` is
-that one).
+A workbench plugin lets an agent check its work without the interface: a `look` action that tells the film as your
+workbench sees it, in numbers and pictures, as the film library's `look` tells the picture and the sound.
 
+```json
+"look": {
+  "title": { "en": "Look at the grade" }, "description": "…", "effects": "read", "args": ["target"],
+  "input": { "type": "object", "properties": { "target": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false },
+  "run": "look.mjs#look"
+}
 ```
-openfilm my-plugin look [what] [t | a-b] [--json]
-```
 
-- `what`: what of yours to look at (a clip's id, a file of the project); none, the whole film. `t` one moment in seconds
-  (`12.5`), `a-b` a stretch (`3-6`); neither, the whole length.
-- It prints plain text, a line each: what it looked at first, then what it found, every number with its unit
-  (`-14.2 LUFS`, `6500 K`, `12 %`, `3.5 s`), what is wrong (`✗ …`), what to watch (`! …`), what is right (`✓ …`), and last
-  the path of each picture it saved (`→ …`). Pictures go under the project's `.film/look/<plugin>/`.
-- `--json` prints one JSON object instead, for a program: `{ "ok": true, "files": [ … ], … }` with your numbers.
-- Its exit status is `openfilm look`'s: 0 done, 1 the film or the look failed (the output says why), 2 not a project or
-  a wrong command.
+- `target`: what of yours to look at (a clip's id, a file of the project), then a moment in seconds (`12.5`) or a stretch
+  (`3-6`); none, the whole film over its whole length.
+- Its lines: what it looked at first, then what it found, every number with its unit (`-14.2 LUFS`, `6500 K`, `12 %`,
+  `3.5 s`), what is wrong (`✗ …`), what to watch (`! …`), what is right (`✓ …`), and last the path of each picture it
+  saved (`→ …`), under the project's `.film/look/<plugin>/`; its `data`, your numbers, for a program.
+- `ok: false` when the film or the look failed (its lines say why), `usage: true` when what was asked is wrong.
 
-`openfilm cut look` is `openfilm look` as it is, with its options (`--count`, `--full`, `--loudness`) and no `--json` yet.
-
-A plugin of OpenFilm's own does the convention's part with `runLook` (`src/plugin-look.mjs`), and only looks:
-
-```js
-import { join } from 'node:path';
-import { runLook } from '../../src/plugin-look.mjs';
-
-process.exitCode = await runLook(async ({ project, what, at, range, dir, shown }) => {
-  const picture = join(dir(), 'a.png'); // measured and drawn from the project's files
-  return { lines: ['clip a · 0–4 s', 'white balance  6500 K', `→ ${shown(picture)}`], files: [picture], data: { kelvin: 6500 } };
-}, { plugin: 'my-plugin', usage: 'openfilm my-plugin look [what] [t | a-b]' });
-```
+`runLook` and `lookArgs` (`openfilm/plugin-command`) read a look's words and draw its answer as the convention says.
 
 ## Links
 
@@ -250,7 +282,7 @@ film's sources are cut with.
 
 It is one form both ways. What the person points at reaches the agent as numbered links to where it is (`[1: the
 logo](film.html#t=12.5&xywh=…)`, and what is there after the message); the agent points back with Markdown links to the
-project, which the chat draws as the same pills. A command prints the same links (`openfilm cut add` prints each new
+project, which the chat draws as the same pills. An action says the same links (`openfilm cut add` says each new
 clip's), and a plugin opens them (`open`, below). Opening one shows the workbench that shows its file (the edit for
 `film.html`, the canvas for its boards, a plugin's for the files it claims), which shows the thing and lights it a
 moment; a file no workbench claims is pointed out in the library.

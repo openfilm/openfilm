@@ -1,9 +1,9 @@
-#!/usr/bin/env node
 // @ts-check
 /**
- * `openfilm edit add <file…>`: files of the project put in the film, each as a clip at the end of the track its kind
- * goes on, one after the other. It is how the edit takes what others hand it (a canvas's shots, what another plugin
- * made, a file an agent fetched): the sender names the files, and where they go is the edit's to say.
+ * Cut's `add` action (its plugin.json `actions`; src/actions.mjs in openfilm): files of the project put in the film,
+ * each as a clip at the end of the track its kind goes on, one after the other. It is how Cut takes what others hand it
+ * (a canvas's shots, what another plugin made, a file an agent fetched): the sender names the files, and where they go
+ * is Cut's to say. An agent calls it as a tool (`cut_add`), a person or a script runs `openfilm cut add <file…>`.
  *
  * A video or a picture goes on the last track that shows pictures, a sound on the last track of sounds, a new track
  * when there is none; a picture stays STILL_SECONDS. A video file that is a sound alone (a song kept as an .mp4,
@@ -12,22 +12,15 @@
  * it. When the end of the track cannot be told (a clip there is a page with no `#t=`, or a file that cannot be read),
  * the clips go on a new track beside it, from 0.
  *
- * Prints each new clip as a link, `film.html#<its id>`, with where it is. The film is written as Studio writes it
+ * Says each new clip as a link, `film.html#<its id>`, with where it is. The film is written as Studio writes it
  * (studio/server/film.mjs): over the text it was read as, never over a film.html that does not read.
  */
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { applyOps, clipIdFor, clipKind, clipSpan, EditError, editProjectFilm, EMPTY_FILM, FILM_FILE, kindOf, readProjectFilm, soundOnly, studioKind, trackKind } from 'openfilm/film-core';
 
 /** How long a picture stays when it is added, in seconds. */
 export const STILL_SECONDS = 4;
-
-const USAGE = `openfilm edit add <file…>
-
-  Puts files of the project in the film: each a clip at the end of the track its kind goes on (a video or a picture
-  on the last picture track, a sound on the last sound track), one after the other. A picture stays ${STILL_SECONDS} s.
-  Prints each new clip as a link, film.html#<id>, with where it is.`;
 
 const round = (/** @type {number} */ seconds) => Math.round(seconds * 1000) / 1000;
 
@@ -114,22 +107,20 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
   return added;
 }
 
-/** The lines `openfilm edit add` prints for what it added. @param {Awaited<ReturnType<typeof addToFilm>>} added */
+/** The lines said for what was added. @param {Awaited<ReturnType<typeof addToFilm>>} added */
 export const addedLines = (added) => added.map((c) => `${c.link}  ${c.src}, ${c.length} s from ${c.at} s on track ${c.track}`);
 
-async function main() {
-  const args = process.argv.slice(2);
-  if (!args.length || args.includes('--help') || args.includes('-h')) { console.log(USAGE); return args.length ? 0 : 2; }
-  const root = process.env.OPENFILM_PROJECT;
-  if (!root) { console.error(`openfilm edit add: run it in a film's folder (one with ${FILM_FILE}).`); return 1; }
+/**
+ * The action: `files` put in the film of the project around where it was asked from.
+ * @param {{ files?: string[] }} input @param {{ project: string | null, cwd: string }} context
+ */
+export async function add({ files = [] }, { project, cwd }) {
+  if (!project) return { ok: false, usage: true, lines: [`run it in a film's folder (one with ${FILM_FILE})`] };
   try {
-    for (const line of addedLines(await addToFilm(root, args, { cwd: process.cwd() }))) console.log(line);
-    return 0;
+    const added = await addToFilm(project, files, { cwd });
+    return { ok: true, lines: addedLines(added), data: { added } };
   } catch (e) {
     if (!(e instanceof EditError) && !(e instanceof Error)) throw e;
-    console.error(`openfilm edit add: ${e.message}`);
-    return 1;
+    return { ok: false, lines: [e.message] };
   }
 }
-
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = await main();

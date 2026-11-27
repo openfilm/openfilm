@@ -1,10 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { filmHtml } from './film-doc.mjs';
 import { lookArgs, lookProject, runLook } from './plugin-look.mjs';
 import { UsageError } from './shared.mjs';
@@ -58,26 +56,4 @@ test('runLook prints the lines or one JSON object, and exits as openfilm look do
     assert.deepEqual(await ran([], () => found, tmpdir()), { code: 2, out: [], err: [`openfilm color look: ${tmpdir()} is not in a project`] });
     assert.deepEqual(await ran(['--help'], () => found, tmpdir()), { code: 0, out: ['openfilm color look [what] [t | a-b]'], err: [] });
   } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('`openfilm cut look` is `openfilm look`: the same lines, the same status', { timeout: 120_000 }, () => {
-  const root = project();
-  const scratch = mkdtempSync(join(tmpdir(), 'of-plugin-look-home-'));
-  const env = { ...process.env };
-  for (const name of ['HOME', 'SHARED_HOME', 'LIBRARY', 'EXPORTS', 'SKILLS']) env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
-  const bin = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));
-  const run = (...args) => {
-    const r = spawnSync(process.execPath, [bin, ...args], { cwd: root, env, encoding: 'utf8' });
-    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
-  };
-  try {
-    for (const words of [[], ['1'], ['0-1'], ['6-3'], ['--count', '4']]) {
-      const own = run('look', ...words);
-      assert.ok(own.stdout || own.stderr, `openfilm look ${words.join(' ')} says something`);
-      assert.deepEqual(run('cut', 'look', ...words), own, `openfilm cut look ${words.join(' ')}`);
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(scratch, { recursive: true, force: true });
-  }
 });

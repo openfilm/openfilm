@@ -53,6 +53,7 @@ import { setSharedPref, sharedPref } from './locations.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { NAME, namesOf } from './plugin-rules.mjs';
+import { actionsOf } from './actions.mjs';
 
 export { readMcpServers };
 
@@ -106,7 +107,7 @@ export function placingOf(raw) {
  * @typedef {{
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
- *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true, extends?: string[],
+ *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true, extends?: string[], actions?: import('./actions.mjs').Action[],
  * } & Placing} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
@@ -281,6 +282,9 @@ function readPlugin(dir, id) {
   if (extend.length) plugin.extends = extend;
   const servers = soon ? null : readMcpServers(join(dir, id));
   if (servers) plugin.mcpServers = servers;
+  /* what it does for others (src/actions.mjs): run here, as OpenFilm's own */
+  const actions = soon ? [] : actionsOf(raw.actions, id, join(dir, id), { own: true });
+  if (actions.length) plugin.actions = actions;
   if (raw.beta === true) plugin.beta = true;
   if (soon) plugin.soon = true;
   /* a library: what others build on, with no workbench, tab or switch of its own */

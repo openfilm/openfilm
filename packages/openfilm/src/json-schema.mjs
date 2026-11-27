@@ -2,8 +2,8 @@
 /**
  * A value checked against a JSON Schema, for the keywords OpenFilm's own schemas use (openfilm.schema.json): `type`,
  * `const`, `enum`, `$ref` (within the schema), `oneOf`, `properties`, `required`, `additionalProperties`,
- * `propertyNames`, `items`, `minItems`, `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`, `minimum` and
- * `maximum`. What it finds wrong is said in a line each, with where (`tab.title`, `blocks[2].edge`). A keyword it does
+ * `propertyNames`, `maxProperties`, `items`, `minItems`, `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`,
+ * `minimum` and `maximum`. What it finds wrong is said in a line each, with where (`tab.title`, `blocks[2].edge`). A keyword it does
  * not know is not checked. Pure, so `node --test` runs it.
  */
 
@@ -73,6 +73,7 @@ export function checkJson(value, schema, { root = schema, at = '' } = {}) {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const object = /** @type {Record<string, unknown>} */ (value);
     for (const key of Array.isArray(schema.required) ? schema.required : []) if (!(key in object)) say(`must have ${key}`);
+    if (Number.isInteger(schema.maxProperties) && Object.keys(object).length > schema.maxProperties) say(`must have at most ${schema.maxProperties}`);
     for (const [key, v] of Object.entries(object)) {
       if (schema.propertyNames) {
         const named = checkJson(key, schema.propertyNames, { root, at: under(at, key) });

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { setPriority } from 'node:os';
 import { parseArgs } from 'node:util';
 
 /* an agent the desktop app started says so (OPENFILM_AGENT): Studio is beside it; any other is in a terminal */
@@ -10,10 +9,7 @@ const USAGE = `openfilm — a film is a function of time: given t, it draws that
 
 ${[
   ...(IN_APP ? [] : ['  openfilm open    [folder | url]      start or open a project; Studio shows it to the person']),
-  '  openfilm look    [what] [t | a-b]    check the film and draw it: a contact sheet with its sound and loudness',
-  '  openfilm render  [a-b]               the MP4, saved beside film.html',
-  '  openfilm get     [what] [--options]  media: the person\'s own, OpenFilm\'s free library (music, sound effects, stickers), else a connected service',
-  '                                       (look and render are the film\'s, get the media\'s: there while a plugin on uses them)',
+  '{actions}',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
   '  openfilm publish [folder]            check a workbench or a skill as the community\'s review will, before you publish it',
   '  openfilm <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
@@ -23,7 +19,7 @@ ${[
 
   Run with no arguments for how to work here and the skills that say how; \`openfilm <command> --help\` for one command's options;
   --version for the version.
-  look, render and get work on the project around the current folder.
+  A plugin's actions work on the project around the current folder; \`openfilm <action> --help\` says what one takes.
   Exit status: 0 done, 1 the film or the command failed (the output says why), 2 not a project or a wrong command.`;
 
 /* one command's help: what it does, what it takes, where its output goes */
@@ -71,40 +67,6 @@ openfilm skill remove <name>
   projects folders, how much the projects' .film folders hold, npm, and the last errors in Studio's log. Paths under
   your home folder read ~; no keys, accounts or projects are in it. Exit status 1 when something needs fixing; the
   report says what.`,
-  look: `openfilm look [what] [t | a-b]
-
-  what   the project (default), a web page (.html), or a media file (video, image, sound)
-  t      one frame, e.g. 4.5: a JPEG at most 1568 px on its long edge (a PNG when it has transparency)
-  a-b    a dense sheet of a stretch, e.g. 3-6
-         several, e.g. 8.4-8.8 26.5 35.9-36.3: one sheet of them all, in one look (every cut checked at once):
-         a time is one frame, a range three across it (--count frames)
-         without either: a contact sheet of the whole thing, its sound and loudness, and a check that
-         the same t draws the same picture
-
-  Writes pictures under .film/cache/look/ of the project and prints their paths. A project Studio has not shown yet is
-  opened in Studio first, so the person watches it.
-
-  --count <n>     frames in a sheet (12), or across each range of several (3)
-  --full          watch every frame of the rendered film (what render wrote beside film.html), or of a video
-                  given: white flashes, frames unlike those on both sides, still pictures (6 s or more) and
-                  black, each with its time
-  --loudness=<n>  say how far the mix is from n LUFS and -1 dBTP, the target render --loudness brings it to`,
-  render: `openfilm render [a-b]
-
-  Render the project around the current folder to video.
-  The whole film goes to <project>/<folder name>.mp4, beside film.html; a range (a-b) goes to .film/cache/render/.
-  A project Studio has not shown yet is opened in Studio first.
-
-  --out <file>    another path; .webm or .mov with --alpha
-  --fps <n>       frame rate, including decimals such as 29.97 (30)
-  --4k            3840 px wide              --scale <n>     any device pixel ratio
-  --blur          motion blur (8 samples)   --samples <n>   --shutter <0..1>
-  --alpha         transparent background    --workers <n>   parallel browsers
-  --subtitles     burn in a project's subtitles from before caption tracks
-  --loudness=<n>  the sound at n LUFS (-70 to -5; -14 for online video, what Studio exports at unless the
-                  person picks another), true peaks under -1 dBTP; the picture is not touched. Write it
-                  with = so the minus sign is read as the value. Without it, the sound as mixed, its peaks
-                  caught so it never clips`,
 };
 
 /* `openfilm` alone: the system prompt (src/system-prompt.mjs) and OpenFilm's own skills, each in a line. `get` takes any options its verb has,
@@ -137,45 +99,29 @@ if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
 }
 /* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it */
 if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN) await updateNotice(RAW[0] === 'open');
-/**
- * What the person changed in Studio while the agent worked and Studio kept, said once before a command's answer, on
- * stderr (stdout stays the command's own); Studio hears it was said once it is printed.
- */
-const keptNotice = async (/** @type {string} */ from = '.') => {
-  const note = await (await import('../studio/client.mjs')).keptNote(from).catch(() => null);
-  if (!note) return;
-  console.error(note.line);
-  await note.said();
-};
-/* look and render are the film's commands and get the media's, as their skills are (src/skills.mjs skillGiven): there
-   while a plugin on (or a skill on) uses that skill, said otherwise; the kernel's own (open, skills…) always are */
-const OF_SKILL = /** @type {Record<string, string>} */ ({ look: 'film', render: 'film', get: 'media' });
-const skillThere = async (/** @type {string} */ cmd) => {
-  const skill = OF_SKILL[cmd];
-  if (!skill) return true;
-  const project = (await import('../src/project-folder.mjs')).projectAround(process.cwd());
-  if ((await import('../src/skills.mjs')).skillGiven(skill, { project })) return true;
-  console.error(`${RUN} ${cmd}: ${cmd} is the ${skill === 'film' ? 'film\'s' : 'media\'s'}, and no plugin on uses it now: the person turns one on under Mine in Community (the edit, for one), the button beside the chat's "+".`);
-  return false;
-};
-/* a command a plugin brings (src/plugin-commands.mjs): every word after its name is its own, as typed. OpenFilm's own
-   commands are never a plugin's */
-const OWN = ['open', 'look', 'render', 'get', 'skills', 'skill', 'update', 'doctor'];
+/* the words that are OpenFilm's own; any other is a plugin's: one of its actions (src/action-cli.mjs: the film's look and
+   render, the media's get, Cut's add…), else a command a plugin someone made brings (src/plugin-commands.mjs), every
+   word after its name its own */
+const OWN = ['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'actions'];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
-  ? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN) : null;
+  ? await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ?? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN)
+  : null;
+/* the help with the actions there are now that have a word of their own (src/action-cli.mjs actionUsage) */
+const usageNow = async () => USAGE.replace('{actions}', (await (await import('../src/action-cli.mjs')).actionUsage('openfilm').catch(() => [])).join('\n'));
 if (ofPlugin != null) {
-  process.exitCode = ofPlugin;
-} else if (RAW[0] === 'get' && !(await skillThere('get'))) {
-  process.exitCode = 1;
-} else if (RAW[0] === 'get') {
-  await keptNotice();
-  let result;
-  try { result = await (await import('../studio/client.mjs')).getMedia(RAW.slice(1), (line) => console.error(line)); }
-  catch (e) { result = { code: 1, lines: [`openfilm get: ${e.message}`] }; }
-  for (const line of result.lines) console.log(line);
   /* the process ends by itself, as after the other commands: process.exit() here, after the answer is printed,
      aborts Node 24.17 on Windows (`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`, exit status 127) */
-  process.exitCode = result.code;
+  process.exitCode = ofPlugin;
+} else if (RAW[0] === 'mcp') {
+  /* the actions of the plugins on as an agent's tools, over standard input and output (src/mcp-server.mjs) */
+  await (await import('../src/mcp-server.mjs')).serveMcp({ run: RUN });
+} else if (RAW[0] === 'actions') {
+  for (const line of await (await import('../src/action-cli.mjs')).actionsList(RUN)) console.log(line);
+} else if (RAW[0] === 'publish') {
+  /* its options are its own (--share, --kind) */
+  const result = await (await import('../src/publish-cli.mjs')).publishCommand(RAW.slice(1), RUN);
+  for (const line of result.lines) console.log(line);
+  process.exitCode = result.ok ? 0 : result.usage ? 2 : 1;
 } else {
   /* the help speaks the name this was run as: `openfilm` or `npx openfilm` */
   const named = (text) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${RUN}`).replace('`openfilm <command>', `\`${RUN} <command>`);
@@ -183,51 +129,23 @@ if (ofPlugin != null) {
   try {
     parsed = parseArgs({
       allowPositionals: true,
-      options: {
-        count: { type: 'string' }, full: { type: 'boolean' }, out: { type: 'string', short: 'o' }, '4k': { type: 'boolean' }, scale: { type: 'string' },
-        blur: { type: 'boolean' }, samples: { type: 'string' }, shutter: { type: 'string' }, alpha: { type: 'boolean' }, subtitles: { type: 'boolean' },
-        fps: { type: 'string' }, workers: { type: 'string' }, loudness: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      },
+      options: { help: { type: 'boolean', short: 'h' } },
     });
   } catch (e) {
     /* an option no command has: say which, and what there is, rather than Node's stack */
-    console.error(`${RUN}: ${e.message.replace(/\. To specify a positional argument.*$/s, '')}\n\n${named(USAGE)}`);
+    console.error(`${RUN}: ${e.message.replace(/\. To specify a positional argument.*$/s, '')}\n\n${named(await usageNow())}`);
     process.exit(2);
   }
   const { values: o, positionals } = parsed;
   const [cmd, ...args] = positionals;
-  const HELP = named(USAGE);
+  const HELP = named(await usageNow());
   if (o.help && COMMAND_HELP[cmd]) { console.log(named(COMMAND_HELP[cmd])); process.exit(0); }
   if (o.help || !cmd) { console.log(HELP); process.exit(0); }
-  if (!(await skillThere(cmd))) process.exit(1);
-  const num = (v) => (v == null ? undefined : Number(v));
-  const opts = { ...o, loudness: num(o.loudness), count: num(o.count), scale: num(o.scale), samples: num(o.samples), shutter: num(o.shutter), fps: num(o.fps), workers: num(o.workers) };
-  /* a number option out of its range is a wrong command (2), said before anything starts */
-  const RANGES = { count: [1, 200, true], fps: [1, 240, false], scale: [0.1, 8, false], samples: [1, 64, true], shutter: [0, 1, false], workers: [1, 64, true], loudness: [-70, -5, false] };
-  for (const [name, [lo, hi, whole]] of Object.entries(RANGES)) {
-    const v = opts[name];
-    if (v === undefined || (Number.isFinite(v) && v >= lo && v <= hi && (!whole || Number.isInteger(v)))) continue;
-    console.error(`${RUN} ${cmd ?? ''}: --${name} is ${whole ? 'a whole number' : 'a number'} from ${lo} to ${hi}, not ${o[name]}`.replace(' :', ':'));
-    process.exit(2);
-  }
   const commands = {
     open: () => open(args[0] ?? null),
-    look: () => import('../src/look.mjs').then((m) => m.look(args, opts)),
-    /* below the person's own apps, with every browser and encoder it starts: a render takes the computer whole only
-       while nothing else wants it */
-    render: () => {
-      try { setPriority(10); } catch { /* not allowed here: as it is */ }
-      /* a film whose video this browser never showed is drawn once more, in browsers that show video another way */
-      return import('../src/render.mjs').then((m) => m.render(args, opts).catch(async (e) => {
-        if (!(e instanceof (await import('../src/host.mjs')).VideoNotShown)) throw e;
-        console.error(`openfilm: ${e.message}: drawn again`);
-        return m.render(args, opts);
-      }));
-    },
     update: () => import('../studio/client.mjs').then((m) => m.updateOpenfilm((line) => console.error(line))),
     skills: () => import('../src/skills-cli.mjs').then((m) => m.skillsCommand(RUN)),
     skill: () => import('../src/skills-cli.mjs').then((m) => m.skillCommand(args, RUN)),
-    publish: () => import('../src/publish-cli.mjs').then((m) => m.publishCommand(args, RUN)),
     doctor: () => import('../src/doctor.mjs').then(async (m) => {
       const report = await m.doctor({ run: RUN });
       return { ok: report.ok, lines: [report.text] };
@@ -310,21 +228,6 @@ if (ofPlugin != null) {
   }
   if (!commands[cmd]) { console.error(`${RUN}: no command ${cmd}\n\n${HELP}`); process.exit(2); }
 
-  if (cmd === 'look' || cmd === 'render') {
-    const { existsSync } = await import('node:fs');
-    const { join, resolve } = await import('node:path');
-    /* a project is made by \`open\`: look and render work in one (the one around here, or around what they look at),
-       found as a plugin's look finds it (src/plugin-look.mjs) */
-    const project = (await import('../src/plugin-look.mjs')).lookProject(args);
-    if (!project) { console.error(`${RUN} ${cmd}: ${resolve('.')} is not in a project; \`${RUN} open\` makes one and shows it in Studio`); process.exit(2); }
-    /* a project Studio has never shown (copied, cloned, forked): show it now, so the person watches from the start */
-    if (!existsSync(join(project, '.film', 'opened'))) {
-      const shown = await open(project);
-      for (const line of shown.lines) console.error(line);
-      if (!shown.ok) console.error(`${RUN} ${cmd}: carrying on without Studio`);
-    }
-    await keptNotice(project);
-  }
 
   /** The first run on a machine has no browser yet: fetch Playwright's Chromium once, then run the command again. */
   async function installChromium() {
@@ -342,10 +245,6 @@ if (ofPlugin != null) {
     const { spawnSync } = await import('node:child_process');
     return ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error);
   };
-  if ((cmd === 'look' || cmd === 'render') && await noFfmpeg()) {
-    console.error(`${RUN} ${cmd}: needs ffmpeg and ffprobe on the PATH (${FFMPEG_HELP})`);
-    process.exit(2);
-  }
   if (cmd === 'open') {
     /* Studio draws pages' pictures in the headless browser: have it before Studio starts, not after its first try */
     const { launch } = await import('../src/host.mjs');

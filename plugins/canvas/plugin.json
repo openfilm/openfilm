@@ -259,7 +259,95 @@
       "opens": [
         ".film/canvas.json",
         ".film/canvases/*.json"
-      ]
+      ],
+      "actions": {
+        "read": {
+          "title": {
+            "en": "Read the canvas",
+            "zh-CN": "读画布",
+            "ja": "キャンバスを読む",
+            "ko": "캔버스 읽기",
+            "es": "Leer el lienzo"
+          },
+          "description": "The project's canvas, the board beside the film where the person lays out notes, the project's files and nodes that make a picture, a clip or a sound, wired into each other, as JSON: nodes (id, x, y; a note's text, a file's path, a group's name and color, a making node's make, prompt, model, opts, versions and the one shown, path) and wires (from, to, order: what goes into a node, in that order). Nothing on it is in the film until it is put on the timeline.",
+          "effects": "read",
+          "default": true,
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#read"
+        },
+        "apply": {
+          "title": {
+            "en": "Change the canvas",
+            "zh-CN": "改画布",
+            "ja": "キャンバスを変える",
+            "ko": "캔버스 바꾸기",
+            "es": "Cambiar el lienzo"
+          },
+          "description": "Steps on the canvas, all taken or none, which the person sees on the board at once: {op:add, kind: note|file|image|video|sfx|music|tts|cut|group, id, text | path | prompt, via, model, preset, opts: {ratio, sec, mode, quality, size, count, voice}, name, color, x, y, w, h, group, inputs: [ids], around: [ids]} adds a node (its id names it for later steps; without x, y it goes right of its inputs, wired into it in that order, else below the rest; a group made around nodes holds them); {op:set, id, …}; {op:remove, id}; {op:wire, from, to}; {op:unwire, from, to}; {op:version, id, path} puts a file made with get as a making node's newest version. The person presses Make, or you make it with get and add the file as a version.",
+          "effects": "write",
+          "args": [
+            "steps"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "description": "The steps, a list (as a command: JSON, a .json file, or - to read them).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "steps"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#apply"
+        },
+        "add": {
+          "title": {
+            "en": "Put on the canvas",
+            "zh-CN": "放上画布",
+            "ja": "キャンバスに置く",
+            "ko": "캔버스에 놓기",
+            "es": "Poner en el lienzo"
+          },
+          "description": "Files of the project put on the board the person has open, in a row below what is there, in the order named.",
+          "effects": "write",
+          "args": [
+            "files"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "description": "The files, by their paths in the project.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#add"
+        }
+      }
     }
   }
 }

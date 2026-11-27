@@ -6,12 +6,19 @@
  *
  * With nothing typed it shows the recent: the conversations of the project open here, then the projects in the order
  * they were opened. Typed, it looks through every project's name and the conversations of the most recent ones.
+ *
+ * Its actions are the app's own (a new chat, a new project, the sidebar's pages) and those of the plugins on for the
+ * project open here that need nothing more to run (lib/actions: the film's look and render, the canvas's read…), run as
+ * an agent's tool or a command runs them, what they answer said in the toast. One that costs money or sends
+ * something out is not here: it is asked for where the person can be asked first.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Folder, FolderPlus, Folders, LibraryBig, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { api, type Project } from '@/api';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
+import { actions, type ActionInfo } from '@/lib/actions';
+import { toast } from '@/studio';
 import { studioHost, type HostConversationList } from '@/lib/host';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import type { SidePage } from './DesktopNavigation';
@@ -46,6 +53,16 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
   const [active, setActive] = React.useState(0);
   const [projects, setProjects] = React.useState<Project[]>([]);
   const [chats, setChats] = React.useState<Record<string, HostConversationList>>({});
+  const [pluginActions, setPluginActions] = React.useState<ActionInfo[]>([]);
+  const language = useLanguage();
+  /* the plugins' actions for the project open here that run with nothing more: none that spends or sends */
+  React.useEffect(() => {
+    let live = true;
+    if (projectId) void actions.list(projectId).then((list) => {
+      if (live) setPluginActions(list.filter((a) => a.effects !== 'spend' && a.effects !== 'send' && !(a.input.required as unknown[] | undefined)?.length));
+    }, () => {});
+    return () => { live = false; };
+  }, [projectId]);
   const input = React.useRef<HTMLInputElement>(null);
   const list = React.useRef<HTMLDivElement>(null);
   const previous = React.useRef<HTMLElement | null>(null);
@@ -93,6 +110,16 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
     { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
     { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },
   ] satisfies Line[]).filter(line => matches(line.label));
+  const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;
+  const pluginLines: Line[] = pluginActions.filter((a) => matches(titleOf(a), a.plugin, a.command)).map((a) => ({
+    key: `action:${a.id}`, kind: 'actions', icon: <Search size={16} strokeWidth={1.7} />, label: titleOf(a), note: a.command ? `openfilm ${a.command}` : `openfilm ${a.plugin} ${a.name}`,
+    run: () => close(() => {
+      void actions.run(projectId, a.id).then((answer) => {
+        const said = answer.lines.find((line) => line.trim()) ?? '';
+        toast(said.length > 240 ? `${said.slice(0, 240)}…` : said || titleOf(a), { error: !answer.ok });
+      }, (e: unknown) => toast(e instanceof Error ? e.message : String(e), { error: true }));
+    }),
+  }));
 
   /* the sections shown: nothing typed, the recent first; typed, what matches of each kind */
   const sections: { title: string; lines: Line[] }[] = [];
@@ -100,11 +127,11 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
   if (!needle && kind === 'all') {
     const here = chatLines.filter(line => line.key.startsWith(`chat:${projectId}:`)).slice(0, 3);
     sections.push({ title: t('searchPalette.recent'), lines: [...here, ...projectLines.slice(0, RECENT - here.length)] });
-    sections.push({ title: t('searchPalette.actions'), lines: actionLines });
+    sections.push({ title: t('searchPalette.actions'), lines: [...actionLines, ...pluginLines] });
   } else {
     if (of('projects')) sections.push({ title: t('searchPalette.projects'), lines: needle ? projectLines : projectLines.slice(0, 30) });
     if (of('chats')) sections.push({ title: t('searchPalette.chats'), lines: needle ? chatLines : chatLines.slice(0, 30) });
-    if (of('actions')) sections.push({ title: t('searchPalette.actions'), lines: actionLines });
+    if (of('actions')) sections.push({ title: t('searchPalette.actions'), lines: [...actionLines, ...pluginLines] });
   }
   const shown = sections.filter(section => section.lines.length);
   const lines = shown.flatMap(section => section.lines);

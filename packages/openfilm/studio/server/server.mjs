@@ -765,6 +765,29 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* OpenFilm's plugins (src/plugins.mjs): each with whether it is on; one turned on or off (PUT plugins/:id { on }),
        answered with them all. 409 for one not made yet */
     if (parts[0] === 'plugins' && parts.length === 1 && req.method === 'GET') return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder() });
+    /* the plugins' actions (src/actions.mjs), for a project: listed (GET /api/actions?project=<id>), and run, as a page or
+       another plugin asks (POST /api/actions/<plugin>/<action>?project=<id>, { input, confirmed }), apart, in the
+       project's folder; one that spends or sends runs once the page says the person agreed (`confirmed`) */
+    if (parts[0] === 'actions' && (parts.length === 1 && req.method === 'GET' || (parts.length === 3 || parts.length === 4) && req.method === 'POST')) {
+      const id = url.searchParams.get('project');
+      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      if (id && !project) throw new HttpError(404, 'no such project');
+      const { actionTable, runAction } = await import('../../src/actions.mjs');
+      const table = await actionTable({ project: project?.path ?? null });
+      if (req.method === 'GET') {
+        return json(res, 200, { actions: table.map((a) => ({ id: a.id, plugin: a.plugin, name: a.name, title: a.title, description: a.description, effects: a.effects, input: a.input, ...(a.command ? { command: a.command } : {}) })) });
+      }
+      /* a plugin someone made is named by its uid, `owner/name`: two parts of the path */
+      const plugin = parts.length === 4 ? `${parts[1]}/${parts[2]}` : parts[1];
+      const action = table.find((a) => a.plugin === plugin && a.name === parts[parts.length - 1]);
+      if (!action) throw new HttpError(404, 'no such action, or its plugin is off');
+      const { input, confirmed } = /** @type {{ input?: unknown, confirmed?: unknown }} */ (await readJson(req) ?? {});
+      /* the person's yes is theirs to give: an agent asks them (its tool's own way), and never says it for them */
+      if (confirmed === true && caller === 'agent') throw new HttpError(403, 'only the person says yes to what costs money or sends something out');
+      const said = /** @type {string[]} */ ([]);
+      const answer = await runAction(action, input ?? {}, { project: project?.path ?? null, cwd: project?.path ?? studioHome(), run: 'openfilm', say: (line) => said.push(line), confirmed: confirmed === true, apart: true });
+      return json(res, 200, { ...answer, said });
+    }
     /* one of OpenFilm's own plugins' app icon (icon.svg, .png or .webp in its folder: src/skills.mjs appIconIn) */
     if (parts[0] === 'plugin-icon' && parts.length === 2 && req.method === 'GET') {
       const id = decodeURIComponent(parts[1]);

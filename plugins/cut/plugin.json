@@ -328,7 +328,44 @@
       ],
       "opens": [
         "film.html"
-      ]
+      ],
+      "actions": {
+        "add": {
+          "title": {
+            "en": "Put into the film",
+            "zh-CN": "放进片子",
+            "ja": "映像に入れる",
+            "ko": "영상에 넣기",
+            "es": "Poner en el vídeo"
+          },
+          "description": "Put files of the project into the film: each a clip at the end of the track its kind goes on (a video or a picture on the last picture track, a sound on the last sound track), one after the other; a picture stays 4 s. A web page is not taken: write its clip into film.html yourself. Says each new clip as a link, film.html#<id>, with where it is.",
+          "effects": "write",
+          "args": [
+            "files"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "description": "The files, by their paths in the project (or from where it is asked).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          "run": "add.mjs#add"
+        }
+      }
     }
   }
 }

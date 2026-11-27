@@ -56,7 +56,9 @@ test("`openfilm --help` in the app leaves out what is never run there: opening S
     assert.ok(!app.includes(command), `app: ${command}`);
   }
   for (const text of [app, terminal]) {
-    assert.match(text, /openfilm get .*music, sound effects, stickers/);
-    assert.ok(!/openfilm canvas|transition/.test(text), 'a plugin\'s command is its skill\'s to say; no transitions');
+    /* the film's and the media's words, theirs while a plugin on uses them (their actions' `command`) */
+    assert.match(text, /openfilm look \[target\] +look at the film \(the film's\)/);
+    assert.match(text, /openfilm get \[what\] +get media \(the media's\)/);
+    assert.ok(!/openfilm canvas|transition/.test(text), 'a plugin\'s actions are its own to say; no transitions');
   }
 });
