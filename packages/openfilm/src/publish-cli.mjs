@@ -19,6 +19,8 @@ import { join, resolve } from 'node:path';
 import { isPlugin, readSkill } from './skills.mjs';
 import { scanFolder } from './community-scan.mjs';
 import { repeatsOfOwn } from './skill-repeats.mjs';
+import { checkPlugin } from './plugin-check.mjs';
+import { SHARED_NAME_MAX } from './plugin-rules.mjs';
 
 /** Where the Community's rules for skills are. */
 export const COMMUNITY_GUIDE = 'https://openfilm.dev/docs/community/';
@@ -37,12 +39,17 @@ export function publishCheck(folder) {
   if (!skill.shown?.title?.en || !skill.shown?.summary?.en) missing.push('title');
   if (!skill.version) missing.push('version');
   const findings = [...scanFolder(folder), ...repeatsIn(folder)];
+  /* the one standard (src/plugin-check.mjs): what an install would refuse, and what it would leave out, are all to be
+     put right before it is shared; and its name one the Community shares */
+  const standard = checkPlugin(folder);
+  const problems = [...standard.errors, ...standard.warnings];
+  if (skill.name.length > SHARED_NAME_MAX) problems.push(`its name is ${skill.name.length} characters: the Community shares names of at most ${SHARED_NAME_MAX}`);
   return {
     name: skill.name, kind: isPlugin(skill) ? /** @type {const} */ ('workbench') : /** @type {const} */ ('skill'), version: skill.version ?? null,
     title: skill.shown?.title?.en ?? null, summary: skill.shown?.summary?.en ?? null, description: skill.description,
     network: skill.network?.domains ?? [], scripts: skill.scripts.length, program: Boolean(skill.program), element: Boolean(skill.element),
     manifest: skill.manifest ? /** @type {const} */ ('plugin') : /** @type {const} */ ('skill'),
-    missing, findings, ready: !missing.length && !findings.some((f) => f.severity === 'high'),
+    missing, problems, findings, ready: !missing.length && !problems.length && !findings.some((f) => f.severity === 'high'),
   };
 }
 
@@ -98,6 +105,7 @@ export async function publishCommand(args, run, { share } = {}) {
     `May reach: ${check.network.length ? check.network.join(', ') : 'no network address'}.${check.scripts ? ` Brings ${check.scripts} script${check.scripts === 1 ? '' : 's'}, run with the agent's access.` : ''}${check.program ? ' Runs a program of its own.' : ''}${check.element ? ' Runs inside the editor (reviewed by a person).' : ''}`,
   ];
   if (missing.length) lines.push('', 'Missing:', ...missing.map((m) => `  - ${SAID[check.manifest][m]}`));
+  if (check.problems.length) lines.push('', 'Not as the standard says (openfilm.schema.json; plugins/README.md):', ...check.problems.map((p) => `  - ${p}`));
   if (findings.length) {
     lines.push('', `The scan found ${findings.length} (${high.length} high):`);
     for (const f of [...high, ...findings.filter((f) => f.severity !== 'high')]) lines.push(`  ${f.severity.padEnd(6)} ${f.rule}  ${f.file}${f.line ? `:${f.line}` : ''}  ${f.quote}`);

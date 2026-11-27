@@ -22,6 +22,8 @@
  *
  * OPENFILM_SKILLS_INDEX names another index: an https address, or a file on this computer.
  */
+import { VERSION } from '../../src/plugin-rules.mjs';
+import { assertInstallable } from '../../src/plugin-check.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -58,7 +60,8 @@ export const catalogDir = discoverDir;
 /** This OpenFilm's version: a skill whose `minOpenFilm` is above it is not installed nor updated here. */
 export const OPENFILM_VERSION = /** @type {string} */ (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version);
 /** A version as a skill gives it: `1.2.0`, maybe with a prerelease or build after it. */
-const SEMVER = /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/;
+/* a version, as every version is (src/plugin-rules.mjs) */
+const SEMVER = VERSION;
 
 /** a against b, as versions: negative when a is older; a prerelease is older than its release, a build is ignored.
  * @param {string} a @param {string} b */
@@ -446,6 +449,8 @@ export async function installSkill(uid) {
   const from = catalogSkills().find((k) => k.uid === uid);
   if (!from) throw Object.assign(new Error('Discover has no such skill: read the index again.'), { status: 404 });
   if (!openFilmMeets(from.entry.minOpenFilm)) throw Object.assign(new Error(`This version needs OpenFilm ${from.entry.minOpenFilm} or later: update OpenFilm first.`), { status: 409, needsOpenFilm: from.entry.minOpenFilm });
+  /* checked by the one standard before it is put in place (src/plugin-check.mjs) */
+  assertInstallable(from.folder, uid);
   const dir = officialSkillsDir();
   await mkdir(dir, { recursive: true });
   const there = installedOne(uid);

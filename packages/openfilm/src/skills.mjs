@@ -41,6 +41,8 @@ import { parseRepoUrl } from '../studio/server/fetch-repo.mjs';
 import { libraryDefault, setSharedPref, sharedHome, sharedPref } from './locations.mjs';
 import { extendsOf, opensOf, placingOf, PLUGINS, pluginSkillDir, pluginStates, pluginsOffLine, profileOf, skillNames, tabOf } from './plugins.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
+import { NAME, UID, VERSION, nameFrom } from './plugin-rules.mjs';
+import { assertInstallable } from './plugin-check.mjs';
 import { isPluginFolder, readManifest } from './plugin-manifest.mjs';
 
 const mkdirSyncSafe = (/** @type {string} */ dir) => mkdirSync(dir, { recursive: true });
@@ -64,7 +66,7 @@ export const SKILL_FILE = 'SKILL.md';
 export const SKILL_PAGE = 'index.html';
 
 /** A command's name, as a package.json names it. */
-export const COMMAND_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+export const COMMAND_NAME = NAME;
 
 /**
  * The commands a skill or a plugin brings: its package.json's `bin`, npm's own field, each a file in its folder. `openfilm <plugin>
@@ -270,7 +272,7 @@ ${kept.length ? `These stayed here, as a skill of the same name is there: ${kept
 }
 
 /** a skill's name, as the format allows it: lowercase letters, digits and dashes */
-export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const SKILL_NAME = NAME;
 
 /**
  * A skill's uid: whose it is and its name, `owner/name`, the one way OpenFilm tells skills apart (two of the same name
@@ -279,7 +281,7 @@ export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
  * GitHub account one of the person's was added from (`gitlab-<group>` on GitLab), `local` for one made here or added
  * from a folder, `project` for a project's own.
  */
-export const SKILL_UID = /^[a-z0-9][a-z0-9_-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/;
+export const SKILL_UID = UID;
 
 /**
  * Namespaces that are never a GitHub account's: `openfilm` (OpenFilm's own, github.com/openfilm), `local` (the
@@ -290,9 +292,9 @@ export const RESERVED_NAMESPACES = Object.freeze(['local', 'project']);
 const accountSpace = (/** @type {string} */ account) => (RESERVED_NAMESPACES.includes(account) ? `github-${account}` : account);
 
 /** A name as a uid holds it: lowercase letters, digits and dashes. @param {string} name */
-const uidPart = (name) => name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'skill';
+const uidPart = (name) => nameFrom(name) || 'skill';
 /** A maker's account as a uid holds it: as uidPart, keeping the underscores of a name in the Community (a GitHub account has none). @param {string} name */
-const ownerPart = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 64) || 'skill';
+const ownerPart = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 64).replace(/[-_]+$/, '') || 'skill';
 
 /**
  * Whose a skill is, for its uid (SKILL_UID). @param {SkillSource} source @param {SkillOrigin} [origin] where one of
@@ -468,7 +470,6 @@ function lookOf(folder, raw) {
   return out;
 }
 
-const VERSION = /^\d+\.\d+(\.\d+)?([-+][\w.]+)?$/;
 
 /**
  * The hosts a plugin's page may reach (openfilm.json `permissions.network`: `domains`, and `why` by language), shown to
@@ -1010,6 +1011,8 @@ export async function addSkills(from, { mine = mySkillsDir(), move = false, orig
   const one = readSkill(src, 'mine');
   const found = one ? [one] : skillsIn(src, 'mine').concat(skillsIn(join(src, PROJECT_SKILLS), 'mine'));
   if (!found.length) throw new Error(`There is no ${SKILL_FILE} or plugin.json in ${from}: it is not a skill or a plugin.`);
+  /* each checked by the one standard before any is added: one that is not to be installed stops them all (src/plugin-check.mjs) */
+  for (const skill of found) assertInstallable(skill.folder, skill.name);
   /* Validate all chosen covers before moving or replacing any skill. */
   const pictures = new Map(found.filter((s) => Object.hasOwn(covers, s.name)).map((s) => [s.name, coverPicture(covers[s.name])]));
   await mkdir(mine, { recursive: true });
@@ -1017,7 +1020,7 @@ export async function addSkills(from, { mine = mySkillsDir(), move = false, orig
   const added = [];
   const there = skillsIn(mine, 'mine');
   for (const skill of found) {
-    const name = SKILL_NAME.test(skill.name) ? skill.name : basename(skill.folder).toLowerCase().replace(/[^a-z0-9-]+/g, '-').split('-').filter(Boolean).join('-') || 'skill';
+    const name = SKILL_NAME.test(skill.name) ? skill.name : nameFrom(basename(skill.folder)) || 'skill';
     /* its folder: the same skill's, else its name, else whose and its name when another owner's has that */
     const uid = skillUid('mine', skill.name, origin);
     const same = there.find((k) => k.uid === uid);

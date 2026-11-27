@@ -52,6 +52,7 @@ import { pluginsDir } from './plugins-dir.mjs';
 import { setSharedPref, sharedPref } from './locations.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
+import { NAME, namesOf } from './plugin-rules.mjs';
 
 export { readMcpServers };
 
@@ -61,8 +62,8 @@ export { pluginsDir };
 /** Where one of a plugin's skills is: `skills/<name>/` in its folder. @param {string} id @param {string} skill its name @param {string} [dir] */
 export const pluginSkillDir = (id, skill, dir = pluginsDir()) => join(dir, id, 'skills', skill);
 
-/** A workbench's name: its plugin's (`edit`, `canvas`), as a plugin's manifest says it. */
-const WORKBENCH = /^[a-z][a-z0-9-]{0,31}$/;
+/** A workbench's name: its plugin's (`cut`, `canvas`), as a plugin's manifest says it; a name as every name is (src/plugin-rules.mjs). */
+const WORKBENCH = NAME;
 
 /**
  * @typedef {{ start?: true, view?: string, kept?: true, web?: true }} Placing
@@ -227,7 +228,7 @@ const byLanguage = (/** @type {unknown} */ v, max = 300) => (v && typeof v === '
   ? Object.fromEntries(Object.entries(v).filter(([k, w]) => /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(k) && typeof w === 'string' && w.trim()).map(([k, w]) => [k, String(w).trim().slice(0, max)])) : {});
 
 /** Skills by name, as an openfilm.json lists them (`skills`, `requires`); anything else left out. @param {unknown} raw @returns {string[]} */
-export const skillNames = (raw) => (Array.isArray(raw) ? raw.filter((s) => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(s)) : []);
+export const skillNames = (raw) => namesOf(raw);
 
 /**
  * The files a workbench shows, as patterns of paths in a project (`film.html`, `.film/canvas.json`, `**` + `/*.cube`):
@@ -245,7 +246,7 @@ function readPlugin(dir, id) {
   const { manifest } = read;
   const raw = /** @type {Record<string, any>} */ (manifest.openfilm);
   const title = byLanguage(raw?.title);
-  if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || !Object.keys(title).length) return null;
+  if (!NAME.test(id) || !Object.keys(title).length) return null;
   const soon = raw.soon === true;
   /** @type {Plugin & { order: number }} */
   const plugin = {

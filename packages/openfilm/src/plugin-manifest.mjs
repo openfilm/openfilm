@@ -4,7 +4,7 @@
  * root of its folder, its skills each a folder of `skills/` with a SKILL.md (Agent Skills), its MCP servers in
  * `mcp.json`. What OpenFilm adds (how people see it, its workbench, the blocks it is laid out in, the files it shows,
  * what it may do) is under `extensions["dev.openfilm"]`, the namespace the specification gives a client, with the
- * fields a skill's openfilm.json has (plugins/openfilm.schema.json). So an OpenFilm plugin is a valid Agent Plugin:
+ * fields a skill's openfilm.json has (openfilm.schema.json, the one standard: src/plugin-check.mjs). So an OpenFilm plugin is a valid Agent Plugin:
  * another agent that reads Agent Plugins takes its skills and MCP servers and leaves the rest.
  *
  * A plugin made for another agent is read too, for what it gives any agent (its skills and MCP servers): an Agent
@@ -16,6 +16,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { NAME } from './plugin-rules.mjs';
 
 /** The manifest schema this is written for. */
 export const PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
@@ -24,8 +25,8 @@ export const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.js
 /** OpenFilm's namespace in a manifest's `extensions`. */
 export const EXTENSION = 'dev.openfilm';
 
-/** A plugin's name, as Agent Plugins allows one. */
-export const PLUGIN_NAME = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
+/** A plugin's name: a name as every name is (src/plugin-rules.mjs; Agent Plugins allows dots too, OpenFilm does not). */
+export const PLUGIN_NAME = NAME;
 const TOP = new Set(['$schema', 'name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'extensions']);
 
 /**
@@ -51,7 +52,7 @@ const readJson = (/** @type {string} */ file) => { try { return JSON.parse(readF
 export function skillsIn(folder) {
   let names = [];
   try { names = readdirSync(join(folder, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
-  return names.filter((name) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(name) && existsSync(join(folder, 'skills', name, 'SKILL.md'))).sort();
+  return names.filter((name) => NAME.test(name) && existsSync(join(folder, 'skills', name, 'SKILL.md'))).sort();
 }
 
 /**
@@ -81,7 +82,7 @@ export function readManifest(folder) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { manifest: null, problems: [`${found[1].slice(folder.length + 1)} is not a JSON object`] };
   }
   const name = typeof raw.name === 'string' ? raw.name : '';
-  if (!name || name.length > 64 || !PLUGIN_NAME.test(name)) return { manifest: null, problems: [...problems, `its name is not one a plugin may have (lowercase letters, digits, . and -, at most 64): ${JSON.stringify(raw.name ?? null)}`] };
+  if (!name || !PLUGIN_NAME.test(name)) return { manifest: null, problems: [...problems, `its name is not one a plugin may have (lowercase letters and digits, words joined by single hyphens, at most 64): ${JSON.stringify(raw.name ?? null)}`] };
   /** @type {Manifest} */
   const manifest = { name, openfilm: {}, skills: skillsIn(folder), from };
   for (const key of /** @type {const} */ (['version', 'description', 'homepage', 'repository', 'license'])) {

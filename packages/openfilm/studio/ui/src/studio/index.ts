@@ -327,6 +327,9 @@ export { addTo, onCommand, open, pluginApi, provide };
  */
 export { addPluginWords } from '@/i18n';
 
+/** The one rule for names and uids (src/plugin-rules.mjs): a plugin's, a skill's, a workbench's, an action's. */
+export { isName, isUid } from '../../../../src/plugin-rules.mjs';
+
 /**
  * The services the person has and their models are `useProviders` (`openfilm/studio/react`); a local model's size,
  * `sizeText`. What making media with a model is asked is `openfilm/make` (lib/make).

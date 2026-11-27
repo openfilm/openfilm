@@ -19,6 +19,7 @@
  *   hiddenItems   the library's things the person took out of their packs (a pack of theirs made to measure; its
  *                 details put them back), by their ids (null: none)
  */
+import { VERSION as RULED_VERSION } from '../../src/plugin-rules.mjs';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
@@ -30,7 +31,8 @@ import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
 
 /** Proxies on by default, at 720p; versions saved by the person only, and only theirs listed. */
 export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, showAutoVersions: false, libraryCategories: null, packNames: null, hiddenItems: null });
-const VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
+/* OpenFilm's version, as every version is (src/plugin-rules.mjs) */
+const VERSION = RULED_VERSION;
 export const PROXY_HEIGHTS = [540, 720, 1080];
 
 const NAME = /^[\w-]{1,40}$/;

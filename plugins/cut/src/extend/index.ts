@@ -22,7 +22,7 @@
  * is on; adding one with the same plugin and id again replaces it. `add` returns the way to take it away.
  */
 import * as React from 'react';
-import type { FilmValue } from 'openfilm/studio';
+import { isName, isUid, type FilmValue } from 'openfilm/studio';
 
 /** A clip in hand, as a plugin sees it. */
 export interface CutClip {
@@ -84,7 +84,6 @@ function listeners() {
   };
 }
 
-const NAME = /^(?:[a-z0-9][a-z0-9-]{0,63}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** What plugins added to one plug-in point, in the order they were added. */
 export interface Registry<T extends Added> {
@@ -99,8 +98,8 @@ function registry<T extends Added>(check: (item: T) => string | null): Registry<
   return {
     add(item) {
       const wrong = !item || typeof item !== 'object' ? 'not an object'
-        : !NAME.test(String(item.plugin)) ? `plugin "${String(item.plugin)}" is no plugin's id or uid`
-        : !NAME.test(String(item.id)) || String(item.id).includes('/') ? `id "${String(item.id)}" is no name (a-z, 0-9, -)` : check(item);
+        : !isName(item.plugin) && !isUid(item.plugin) ? `plugin "${String(item.plugin)}" is no plugin's id or uid`
+        : !isName(item.id) ? `id "${String(item.id)}" is no name (lowercase letters and digits, words joined by single hyphens)` : check(item);
       if (wrong) throw new Error(`Cut: what was added is not taken: ${wrong}.`);
       items = [...items.filter((x) => !(x.plugin === item.plugin && x.id === item.id)), item];
       heard.tell();

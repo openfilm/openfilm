@@ -57,6 +57,7 @@
   "files": [
     "README.md",
     "SPEC.md",
+    "openfilm.schema.json",
     "TRADEMARK.md",
     "bin",
     "plugins",

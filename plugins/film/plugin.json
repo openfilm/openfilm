@@ -12,10 +12,6 @@
   "extensions": {
     "dev.openfilm": {
       "library": true,
-      "parts": [
-        "parts/*",
-        "covers/*"
-      ],
       "order": 0,
       "icon": "film",
       "title": {
