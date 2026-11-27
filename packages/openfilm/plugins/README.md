@@ -145,7 +145,7 @@ says `"tab": { "icon": "layers", "title": { "en": "Notes", "zh-CN": "笔记" } }
 is arranged with them in Settings › Advanced. It shows what the workbench would: the element (told the same `project-id`,
 `plugin`, `project` and `folder`), the program's page, or `index.html`. A plugin of OpenFilm's own (`plugins/<id>/`) declares
 both if it wants both: its `workbench` and its `tab` show the same element, the one its `browser` module names
-(`export { default } from 'openfilm/workbench/<name>'`, built from `studio/ui/src/plugins/<name>/index.tsx`); a tab named
+(`export { default } from 'openfilm/workbench/<name>'`, built from `plugins/<name>/src/index.tsx`); a tab named
 by a plugin's id that is also one of the library's own takes that one's place.
 
 A tab's element is made once for the project and kept for as long as the page is open: while another tab is shown, or the
@@ -542,7 +542,9 @@ generation composer's look), so a workbench looks and behaves as the editor does
 with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as the edit and Screening use them.
 
 OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with
-the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would. A test holds them
+the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would: the edit (and
+the Color view it draws, `plugins/edit/src/color`), Screening, the 3D stage and the canvas. Each is a package of the
+workspace that names `openfilm` as what it builds on, so its code tested in Node imports Studio by the same names. A test holds them
 to it (scripts/plugin-boundary.test.mjs): what one needs of Studio that these do not give is added to them, not reached
 for in the editor's insides.
 

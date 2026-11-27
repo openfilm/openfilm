@@ -14,11 +14,9 @@ import { fileURLToPath } from 'node:url';
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 /** OpenFilm's own plugins, each a folder (src/plugins.mjs), and the sources of the workbenches they bring: in the
-    plugin's own folder (`plugins/<name>/src/index.tsx`, importing Studio by its public modules alone), or, for one not
-    moved there yet, in the editor's (`src/plugins/<name>/index.tsx`). */
+    plugin's own folder (`plugins/<name>/src/index.tsx`), importing Studio by its public modules alone. */
 const PLUGINS = at('../../plugins/');
-const SOURCES = at('./src/plugins/');
-const sourceOf = (name: string): string | null => [join(PLUGINS, name, 'src', 'index.tsx'), join(SOURCES, name, 'index.tsx')].find((path) => existsSync(path)) ?? null;
+const sourceOf = (name: string): string | null => [join(PLUGINS, name, 'src', 'index.tsx')].find((path) => existsSync(path)) ?? null;
 
 /**
  * The page's own copy of a package, as an entry: `openfilm-page-copy:react` is a module that exports what `react`
@@ -46,7 +44,7 @@ const openfilmOf = (folder: string): Record<string, unknown> | null => {
 
 /**
  * Name → its source, and whether it is put in the page with it (`withPage`) or loaded later. A plugin whose `browser`
- * module names `openfilm/workbench/<name>` brings it, built from `src/plugins/<name>/index.tsx`; several may name one
+ * module names `openfilm/workbench/<name>` brings it, built from `plugins/<name>/src/index.tsx`; several may name one
  * (Motion's names the edit's). In the plugins' order (plugin.json's `order`, then the folder's name), as Studio lists
  * them. `withPage`: the one the page has as it opens (a workbench whose manifest says `start`, or a view of one: its
  * `view`, lib/work-modes) is put in the page with it; any other (one kept in a box of its own, warmed once the page is
@@ -79,7 +77,7 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
   const out = new Map<string, { src: string; withPage: boolean }>();
   for (const { id, browser, name, amongPanels } of named) {
     const src = sourceOf(name);
-    if (!src) throw new Error(`plugins/${id}/${browser} names openfilm/workbench/${name}, which has no source: plugins/${name}/src/index.tsx or studio/ui/src/plugins/${name}/index.tsx`);
+    if (!src) throw new Error(`plugins/${id}/${browser} names openfilm/workbench/${name}, which has no source: plugins/${name}/src/index.tsx`);
     out.set(name, { src, withPage: (out.get(name)?.withPage ?? false) || amongPanels });
   }
   return out;

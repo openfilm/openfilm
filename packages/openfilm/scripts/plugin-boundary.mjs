@@ -79,10 +79,10 @@ const lines = (/** @type {Iterable<string>} */ files) => [...files].reduce((n, f
 
 /* ── the page ─────────────────────────────────────────────────────────────── */
 
-/* the workbenches: those moved to their plugin's folder (`plugins/<name>/src/index.tsx`, studio/ui/workbenches.ts) and
-   those still in the editor's (`studio/ui/src/plugins/<name>/`) */
+/* the workbenches: each in its plugin's folder (`plugins/<name>/src/index.tsx`, studio/ui/workbenches.ts); one still in
+   the editor's (`studio/ui/src/plugins/<name>/`) is read too, should one come back there */
 const moved = readdirSync(join(PKG, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(PKG, 'plugins', e.name, 'src', 'index.tsx'))).map((e) => e.name);
-const workbenches = [...new Set([...moved, ...readdirSync(join(UI, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)])].sort();
+const workbenches = [...new Set([...moved, ...(existsSync(join(UI, 'plugins')) ? readdirSync(join(UI, 'plugins'), { withFileTypes: true }) : []).filter((e) => e.isDirectory()).map((e) => e.name)])].sort();
 /* a workbench's entry: its index, or, one without (the color workbench, drawn from its plugin's own element), its files */
 const entriesOf = (/** @type {string} */ name) => {
   if (moved.includes(name)) return [join(PKG, 'plugins', name, 'src', 'index.tsx')];

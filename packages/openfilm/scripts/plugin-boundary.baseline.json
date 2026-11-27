@@ -1,10 +1,9 @@
 {
  "doors": {
   "canvas": [],
-  "color": [
+  "edit": [
    "plugins/color/measure.mjs"
   ],
-  "edit": [],
   "screening": [],
   "stage": []
  },

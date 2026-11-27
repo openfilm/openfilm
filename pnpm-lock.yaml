@@ -218,7 +218,11 @@ importers:
 
   packages/openfilm/plugins/color: {}
 
-  packages/openfilm/plugins/edit: {}
+  packages/openfilm/plugins/edit:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../..
 
   packages/openfilm/plugins/motion: {}
 

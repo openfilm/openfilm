@@ -5,5 +5,11 @@
   "bin": {
     "add": "add.mjs",
     "look": "look.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "openfilm": "workspace:*"
   }
 }
