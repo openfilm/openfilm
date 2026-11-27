@@ -377,7 +377,8 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
     // A clip in a scene folder also recovers in the editing preview, outside the project's asset listing.
     await mkdir(join(root, 'scene'));
     await copyFile(input, join(root, 'scene', 'late.webm'));
-    await page.route('**/scene/late.webm', async (route) => {
+    /* by its path: the preview asks for a clip's file with the part it plays (`?of-time=`, src/timeline.mjs) */
+    await page.route((url) => url.pathname.endsWith('/scene/late.webm'), async (route) => {
       const response = await route.fetch();
       if (response.headers()['content-type'] === 'video/webm') await route.fulfill({ status: 415 });
       else await route.fulfill({ response });
