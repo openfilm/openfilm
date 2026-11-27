@@ -175,7 +175,7 @@ is the same JSON for each, checked by the action's schema.
 ```json
 "actions": {
   "tint": {
-    "title": { "en": "Tint the clips", "zh-CN": "给片段调色调" },
+    "title": { "en": "Tint the clips", "zh-CN": "调色" },
     "description": "Tint the clips named, warm or cool, as their style says it: for an agent, when to use it.",
     "effects": "write",
     "args": ["clips"],
