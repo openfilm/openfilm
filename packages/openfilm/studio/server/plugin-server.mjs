@@ -55,4 +55,5 @@ export const OPENFILM_BIN = fileURLToPath(new URL('../../bin/openfilm.mjs', impo
  * @typedef {import('./plugin-servers.mjs').PluginStudio} PluginStudio   what a plugin's routes are made with
  * @typedef {import('./plugin-servers.mjs').PluginHandler} PluginHandler   one of its routes
  * @typedef {import('./plugin-hooks.mjs').HistoryHooks} HistoryHooks   what Studio's history asks of a plugin's files
+ * @typedef {import('./watch.mjs').Follow} Follow   a file of a project a plugin follows on its own, as Studio's watch of it
  */

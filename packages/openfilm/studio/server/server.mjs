@@ -62,7 +62,7 @@ import { projectMissing } from './project-presence.mjs';
 import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { FILM_PAGE, PageFrameError, closePageFrames, compoundSound, filmPoster, pageFacts, pageFrame } from './pageframes.mjs';
-import { openedByPlugins } from './plugin-hooks.mjs';
+import { openedByPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { COVER_FRAME_W, CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
 import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
@@ -208,9 +208,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     sealKeysWith(sealer);
     await sealPlainKeys().catch((e) => console.warn(`service keys: not sealed yet (${e instanceof Error ? e.message : String(e)})`));
   }
+  /* the files the plugins on follow on their own in a watched project (plugin-hooks.mjs `watch`: the film library's
+     film.html), read again when a plugin is turned on or off */
+  let follows = /** @type {import('./watch.mjs').Follow[]} */ ([]);
+  const followAgain = () => watchedByPlugins().then((w) => { follows = w; }, (e) => console.warn(`plugins' watch: ${e instanceof Error ? e.message : String(e)}`));
+  const followsRead = followAgain();
   /* every change of an open project's folder: a version once it rests, when the person asked for that */
-  const watchers = createWatchers({ onChange: (root, e) => {
-    if (e.type === 'film' || e.type === 'files') autoVersions.changed(root);
+  const watchers = createWatchers({ follows: () => follows, onChange: (root, e) => {
+    if (e.type === 'files' || follows.some((f) => f.event === e.type)) autoVersions.changed(root);
     if (e.type === 'files') mediaIndex.soon(root);
   } });
   /* what is known of the person's media (media-index.mjs): a project's, a moment after its files changed or it was
@@ -319,8 +324,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const stop = watchers.subscribe(project.path, send);
     /* A page reconnecting after a rename takes the current path even if it missed the live event. */
     send({ type: 'project', project });
-    /* film.html missing as the page connects (or reconnects): said at once, not only when it goes */
-    if (projectMissing(project.path) === 'film') send({ type: 'film-missing' });
+    /* a file a plugin follows missing as the page connects (or reconnects): said at once, not only when it goes */
+    for (const f of follows) if (f.missing && !statSync(join(project.path, f.file), { throwIfNoEntry: false })?.isFile()) send({ type: f.missing });
     for (const ask of asks.pending(project.path)) send(ask);
     return stop;
   };
@@ -805,7 +810,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { on } = /** @type {{ on?: unknown }} */ (await readJson(req) ?? {});
       /* on: true or false; null: removed (one that comes with OpenFilm is only turned off) */
       if (typeof on !== 'boolean' && on !== null) throw new HttpError(400, 'on: true, false or null');
-      try { if (on === null) removePlugin(parts[1]); else setPluginOn(parts[1], on); } catch (e) { throw new HttpError(/there is no plugin/i.test(/** @type {Error} */ (e).message) ? 404 : 409, /** @type {Error} */ (e).message); }
+      try { if (on === null) removePlugin(parts[1]); else setPluginOn(parts[1], on); void followAgain(); } catch (e) { throw new HttpError(/there is no plugin/i.test(/** @type {Error} */ (e).message) ? 404 : 409, /** @type {Error} */ (e).message); }
       return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder() });
     }
     /* the person's media in numbers (media-index.mjs): places, files, the room they take and the room copies take */
@@ -1274,7 +1279,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const plugin = core ? pluginOfSkill(skill.name) : undefined;
       if (core && !plugin) throw new HttpError(409, 'This skill is given while a plugin that needs it is on: it has no switch of its own.');
       if (plugin) {
-        try { setPluginOn(plugin, on); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
+        try { setPluginOn(plugin, on); void followAgain(); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
       } else {
         setSkillOn(skill.uid, on);
         if (!on) pluginPrograms.stop(skill.uid);
@@ -2089,6 +2094,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       refuse('404 Not Found');
     })().catch(() => refuse('500 Internal Server Error'));
   });
+  /* a project's page that connects as Studio starts finds its plugins' files followed */
+  await followsRead;
   await listenLocal(editor, port);
   /* the examples index is asked for as Studio starts, so the Examples tab has GitHub's newest when it opens */
   void listExamples().catch(() => {});

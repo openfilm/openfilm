@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { revOf } from './film.mjs';
 import { createWatchers, watchFolder, watchTree } from './watch.mjs';
+/* the film library follows film.html (plugins/film/watch.mjs), as Studio's watch of a project is given it */
+import { watch as filmFollow } from '../../plugins/film/watch.mjs';
 
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 const until = async (ready) => {
@@ -17,7 +19,7 @@ test('a deleted film is said missing once, never gone, while its folder remains;
   writeFileSync(join(root, 'film.html'), 'original');
   mkdirSync(join(root, '.film'));
   const seen = [];
-  const stop = watchFolder(root, (event) => seen.push(event));
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow] });
   try {
     await settle(600);
     seen.length = 0;
@@ -36,7 +38,7 @@ test('a film deleted and written again seconds later (an agent replacing it whol
   const root = mkdtempSync(join(tmpdir(), 'of-watch-film-back-'));
   writeFileSync(join(root, 'film.html'), 'original');
   const seen = [];
-  const stop = watchFolder(root, (event) => seen.push(event));
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow] });
   try {
     await settle(600);
     seen.length = 0;
@@ -59,7 +61,7 @@ test('a film briefly removed during a save is refreshed, without closing its edi
   const root = mkdtempSync(join(tmpdir(), 'of-watch-save-'));
   writeFileSync(join(root, 'film.html'), 'before');
   const seen = [];
-  const stop = watchFolder(root, (event) => seen.push(event));
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow] });
   try {
     await settle(600);
     seen.length = 0;
@@ -94,7 +96,7 @@ test('an open film picks up in-place and atomic writes even with no filesystem e
   const film = join(root, 'film.html');
   writeFileSync(film, 'old');
   const seen = [];
-  const stop = watchFolder(root, (event) => seen.push(event), { watch: () => () => {} });
+  const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow], watch: () => () => {} });
   try {
     await settle(100);
     writeFileSync(film, 'new'); // Same byte length as the original.
@@ -115,7 +117,7 @@ test('film.html changes come with their revision, other files as one files event
   writeFileSync(join(root, 'film.html'), '{"stage":{"w":1,"h":1},"tracks":[]}');
   mkdirSync(join(root, '.film'));
   mkdirSync(join(root, 'assets'));
-  const watchers = createWatchers();
+  const watchers = createWatchers({ follows: () => [filmFollow] });
   const seen = [];
   const stop = watchers.subscribe(root, (e) => seen.push(e));
   try {
@@ -182,7 +184,7 @@ test('renamed folders keep their listeners and original unsubscribe functions th
   const again = join(scratch, 'Final film');
   mkdirSync(from);
   writeFileSync(join(from, 'film.html'), 'initial');
-  const watchers = createWatchers();
+  const watchers = createWatchers({ follows: () => [filmFollow] });
   const first = [], second = [];
   const stopFirst = watchers.subscribe(from, (event) => first.push(event));
   const stopSecond = watchers.subscribe(from, (event) => second.push(event));
@@ -231,7 +233,7 @@ test('moving into an already watched path preserves both subscriptions', () => {
   const from = join(scratch, 'before'), to = join(scratch, 'after');
   mkdirSync(from);
   mkdirSync(to);
-  const watchers = createWatchers();
+  const watchers = createWatchers({ follows: () => [filmFollow] });
   const first = [], second = [];
   const stopFirst = watchers.subscribe(from, (event) => first.push(event));
   const stopSecond = watchers.subscribe(to, (event) => second.push(event));
@@ -258,7 +260,7 @@ test('moving into an already watched path preserves both subscriptions', () => {
 test("a watched project's folder that goes is said gone; one renamed in Studio (moved) is not", async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-watch-gone-'));
   writeFileSync(join(root, 'film.html'), '{"stage":{"w":1,"h":1},"tracks":[]}');
-  const watchers = createWatchers();
+  const watchers = createWatchers({ follows: () => [filmFollow] });
   const seen = [];
   const stop = watchers.subscribe(root, (e) => seen.push(e));
   try {

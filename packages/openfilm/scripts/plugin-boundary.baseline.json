@@ -44,8 +44,7 @@
   "studio/server/render-worker.mjs",
   "studio/server/saved.mjs",
   "studio/server/server.mjs",
-  "studio/server/track-layout.mjs",
-  "studio/server/watch.mjs"
+  "studio/server/track-layout.mjs"
  ],
  "namesWorkbench": {
   "studio/ui/src/components/library/PublishFlows.tsx": 11,

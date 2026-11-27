@@ -15,7 +15,8 @@
  *   its files          where an address the film asks for lives on disk (fileOf: in the film's folder, or media the
  *                      person linked)
  *   versions           how two films differ by clip (film-diff.mjs), what a version keeps of one (closure.mjs), a
- *                      three-way merge of two writes (person-merge.mjs merge3)
+ *                      three-way merge of two writes (person-merge.mjs merge3), the person's edits kept over another's
+ *                      write of the project's other files (person-edits.mjs settleFiles)
  *   its settings       the editor's settings of a project: its frame rate, its tracks' names and heights, motion blur
  *                      (studio/server/project-settings.mjs readProjectSettings, patchProjectSettings, FRAME_RATES)
  *   its parts          a compound clip's film, written under parts/ and read back, and the project a part's or a cover's
@@ -27,6 +28,7 @@ export { EditError, applyOps, studioKind, trackKind } from '../studio/server/ops
 export { EMPTY_FILM, changeProjectFilm, editProjectFilm, readProjectFilm, settleProjectFilm } from '../studio/server/film.mjs';
 export { STUDIO_STATE, clipFile, filmClosure, folderView } from '../studio/server/closure.mjs';
 export { merge3 } from '../studio/server/person-merge.mjs';
+export { settleFiles } from '../studio/server/person-edits.mjs';
 export { FRAME_RATES, patchProjectSettings, readProjectSettings } from '../studio/server/project-settings.mjs';
 export { compoundOuter, readPartFilm, writePartFilm } from '../studio/server/parts.mjs';
 export { COVERS, PARTS } from '../studio/server/compound.mjs';

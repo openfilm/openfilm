@@ -21,7 +21,8 @@
  *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
  *                                            what is there now; null when it cannot, and the lines are merged then
  *
- * Beside `history`, its `opened(root, { folder })` → object says what it adds to a project as its page opens it, merged
+ * Beside `history`, its `watch` (watch.mjs Follow) is a file of the project it follows on its own, which Studio's watch
+ * of the project settles and tells its pages of (the film library's film.html), and its `opened(root, { folder })` → object says what it adds to a project as its page opens it, merged
  * into the project's answer (the film library's: the film as it reads now, film.html's revision, whether it is missing,
  * the project a compound clip's film is part of); `folder`: where the project's files are served for its pages. And
  * its `made(root)` → [{ path, make, at, prompt?, via?, model? }] says what it noted of the files it
@@ -86,6 +87,24 @@ export async function historyHooks(home) {
     if (!p.on) continue;
     const hooks = await hooksIn(join(pluginsDir(), p.id));
     if (hooks) out.push({ id: p.id, ...hooks });
+  }
+  return out;
+}
+
+/**
+ * The files the plugins on follow on their own in a project Studio watches (their server code's `watch`, watch.mjs
+ * Follow: a file, how its revision is read and settled, what its pages are told of it and that it is missing, and how
+ * the project's other files written by someone else are settled), in their order.
+ * @param {string} [home] @returns {Promise<import('./watch.mjs').Follow[]>}
+ */
+export async function watchedByPlugins(home) {
+  /** @type {import('./watch.mjs').Follow[]} */
+  const out = [];
+  for (const p of pluginStates(home)) {
+    if (!p.on) continue;
+    const watch = (await serverOf(join(pluginsDir(), p.id)))?.watch;
+    if (watch && typeof watch === 'object' && typeof watch.file === 'string' && typeof watch.read === 'function'
+      && typeof watch.settle === 'function' && typeof watch.event === 'string') out.push(/** @type {import('./watch.mjs').Follow} */ (watch));
   }
   return out;
 }

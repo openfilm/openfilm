@@ -40,6 +40,7 @@ import { exportsRoot, openProject, reveal } from 'openfilm/plugin-server';
 import { readMarkers, writeMarkers } from './markers.mjs';
 
 export { history } from './history.mjs';
+export { watch } from './watch.mjs';
 
 /**
  * What a project's page is given of its film as it opens (plugin-hooks.mjs `opened`): the film as it reads now, the
