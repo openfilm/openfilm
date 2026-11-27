@@ -4,7 +4,8 @@
  * commands of OpenFilm's plugins that read or change a film import of the film library, by this one name. The page's
  * `openfilm/film`, which Node loads in a plugin's tests, is the page's: its model is TypeScript, which Node reads in the
  * repository but not from an installed package, so a plugin's code that ships imports the film from here. It loads no
- * browser: what draws a film (a browser launched, its pages served, a film rendered) is `openfilm/plugin-command`'s.
+ * browser: what draws a film (a browser launched, its pages served, a film rendered) is `openfilm/plugin-command`'s,
+ * and the film library's server pieces that draw (its covers) are `openfilm/film-server`'s.
  *
  *   film.html          read and written (film-doc.mjs: FILM_FILE, readFilmFile, filmHtml, a clip's kind, span, fade,
  *                      its source's address, the declarations its look is written in…; FilmDoc, FilmClip, FilmTrack…)
@@ -17,8 +18,7 @@
  *                      three-way merge of two writes (person-merge.mjs merge3)
  *   its settings       the editor's settings of a project: its frame rate, its tracks' names and heights, motion blur
  *                      (studio/server/project-settings.mjs readProjectSettings, patchProjectSettings, FRAME_RATES)
- *   its parts          a compound clip's film, written under parts/ and read back (studio/server/parts.mjs), and its
- *                      covers, each a film of one frame under covers/: listed, made, drawn (studio/server/covers.mjs)
+ *   its parts          a compound clip's film, written under parts/ and read back (studio/server/parts.mjs)
  */
 export * from './film-doc.mjs';
 export { alike, clipsById, filmDiff, unitsOf } from './film-diff.mjs';
@@ -28,10 +28,6 @@ export { STUDIO_STATE, clipFile, filmClosure, folderView } from '../studio/serve
 export { merge3 } from '../studio/server/person-merge.mjs';
 export { FRAME_RATES, patchProjectSettings, readProjectSettings } from '../studio/server/project-settings.mjs';
 export { readPartFilm, writePartFilm } from '../studio/server/parts.mjs';
-export {
-  CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
-  makeCover, restoreCover, setMainCover,
-} from '../studio/server/covers.mjs';
 export { fileOf } from './media-links.mjs';
 
 /**

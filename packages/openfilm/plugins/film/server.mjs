@@ -27,10 +27,11 @@
  */
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { EditError, FRAME_RATES, changeProjectFilm, editProjectFilm, patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, writePartFilm } from 'openfilm/film-core';
 import {
-  CoverFilmError, EditError, FRAME_RATES, changeProjectFilm, editProjectFilm, readProjectFilm, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover,
-  madeCoverPictures, makeCover, patchProjectSettings, readPartFilm, readProjectSettings, restoreCover, setMainCover, writePartFilm,
-} from 'openfilm/film-core';
+  CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
+  makeCover, restoreCover, setMainCover,
+} from 'openfilm/film-server';
 import { exportsRoot, openProject, reveal } from 'openfilm/plugin-server';
 import { readMarkers, writeMarkers } from './markers.mjs';
 

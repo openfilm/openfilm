@@ -45,6 +45,7 @@
     "./plugin-server": "./studio/server/plugin-server.mjs",
     "./plugin-command": "./studio/plugin-command.mjs",
     "./film-core": "./src/film-core.mjs",
+    "./film-server": "./src/film-server.mjs",
     "./desktop-account": "./studio/server/account.mjs",
     "./color": "./src/color/index.mjs",
     "./color/transforms/*": "./src/color/transforms/*",
