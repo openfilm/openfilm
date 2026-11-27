@@ -8,12 +8,18 @@ import {
 import styles from './InspectorWorkspace.module.css';
 
 type WorkspaceContext = {
-  active: InspectorTab;
+  /** The tab shown: one of the inspector's own, or the key of one a plugin added. */
+  active: string;
   register: (id: string) => void;
   remove: (id: string) => void;
 };
 
 export const InspectorReadOnly = React.createContext(false);
+
+/** A tab a plugin added to the inspector (extend/: `cut.inspector`), after the inspector's own: its key, its name, what it shows. */
+export interface AddedTab { key: string; label: string; content: React.ReactNode }
+/** The tabs plugins added for what is in hand now (ProjectView gives them). */
+export const AddedTabs = React.createContext<readonly AddedTab[]>([]);
 export const InspectorWorkspaceContext = React.createContext<WorkspaceContext | null>(null);
 
 /** Navigation remains available on locked tracks; only controls that change the object are disabled. */
@@ -27,7 +33,7 @@ export function InspectorCategory({ tab, children }: { tab: InspectorTab; childr
   return <div hidden={Boolean(workspace && workspace.active !== tab)}>{children}</div>;
 }
 
-const rememberedTabs = new Map<InspectorKind, InspectorTab>();
+const rememberedTabs = new Map<InspectorKind, string>();
 const sectionRequests = new Set<(id: string) => void>();
 let pendingSection: string | null = null;
 
@@ -45,7 +51,8 @@ export function InspectorWorkspace({ kind, children, label }: {
 }) {
   const t = useT();
   const locked = React.useContext(InspectorReadOnly);
-  const [preferred, setPreferred] = React.useState<InspectorTab>(() => rememberedTabs.get(kind) ?? (kind === 'text' ? 'text' : 'properties'));
+  const [preferred, setPreferred] = React.useState<string>(() => rememberedTabs.get(kind) ?? (kind === 'text' ? 'text' : 'properties'));
+  const added = React.useContext(AddedTabs);
   const [sections, setSections] = React.useState<ReadonlySet<string>>(() => new Set());
   const scroll = React.useRef<HTMLDivElement>(null);
   const nav = React.useRef<HTMLDivElement>(null);
@@ -61,9 +68,12 @@ export function InspectorWorkspace({ kind, children, label }: {
       return next;
     });
   }, []);
-  const tabs = inspectorTabs([...sections]);
-  const active = inspectorActiveTab(preferred, tabs);
-  const choose = (tab: InspectorTab) => {
+  const own = inspectorTabs([...sections]);
+  /* the inspector's own, then those plugins added */
+  const tabs: string[] = [...own, ...added.map((a) => a.key)];
+  const active = tabs.includes(preferred) ? preferred : own.length ? inspectorActiveTab(preferred as InspectorTab, own) : tabs[0] ?? 'properties';
+  const labelOf = (tab: string) => added.find((a) => a.key === tab)?.label ?? t(`inspector.workspace.tabs.${tab}`);
+  const choose = (tab: string) => {
     setPreferred(tab);
     rememberedTabs.set(kind, tab);
     scroll.current?.scrollTo({ top: 0 });
@@ -102,8 +112,9 @@ export function InspectorWorkspace({ kind, children, label }: {
           {tabs.map((tab) => (
             <button key={tab} type="button" role="tab" id={`${id}-${tab}`} aria-controls={`${id}-content`}
               aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
-              className={active === tab ? styles.selectedTab : ''} onClick={() => choose(tab)}>
-              {t(`inspector.workspace.tabs.${tab}`)}
+              className={active === tab ? styles.selectedTab : ''} onClick={() => choose(tab)}
+              {...(added.some((a) => a.key === tab) ? { 'data-plugin-tab': tab } : {})}>
+              {labelOf(tab)}
             </button>
           ))}
         </div>
@@ -112,6 +123,7 @@ export function InspectorWorkspace({ kind, children, label }: {
           role={tabs.length ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length ? `${id}-${active}` : undefined}>
           {children}
+          {added.map((a) => <div key={a.key} hidden={active !== a.key} data-plugin-section={a.key}>{a.content}</div>)}
         </div>
       </div>
     </InspectorWorkspaceContext.Provider>

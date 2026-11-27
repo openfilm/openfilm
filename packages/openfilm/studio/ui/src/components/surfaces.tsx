@@ -68,6 +68,33 @@ const tagsDefined = new Map<string, string>();
 let defined = 0;
 /** The name a module's element is defined under, if its module was loaded already (none: not yet). */
 export const elementTagNow = (url: string): string | undefined => tagsDefined.get(url);
+
+/* a module's address → it loaded, for what it does as it loads */
+const loadedModules = new Map<string, Promise<unknown>>();
+/* each plugin's module activated, by plugin and address (a module changed has another address, and is activated again) */
+const activated = new Set<string>();
+/**
+ * A plugin's module that adds to another workbench (its manifest's `extends`), loaded once and activated: its
+ * `activate({ plugin })` called with the plugin's id (OpenFilm's own) or uid (one someone made, `alice/grade`), as a
+ * code editor activates an extension, so what it adds is named for it (plugins/cut/src/extend). One that failed to
+ * load is tried again when asked again; one whose `activate` threw is said in the console.
+ */
+export function activatePlugin(plugin: string, url: string): Promise<void> {
+  let loading = loadedModules.get(url);
+  if (!loading) {
+    loading = import(/* @vite-ignore */ url);
+    loadedModules.set(url, loading);
+    loading.catch(() => { loadedModules.delete(url); });
+  }
+  return loading.then((module) => {
+    const key = `${plugin}\n${url}`;
+    if (activated.has(key)) return;
+    activated.add(key);
+    const activate = (module as { activate?: unknown } | null)?.activate;
+    if (typeof activate !== 'function') return;
+    try { (activate as (context: { plugin: string }) => void)({ plugin }); } catch (e) { console.warn(`The ${plugin} plugin's activate failed:`, e); }
+  });
+}
 export function elementTag(url: string): Promise<string> {
   let tag = elementTags.get(url);
   if (!tag) {

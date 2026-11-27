@@ -893,7 +893,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         if (withdrawn) pluginPrograms.stop(k.uid);
         return withdrawn || waits(k)
           ? { ...k, page: undefined, element: undefined, program: undefined, tab: undefined, blocks: undefined, commands: undefined,
-            start: undefined, view: undefined, kept: undefined, web: undefined,
+            start: undefined, view: undefined, kept: undefined, web: undefined, extends: undefined,
             ...(withdrawn ? { revoked: { reason: withdrawn.reason, ...(withdrawn.note ? { note: withdrawn.note } : {}), ...(withdrawn.advisory ? { advisory: withdrawn.advisory } : {}) } } : { waits: true }) }
           : k;
       };
@@ -926,6 +926,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           /* where the page has its workbench: the one a project opens on, a view of another's, one kept in a box of
              its own, one Studio in a browser offers too (src/plugins.mjs placingOf) */
           ...(k.installed && !k.core ? { ...(k.start ? { start: true } : {}), ...(k.view ? { view: k.view } : {}), ...(k.kept ? { kept: true } : {}), ...(k.web ? { web: true } : {}) } : {}),
+          /* the workbenches it adds to (src/plugins.mjs extendsOf): its module is loaded while one of them is in the page */
+          ...(k.extends?.length && k.installed && !k.core ? { extends: k.extends } : {}),
           /* the commands it brings (src/skills.mjs commandsIn), by name: `openfilm <its name> <command>` */
           ...(k.commands && k.installed && !k.core ? { commands: Object.keys(k.commands) } : {}),
           /* the program it brings (src/skills.mjs programIn) serves its surface itself, once started (`start` below),

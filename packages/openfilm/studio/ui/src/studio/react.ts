@@ -5,6 +5,7 @@
  */
 import * as React from 'react';
 import { blocks, onCommand, project, provide, topBar, type Command, type ProjectState, type TopBarTool, type Workbench } from './index';
+import { usePluginsOf } from '@/lib/project-plugins';
 
 /** Words in the person's language, drawn again when it changes: `t('plugin.<id>.<key>')` for a plugin's own (addPluginWords). */
 export { useLanguage, useT } from '@/i18n';
@@ -13,6 +14,17 @@ export { useLanguage, useT } from '@/i18n';
 export function useProject(id: string): ProjectState | null {
   const of = project(id);
   return React.useSyncExternalStore(of.subscribe, of.get);
+}
+
+/**
+ * The plugins on in the project `id`, by their ids (OpenFilm's own, `cut`) and uids (one someone made, `alice/grade`),
+ * in the person's order, drawn again as they are turned on and off: what a workbench that others add to draws of each
+ * while it is on (Cut's plug-in points).
+ */
+export function usePluginsOn(id: string | null): readonly string[] {
+  const plugins = usePluginsOf(id);
+  const key = plugins.filter((p) => p.on).map((p) => p.id).join('\n');
+  return React.useMemo(() => (key ? key.split('\n') : []), [key]);
 }
 
 /**

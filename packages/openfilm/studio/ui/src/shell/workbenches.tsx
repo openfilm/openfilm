@@ -28,7 +28,7 @@ import { arrangementOf, arrangementSpecs } from '@/lib/blocks';
 import { LoaderCircle } from 'lucide-react';
 import { usePluginWords } from '@/components/library/PluginsPane';
 import { DOCK_GAP } from '@/components/PaneDivider';
-import { elementTag, elementTagNow, NOTE, PluginSurface } from '@/components/surfaces';
+import { activatePlugin, elementTag, elementTagNow, NOTE, PluginSurface } from '@/components/surfaces';
 import { isTypingTarget } from '@/components/typing-target';
 import { addTo } from '@/studio/hub';
 import type { useProjectFrame } from './ProjectFrame';
@@ -112,7 +112,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   usePublishShown(showing);
   /*
    * The elements the shell holds in the page itself, by the workbench that draws them: the one put in the page with it
-   * (the edit's, drawing Motion and Color too) and each kept in a box of its own (the canvas's). For each, whether a
+   * (Cut's, drawing its views too) and each kept in a box of its own (the canvas's). For each, whether a
    * plugin that brings it is on, and the module of the first on that has one; where a module is is known once Studio
    * has said it (`pluginsRead`): what this browser kept is of an earlier launch, whose addresses have changed.
    */
@@ -146,6 +146,16 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   let placedNext = placedNow;
   for (const [head, { element }] of held) if (element && placedNext[head] !== element) placedNext = { ...placedNext, [head]: element };
   if (placed.of !== projectId || !sameRecord(placedNext, placed.elements)) setPlaced({ of: projectId, elements: placedNext });
+  /* plugins that add to a workbench in the page (their manifests' `extends`; Cut's plug-in points, plugins/cut/src/extend):
+     each one's module loaded and activated once that workbench's element is there and the plugin is on (one someone
+     made, once it may run) */
+  const extenders = JSON.stringify((pluginsRead ? plugins : []).flatMap((p) => (
+    p.on && p.element && (!p.skill || p.runs) && p.extends?.some((name) => placedNext[name] != null || amongNames.includes(name)) ? [[p.id, p.element]] : [])));
+  React.useEffect(() => {
+    for (const [plugin, url] of JSON.parse(extenders) as [string, string][]) {
+      void activatePlugin(plugin, url).catch((e: unknown) => { console.warn(`The ${plugin} plugin's module did not load: ${url}`, e); });
+    }
+  }, [extenders]);
   /* warmed in place, then kept hidden under what is shown: showing it never reloads or refits it. Those put in their
      boxes for this project (the project's own last one, as it opens) */
   const [keptIn, setKeptIn] = React.useState<{ of: string; names: readonly string[] }>(() => ({ of: projectId, names: keptOpen ? [keptOpen] : [] }));

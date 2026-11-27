@@ -1,16 +1,20 @@
 /**
- * The edit, as the element its plugin brings (plugins/edit: its package.json's `browser`; Motion's plugin brings the
- * same one, as the edit's own code draws Motion): Studio's shell loads it as it does a workbench anyone made
- * (components/surfaces elementTag, src/skills.mjs elementIn) and puts one where the page's panels are, and what is
- * drawn in it is the edit's own. It is told the project by its `project-id`, and reaches Studio through its public
- * interface (`openfilm/studio`, its React layer and controls), as any workbench does.
+ * Cut, as the element its plugin brings (plugins/cut: its package.json's `browser`): Studio's shell loads it as it does
+ * a workbench anyone made (components/surfaces elementTag, src/skills.mjs elementIn) and puts one where the page's
+ * panels are, and what is drawn in it is Cut's own. It is told the project by its `project-id`, and reaches Studio
+ * through its public interface (`openfilm/studio`, its React layer and controls), as any workbench does.
+ *
+ * Its plug-in points are named here too (`cut`, `useCut`, extend/): another plugin's page module imports them as
+ * `openfilm/workbench/cut`, the page's import map's name for this module.
  */
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ProjectView } from './components/ProjectView';
 import { openProject } from 'openfilm/studio';
 
-export default class EditWorkbench extends HTMLElement {
+export { cut, useCut, type CutChange, type CutClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
+
+export default class CutWorkbench extends HTMLElement {
   #root: Root | null = null;
 
   connectedCallback(): void {
@@ -19,7 +23,7 @@ export default class EditWorkbench extends HTMLElement {
     /* its panes lay themselves out in the window: the element itself takes no room */
     this.style.display = 'contents';
     /* ids made in this root are told apart from the shell's (React's useId counts from the start in each root) */
-    this.#root = createRoot(this, { identifierPrefix: 'edit-' });
+    this.#root = createRoot(this, { identifierPrefix: 'cut-' });
     this.#root.render(<StrictMode><ProjectView projectId={projectId} onProject={openProject} /></StrictMode>);
   }
 

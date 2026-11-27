@@ -167,8 +167,15 @@
       "const": true
     },
     "view": {
-      "description": "The workbench its own is a view of: drawn by that one's element (one element for both), in an arrangement of its own (its blocks), and shown as that one to the rest of the page. OpenFilm's Motion and Color are views of the edit.",
+      "description": "The workbench its own is a view of: drawn by that one's element (one element for both), in an arrangement of its own (its blocks: that one's, as `cut:viewer`, and its own, which it draws itself), and shown as that one to the rest of the page. A grading room is a view of Cut.",
       "$ref": "#/$defs/workbench"
+    },
+    "extends": {
+      "description": "The workbenches it adds to, by their names, through the plug-in points each opens (Cut's: a tab of its inspector, rows under the clip in hand; plugins/cut/src/extend). While it is on and one of them is in the page, Studio loads its page module (its package.json's `browser`), which adds what it brings as it loads.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/workbench" },
+      "maxItems": 8,
+      "uniqueItems": true
     },
     "kept": {
       "description": "Its element is put in a box of its own over the page's panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its blocks (one main block) place the box. OpenFilm's canvas says so.",

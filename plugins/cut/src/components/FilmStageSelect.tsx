@@ -56,7 +56,6 @@ import {
 } from '../lib/mg-transform';
 import { compactBox, liveLookStands, transformOf } from '../lib/stage-clip';
 import { posed, unposed, type ClipPose } from '../lib/motion-keys';
-import { MotionPath, type MotionPathKeys } from './MotionPath';
 import {
   aspectRatio, CROP_ASPECTS, cropOfRect, cropPreviewCss, croppedCss, cropRect, draggedCrop, fitAspect, frameAabb, pannedCrop,
   positionOf, roundOf, transformOfVisible, visibleFrame, type CropAspect, type Rect,
@@ -392,8 +391,6 @@ interface FilmStageSelectProps {
   poseOf?: (clipId: string) => ClipPose | null;
   /** The clip in hand's pose now, as text: a change re-measures it (its keyframes move it within a half second). */
   poseKey?: string;
-  /** The clip in hand's position keyframes: their path drawn over it. */
-  motionPath?: MotionPathKeys | null;
   playing?: boolean;
   /** Pressing the picture pauses: selecting something that moves is a contradiction. */
   onPause?: () => void;
@@ -465,7 +462,7 @@ interface FilmStageSelectProps {
 }
 
 function FilmStageSelectImpl({
-  previewRef, stage, doc, spans, timeMs, poseOf, poseKey, motionPath, playing, onPause, onSelectElement, onEditClip, linkedLocs, onSelectClips, selectRequest,
+  previewRef, stage, doc, spans, timeMs, poseOf, poseKey, playing, onPause, onSelectElement, onEditClip, linkedLocs, onSelectClips, selectRequest,
   clipPreviewRef, lookPreviewRef, controlRef, onTransformLayer, onTransformLayers, onEditTextInline, onGeometry, menuFor, recoveryMenu,
   onRegion, regionHint, flashBox, chat, onHoverLayer, onStartMask, pointLayer, arrowsMove = true, onDropPicture,
 }: FilmStageSelectProps) {
@@ -3525,13 +3522,6 @@ function FilmStageSelectImpl({
         ) : null}
         {measure && picked ? <Measures lines={measure.lines} other={measure.other} viewScale={vsNow} /> : null}
         {hint ? <GestureHint x={hint.x} y={hint.y} text={hint.text} /> : null}
-        {/* the path its position keyframes take the clip in hand along, about its own middle */}
-        {motionPath && !playing && !cropping && mgFrame && heldT && picked?.element?.mgBox && picked.element.clipId === motionPath.clipId ? (() => {
-          const box = picked.element.mgBox;
-          const own = unposed(heldT, box, poseOfRef.current?.(motionPath.clipId) ?? null);
-          const center: [number, number] = [(box.x ?? 0) + own.x + (box.w * own.scaleX) / 2, (box.y ?? 0) + own.y + (box.h * own.scaleY) / 2];
-          return <MotionPath path={motionPath} center={center} viewScale={vsNow} />;
-        })() : null}
         {/* what is in hand and not in the picture now (see syncPick) has no frame */}
         {textTyping ? (() => {
           /* a line of words being typed in: its one frame, following its words; only drawn (inert), so a click in the
@@ -3609,7 +3599,6 @@ export const FilmStageSelect = React.memo(FilmStageSelectImpl, (a, b) => (
   && Boolean(a.playing) === Boolean(b.playing)
   && staleBucket(a.timeMs) === staleBucket(b.timeMs)
   && a.poseKey === b.poseKey
-  && a.motionPath === b.motionPath
   /* by content: the list is rebuilt with every film.html change while the selection is the same clips */
   && sameLocs(a.linkedLocs, b.linkedLocs)
   && a.selectRequest?.seq === b.selectRequest?.seq

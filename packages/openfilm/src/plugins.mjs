@@ -78,6 +78,15 @@ const WORKBENCH = /^[a-z][a-z0-9-]{0,31}$/;
  */
 
 /**
+ * The workbenches a plugin adds to (its manifest's `extends`, their names), through the plug-in points each opens to
+ * others (Cut's: a tab of its inspector, rows under the clip in hand, a view of it; plugins/cut/src/extend). While the
+ * plugin is on and one of them is in the page, Studio loads the plugin's page module (its package.json's `browser`),
+ * which adds what it brings as it loads.
+ * @param {Record<string, any> | null | undefined} raw @returns {string[]}
+ */
+export const extendsOf = (raw) => (Array.isArray(raw?.extends) ? [...new Set(raw.extends.filter((/** @type {unknown} */ w) => typeof w === 'string' && WORKBENCH.test(w)))].slice(0, 8) : []);
+
+/**
  * Where Studio's page has a workbench (Placing), from a manifest's fields; anything else left out.
  * @param {Record<string, any> | null | undefined} raw @returns {Placing}
  */
@@ -96,7 +105,7 @@ export function placingOf(raw) {
  * @typedef {{
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
- *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true,
+ *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true, extends?: string[],
  * } & Placing} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
@@ -267,6 +276,8 @@ function readPlugin(dir, id) {
   const opens = plugin.workbench && !soon ? opensOf(raw.opens) : [];
   if (opens.length) plugin.opens = opens;
   if (plugin.workbench && !soon) Object.assign(plugin, placingOf(raw));
+  const extend = soon ? [] : extendsOf(raw);
+  if (extend.length) plugin.extends = extend;
   const servers = soon ? null : readMcpServers(join(dir, id));
   if (servers) plugin.mcpServers = servers;
   if (raw.beta === true) plugin.beta = true;

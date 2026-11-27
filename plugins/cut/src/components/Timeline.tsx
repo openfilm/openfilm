@@ -103,7 +103,6 @@ import {
   type ContextMenuEntry, type ContextMenuItem,
 } from 'openfilm/studio/ui';
 import { CoverTile } from './cover/CoverChrome';
-import { MotionLaneHeads, MotionLaneRows, lanesHeight, type MotionLanes } from './MotionLanes';
 import { toggleClipEdits } from '../lib/film-clip-edits';
 import type { PlaybackClock } from './LiveTime';
 import { MarkerGlyph } from './TimelineMarkers';
@@ -549,6 +548,17 @@ function cueTicks(
 }
 
 /** What the undo / redo buttons need. */
+/** Rows under the picked clip's track that others draw (extend/lanes): how tall they are, their heads, their bodies along the clip. */
+export interface ClipLanes {
+  clipId: string;
+  /** Their height in all, px. */
+  height: number;
+  /** Under the track's head. */
+  heads: React.ReactNode;
+  /** Along the timeline, under the clip's track; `pxPerMs` the timeline's scale now (its time 0 at x 0). */
+  body: (pxPerMs: number) => React.ReactNode;
+}
+
 export interface TimelineHistory {
   canUndo: boolean;
   canRedo: boolean;
@@ -743,8 +753,11 @@ export interface TimelineProps {
    * onEditOps). Nothing else is drawn for them: where the handle sits says how long they are.
    */
   fades?: ReadonlyMap<string, FadeMs>;
-  /** The picked clip's moving properties: rows under its track with their keyframes (components/MotionLanes). */
-  motionLanes?: MotionLanes | null;
+  /**
+   * Rows under the picked clip's track that others draw (the cut's plug-in point for them, extend/lanes): their heads
+   * under the track's head, their bodies along the clip; the track is that much taller.
+   */
+  clipLanes?: ClipLanes | null;
   /**
    * Motion's layers (components/MotionLayers): each row a layer, its head Motion's own (wider, a layer's switches), and,
    * twirled open, its properties in the row's `extra` under it: their names and values under its head, their keyframes
@@ -1059,23 +1072,23 @@ export const Timeline = React.memo(function Timeline({
   onResizeTrack,
   onReplaceDrop,
   fades,
-  motionLanes,
+  clipLanes,
   layers = null,
   transitions,
   onTransition,
   pickedTransition = null,
   onPickTransition,
 }: TimelineProps) {
-  /* the picked clip's moving properties: rows under its track (an animation editor's property rows), the track taller */
+  /* rows under the picked clip's track that others draw (clipLanes), the track that much taller */
   const tracks = React.useMemo(() => {
-    if (!motionLanes?.rows.length) return tracksIn;
+    if (!clipLanes || clipLanes.height <= 0) return tracksIn;
     let done = false;
     return tracksIn.map((tr) => {
-      if (done || !tr.blocks.some((b) => b.clipId === motionLanes.clipId)) return tr;
+      if (done || !tr.blocks.some((b) => b.clipId === clipLanes.clipId)) return tr;
       done = true;
-      return { ...tr, extra: lanesHeight(motionLanes) };
+      return { ...tr, extra: clipLanes.height };
     });
-  }, [tracksIn, motionLanes]);
+  }, [tracksIn, clipLanes]);
   /* the project's frame rate: the ruler's labels, the frame grid and the arrow keys' steps */
   const fps = useTimecodeFps();
   /* "now" for event handlers is read from a ref: as a dependency it would rebuild callbacks twenty times a second
@@ -3094,9 +3107,9 @@ export const Timeline = React.memo(function Timeline({
     tracks, t, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, openHeadMenu, solo, onResizeTrack,
   ]);
   /** The head column (outside the scroller, so drawn apart from the rows). */
-  /* a head with the picked clip's moving properties under it: their names and navigators */
-  const withLaneHeads = (track: TimelineTrack, node: React.ReactElement) => (track.extra && motionLanes
-    ? <div key={track.lane}>{node}<div style={{ height: track.extra, background: TL.trackHead, overflow: 'hidden' }} className="rounded-l-[3px]">{!headsCollapsed ? <MotionLaneHeads lanes={motionLanes} /> : null}</div></div>
+  /* a head with the rows under the picked clip's track under it (clipLanes): their heads */
+  const withLaneHeads = (track: TimelineTrack, node: React.ReactElement) => (track.extra && clipLanes
+    ? <div key={track.lane}>{node}<div style={{ height: track.extra, background: TL.trackHead, overflow: 'hidden' }} className="rounded-l-[3px]" data-clip-lane-heads="">{!headsCollapsed ? clipLanes.heads : null}</div></div>
     : node);
   const heads = React.useMemo(() => tracks.map((track, laneIndex) => {
     const h = baseRowH(track);
@@ -3216,7 +3229,7 @@ export const Timeline = React.memo(function Timeline({
     );
     headElements.set(track.lane, { pose, node });
     return withLaneHeads(track, node);
-  }), [tracks, t, laneOrder, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, canToggleTrack, selectedLanes, openHeadMenu, chatTrack, targetLane, solo, onResizeTrack, nearFirst, nearLast, headElements, motionLanes, layers, headsCollapsed]);
+  }), [tracks, t, laneOrder, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, canToggleTrack, selectedLanes, openHeadMenu, chatTrack, targetLane, solo, onResizeTrack, nearFirst, nearLast, headElements, clipLanes, layers, headsCollapsed]);
 
   /* row backgrounds are fixed to the view and only follow vertical scroll; the clips move horizontally above them */
   const laneSkins = React.useMemo(() => tracks.map((track) => (
@@ -3477,7 +3490,7 @@ export const Timeline = React.memo(function Timeline({
         onContextMenu={(e) => openLaneMenu(e, track.lane)}
       >
           {track.extra && layers ? <div className="absolute inset-x-0" style={{ top: h, height: track.extra }}>{layers.extraBody(track, pxPerMs)}</div>
-            : track.extra && motionLanes ? <MotionLaneRows lanes={motionLanes} top={h} pxPerMs={pxPerMs} /> : null}
+            : track.extra && clipLanes ? <div className="absolute inset-x-0" style={{ top: h, height: track.extra }} data-clip-lanes="">{clipLanes.body(pxPerMs)}</div> : null}
           {track.blocks.map((block) => {
             /* while dragging, drawn where the preview says (film.html only updates after the write); a clip the edit
                takes out is drawn faint where it is */
@@ -4053,7 +4066,7 @@ export const Timeline = React.memo(function Timeline({
     openBlockMenu, openLaneMenu, onEditBlocks, collapseIfClick, selectOne, setSelected, clipElements, thumbWindow, thumbZoom, view.width,
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
-    nearFirst, nearLast, speedOn, hoveredBlock, motionLanes, layers, onEnterCompound, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
+    nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
     movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop,
   ]);
 

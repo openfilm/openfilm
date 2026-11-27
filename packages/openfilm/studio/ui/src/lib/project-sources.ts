@@ -93,7 +93,7 @@ export type SkillEntry = {
   /** the blocks its workbench is laid out in among the page's panels (lib/blocks), as its openfilm.json declares them */
   blocks?: string | readonly (BlockDecl | string)[];
   /** where the page has its workbench (src/plugins.mjs placingOf; lib/work-modes): the one a project opens on, a view of another's, one kept in a box of its own, one Studio in a browser offers too */
-  start?: true; view?: string; kept?: true; web?: true;
+  start?: true; view?: string; kept?: true; web?: true; extends?: readonly string[];
   /** where its source can be read (a repository's address) */
   repository?: string;
   /** what it needs beyond OpenFilm, by language; the computers it runs on (none: every one), and whether this one is not among them */

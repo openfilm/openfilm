@@ -44,6 +44,8 @@ export interface Plugin {
    * element; `kept`, its element kept in a box of its own over the panes; `web`, Studio in a browser offers it too
    */
   start?: boolean; view?: string; kept?: boolean; web?: boolean;
+  /** The workbenches it adds to (its manifest's `extends`): its module is loaded while it is on and one of them is in the page. */
+  extends?: readonly string[];
   /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
   opens?: readonly string[];
   skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; program?: boolean; runs?: boolean; inApp?: boolean; element?: string;

@@ -75,7 +75,7 @@ export interface ProjectState {
   made: Readonly<Record<string, FileMade>>;
   /** Where a file's bytes, its poster and its waveform are read from. */
   sources: MediaSources;
-  /** The workbench shown, by its name (`edit`, `canvas`, a plugin's); null: none is. */
+  /** The workbench shown, by its name (`cut`, `canvas`, a plugin's); null: none is. */
   shown: string | null;
   /** The app's chat beside the project, in an app with one: open or not, and the way to open or fold it. */
   chat: { open: boolean; toggle: () => void } | null;

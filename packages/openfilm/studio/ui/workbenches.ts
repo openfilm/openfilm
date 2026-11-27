@@ -45,7 +45,7 @@ const openfilmOf = (folder: string): Record<string, unknown> | null => {
 /**
  * Name → its source, and whether it is put in the page with it (`withPage`) or loaded later. A plugin whose `browser`
  * module names `openfilm/workbench/<name>` brings it, built from `plugins/<name>/src/index.tsx`; several may name one
- * (Motion's names the edit's). In the plugins' order (plugin.json's `order`, then the folder's name), as Studio lists
+ * (a view of Cut names Cut's). In the plugins' order (plugin.json's `order`, then the folder's name), as Studio lists
  * them. `withPage`: the one the page has as it opens (a workbench whose manifest says `start`, or a view of one: its
  * `view`, lib/work-modes) is put in the page with it; any other (one kept in a box of its own, warmed once the page is
  * drawn or when first shown; one that takes the panes' place) is loaded when it is wanted.
@@ -84,7 +84,7 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
 }
 
 /**
- * The modules the page names for any plugin's element (packages/openfilm/plugins/README.md), each an entry of its own:
+ * The modules the page names for any plugin's element (plugins/README.md), each an entry of its own:
  * Studio's public interface (`openfilm/studio`, and its React layer), and the page's own React, so an element drawn
  * with React draws with the same one. Name in the import map → [the entry's name, its source].
  */
@@ -97,7 +97,7 @@ const SHARED: Record<string, [string, string]> = {
   'openfilm/film': ['film', at('./src/film/index.ts')],
   /* what making media with a model is asked (lib/make): Node loads the same module by this name (the package's ./make) */
   'openfilm/make': ['make', at('./src/lib/make.ts')],
-  /* how a film's pictures are graded (src/color): the edit's adjustments, the Color workbench, a worker, Node alike */
+  /* how a film's pictures are graded (src/color): Cut's adjustments, a grading plugin's, a worker, Node alike */
   'openfilm/color': ['color', at('../../src/color/index.mjs')],
   ...Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].map((name) => [name, [`shared-${name.replace('/', '-')}`, `${PAGE_COPY}${name}`]])),
 };

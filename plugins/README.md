@@ -538,7 +538,7 @@ film plugin's own. What making media with a model is asked is
 makes as its service says (`ModelSpec`), and a run's receipt (`receiptOf`); Node loads it by the same name (the
 package's `./make`), so a workbench's code tested in Node imports it alike. `openfilm/color` is how a film's pictures
 are graded (the adjustments, a clip's chain of transforms, CTF files, a chain compiled and baked into a LUT, a page's
-grade), as the edit's adjustments, the Color workbench and its scopes' worker use it; it loads by that name on the
+grade), as Cut's adjustments use it, and a grading plugin's would; it loads by that name on the
 page, in a worker and in Node alike.
 
 What OpenFilm's library is (its items, their names, files and drags, what the person added: `LibraryItem`,
@@ -562,7 +562,7 @@ Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/film-core`, 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the
 generation composer's look), so a workbench looks and behaves as the editor does; `openfilm/film` the film's player controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon`
-with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as the edit and Screening use them.
+with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`, `SpeedFace`, `PLAYBACK_SPEEDS`), as Cut uses them.
 
 OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with
 the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would: Cut and Canvas. Each is a package of the
@@ -574,8 +574,60 @@ The import map also names `react`, `react/jsx-runtime`, `react-dom` and `react-d
 imports them by those names draws with the same React as Studio. It may bundle its own React instead; it then uses
 `openfilm/studio`, not the React layer.
 
+## Adding to Cut
+
+Cut opens three plug-in points, so a plugin can add to the editor people cut in without being part of it (a grading
+plugin's Color tab, a motion plugin's keyframes, a look's controls). Its manifest says so:
+
+```json
+{ "extends": ["cut"] }
+```
+
+While the plugin is on (one someone made: once the person lets it run) and Cut is in the page, Studio loads its module
+(its package.json's `browser`) and calls the module's `activate({ plugin })` once, with the plugin's own id, or its uid
+for one someone made (`alice/grade`: where it was got from says the owner, so the plugin does not name itself). There it
+adds what it brings, named by that `plugin`; Cut draws it only while that plugin is on.
+
+```js
+import * as React from 'react';
+import { cut } from 'openfilm/workbench/cut';
+
+export function activate({ plugin }) {
+  /* a tab of the inspector, while clips are in hand that it is for */
+  cut.inspector.add({
+    plugin, id: 'tint', title: { en: 'Tint', 'zh-CN': '色调' },
+    when: (clips) => clips.every((c) => c.kind !== 'sound'),
+    Section: ({ cut: now }) => React.createElement('button', {
+      onClick: () => cut.edit(now.clips.map((c) => ({ clip: c.id, prop: 'style', value: 'filter: sepia(1)' }))),
+    }, 'Sepia'),
+  });
+  /* rows under the track of the one clip in hand: their heads, and their bodies along the clip (x 0 its start) */
+  cut.lanes.add({
+    plugin, id: 'marks', height: 24,
+    Head: () => React.createElement('span', null, 'Marks'),
+    Body: ({ clip, pxPerMs }) => React.createElement('div', { style: { width: (clip.endMs - clip.startMs) * pxPerMs } }),
+  });
+}
+```
+
+What each is given (`cut`, a `CutState`) is the clips in hand (`id`, `kind` — `page`, `video`, `still` or `sound` —,
+`src`, `startMs`, `endMs`), the film as it reads (`film`, read only) and the playhead (`timeMs`). `cut.edit(changes)`
+changes clips' properties as Cut does (`{ clip, prop, value }`, the film's own properties: `style`, `motion`,
+`volume`…): one step of Cut's undo and of the project's version history, refused on a locked track; it resolves to what
+went wrong, said for the person, or null. `cut.seek(ms)` moves the playhead. Outside these components, `cut.state()`
+and `cut.subscribe(listener)` read Cut, and `useCut()` follows it in React. A plugin changes the film only so, in the
+film's own terms, so the film plays and renders the same once the plugin is off or gone.
+
+The third is a view of Cut: a workbench whose manifest says `"view": "cut"` is drawn by Cut's element in an
+arrangement of its own, its blocks Cut's (`cut:viewer`, `cut:timeline`, `cut:inspector`) and its own. It draws its own
+blocks itself, where Studio lays them out (`useBlock(owner, id)` in `openfilm/studio/react`), reading Cut with
+`useCut()`; its module's default export is Cut's element (`export { default } from 'openfilm/workbench/cut'`).
+
+What one draws in Cut is kept apart: a component that throws draws a line saying so in its place, and Cut goes on.
+
 ### What is not public
 
 Everything else in Studio's page is OpenFilm's own and may change with any version: its modules, its elements, its classes and
-its styles. OpenFilm's edit reaches a little more of the shell than this (how its blocks are sized where they are docked,
-the library's actions on its timeline), through a module that is built into it and not named by the import map.
+its styles. OpenFilm's Cut reaches a little more of the shell than this (how its blocks are sized where they are docked,
+the library's actions on its timeline), through a module that is built into it and not named by the import map; of
+Cut's own, only `cut` and `useCut` (`openfilm/workbench/cut`) are public.

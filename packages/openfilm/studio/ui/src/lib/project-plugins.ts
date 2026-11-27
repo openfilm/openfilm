@@ -17,8 +17,9 @@ import { seenSkills, watchSkills, type SkillEntry } from './project-sources.ts';
  * page's panels in the blocks its openfilm.json declares (lib/blocks), its own keyed by its uid.
  */
 export const pluginOfSkill = (skill: SkillEntry): Plugin => {
-  /* its workbench, laid out in its blocks, and where the page has it (lib/work-modes) */
-  const surface = skill.tab ? {} : {
+  /* its workbench, laid out in its blocks, and where the page has it (lib/work-modes); one that adds to another
+     workbench (its openfilm.json's `extends`) has none of its own unless it says it is a view or has blocks */
+  const surface = skill.tab || (skill.extends?.length && !skill.view && !skill.blocks) ? {} : {
     workbench: skill.uid, ...(skill.blocks ? { blocks: skill.blocks } : {}),
     ...(skill.start ? { start: true } : {}), ...(skill.view ? { view: skill.view } : {}), ...(skill.kept ? { kept: true } : {}), ...(skill.web ? { web: true } : {}),
   };
@@ -29,6 +30,7 @@ export const pluginOfSkill = (skill: SkillEntry): Plugin => {
     ...(skill.surface ? { ...surface, page: skill.surface } : {}), ...(skill.files ? { files: skill.files } : {}),
     ...(skill.program ? { ...surface, program: true, runs: Boolean(skill.runs) } : {}),
     ...(skill.inApp ? { ...surface, inApp: true, runs: Boolean(skill.runs), ...(skill.element ? { element: skill.element } : {}) } : {}),
+    ...(skill.extends?.length ? { extends: skill.extends } : {}),
   };
 };
 
