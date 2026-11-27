@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, GalleryVerticalEnd, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -11,6 +11,7 @@ import type { ChatPlacement } from '@/app-bridge';
 import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
 import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
 import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
+import { CategoryIcon } from 'openfilm/studio-ui/components/library/icons.tsx';
 import menu from 'openfilm/studio-ui/components/WorkspaceMenu.module.css';
 
 /** What a conversation's menus do: rename, pin, archive. */
@@ -62,8 +63,11 @@ const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
 /* a menu line's words, cut short when too long */
 const LABEL = 'min-w-0 flex-1 truncate';
 
-/** The icon of the assets (what a film is made with), the same wherever they are opened or placed. */
-export const AssetsIcon = GalleryVerticalEnd;
+/** The icon of the assets (what a film is made with): their first kind's, 素材 (a frame in front of another, playing),
+    the same wherever they are opened or placed. */
+export function AssetsIcon({ size = 16 }: { size?: number; strokeWidth?: number; 'aria-hidden'?: boolean }) {
+  return <CategoryIcon id="media" on={false} size={size} />;
+}
 /** A new conversation: a plus, as the sidebar's, the same wherever one is begun. */
 export const NewChatIcon = Plus;
 

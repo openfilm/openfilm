@@ -56,7 +56,6 @@ import {
   TriangleAlert,
   Blend,
   Plus,
-  Captions as CaptionsIcon,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import {
@@ -5401,6 +5400,16 @@ function OpsButton({
         />
       ) : null}
     </div>
+  );
+}
+
+/** CC: captions (the timeline's 字幕), as players mark them, drawn as the toolbar's other icons are */
+function CaptionsIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M10.4 10.3a2.4 2.4 0 1 0 0 3.4M16.2 10.3a2.4 2.4 0 1 0 0 3.4" />
+    </svg>
   );
 }
 

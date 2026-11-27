@@ -2,6 +2,7 @@ import React from 'react';
 import { X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { isTypingTarget, PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE, Tooltip } from 'openfilm/studio/ui';
+import workspace from './InspectorWorkspace.module.css';
 
 /** A tab of the pane's bar: what it shows, picked there. */
 export type InspectorTab = { id: string; label: string };
@@ -24,22 +25,16 @@ export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, childr
         || (event.key.startsWith('Arrow') && el.closest('input[type="range"]'))) event.stopPropagation();
     }}>
       {tabs ? (
-        /* tabs as the other inspectors have them (the library's categories beside them): its 40 px bar and line, the
-           one shown in the accent on a raised fill */
-        <div className="flex h-10 shrink-0 items-stretch gap-1 border-b border-[var(--border)] px-2">
-          <div role="tablist" aria-label={title} className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto [scrollbar-width:none]">
-            {tabs.map((x) => (
-              <button key={x.id} type="button" role="tab" aria-selected={x.id === tab} data-inspector-tab={x.id} onClick={() => onTab?.(x.id)}
-                className={`relative my-1.5 flex-none whitespace-nowrap rounded-md px-2.5 text-[11.5px] outline-none transition-colors ${x.id === tab
-                  ? 'bg-[var(--bg-picked)] font-semibold text-[var(--accent)]'
-                  : 'font-medium text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-                {x.label}
-              </button>
-            ))}
-          </div>
-          <Tooltip label={t('inspector.hide')} side="bottom">
-            <button type="button" aria-label={t('inspector.hide')} onClick={onClose} className={`${PANE_BTN} self-center`}><X size={PANE_ICON} /></button>
-          </Tooltip>
+        /* tabs as the clip's inspector has them (components/InspectorWorkspace, the same bar): its 40 px and line, each
+           a word, the one shown in the accent and bolder; nothing else on it (the inspector is put away from the top
+           bar's switch, as the clip's) */
+        <div className={workspace.tabs} role="tablist" aria-label={title}>
+          {tabs.map((x) => (
+            <button key={x.id} type="button" role="tab" aria-selected={x.id === tab} data-inspector-tab={x.id} onClick={() => onTab?.(x.id)}
+              className={x.id === tab ? workspace.selectedTab : ''}>
+              {x.label}
+            </button>
+          ))}
         </div>
       ) : (
         <div className={PANE_BAR}>

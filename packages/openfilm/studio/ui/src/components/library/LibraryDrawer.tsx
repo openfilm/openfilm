@@ -1108,7 +1108,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         {/* as wide as the person dragged its edge (RAIL), kept for next time */}
         <div className="relative flex shrink-0" data-drawer-rail="" style={{ width: rail }}>
           <RailEdge width={rail} onWidth={setRail} />
-          <nav ref={railNav} data-studio-host-panel="" className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto border-r border-[var(--border)] px-2.5 pb-[var(--drawer-foot)] pt-2.5">
+          <nav ref={railNav} data-studio-host-panel="" className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto border-r border-[var(--border)] px-2.5 pb-[var(--drawer-foot)] pt-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* the side bar is the library's folders: this project's, the person's own (the library folder's), the packs
                 of the Community (OpenFilm's own among them), as one list in the person's order; the right side shows
                 what of this category the line picked holds */}
