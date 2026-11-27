@@ -4,12 +4,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { pipeline } from 'node:stream';
-import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { join, normalize, resolve, sep } from 'node:path';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile } from './film-doc.mjs';
 import { readableLink, referenceSource } from './media-links.mjs';
+import { TYPES, folderServer, within } from './folder-server.mjs';
 import { readRenderer, videoNotShown } from './browser.mjs';
 import { listenLocal } from './listen-local.mjs';
 import { serveVision } from './vision-assets.mjs';
@@ -93,15 +93,6 @@ const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(b
    src is set; this runs before, at the end of the parser's task) */
 const HOLD_MEDIA = `(()=>{const o=new MutationObserver((list)=>{for(const m of list)for(const n of m.addedNodes)if((n.localName==='video'||n.localName==='audio')&&n.parentNode?.localName==='section')n.preload='none'});o.observe(document,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>o.disconnect(),{once:true})})();`;
 
-const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp', '.gif': 'image/gif', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
-  '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.ogv': 'video/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff',
-  '.ttf': 'font/ttf', '.otf': 'font/otf', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.wasm': 'application/wasm',
-  '.glsl': 'text/plain', '.txt': 'text/plain',
-};
 
 /** @typedef {(file: string, luts: string[], time: [number, number] | null) => { key: string, from?: number } | { making: true } | null | Promise<{ key: string, from?: number } | { making: true } | null>} Grade */
 
@@ -135,6 +126,48 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
   const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main) =>
     injectFirst(holdPages(html), timelineInject + (main ? scope : '') + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
   const frozen = timeline === undefined ? null : timelinePage(timeline, true);
+  /* the folder's own files, served as the kernel serves a folder (folder-server.mjs), and the film's among them */
+  const files = folderServer(root, {
+    headers: extraHeaders, missed,
+    /* the film itself, before its file: as a queued export froze it, or the empty film while there is none */
+    own: ({ asked, linked, req, res, query }) => {
+      if (asked !== rootFilm) return false;
+      /* A queued export serves its timeline at the original URL so all relative sources still resolve in the project. */
+      if (frozen != null) {
+        const headers = { ...extraHeaders, 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
+        const body = query?.get('film-host') === '0' ? timeline : frozen;
+        res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : body);
+        return true;
+      }
+      /* the folder's film while there is none: the empty film the host gave (`noFilm`), played as the film is */
+      if (noFilm != null && !linked && !existsSync(asked)) {
+        const headers = { ...extraHeaders, 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
+        const revision = query?.get('film-rev');
+        if (revision && revision !== NO_FILM_REV) { res.writeHead(409, headers).end(staleRevisionPage ?? 'The film has changed.'); return true; }
+        /* as a visitor sees it (`film-host=0`), or played by the timeline */
+        res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : query?.get('film-host') === '0' ? noFilm : timelinePage(noFilm, true));
+        return true;
+      }
+      return false;
+    },
+    /* reads for source bytes or metadata bypass the picture the timeline plays */
+    swap: swap && ((asked, query, source, referer) => (query?.has('film-facts') || query?.has('of-original') ? null : swap(asked, query, source, referer))),
+    page: ({ file, asked, rel, query, res, headers }) => {
+      const film = rel === `/${FILM_FILE}` || rel.endsWith(`/${FILM_FILE}`);
+      const revision = film ? query?.get('film-rev') : null;
+      /* a page as a visitor sees it (`film-host=0`) is sent as it is */
+      if (!revision && query?.get('film-host') === '0') return false;
+      const html = readFileSync(file, 'utf8');
+      if (revision && createHash('sha256').update(html).digest('hex').slice(0, 16) !== revision) {
+        res.writeHead(409, headers).end(staleRevisionPage ?? 'The film has changed.');
+        return true;
+      }
+      if (query?.get('film-host') === '0') { res.writeHead(200, headers).end(html); return true; }
+      /* the film itself: played by the timeline, and the host's driving of it (`timelineInject`) put in */
+      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : injectFirst(html, inject));
+      return true;
+    },
+  });
   return (req, res, path, query) => {
     if (serveVision(req, res, path, extraHeaders)) return true;
     /* beside any film, wherever in the folder it is (its page asks for them relative to itself) */
@@ -206,87 +239,9 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null)).then(answer, () => answer(null));
       return true;
     }
-    let rel;
-    try { rel = decodeURIComponent(path); } catch { res.writeHead(400, extraHeaders).end('bad address'); return true; }
-    /* an address speaks in `/`: a `\` in it (escaped as %5C) would be a separator on Windows, past every check */
-    if (rel.includes('\\') || rel.includes('\0')) { res.writeHead(400, extraHeaders).end('bad address'); return true; }
-    if (rel.endsWith('/')) rel += 'index.html';
-    const asked = normalize(join(root, rel));
-    if (asked !== root && !asked.startsWith(root + sep)) return false;
-    /* A queued export serves its timeline at the original URL so all relative sources still resolve in the project. */
-    if (frozen != null && asked === rootFilm) {
-      const headers = { ...extraHeaders, 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
-      const body = query?.get('film-host') === '0' ? timeline : frozen;
-      res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : body);
-      return true;
-    }
-    const linked = referenceSource(root, asked);
-    /* the folder's film while there is none: the empty film the host gave (`noFilm`), played as the film is */
-    if (noFilm != null && asked === rootFilm && !linked && !existsSync(asked)) {
-      const headers = { ...extraHeaders, 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
-      const revision = query?.get('film-rev');
-      if (revision && revision !== NO_FILM_REV) { res.writeHead(409, headers).end(staleRevisionPage ?? 'The film has changed.'); return true; }
-      /* as a visitor sees it (`film-host=0`), or played by the timeline */
-      res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : query?.get('film-host') === '0' ? noFilm : timelinePage(noFilm, true));
-      return true;
-    }
-    try { statSync(linked ?? asked); } catch { missed?.(asked); res.writeHead(404, extraHeaders).end('not found'); return true; }
-    // a link out of the folder is not followed: a film from elsewhere can bring one to any of the person's files. Only
-    // media the person linked is (src/media-links.mjs)
-    let inRoot = Boolean(linked);
-    if (!inRoot) try { inRoot = within(realpathSync(root), realpathSync(asked)) || readableLink(root, asked); } catch { /* gone meanwhile */ }
-    if (!inRoot) { missed?.(asked); return false; }
-    /* Reads for source bytes or metadata bypass the picture used by the timeline. */
-    const original = query?.has('film-facts') || query?.has('of-original');
-    const file = (original ? null : swap?.(asked, query, linked ?? asked, req.headers.referer)) ?? linked ?? asked;
-    /* given up while its file was being made (a media element that seeked on, a page closed): nothing to send, and a
-       pipe to the closed response would throw */
-    if (res.destroyed) return true;
-    let stat;
-    try { stat = statSync(file); } catch { res.writeHead(404, extraHeaders).end('not found'); return true; }
-    if (stat.isDirectory()) { res.writeHead(302, { ...extraHeaders, location: `${path}/` }).end(); return true; }
-    const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
-    const headers = { ...extraHeaders, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes',
-      ...(type.startsWith('video/') ? { 'x-openfilm-media-id': createHash('sha256').update(`${file}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`).digest('hex') } : {}),
-    };
-    /* a HEAD has no body (the browser cancels one that brings it) */
-    if (req.method === 'HEAD') { res.writeHead(200, headers).end(); return true; }
-    const film = rel === `/${FILM_FILE}` || rel.endsWith(`/${FILM_FILE}`);
-    const revision = film ? query?.get('film-rev') : null;
-    if (type.startsWith('text/html') && (revision || query?.get('film-host') !== '0')) {
-      const html = readFileSync(file, 'utf8');
-      if (revision && createHash('sha256').update(html).digest('hex').slice(0, 16) !== revision) {
-        res.writeHead(409, headers).end(staleRevisionPage ?? 'The film has changed.');
-        return true;
-      }
-      if (query?.get('film-host') === '0') { res.writeHead(200, headers).end(html); return true; }
-      /* the film itself: played by the timeline, and the host's driving of it (`timelineInject`) put in */
-      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : injectFirst(html, inject));
-      return true;
-    }
-    /* A cancelled preview is normal: pipeline closes its file; its callback deliberately ignores the error. */
-    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
-    if (range && (range[1] || range[2])) {
-      /* `bytes=-500` is the last 500 bytes. An open end (`bytes=X-`) is at most the next 2 MiB: one response must
-         not hold a connection for the rest of a long file. A browser keeps six HTTP/1.1 connections to a host, and
-         a frame's duration lookup waits behind them until one is free. A paused video stops reading once it has
-         buffered enough and leaves the rest of its piece unread: pieces of 8 MiB still held all six with more than
-         six videos awake; pieces of 2 MiB are read to their end. */
-      const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
-      const end = range[1] && !range[2] ? Math.min(start + 2 * 1024 * 1024 - 1, stat.size - 1)
-        : range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
-      if (start > end || start >= stat.size) { res.writeHead(416, { ...headers, 'content-range': `bytes */${stat.size}` }).end(); return true; }
-      res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${stat.size}`, 'content-length': end - start + 1 });
-      pipeline(createReadStream(file, { start, end }), res, () => {});
-      return true;
-    }
-    res.writeHead(200, { ...headers, 'content-length': stat.size });
-    pipeline(createReadStream(file), res, () => {});
-    return true;
+    return files(req, res, path, query);
   };
 }
-
-const within = (folder, path) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
 /** The file an address names inside `root` (not through a link out of it, but for media the person linked), or null. */
 function fileInRoot(root, address) {

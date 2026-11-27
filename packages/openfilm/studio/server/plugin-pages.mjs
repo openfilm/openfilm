@@ -39,7 +39,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { folderFiles } from '../../src/host.mjs';
+import { folderServer } from '../../src/folder-server.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
 import { replaceFile, tempPath } from './atomic.mjs';
 import { ownHost, servable } from './pages.mjs';
@@ -127,9 +127,8 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
       const at = folders.get(match[2]);
       if (!at || !servable(at.folder, plain)) { res.writeHead(404, headers).end('not found'); return; }
       if (!reading) { res.writeHead(405, { ...headers, allow: 'GET, HEAD' }).end(); return; }
-      url.searchParams.set('film-host', '0');
       const held = { ...headers, 'content-security-policy': policy(at.hosts) };
-      if (!folderFiles(at.folder, { inject: '', headers: held })(req, res, path, url.searchParams)) res.writeHead(403, held).end();
+      if (!folderServer(at.folder, { headers: held })(req, res, path, url.searchParams)) res.writeHead(403, held).end();
       return;
     }
 
@@ -144,8 +143,7 @@ export async function startPluginPages({ port, secret, mayWrite, editorOrigin = 
       try { stat = statSync(join(root, plain)); } catch { /* not there: folderFiles answers */ }
       const tag = stat?.isFile() ? tagOf(stat) : null;
       if (tag && req.headers['if-none-match'] === tag) { res.writeHead(304, { ...headers, etag: tag }).end(); return; }
-      url.searchParams.set('film-host', '0');
-      if (!folderFiles(root, { inject: '', headers: { ...headers, ...(tag ? { etag: tag } : {}) } })(req, res, path, url.searchParams)) res.writeHead(403, headers).end();
+      if (!folderServer(root, { headers: { ...headers, ...(tag ? { etag: tag } : {}) } })(req, res, path, url.searchParams)) res.writeHead(403, headers).end();
       return;
     }
     const fromEditor = Boolean(editorOrigin()) && req.headers.origin === editorOrigin();
