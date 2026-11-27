@@ -32,7 +32,7 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       page.setDefaultTimeout(8000);
       await page.addInitScript(() => { localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'video' })); });
       const queued = [];
-      await page.route(`**/api/projects/${project.id}/exports`, async (route) => {
+      await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
         if (route.request().method() !== 'POST') return route.fallback();
         queued.push(route.request().postDataJSON().jobs[0]);
         /* what is asked only: the encoding is exports.test.mjs's */

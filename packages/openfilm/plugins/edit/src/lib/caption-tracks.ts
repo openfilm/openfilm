@@ -26,7 +26,7 @@ export function configureCaptionTracks(opts: { record: (label: string, step: Out
   written = opts.written;
 }
 
-const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/caption-tracks`;
+const base = (projectId: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks`;
 
 async function load(projectId: string, src: string): Promise<void> {
   const key = keyOf(projectId, src);

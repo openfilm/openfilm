@@ -25,7 +25,8 @@ import { dirname, extname, join, relative, sep } from 'node:path';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { clipOutsideRanges, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
-import { ffmpeg, fileOf, hash, kill, outDir } from './shared.mjs';
+import { ffmpeg, hash, kill, outDir } from './media-tools.mjs';
+import { fileOf } from './media-links.mjs';
 
 /** A key frame further apart than this is slow to seek to frame by frame. */
 const SLOW_GOP_S = 0.5;

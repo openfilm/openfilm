@@ -300,11 +300,11 @@ test('rename waits for this project’s running or queued exports, but other pro
   });
   syncBuiltinESMExports();
   const start = async (project) => {
-    const response = await api(`/api/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'project', as: 'folder', folder: join(scratch, 'rename-export-output') } });
+    const response = await api(`/api/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'project', as: 'folder', folder: join(scratch, 'rename-export-output') } });
     assert.equal(response.status, 200);
     return (await response.json()).export;
   };
-  const jobs = async (project) => (await (await api(`/api/projects/${project.id}/exports`)).json()).exports;
+  const jobs = async (project) => (await (await api(`/api/plugins/film/projects/${project.id}/exports`)).json()).exports;
   const rename = (project) => api(`/api/projects/${project.id}`, { method: 'PATCH', body: { name: `${project.name} renamed` } });
   let active;
   let queued;
@@ -321,7 +321,7 @@ test('rename waits for this project’s running or queued exports, but other pro
       assert.ok(existsSync(project.path), 'the export’s captured source folder stays in place');
     }
     assert.equal((await rename(other)).status, 200, 'another project is unaffected by the export queue');
-    assert.equal((await api(`/api/projects/${waiting.id}/exports/${queued.id}`, { method: 'DELETE' })).status, 200);
+    assert.equal((await api(`/api/plugins/film/projects/${waiting.id}/exports/${queued.id}`, { method: 'DELETE' })).status, 200);
     assert.equal((await jobs(waiting)).find((job) => job.id === queued.id).status, 'cancelled');
     assert.equal((await rename(waiting)).status, 200, 'a cancelled queued job no longer prevents rename');
     release.resolve();
@@ -336,8 +336,8 @@ test('rename waits for this project’s running or queued exports, but other pro
     assert.equal((await rename(running)).status, 200, 'a finished export no longer prevents rename');
   } finally {
     release.resolve();
-    if (queued) await api(`/api/projects/${waiting.id}/exports/${queued.id}`, { method: 'DELETE' });
-    if (active) await api(`/api/projects/${running.id}/exports/${active.id}`, { method: 'DELETE' });
+    if (queued) await api(`/api/plugins/film/projects/${waiting.id}/exports/${queued.id}`, { method: 'DELETE' });
+    if (active) await api(`/api/plugins/film/projects/${running.id}/exports/${active.id}`, { method: 'DELETE' });
     t.mock.restoreAll();
     syncBuiltinESMExports();
   }
@@ -365,13 +365,15 @@ test('an open project keeps film, file, history and export events after rename w
     assert.equal(saved.status, 200);
     await waitFor((e) => e.type === 'history', 'the existing socket sees history changes');
     assert.ok(events.some((e) => e.type === 'history-progress' && e.op === 'save'));
-    const started = await api(`/api/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'project', as: 'folder' } });
+    const started = await api(`/api/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'project', as: 'folder' } });
     assert.equal(started.status, 200);
     const job = (await started.json()).export;
-    await waitFor((e) => e.type === 'export' && e.job.id === job.id && ['done', 'failed'].includes(e.job.status), 'the existing socket sees the finished export');
-    const completed = events.find((e) => e.type === 'export' && e.job.id === job.id && e.job.status === 'done');
+    /* the film library tells the project's pages of its exports as its own events */
+    const exportOf = (e) => (e.type === 'plugin' && e.plugin === 'film' && e.data?.type === 'export' ? e.data.job : null);
+    await waitFor((e) => exportOf(e)?.id === job.id && ['done', 'failed'].includes(exportOf(e).status), 'the existing socket sees the finished export');
+    const completed = events.map(exportOf).find((j) => j?.id === job.id && j.status === 'done');
     assert.ok(completed, 'the export finishes successfully');
-    assert.equal(readFileSync(join(completed.job.outputs[0], 'scene.html'), 'utf8'), '<p>after rename</p>');
+    assert.equal(readFileSync(join(completed.outputs[0], 'scene.html'), 'utf8'), '<p>after rename</p>');
   } finally {
     await new Promise((done) => { ws.onclose = done; ws.close(); });
   }
@@ -711,7 +713,7 @@ test('a project without film.html is one all the same: it opens and says so, its
   const listed = (await (await api('/api/projects')).json()).projects.find((p) => p.id === project.id);
   assert.equal(listed.missing, false, 'a project with no film is not a missing one');
   /* its film exported: there is none */
-  assert.equal((await api(`/api/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } })).status, 409);
+  assert.equal((await api(`/api/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } })).status, 409);
   /* started as it is (the edit's Start a film), then edited; started again, nothing changes */
   assert.equal((await api(`/api/plugins/film/projects/${project.id}/film`, { method: 'POST' })).status, 200);
   const empty = readFileSync(join(project.path, 'film.html'), 'utf8');
@@ -783,7 +785,7 @@ test('a page gone mid-request (its connection reset) ends only its own stream, n
 
 test('an export is shown in the file manager only while it is there', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Shown') } })).json();
-  const res = await api(`/api/projects/${project.id}/exports/nope/reveal`, { method: 'POST', body: {} });
+  const res = await api(`/api/plugins/film/projects/${project.id}/exports/nope/reveal`, { method: 'POST', body: {} });
   assert.equal(res.status, 404);
 });
 

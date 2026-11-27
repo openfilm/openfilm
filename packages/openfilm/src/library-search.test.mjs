@@ -147,10 +147,10 @@ test('--take copies a thing into the project, by its name in the Community, and 
     const sound = (await libraryGet('sfx-search', { take: 'sound/whoosh' })).lines.join('\n');
     const file = /<audio src="(assets\/[^"]+\.m4a)"><\/audio>/.exec(sound)?.[1];
     assert.ok(file && existsSync(join(root, file)), sound);
-    /* once the film has it, a search says so */
+    /* once the project has it, a search says so */
     writeFileSync(join(root, 'film.html'), `<!doctype html><html><body><section><audio src="${file}"></audio></section></body></html>`);
     const again = (await libraryGet('sfx-search', { prompt: 'whoosh' })).lines.join('\n');
-    assert.match(again, /^ {4}sound\/whoosh\n(?: {4}.*\n)*? {4}in this film already$/m);
+    assert.match(again, /^ {4}sound\/whoosh\n(?: {4}.*\n)*? {4}in this project already$/m);
     assert.equal((await libraryGet('sticker', { take: 'openfilm/nope' })).code, 2);
     assert.equal((await libraryGet('music-search', { take: 'sticker/heart' })).code, 2, 'a thing of its own kind');
     assert.equal((await libraryGet('sticker', { take: 'transition/glitch' })).code, 2, 'a transition is the person\'s to pick in Studio');

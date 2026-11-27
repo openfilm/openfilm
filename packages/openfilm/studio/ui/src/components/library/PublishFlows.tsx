@@ -524,7 +524,8 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
   /* its render, made here when it has none or the film changed since: its page in the Community plays it */
   const [rendering, setRendering] = React.useState<{ progress: number } | null>(null);
   const [renderError, setRenderError] = React.useState<string | null>(null);
-  const base = `/api/projects/${encodeURIComponent(projectId)}`;
+  /* the film's render and exports are the film library's (plugins/film/server.mjs) */
+  const base = `/api/plugins/film/projects/${encodeURIComponent(projectId)}`;
   const makeRender = async () => {
     setRenderError(null); setRendering({ progress: 0 });
     try {

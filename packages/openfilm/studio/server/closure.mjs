@@ -29,12 +29,12 @@ import { AUDIO, VIDEO, isMediaFile, projectFiles } from './folder-files.mjs';
 /* the kernel's (folder-files.mjs), named here for what imports them from here */
 export { isMediaFile, projectFiles };
 import { TOOL_DIR } from './projects.mjs';
+import { folderView } from './history-view.mjs';
 
-/**
- * A project's files as the closure reads them, by folder-relative path with `/`. `size`: a file's bytes, or null
- * when there is no such file; `list`: the files in a folder (not its folders), or null; `text`: a file's text, or null.
- * @typedef {{ size(path: string): Promise<number | null>, list(dir: string): Promise<string[] | null>, text(path: string): Promise<string | null> }} View
- */
+/* a project's files as the closure reads them (history-view.mjs), as the film's code imports it from here */
+export { folderView };
+
+/** @typedef {import('./history-view.mjs').FolderView} View */
 
 /** Studio's own state of a project that is part of the film (see projects.mjs): kept with each version. */
 export const STUDIO_STATE = [`${TOOL_DIR}/settings.json`, `${TOOL_DIR}/markers.json`, `${TOOL_DIR}/subtitles.json`];
@@ -349,38 +349,5 @@ export async function filmClosure(view) {
 }
 
 /* ── the folder as it is ─────────────────────────────────────────────────── */
-
-/**
- * The project folder at `root` as a View. A link is followed to what it points at (a file outside the folder is read
- * as the link's content, as a browser loading the page would).
- * @param {string} root @returns {View}
- */
-export function folderView(root) {
-  const abs = (/** @type {string} */ path) => {
-    const file = join(root, path);
-    return referenceSource(root, file) ?? file;
-  };
-  return {
-    async size(path) {
-      const info = await stat(abs(path)).catch(() => null);
-      return info?.isFile() ? info.size : null;
-    },
-    async list(dir) {
-      const entries = await readdir(abs(dir || '.'), { withFileTypes: true }).catch(() => null);
-      const out = [];
-      for (const e of entries ?? []) {
-        if (e.isFile()) out.push(e.name);
-        else if (e.isSymbolicLink() && (await stat(abs(dir ? `${dir}/${e.name}` : e.name)).catch(() => null))?.isFile()) out.push(e.name);
-      }
-      for (const ref of mediaReferences(root)) {
-        if (!ref.directory && posix.dirname(ref.name) === (dir || '.') && referenceSource(root, join(root, ref.name))) out.push(posix.basename(ref.name));
-      }
-      return entries || out.length ? out : null;
-    },
-    async text(path) {
-      return readFile(abs(path), 'utf8').catch(() => null);
-    },
-  };
-}
 
 /** Folders a person's project has that are never anyone's film: walked past when counting what history leaves out. */

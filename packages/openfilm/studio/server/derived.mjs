@@ -13,7 +13,8 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { audioClips, audioDirection, fileOf, knowAudioChannels, mix, soundIndex } from '../../src/shared.mjs';
+import { audioClips, audioDirection, knowAudioChannels, mix, soundIndex } from '../../src/media-tools.mjs';
+import { fileOf } from '../../src/media-links.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
 import { clipKind, soundOnly } from '../../src/media-kind.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
@@ -425,6 +426,9 @@ export async function waveform(root, rel, stream = 1) {
   return JSON.parse(bytes.toString());
 }
 
+/** Sounds of a mix are named from the project's top (a page there names them so). */
+const TOP = '';
+
 /** @type {Map<string, Promise<Buffer>>} */
 const mixingWaves = new Map();
 
@@ -433,7 +437,7 @@ const mixingWaves = new Map();
  * @param {string} root @param {import('../../src/host.mjs').FilmSound[]} sounds @param {number} duration
  */
 export async function mixedWaveform(root, sounds, duration) {
-  const clips = audioClips(root, 'film.html', sounds).filter((clip) => clip.at < duration && clip.volume > 0);
+  const clips = audioClips(root, TOP, sounds).filter((clip) => clip.at < duration && clip.volume > 0);
   if (!clips.length) return { duration, peaks: [] };
   const versions = await Promise.all([...new Set(clips.map((clip) => clip.file))].map(async (file) => {
     const info = await stat(file);
@@ -472,8 +476,8 @@ const measuringMixes = new Map();
  * @returns {Promise<{ lufs: number | null, peak: number | null }>}
  */
 export async function mixLoudness(root, sounds, duration) {
-  await knowAudioChannels(sounds.flatMap((s) => { try { return [{ file: fileOf(root, 'film.html', s.src), stream: s.stream }]; } catch { return []; } }));
-  const clips = audioClips(root, 'film.html', sounds).filter((clip) => clip.at < duration && clip.volume > 0);
+  await knowAudioChannels(sounds.flatMap((s) => { try { return [{ file: fileOf(root, TOP, s.src), stream: s.stream }]; } catch { return []; } }));
+  const clips = audioClips(root, TOP, sounds).filter((clip) => clip.at < duration && clip.volume > 0);
   if (!clips.length) return { lufs: null, peak: null };
   const versions = await Promise.all([...new Set(clips.map((clip) => clip.file))].map(async (file) => {
     const info = await stat(file);

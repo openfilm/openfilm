@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modelEntry, modelOn, modelReady } from '../../../src/local-models.mjs';
 import { nodeProgram } from '../../../src/node-program.mjs';
-import { ffmpeg } from '../../../src/shared.mjs';
+import { ffmpeg } from '../../../src/media-tools.mjs';
 import { landing, madePicture, needed, round } from './common.mjs';
 
 /** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb */

@@ -407,7 +407,7 @@ function Translate({ projectId, src, onTranslated, className }: {
   const nameOf = (code: string) => named?.of(code) ?? FILM_SUBTITLE_LANGUAGES.find((item) => item.code === code)?.native ?? code;
   const run = async (language: string) => {
     setState({ busy: language, error: null, connect: false });
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/translate`, {
+    const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/translate`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, language }),
     }).catch(() => null);
     const body = await res?.json().catch(() => ({})) as { src?: string; error?: string; code?: string } | undefined;

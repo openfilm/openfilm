@@ -28,7 +28,7 @@ export { EditError, applyOps, studioKind, trackKind } from '../studio/server/ops
 export { EMPTY_FILM, changeProjectFilm, editProjectFilm, readProjectFilm, settleProjectFilm } from '../studio/server/film.mjs';
 export { STUDIO_STATE, clipFile, filmClosure, folderView } from '../studio/server/closure.mjs';
 export { merge3 } from '../studio/server/person-merge.mjs';
-export { filmReplaced, settleFiles } from '../studio/server/person-edits.mjs';
+export { configure as configurePersonEdits, filmReplaced, noteFor, noteSaid, settleFiles } from '../studio/server/person-edits.mjs';
 export { FRAME_RATES, patchProjectSettings, readProjectSettings } from '../studio/server/project-settings.mjs';
 export { compoundOuter, readPartFilm, writePartFilm } from '../studio/server/parts.mjs';
 export { COVERS, PARTS } from '../studio/server/compound.mjs';

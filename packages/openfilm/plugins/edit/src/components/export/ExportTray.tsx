@@ -100,10 +100,12 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
         return [...prev, ...r.exports.filter((j) => !known.has(j.id))];
       });
     }).catch(() => {});
+    /* the film library tells its pages of each export as it goes (plugins/film/server.mjs) */
     const stop = projectEvents(projectId, (event) => {
-      if (event.type !== 'export') return;
-      const job = event.job;
-      if (job.project === projectId) merge([job]);
+      if (event.type !== 'plugin' || event.plugin !== 'film') return;
+      const said = event.data as { type?: string; job?: ExportJob } | null;
+      if (said?.type !== 'export' || !said.job) return;
+      if (said.job.project === projectId) merge([said.job]);
     });
     return () => { live = false; stop(); };
   }, [projectId, merge]);

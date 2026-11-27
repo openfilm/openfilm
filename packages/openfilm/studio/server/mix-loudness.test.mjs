@@ -32,10 +32,10 @@ test('the mix is measured from the sounds as the preview names them, on the addr
   });
   const { folder: served } = await (await api(`/api/projects/${project.id}`)).json();
   const sound = { clip: 'vo', src: new URL('assets/vo%20takes/line%201.wav', served).pathname, at: 0, from: 0, to: 2, volume: 1, speed: 1 };
-  const measured = await (await api(`/api/projects/${project.id}/mix-loudness`, { sounds: [sound], duration: 2 })).json();
+  const measured = await (await api(`/api/plugins/film/projects/${project.id}/mix-loudness`, { sounds: [sound], duration: 2 })).json();
   assert.ok(measured.lufs != null && measured.lufs < -10 && measured.lufs > -30, JSON.stringify(measured));
   /* a sound that is not the film's (another address, a file outside the project) is not measured */
-  const outside = await (await api(`/api/projects/${project.id}/mix-loudness`, { sounds: [{ ...sound, src: '/p/other/assets/vo%20takes/line%201.wav' }], duration: 2 })).json();
+  const outside = await (await api(`/api/plugins/film/projects/${project.id}/mix-loudness`, { sounds: [{ ...sound, src: '/p/other/assets/vo%20takes/line%201.wav' }], duration: 2 })).json();
   assert.deepEqual(outside, { lufs: null, peak: null });
-  assert.equal((await api(`/api/projects/${project.id}/mix-loudness`, { sounds: 'all', duration: 2 })).status, 400);
+  assert.equal((await api(`/api/plugins/film/projects/${project.id}/mix-loudness`, { sounds: 'all', duration: 2 })).status, 400);
 });

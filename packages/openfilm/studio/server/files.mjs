@@ -24,7 +24,7 @@ import { filesWritten } from './person-edits.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { recycle } from './recycle-bin.mjs';
 import { linkKind, rewriteLinks } from './page-links.mjs';
-import { ffmpeg } from '../../src/shared.mjs';
+import { ffmpeg } from '../../src/media-tools.mjs';
 import { compoundOuter } from './parts.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
 

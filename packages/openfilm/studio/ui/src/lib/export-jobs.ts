@@ -107,7 +107,7 @@ export interface ExportCapabilities {
   mp3: boolean;
 }
 
-const endpoint = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/exports`;
+const endpoint = (projectId: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/exports`;
 
 async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const res = await fetch(url, {

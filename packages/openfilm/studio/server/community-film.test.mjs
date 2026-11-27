@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../../src/film-doc.mjs';
-import { filmParts, filmShareable, readmePictures, shareJob, startFilmShare, withdrawSubmission } from './community-share.mjs';
+import { shareJob, withdrawSubmission } from './community-share.mjs';
+import { filmParts, filmShareable, readmePictures, startFilmShare } from './community-film.mjs';
 import { readExamples } from './examples.mjs';
 import { fetchHostedFilm, hostedAddress, manifestOf, parseHosted } from './fetch-hosted.mjs';
 import { personsSay } from './server.mjs';

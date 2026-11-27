@@ -221,7 +221,7 @@ test('the export tray shows the whole export on one bar while muxing, the step o
   const { page } = await open(t, 'Export muxing status', async ({ page, address }) => {
     /* the page's clock, moved on past the 30 s a bar may stand still */
     await page.clock.install();
-    await page.route((url) => url.pathname === `/api${address}/exports` && url.searchParams.get('view') === 'queue', (route) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'queue', (route) => {
       const now = Date.now();
       return route.fulfill({ json: { exports: [{ id: 'movie', project: address.split('/').at(-1), kind: 'video', label: 'H.264',
         status: 'running', phase: 'muxing', phaseAt: now - 7000, phaseProgress: null, progress: 0.99, at: now - 8000, encoder: 'h264_videotoolbox' }] } });

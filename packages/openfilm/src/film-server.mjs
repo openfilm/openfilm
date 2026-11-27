@@ -11,6 +11,27 @@
  *                      pictures (studio/server/covers.mjs)
  */
 export { warmFilmPoster } from '../studio/server/pageframes.mjs';
+/* its subtitles (the film's lines, their look, put in another language, written down from what is said), its caption
+   tracks (each a WebVTT file) and the page under a dip to white: routes of their own, answered as they were */
+export { captionRoutes, writeSubtitleStyle } from '../studio/server/captions.mjs';
+export { captionTrackRoutes } from '../studio/server/caption-tracks.mjs';
+export { transitionPageRoutes } from '../studio/server/transition-pages.mjs';
+/* renders of the stretches the preview played late (studio/server/preview-cache.mjs) */
+export { cancelPreviews, clearPreviews, ensurePreviews, knownLate, pausePreviews, retryPreviews } from '../studio/server/preview-cache.mjs';
+export { FILM_PAGE, PageFrameError, closePageFrames, compoundSound, filmPoster, pageFacts, pageFrame } from '../studio/server/pageframes.mjs';
+/* its exports (studio/server/exports.mjs): the queue, what this machine can encode, the project's sizes */
+export { ExportError, createExports, draftApps, exportCapabilities, projectSizes, renderDefaults } from '../studio/server/exports.mjs';
+/* the film shared with the Community: what each part of it holds, and sharing it (studio/server/community-share.mjs) */
+export { filmShareable, startFilmShare } from '../studio/server/community-film.mjs';
+/* how loud its sound is as mixed, and a compound clip's sound as one wave (studio/server/derived.mjs) */
+export { mixLoudness, mixedWaveform } from '../studio/server/derived.mjs';
+/* the film's clips in Saved: saved with what they need, their @keyframes fitted as they are taken, a clip of another
+   project brought in with the files it needs (studio/server/saved-clips.mjs) */
+export { SavedError } from '../studio/server/saved.mjs';
+export { bringClip, clipFiles, fitTaken, saveClip, saveGroup } from '../studio/server/saved-clips.mjs';
+/* a page clip's look as the person changed it (studio/server/film.mjs) */
+export { pageClipLook } from '../studio/server/film.mjs';
+export { compoundFolder } from '../studio/server/compound.mjs';
 export {
   CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
   makeCover, restoreCover, setMainCover,

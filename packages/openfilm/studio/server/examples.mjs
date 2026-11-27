@@ -39,6 +39,7 @@ import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { studioHomeDir } from '../../src/locations.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
 import { fetchCommunityIndex } from './community-index.mjs';
 
 export const EXAMPLES_INDEX = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
@@ -383,16 +384,18 @@ async function fetchIndex(/** @type {string} */ source, /** @type {typeof fetch}
 const DAY = 24 * 60 * 60 * 1000;
 
 /**
- * The film an example renders to, to play on its page: a video at the top of its folder that film.html does not play
- * itself (the project's own render, which `openfilm render` writes beside film.html), the largest if there are several;
- * null when it has none. @param {string} folder @returns {string | null}
+ * The film an example renders to, to play on its page: a video at the top of its folder that none of the pages there
+ * plays itself (the project's own render, which `openfilm render` writes beside its film), the largest if there are
+ * several; null when it has none, or no page. @param {string} folder @returns {string | null}
  */
 export function filmVideo(folder) {
-  let film = '';
-  try { film = readFileSync(join(folder, 'film.html'), 'utf8'); } catch { return null; }
+  let names;
+  try { names = readdirSync(folder); } catch { return null; }
+  const pages = names.filter((name) => /\.html?$/i.test(name)).map((name) => { try { return readFileSync(join(folder, name), 'utf8'); } catch { return ''; } });
+  if (!pages.length) return null;
   let best = null, bytes = 0;
-  for (const name of readdirSync(folder)) {
-    if (!/\.(mp4|webm|mov|m4v)$/i.test(name) || film.includes(name)) continue;
+  for (const name of names) {
+    if (!/\.(mp4|webm|mov|m4v)$/i.test(name) || pages.some((page) => page.includes(name))) continue;
     const size = statSync(join(folder, name)).size;
     if (size > bytes) { best = name; bytes = size; }
   }
@@ -411,14 +414,14 @@ export async function exampleFolder(id, { home, source = process.env.OPENFILM_EX
   if (!repoPath(id) || id.includes('/')) throw new Error('There is no such example.');
   if (!/^https?:\/\//.test(source)) {
     const dir = join(dirname(source), id);
-    if (existsSync(join(dir, 'film.html'))) return dir;
+    if (isProjectFolder(dir)) return dir;
     throw new Error('There is no such example.');
   }
   const example = (await listExamples({ source })).find((e) => e.id === id);
   if (!example) throw new Error('There is no such example.');
   const cache = join(home, 'cache', 'examples');
   const dir = join(cache, id);
-  try { if (now() - statSync(dir).mtimeMs < DAY && existsSync(join(dir, 'film.html'))) return dir; } catch { /* not kept yet */ }
+  try { if (now() - statSync(dir).mtimeMs < DAY && isProjectFolder(dir)) return dir; } catch { /* not kept yet */ }
   await mkdir(cache, { recursive: true });
   const work = await mkdtemp(join(cache, `.${id}-`));
   try {

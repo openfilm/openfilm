@@ -42,7 +42,7 @@ export type FilmCaptions = {
   untranscribed: string[];
 };
 
-const subtitlesApi = (projectId: string, rest: string) => `/api/projects/${encodeURIComponent(projectId)}/${rest}`;
+const subtitlesApi = (projectId: string, rest: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/${rest}`;
 
 export async function fetchFilmCaptions(projectId: string, signal?: AbortSignal): Promise<FilmCaptions> {
   const res = await fetch(subtitlesApi(projectId, 'captions'), { signal });

@@ -79,7 +79,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     assert.ok(Math.abs(cover.sourceRatio - 720 / 1280) < 0.03, 'the poster retains the film proportions');
     assert.equal(cover.fit, 'contain', 'the cover is shown whole');
     const oldCover = await card.locator('img').getAttribute('src');
-    const settingCover = page.waitForResponse((response) => response.url().endsWith(`/api/projects/${project.id}/cover`) && response.request().method() === 'POST');
+    const settingCover = page.waitForResponse((response) => response.url().endsWith(`/api/plugins/film/projects/${project.id}/cover/frame`) && response.request().method() === 'POST');
     await card.getByRole('button', { name: 'Set current frame as cover', exact: true }).click();
     await arrow.click();
     const coverResponse = await settingCover;

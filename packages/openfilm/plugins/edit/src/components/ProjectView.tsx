@@ -2536,7 +2536,7 @@ export function ProjectView({ projectId, onProject }: {
   const captionsFromSpeech = React.useCallback(async (clips: readonly string[] | null): Promise<string | null> => {
     /* captions there already: what is said now, in their place, their look kept (a cue's own look goes with it) */
     if (speechSrc) {
-      const got = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/speech${clips ? `?clips=${encodeURIComponent(clips.join(','))}` : ''}`).then((r) => (r.ok ? r.json() : null), () => null) as { text?: string } | null;
+      const got = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/speech${clips ? `?clips=${encodeURIComponent(clips.join(','))}` : ''}`).then((r) => (r.ok ? r.json() : null), () => null) as { text?: string } | null;
       const was = captionTrackNow(projectId, speechSrc);
       if (typeof got?.text !== 'string' || !was) { toast.show(t('timeline.editFail')); return null; }
       const said = withIds(readVtt(got.text));
@@ -2548,7 +2548,7 @@ export function ProjectView({ projectId, onProject }: {
       if (why) { toast.show(why); return null; }
       return speechSrc;
     }
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
+    const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: t('captionTrack.fileName'), ...(clips ? { clips } : {}) }),
     }).catch(() => null);
     const body = await res?.json().catch(() => ({})) as { src?: string; text?: string; error?: string } | undefined;
@@ -2565,10 +2565,10 @@ export function ProjectView({ projectId, onProject }: {
   const addTranslation = React.useCallback(async (from: string | null, src: string, language: string): Promise<string | null> => {
     const at = Math.max(0, from ? film.film?.tracks.findIndex((tr) => tr.captions?.src === from) ?? 0 : 0);
     /* alone (no track of the words said under it): where its captions were made to sit */
-    const got = from ? await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/file?src=${encodeURIComponent(src)}`).then((r) => r.json(), () => null) as { text?: string } | null : null;
+    const got = from ? await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/file?src=${encodeURIComponent(src)}`).then((r) => r.json(), () => null) as { text?: string } | null : null;
     if (typeof got?.text === 'string') {
       const above = writeVtt(placeCues(withIds(readVtt(got.text)), null, 0, -TRANSLATION_LIFT_PCT));
-      await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text: above }) }).catch(() => null);
+      await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text: above }) }).catch(() => null);
     }
     const name = FILM_SUBTITLE_LANGUAGES.find((l) => l.code === language)?.native ?? language;
     return editOps([{ op: 'captions', at, captions: { src, kind: 'subtitles', srclang: language, label: `${t('captionTrack.name')} · ${name}` } }], 'captionTrack.stepTranslate');
@@ -2604,7 +2604,7 @@ export function ProjectView({ projectId, onProject }: {
       if (captionRows.length) text = writeVtt(placeCues(made.vtt, null, 0, -Math.min(captionRows.length, 5) * TRANSLATION_LIFT_PCT));
       picked = made.id;
     }
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/new`, {
+    const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/new`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name: file ? file.name.replace(/\.[^.]+$/, '') : t('captionTrack.fileName'), text }),
     }).catch(() => null);
@@ -2616,7 +2616,7 @@ export function ProjectView({ projectId, onProject }: {
     if (by && typeof (body as { text?: string }).text === 'string') {
       const vtt = readVtt((body as { text: string }).text);
       const later = writeVtt({ ...vtt, cues: vtt.cues.map((c) => ({ ...c, start: c.start + by, end: c.end + by, text: shifted(c.text, by) })) });
-      await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text: later }) }).catch(() => null);
+      await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text: later }) }).catch(() => null);
     }
     const why = await editOps([{ op: 'captions', at: 0, captions: { src, kind: 'captions', label: file ? file.name.replace(/\.[^.]+$/, '') : t('captionTrack.name') } }], file ? 'captionTrack.stepImport' : 'captionTrack.stepNew');
     if (why) { toast.show(why); return null; }
@@ -2635,7 +2635,7 @@ export function ProjectView({ projectId, onProject }: {
    * it; or captions given whole (`text`: what is said, a subtitle file), alone on a track on top.
    */
   const translateTrack = React.useCallback(async (from: { src: string } | { text: string; name: string }, language: string) => {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/translate`, {
+    const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/translate`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...from, language }),
     }).catch(() => null);
     const body = await res?.json().catch(() => ({})) as { src?: string; error?: string; code?: string } | undefined;
@@ -2721,7 +2721,7 @@ export function ProjectView({ projectId, onProject }: {
     if (saidKey == null) return undefined;
     let gone = false;
     const timer = window.setTimeout(() => {
-      void fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/sync`, {
+      void fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/sync`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: t('captionTrack.fileName'), label: t('captionTrack.name') }),
       }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { made?: string } | null) => { if (!gone && body?.made) toast.show(t('captionTrack.autoMade')); });
     }, 300);
@@ -5616,7 +5616,7 @@ export function ProjectView({ projectId, onProject }: {
       if (translate && src) await translateTrack({ src }, translate);
       else if (translate) {
         /* the translation alone: of what is said, kept nowhere in the words said */
-        const got = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/speech`).then((r) => (r.ok ? r.json() : null), () => null) as { text?: string } | null;
+        const got = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/speech`).then((r) => (r.ok ? r.json() : null), () => null) as { text?: string } | null;
         if (!got?.text?.includes('-->')) { toast.show(t('timeline.captionsNone')); return; }
         await translateTrack({ text: got.text, name: `${t('captionTrack.fileName')}.${translate}` }, translate);
       }

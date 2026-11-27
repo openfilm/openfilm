@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlink
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bringIn, makeFolder, moveFile, readable, trashFile } from './files.mjs';
-import { bringClip, fittedKeyframes, libraryRel, libraryRoot, listLibrary, saveClip, saveFile, saveGroup, takeSaved } from './saved.mjs';
+import { libraryRel, libraryRoot, listLibrary, saveFile, takeSaved } from './saved.mjs';
+import { bringClip, fittedKeyframes, saveClip, saveGroup } from './saved-clips.mjs';
 
 let saved;
 let before;

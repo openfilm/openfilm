@@ -68,7 +68,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
         if (!speech?.src || !speech.clipId) throw new Error(t('assetGeneration.speechHint'));
         const path = speech.src.split('#')[0]!;
         await makeMedia(folder, verb, { src: path }, pick);
-        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
+        const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ name: job.id, clips: [speech.clipId] }),
         });

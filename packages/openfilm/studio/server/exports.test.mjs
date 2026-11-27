@@ -1858,30 +1858,30 @@ test('the API: where exports go and what can be made here; several at once; open
     });
     const { project } = await (await api('/projects', { method: 'POST', body: { path: join(scratch, 'Api') } })).json();
     /* a new project has no film yet (src/project-folder.mjs): its film is not exported until it has one */
-    const none = await api(`/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } });
+    const none = await api(`/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } });
     assert.equal(none.status, 409);
     assert.equal((await none.json()).code, 'no-film');
     writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
-    const listed = await (await api(`/projects/${project.id}/exports`)).json();
+    const listed = await (await api(`/plugins/film/projects/${project.id}/exports`)).json();
     assert.deepEqual(listed.exports, []);
     assert.equal(listed.folder, exportsRoot());
     assert.deepEqual(Object.keys(listed.can).sort(), ['h264', 'hevc', 'hevcAlpha', 'hevcBitrate', 'mp3', 'prores', 'proresChip', 'vp9']);
     assert.deepEqual(Object.keys(listed.drafts).sort(), ['capcut', 'jianying'], 'whether 剪映 and CapCut are here, for an editing project');
     assert.equal(listed.subtitles, 0, 'no subtitle cues in a new project');
-    const queueOnly = await (await api(`/projects/${project.id}/exports?view=queue`)).json();
+    const queueOnly = await (await api(`/plugins/film/projects/${project.id}/exports?view=queue`)).json();
     assert.deepEqual(queueOnly, { exports: [] });
-    const settings = await (await api(`/projects/${project.id}/exports?view=settings`)).json();
+    const settings = await (await api(`/plugins/film/projects/${project.id}/exports?view=settings`)).json();
     assert.equal(settings.folder, listed.folder);
     assert.equal(settings.project, undefined);
     assert.equal(settings.subtitles, undefined);
-    const bad = await api(`/projects/${project.id}/exports`, { method: 'POST', body: { jobs: [{ kind: 'audio' }, { kind: 'slides', format: 'key' }] } });
+    const bad = await api(`/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { jobs: [{ kind: 'audio' }, { kind: 'slides', format: 'key' }] } });
     assert.equal(bad.status, 400);
-    const queued = await (await api(`/projects/${project.id}/exports`, { method: 'POST', body: { jobs: [{ kind: 'audio', label: 'Sound' }] } })).json();
+    const queued = await (await api(`/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { jobs: [{ kind: 'audio', label: 'Sound' }] } })).json();
     assert.equal(queued.exports.length, 1);
     assert.equal(queued.exports[0].label, 'Sound');
-    const one = await (await api(`/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } })).json();
+    const one = await (await api(`/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } })).json();
     assert.equal(one.export.kind, 'audio');
-    for (const action of ['open', 'reveal']) assert.equal((await api(`/projects/${project.id}/exports/${one.export.id}/${action}`, { method: 'POST', body: {} })).status, 404);
+    for (const action of ['open', 'reveal']) assert.equal((await api(`/plugins/film/projects/${project.id}/exports/${one.export.id}/${action}`, { method: 'POST', body: {} })).status, 404);
   } finally {
     await studio.close();
   }

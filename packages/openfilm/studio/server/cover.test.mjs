@@ -82,12 +82,12 @@ test('the film at a moment becomes the cover, a JPEG, in place of a picture set 
   </script></body>`);
   writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
   await api(`/api/projects/${project.id}/cover`, { method: 'PUT', raw: PNG });
-  const set = await api(`/api/projects/${project.id}/cover`, { method: 'POST', body: { ms: 1500 } });
+  const set = await api(`/api/plugins/film/projects/${project.id}/cover/frame`, { method: 'POST', body: { ms: 1500 } });
   assert.equal(set.status, 200);
   const shown = await poster(project.id);
   assert.equal(shown.type, 'image/jpeg');
   assert.equal(pictureType(shown.body), 'jpg');
   assert.ok(existsSync(join(project.path, '.film', 'cover.jpg')));
   assert.ok(!existsSync(join(project.path, '.film', 'cover.png')), 'the picture before is gone');
-  assert.equal((await api(`/api/projects/${project.id}/cover`, { method: 'POST', body: { ms: -1 } })).status, 400);
+  assert.equal((await api(`/api/plugins/film/projects/${project.id}/cover/frame`, { method: 'POST', body: { ms: -1 } })).status, 400);
 });

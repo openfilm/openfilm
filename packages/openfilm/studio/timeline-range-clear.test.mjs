@@ -36,7 +36,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
       localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'images' }));
     });
     const jobs = [];
-    await page.route(`**/api/projects/${project.id}/exports`, async (route) => {
+    await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       jobs.push(...route.request().postDataJSON().jobs);
       await route.fulfill({ json: { exports: [] } });

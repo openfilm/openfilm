@@ -150,7 +150,10 @@ const FILM = /(^|\/)(film-doc|film-core|timeline|closure|ops|person-merge|film-d
 const kernel = [...sources(join(PKG, 'src'), /\.mjs$/), ...sources(join(PKG, 'studio', 'server'), /\.mjs$/), ...sources(join(PKG, 'bin'), /\.mjs$/)];
 /* or names the film's file in its code ('film.html', a path ending in it), which no import shows */
 const NAMES_FILM = /['"`]film\.html['"`]|\/film\.html\b/;
-const knowsFilm = kernel.filter((f) => !FILM.test(rel(f)) && (importsOf(f).some((spec) => { const to = resolveImport(f, spec); return Boolean(to && FILM.test(rel(to))); })
+/* or imports the film's public names (`openfilm/film`, `openfilm/film-core`, `openfilm/film-server`): the same film
+   by another door */
+const FILM_NAMES = /^openfilm\/film(?:-core|-server)?$/;
+const knowsFilm = kernel.filter((f) => !FILM.test(rel(f)) && (importsOf(f).some((spec) => { const to = resolveImport(f, spec); return FILM_NAMES.test(spec) || Boolean(to && FILM.test(rel(to))); })
   || NAMES_FILM.test(code(f).replace(/^[ \t]*\/\/.*$/gm, ''))));
 /* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame) */
 const IDS = ['edit', 'canvas', 'screening', 'motion', 'composite'];

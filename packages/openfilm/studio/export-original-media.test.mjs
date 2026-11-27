@@ -28,7 +28,7 @@ test('editing-project exports keep effects automatically and remember whether to
       localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'nle', nle: { app: 'premiere', footage: 'source', media: 'invalid' } }));
     });
     const queued = [];
-    await page.route(`**/api/projects/${project.id}/exports`, async (route) => {
+    await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
       if (route.request().method() !== 'POST') {
         const response = await route.fetch();
         return route.fulfill({ json: { ...await response.json(), drafts: { jianying: false, capcut: false } } });

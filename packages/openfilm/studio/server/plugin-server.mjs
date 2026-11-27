@@ -20,6 +20,10 @@
  *   the library     libraryIndex (the Library's items: the editor's own and the Community's), resolveLibraryId (an
  *                   item by its place or its name in the Community), refreshCommunity (the Community's catalog read again)
  *   answering       HttpError, json, readJson (http.mjs)
+ *   its cover       readCover, setCover (the project's own picture for its card, cover.mjs), COVER_FRAME_W, CoverError
+ *   its pages       servable(root, path): whether the project's pages origin serves that file (pages.mjs)
+ *   its versions    keepAside(root, files): files kept aside in the project's version history, the state a person's
+ *                   edits were merged from, so they can be told back (history.mjs)
  *   its list        writeProjectFacts(root, facts, of): what it learnt of the project for the projects list (the film's
  *                   length, `duration`), told while the files it learnt it from (`of`, each with its stat then) are unchanged
  *   commands        OPENFILM_BIN, the `openfilm` command's own file: run with Node (`process.execPath`) in a project,
@@ -43,6 +47,10 @@ export { reveal } from './reveal.mjs';
 export { HttpError, json, readJson } from './http.mjs';
 export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';
 export { writeProjectFacts } from './project-facts.mjs';
+export { keepAside } from './history.mjs';
+export { COVER_FRAME_W, CoverError, readCover, setCover } from './cover.mjs';
+export { servable } from './pages.mjs';
+export { trashFile } from './files.mjs';
 
 export const OPENFILM_BIN = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));
 

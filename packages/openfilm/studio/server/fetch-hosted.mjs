@@ -16,6 +16,7 @@ import { dirname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
+import { projectMarks } from '../../src/project-folder.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { serviceUrl } from './providers/common.mjs';
 
@@ -94,7 +95,10 @@ export async function fetchHostedFilm(film, { library, onProgress = () => {}, si
   const well = files.length > 0 && files.length <= MAX_FILES && files.every((f) => filmPath(f?.path) && Number.isSafeInteger(f.bytes) && f.bytes > 0 && SHA256.test(String(f.sha256)) && /^https?:\/\//.test(String(f.url)))
     && new Set(files.map((f) => f.path.normalize('NFC').toLowerCase())).size === files.length;
   if (!well) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
-  if (!files.some((f) => f.path === 'film.html')) throw new FetchError('There is no film.html in it: it is not an OpenFilm film.', 422, 'no-film');
+  /* a film is a project a person opens: a file of theirs an installed plugin opens (film.html for the edit), not only
+     Studio's own state in its hidden folder */
+  const opens = projectMarks().filter((mark) => !mark.startsWith('.'));
+  if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm film.', 422, 'no-film');
   /* the files the Community's maintainers reviewed, and no others */
   if (film.manifest && manifestOf(files) !== film.manifest) throw new FetchError('This film is not the one the Community lists. It was not opened.', 502, 'failed');
   const total = files.reduce((n, f) => n + f.bytes, 0);

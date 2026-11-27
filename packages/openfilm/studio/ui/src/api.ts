@@ -116,6 +116,8 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
 }
 
 const p = (id: string) => `projects/${encodeURIComponent(id)}`;
+/** A project's routes the film library answers (plugins/film/server.mjs). */
+const f = (id: string) => `plugins/film/projects/${encodeURIComponent(id)}`;
 
 /** Studio's own preferences, the same for every project (studio/server/prefs.mjs). */
 export interface StudioPrefs {
@@ -261,13 +263,13 @@ export const api = {
   ),
   /** how loud the film's sound is as mixed, before any loudness target or limiter: integrated LUFS (null: silent) and true peak */
   mixLoudness: (id: string, sounds: readonly unknown[], duration: number) => call<{ lufs: number | null; peak: number | null }>(
-    `${p(id)}/mix-loudness`, { method: 'POST', json: { sounds, duration } },
+    `${f(id)}/mix-loudness`, { method: 'POST', json: { sounds, duration } },
   ),
   /** a video's frame (`ms` of its own time) made a still beside it; answers its path */
   freezeFrame: (id: string, path: string, ms: number) => call<{ path: string }>(`${p(id)}/files/still`, { method: 'POST', json: { path, ms } }).then((r) => r.path),
   /** The project's own cover for its card (studio/server/cover.mjs): a picture from this computer, a picture of the project,
       the film at `ms`, or none (null: its film's poster again). Each answers when it was set. */
-  setCover: (id: string, from: { file: Blob } | { path: string } | { ms: number }) => call<{ cover: number | null }>(`${p(id)}/cover`,
+  setCover: (id: string, from: { file: Blob } | { path: string } | { ms: number }) => call<{ cover: number | null }>('ms' in from ? `${f(id)}/cover/frame` : `${p(id)}/cover`,
     'file' in from ? { method: 'PUT', body: from.file, headers: { 'content-type': 'application/octet-stream' } } : { method: 'POST', json: from }).then((r) => r.cover),
   /** a file of the project into the trash */
   removeFile: (id: string, path: string) => call<object>(`${p(id)}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
@@ -310,7 +312,7 @@ export const api = {
   ),
   /** a clip of project `from` brought into this one with the files it needs (layers pasted from there): its src here */
   bringClip: (id: string, from: string, clip: Record<string, unknown> & { src: string }) => (
-    call<{ clip: Record<string, unknown> & { src: string } }>(`${p(id)}/bring`, { method: 'POST', json: { from, clip } }).then((r) => r.clip)
+    call<{ clip: Record<string, unknown> & { src: string } }>(`${f(id)}/bring`, { method: 'POST', json: { from, clip } }).then((r) => r.clip)
   ),
 };
 
