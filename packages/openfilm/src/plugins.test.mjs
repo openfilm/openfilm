@@ -14,14 +14,14 @@ import { readBlocks } from './plugin-blocks.mjs';
 const home = () => mkdtempSync(join(tmpdir(), 'of-plugins-'));
 const where = (h) => ({ home: h, mine: join(h, 'mine'), official: join(h, 'official') });
 
-test('the edit and the canvas are on until the person says; Screening, Color, Motion and 3D are got when wanted; the choice is kept by plugin', () => {
+test('the edit, the canvas and the browser are on until the person says; Screening, Color, Motion and 3D are got when wanted; the choice is kept by plugin', () => {
   const h = home();
-  assert.deepEqual(workbenchesOn(h), ['edit', 'canvas']);
+  assert.deepEqual(workbenchesOn(h), ['edit', 'canvas', 'browser']);
   assert.deepEqual(pluginStates(h).filter((p) => p.workbench && !p.soon).map((p) => [p.id, p.on]),
-    [['screening', false], ['edit', true], ['canvas', true], ['color', false], ['motion', false], ['stage', false], ['browser', false]]);
+    [['screening', false], ['edit', true], ['canvas', true], ['color', false], ['motion', false], ['stage', false], ['browser', true]]);
   setPluginOn('color', true, h);
   setPluginOn('canvas', false, h);
-  assert.deepEqual(workbenchesOn(h), ['edit', 'color']);
+  assert.deepEqual(workbenchesOn(h), ['edit', 'color', 'browser']);
   /* only what was chosen is kept: a default changed in a later version reaches those who did not choose */
   assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, { color: true, canvas: false });
   assert.throws(() => setPluginOn('colour', true, h), /no plugin/);
@@ -51,6 +51,7 @@ test('every plugin can be off at once: no workbench is shown then', () => {
   const h = home();
   setPluginOn('canvas', false, h);
   setPluginOn('edit', false, h);
+  setPluginOn('browser', false, h);
   setPluginOn('screening', false, h);
   assert.deepEqual(workbenchesOn(h), []);
   assert.deepEqual(pluginStates(h).filter((p) => p.on), []);
@@ -58,7 +59,7 @@ test('every plugin can be off at once: no workbench is shown then', () => {
   assert.deepEqual(workbenchesOn(h), ['canvas']);
   /* a prefs.json written by hand: what is no plugin, or no true or false, is not followed; what else it holds is left */
   mkdirSync(h, { recursive: true });
-  writeFileSync(join(h, 'prefs.json'), JSON.stringify({ plugins: { screening: false, edit: false, canvas: false, color: 'yes', other: true, media: false }, kept: 1 }));
+  writeFileSync(join(h, 'prefs.json'), JSON.stringify({ plugins: { screening: false, edit: false, canvas: false, browser: false, color: 'yes', other: true, media: false }, kept: 1 }));
   assert.deepEqual(workbenchesOn(h), []);
   setPluginOn('color', true, h);
   assert.deepEqual(workbenchesOn(h), ['color']);
@@ -117,7 +118,7 @@ test('every plugin made has a switch; what is not made yet is never on, and no a
   const state = (id) => pluginStates(h).find((p) => p.id === id);
   /* Upcoming editors appear in the catalog alongside the available editors and connectors; a library has no switch */
   assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['screening', false], ['edit', true], ['canvas', true], ['color', false],
-    ['sound', false], ['motion', false], ['stage', false], ['browser', false], ['composite', false],
+    ['sound', false], ['motion', false], ['stage', false], ['browser', true], ['composite', false],
     ['dropbox', false], ['frameio', false], ['notion', false], ['adobe', false], ['canva', false], ['vimeo', false]]);
   const { CORE_SKILLS } = await import('./skills.mjs');
   /* the film's and the media's are their libraries': each there while a plugin on needs it */
@@ -249,10 +250,10 @@ test('the person puts the workbenches in their own order; what the order leaves 
   const h = home();
   setPluginOn('color', true, h);
   setPluginOn('screening', true, h);
-  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'canvas', 'color']);
+  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'canvas', 'color', 'browser']);
   setWorkbenchOrder(['canvas', 'someone/bench', 'edit', 'canvas', 7, '../x'], h);
   assert.deepEqual(workbenchOrder(h), ['canvas', 'someone/bench', 'edit']);
-  assert.deepEqual(workbenchesOn(h), ['canvas', 'edit', 'screening', 'color']);
+  assert.deepEqual(workbenchesOn(h), ['canvas', 'edit', 'screening', 'color', 'browser']);
   assert.deepEqual(inPersonsOrder([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['c', 'x', 'a']).map((p) => p.id), ['c', 'a', 'b']);
   assert.throws(() => setWorkbenchOrder('edit', h), /list/);
 });

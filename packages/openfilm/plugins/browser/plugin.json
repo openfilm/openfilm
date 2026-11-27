@@ -48,7 +48,7 @@
         "es": "Cualquiera que consulta cosas mientras hace un vídeo"
       },
       "workbench": "browser",
-      "on": false
+      "on": true
     }
   }
 }
