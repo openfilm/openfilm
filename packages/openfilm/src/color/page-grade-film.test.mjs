@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { open } from '../shared.mjs';
+import { open } from '../../../../plugins/film/lib/shared.mjs';
 import { withAdjust, withWheels } from './adjust.mjs';
 import { pageStages, stagesFunction } from './page-grade.mjs';
 

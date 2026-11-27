@@ -61,7 +61,7 @@ export interface LibraryItem {
   /** A template (a group of clips): how many of its clips are places for the person's own pictures, and its music (a piece of the library's, by its id). */
   slots?: number;
   music?: string;
-  /** A motion preset (src/clip-motion.mjs withPreset): how a clip comes in, goes out, moves while shown; on a cut, the
+  /** A motion preset (plugins/film/lib/clip-motion.mjs withPreset): how a clip comes in, goes out, moves while shown; on a cut, the
    *  clip before it goes out and the one after comes in. */
   /** A Community sticker's idle movement, shown on its tile as on its page (StickerIdle). */
   idle?: StickerIdle;

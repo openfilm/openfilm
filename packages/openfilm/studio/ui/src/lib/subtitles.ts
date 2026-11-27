@@ -1,6 +1,6 @@
 /**
  * Subtitles in the editor, from before caption tracks: the look the person used last, which a new project starts in;
- * and the server calls that say what is said in the film and transcribe it (studio/server/captions.mjs).
+ * and the server calls that say what is said in the film and transcribe it (plugins/film/server/captions.mjs).
  *
  * Kept free of React and of `@/` imports so the editor's tests can import it as it is.
  */
@@ -29,7 +29,7 @@ export function readLastSubtitleStyle(): SubtitleStyle | null {
   }
 }
 
-/* ── Studio's API (studio/server/captions.mjs) ───────────────────────────── */
+/* ── Studio's API (plugins/film/server/captions.mjs) ───────────────────────────── */
 
 /** The film's subtitles as the server works them out (`GET /api/projects/:id/captions`). */
 export type FilmCaptions = {

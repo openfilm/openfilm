@@ -30,14 +30,14 @@ export type Clip = { src: string; id: string; at?: number; time?: [number] | [nu
 /** A caption track's `<track>` (SPEC §1 Captions): its WebVTT file on the film's time, its language and name. */
 export type TrackCaptions = { src: string; kind: 'captions' | 'subtitles'; srclang?: string; label?: string };
 export type Track = { clips: Clip[]; locked?: boolean; hidden?: boolean; muted?: boolean; attrs?: Record<string, string>; captions?: TrackCaptions };
-/** `keyframes`: the film's @keyframes by name (its clips' own, Studio's: src/clip-motion.mjs). */
+/** `keyframes`: the film's @keyframes by name (its clips' own, Studio's: plugins/film/lib/clip-motion.mjs). */
 export type Film = { stage?: { w: number; h: number }; tracks: Track[]; keyframes?: Record<string, string> };
 /** `value`: film.html as read, every clip named (a clip with no id takes its file's name, as the server and preview do). */
 /** `filmMissing`: the folder is there but film.html is not (read as an empty film; see FolderEvent `film-missing`). */
-/** `outer`: a compound clip's film or a cover is in that project (studio/server/parts.mjs, covers.mjs), `folder` its own folder's name, `kind` which. */
+/** `outer`: a compound clip's film or a cover is in that project (plugins/film/server/parts.mjs, covers.mjs), `folder` its own folder's name, `kind` which. */
 export type ProjectFilm = { project: Project; folder: string; text: string; rev: string; value: Film | null; doc: Film | null; problems: string[]; filmMissing?: boolean; outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' } };
 export type MediaFile = { path: string; kind: 'video' | 'image' | 'audio' | 'page' | 'other'; size: number; mtime: number; added?: number };
-/** A project's editor settings (studio/server/project-settings.mjs). */
+/** A project's editor settings (plugins/film/server/project-settings.mjs). */
 export type MotionBlur = { enabled: boolean; samples: number; shutter: number };
 export type ProjectSettings = { fps?: number; trackNames?: { name: string; index: number; clips: string[] }[]; trackHeights?: { height: number; index: number; clips: string[] }[]; motionBlur?: MotionBlur };
 export type Listing = { files: MediaFile[]; folders: string[]; pages: { path: string; size: number; mtime: number }[]; links?: Record<string, { to: string; missing?: boolean }> };
@@ -82,7 +82,7 @@ export type Op =
 
 /** A value a clip's property takes (null removes it). */
 export type PropValue = number | string | boolean | readonly number[] | Record<string, unknown> | null;
-/** One property of one clip, by the clip's id (see studio/server/ops.mjs). */
+/** One property of one clip, by the clip's id (see plugins/film/server/ops.mjs). */
 export type PropEdit = { clip: string; prop: string; value: PropValue };
 
 

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { serve } from './host.mjs';
+import { serve } from '../../../plugins/film/lib/host.mjs';
 import { visionModel, stopVisionDownloads } from './vision-assets.mjs';
 
 test('closing local vision aborts optional downloads and removes partial files without removing verified models', async (t) => {

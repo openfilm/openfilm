@@ -2,10 +2,22 @@
   "name": "@openfilm/film",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "playwright-core": "1.64.1"
+  },
   "peerDependencies": {
     "openfilm": "workspace:*"
   },
   "devDependencies": {
-    "openfilm": "workspace:*"
+    "@types/node": "^22.20.5",
+    "gsap": "3.15.0",
+    "openfilm": "workspace:*",
+    "typescript": "^5.9.3"
   }
 }

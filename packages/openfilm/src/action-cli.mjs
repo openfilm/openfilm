@@ -40,7 +40,13 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
   }
   const { action } = named;
   const rest = named.rest.filter((w) => w !== '--confirm');
-  if (rest.includes('--help') || rest.includes('-h')) { out(actionHelp(action, run)); return 0; }
+  const help = rest.findIndex((w) => w === '--help' || w === '-h');
+  /* after a word, an action that takes options of its own (an open input) answers `--help` itself, for what the word
+     names (`openfilm get image --help`: the image's options); else it is the action's own help */
+  const itsOwn = help > 0 && action.input.additionalProperties !== false && action.input.additionalProperties !== undefined
+    && rest.slice(0, help).some((w) => !w.startsWith('-'));
+  if (help >= 0 && !itsOwn) { out(actionHelp(action, run)); return 0; }
+  if (itsOwn) rest[help] = '--help';
   let input;
   try { input = inputFromWords(action, rest, { cwd }); }
   catch (e) {

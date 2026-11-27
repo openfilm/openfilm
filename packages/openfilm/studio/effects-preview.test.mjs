@@ -5,12 +5,12 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { filmHtml } from '../src/film-doc.mjs';
-import { launch } from '../src/host.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
+import { launch } from '../../../plugins/film/lib/host.mjs';
 import { studioHomeDir } from '../src/locations.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';
-import { patchProjectSettings } from './server/project-settings.mjs';
+import { patchProjectSettings } from '../../../plugins/film/server/project-settings.mjs';
 const model = join(studioHomeDir(), 'cache/vision/1/refine.onnx');
 const portrait = process.env.OPENFILM_VISION_TEST_PORTRAIT;
 test('effects preview separates final quality, cancels work, yields to playback, persists and plays detailed caches', {

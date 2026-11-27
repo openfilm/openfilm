@@ -68,6 +68,17 @@
  *                                            before Studio's own; `ask`: { what, path, folder, folderOf, params, look? }
  *   poster(root, folder)  → picture | null | undefined   the project's card when it has no cover of its own (null:
  *                                            being drawn; undefined: nothing to show)
+ *   repoint(root, from, to) → number   a file of the project moved from `from` to `to` (a folder: what is in it too):
+ *                                            what its documents use of it pointed at where it is now (the film's
+ *                                            clips' src), and how many uses it moved
+ *   written(root, before, after, o)   Studio wrote files of the project for the person (a subtitle edit, a page's
+ *                                            links after a move): each one's content before and after, by path (null:
+ *                                            no file). Called at once, before the write is seen: the film library keeps
+ *                                            the person's edits over an agent's writes so
+ *   pages                 string   the module of what it serves of the projects on their origin beside their files
+ *                                            (pages.mjs PageSource; the film's: its clock and Studio's bridge in their
+ *                                            pages, footage from its proxies, the preview's renders), made in the
+ *                                            origin's thread
  *
  * A plugin's hooks are read while it is on (a library while a plugin on needs it). One someone made brings none yet:
  * its program runs apart (plugin-programs.mjs) and would answer the same over its routes.
@@ -100,6 +111,8 @@ import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
 
 /** @type {Map<string, Promise<Record<string, unknown> | null>>} a plugin's server code, once read */
 const read = new Map();
+/** @type {Map<string, Record<string, unknown>>} a plugin's server code once it has loaded, for what is told at once (`written`) */
+const ready = new Map();
 
 /** What a plugin's server code exports, or null (none, or one that does not load). */
 function serverOf(/** @type {string} */ folder) {
@@ -108,7 +121,7 @@ function serverOf(/** @type {string} */ folder) {
   if (known) return known;
   const loading = existsSync(file)
     ? import(pathToFileURL(file).href).then(
-      (m) => /** @type {Record<string, unknown>} */ (m),
+      (m) => { ready.set(file, /** @type {Record<string, unknown>} */ (m)); return /** @type {Record<string, unknown>} */ (m); },
       (e) => { console.warn(`plugin ${folder}: its server.mjs did not load (${e.message}): its hooks are not used`); return null; })
     : Promise.resolve(null);
   read.set(file, loading);
@@ -122,6 +135,7 @@ function serverOf(/** @type {string} */ folder) {
  */
 export function loadedServer(file, module) {
   if (!read.has(file)) read.set(file, Promise.resolve(module));
+  ready.set(file, module);
 }
 
 /** The `history` a plugin's server code exports, or null. */
@@ -258,6 +272,34 @@ export async function busyInPlugins(id, home) {
     if (said && typeof said.error === 'string') return { error: said.error, code: String(said.code ?? 'busy') };
   }
   return null;
+}
+
+/**
+ * A file of the project at `root` moved from `from` to `to` (paths in it; a folder: what is in it too): each plugin on
+ * points what its documents use of it at where it is now (its server code's `repoint`). How many uses moved, in all.
+ * @param {string} root @param {string} from @param {string} to @param {string} [home] @returns {Promise<number>}
+ */
+export async function repointInPlugins(root, from, to, home) {
+  let moved = 0;
+  for (const { id, value } of await fromPlugins('repoint', home)) {
+    if (typeof value !== 'function') continue;
+    moved += Number(await Promise.resolve().then(() => value(root, from, to)).catch((e) => { console.warn(`plugin ${id}: repoint failed (${e?.message ?? e})`); return 0; })) || 0;
+  }
+  return moved;
+}
+
+/**
+ * Studio wrote files of the project at `root` for the person: told at once (before the write is seen) to every plugin
+ * whose server code has loaded (its `written`), as the hooks' list says. One that fails is said in the log.
+ * @param {string} root @param {Record<string, string | Buffer | null>} before @param {Record<string, string | Buffer | null>} after
+ * @param {{ undo?: boolean }} [o]
+ */
+export function wroteForPerson(root, before, after, o = {}) {
+  for (const [file, module] of ready) {
+    const written = module.written;
+    if (typeof written !== 'function') continue;
+    try { written(root, before, after, o); } catch (e) { console.warn(`${file}: written failed (${/** @type {Error} */ (e)?.message ?? e})`); }
+  }
 }
 
 /**

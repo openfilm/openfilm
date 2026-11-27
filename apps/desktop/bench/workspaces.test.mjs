@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { chromium } from 'playwright-core';
-import { filmHtml } from '../../../packages/openfilm/src/film-doc.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { saveSessions } from '../src/chat-store.mjs';
 import { launch, prepare, quit, waitForCdp } from './app.mjs';
 

@@ -1,11 +1,11 @@
 /**
- * A clip's animations of the library's (src/clip-motion.mjs withPreset): how it comes in, goes out and moves while it
+ * A clip's animations of the library's (plugins/film/lib/clip-motion.mjs withPreset): how it comes in, goes out and moves while it
  * shows, each one of the library's motions (library/catalogs/motions.json) in its slot of the clip's `animation`. What
  * a clip has on, which clips take one, and a motion's keyframes made for a small card in the inspector.
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import { animationsOf, withAnimations } from '../../../../src/clip-motion.mjs';
+import { animationsOf, withAnimations } from '../../../../../../plugins/film/lib/clip-motion.mjs';
 
 export type PresetSlot = 'in' | 'out' | 'loop';
 export const PRESET_SLOTS: readonly PresetSlot[] = ['in', 'out', 'loop'];

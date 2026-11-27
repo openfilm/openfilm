@@ -5,8 +5,8 @@
  * clip turns a division into Infinity, a wrong ruler step only looks "a bit dense", a wrong track index shows the
  * wrong name on a row.
  */
-import { layerBlocks } from '../../../server/track-layout.mjs';
-import { clipSpan } from '../../../../src/film-doc.mjs';
+import { layerBlocks } from '../../../../../../plugins/film/server/track-layout.mjs';
+import { clipSpan } from '../../../../../../plugins/film/lib/film-doc.mjs';
 import { fileStem, filmSrcIsLibrary, filmTrackBadges, filmTrackKind, filmTrackPrefix, type FilmBox } from './film.ts';
 
 import { DISPLAY_FPS, exactRate } from './timecode.ts';

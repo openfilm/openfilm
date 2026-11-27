@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mix } from './shared.mjs';
+import { mix } from '../../../plugins/film/lib/shared.mjs';
 import { CEILING_DB, RATE, dbGain, defineProcessor, limiterLatency } from './sound-engine.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();

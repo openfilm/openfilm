@@ -1,6 +1,6 @@
 /**
  * A page clip's "Changes inside the page" (the inspector's list of its film.html `overrides`), with the ones whose
- * element the page no longer has. Only the film's page can tell which those are (studio/server/stage.js
+ * element the page no longer has. Only the film's page can tell which those are (plugins/film/server/stage.js
  * `lostOverrides`); the editor keeps its last answer per clip.
  */
 import type { FilmOverride } from 'openfilm/film';

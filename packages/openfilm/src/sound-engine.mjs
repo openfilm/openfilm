@@ -17,7 +17,7 @@
  * sound can be rendered in parts.
  */
 
-/** The rate the film's sound is processed at (Hz): the mix's (src/shared.mjs mixGraph). */
+/** The rate the film's sound is processed at (Hz): the mix's (plugins/film/lib/shared.mjs mixGraph). */
 export const RATE = 48000;
 /** How far the limiter keeps the film's peaks under full scale (dBFS): -1 dBTP, as delivery asks, less 1 dB the
     encoder adds (src/loudness.mjs TRUE_PEAK, HEADROOM). */
@@ -148,7 +148,7 @@ export class Limiter {
 
 /**
  * The film's bus: the mix turned by the delivery gain (`gainDb`: as much as brings it to the loudness it is delivered
- * at, src/loudness.mjs toLoudness; 0 as mixed), then its peaks caught under `ceilingDb` (Limiter). Every film's sound
+ * at, plugins/film/lib/loudness.mjs toLoudness; 0 as mixed), then its peaks caught under `ceilingDb` (Limiter). Every film's sound
  * goes through it as it is delivered and as it is heard in the preview.
  */
 export class Bus {
@@ -227,7 +227,7 @@ export function defineProcessor(name, make) {
 /**
  * A clip's chain: the processors its sound goes through, in order, after its speed and before its volume and fades
  * (its own level, like a fader after the inserts), in the preview (studio/ui/src/editor/player.ts, a worklet node per
- * clip) and in the export (src/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is; no clip has one
+ * clip) and in the export (plugins/film/lib/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is; no clip has one
  * today. A step whose processor is not defined is an error.
  * @param {readonly Step[] | undefined} steps @param {number} [rate] @returns {Processor | null}
  */

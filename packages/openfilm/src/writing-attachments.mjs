@@ -10,7 +10,7 @@ const TEXT_EXTENSIONS = ['.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.
 export const WRITING_ATTACHMENT_ACCEPT = [...TEXT_EXTENSIONS, 'image/*', 'video/*', '.mkv', '.avi'].join(',');
 export const WRITING_ATTACHMENT_LIMIT = 5;
 
-/* a picture and a clip, as an agent is shown them (src/film-doc.mjs names the same files so) */
+/* a picture and a clip, as an agent is shown them (plugins/film/lib/film-doc.mjs names the same files so) */
 const STILLS = new Set(['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'bmp', 'svg']);
 const CLIPS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv']);
 

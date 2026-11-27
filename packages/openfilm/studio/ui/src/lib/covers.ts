@@ -1,5 +1,5 @@
 /**
- * A film's covers (studio/server/covers.mjs): each a film of one frame in `covers/<name>/`, its stage a platform's
+ * A film's covers (plugins/film/server/covers.mjs): each a film of one frame in `covers/<name>/`, its stage a platform's
  * size, opened in the cover studio as a compound clip's film is opened in the edit. The shapes a cover is made in,
  * where the platforms put their buttons over each, the film's shots to take a picture from, the colors a design starts
  * from, and Studio's calls for them, made on the project the covers are of.

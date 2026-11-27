@@ -30,7 +30,7 @@
  *                   it is this Studio's OpenFilm's command
  *
  * Its routes are written with PluginStudio and PluginHandler, the history hooks it exports with HistoryHooks (the
- * types below); what it reads or changes of the film itself is `openfilm/film-core`'s.
+ * types below); what it reads or changes of the film itself is the film library's (`library`, below: `library('film')`).
  */
 import { fileURLToPath } from 'node:url';
 
@@ -50,6 +50,8 @@ export { writeProjectFacts } from './project-facts.mjs';
 export { keepAside } from './history.mjs';
 export { COVER_FRAME_W, CoverError, readCover, setCover } from './cover.mjs';
 export { servable } from './pages.mjs';
+/* a library the plugin requires, as its package exports it (the film's: `library('film')`) */
+export { library } from '../../src/plugin-library.mjs';
 export { trashFile } from './files.mjs';
 
 export const OPENFILM_BIN = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));

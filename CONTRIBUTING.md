@@ -65,11 +65,12 @@ OpenFilm you have installed; its projects are in the library every OpenFilm shar
 when `studio/ui` changes (reload the page), and restarts Studio when `studio/server` or `src` change. Ctrl+C stops it.
 
 `pnpm --filter openfilm test` runs its tests and `pnpm --filter openfilm typecheck` checks the server's and the
-editor's types. One file, or one test in it, from `packages/openfilm`:
+editor's types (and `pnpm --filter @openfilm/film typecheck` the film library's; its tests, in its own folder
+`plugins/film`, run with the package's). One file, or one test in it, from the repository's top:
 
 ```sh
-node --test src/film-doc.test.mjs
-node --test --test-name-pattern="split" studio/server/film.test.mjs
+node --test plugins/film/lib/film-doc.test.mjs
+node --test --test-name-pattern="split" plugins/film/server/film.test.mjs
 ```
 
 ### Trying a change with a coding agent
@@ -152,7 +153,7 @@ that you are taking it, and open one before starting a large change, so nobody d
   prompt. No style advice or methods. If an agent gets
   something wrong, a word is added only when a skill was ambiguous; if a tool behaved oddly, the tool is fixed.
 - **The format** ([SPEC.md](packages/openfilm/SPEC.md)): a new attribute of `film.html` is read in one place,
-  [src/film-doc.mjs](packages/openfilm/src/film-doc.mjs), and described in the spec in the same pull request.
+  [plugins/film/lib/film-doc.mjs](plugins/film/lib/film-doc.mjs), and described in the spec in the same pull request.
 - **No adapters.** Pages use the web as it is; libraries load from pinned public CDNs.
 
 ## Adding a media provider

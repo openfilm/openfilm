@@ -1,7 +1,7 @@
 /**
  * A clip's Transform, as an animation editor shows it: position, scale, rotation and opacity, each with its stopwatch
  * and, once it moves, its keyframe navigator. The numbers are where the picture is at the playhead (the box's place,
- * size and turn with the clip's keyframes on top: src/clip-motion.mjs), the same numbers as its Position & size.
+ * size and turn with the clip's keyframes on top: plugins/film/lib/clip-motion.mjs), the same numbers as its Position & size.
  *
  * The stopwatch off, a value is the clip's own (its box, its opacity), for all of it; a click on the stopwatch sets the
  * first keyframe at the playhead, and from then on a value changed sets a keyframe there (or changes the one there).

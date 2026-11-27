@@ -41,22 +41,23 @@
  *
  * Beside them, the hooks Studio reads of it (plugin-hooks.mjs): `opened`, `played`, `created`, `notes`, `poster` (its
  * card's picture when the project has no cover of its own), `derive` (what Studio works out of a page or a compound
- * clip's film as media), `close`, and `history` and `watch` (history.mjs, watch.mjs).
+ * clip's film as media), `close`, `repoint` and `written` (a file moved, files written for the person), `pages`
+ * (what it serves of the projects on their origin), and `history` and `watch` (history.mjs, watch.mjs).
  */
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
-  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, clipTag, compoundOuter, configurePersonEdits, editProjectFilm, isPage, noteFor, noteSaid,
+  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, clipTag, compoundOuter, configurePersonEdits, editProjectFilm, filesWritten, isPage, noteFor, noteSaid,
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, writePartFilm,
-} from 'openfilm/film-core';
+} from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
+  CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
   compoundSound, createExports, draftApps, exportCapabilities, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
   pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, transitionPageRoutes, warmFilmPoster, writeSubtitleStyle,
-} from 'openfilm/film-server';
+} from './lib/film-server.mjs';
 import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
@@ -200,6 +201,41 @@ export function busy(id) {
 export function moved(id, path) {
   if (exportRoots.has(id)) exportRoots.set(id, path);
 }
+
+/**
+ * A file of the project moved (plugin-hooks.mjs `repoint`): the film's clips whose src is `from`, or inside the folder
+ * `from`, point at `to`, as any edit of Studio's (after a write of an agent's is merged, and kept over the next one).
+ * How many moved.
+ * @param {string} root @param {string} from @param {string} to
+ */
+export async function repoint(root, from, to) {
+  const done = await changeProjectFilm(root, (value, film) => {
+    if (!film.value) return null;
+    let moved = 0;
+    for (const track of value.tracks) {
+      for (const clip of track.clips) {
+        if (clip.src === from) { clip.src = to; moved++; }
+        else if (clip.src.startsWith(`${from}/`)) { clip.src = to + clip.src.slice(from.length); moved++; }
+      }
+    }
+    return moved ? { value, moved } : null;
+  });
+  return done?.moved ?? 0;
+}
+
+/**
+ * Studio wrote files of the project for the person (plugin-hooks.mjs `written`): kept as the person's edits, so an
+ * agent's later write of them is merged over theirs, never in their place (person-edits.mjs filesWritten).
+ * @param {string} root @param {Record<string, string | Buffer | null>} before @param {Record<string, string | Buffer | null>} after @param {{ undo?: boolean }} [o]
+ */
+export const written = (root, before, after, o) => filesWritten(root, before, after, o);
+
+/**
+ * What the film serves of the projects on their origin beside their files (studio/server/pages.mjs PageSource): the
+ * film's clock and Studio's bridge in their pages, an empty film where there is none yet, heavy footage from its proxies
+ * and the preview's renders. The module of its page source, made in the origin's thread.
+ */
+export const pages = FILM_PAGES;
 
 /** Studio stops: a running export stops (its half-made files go first), and the preview's renders and the pages drawn for frames. */
 export async function close() {
@@ -455,7 +491,7 @@ export default (studio) => {
     },
     'POST /projects/:project/edit': async ({ req, params }) => {
       const at = await root(params.project);
-      const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('openfilm/film-core').Op[], undo?: boolean }} */ (await studio.readJson(req));
+      const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('./lib/film-core.mjs').Op[], undo?: boolean }} */ (await studio.readJson(req));
       try {
         return await editProjectFilm(at, base, ops ?? [], { undo: undo === true });
       } catch (e) {
@@ -482,7 +518,7 @@ export default (studio) => {
        film itself changes by an edit, as any) */
     'POST /projects/:project/films': async ({ req, params }) => {
       const at = await root(params.project);
-      const { name, film } = /** @type {{ name?: string, film?: import('openfilm/film-core').FilmValue }} */ (await studio.readJson(req));
+      const { name, film } = /** @type {{ name?: string, film?: import('./lib/film-core.mjs').FilmValue }} */ (await studio.readJson(req));
       if (!film || !Array.isArray(film.tracks)) throw new studio.HttpError(400, 'a film is needed');
       try {
         return { folder: await writePartFilm(at, String(name ?? 'compound'), film) };

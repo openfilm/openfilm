@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFilm } from '../../../../src/film-doc.mjs';
+import { readFilm } from '../../../../../../plugins/film/lib/film-doc.mjs';
 import { layoutTracks, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
 
 /* film.html changes at once on an edit or an undo; the preview's spans follow a moment later. The timeline draws

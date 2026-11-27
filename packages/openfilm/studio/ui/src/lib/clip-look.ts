@@ -7,9 +7,9 @@
  * The readers below take back what the controls write (and the usual ways of writing it by hand); a value they do
  * not understand is left to the raw CSS (the inspector's Advanced section), never rewritten.
  */
-import { declarations } from '../../../../src/film-doc.mjs';
+import { declarations } from '../../../../../../plugins/film/lib/film-doc.mjs';
 
-/** The look the film's CSS gives a picture, as the player measured it (src/timeline.mjs lookOf). */
+/** The look the film's CSS gives a picture, as the player measured it (plugins/film/lib/timeline.mjs lookOf). */
 export type ClipLook = { fit: string; position: string; radius: string; opacity: string; blend: string; clip: string; filter: string };
 
 /** `style` with each of `set` written (a value) or taken out (null), in place where it was, new ones at the end. */

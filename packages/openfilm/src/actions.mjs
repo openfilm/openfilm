@@ -176,7 +176,8 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
     const field = Object.keys(props).find((f) => f === key || f === key.replace(/-([a-z])/g, (_, c) => c.toUpperCase()))
       ?? (action.input.additionalProperties !== false && /^[a-z][\w-]*$/i.test(key) ? key : undefined);
     if (!field) throw new InputError(`it has no --${key}`);
-    if (typeOf(field) === 'boolean' && inline === undefined && (words[i + 1] === undefined || words[i + 1].startsWith('--'))) { input[field] = true; continue; }
+    /* a switch: a boolean field, or one its schema leaves open said with no value (`--fresh`, `--force`) */
+    if ((typeOf(field) === 'boolean' || !(field in props)) && inline === undefined && (words[i + 1] === undefined || words[i + 1].startsWith('--'))) { input[field] = true; continue; }
     const text = inline ?? words[++i];
     if (text === undefined) throw new InputError(`--${key} needs a value`);
     /* a field its schema leaves open, given twice or more: each, in a list (the media's get takes `--image` so) */

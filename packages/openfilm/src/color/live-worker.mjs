@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * A grade baked for the live preview (src/video-lut.mjs): the files of a clip's `--of-lut`, fetched from the film's
+ * A grade baked for the live preview (plugins/film/lib/video-lut.mjs): the files of a clip's `--of-lut`, fetched from the film's
  * folder, evaluated as one transform (ctf.mjs, ops.mjs) and baked into a small 3D LUT, off the page's thread. Asked
  * `{ id, files: [url…], size }`, it answers `{ id, size, data }` (data: size³ RGB, red fastest) or `{ id, error }`.
  */

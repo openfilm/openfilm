@@ -75,7 +75,7 @@ export function PropertiesSection({ host, commit }: {
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const overrides = host.overrides();
   const props = host.props();
-  /* a clip's length is Studio's to keep (studio/server/ops.mjs), not the person's to set: not shown */
+  /* a clip's length is Studio's to keep (plugins/film/server/ops.mjs), not the person's to set: not shown */
   const shown = props.filter((p) => !(p.type === 'var' && p.var === '--clip-length'));
   const advanced = shown.filter((p) => p.type === 'var' && p.advanced);
   const ordinary = shown.filter((p) => !(p.type === 'var' && p.advanced));

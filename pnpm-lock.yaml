@@ -288,6 +288,9 @@ importers:
 
   plugins/cut:
     devDependencies:
+      '@openfilm/film':
+        specifier: workspace:*
+        version: link:../film
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.0
@@ -308,10 +311,23 @@ importers:
         version: 19.3.0(react@19.3.0)
 
   plugins/film:
+    dependencies:
+      playwright-core:
+        specifier: 1.64.1
+        version: 1.64.1
     devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      gsap:
+        specifier: 3.15.0
+        version: 3.15.0
       openfilm:
         specifier: workspace:*
         version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
   plugins/media:
     devDependencies:

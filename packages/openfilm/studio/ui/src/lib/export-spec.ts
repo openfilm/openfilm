@@ -1,6 +1,6 @@
 /**
  * What an export makes, as the export dialog chooses it: platform presets, codecs, quality, sizes, the estimate of a
- * file's size. The server (studio/server/exports.mjs) draws the same frames with the same arithmetic.
+ * file's size. The server (plugins/film/server/exports.mjs) draws the same frames with the same arithmetic.
  *
  * No watermark and no end card: the product doesn't make them, so a spec has no place for them.
  */

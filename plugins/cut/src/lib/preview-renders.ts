@@ -1,7 +1,7 @@
 /**
  * Which stretches of a film play late in the preview, from how playing went (editor/Preview's `onPlayed`, about once a
  * second while playing): the refreshes the screen had per half second of film, and how many of them got no new frame.
- * A stretch where many did is rendered in the background (studio/server/preview-cache.mjs) and played from that
+ * A stretch where many did is rendered in the background (plugins/film/server/preview-cache.mjs) and played from that
  * render from then on. Kept free of React so it is tested as it is.
  */
 

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * A caption track's file (SPEC §1 Captions): WebVTT on the film's time. Read and written here for everyone who
- * touches it: the timeline page draws its cues (src/timeline.mjs), Studio edits them, an export writes them out.
+ * touches it: the timeline page draws its cues (plugins/film/lib/timeline.mjs), Studio edits them, an export writes them out.
  *
  * What is read: the header, NOTE, REGION and STYLE blocks, and each cue's id, times, settings and text. What is
  * written is the same file, laid out one way: the header, the notes, the regions, the styles, then the cues, a blank

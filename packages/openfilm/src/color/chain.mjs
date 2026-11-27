@@ -16,7 +16,7 @@
  * way, from film.html alone. A list that is not in parts (a LUT someone added) is kept as it is: a layer goes in
  * before an output, after an input, or at the end. Nothing here reads files; it works on the style's text.
  */
-import { declarations } from '../film-doc.mjs';
+import { declarations } from '../css-declarations.mjs';
 
 /** Where OpenFilm keeps a project's color transform files. */
 export const LOOKS = 'looks';

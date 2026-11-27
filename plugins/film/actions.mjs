@@ -5,7 +5,7 @@
  * look or render as its command does (`openfilm/plugin-command` runFilmCommand): the project shown in Studio first,
  * ffmpeg needed, the browser fetched once.
  */
-import { runFilmCommand } from 'openfilm/plugin-command';
+import { runFilmCommand } from './lib/film-command.mjs';
 
 /** @typedef {{ run: string, say: (line: string) => void, cwd: string }} Context */
 

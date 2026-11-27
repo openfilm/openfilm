@@ -1,7 +1,7 @@
 // The engine films are drawn with. A film is previewed in the desktop app's Chromium (Electron) and exported, looked
 // at and made into thumbnails in Playwright's headless shell (host.mjs launch). Both are the same Chromium version
 // and are started with the same switches that decide how a page draws, so what the preview shows is what an export
-// writes. The engine suite (src/engine.test.mjs, test/engine/) checks what this engine can do and that it draws the
+// writes. The engine suite (src/engine.test.mjs, plugins/film/test/engine/) checks what this engine can do and that it draws the
 // same picture for the same t; it is run again whenever either side changes.
 
 /**

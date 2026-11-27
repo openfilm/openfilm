@@ -307,23 +307,26 @@ function defaultsFile(dir, name, settings) {
  * says which official skills are installed and which skills are off (openfilm/skills usableSkills).
  * `connectorsFor`: the connectors signed in, at their doors (connectors.mjs forSession); none without it.
  * `browserFor`: the browser's door of the session's project (browser-door.mjs doorFor), given with the connectors'
- * (`connectors`, as agents.mjs acpServers takes them); none without it, or while the browser is off.
+ * (`connectors`, as agents.mjs acpServers takes them); none without it, or while the browser is off. `actionsFor`:
+ * OpenFilm's own tools in the session's project, the plugins' actions as Studio serves them (`/api/mcp`), given so too.
  * @param {{ cwd: string, env?: Record<string, string>, dataDir: string, mine?: string, prefsHome?: string, allowed?: string[],
  *   mcpAllowed?: string[], home?: string, connectorsFor?: (servers: Array<{ name: string, plugin: string, type: string }>) => Promise<Array<{ name: string, type: string, url: string }>>,
- *   browserFor?: () => Promise<{ name: string, title?: string, type: string, url: string } | null> }} o
+ *   browserFor?: () => Promise<{ name: string, title?: string, type: string, url: string } | null>,
+ *   actionsFor?: () => Promise<{ name: string, title?: string, type: string, url: string, headers?: Record<string, string> } | null> }} o
  */
 export async function sessionSkills(agent, o) {
-  const [given, on, browser] = await Promise.all([
+  const [given, on, browser, actions] = await Promise.all([
     skillsOf(agent, o), pluginsLib().then((p) => p.connectorServers(o.prefsHome), () => []),
     o.browserFor ? o.browserFor().catch(() => null) : null,
+    o.actionsFor ? o.actionsFor().catch(() => null) : null,
   ]);
   /* the connectors on (openfilm/plugins connectorServers) that the person signed in to in OpenFilm, each at its door here
      (connectors.mjs forSession): given to the session (agents.mjs acpServers), never with credentials of its own */
   const connectors = on.length && o.connectorsFor ? await o.connectorsFor(on).catch(() => []) : [];
-  if (!connectors.length && !browser) return given;
+  if (!connectors.length && !browser && !actions) return given;
   return {
-    ...given, connectors: [...connectors, ...(browser ? [browser] : [])],
-    log: { ...given.log, ...(connectors.length ? { connectors: connectors.map((c) => c.name) } : {}), ...(browser ? { browser: true } : {}) },
+    ...given, connectors: [...connectors, ...(browser ? [browser] : []), ...(actions ? [actions] : [])],
+    log: { ...given.log, ...(connectors.length ? { connectors: connectors.map((c) => c.name) } : {}), ...(browser ? { browser: true } : {}), ...(actions ? { actions: true } : {}) },
   };
 }
 

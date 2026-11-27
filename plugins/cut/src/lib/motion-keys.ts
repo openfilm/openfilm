@@ -1,5 +1,5 @@
 /**
- * A clip's keyframes as an animation editor handles them (src/clip-motion.mjs keeps them): which are picked, how each
+ * A clip's keyframes as an animation editor handles them (plugins/film/lib/clip-motion.mjs keeps them): which are picked, how each
  * looks (its way in and out: linear, eased, held), and what Easy Ease, Ease In, Ease Out, Hold and moving them in time
  * make of them.
  *

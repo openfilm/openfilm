@@ -1120,6 +1120,17 @@ async function start() {
     agentDoors.add(new URL(given.url).origin);
     return given;
   };
+  /**
+   * OpenFilm's own tools for an agent working in the project of the page that started its session: the plugins'
+   * actions (cut_add, film_look, canvas_apply…), as Studio serves them over MCP (`/api/mcp`, reached with the agents'
+   * key, which Studio gives the person's app); none without a project or a Studio.
+   */
+  const actionsDoorFor = async (/** @type {import('electron').WebContents} */ sender) => {
+    const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
+    if (!projectId || !studio) return null;
+    const door = await studioApi(`/api/mcp/door?project=${encodeURIComponent(projectId)}`);
+    return { name: 'openfilm', title: 'OpenFilm', type: 'http', url: door.url, headers: door.headers };
+  };
   /* the bench (bench/browser-agent.test.mjs) reaches a project's door as an agent's session is given it */
   if (FLAVOR === 'bench') {
     Object.assign(globalThis, { benchBrowserDoor: async (/** @type {string} */ projectId, /** @type {string} */ agent) => {
@@ -1161,7 +1172,7 @@ async function start() {
       const doors = await connectors.forSession(servers);
       for (const door of doors) { try { agentDoors.add(new URL(door.url).origin); } catch { /* no address */ } }
       return doors;
-    }, browserDoorFor },
+    }, browserDoorFor, actionsDoorFor },
   });
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
   registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log });

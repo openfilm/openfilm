@@ -22,6 +22,12 @@ import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { replaceFile, writeAtomic } from './atomic.mjs';
 
+/**
+ * A sound as a mix lays it (the film's, as its host reads it): a file's stream, from `from` to `to` (s) of it, at `at`
+ * (s), its volume, speed and whether it plays backwards.
+ * @typedef {{ clip: string, src: string, stream?: number, at: number, from: number, to?: number, volume: number, speed: number, reverse?: boolean }} MixedSound
+ */
+
 export class MediaError extends Error {
   /** @param {string} message @param {number} status */
   constructor(message, status = 422) {
@@ -434,7 +440,7 @@ const mixingWaves = new Map();
 
 /**
  * A compound clip's waveform, mixed on the source timeline so every use can trim its own slice.
- * @param {string} root @param {import('../../src/host.mjs').FilmSound[]} sounds @param {number} duration
+ * @param {string} root @param {MixedSound[]} sounds @param {number} duration
  */
 export async function mixedWaveform(root, sounds, duration) {
   const clips = audioClips(root, TOP, sounds).filter((clip) => clip.at < duration && clip.volume > 0);
@@ -472,7 +478,7 @@ const measuringMixes = new Map();
  * How loud the film's sound is as mixed (EBU R128): `{ lufs, peak }` of the sounds the preview plays, added together
  * as a render adds them, before any loudness target or limiter (`lufs` null: silence). What the preview turns the
  * mix by so it is heard at the loudness the film is delivered at. Kept by the sounds and their files' versions.
- * @param {string} root @param {import('../../src/host.mjs').FilmSound[]} sounds @param {number} duration
+ * @param {string} root @param {MixedSound[]} sounds @param {number} duration
  * @returns {Promise<{ lufs: number | null, peak: number | null }>}
  */
 export async function mixLoudness(root, sounds, duration) {

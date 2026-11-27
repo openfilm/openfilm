@@ -1,4 +1,4 @@
-// The engine suite (test/engine/) on the browser exports are drawn in: what it can do, and that every technique a film
+// The engine suite (plugins/film/test/engine/) on the browser exports are drawn in: what it can do, and that every technique a film
 // may use draws the same picture for the same t in it. Without a GPU (CI's runners: SwiftShader, a virtual GPU) it is
 // skipped, as its pictures would say nothing of the engine people draw with.
 import assert from 'node:assert/strict';
@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ENGINE_CHROMIUM } from './engine.mjs';
-import { launch, SOFTWARE_GL } from './host.mjs';
-import { ALPHA_FORMATS, runSuite, TECHNIQUES, vendorMismatches } from '../test/engine/suite.mjs';
+import { launch, SOFTWARE_GL } from '../../../plugins/film/lib/host.mjs';
+import { ALPHA_FORMATS, runSuite, TECHNIQUES, vendorMismatches } from '../../../plugins/film/test/engine/suite.mjs';
 
 /** The GPU this machine's browser draws WebGL with, as its driver names it; null with no browser or no WebGL. */
 async function renderer() {

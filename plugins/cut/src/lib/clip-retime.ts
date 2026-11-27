@@ -14,7 +14,7 @@
  *     keyframes included), caption cues and the film's markers too. Locked tracks stay as they are. A factor a clip's
  *     speed cannot follow (0.1× to 100×) is out of reach (retimeRange).
  *
- * Both come back as film.html's operations (studio/server/ops.mjs), one write and one undo step. Pure.
+ * Both come back as film.html's operations (plugins/film/server/ops.mjs), one write and one undo step. Pure.
  */
 import {
   animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS,

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { filmHtml } from '../../src/film-doc.mjs';
+import { filmHtml } from '../../../../plugins/film/lib/film-doc.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addSkills } from '../../src/skills.mjs';

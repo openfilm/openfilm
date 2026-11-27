@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { startPages } from './pages.mjs';
 import { ensureProxies, partsProxy } from './proxies.mjs';
 
-test('the film origin serves each project at its address from a thread of its own, one from before a restart too', async () => {
+test('the projects\' origin serves each project at its address from a thread of its own, one from before a restart too', async () => {
   const a = mkdtempSync(join(tmpdir(), 'openfilm-pages-a-'));
   const b = mkdtempSync(join(tmpdir(), 'openfilm-pages-b-'));
   writeFileSync(join(a, 'note.txt'), 'from a');
@@ -32,7 +32,7 @@ test('the film origin serves each project at its address from a thread of its ow
   }
 });
 
-test('the film origin serves a reversed copy of the selected sound interval', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, async () => {
+test('the projects\' origin serves a reversed copy of the selected sound interval', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'openfilm-reversed-sound-'));
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
     '-af', 'apad=pad_dur=1', join(root, 'tone.wav')]);
@@ -60,11 +60,11 @@ test('the film origin serves a reversed copy of the selected sound interval', { 
   }
 });
 
-test('the film origin plays a clip of a long video from the proxy of the film\'s parts when its part is in it, else from its file', { skip: spawnSync('ffmpeg', ['-version']).status !== 0, timeout: 240_000 }, async () => {
+test('the film\'s page source plays a clip of a long video from the proxy of the film\'s parts when its part is in it, else from its file', { skip: spawnSync('ffmpeg', ['-version']).status !== 0, timeout: 240_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'openfilm-pages-parts-'));
   const home = mkdtempSync(join(tmpdir(), 'openfilm-pages-home-'));
   const was = process.env.OPENFILM_HOME;
-  /* proxies on, at 540 (the film origin reads Studio's preferences) */
+  /* proxies on, at 540 (the film's page source reads Studio's preferences) */
   writeFileSync(join(home, 'prefs.json'), JSON.stringify({ proxies: { on: true, height: 540 } }));
   process.env.OPENFILM_HOME = home;
   try {
@@ -80,7 +80,8 @@ test('the film origin plays a clip of a long video from the proxy of the film\'s
     const proxy = /** @type {string} */ (partsProxy(root, 'assets/long.mp4', 540, 100, 102));
     assert.ok(proxy);
     const project = { id: 'parts', path: root };
-    const pages = await startPages({ port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project] });
+    /* the film's page source (the film library's `pages`) swaps a clip's video for its proxy */
+    const pages = await startPages({ port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project], sources: async () => [new URL('../../../../plugins/film/server/film-pages.mjs', import.meta.url).href] });
     try {
       /* the whole length of what is served for each ask */
       const served = async (/** @type {string} */ ask) => {

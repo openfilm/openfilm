@@ -483,11 +483,12 @@ export async function writeFiles(repo, version, { paths, progress } = {}) {
 const texts = new Map();
 
 /**
- * A version as the closure reads it (closure.mjs View): its files, their sizes, the text of its code. The first text
+ * A version as a view of its files (history-view.mjs FolderView, what the film library's closure reads): its files,
+ * their sizes, the text of its code. The first text
  * asked for reads all of the version's code at once (one git), and `under`, when given, answers for what the version
  * does not hold (the folder, for files history never had).
- * @param {Repo} repo @param {Version} version @param {import('./closure.mjs').View} [under]
- * @returns {import('./closure.mjs').View}
+ * @param {Repo} repo @param {Version} version @param {import('./history-view.mjs').FolderView} [under]
+ * @returns {import('./history-view.mjs').FolderView}
  */
 export function versionView(repo, version, under) {
   /** @type {Map<string, string[]> | null} */

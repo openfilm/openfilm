@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { FileError, inside, trashFile } from './files.mjs';
-import { filesWritten } from './person-edits.mjs';
+import { wroteForPerson } from './plugin-hooks.mjs';
 
 /* a page, a color transform file (src/color), and the film's description (README.md at the project's top, its 说明
    in the Community, written in Publish's Details): what Studio writes as text into a project */
@@ -74,7 +74,7 @@ export async function writePage(root, rel, text, expect, { undo = false } = {}) 
   }
   if (text == null) {
     if (bytes) await trashFile(root, /** @type {string} */ (rel));
-    filesWritten(root, { [/** @type {string} */ (rel)]: bytes }, { [/** @type {string} */ (rel)]: null }, { undo });
+    wroteForPerson(root, { [/** @type {string} */ (rel)]: bytes }, { [/** @type {string} */ (rel)]: null }, { undo });
     return { rev: null };
   }
   if (typeof text !== 'string') throw new FileError('the page\'s text, please');
@@ -82,6 +82,6 @@ export async function writePage(root, rel, text, expect, { undo = false } = {}) 
   await mkdir(dirname(abs), { recursive: true });
   await writeFile(abs, out);
   /* kept over an agent's write of the page from an older copy (person-edits.mjs), as the bytes written */
-  filesWritten(root, { [/** @type {string} */ (rel)]: bytes }, { [/** @type {string} */ (rel)]: out }, { undo });
+  wroteForPerson(root, { [/** @type {string} */ (rel)]: bytes }, { [/** @type {string} */ (rel)]: out }, { undo });
   return { rev: revOf(out) };
 }

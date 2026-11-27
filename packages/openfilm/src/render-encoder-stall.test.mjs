@@ -46,7 +46,7 @@ if (args.includes(${JSON.stringify(hardware)})) {
     const out = join(scratch, 'done.mp4');
     writeFileSync(script, `import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { render } from ${JSON.stringify(new URL('./render.mjs', import.meta.url).href)};
+import { render } from ${JSON.stringify(new URL('../../../plugins/film/lib/render.mjs', import.meta.url).href)};
 const encoders=[];
 const marks=()=> (readFileSync(${JSON.stringify(join(scratch, 'stalls'))},'utf8').match(/blocked/g) ?? []).length;
 let written=0;

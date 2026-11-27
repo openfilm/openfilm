@@ -667,7 +667,7 @@ export interface TimelineProps {
   onDetachAudio?: (blocks: readonly TimelineBlock[]) => Promise<string | null>;
   /** Put in the videos' other sounds (their files' after the first, `streamsMissing`), linked to them (lib/clip-streams). */
   onAddStreams?: (blocks: readonly TimelineBlock[]) => Promise<string | null>;
-  /** The picked clips made one compound clip; a compound clip taken apart (studio/server/compound.mjs). */
+  /** The picked clips made one compound clip; a compound clip taken apart (plugins/film/server/compound.mjs). */
   onCompound?: (blocks: readonly TimelineBlock[]) => void;
   onUncompound?: (block: TimelineBlock) => void;
   /** A compound clip double-clicked: its film opened to edit. */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { revOf } from './film.mjs';
+import { revOf } from '../../../../plugins/film/server/film.mjs';
 import { createWatchers, watchFolder, watchTree } from './watch.mjs';
 /* the film library follows film.html (plugins/film/watch.mjs), as Studio's watch of a project is given it */
 import { watch as filmFollow } from '../../../../plugins/film/watch.mjs';

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFilm } from '../../../../packages/openfilm/src/film-doc.mjs';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
+import { readFilm } from '../../../film/lib/film-doc.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
 import type { Clip } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import { canReplace, familyOfClip, replaceClip } from './clip-replace.ts';
 

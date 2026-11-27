@@ -3,7 +3,7 @@
  * What the film library tells the kernel's version history (studio/server/plugin-hooks.mjs): which files a version
  * keeps for the film (film.html and every file it uses, media too), its own state in Studio's folder, what changed told
  * as the film (scenes and sounds added, removed, edited), when the film is lost, and how film.html merges three ways, by
- * its clips. Its reading is still Studio's own modules (src/film-doc.mjs, studio/server/closure.mjs, person-merge.mjs),
+ * its clips. Its reading is still Studio's own modules (plugins/film/lib/film-doc.mjs, plugins/film/server/closure.mjs, person-merge.mjs),
  * which move into this folder with the rest of the film (internal/plugin-system.md §12).
  */
 import { statSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import {
   alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, filmReplaced, folderView, kindOf, merge3, readFilmFile, readProjectFilm, settleFiles, settleProjectFilm,
   STUDIO_STATE, unitsOf,
-} from 'openfilm/film-core';
+} from './lib/film-core.mjs';
 import { TOOL_DIR } from 'openfilm/plugin-server';
 
 /* what a page may draw with */
@@ -28,7 +28,7 @@ function clipsOf(/** @type {string} */ text) {
       clips.set(clip.id, { sound: kindOf(clip) === 'sound', file: clipFile(src) ?? src });
     }
   }
-  return { film: /** @type {import('openfilm/film-core').FilmValue | null} */ (doc), clips };
+  return { film: /** @type {import('./lib/film-core.mjs').FilmValue | null} */ (doc), clips };
 }
 
 /**
@@ -84,7 +84,7 @@ export const history = {
     const now = clipsOf((await after(FILM_FILE)) ?? '');
     const changed = new Set(paths);
     const counts = () => ({ added: 0, removed: 0, edited: 0 });
-    /* by clip, as a merge and an undo tell it (src/film-diff.mjs); a clip whose file changed is edited too */
+    /* by clip, as a merge and an undo tell it (plugins/film/lib/film-diff.mjs); a clip whose file changed is edited too */
     const diff = filmDiff(was.film, now.film);
     const summary = { scenes: counts(), sounds: counts(), stage: diff.stage, other: false };
     const tally = (/** @type {{ sound: boolean } | undefined} */ clip) => (clip?.sound ? summary.sounds : summary.scenes);

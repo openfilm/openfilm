@@ -1,12 +1,12 @@
 /**
- * The picture: the film's timeline page (film.html played by src/timeline.mjs, with Studio's bridge and stage) on the film's own origin,
+ * The picture: the film's timeline page (film.html played by plugins/film/lib/timeline.mjs, with Studio's bridge and stage) on the film's own origin,
  * scaled to fit. The editor tells it which moment to draw and what changed; it says when the moment is on screen and
- * what is under a point. The stage (studio/server/stage.js) answers the picture-area
+ * what is under a point. The stage (plugins/film/server/stage.js) answers the picture-area
  * editing's questions (`stage`) and tells of an in-place text edit ending and of keys pressed in the picture.
  *
  * An edit is applied to the page in place (a move, a trim, a volume, a tweak, clips added or removed: a split, a
  * paste, a drop, a delete, and another stage size), what it puts on screen made ready out of sight first
- * (src/timeline.mjs); only another head of the film (its styles), a page or file it uses changed on disk, or a clip that cannot load, loads the film again, in a
+ * (plugins/film/lib/timeline.mjs); only another head of the film (its styles), a page or file it uses changed on disk, or a clip that cannot load, loads the film again, in a
  * second, hidden frame that replaces the shown one once its first picture is drawn whole (its videos loaded, however
  * long that takes), and is told the edits made meanwhile. Either way the picture never goes black for an edit.
  */
@@ -44,7 +44,7 @@ export type PreviewHandle = {
   cue?(t: number): Promise<boolean | null>;
   /** Play on this line (the player's, on this page's clock): the film draws its own frames from it until `seek`. */
   play?(anchor: Anchor): void;
-  /** Stretches rendered to play in place of the film while it plays (studio/server/preview-cache.mjs); [] none. */
+  /** Stretches rendered to play in place of the film while it plays (plugins/film/server/preview-cache.mjs); [] none. */
   renders?(list: PreviewRender[]): void;
   update(film: Film, head?: string): void;
   /** The caption tracks' files read again (one was written) and the moment shown drawn again. */
@@ -55,7 +55,7 @@ export type PreviewHandle = {
    * The stage's part (optional so a handle that only forwards the calls above, such as a steady wrapper, still is one;
    * Preview's own handle has them all).
    */
-  /** Ask the film's stage (an op of studio/server/stage.js); null when nothing is there or it does not answer. */
+  /** Ask the film's stage (an op of plugins/film/server/stage.js); null when nothing is there or it does not answer. */
   stage?<T = unknown>(op: string, args?: object): Promise<T | null>;
   /** Hear the stage's events; returns the way to stop. */
   onStage?(listener: (e: StageEvent) => void): () => void;
@@ -70,7 +70,7 @@ export type PreviewHandle = {
 /** A stretch of the film rendered into a video (film seconds [a, b)), played in its place while the film plays. */
 export type PreviewRender = { a: number; b: number; src: string };
 /**
- * How playing went, about once a second over `ms` (studio/server/bridge.js `played`): refreshes the screen had while
+ * How playing went, about once a second over `ms` (plugins/film/server/bridge.js `played`): refreshes the screen had while
  * playing, the film's frames drawn, how many refreshes got no new frame (`late`), whether a render played, and per half
  * second of film [its start, refreshes, late].
  */

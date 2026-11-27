@@ -21,7 +21,7 @@ const same = (o: { at?: string; n?: number }, t: OverrideTarget) => o.at === t.a
 /**
  * The clip's overrides with `targets` deleted: each one's entries replaced by one `display: none` entry (where its
  * first entry was, else last), and the entries `gone` says point only at deleted layers (one answer per entry of
- * `all`, studio/server/stage.js `within`) left out. The clip's own entry (its fades) is kept. Null: none left.
+ * `all`, plugins/film/server/stage.js `within`) left out. The clip's own entry (its fades) is kept. Null: none left.
  */
 export function withDeleted(
   all: readonly FilmOverride[] | undefined, targets: readonly OverrideTarget[], gone: readonly boolean[] = [],

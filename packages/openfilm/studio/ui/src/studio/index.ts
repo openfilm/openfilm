@@ -49,7 +49,7 @@ export type ProjectFile = WorkspaceResource;
 export type FileMade = MediaMade;
 /** film.html as a value: its stage and its tracks of clips (SPEC.md). */
 export type FilmValue = Film;
-/** An edit of film.html, by clip id, as the edit writes them (studio/server/ops.mjs). */
+/** An edit of film.html, by clip id, as the edit writes them (plugins/film/server/ops.mjs). */
 export type FilmOp = Op;
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection };
 /** A part of the picture, in the stage's pixels (x, y, width, height). */

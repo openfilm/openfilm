@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
-import { filmHtml } from 'openfilm/film-doc';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { DESKTOP, buildShell, prepare } from './app.mjs';
 import { loadChat, saveSessions } from '../src/chat-store.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';

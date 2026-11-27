@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AnalysisCache, analysisKey, hasBeauty, hasVideoEffects, BEAUTY_KEYS, VISION_DEFAULTS, reuseAnalysis, videoEffects } from './vision-config.mjs';
-import { filmHtml, readFilmFile } from './film-doc.mjs';
+import { filmHtml, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
 
 test('video effects default off, clamp invalid controls and round-trip as ordinary clip CSS', () => {
   assert.equal(hasVideoEffects(videoEffects(() => undefined)), false);

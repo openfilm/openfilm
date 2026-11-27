@@ -5,7 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { filmHtml } from '../src/film-doc.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';
 import { showWorkbench } from './show-workbench.mjs';
@@ -377,7 +377,7 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
     // A clip in a scene folder also recovers in the editing preview, outside the project's asset listing.
     await mkdir(join(root, 'scene'));
     await copyFile(input, join(root, 'scene', 'late.webm'));
-    /* by its path: the preview asks for a clip's file with the part it plays (`?of-time=`, src/timeline.mjs) */
+    /* by its path: the preview asks for a clip's file with the part it plays (`?of-time=`, plugins/film/lib/timeline.mjs) */
     await page.route((url) => url.pathname.endsWith('/scene/late.webm'), async (route) => {
       const response = await route.fetch();
       if (response.headers()['content-type'] === 'video/webm') await route.fulfill({ status: 415 });

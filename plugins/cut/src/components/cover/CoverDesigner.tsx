@@ -9,7 +9,7 @@
  * the window's close) putting back every cover the design reached as it was when it opened and taking away those it
  * made, Set as cover keeping them, the one shown the film's main cover.
  *
- * A cover is a film of one frame (studio/server/covers.mjs), edited here with the edit's own parts: its film
+ * A cover is a film of one frame (plugins/film/server/covers.mjs), edited here with the edit's own parts: its film
  * (editor/use-film) on the cover's own project, drawn by the edit's Preview and picked by its FilmStageSelect.
  */
 import React from 'react';

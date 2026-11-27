@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmHtml } from '../../src/film-doc.mjs';
+import { filmHtml } from '../../../../plugins/film/lib/film-doc.mjs';
 import { openProject } from './projects.mjs';
 import { startStudio } from './server.mjs';
 

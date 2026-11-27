@@ -10,7 +10,7 @@ import { kindOf, readable, relink } from './files.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
 import { listProjects, TOOL_DIR } from './projects.mjs';
-import { readProjectFilm } from './film.mjs';
+import { playedByPlugins } from './plugin-hooks.mjs';
 
 /** What the library knows of a file of it: its identity (what a project took from it remembers it by), and what the
  * person said of it (its tags, its stars, a note).
@@ -511,10 +511,8 @@ export async function assetUsage(/** @type {unknown} */ source) {
     const binding = (await bindingsOf(project.path)).find((b) => b.assetId === meta.id);
     if (!binding) continue;
     const paths = new Set(takenPaths(binding.taken));
-    const film = await readProjectFilm(project.path).catch(() => null);
-    const uses = (film?.value?.tracks ?? [])
-      .flatMap((track) => track.clips ?? [])
-      .filter((clip) => typeof clip.src === 'string' && paths.has(clip.src.split('#')[0])).length;
+    /* how many times the project's documents play it (the film's clips: plugin-hooks.mjs played) */
+    const uses = (await playedByPlugins(project.path)).filter((use) => paths.has(use.path)).length;
     projects.push({ id: project.id, name: project.name, uses, mode: binding.mode, present: await takenPresent(project.path, binding.taken) });
   }
   return { projects };

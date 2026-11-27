@@ -8,7 +8,7 @@
  * in hand on the picture, which a row's click makes it); its right-click takes its layer (a clip's row: the clip) in
  * hand and opens the picture's own menu for it, so the two menus are one; dragged up or down its own level, or into the
  * level of a row around it (which then moves, with all it holds: CSS restacks only within a level), it is restacked
- * (z-index overrides, studio/server/stage.js `restack`). Nothing is kept here: the tree is read from the pages each
+ * (z-index overrides, plugins/film/server/stage.js `restack`). Nothing is kept here: the tree is read from the pages each
  * time they may have changed, and every change is an override of the page clip in film.html.
  */
 import React from 'react';
@@ -43,7 +43,7 @@ function clipIcon(clip: { kind: string; src?: string; words?: boolean } | null):
 }
 
 export interface LayersPanelProps {
-  /** Asks the picture's stage (studio/server/stage.js ops). */
+  /** Asks the picture's stage (plugins/film/server/stage.js ops). */
   ask: <T>(op: string, args?: object) => Promise<T | null>;
   timeMs: number;
   playing: boolean;

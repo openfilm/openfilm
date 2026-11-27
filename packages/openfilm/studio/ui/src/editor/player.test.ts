@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, soundKey, soundsDue, stretchRate } from './player.ts';
-import { mediaPlays } from '../../../../src/film-doc.mjs';
+import { mediaPlays } from '../../../../../../plugins/film/lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
   /* 4 s long, 1 s in, 2 s out */

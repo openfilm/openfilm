@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
 import { readVtt } from '../../../../packages/openfilm/src/captions.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import {

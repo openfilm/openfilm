@@ -1,5 +1,5 @@
 /**
- * Exports run on this machine, in Studio's server (studio/server/exports.mjs): the dialog queues them, the tray
+ * Exports run on this machine, in Studio's server (plugins/film/server/exports.mjs): the dialog queues them, the tray
  * follows them (the project's event stream says every change of a job), cancels them, and opens what they made.
  */
 import type { FilmFrameFill, FilmFrameId } from '@/lib/film-frame';

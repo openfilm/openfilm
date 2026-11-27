@@ -133,6 +133,14 @@ test("OpenCode: every skill denied but its own, OpenFilm's and those let in; Pi:
   const off = await sessionSkills('kimi', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome, browserFor: async () => { throw new Error('no door'); } });
   assert.equal(off.connectors, undefined);
   assert.equal(off.log.browser, undefined);
+  /* OpenFilm's own tools in the project, the plugins' actions as Studio serves them, given beside the browser's door */
+  const actions = { name: 'openfilm', title: 'OpenFilm', type: 'http', url: 'http://127.0.0.1:9/api/mcp?project=p', headers: { 'x-studio-key': 'agent' } };
+  const acting = await sessionSkills('kimi', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome, browserFor: async () => door, actionsFor: async () => actions });
+  assert.deepEqual(acting.connectors, [door, actions]);
+  assert.equal(acting.log.actions, true);
+  const alone = await sessionSkills('kimi', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome, actionsFor: async () => actions });
+  assert.deepEqual(alone.connectors, [actions]);
+  assert.equal(alone.log.browser, undefined);
 });
 
 test('expired session cleanup unlinks skills without removing their real folders', async () => {

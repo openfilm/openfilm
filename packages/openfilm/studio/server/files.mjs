@@ -19,13 +19,12 @@ import { projectMarks } from '../../src/project-folder.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { savedRoot, libraryRoot } from '../../src/locations.mjs';
 import { addLinkedPlaces, changeMediaReferences, mediaReference, mediaReferences, readableLink, referenceSource } from '../../src/media-links.mjs';
-import { changeProjectFilm, readProjectFilm } from './film.mjs';
-import { filesWritten } from './person-edits.mjs';
+import { repointInPlugins, wroteForPerson } from './plugin-hooks.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { recycle } from './recycle-bin.mjs';
 import { linkKind, rewriteLinks } from './page-links.mjs';
 import { ffmpeg } from '../../src/media-tools.mjs';
-import { compoundOuter } from './parts.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
 
 export const ASSETS = 'assets';
@@ -53,7 +52,7 @@ export function inside(root, rel, how = {}) {
   const clean = normalize(rel.split('/').join(sep));
   const abs = join(root, clean);
   /* a compound clip's film names the files of the project it is in (`../../assets/a.mp4`): inside that one (parts.mjs) */
-  const base = compoundOuter(root);
+  const base = outerProject(root);
   const back = relative(base, abs);
   const parts = back.split(sep);
   const own = relative(root, abs).split(sep);
@@ -422,7 +421,7 @@ async function relinkAfterMove(root, from, to, sidecars = []) {
     const next = rewriteLinks(text, kind, posix(dirname(was)), posix(dirname(file)), where);
     if (next.changed) {
       await writeFile(abs, next.text);
-      filesWritten(root, { [file]: text }, { [file]: next.text });
+      wroteForPerson(root, { [file]: text }, { [file]: next.text });
       changed++;
     }
   }
@@ -520,22 +519,11 @@ function sameEntry(/** @type {string} */ a, /** @type {string} */ b) {
   return Boolean(x && y && x.dev === y.dev && x.ino === y.ino);
 }
 
-/** Point every clip whose src is `from` (or inside the folder `from`) at `to`. Returns how many moved. */
-export async function repoint(/** @type {string} */ root, /** @type {string} */ from, /** @type {string} */ to) {
-  /* as any edit of Studio's: after a write of the agent's is merged, and kept over the next one */
-  const done = await changeProjectFilm(root, (value, film) => {
-    if (!film.value) return null;
-    let moved = 0;
-    for (const track of value.tracks) {
-      for (const clip of track.clips) {
-        if (clip.src === from) { clip.src = to; moved++; }
-        else if (clip.src.startsWith(`${from}/`)) { clip.src = to + clip.src.slice(from.length); moved++; }
-      }
-    }
-    return moved ? { value, moved } : null;
-  });
-  return done?.moved ?? 0;
-}
+/**
+ * Point what the project's documents use of `from` (a file, or a folder and what is in it) at `to`: each plugin on
+ * points its own (plugin-hooks.mjs repointInPlugins; the film library, its clips' src). Returns how many uses moved.
+ */
+export const repoint = (/** @type {string} */ root, /** @type {string} */ from, /** @type {string} */ to) => repointInPlugins(root, from, to);
 
 /**
  * A video's sound as a file of its own beside it (an editor's "extract audio"): its first sound stream as it is, in

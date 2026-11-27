@@ -4,7 +4,7 @@
  *     devicePixelRatio is the viewer's, see editor/Preview), not at the film's full size scaled down: the same picture
  *     in the viewer, for a fraction of the drawing. Exports always draw at full size.
  *   · `renders` (on by default): a stretch that plays late is rendered in the background once the film stops, and
- *     played from that render from then on (studio/server/preview-cache.mjs, editor/use-preview-renders).
+ *     played from that render from then on (plugins/film/server/preview-cache.mjs, editor/use-preview-renders).
  *   · `stats` (off by default, Settings → Developer): the viewer's corner says how playing goes.
  */
 import { useSyncExternalStore } from 'react';

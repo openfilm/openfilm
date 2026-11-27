@@ -44,7 +44,7 @@
  */
 /**
  * How a project's subtitles look and where they sit. The person's look, kept with the project but not in film.html
- * (studio/server/captions.mjs: `.film/subtitles.json`): an agent rewriting the film never touches it.
+ * (plugins/film/server/captions.mjs: `.film/subtitles.json`): an agent rewriting the film never touches it.
  *
  * `pos` is a fraction of the frame (0..1): where the line nearest the frame's edge sits. It is dragged on the picture;
  * no top/bottom presets, since what a subtitle has to stay clear of differs in every film.
@@ -774,7 +774,7 @@ export function filmSubtitleOpacity(cue, timeMs, fadeMs) {
 /**
  * The subtitle layer of one frame, for an export that burns subtitles in: an HTML fragment to lay over the picture.
  *
- *   cues   the film's cues as studio/server/captions.mjs gives them (`filmCaptions(root).cues`), in film ms
+ *   cues   the film's cues as plugins/film/server/captions.mjs gives them (`filmCaptions(root).cues`), in film ms
  *   style  the project's style (`readSubtitleStyle(root)`), as the person left it; off → nothing
  *   frame  the delivered frame in pixels, `{ w, h }` (the delivery frame, bars included, not the film's stage:
  *          subtitles sit on the frame, as in the editor)

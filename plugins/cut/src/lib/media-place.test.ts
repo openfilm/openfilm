@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
-import { filmHtml } from '../../../../packages/openfilm/src/film-doc.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
+import { filmHtml } from '../../../film/lib/film-doc.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import { placeMedia } from './media-place.ts';
 import { factsOfProbe, mediaListingOf, resourceKindOf } from '../../../../packages/openfilm/studio/ui/src/lib/workspace-resources.ts';

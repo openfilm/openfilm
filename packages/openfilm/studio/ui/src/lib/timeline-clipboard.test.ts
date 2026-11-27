@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../server/ops.mjs';
+import { applyOps } from '../../../../../../plugins/film/server/ops.mjs';
 import { clipboardItemsOf, clipboardNow, copyLinks, pasteEdit, pasteLane, planCopies } from './timeline-clipboard.ts';
 import { editModelOf } from './timeline-edit.ts';
 import type { TimelineBlock, TimelineTrack } from './timeline-layout';

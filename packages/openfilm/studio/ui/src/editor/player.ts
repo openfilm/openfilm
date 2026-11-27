@@ -8,7 +8,7 @@
  * does not stop the film: the line is then the page's clock alone, the picture plays silent, and the sound joins where
  * the film is as soon as the browser lets it start.
  *
- * `sounds` is the timeline's own list (src/timeline.mjs `__filmSounds`): each sound clip's sound and each video's own,
+ * `sounds` is the timeline's own list (plugins/film/lib/timeline.mjs `__filmSounds`): each sound clip's sound and each video's own,
  * already placed and cut to its clip, with its volume and speed. Each file's sound is fetched small (`?film-sound`, see
  * studio/server/pages.mjs): a video's is a copy of its sound alone, never the whole video. A sound heard at its own
  * speed (its clip's speed by the viewer's is 1) is decoded and played sample-accurate, unless it is longer than
@@ -16,7 +16,7 @@
  * slower is played by the browser's own media element with its pitch kept (`preservesPitch`), in the same mix:
  * another speed is heard at once, with nothing made for it, and its place is checked against the film as it plays.
  * One whose rate is beyond what a browser plays (faster than 16×, slower than 1/16×) is not heard: its picture goes
- * on alone, by its frames (src/timeline.mjs), and the export mixes it from the file. A sound not here yet
+ * on alone, by its frames (plugins/film/lib/timeline.mjs), and the export mixes it from the file. A sound not here yet
  * (its copy still being made) is silent until it is, then joins where the film is. Sounds are started a few seconds
  * ahead of the film, not all at once: a film of hundreds of sounds starts as quickly as one of a few.
  *
@@ -30,7 +30,7 @@
  */
 
 import { SPEED_MAX, SPEED_MIN } from '../lib/playback-speed.ts';
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, mediaPlays } from '../../../../src/film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, mediaPlays } from '../../../../../../plugins/film/lib/film-doc.mjs';
 import { RATE, limiterLatency, type Step } from '../../../../src/sound-engine.mjs';
 import type { BusMessage } from './sound-worklet.ts';
 
@@ -66,7 +66,7 @@ export function decodes(length: number | null): boolean {
 }
 
 /**
- * `fade`: its fades in and out, film seconds, already fitted to its length (src/timeline.mjs). `chain`: what its sound
+ * `fade`: its fades in and out, film seconds, already fitted to its length (plugins/film/lib/timeline.mjs). `chain`: what its sound
  * goes through before its volume and fades (src/sound-engine.mjs clipChain); no clip has one yet.
  */
 export type Sound = { src: string; stream?: number; at: number; from: number; to: number; volume: number; speed: number; reverse?: true; clip?: string; fade?: [number, number]; chain?: Step[] };
@@ -112,7 +112,7 @@ export function easedLead(current: number | null, measured: number): number {
 /**
  * A sound's gain as its fades have it: where it is at `local` seconds into its `length`, then each corner of its ramps
  * after that (the ramp up's end, the ramp down's start, its end), each as [local seconds, gain]. Straight lines between,
- * as the film's mix and its picture have them (src/film-doc.mjs fadeGain).
+ * as the film's mix and its picture have them (plugins/film/lib/film-doc.mjs fadeGain).
  */
 export function fadeSteps(local: number, length: number, fade: readonly [number, number] | undefined): [number, number][] {
   const gain = (u: number) => fadeAt(u, length, fade);

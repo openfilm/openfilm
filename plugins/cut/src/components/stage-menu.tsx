@@ -22,7 +22,7 @@ import { recoverableLayers, type RecoverableLayer } from '../lib/stage-layers';
 
 /** What the stage itself does for its menu, and where it was opened. */
 /**
- * Bringing a layer to the front of what it overlaps or sending it to the back (studio/server/stage.js `arrange`),
+ * Bringing a layer to the front of what it overlaps or sending it to the back (plugins/film/server/stage.js `arrange`),
  * worked out when asked: the overrides to write (a target in the page and its style), or why there is nothing to do.
  */
 export interface StageArrangeResult {

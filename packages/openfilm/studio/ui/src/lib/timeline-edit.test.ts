@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmHtml, readFilmFile } from '../../../../src/film-doc.mjs';
-import { applyOps } from '../../../server/ops.mjs';
+import { filmHtml, readFilmFile } from '../../../../../../plugins/film/lib/film-doc.mjs';
+import { applyOps } from '../../../../../../plugins/film/server/ops.mjs';
 import type { Op } from '../api.ts';
 import { filmShape } from './film-shape.ts';
 import {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { BrowserMemoryError, MEMORY_MAX_MB, footprints, guard, memoryError, memoryExceeded, processesOf } from './browser-memory.mjs';
-import { launch } from './host.mjs';
+import { launch } from '../../../plugins/film/lib/host.mjs';
 
 /** A browser as the guard sees one: it closes, and disconnects. */
 function fakeBrowser() {

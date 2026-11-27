@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
 import { splitHalves } from './timeline-split.ts';
 
 /* A split's halves meet exactly (SPEC: clips on one track do not overlap), whatever the speed and wherever the playhead

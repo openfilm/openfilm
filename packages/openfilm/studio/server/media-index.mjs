@@ -18,7 +18,7 @@ import { dirname, isAbsolute, join, sep } from 'node:path';
 import { fingerprint, isFingerprint } from '../../src/media-fingerprint.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { kindOf, listFiles, readable } from './files.mjs';
-import { compoundOuter } from './parts.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 
 /**
@@ -128,7 +128,7 @@ const under = (/** @type {string} */ path, /** @type {string} */ folder) => path
  * @param {string} root @param {{ now?: number }} [o]
  */
 export async function scanProject(root, { now = Date.now() } = {}) {
-  const project = compoundOuter(root);
+  const project = outerProject(root);
   const listing = await listFiles(project);
   const linked = Object.keys(listing.links).filter((rel) => !listing.links[rel]?.missing);
   const missing = Object.keys(listing.links).filter((rel) => listing.links[rel]?.missing);

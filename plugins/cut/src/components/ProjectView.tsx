@@ -193,7 +193,7 @@ function editStepLabel(edits: readonly ClipEdit[], tracks: readonly TimelineTrac
   return 'history.stepStyle';
 }
 
-/** The white page under a dip to white (studio/server/transition-pages.mjs keeps it once). */
+/** The white page under a dip to white (plugins/film/server/transition-pages.mjs keeps it once). */
 const WHITE_SRC = 'transitions/white.html';
 const WHITE_SAVED_SRC = 'saved/openfilm/transitions-white-card/white.html';
 const LIBRARY_GENERATION_ENABLED = false;
@@ -1419,7 +1419,7 @@ export function ProjectView({ projectId, onProject }: {
     return { ops: made.ops, said: made.added ? t('timeline.streamsPlaced').replace('{n}', String(made.added)) : null };
   }, [editModel, t]);
   /**
-   * Clips made one compound clip (studio/server/compound.mjs): their own film written under parts/, then one edit puts
+   * Clips made one compound clip (plugins/film/server/compound.mjs): their own film written under parts/, then one edit puts
    * it where they were (undone and redone as any); and one taken apart, its clips back where it plays them.
    */
   const makeCompound = React.useCallback(async (blocks: readonly TimelineBlock[]): Promise<string | null> => {
@@ -1491,7 +1491,7 @@ export function ProjectView({ projectId, onProject }: {
     keepLayerBoard(null);
   }, [timelineTracks, keepLayerBoard, projectId]);
   /**
-   * Layers copied (⌘C, the menus): per page clip, each as writing it into a page needs it (studio/server/stage.js
+   * Layers copied (⌘C, the menus): per page clip, each as writing it into a page needs it (plugins/film/server/stage.js
    * `layerSource`). Null, or why not.
    */
   const copyLayers = React.useCallback(async (elements: readonly StageElement[]): Promise<string | null> => {
@@ -2025,7 +2025,7 @@ export function ProjectView({ projectId, onProject }: {
         else toast.show(t('assetDrawer.looked').replace('{name}', nameOf(item.name, language)).replace('{n}', String(on.length)));
       });
     };
-    /* a motion preset (src/clip-motion.mjs withPreset): on the picked clips, in its slots; a camera move on the cut
+    /* a motion preset (plugins/film/lib/clip-motion.mjs withPreset): on the picked clips, in its slots; a camera move on the cut
        nearest, the clip before it going out and the one after it coming in. Its keyframes go in the film's style */
     const motion = (item: LibraryItem, on?: { a: string | null; b: string | null }) => {
       const presets = item.motion ?? {};
@@ -2228,7 +2228,7 @@ export function ProjectView({ projectId, onProject }: {
   /* caption tracks' edits are steps of the editor's history; a file written, the picture reads it again */
   React.useEffect(() => { configureCaptionTracks({ record: film.record, written: () => preview.current?.captions?.() }); }, [film.record]);
   /**
-   * What is said in the film made a caption track (studio/server/caption-tracks.mjs), on top: one undo step. False when
+   * What is said in the film made a caption track (plugins/film/server/caption-tracks.mjs), on top: one undo step. False when
    * it was not (said why).
    */
   /* the caption tracks the library's captions act on (components/library/CaptionsPane): the captions of speech are made
@@ -4673,7 +4673,7 @@ export function ProjectView({ projectId, onProject }: {
     void filmApi.setCover(projectId, { ms: Math.max(0, Math.min(totalMs - 1, timeRef.current)) })
       .then(coverSet, () => toast.showError(t('projects.coverFailed')));
   };
-  /* ── the film's covers (lib/covers, studio/server/covers.mjs): the tile at the head of the main track opens the cover
+  /* ── the film's covers (lib/covers, plugins/film/server/covers.mjs): the tile at the head of the main track opens the cover
      design, a large window over the edit (components/cover/CoverDesigner); the film stays as it is under it ── */
   const [coverList, setCoverList] = React.useState<CoverList | null>(null);
   const [coverOpen, setCoverOpen] = React.useState(false);

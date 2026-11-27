@@ -29,7 +29,7 @@
  *
  * The film runs on its own origin: everything about its DOM (what is under a point, where a layer is drawn, showing
  * a change before it is kept, the in-place text box) is asked of the film's stage through the picture's handle
- * (Preview `stage`, studio/server/stage.js). Hover asks at most once a frame, one question at a time, the latest
+ * (Preview `stage`, plugins/film/server/stage.js). Hover asks at most once a frame, one question at a time, the latest
  * point winning. What is written is always film.html: a clip's `box`, a page's `overrides`, through the callbacks.
  */
 import * as React from 'react';
@@ -109,7 +109,7 @@ const NO_CROP: Crop = [0, 0, 0, 0];
 /** The measuring red: distances held apart from the selection's blue. */
 const MEASURE_RED = '#f24822';
 
-/** A layer as the film's stage describes it (studio/server/stage.js `describe`); boxes in stage px. */
+/** A layer as the film's stage describes it (plugins/film/server/stage.js `describe`); boxes in stage px. */
 export interface StageLayer {
   handle: number;
   clip: string;
@@ -124,7 +124,7 @@ export interface StageLayer {
   similar?: string;
   label: string;
   text?: { value: string; shape: 'children' | 'prop' | 'value' };
-  /** the picture it draws, when a file can be put in its place (studio/server/stage.js pictureOf) */
+  /** the picture it draws, when a file can be put in its place (plugins/film/server/stage.js pictureOf) */
   picture?: StagePicture;
   style: StageElementStyle;
   parents: StageNodeParent[];

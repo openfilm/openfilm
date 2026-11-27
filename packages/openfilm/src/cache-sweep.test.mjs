@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { markUsed, STALE_MS, sweepCopies, UNUSED_MS, USED } from './cache-sweep.mjs';
-import { signature } from './render-resume.mjs';
+import { signature } from '../../../plugins/film/lib/render-resume.mjs';
 
 const HOUR = 3600_000, DAY = 864e5;
 const NOW = Date.now();

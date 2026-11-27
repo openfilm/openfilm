@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { withPreset } from '../../../../src/clip-motion.mjs';
+import { withPreset } from '../../../../../../plugins/film/lib/clip-motion.mjs';
 import { cardBody, clipMotions, cutCardKeyframes, cutMovesOn, headStyle, joinedStyle, packToAdd, presetsOn, restStyle, takesMotion, withCutMove } from './clip-presets.ts';
 
 const fade = { name: 'motion-in-fade', body: 'from { opacity: 0 }', secs: 0.5, ease: 'ease-out' };

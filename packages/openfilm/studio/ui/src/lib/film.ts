@@ -1,10 +1,10 @@
 /**
- * film.html as the editor sees it: the format's own helpers (src/film-doc.mjs, shared with the CLI) and the few the
+ * film.html as the editor sees it: the format's own helpers (plugins/film/lib/film-doc.mjs, shared with the CLI) and the few the
  * editor adds — Studio's track kinds and badges, clip locations, volume in dB.
  */
-import { rowBadges, trackKind } from '../../../server/track-layout.mjs';
-import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipKind, isPage, isStill, kindOf, soundRole } from '../../../../src/film-doc.mjs';
-import type { FilmBox, FilmClip, FilmClipKind as FilmSrcKind, FilmDoc, FilmOverride, FilmTrack } from '../../../../src/film-doc.d.mts';
+import { rowBadges, trackKind } from '../../../../../../plugins/film/server/track-layout.mjs';
+import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipKind, isPage, isStill, kindOf, soundRole } from '../../../../../../plugins/film/lib/film-doc.mjs';
+import type { FilmBox, FilmClip, FilmClipKind as FilmSrcKind, FilmDoc, FilmOverride, FilmTrack } from '../../../../../../plugins/film/lib/film-doc.d.mts';
 
 export type { FilmBox, FilmClip, FilmDoc, FilmOverride, FilmSrcKind, FilmTrack };
 

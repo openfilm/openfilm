@@ -1,7 +1,7 @@
 /**
  * Edits that change more than one clip: insert and overwrite, ripple, slip, closing gaps, speed, the main track's
  * magnet and linkage, and linked clips. Each works on a plain model of the tracks (film ms, and each clip's own source
- * ms) and comes back as the operations film.html takes (studio/server/ops.mjs), in one batch: one write, one undo step.
+ * ms) and comes back as the operations film.html takes (plugins/film/server/ops.mjs), in one batch: one write, one undo step.
  *
  * Rules every edit here keeps:
  *   · a locked track never changes;

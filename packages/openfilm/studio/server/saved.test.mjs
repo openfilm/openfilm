@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bringIn, makeFolder, moveFile, readable, trashFile } from './files.mjs';
 import { libraryRel, libraryRoot, listLibrary, saveFile, takeSaved } from './saved.mjs';
-import { bringClip, fittedKeyframes, saveClip, saveGroup } from './saved-clips.mjs';
+import { bringClip, fittedKeyframes, saveClip, saveGroup } from '../../../../plugins/film/server/saved-clips.mjs';
 
 let saved;
 let before;

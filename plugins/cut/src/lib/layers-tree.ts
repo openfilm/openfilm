@@ -1,7 +1,7 @@
 /**
  * The Layers panel's tree (components/LayersPanel): the picture clips and captions shown at the playhead, the top one
  * first, and a page's layers inside it, each level in the order it is drawn (the one on top first), as the stage reads them
- * (studio/server/stage.js `tree`). Reordering a level writes z-index overrides (stage.js `restack`).
+ * (plugins/film/server/stage.js `tree`). Reordering a level writes z-index overrides (stage.js `restack`).
  */
 
 export type LayerRowKind = 'text' | 'image' | 'shape' | 'box' | 'group';

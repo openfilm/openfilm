@@ -247,7 +247,7 @@ if (ofPlugin != null) {
   };
   if (cmd === 'open') {
     /* Studio draws pages' pictures in the headless browser: have it before Studio starts, not after its first try */
-    const { launch } = await import('../src/host.mjs');
+    const { launch } = await import('../src/browser.mjs');
     try { await (await launch()).close(); }
     catch (e) { if (/Executable doesn't exist/.test(e.message)) await installChromium(); }
     if (await noFfmpeg()) console.error(`${RUN} ${cmd}: Studio needs ffmpeg for video pictures, sound waves and exports; install it (${FFMPEG_HELP})`);
@@ -265,7 +265,7 @@ if (ofPlugin != null) {
     if (result.ok === false) process.exitCode = result.usage ? 2 : 1;
   } catch (e) {
     console.error(`${RUN} ${cmd}: ${e.message}`);
-    const { UsageError } = await import('../src/shared.mjs');
+    const { UsageError } = await import('../src/usage-error.mjs');
     process.exit(e instanceof UsageError ? 2 : 1);
   }
 }

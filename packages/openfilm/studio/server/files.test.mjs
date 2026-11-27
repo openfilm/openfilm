@@ -7,10 +7,10 @@ import { Readable } from 'node:stream';
 import { FileError, bringIn, cleanName, collect, extractAudio, freezeFrame, importFile, inProject, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { lstatSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { filmHtml, readFilmFile } from '../../src/film-doc.mjs';
-import { fileOf } from '../../src/shared.mjs';
+import { filmHtml, readFilmFile } from '../../../../plugins/film/lib/film-doc.mjs';
+import { fileOf } from '../../../../plugins/film/lib/shared.mjs';
 import { startPages } from './pages.mjs';
-import { projectFiles as exportedFiles } from './exports.mjs';
+import { projectFiles as exportedFiles } from '../../../../plugins/film/server/exports.mjs';
 import { copyVersion, saveVersion } from './history.mjs';
 import { changeMediaReferences } from '../../src/media-links.mjs';
 

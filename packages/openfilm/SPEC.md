@@ -153,12 +153,12 @@ where, and CSS that says how each looks. A page draws a shot.
 - A page clip: the host calls the page's `frame` with the clip's local time `in + (t − at)`, holding the page's
   last frame when the clip runs past the page's `duration`.
 - Anything else is an error: a host reads film.html strictly, so a misspelled attribute or a stray element is
-  reported, at its line, not ignored. The reference reading is `src/film-doc.mjs`.
+  reported, at its line, not ignored. The reference reading is `plugins/film/lib/film-doc.mjs`.
 - The film's sound is its sound clips and the sound of its video clips, each unless its volume is 0 or its track is
   muted or hidden.
 
 A host plays film.html as a film: served, it is itself a protocol page (the reference host puts its timeline,
-`src/timeline.mjs`, in it), so a film can be previewed, checked and rendered like any page. Editors change
+`plugins/film/lib/timeline.mjs`, in it), so a film can be previewed, checked and rendered like any page. Editors change
 film.html, writing over only what they changed; the pages stay as their authors wrote them.
 
 What film.html says is kept to what an agent and a person must agree on, so it hardly ever changes. An attribute is
@@ -342,12 +342,12 @@ From the first frame it draws, a host holds the page's clocks at the frame's `t`
 CSS and Web Animations the page left running stand at `t` (a CSS transition, whose progress is history, is
 finished), and `Math.random` restarts from a seed of `t` and the sample (of `t` alone for sample 0; while loading it
 runs from a fixed seed). Before the first frame (`ready`, loading) the page runs on real time. The reference host's
-prelude is `FILM_CLOCK` in `src/host.mjs`: `filmHost.time(t, sample)` before `frame(t, how)`, `filmHost.settle(t)`
+prelude is `FILM_CLOCK` in `plugins/film/lib/host.mjs`: `filmHost.time(t, sample)` before `frame(t, how)`, `filmHost.settle(t)`
 after it.
 
 The reference host also sets canvas text at font sizes no two of which share a font (§3): a px size of 1 px or more
 given to a 2D context's `font` is rounded to 1/32 px, and `ctx.font` reads back the rounded size (`FONT_GRID` in
-`src/host.mjs`).
+`plugins/film/lib/host.mjs`).
 
 A page may play footage with native `<video>` elements, silent, and set `currentTime` from `t`. The host makes
 that exact: a media seek lands inside the frame it names, and the host waits until each video's new frame is on

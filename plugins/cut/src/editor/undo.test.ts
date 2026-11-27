@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
 import type { Film, Op } from '../../../../packages/openfilm/studio/ui/src/api';
 import { inverse } from './undo.ts';
 

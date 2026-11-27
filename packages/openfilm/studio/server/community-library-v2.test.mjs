@@ -280,7 +280,7 @@ test('a cover\'s looks are the cover styles of the packs in the library, and not
   /* after the starter test's minute, before the next test's: the catalog is read again here */
   t.mock.method(Date, 'now', () => Date.UTC(2032, 6, 1));
   const lib = await import('./library.mjs');
-  const covers = await import('./covers.mjs');
+  const covers = await import('../../../../plugins/film/server/covers.mjs');
   await lib.refreshCommunity();
   const place = /** @type {string} */ (lib.resolveLibraryId('cover/bold-left'));
   const looks = await covers.coverLooks();

@@ -6,7 +6,7 @@
  * files written by someone else, the person's edits kept over them too (person-edits.mjs settleFiles), before its pages
  * hear of them.
  */
-import { FILM_FILE, readProjectFilm, settleFiles, settleProjectFilm } from 'openfilm/film-core';
+import { FILM_FILE, readProjectFilm, settleFiles, settleProjectFilm } from './lib/film-core.mjs';
 
 /** @type {import('openfilm/plugin-server').Follow} */
 export const watch = {

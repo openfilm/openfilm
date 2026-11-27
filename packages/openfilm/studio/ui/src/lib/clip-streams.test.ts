@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmHtml, readFilm } from '../../../../src/film-doc.mjs';
-import { applyOps } from '../../../server/ops.mjs';
+import { filmHtml, readFilm } from '../../../../../../plugins/film/lib/film-doc.mjs';
+import { applyOps } from '../../../../../../plugins/film/server/ops.mjs';
 import type { Clip, Op } from '../api.ts';
 import { missingStreams, otherStreams, streamOf, withStreams } from './clip-streams.ts';
 import { planAddStreams, planDetachAudio, type EditModel, type EditTrack } from './timeline-edit.ts';

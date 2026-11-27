@@ -115,7 +115,7 @@ So a skill of yours says only what it adds:
   (and Publish in the Community) says where one of yours repeats one of OpenFilm's own skills, a low finding
   (`repeats-openfilm-skill`): require that skill instead;
 - what film.html is, SPEC.md says in full and the `film` skill says for an agent; the reference reading
-  (`src/film-doc.mjs`) is what both name (a test holds the three together: `src/film-skill.test.mjs`).
+  (`plugins/film/lib/film-doc.mjs`) is what both name (a test holds the three together: `plugins/film/lib/film-skill.test.mjs`).
 
 A workbench is one of three things, the first one found:
 
@@ -205,12 +205,12 @@ is the same JSON for each, checked by the action's schema.
 
 `openfilm actions` lists every action there is now. What an action needs of OpenFilm in Node is `openfilm/plugin-command`:
 the Studio running (`ensureStudio()`, `post(run, path, body)`, a plugin's own routes being `/api/plugins/<id>/…`), who
-runs it (`agentWho()`, to mark what it adds), the film's look and render as their commands run them (`runFilmCommand`),
-media got (`getMedia`), what the person changed meanwhile (`keptNote`), a browser launched as OpenFilm draws films
-(`launch`, `serve`, `open`, `render`), a media file's facts (`mediaFacts`), ffmpeg (`ffmpeg`, `kill`), the project around a
-folder (`projectAround`), a plugin's look run as the convention says (`lookProject`, `runLook`) and the `openfilm` command's
-own file (`OPENFILM_BIN`). What it reads or changes of the film is `openfilm/film-core`'s (below). Cut's `add`
-(`plugins/cut/add.mjs`) and the canvas's actions (`plugins/canvas/actions.mjs`) are written so.
+runs it (`agentWho()`, to mark what it adds), a project shown in Studio (`openInStudio`), media got (`getMedia`), what
+the person changed meanwhile (`keptNote`), a browser launched as OpenFilm launches its own (`launch`), ffmpeg (`ffmpeg`,
+`kill`), the project around a folder (`projectAround`), a library the plugin requires (`library(id)`, below) and the
+`openfilm` command's own file (`OPENFILM_BIN`). What it reads or changes of the film is the film library's:
+`await library('film')`. Cut's `add` (`plugins/cut/add.mjs`) and the canvas's actions (`plugins/canvas/actions.mjs`)
+are written so; the film's own `look` and `render` are its actions (`plugins/film/actions.mjs`).
 
 A plugin's `bin` (package.json) still gives commands the way it did before actions, `openfilm my-plugin <command>`, each
 file run with the words typed: an agent's host cannot list them as tools, so declare actions instead.
@@ -262,7 +262,8 @@ workbench sees it, in numbers and pictures, as the film library's `look` tells t
   saved (`→ …`), under the project's `.film/look/<plugin>/`; its `data`, your numbers, for a program.
 - `ok: false` when the film or the look failed (its lines say why), `usage: true` when what was asked is wrong.
 
-`runLook` and `lookArgs` (`openfilm/plugin-command`) read a look's words and draw its answer as the convention says.
+`runLook` and `lookArgs` (the film library's, `(await library('film')).drawing()`) read a look's words and draw its
+answer as the convention says.
 
 ## Links
 
@@ -391,7 +392,7 @@ export default class FileCount extends HTMLElement {
   there). They are applied to the film as it is: one that moved on meanwhile keeps what was written to it (`rebased: true`),
   and an edit whose clip is gone is refused (the promise rejects with why). The edit shows the result at once. An edit is
   one of `{ op: 'fields', clip, fields }`, `{ op: 'set', clip, field, value }`, `{ op: 'insert', clip: { src, … }, at }`,
-  `{ op: 'move', clip, at }`, `{ op: 'remove', clip }` and the others in `studio/server/ops.mjs`.
+  `{ op: 'move', clip, at }`, `{ op: 'remove', clip }` and the others in `plugins/film/server/ops.mjs`.
 - `importFiles(files, { into, onProgress })`: bring files of this computer (`File`s) into the project, under `into`
   (`assets`); resolves with where each landed.
 - `showFile(path)`: open the library on a file of the project, the file pointed out.
@@ -497,9 +498,17 @@ clip's frame, how its files were made, the person's shared folder, the Library's
 file, and answering a request; and the types its routes and hooks are written with, `PluginStudio`, `PluginHandler`
 and `HistoryHooks`), and nothing of the package by its path: a test holds OpenFilm's own to it, a file it names by its
 place (`new URL('../…', import.meta.url)`) and an import with a query (`?raw`) as well. What it reads or changes of the
-film it imports as `openfilm/film-core`: film.html read and written, a project's film changed by ops (`readProjectFilm`,
-`editProjectFilm`, `applyOps`, with `FilmValue`, `Track` and `Op`), how two films differ, what a version keeps of one,
-a three-way merge and where an address the film asks for lives on disk (`fileOf`); it loads no browser. OpenFilm's own
+film it asks the film library for, as an extension asks VS Code for another's API: `await library('film')` (from
+`openfilm/plugin-command` or `openfilm/plugin-server`; a library its manifest `requires`, never a path into its folder)
+is what the film library's package exports (`plugins/film/index.mjs`): film.html read and written, a project's film
+changed by ops (`readProjectFilm`, `editProjectFilm`, `applyOps`, with `FilmValue`, `Track` and `Op`, whose types a
+plugin's code names as `import('@openfilm/film')`, a dev dependency of the workspace), how two films differ, what a
+version keeps of one, a three-way merge, where an address the film asks for lives on disk (`fileOf`) and a media file's
+facts (`mediaFacts`); it loads no browser. What draws a film, for a plugin that looks at or renders one, is its
+`drawing()`, loaded when asked with the browser: `open` a film or page to draw its frames, `serve` a folder as the
+film's host serves it, `render`, and a plugin's look run as the convention says (`lookProject`, `runLook`). The film
+library is a plugin like any: its modules are its own (`plugins/film/lib`, `plugins/film/server`), and what it needs of
+the kernel it imports by the kernel's names (`openfilm/kernel/…`, `openfilm/plugin-server`, `openfilm/browser`). OpenFilm's own
 color transforms are files of the package by name, `openfilm/color/transforms/<name>.ctf` (`import.meta.resolve` in
 Node, `?raw` in a page). Each is a package of the workspace that names `openfilm` as what it builds on, so the name
 resolves in the repository as it does installed. The canvas's boards, what its nodes made, the
@@ -588,8 +597,8 @@ In Node (a plugin's tests), `openfilm/studio` gives the part of Studio's page in
 media fetched one at a time), as `openfilm/film`, `openfilm/make` and `openfilm/color` give theirs; Studio's server is
 `openfilm/server`. Those of them written in TypeScript (`openfilm/studio`, `openfilm/film`, `openfilm/make`) are for a
 workbench's tests in the repository: Node does not read TypeScript from an installed package, so code that ships and
-Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/film-core`, `openfilm/plugin-server`,
-`openfilm/plugin-command` and `openfilm/color`.
+Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/plugin-server`, `openfilm/plugin-command` and
+`openfilm/color`, and has the film from `library('film')`.
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the

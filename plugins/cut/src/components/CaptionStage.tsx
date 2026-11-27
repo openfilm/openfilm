@@ -6,7 +6,7 @@
  * the picked ones only (lib/caption-edits placeCues, resizeCues; lib/caption-look). While dragging the film shows the
  * change (stage `captionShift`) and the frame follows; on release the file is written once.
  *
- * The cues are drawn by the film, on its own origin: where each is is asked of its stage (studio/server/stage.js
+ * The cues are drawn by the film, on its own origin: where each is is asked of its stage (plugins/film/server/stage.js
  * `captions`) when the moment shown or a caption file changes. Only the cues have a hit box, so the rest of the
  * picture is FilmStageSelect's as before. Mount it in the Preview, over the picture, in stage px scaled to its box.
  */

@@ -13,11 +13,15 @@
  * the clips go on a new track beside it, from 0.
  *
  * Says each new clip as a link, `film.html#<its id>`, with where it is. The film is written as Studio writes it
- * (studio/server/film.mjs): over the text it was read as, never over a film.html that does not read.
+ * (the film library's server/film.mjs): over the text it was read as, never over a film.html that does not read.
  */
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { applyOps, clipIdFor, clipKind, clipSpan, EditError, editProjectFilm, EMPTY_FILM, FILM_FILE, kindOf, readProjectFilm, soundOnly, studioKind, trackKind } from 'openfilm/film-core';
+import { library } from 'openfilm/plugin-command';
+
+/* the film library (Cut's manifest requires it): film.html read, changed by ops and written as Studio writes it */
+const film = /** @type {typeof import('@openfilm/film')} */ (await library('film'));
+const { applyOps, clipIdFor, clipKind, clipSpan, EditError, editProjectFilm, EMPTY_FILM, FILM_FILE, kindOf, readProjectFilm, soundOnly, studioKind, trackKind } = film;
 
 /** How long a picture stays when it is added, in seconds. */
 export const STILL_SECONDS = 4;
@@ -26,14 +30,14 @@ const round = (/** @type {number} */ seconds) => Math.round(seconds * 1000) / 10
 
 /**
  * Put `files` (paths, from `cwd`) in the film of the project at `root`. `facts`: a video's or sound's length, picture
- * size and whether it has a sound (the default asks ffprobe, host.mjs mediaFacts). Throws an Error that says what is
+ * size and whether it has a sound (the default asks ffprobe, the film library's mediaFacts). Throws an Error that says what is
  * wrong with a file; nothing is written then.
  * @param {string} root @param {string[]} files
  * @param {{ cwd?: string, facts?: (file: string) => Promise<{ duration: number, w?: number, audio?: boolean } | null> }} [how]
  * @returns {Promise<{ id: string, src: string, at: number, length: number, track: number, link: string }[]>}
  */
 export async function addToFilm(root, files, { cwd = root, facts } = {}) {
-  const lengthOf = facts ?? (await import('openfilm/plugin-command')).mediaFacts;
+  const lengthOf = facts ?? film.mediaFacts;
   if (!files.length) throw new Error('Name the files to add.');
   /** @type {{ src: string, kind: string, length: number, sound: boolean }[]} */
   const taken = [];
@@ -54,7 +58,7 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
 
   const current = await readProjectFilm(root);
   if (!current.value && current.text.trim()) throw new Error(current.problems.join('\n'));
-  let value = /** @type {import('openfilm/film-core').FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM));
+  let value = /** @type {import('@openfilm/film').FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM));
   /* how long each clip already there lasts: its `#t=`, else its file's length; and the video clips of a sound alone */
   /** @type {Map<string, number | null>} */
   const lengths = new Map();
@@ -69,9 +73,9 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
   }
   const trackOf = (/** @type {string} */ id) => value.tracks.findIndex((t) => t.clips.some((c) => c.id === id));
   /* the kind of track a track is, a video clip of a sound alone counted as the sound it is */
-  const familyOf = (/** @type {import('openfilm/film-core').Track} */ t) => trackKind({ ...t, clips: t.clips.map((c) => (alone.has(c.id) ? { ...c, sound: true } : c)) });
+  const familyOf = (/** @type {import('@openfilm/film').Track} */ t) => trackKind({ ...t, clips: t.clips.map((c) => (alone.has(c.id) ? { ...c, sound: true } : c)) });
 
-  /** @type {import('openfilm/film-core').Op[]} */
+  /** @type {import('@openfilm/film').Op[]} */
   const ops = [];
   /** @type {{ id: string, src: string, at: number, length: number, track: number, link: string }[]} */
   const added = [];
@@ -81,7 +85,7 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
     const id = clipIdFor(src, value.tracks.flatMap((t) => t.clips.map((c) => c.id)));
     const clip = { src, id, ...(sound ? { sound: true } : {}), ...(kind === 'still' ? { time: [0, STILL_SECONDS] } : {}) };
     const family = studioKind(clip);
-    /** @type {import('openfilm/film-core').Op} */
+    /** @type {import('@openfilm/film').Op} */
     let op;
     let at = 0;
     if (last[family]) {

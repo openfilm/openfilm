@@ -4,7 +4,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmHtml } from '../../src/film-doc.mjs';
+import { filmHtml } from '../../../../plugins/film/lib/film-doc.mjs';
 import { listProjects, openProject } from './projects.mjs';
 import { startStudio } from './server.mjs';
 

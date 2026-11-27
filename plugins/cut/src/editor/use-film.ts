@@ -24,7 +24,7 @@ import { ApiError, projectEvents } from 'openfilm/studio';
 
 export type FilmState = { value: Film; rev: string };
 
-/** The film of a project with none yet: empty, at the stage's first size (src/film-doc.mjs DEFAULT_STAGE). */
+/** The film of a project with none yet: empty, at the stage's first size (plugins/film/lib/film-doc.mjs DEFAULT_STAGE). */
 export const emptyFilm = (): Film => ({ stage: { ...DEFAULT_STAGE }, tracks: [] });
 type FilmCandidate = FilmState & { head?: string; before: FilmState | null };
 

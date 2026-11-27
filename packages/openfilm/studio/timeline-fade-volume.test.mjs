@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { clipFade, filmHtml, readFilmFile } from '../src/film-doc.mjs';
+import { clipFade, filmHtml, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';
 

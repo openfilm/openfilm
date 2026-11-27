@@ -7,14 +7,14 @@ import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { filmCaptions, translateFilmSubtitles } from './captions.mjs';
+import { filmCaptions, translateFilmSubtitles } from '../../../../plugins/film/server/captions.mjs';
 import { readTranscript } from './transcripts.mjs';
 import { VERBS, WEB_VERBS, WHERE_TO_CONNECT, catalog, flagHelp, pendingRuns, recoverRuns, runGet, services, subtitleTranslator } from './get.mjs';
 import { wav } from './providers/common.mjs';
 import { changeSettings, kindOf, providersFile } from './keys.mjs';
 import { listProviders } from './providers/index.mjs';
 import { startStudio } from './server.mjs';
-import { filmHtml, readFilmFile } from '../../src/film-doc.mjs';
+import { filmHtml, readFilmFile } from '../../../../plugins/film/lib/film-doc.mjs';
 import { libraryGet, libraryVerbs } from '../../src/library-search.mjs';
 import { bringIn } from './files.mjs';
 import { changeMediaReferences } from '../../src/media-links.mjs';
@@ -517,6 +517,9 @@ test('openfilm get: what can be got here, connected, partly or not at all; wrong
   const bin = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));
   /* the library's model, where this checkout has none, fetched from nowhere into a cache of the test's own */
   Object.assign(process.env, { OPENFILM_LIBRARY_CACHE: mkdtempSync(join(tmpdir(), 'get-library-')), OPENFILM_LIBRARY_URL: 'http://127.0.0.1:9/library' });
+  /* the local services' models as that cache has them (none), not as this computer's own had them when the providers
+     loaded: on a machine with a model installed, this process would list what the commands it runs do not */
+  await listProviders().find((p) => p.id === 'local')?.refresh?.();
   const env = { ...process.env, OPENFILM_STUDIO_PORT: String(await freePort()) };
   const get = (cwd, ...args) => spawnSync(process.execPath, [bin, 'get', ...args], { cwd, env, encoding: 'utf8' });
   const run = (cwd, ...args) => new Promise((done) => execFile(process.execPath, [bin, 'get', ...args], { cwd, env, encoding: 'utf8' }, (error, stdout) => done({ status: error?.code ?? 0, stdout })));
@@ -601,15 +604,18 @@ test('openfilm get: what can be got here, connected, partly or not at all; wrong
     assert.equal((await ask({ verb: 'music', args: { prompt: 'calm' } })).status, 400);
 
     assert.equal(get(scratch, 'tts', '--out', 'x').status, 2, 'not in a project');
-    assert.match(get(scratch, 'tts').stdout, /is not in a project; `openfilm open` makes one/);
+    /* a command used wrongly says so on standard error, as every action's command does */
+    assert.match(get(scratch, 'tts').stderr, /is not in a project; `openfilm open` makes one/);
     const wrong = get(root, 'tts', '--out', 'a/b', '--text', 'hi', '--voice', 'v');
     assert.equal(wrong.status, 2);
-    assert.match(wrong.stdout, /--out is a name/);
+    assert.match(wrong.stderr, /--out is a name/);
     assert.equal(get(root, 'tts', 'extra', '--out', 'x').status, 2);
     assert.equal(get(root, 'tts', '--via', 'nobody', '--out', 'x', '--text', 'hi', '--voice', 'v').status, 2);
   } finally {
-    const run = JSON.parse(readFileSync(join(process.env.OPENFILM_HOME, 'run.json'), 'utf8'));
-    await fetch(`${run.origin}/api/quit`, { method: 'POST', headers: { 'x-studio-key': run.key } });
+    if (existsSync(join(process.env.OPENFILM_HOME, 'run.json'))) {
+      const run = JSON.parse(readFileSync(join(process.env.OPENFILM_HOME, 'run.json'), 'utf8'));
+      await fetch(`${run.origin}/api/quit`, { method: 'POST', headers: { 'x-studio-key': run.key } });
+    }
   }
 });
 

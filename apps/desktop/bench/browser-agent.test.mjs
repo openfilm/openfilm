@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
-import { filmHtml } from 'openfilm/film-doc';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { DESKTOP, buildShell, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 

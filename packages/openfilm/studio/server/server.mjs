@@ -196,6 +196,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   let follows = /** @type {import('./watch.mjs').Follow[]} */ ([]);
   const followAgain = () => watchedByPlugins().then((w) => { follows = w; }, (e) => console.warn(`plugins' watch: ${e instanceof Error ? e.message : String(e)}`));
   const followsRead = followAgain();
+  /* a plugin turned on or off: what the plugins follow of a project's folder, and serve of it on the projects' origin
+     (their page sources, pages.mjs), read again */
+  let pagesTold = () => {};
+  const pluginsTurned = () => { void followAgain(); pagesTold(); };
   /* every change of an open project's folder: a version once it rests, when the person asked for that */
   const watchers = createWatchers({ follows: () => follows, onChange: (root, e) => {
     if (e.type === 'files' || follows.some((f) => f.event === e.type)) autoVersions.changed(root);
@@ -765,6 +769,31 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* OpenFilm's plugins (src/plugins.mjs): each with whether it is on; one turned on or off (PUT plugins/:id { on }),
        answered with them all. 409 for one not made yet */
     if (parts[0] === 'plugins' && parts.length === 1 && req.method === 'GET') return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder() });
+    /* the plugins' actions as an agent's tools, for a project (src/mcp-server.mjs, what `openfilm mcp` serves over standard
+       input and output): the Model Context Protocol over HTTP (Streamable HTTP, answered as JSON, no stream of its own),
+       which the desktop app gives each agent session in the project with the agents' key (GET mcp/door, the person's:
+       its address and the headers it is reached with). Each action runs apart, in the project's folder; one that spends
+       or sends runs once the agent asked the person and calls it with `_confirmed`, as over `openfilm mcp` */
+    if (parts[0] === 'mcp' && (parts.length === 1 || (parts.length === 2 && parts[1] === 'door'))) {
+      const id = url.searchParams.get('project');
+      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      if (parts[1] === 'door') {
+        if (req.method !== 'GET') throw new HttpError(405, 'GET it');
+        if (caller !== 'person') throw new HttpError(403, 'only the person gives an agent its door');
+        if (!project) throw new HttpError(404, 'no such project');
+        return json(res, 200, { url: `${origin}/api/mcp?project=${encodeURIComponent(project.id)}`, headers: { 'x-studio-key': agentKey } });
+      }
+      if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
+      if (!project) throw new HttpError(404, 'no such project');
+      const { answerMcp } = await import('../../src/mcp-server.mjs');
+      const body = await readJson(req, 1 << 20);
+      const said = /** @type {string[]} */ ([]);
+      const answer = (/** @type {unknown} */ message) => answerMcp(message, { cwd: project.path, run: 'openfilm', say: (line) => said.push(line), apart: true });
+      const answers = (Array.isArray(body) ? await Promise.all(body.map(answer)) : [await answer(body)]).filter(Boolean);
+      /* notifications alone (initialized): accepted, nothing to answer */
+      if (!answers.length) { res.writeHead(202).end(); return; }
+      return json(res, 200, Array.isArray(body) ? answers : answers[0]);
+    }
     /* the plugins' actions (src/actions.mjs), for a project: listed (GET /api/actions?project=<id>), and run, as a page or
        another plugin asks (POST /api/actions/<plugin>/<action>?project=<id>, { input, confirmed }), apart, in the
        project's folder; one that spends or sends runs once the page says the person agreed (`confirmed`) */
@@ -817,7 +846,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { on } = /** @type {{ on?: unknown }} */ (await readJson(req) ?? {});
       /* on: true or false; null: removed (one that comes with OpenFilm is only turned off) */
       if (typeof on !== 'boolean' && on !== null) throw new HttpError(400, 'on: true, false or null');
-      try { if (on === null) removePlugin(parts[1]); else setPluginOn(parts[1], on); void followAgain(); } catch (e) { throw new HttpError(/there is no plugin/i.test(/** @type {Error} */ (e).message) ? 404 : 409, /** @type {Error} */ (e).message); }
+      try { if (on === null) removePlugin(parts[1]); else setPluginOn(parts[1], on); pluginsTurned(); } catch (e) { throw new HttpError(/there is no plugin/i.test(/** @type {Error} */ (e).message) ? 404 : 409, /** @type {Error} */ (e).message); }
       return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder() });
     }
     /* the person's media in numbers (media-index.mjs): places, files, the room they take and the room copies take */
@@ -1288,7 +1317,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const plugin = core ? pluginOfSkill(skill.name) : undefined;
       if (core && !plugin) throw new HttpError(409, 'This skill is given while a plugin that needs it is on: it has no switch of its own.');
       if (plugin) {
-        try { setPluginOn(plugin, on); void followAgain(); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
+        try { setPluginOn(plugin, on); pluginsTurned(); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
       } else {
         setSkillOn(skill.uid, on);
         if (!on) pluginPrograms.stop(skill.uid);
@@ -1951,12 +1980,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   FRAMED = framedCookieName(address.port);
   /* the film's port is the next one: when it is not free, the editor's is let go again, so a caller can try others */
   const historyPreviews = createHistoryPreviews();
-  const pages = await startPages({ port: port ? address.port + 1 : 0, editorOrigin: () => origin, secret: key, projects: listProjects }).catch(async (e) => {
+  /* what the plugins on serve of the projects there beside their files (their server code's `pages`) */
+  const pageSources = async () => (await fromPlugins('pages')).flatMap(({ value }) => (typeof value === 'string' ? [value] : []));
+  const pages = await startPages({ port: port ? address.port + 1 : 0, editorOrigin: () => origin, secret: key, projects: listProjects, sources: pageSources }).catch(async (e) => {
     watchers.closeAll();
     await new Promise((done) => editor.close(() => done(undefined)));
     throw e;
   });
   filmOrigin = pages.origin;
+  pagesTold = () => { void pages.sourcesChanged(); };
   /* the plugins' origin, on the port after the film's when that one is free (a page's own storage is kept by its
      origin), else on any */
   /* one let run (a program, or an element in the editor's own page) can do all the person's agent can: it writes too */

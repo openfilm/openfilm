@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import { freezeSourceMs, planFreeze } from './freeze-frame.ts';
 import type { EditTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-edit.ts';

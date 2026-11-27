@@ -356,7 +356,7 @@ const CLOCK_PINGS = 5;
  * One web page on its own, the way the preview plays the film: on the film's origin (a page is its author's code; on
  * the editor's origin it could reach the editor), with Studio's bridge in it, driven by messages. Still, it is told the
  * moment to draw (seek t → frame(t)); playing, the line it plays on, and it draws its own frames from it, on the
- * project's frame grid (studio/server/bridge.js `play`): no message a frame, so a busy editor does not hold the picture.
+ * project's frame grid (plugins/film/server/bridge.js `play`): no message a frame, so a busy editor does not hold the picture.
  * A page clip of Saved plays as the film had it: laid out at its clip's size, with the changes made in it.
  */
 function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: SourcePreviewProps) {

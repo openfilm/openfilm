@@ -3,7 +3,7 @@
  * dragged inward. Where a handle sits is where its fade ends; nothing else is drawn for them.
  *
  * A fade is kept in film.html as the clip's own entry of its `overrides` (`{ "fade": [in, out] }`, seconds; see
- * SPEC §1): the timeline writes it with the `fade` prop (studio/server/ops.mjs), one edit for the clip and the clips
+ * SPEC §1): the timeline writes it with the `fade` prop (plugins/film/server/ops.mjs), one edit for the clip and the clips
  * linked to it, so a picture and the sound taken off it fade together.
  *
  * Pure: the timeline draws a drag's fade from here while the hand is still on the handle, and writes it on release.

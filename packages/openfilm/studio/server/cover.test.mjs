@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStudio } from './server.mjs';
-import { filmHtml } from '../../src/film-doc.mjs';
+import { filmHtml } from '../../../../plugins/film/lib/film-doc.mjs';
 import { pictureType } from './cover.mjs';
 
 let studio, scratch;

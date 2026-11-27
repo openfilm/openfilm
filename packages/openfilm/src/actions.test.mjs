@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionNamed, actionsOf, actionTable, inputFromWords, runAction } from './actions.mjs';
 import { answerMcp, toolOf } from './mcp-server.mjs';
-import { filmHtml } from './film-doc.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { PLUGINS, pluginsDir, setPluginOn } from './plugins.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));
@@ -75,6 +75,9 @@ test('a command\'s words are the action and its input: its args in order, --fiel
   /* a schema that takes other fields takes any other --name value, as text (the media's get: a service's own options) */
   const open = { ...add, input: { ...add.input, additionalProperties: true } };
   assert.deepEqual(inputFromWords(open, ['a.png', '--mood', 'calm']), { files: ['a.png'], mood: 'calm' });
+  /* and a switch of its own said with no value, at the end or before another option (`--fresh`, `--force`) */
+  assert.deepEqual(inputFromWords(open, ['a.png', '--fresh']), { files: ['a.png'], fresh: true });
+  assert.deepEqual(inputFromWords(open, ['a.png', '--force', '--mood', 'calm']), { files: ['a.png'], force: true, mood: 'calm' });
   /* the plugin alone: its default action, its words its own */
   assert.equal(/** @type {any} */ (actionNamed(table, ['demo'])).action.id, 'demo.read');
   /* a word of its own; a list given as JSON, or read from standard input */
@@ -117,6 +120,12 @@ test('as a command: Cut\'s add puts files in the film, the film\'s look says whe
     assert.equal(help.status, 0);
     assert.match(help.stdout, /^openfilm cut add <files…>\n\n {2}Put files of the project into the film/);
     assert.equal(cli(['cut', 'add'], { cwd: film, home }).status, 2, 'no files: a wrong command');
+    /* an action that takes options of its own answers --help after a word itself: the media's get, a kind's options */
+    const kind = cli(['get', 'image', '--help'], { cwd: film, home });
+    assert.equal(kind.status, 0, kind.stderr);
+    assert.match(kind.stdout, /--prompt <text>/);
+    assert.doesNotMatch(kind.stdout, /^openfilm get \[what\]/);
+    assert.match(cli(['get', '--help'], { cwd: film, home }).stdout, /^openfilm get \[what\]/);
     const look = cli(['look', '1', '--count', '2'], { cwd: film, home });
     assert.equal(look.status, 0, look.stderr);
     assert.match(look.stdout, /→ \.film\/cache\/look\//);

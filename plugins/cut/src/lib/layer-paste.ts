@@ -4,7 +4,7 @@
  *
  * Into its own page (pastedPage), a copy is the copied element's markup as the file has it (lib/html-source finds it
  * there), right after it, or at the nearest place beside it where the page's CSS draws nothing beside it otherwise
- * (studio/server/stage.js `afterCopy`), with:
+ * (plugins/film/server/stage.js `afterCopy`), with:
  *   - new ids (`<id>-copy`), and what in it names them (`url(#…)`, `href="#…"`, `for`, `aria-*`);
  *   - the clip's changes of it and of what is in it written in (styles, moves, words); and what the page's rules give
  *     it and not the copy where it goes (`#a`, a `:first-child`), or the copy and not it (`:not(#a)`, a `p + p`), as
@@ -20,7 +20,7 @@
 import type { FilmOverride } from 'openfilm/film';
 import { elementAt, elementsOf, readSource, sameShape, sourceBody, type Shape, type SourceElement } from './html-source.ts';
 
-/** A layer as the stage tells it at a copy (studio/server/stage.js `layerSource`). */
+/** A layer as the stage tells it at a copy (plugins/film/server/stage.js `layerSource`). */
 export interface PasteLayer {
   /** A selector naming it alone in its page as drawn; null when none does. */
   at: string | null;
@@ -55,7 +55,7 @@ export interface PasteTarget {
 }
 
 /**
- * One layer to write: where it is; `place`, where among the elements beside it its copy goes (studio/server/stage.js
+ * One layer to write: where it is; `place`, where among the elements beside it its copy goes (plugins/film/server/stage.js
  * `afterCopy`: the index of the one it goes after, -1 first, and their tags, as the page draws them: taken when the
  * file has the same ones), else right after it; `over`, the copy pasted before at this spot (each paste goes over the
  * one before).
@@ -169,7 +169,7 @@ function copyMarkup(text: string, el: SourceElement, o: CopyOptions): string {
     const said = o.words.get(n);
     if (said != null) {
       const kids = n.children;
-      /* as the film writes words (src/overrides.mjs): all of them, a <br> at each line break, when it holds words and
+      /* as the film writes words (plugins/film/lib/overrides.mjs): all of them, a <br> at each line break, when it holds words and
          <br>s alone; else its first run of words, the other runs taken away, its elements kept */
       if (kids.every((k) => k.kind === 'text' || k.tag === 'br')) {
         edits.push({ start: n.openEnd, end: n.closeStart, text: said.split('\n').map(escText).join('<br>') });

@@ -1,6 +1,6 @@
 /**
  * `pageChangesOf(loc)` for the inspector's "Changes inside the page": the clip's changes from film.html, and which of
- * them the page no longer has an element for, as the film's stage last said (studio/server/stage.js `lostOverrides`).
+ * them the page no longer has an element for, as the film's stage last said (plugins/film/server/stage.js `lostOverrides`).
  *
  * The inspector reads it every second while a page clip's panel is open; the stage is asked only then (a read in the
  * last few seconds), once a second, so a closed panel costs nothing.

@@ -1,7 +1,7 @@
 // The preview and exports draw with the same Chromium (the `openfilm` package's src/engine.mjs): this app's Electron
 // and the headless shell of the playwright-core the `openfilm` package depends on. Upgrading one of them without the
 // other fails here: move both (Playwright's release notes name its Chromium), then ENGINE_CHROMIUM, then run the
-// engine suite (packages/openfilm: `node --test src/engine.test.mjs`, `node scripts/engine-report.mjs`).
+// engine suite (packages/openfilm: `node --test src/engine.test.mjs`, `node plugins/film/scripts/engine-report.mjs`).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

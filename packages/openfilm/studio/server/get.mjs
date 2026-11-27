@@ -35,7 +35,7 @@ import { mediaTransfer } from './media-transfer.mjs';
 import { fileURLToPath } from 'node:url';
 import { clipKind } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
-import { spokenLines } from './captions.mjs';
+import { spokenLines } from './transcripts.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';
 import { readable } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
@@ -58,7 +58,14 @@ import { mediaInput } from './media-input.mjs';
  * @typedef {import('./providers/contract.mjs').RunResult} RunResult
  * @typedef {import('./providers/contract.mjs').Spend} Spend
  * @typedef {import('./providers/contract.mjs').Verb} Verb
- * @typedef {import('./captions.mjs').TranslateLines} TranslateLines
+ * @typedef {{ token: string, startSec: number, endSec?: number }} TranslatedWord a word of the voice, its times (s)
+ * Translates one voice's lines: one string per line, in order. Given each line's times in the source (`times`), and
+ * for context the voice's whole text, its words' times (from the transcript's timed words, else one per line) and
+ * its length. Throws an Error with `code: 'not-connected'` (or `status: 401`) when there is no provider to do it with.
+ * @typedef {(job: { src: string, language: string, lines: string[], times: { startSec: number, endSec: number }[], text: string, words: TranslatedWord[], dur: number, signal?: AbortSignal }) => Promise<string[]>} TranslateLines
+ * Transcribes one source of the project (writing its transcript), or throws an Error saying why it could not (no
+ * service for it: `code: 'not-connected'`).
+ * @typedef {(root: string, src: string, signal: AbortSignal) => Promise<void>} Transcribe
  */
 
 /**
@@ -885,7 +892,7 @@ async function providerTranslator(root) {
 /**
  * Transcription for Studio's "make subtitles" (captions.mjs): `get asr` for one source, through the provider chosen for
  * it. The person asked for it in Studio, so it asks nothing more. Throws `code: 'not-connected'` when nothing can.
- * @returns {Promise<import('./captions.mjs').Transcribe>}
+ * @returns {Promise<Transcribe>}
  */
 export async function subtitleTranscriber() {
   return async (root, src, signal) => {

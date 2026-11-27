@@ -13,10 +13,12 @@
  * must become public (`openfilm/studio`, `openfilm/film`) or move. Code Node runs too (src/, studio/server/) is never a
  * workbench's own, wherever it is reached from: a workbench importing it by path walks through a door as well.
  *
- * The rest (src/, studio/server/, bin/): the kernel's files that know the film, those importing its reading and writing
- * (film-doc, timeline, closure, ops, person-merge, film-diff, render, look, host, and film-core, the public face of
- * the film's Node code) or naming its file in their code ('film.html'), which the film library will hold or hook in;
- * and the kernel's files naming a workbench by its id. And the plugins' own folders (`plugins/<id>/`): the kernel's
+ * The rest (src/, studio/server/, studio/*.mjs, bin/): the kernel's files that know the film, those reaching a
+ * plugin's files by path (the film's reading and writing are the film library's, plugins/film/: its lib/ and server/),
+ * importing the film's public names or naming its file in their code ('film.html'), which the film library holds or
+ * hooks in (none, since the film's modules left the kernel); and the kernel's files naming a workbench by its id. The
+ * editor's page code that reaches a plugin's Node-side files by path (`pageReadsPlugins`: the page's film model reads
+ * the film library's lib/ until it moves there too). And the plugins' own folders (`plugins/<id>/`): the kernel's
  * files they import by path, which they may not once each is a package of its own.
  *
  * An import is read as the bundler and Node read it: a query (`?raw`, `?url`) names the same file. A file named by its
@@ -147,16 +149,20 @@ const unreached = uiAll.filter((f) => !shell.has(f) && !by.has(f));
 
 /* ── the rest of the kernel ──────────────────────────────────────────────── */
 
-/* the film's reading and writing, and film-core.mjs, their public face for plugins' Node code (`openfilm/film-core`) */
-const FILM = /(^|\/)(film-doc|film-core|timeline|closure|ops|person-merge|film-diff|render|look|host|film-command)\.mjs$/;
-const kernel = [...sources(join(PKG, 'src'), /\.mjs$/), ...sources(join(PKG, 'studio', 'server'), /\.mjs$/), ...sources(join(PKG, 'bin'), /\.mjs$/)];
+/* the kernel's Node code: its own files, and the commands' module beside Studio (plugin-command.mjs, client.mjs) */
+const kernel = [...sources(join(PKG, 'src'), /\.mjs$/), ...sources(join(PKG, 'studio', 'server'), /\.mjs$/), ...sources(join(PKG, 'bin'), /\.mjs$/),
+  ...sources(join(PKG, 'studio'), /\.mjs$/).filter((f) => dirname(f) === join(PKG, 'studio'))];
+/** Whether a file is a plugin's (the repository's plugins/, where the film library's modules are). */
+const inPlugins = (/** @type {string} */ file) => file.startsWith(PLUGINS + sep);
 /* or names the film's file in its code ('film.html', a path ending in it), which no import shows */
 const NAMES_FILM = /['"`]film\.html['"`]|\/film\.html\b/;
-/* or imports the film's public names (`openfilm/film`, `openfilm/film-core`, `openfilm/film-server`): the same film
-   by another door */
-const FILM_NAMES = /^openfilm\/film(?:-core|-server)?$/;
-const knowsFilm = kernel.filter((f) => !FILM.test(rel(f)) && (importsOf(f).some((spec) => { const to = resolveImport(f, spec); return FILM_NAMES.test(spec) || Boolean(to && FILM.test(rel(to))); })
-  || NAMES_FILM.test(code(f).replace(/^[ \t]*\/\/.*$/gm, ''))));
+/* or imports the film's public names (`openfilm/film`, and those it had: `openfilm/film-core`, `openfilm/film-server`,
+   `openfilm/film-doc`): the same film by another door */
+const FILM_NAMES = /^openfilm\/film(?:-core|-server|-doc)?$/;
+const knowsFilm = kernel.filter((f) => pathsOf(f).some((to) => Boolean(to && inPlugins(to))) || importsOf(f).some((spec) => FILM_NAMES.test(spec))
+  || NAMES_FILM.test(code(f).replace(/^[ \t]*\/\/.*$/gm, '')));
+/* the editor's page code (not a workbench's) reaching a plugin's files other than its page code by path */
+const pageReadsPlugins = [...new Set(uiAll.filter((f) => shell.has(f) || !by.has(f)).flatMap((f) => pathsOf(f).filter((to) => to && inPlugins(to) && !isPage(to)).map((to) => `${rel(f)} → ${rel(/** @type {string} */ (to))}`)))].sort();
 /* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame); the
    cut's is the clipboard's and the film's too (a transition's place), so a line that copies, pastes, names its action
    or a place is not counted for it */
@@ -197,7 +203,7 @@ const shellIntoWorkbench = [...shell].filter((f) => importsOf(f).some((spec) => 
  */
 export const report = {
   page: { workbenches: page, shared: { files: shared.length, lines: lines(shared) }, shell: { files: shell.size, lines: lines(shell) }, unreached: unreached.length, shellIntoWorkbench },
-  kernel: { knowsFilm: knowsFilm.map(rel).sort(), namesWorkbench },
+  kernel: { knowsFilm: knowsFilm.map(rel).sort(), namesWorkbench, pageReadsPlugins },
   plugins: { imports: pluginImports },
 };
 
@@ -207,6 +213,7 @@ export const BASELINE = join(PKG, 'scripts', 'plugin-boundary.baseline.json');
 export const allowed = (/** @type {typeof report} */ r) => ({
   doors: Object.fromEntries(r.page.workbenches.map((w) => [w.name, w.doors])),
   knowsFilm: r.kernel.knowsFilm,
+  pageReadsPlugins: r.kernel.pageReadsPlugins,
   namesWorkbench: Object.fromEntries(r.kernel.namesWorkbench.map((x) => [x.file, x.n])),
   pluginImports: r.plugins.imports,
 });

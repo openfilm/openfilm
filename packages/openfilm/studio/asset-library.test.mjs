@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { filmHtml } from '../src/film-doc.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { editOwnPack } from './server/own-packs.mjs';
 import { openProject } from './server/projects.mjs';
 import { startStudio } from './server/server.mjs';

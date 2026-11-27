@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MediaError, frame, loudness, loudnessOf, mixLoudness, peakCounter, poster, probe, probedBefore, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
-import { soundOnly } from '../../src/film-doc.mjs';
+import { soundOnly } from '../../../../plugins/film/lib/film-doc.mjs';
 
 let root;
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();

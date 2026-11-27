@@ -2,7 +2,8 @@
 /**
  * `openfilm mcp`: the actions of the plugins on (src/actions.mjs) as an agent's tools, by the Model Context Protocol
  * over standard input and output (JSON-RPC, a message a line), for the project around the folder it runs in. An agent's
- * host starts it (`claude mcp add openfilm -- openfilm mcp`, a Codex or Gemini config naming the same command), and the
+ * host starts it (`claude mcp add openfilm -- openfilm mcp`, a Codex or Gemini config naming the same command); the
+ * desktop app's agents are given the same tools by Studio over HTTP instead (`/api/mcp`, studio/server/server.mjs), and the
  * agent calls `film_look`, `cut_add`, `canvas_apply`… as it calls its own tools: each takes the action's input schema,
  * and answers with the lines the action gives (an error when it failed).
  *
@@ -36,11 +37,12 @@ export function toolOf(a) {
 }
 
 /**
- * Answer one message of the protocol: a request's answer, or null for a notification (none is sent).
- * @param {any} message @param {{ cwd: string, home?: string, run: string, say: (line: string) => void }} where
+ * Answer one message of the protocol: a request's answer, or null for a notification (none is sent). `apart`: each
+ * action in a process of its own, in `cwd` (Studio's door, which serves the protocol over HTTP for a project's agents).
+ * @param {any} message @param {{ cwd: string, home?: string, run: string, say: (line: string) => void, apart?: boolean }} where
  * @returns {Promise<object | null>}
  */
-export async function answerMcp(message, { cwd, home, run, say }) {
+export async function answerMcp(message, { cwd, home, run, say, apart = false }) {
   const { id, method, params } = message ?? {};
   const reply = (/** @type {unknown} */ result) => ({ jsonrpc: '2.0', id, result });
   const fail = (/** @type {number} */ code, /** @type {string} */ text) => ({ jsonrpc: '2.0', id, error: { code, message: text } });
@@ -64,7 +66,7 @@ export async function answerMcp(message, { cwd, home, run, say }) {
       if (!action) return fail(-32602, `There is no tool ${String(name)}: a plugin that has it is off, or it is not one.`);
       const { _confirmed, ...input } = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
       try {
-        const answer = await runAction(action, input, { project, cwd, run, say, confirmed: _confirmed === true });
+        const answer = await runAction(action, input, { project, cwd, run, say, confirmed: _confirmed === true, apart });
         return reply({ content: [{ type: 'text', text: answer.lines.join('\n') || (answer.ok ? 'Done.' : 'It failed.') }], isError: !answer.ok });
       } catch (e) {
         return reply({ content: [{ type: 'text', text: `${action.id}: ${e instanceof Error ? e.message : String(e)}` }], isError: true });

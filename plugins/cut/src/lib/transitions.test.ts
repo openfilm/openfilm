@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../../packages/openfilm/studio/server/ops.mjs';
-import { clipFade, parseFilm } from '../../../../packages/openfilm/src/film-doc.mjs';
+import { applyOps } from '../../../film/server/ops.mjs';
+import { clipFade, parseFilm } from '../../../film/lib/film-doc.mjs';
 import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
 import type { EditClip, EditModel, EditTrack } from '../../../../packages/openfilm/studio/ui/src/lib/timeline-edit.ts';
 import {

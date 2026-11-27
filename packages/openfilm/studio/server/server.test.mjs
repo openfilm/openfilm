@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { desktopInstaller, opener, startStudio } from './server.mjs';
-import { filmHtml, readFilmFile } from '../../src/film-doc.mjs';
+import { filmHtml, readFilmFile } from '../../../../plugins/film/lib/film-doc.mjs';
 
 let studio, scratch, opened, openedFiles;
 before(async () => {

@@ -1,7 +1,7 @@
 /**
  * How a caption's words come as they are said (SPEC §1 Captions): a track's words, each timed (`<00:00:01.200>` in a
  * cue), are past or future at a moment, and the file's STYLE says how each looks then (`::cue(:past)`,
- * `::cue(:future)`), an animation on a word playing from its own time (src/timeline.mjs drawCaptions). Each effect
+ * `::cue(:future)`), an animation on a word playing from its own time (plugins/film/lib/timeline.mjs drawCaptions). Each effect
  * here is that CSS: what a word not said yet is, what one said is, and the keyframes it plays as it is said. The
  * color an effect lights with is `--wfx-color` on the said words. One effect a track, for all its captions.
  *

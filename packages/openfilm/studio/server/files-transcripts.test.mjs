@@ -5,8 +5,8 @@ import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { filmHtml, readFilmFile } from '../../src/film-doc.mjs';
-import { filmCaptions } from './captions.mjs';
+import { filmHtml, readFilmFile } from '../../../../plugins/film/lib/film-doc.mjs';
+import { filmCaptions } from '../../../../plugins/film/server/captions.mjs';
 import { FileError, moveFile } from './files.mjs';
 import { CUT_NOTE, transcriptPath } from './transcripts.mjs';
 

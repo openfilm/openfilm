@@ -2,7 +2,7 @@
  * The library while a cover is designed: its Templates (none, or a look of words and shapes laid over the cover's
  * picture, by category; the pointer resting on one tries it on the cover, a click puts it on, the words already written
  * kept), and its Picture, what lies under the look: a shot of the film, a picture of this computer, a color, or one made
- * with AI (those made before kept to go back to). What a cover is, and how it is made, is studio/server/covers.mjs.
+ * with AI (those made before kept to go back to). What a cover is, and how it is made, is plugins/film/server/covers.mjs.
  */
 import React from 'react';
 import { Ban, ImagePlus, Sparkles } from 'lucide-react';

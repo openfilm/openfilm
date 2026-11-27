@@ -1,6 +1,6 @@
 /**
  * A page layer's own numbers keyed (its CSS variables: a shape's stroke width, a repeater's copies, how much of a
- * line is drawn), as a clip's Transform is (src/clip-motion.mjs), with no field of their own: the clip's `:root`
+ * line is drawn), as a clip's Transform is (plugins/film/lib/clip-motion.mjs), with no field of their own: the clip's `:root`
  * override plays the film's `@keyframes <clip>--var-<name>` inside the page (SPEC §1, overrides), its keyframes at
  * seconds of the clip (the animation waits for the page's second the clip starts at, its `in`). A keyed variable
  * has no still value there: one set with priority would win over its animation. The page registers the variable

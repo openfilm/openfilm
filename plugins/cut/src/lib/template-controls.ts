@@ -1,6 +1,6 @@
 /**
  * What a page shows that a clip can change without opening it, read from the page as it is on the picture
- * (studio/server/stage.js `controls`): the CSS custom properties its stylesheets set on `:root`, its words, and its
+ * (plugins/film/server/stage.js `controls`): the CSS custom properties its stylesheets set on `:root`, its words, and its
  * pictures. The clip's properties (lib/component-props) are made of them. Each change is an override of the clip, as
  * any change made on the picture is: a custom property in the style of the `:root` entry (the host sets it with
  * priority, so it wins over the page's own), words as a `text` entry, a picture as the CSS that draws another file in

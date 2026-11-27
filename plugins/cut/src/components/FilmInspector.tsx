@@ -317,7 +317,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   rate?: { fps: number; fromFootage: boolean; onChange: (fps: number) => void } | null;
   /** Each clip's fades, ms (clip id → [in, out]): the Fades section's values. */
   fades?: ReadonlyMap<string, FadeMs>;
-  /** A clip's keyframes (src/clip-motion.mjs) by its id, where the playhead is, and going to a moment: the Keyframes section's. */
+  /** A clip's keyframes (plugins/film/lib/clip-motion.mjs) by its id, where the playhead is, and going to a moment: the Keyframes section's. */
   motion?: ClipMotionHost | null;
   /** The transition picked on the timeline (no clip selected): its kind and length, made longer or taken away here. */
   transition?: TransitionPick | null;

@@ -213,7 +213,7 @@ test('every shape, inverted or not, keeps its stroke as written, in any position
           const back = maskOf(css['mask-image']!, css['mask-composite']!, box)!;
           /* a line reads back as a point on it (see above) */
           near(shape === 'linear' || shape === 'mirror' ? { ...back, x: m.x, y: m.y } : back, m);
-          /* an override's style value holds at most 2000 characters (src/film-doc.mjs) */
+          /* an override's style value holds at most 2000 characters (plugins/film/lib/film-doc.mjs) */
           for (const v of Object.values(css)) assert.ok((v ?? '').length <= 2000, `${shape} ${position}: ${(v ?? '').length}`);
         }
       }

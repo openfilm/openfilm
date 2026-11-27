@@ -8,7 +8,7 @@ import { alike, clipsById, DEFAULT_STAGE, type Clip, type Film, type Op } from '
 /** Deep copy of plain JSON. */
 const copy = <T,>(v: T): T => structuredClone(v);
 
-/** Where each clip is: its track and its row, by its id (src/film-diff.mjs, as a merge and a version's summary read a film). */
+/** Where each clip is: its track and its row, by its id (plugins/film/lib/film-diff.mjs, as a merge and a version's summary read a film). */
 function index(film: Film) {
   return new Map([...clipsById(film)].map(([id, { clip, t }]) => [id, { track: t, row: clip as Clip }]));
 }

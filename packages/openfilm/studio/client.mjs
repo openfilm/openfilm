@@ -11,6 +11,7 @@ import { request } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentKeyOf, studioHome, studioKey } from './server/projects.mjs';
+import { projectAround } from '../src/project-folder.mjs';
 
 const MAIN = fileURLToPath(new URL('./server/main.mjs', import.meta.url));
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -266,19 +267,12 @@ export function post(run, path, payload) {
   });
 }
 
-/** The project around `from`: the nearest folder up with a film.html. @param {string} from */
-function projectAround(from) {
-  for (let dir = resolve(from); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, 'film.html'))) return dir;
-    if (dir === dirname(dir)) return null;
-  }
-}
 
 /** Programs between an agent and its command: shells, package runners, openfilm's own launchers. */
 const BETWEEN = /^(\S*\/)?-?(sh|bash|zsh|fish|dash|ksh|tcsh|csh|env|login|sudo)(\s|$)|(^|[/\s])(npm|npx|pnpm|pnpx|yarn|bunx?|corepack)(\s|$)|npm-cli\.js|npx-cli\.js|\/\.bin\/openfilm(\s|$)|\/bin\/openfilm(\.mjs)?(\s|$)/;
 
 /**
- * The agent running this command, as Studio names agents to give each its notes once (studio/server/person-edits.mjs):
+ * The agent running this command, as Studio names agents to give each its notes once (plugins/film/server/person-edits.mjs):
  * the desktop app's by its chat conversation (OPENFILM_AGENT, which the app sets), else the program that ran the
  * command, past the shells and package runners between: `pid:<its process id>`. On Windows, the process that started
  * this one. A name that changes from command to command only means a note is given again.
