@@ -1021,7 +1021,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           className={`group ${RAIL_BOX} ${lit ? RAIL_ON : RAIL_OFF} ${node.grip ? 'cursor-grab active:cursor-grabbing' : ''}`}>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
           {node.children.length ? (
-            <span data-rail-fold="" className="-mr-1 grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-[var(--bg-hover)]">
+            /* the head's own mark, no hover of its own: the whole line is the one thing to press */
+            <span data-rail-fold="" className="-mr-1 grid h-5 w-5 shrink-0 place-items-center">
               <ChevronDown size={13} aria-hidden className={`transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
             </span>
           ) : null}
@@ -1059,10 +1060,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           spacing however wide the panel is, and more than fit scroll sideways (a wheel too), fading at the edge while
           the line under them runs whole; a button at the end takes them to their last (») and back to their first («),
           for a mouse without a sideways wheel */}
-      {/* the kinds, as CapCut's bar: 41 high over its line, 5 above and below, each kind 49 wide (a longer name widens
-          its own); its icon drawn 16 high (a 21 box: the icons are drawn in 18 of their 24) over its name (11 on a 12
-          line, bold, white; the one shown both in the accent, its icon filled), 3 between them; a narrow drawer scrolls
-          it (the wheel too), » at its end taking it there and back */}
+      {/* the kinds, as CapCut's bar: 41 high over its line, each kind 49 wide (a longer name widens its own); its icon
+          drawn 16 high (a 21 box: the icons are drawn in 18 of their 24) 7 under the top, its name 3 under it (11 on a 12
+          line, bold, white; the one shown both in the accent, its icon filled), 3 left under the line, so the words stand
+          about 5 above it as seen; a narrow drawer scrolls it (the wheel too), » at its end taking it there and back */}
       {only ? null : <div className="box-content flex h-[41px] shrink-0 items-stretch border-b border-[var(--border)] bg-[var(--bg-panel)]" data-studio-host-panel="">
         <nav
           ref={bar.ref}
@@ -1077,7 +1078,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               type="button"
               onClick={() => show(id)}
               aria-pressed={cat === id}
-              className={`relative flex h-full min-w-[49px] shrink-0 flex-col items-center gap-[3px] whitespace-nowrap px-1 py-[5px] text-[11px] font-bold leading-[12px] outline-none focus-visible:text-[var(--accent)] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
+              className={`relative flex h-full min-w-[49px] shrink-0 flex-col items-center gap-[3px] whitespace-nowrap px-1 pb-[3px] pt-[7px] text-[11px] font-bold leading-[12px] outline-none focus-visible:text-[var(--accent)] ${cat === id ? 'text-[var(--accent)]' : 'text-[var(--text)] hover:text-[var(--accent)]'}`}
             >
               {/* the one shown: its icon and name in the accent, nothing else; the voice-over's with a red dot while it records */}
               <span className="relative flex h-4 items-center justify-center">
