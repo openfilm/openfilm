@@ -71,3 +71,6 @@ export { useKeyHint } from '@/lib/keymap-store';
  */
 export { useVideoPlayback } from '@/lib/video-playback';
 export { useThemeChanges } from '@/lib/theme-changes';
+/** A project's pictures read one at a time as they come into view (`useMediaImages`); the project's frame and what a workbench tells it (`useFrame`, `usePublishWiring`), a value kept the same while it says the same (`useSteady`). */
+export { useMediaImages } from '@/lib/media-queue';
+export { useFrame, usePublishWiring, useSteady } from '@/shell/frame';

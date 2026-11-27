@@ -1,8 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { PANE_BAR, PANE_TITLE, PANE_BTN, PANE_ICON } from './dock-pane-bar';
-import { isTypingTarget, Tooltip } from 'openfilm/studio/ui';
+import { isTypingTarget, PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE, Tooltip } from 'openfilm/studio/ui';
 
 /** A tab of the pane's bar: what it shows, picked there. */
 export type InspectorTab = { id: string; label: string };

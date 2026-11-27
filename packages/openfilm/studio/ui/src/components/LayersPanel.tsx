@@ -21,8 +21,7 @@ import {
   type LayerCaption, type LayerClip, type LayerLine, type LayerRow, type LayerRowKind, type LayerSelection, type RowTone,
 } from '@/lib/layers-tree';
 import type { StageArrangeResult } from './stage-menu';
-import { PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE } from './dock-pane-bar';
-import { Tooltip } from 'openfilm/studio/ui';
+import { PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE, Tooltip } from 'openfilm/studio/ui';
 import { filmSrcIsStill, parseFilmDocLoc } from 'openfilm/film';
 import { isLibrarySticker } from '@/lib/library';
 

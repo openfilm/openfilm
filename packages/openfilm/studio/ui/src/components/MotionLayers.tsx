@@ -22,7 +22,7 @@ import { MASK_FIELDS, MASK_SHAPES, type MaskShape } from '@/lib/clip-mask';
 import type { MaskChange, MaskKeys, MaskParam, maskModel } from '@/lib/mask-motion';
 import { TEXT_PRESETS, textAnimDefault, type TextAnim, type TextPreset } from '@/lib/text-animator';
 import { ANIM_GROUPS, type Rest } from '@/lib/motion-presets';
-import { keyAction } from '@/lib/keymap-store';
+import { keyAction } from 'openfilm/studio';
 import { ContextMenu, isTextField, MenuSelect, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { FILTER_EFFECTS, ITEM_DRAG, applyItem, itemApplies, itemOfKey, type MotionItem } from './motion-items';
 import { Stopwatch } from './KeyframesSection';

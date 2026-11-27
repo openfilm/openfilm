@@ -12,8 +12,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { User } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { hintOf } from '@/lib/keymap';
-import { currentKeymap, MAC } from '@/lib/keymap-store';
+import { currentKeymap, hintOf, MAC } from 'openfilm/studio';
 
 /** One step of the session. */
 export interface SessionOp {

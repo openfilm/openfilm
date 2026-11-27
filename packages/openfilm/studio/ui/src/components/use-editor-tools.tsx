@@ -17,12 +17,10 @@ import {
 } from '@/lib/markers';
 import type { ClipEdit } from '@/lib/film-clip-edits';
 import { retimeMarkers } from '@/lib/clip-retime';
-import { historyMoved } from '@/lib/project-history';
+import { historyMoved, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '@/lib/solo';
 import type { EditModel, Player, TimelineBlock, TimelineTrack } from 'openfilm/film';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
-import type { ActionId } from '@/lib/keymap';
-import type { MediaListing } from '@/lib/workspace-resources';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '@/lib/track-heights';
 import type { OutsideStep } from '@/editor/use-film';
 import type { ContextMenuEntry } from 'openfilm/studio/ui';

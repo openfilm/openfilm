@@ -4,7 +4,7 @@
  * is on its way, not broken. Without an app around Studio there is no telling, and it is false.
  */
 import React from 'react';
-import { studioHost, type HostTab } from '@/lib/host';
+import { appHost as studioHost, type HostTab } from 'openfilm/studio';
 
 export function useAgentWorking(): boolean {
   const [working, setWorking] = React.useState(false);

@@ -34,7 +34,7 @@ import { hugText } from '@/lib/text-box';
 import { propsOf, propValue, withPropValue } from '@/lib/component-props';
 import { layerTarget, pageClipOf } from '@/lib/stage-layers';
 import { nextOverrides, type OverrideGeometry } from '@/lib/film-overrides';
-import { studioHost } from '@/lib/host';
+import { appHost as studioHost } from 'openfilm/studio';
 
 type Tab = 'look' | 'text' | 'sticker' | 'picture';
 const PICTURE_LINES = ['film', 'local', 'color', 'ai'] as const;

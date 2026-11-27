@@ -12,8 +12,9 @@
  * buttons on the top bar (`topBar`); the blocks its workbench is laid out in, drawn where Studio places them (`blocks`);
  * a plugin's own server routes and events (`pluginApi`, lib/plugin-api).
  *
- * It is read from the shell's frame (shell/frame) and kept apart from it: the frame and the wiring stay OpenFilm's own
- * (studio/internal), and may change with any version; this changes only with `version`.
+ * It is read from the shell's frame (shell/frame) and kept apart from it; the frame itself and what a workbench tells it
+ * (`Frame`, `Wiring`, below) are given as they are, the wiring still naming the edit's library panes (the film plugin's
+ * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
 import { api, projectEvents, type Film, type MediaMade, type Op } from '@/api';
 import { studioHost, type StudioCommand, type StudioRef, type StudioSelection } from '@/lib/host';
@@ -369,3 +370,51 @@ export const writingModel = {
 };
 /** Whether Studio is in the desktop app (its window, its chat), not in a browser. */
 export const inApp = Boolean(studioHost);
+
+/**
+ * The desktop app around Studio, when it is in one (null in a browser), as lib/host.ts says it: whether it has agents,
+ * its chat's `ask`, its tabs (a project's tab says it is working, exporting, making), its folder picker…; and what a
+ * drag into its chat carries (STUDIO_REF_TYPE).
+ */
+export { studioHost as appHost, STUDIO_REF_TYPE, type HostTab } from '@/lib/host';
+/**
+ * The keys: the person's keymap and what a press does (`keyAction`, `currentKeymap`, `currentKeyPrefs`, `MAC`), and
+ * a key's words (`comboOf`, `hintOf`, `parseCombo`, `shortcutHint`), by an action's id (`ActionId`).
+ */
+export { MAC, currentKeyPrefs, currentKeymap, keyAction } from '@/lib/keymap-store';
+export { comboOf, hintOf, parseCombo, type ActionId } from '@/lib/keymap';
+export { shortcutHint } from '@/lib/shortcut-hint';
+/**
+ * A project's media read as the page can: one fetch at a time (`mediaFetch`, `mediaImage`; `useMediaImages` in
+ * openfilm/studio/react), a picture tried again (`retryImage`), a sound's waveform as columns (`waveformColumns`,
+ * `waveBarPx`), its level as a meter shows it (`channelLevel`, `holdPeak`, `meterPosition`…).
+ */
+export { mediaFetch, mediaImage } from '@/lib/media-queue';
+export { retryImage } from '@/lib/retry-image';
+export { waveBarPx, waveformColumns } from '@/lib/waveform-columns';
+export { METER_FLOOR_DB, METER_MARKS, channelLevel, fallTo, formatDb, holdPeak, meterPosition, type HeldPeak } from '@/lib/audio-levels';
+/** A project's files, as its library lists them: their kinds, facts, sizes and lengths said, a proxy's state, a source of one. */
+export {
+  factsOfProbe, formatClipDuration, formatFileSize, proxyText, srcHitsAsset, type MediaListing, type WorkspaceResourceKind as ProjectFileKind,
+} from '@/lib/workspace-resources';
+/**
+ * Another project opened by its id (`openProject`); a history event that put the folder's files back
+ * (`historyMoved`); where Saved's files are read from (`savedSources`), a thing put there (`saveToEntry`); a folder
+ * picked on this computer (`pickFolder`, in the desktop app).
+ */
+export { openProject } from '@/lib/navigate';
+export { historyMoved } from '@/lib/project-history';
+export { savedSources } from '@/lib/saved';
+export { saveToEntry } from '@/lib/library-places';
+export const pickFolder = api.pickFolder;
+/**
+ * The project's frame as the shell lays it out (`Frame`), and what a workbench tells it (`Wiring`, published with
+ * openfilm/studio/react `usePublishWiring`): its picture's reload, the files it uses, its top bar, its blocks' sizes,
+ * and what the library's panes do with it. A block's place and size (`BlockPlace`, `DockRect`, `BlockRoom`,
+ * `BlockSizer`) and the blocks attached to it (`attachedBlocks`, `blockKey`).
+ */
+export type { Frame, Wiring } from '@/shell/frame';
+export { attachedBlocks, blockKey } from './blocks';
+export type { BlockPlace } from '@/lib/workspaces';
+export type { DockRect } from '@/lib/workspace-dock';
+export type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';

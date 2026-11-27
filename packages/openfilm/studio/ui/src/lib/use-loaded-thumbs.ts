@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 
-import { mediaImage } from './media-queue';
+import { mediaImage } from 'openfilm/studio';
 import { NO_THUMBS, addThumbs, failThumb, shownThumbs, wantThumbs, type ThumbVersions } from './thumb-versions';
 
 export function useLoadedThumbs(wanted: ReadonlyMap<string, string>): ReadonlyMap<string, string> {

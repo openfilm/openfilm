@@ -9,8 +9,7 @@ import {
   GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot,
   type GenerationActions, type GenerationInput, type GenerationSlot, type GenerationStatus,
 } from '@/lib/asset-generation';
-import { type ResourceDragItem } from 'openfilm/studio';
-import { studioHost } from '@/lib/host';
+import { appHost as studioHost, type ResourceDragItem } from 'openfilm/studio';
 import { BUILT_IN, builtInItem, itemByCid } from '@/lib/library';
 import { receiptOf } from 'openfilm/make';
 

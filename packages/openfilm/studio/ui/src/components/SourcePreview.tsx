@@ -14,11 +14,12 @@ import {
 } from 'openfilm/film';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import type { SourceRange } from '@/lib/media-place';
-import { clearResourceDrag, dragPicture, setResourceDragData, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
-import { keyAction } from '@/lib/keymap-store';
-import { isTypingTarget, Tooltip } from 'openfilm/studio/ui';
+import {
+  clearResourceDrag, dragPicture, keyAction, setResourceDragData, type MediaSources,
+  type ProjectFile as WorkspaceResource,
+} from 'openfilm/studio';
+import { isTypingTarget, PANE_BTN, PANE_ICON, Tooltip } from 'openfilm/studio/ui';
 import { CLEAR, KIND_ICON, MediaPreview } from './MediaPreview';
-import { PANE_BTN, PANE_ICON } from './dock-pane-bar';
 import { ViewerBar } from './ViewerBar';
 
 /** A file's in and out marks (its own seconds), kept while Studio is open: back on a file, its marks are there. */

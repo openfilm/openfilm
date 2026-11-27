@@ -13,8 +13,7 @@
  * worked out, at once, without asking the server again.
  */
 import * as React from 'react';
-import { waveBarPx, waveformColumns } from '@/lib/waveform-columns';
-import { mediaFetch } from '@/lib/media-queue';
+import { mediaFetch, waveBarPx, waveformColumns } from 'openfilm/studio';
 import { useThemeChanges } from 'openfilm/studio/react';
 
 /** A sound's envelope: the whole file's peaks and its length (to turn peak indexes into ms). */

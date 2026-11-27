@@ -8,7 +8,7 @@ import * as React from 'react';
 
 import { projectEvents } from '@/api';
 import { fetchFilmCaptions, requestSubtitleTranscription, type FilmCaptions, type SubtitleTranscribeResult } from 'openfilm/film';
-import { historyMoved } from './project-history';
+import { historyMoved } from 'openfilm/studio';
 
 /** Changes come in bursts (an agent writes several files): one request after they settle. */
 const REFRESH_MS = 250;

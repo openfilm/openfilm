@@ -14,8 +14,7 @@ import {
   FIT_VIEW, fittedSize, isFit, panBy, PictureZoom, shownRect, wheelPx, wheelZoomFactor, ZOOM_SETTLE_MS, zoomAt,
   zoomLayout, zoomMax, type ViewerView, type ViewerZoomStore,
 } from 'openfilm/film';
-import { PANE_BTN } from './dock-pane-bar';
-import { Tooltip } from 'openfilm/studio/ui';
+import { PANE_BTN, Tooltip } from 'openfilm/studio/ui';
 
 type Size = { w: number; h: number };
 

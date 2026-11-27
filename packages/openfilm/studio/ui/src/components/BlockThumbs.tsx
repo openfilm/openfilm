@@ -4,7 +4,7 @@ import { THUMB_CELL_PX } from '@/lib/thumb-cache';
 import { thumbCellStyle } from '@/lib/thumb-cell';
 import { pickShot } from '@/lib/thumb-pick';
 import { parseStripCell, stripCellStyle } from '@/lib/thumb-strips';
-import { retryImage } from '@/lib/retry-image';
+import { retryImage } from 'openfilm/studio';
 
 /** Shares the gesture scale with the thumbnail strips without rendering the whole timeline. */
 export function createThumbZoom() {

@@ -80,6 +80,12 @@ export { filmRefOfLink, referenceOf } from '../lib/own-references.ts';
 /* the film's links: film.html, and the command a link to it stands for */
 export { FILM, filmCommandOf } from '../lib/links.ts';
 
+/* the film's edits as ops (studio/server/ops.mjs, as the server applies them; FilmValue the film they make) */
+export { EditError, applyOps } from '../../../server/ops.mjs';
+export type { FilmValue } from '../../../server/ops.mjs';
+/* a clip's video effects (src/vision-config.mjs): its subject cut out, a face made up, as the picture is analysed */
+export * from '../../../../src/vision-config.mjs';
+
 /* versions: how two films differ, by clip, as a merge, an undo and a version's summary tell it (unitsOf: a film's
    clips and settings each as a unit; alike: one unit the same in two) */
 export { alike, clipsById, filmDiff, unitsOf } from '../../../../src/film-diff.mjs';

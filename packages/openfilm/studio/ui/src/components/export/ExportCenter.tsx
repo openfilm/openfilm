@@ -26,7 +26,7 @@ import {
   type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId,
   type FilmRange, type NleAlpha, type ProjectPart, type ProjectSizes,
 } from 'openfilm/film';
-import { studioHost } from '@/lib/host';
+import { appHost as studioHost } from 'openfilm/studio';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
 import { CustomFrame } from '@/components/FramePicker';
 import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '@/lib/export-range';

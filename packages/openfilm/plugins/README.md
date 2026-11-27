@@ -503,7 +503,16 @@ kind `resourceKindOf`, a sound's waveform `loadWavePeaks`; `project(id).removeFi
 `takeSaved`, and `clipTool`: a clip trimmed, its sound taken out, cropped, cut at its shots or joined), a file dragged
 between Studio's panes or from the computer (`RESOURCE_DRAG_TYPE`, `readResourceDragData`, `setResourceDragData`,
 `isComputerFileDrag`), the voices (`LibraryVoice`, `sampleUrl`, `languageOf`, `voiceLook`), whether Studio is in the
-desktop app (`inApp`), and `ApiError`, what a refused request rejects with. What making media with a model is asked is
+desktop app (`inApp`; `appHost`, the app's bridge as `lib/host` says it: its agents, its chat, its tabs, its folder
+picker), and `ApiError`, what a refused request rejects with. The keys (`keyAction`, `currentKeymap`, `comboOf`,
+`hintOf`, `shortcutHint`), a project's media read as the page can (`mediaFetch`, `mediaImage`, `retryImage`, a
+waveform's columns, a meter's level), its files' facts said (`formatFileSize`, `formatClipDuration`, `proxyText`),
+another project opened (`openProject`), a version put back (`historyMoved`), Saved (`savedSources`, `saveToEntry`) and a
+folder picked (`pickFolder`) are there too; so are the frame the shell holds of the project and what a workbench tells
+it (`Frame`, `Wiring`; `useFrame`, `usePublishWiring`, `useSteady` in `openfilm/studio/react`), its blocks
+(`attachedBlocks`, `blockKey`, `BlockPlace`, `DockRect`, `BlockSizer`), and a dock pane's bar and a top bar button's look
+(`PANE_*`, `TOP_BTN` in `openfilm/studio/ui`). The wiring still names the edit's library panes, which are to become the
+film plugin's own. What making media with a model is asked is
 `openfilm/make`: the kinds made (`MAKE_KINDS`), the shapes (`IMAGE_RATIOS`, `VIDEO_RATIOS`) and lengths (`MAKE_SECONDS`,
 `lengthOf`, `lengthRange`), how a clip is made from what it is given (`VIDEO_MODES`, `modesFor`, `modeOf`), what a model
 makes as its service says (`ModelSpec`), and a run's receipt (`receiptOf`); Node loads it by the same name (the

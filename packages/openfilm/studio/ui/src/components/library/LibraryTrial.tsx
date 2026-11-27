@@ -14,7 +14,7 @@ import { useLanguage, useT } from 'openfilm/studio/react';
 import { TEXT_COMPONENT, builtInItem, BUILT_IN, defaultTextWords, libraryBox, nameOf, pageUrl, previewUrl, templatePreviewUrl, type LibraryItem } from '@/lib/library';
 import { TransitionOnPicture } from './OnPicture';
 import { useAssetPlaybackKey } from './AudioList';
-import { PANE_BAR, PANE_BTN, PANE_ICON } from '../dock-pane-bar';
+import { PANE_BAR, PANE_BTN, PANE_ICON } from 'openfilm/studio/ui';
 
 /* a motion tried again and again: in, a while shown, out */
 const MOTION_SECONDS = 2.6;

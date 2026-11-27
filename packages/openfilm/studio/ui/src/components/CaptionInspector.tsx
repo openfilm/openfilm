@@ -18,7 +18,7 @@ import {
   fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS,
   textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt,
 } from 'openfilm/film';
-import { studioHost } from '@/lib/host';
+import { appHost as studioHost } from 'openfilm/studio';
 import { useLanguage, useT } from 'openfilm/studio/react';
 import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '@/lib/caption-tracks';
 import { joinFontFamily, splitFontFamily } from '@/lib/font-styles';

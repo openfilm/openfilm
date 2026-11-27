@@ -9,7 +9,6 @@
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { BookmarkPlus, ChartSpline, Columns2, ChevronDown, ChevronRight, ClipboardCopy, ClipboardPaste, Diamond, Eye, EyeOff, FolderOpen, Gauge, Layers, LibraryBig, Lock, LockOpen, MessageSquarePlus, Plus, Settings2, Spline, TriangleAlert, Upload } from 'lucide-react';
-import { applyOps } from '../../../server/ops.mjs';
 import { copiedKeys, easeOfBezier, easedMotion, effectsModel, type EffectsChange, keyId, keyedBox, movedKeys, parseKeyId, pastedKeys, poseAt, withoutKeys, type CopiedKeys, type EaseCommand } from '@/lib/motion-keys';
 import type { MotionLanes } from './MotionLanes';
 import type { MotionPathKeys } from './MotionPath';
@@ -20,12 +19,11 @@ import { splitFor, textAnimOf, type TextAnim } from '@/lib/text-animator';
 import { elementModel, elementStatic, elementSubject, readElementMotion, sameElement, writeElementMotion, type ElementCommit } from '@/lib/element-motion';
 import { transformModel, type TransformCommit } from './KeyframesSection';
 import { staticTransform, transformEdits } from '@/lib/clip-transform';
-import type { FilmValue } from '../../../server/ops.mjs';
 import { api, ApiError, projectEvents, type Clip, type Film, type Listing, type MediaMade, type Op, type ProjectSettings, type SavedGroupClip } from '@/api';
 import { CoverDesigner } from './cover/CoverDesigner';
-import { useKeyHint, useLanguage, useT } from 'openfilm/studio/react';
+import { useFrame, useKeyHint, useLanguage, useMediaImages, usePublishWiring, useSteady, useT } from 'openfilm/studio/react';
 import {
-  addCue, animationsOf, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipRef,
+  addCue, animationsOf, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipRef,
   compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick,
   cutMovesOn, declarations, declared, dissolvedOf, editModelOf, EFFECTS, effectsOf, exactRate, FILM,
   FILM_SUBTITLE_LANGUAGES, filmClipKind, filmCommandOf, filmDocLoc, filmFrameBox, filmRefOfLink, filmShape,
@@ -41,14 +39,16 @@ import {
   withDeclarations, withEffects, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords,
   writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts,
   type ClipFrameSource, type CoverList, type EditMode, type EffectProp, type FilmBox, type FilmDoc, type FilmFrameId,
-  type FilmInfo, type FilmOverride, type FilmRange, type KeyedProp, type MediaFacts, type MgTransform, type Motion,
-  type MotionProp, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset,
-  type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry,
+  type FilmInfo, type FilmOverride, type FilmRange, type FilmValue, type KeyedProp, type MediaFacts, type MgTransform,
+  type Motion, type MotionProp, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport,
+  type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry,
   type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan,
 } from 'openfilm/film';
 import {
-  isComputerFileDrag, parseLink, resourceKindOf, type LibraryVoice, type MediaSources,
-  type ProjectFile as WorkspaceResource, type Ref as StudioRef, type Reference, type ResourceDragItem,
+  appHost as studioHost, attachedBlocks, blockKey, comboOf, currentKeymap, factsOfProbe, isComputerFileDrag, keyAction,
+  parseCombo, parseLink, resourceKindOf, savedSources, saveToEntry, srcHitsAsset, type BlockPlace, type BlockRoom,
+  type BlockSizer, type Command as StudioCommand, type DockRect, type LibraryVoice, type MediaSources,
+  type ProjectFile as WorkspaceResource, type Ref as StudioRef, type Reference, type ResourceDragItem, type StageBox,
   type VoiceAccess, type VoiceSpeech,
 } from 'openfilm/studio';
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '@/editor/use-film';
@@ -65,8 +65,10 @@ import { ClipMotionSection, type ClipMotionHost } from '@/components/ClipMotionS
 import { TemplatePicker } from '@/components/TemplatePicker';
 import { organizeTracks } from '@/lib/organize-tracks';
 import { useAgentWorking } from '@/lib/agent-working';
-import { comboOf, parseCombo } from '@/lib/keymap';
-import { currentKeymap, keyAction } from '@/lib/keymap-store';
+import {
+  ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
+  MIN_VIEWER, PANE_BAR, PANE_BTN_ON, PANE_TOGGLE, PANE_TOGGLE_ICON, Tooltip, TOP_BTN, type ContextMenuEntry,
+} from 'openfilm/studio/ui';
 import { attrsOf, pasteAttrs, type AttrGroup, type CopiedAttrs } from '@/lib/clip-attrs';
 import { cutPoints, nextCut } from '@/lib/timeline-nav';
 import { anyLocked, lockedEdits } from '@/lib/track-lock';
@@ -78,7 +80,6 @@ import { LibraryTrial, type TemplatePreviewState } from '@/components/library/Li
 import { useLibraryGeneration } from '@/components/library/useLibraryGeneration';
 import { hugText } from '@/lib/text-box';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '@/lib/film-clip-edits';
-import { useMediaImages } from '@/lib/media-queue';
 import { readTimelinePrefs, switchesOf } from '@/lib/timeline-prefs';
 import { planRetime, planSpeeds, retimeRange, retimeVtt, slowestSpeeds } from '@/lib/clip-retime';
 import { canChangeSpeed } from '@/lib/clip-speed';
@@ -96,12 +97,6 @@ import { versionOf } from '@/lib/thumb-versions';
 import { droppedOverrides, overrideTarget, undoneFields, type DroppedEdits, type PersonEdit } from '@/lib/dropped-overrides';
 import { canvasFor, firstPictureSize, fitToCanvas } from '@/lib/canvas-fit';
 import { positionOf } from '@/lib/stage-crop';
-import { factsOfProbe, srcHitsAsset } from '@/lib/workspace-resources';
-import {
-  ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
-  MIN_VIEWER, Tooltip, type ContextMenuEntry,
-} from 'openfilm/studio/ui';
-import { studioHost, type StageBox, type StudioCommand } from '../lib/host';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '@/lib/chat-marks';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
@@ -114,10 +109,6 @@ import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type
 const shotLength = (g: GradedClip) => g.length ?? (g.time?.length === 2 ? (g.time[1]! - g.time[0]!) / (g.speed || 1) : Infinity);
 
 import { useFilmSubtitles } from '@/lib/use-film-subtitles';
-import type { BlockPlace } from '@/lib/workspaces';
-import type { DockRect } from '@/lib/workspace-dock';
-import type { BlockRoom, BlockSizer } from '@/lib/workspace-preview';
-import { PANE_BAR, PANE_BTN_ON, PANE_TOGGLE, PANE_TOGGLE_ICON } from './dock-pane-bar';
 import { MotionPanel } from './MotionPanel';
 import { LayersPanel } from './LayersPanel';
 import type { LayerRow, LayerSelection } from '@/lib/layers-tree';
@@ -155,9 +146,7 @@ import { idsIn, pastedElsewhere, pastedPage, withoutPaste, withPaste, type Paste
 import { pasteTargets, targetById } from '@/lib/layer-paste-target';
 import { PropertiesSection, type PropsHost } from './PropertiesSection';
 import type { LayerPropsActions } from './FilmInspector';
-import { savedSources } from '@/lib/saved';
 import { useRecorder } from './RecordPane';
-import { saveToEntry } from '@/lib/library-places';
 import { deliveryGainDb, deliveryLoudness, onDeliveryLoudness } from '@/lib/delivery-loudness';
 import { groupInsertAt, groupInsertOps, keyframesOps } from '@/lib/saved-insert';
 import { pageClips, pageMayHave, similarEdits } from '@/lib/similar-layers';
@@ -167,7 +156,6 @@ import { nextOverrides, overrideOf, type OverrideGeometry, type OverrideTarget }
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
 import { blocks, chat, onCommand, openSettings, provide } from '@/studio';
-import { attachedBlocks, blockKey, TOP_BTN, useFrame, usePublishWiring, useSteady } from '@/studio/internal';
 
 /** How far a caption track's translation sits above it (% of the frame): about a line. */
 const TRANSLATION_LIFT_PCT = 7;

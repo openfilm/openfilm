@@ -16,9 +16,7 @@ import {
 import type { ContextMenuEntry } from 'openfilm/studio/ui';
 import type { FilmDoc, StageElement } from 'openfilm/film';
 import type { OverrideGeometry } from '@/lib/film-overrides';
-import { shortcutHint } from '@/lib/shortcut-hint';
-import { hintOf } from '@/lib/keymap';
-import { currentKeymap, MAC } from '@/lib/keymap-store';
+import { currentKeymap, hintOf, MAC, shortcutHint } from 'openfilm/studio';
 import type { AlignEdge } from '@/lib/stage-gesture';
 import { recoverableLayers, type RecoverableLayer } from '@/lib/stage-layers';
 

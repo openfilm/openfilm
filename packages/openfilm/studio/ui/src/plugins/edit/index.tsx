@@ -3,12 +3,12 @@
  * same one, as the edit's own code draws Motion): Studio's shell loads it as it does a workbench anyone made
  * (components/surfaces elementTag, src/skills.mjs elementIn) and puts one where the page's panels are, and what is
  * drawn in it is the edit's own. It is told the project by its `project-id`, and reaches Studio through its public
- * interface (`openfilm/studio`) and, for what only the edit needs of the shell, studio/internal.
+ * interface (`openfilm/studio`, its React layer and controls), as any workbench does.
  */
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ProjectView } from '../../components/ProjectView';
-import { openProject } from '../../lib/navigate';
+import { openProject } from 'openfilm/studio';
 
 export default class EditWorkbench extends HTMLElement {
   #root: Root | null = null;

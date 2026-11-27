@@ -1,15 +1,9 @@
 import * as React from 'react';
 import { Eye, RotateCcw } from 'lucide-react';
 import {
-  BEAUTY_KEYS,
-  VISION_PROPERTIES,
-  hasBeauty,
-  hasVideoEffects,
-  videoEffects,
-  type BeautyKey,
-  type VideoEffects,
-} from '../../../../src/vision-config.mjs';
-import { usePreviewPrefs, writeEffectPreviewMode, type EffectPreviewMode } from 'openfilm/film';
+  BEAUTY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_PROPERTIES, writeEffectPreviewMode,
+  type BeautyKey, type EffectPreviewMode, type VideoEffects,
+} from 'openfilm/film';
 import type { PreviewRenderControl } from '@/editor/use-preview-renders';
 import { PreviewRenderControls } from './PreviewRenderControls';
 import { useT } from 'openfilm/studio/react';

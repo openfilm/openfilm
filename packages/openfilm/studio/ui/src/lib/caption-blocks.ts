@@ -11,10 +11,9 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { applyOps } from '../../../server/ops.mjs';
 import {
-  cuePlain, cueRule, keepApart, regionSettings, setCueRule, shifted, splitCue, withSettings, type TimelineBlock,
-  type TimelineTrack, type Vtt, type VttCue,
+  applyOps, cuePlain, cueRule, keepApart, regionSettings, setCueRule, shifted, splitCue, withSettings,
+  type TimelineBlock, type TimelineTrack, type Vtt, type VttCue,
 } from 'openfilm/film';
 import type { Op } from '../api.ts';
 

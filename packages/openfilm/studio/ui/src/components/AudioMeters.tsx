@@ -9,9 +9,7 @@
 import * as React from 'react';
 
 import { useT, useThemeChanges } from 'openfilm/studio/react';
-import {
-  channelLevel, fallTo, formatDb, holdPeak, meterPosition, METER_FLOOR_DB, METER_MARKS, type HeldPeak,
-} from '@/lib/audio-levels';
+import { channelLevel, fallTo, formatDb, holdPeak, METER_FLOOR_DB, METER_MARKS, meterPosition, type HeldPeak } from 'openfilm/studio';
 import { mediaButton, type MixSamples } from 'openfilm/film';
 
 export const AUDIO_METERS_WIDTH = 44;

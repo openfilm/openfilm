@@ -33,7 +33,6 @@
  * point winning. What is written is always film.html: a clip's `box`, a page's `overrides`, through the callbacks.
  */
 import * as React from 'react';
-import { keyAction } from '@/lib/keymap-store';
 import { doubleClickAim, keepPress, type Press } from '@/lib/double-press';
 
 import { ContextMenu, inHostPanel, type ContextMenuEntry } from 'openfilm/studio/ui';
@@ -72,10 +71,9 @@ import type { MaskSession } from '@/lib/stage-mask';
 import { MASK_SHAPES, maskOf, type MaskShape } from '@/lib/clip-mask';
 import { MaskGlyph } from '@/components/inspector-look';
 import { layerTarget } from '@/lib/stage-layers';
-import type { StageBox } from '@/lib/host';
 import { samePictureMarks, type PictureMarks } from '@/lib/chat-marks';
 import { trackLockedAt } from '@/lib/track-lock';
-import { peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE } from 'openfilm/studio';
+import { keyAction, peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE, type StageBox } from 'openfilm/studio';
 
 export type { LayerGeometry } from '@/lib/stage-gesture';
 

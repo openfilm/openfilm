@@ -26,3 +26,6 @@ export { inHostPanel, isTextField, isTypingTarget } from '@/components/typing-ta
    it; a service's mark */
 export { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '@/components/generation-style';
 export { ProviderMark } from '@/components/settings/ProviderMark';
+/* a pane's bar in the dock (its title, its buttons, its toggle), and a button of the top bar */
+export { PANE_BAR, PANE_BTN, PANE_BTN_ON, PANE_ICON, PANE_TITLE, PANE_TOGGLE, PANE_TOGGLE_ICON } from '@/components/dock-pane-bar';
+export { TOP_BTN } from '@/shell/top-bar';

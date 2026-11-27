@@ -74,20 +74,18 @@ import {
   type TransitionKind,
 } from 'openfilm/film';
 import { CcMark } from './CcMark';
-import type { ActionId } from '@/lib/keymap';
-import { currentKeyPrefs, keyAction } from '@/lib/keymap-store';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '@/lib/track-heights';
 import type { Op } from '@/api';
 import type { ClipEdit } from '@/lib/film-clip-edits';
 import { canReplace } from '@/lib/clip-replace';
 import {
-  computerFileDragItem, hideDragPicture, isComputerFileDrag, peekResourceDrag, readResourceDragData,
-  RESOURCE_DRAG_TYPE, type Ref as StudioRef, type ResourceDragItem,
+  computerFileDragItem, currentKeyPrefs, hideDragPicture, isComputerFileDrag, keyAction, peekResourceDrag,
+  readResourceDragData, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId, type Ref as StudioRef,
+  type ResourceDragItem,
 } from 'openfilm/studio';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '@/lib/thumb-frame';
 import { THUMB_CELL_PX } from '@/lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '@/lib/timeline-prefs';
-import { STUDIO_REF_TYPE } from '@/lib/host';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '@/lib/chat-marks';
 import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '@/lib/timeline-nav';
 import {

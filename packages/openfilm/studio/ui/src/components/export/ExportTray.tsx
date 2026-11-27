@@ -5,7 +5,7 @@ import { Popover } from 'openfilm/studio/ui';
 
 import { projectEvents, studioConnection } from '@/api';
 import { useT } from 'openfilm/studio/react';
-import { studioHost } from '@/lib/host';
+import { appHost as studioHost } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,
