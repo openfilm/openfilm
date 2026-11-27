@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isProjectFolder, projectAround, projectMarks } from './project-folder.mjs';
+import { isProjectFolder, outerProject, projectAround, projectMarks, projectParts } from './project-folder.mjs';
 
 test('a project is a folder Studio has (its id) or one holding a film; the one around a folder is the nearest above', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-project-folder-'));
@@ -58,4 +58,32 @@ test('what marks a project besides its id is what the installed plugins open: no
   /* OpenFilm's own: the edit opens film.html, the canvas its board */
   delete process.env.OPENFILM_PLUGINS;
   assert.deepEqual(projectMarks(), ['.film/canvas.json', 'film.html']);
+});
+
+test('a project in a folder a plugin says holds parts of the project around it is a part of that one, out to the outermost', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-project-parts-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  /* OpenFilm's own: the film library says a compound clip's film and a cover are parts of the film's project */
+  assert.deepEqual(projectParts(), ['covers', 'parts']);
+  const film = join(root, 'film');
+  const part = join(film, 'parts', 'shot');
+  const inner = join(part, 'parts', 'detail');
+  for (const dir of [film, part, inner, join(film, 'covers', 'square'), join(film, 'scenes', 'one')]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'film.html'), '<!doctype html>');
+  }
+  assert.equal(outerProject(part), film);
+  assert.equal(outerProject(inner), film, 'a part of a part is the outermost project\'s');
+  assert.equal(outerProject(join(film, 'covers', 'square')), film);
+  /* a project in another folder of it is its own, as is one whose parent holds no project */
+  assert.equal(outerProject(join(film, 'scenes', 'one')), join(film, 'scenes', 'one'));
+  assert.equal(outerProject(film), film);
+  const loose = join(root, 'loose', 'parts', 'x');
+  mkdirSync(loose, { recursive: true });
+  writeFileSync(join(loose, 'film.html'), '<!doctype html>');
+  assert.equal(outerProject(loose), loose);
+  /* no plugin saying so: no parts */
+  const none = join(root, 'no-plugins');
+  mkdirSync(none);
+  assert.deepEqual(projectParts(none), []);
 });

@@ -9,7 +9,7 @@
  * its pictures in one beside the page.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { readManifest } from './plugin-manifest.mjs';
 import { pluginsDir } from './plugins-dir.mjs';
 
@@ -20,6 +20,19 @@ export const PROJECT_ID_FILE = join(PROJECT_DIR, 'id');
 
 /** @type {Map<string, string[]>} by plugins' folder, the files that make a folder a project */
 const marksIn = new Map();
+/** @type {Map<string, string[]>} by plugins' folder, the folders of a project that are parts of it */
+const partsIn = new Map();
+
+/** What the installed plugins' manifests say under `key` of OpenFilm's part, each list once. @param {string} dir @param {string} key */
+function declared(dir, key) {
+  /** @type {string[]} */
+  let ids = [];
+  try { ids = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* no folder: none */ }
+  return ids.flatMap((id) => {
+    const said = readManifest(join(dir, id))?.manifest?.openfilm?.[key];
+    return Array.isArray(said) ? said : [];
+  });
+}
 
 /**
  * The files whose being in a folder makes it a project: what the installed plugins open (their manifests' `opens`),
@@ -29,14 +42,7 @@ const marksIn = new Map();
 export function projectMarks(dir = pluginsDir()) {
   let marks = marksIn.get(dir);
   if (!marks) {
-    /** @type {string[]} */
-    let ids = [];
-    try { ids = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* no folder: none */ }
-    const opens = ids.flatMap((id) => {
-      const said = readManifest(join(dir, id))?.manifest?.openfilm?.opens;
-      return Array.isArray(said) ? said : [];
-    });
-    marks = [...new Set(opens.filter((path) => typeof path === 'string' && path !== '' && !/[*?[\]{}]/.test(path)
+    marks = [...new Set(declared(dir, 'opens').filter((path) => typeof path === 'string' && path !== '' && !/[*?[\]{}]/.test(path)
       && !/^[/\\]/.test(path) && !path.split('/').includes('..')))].sort();
     marksIn.set(dir, marks);
   }
@@ -47,6 +53,34 @@ export function projectMarks(dir = pluginsDir()) {
 export function isProjectFolder(dir) {
   return Boolean(statSync(join(dir, PROJECT_ID_FILE), { throwIfNoEntry: false })?.isFile())
     || projectMarks().some((mark) => existsSync(join(dir, mark)));
+}
+
+/**
+ * The folders of a project that are parts of it, as the installed plugins say (their manifests' `parts`, each a folder
+ * of it and `/*`: `parts/*` is every folder in its parts/): a compound clip's film, a cover, each a project folder of
+ * its own (it holds a film) and still the project's. Read once for each plugins' folder.
+ * @param {string} [dir] the plugins' folder
+ */
+export function projectParts(dir = pluginsDir()) {
+  let parts = partsIn.get(dir);
+  if (!parts) {
+    parts = [...new Set(declared(dir, 'parts').filter((part) => typeof part === 'string' && /^[^/\\*?[\]{}.][^/\\*?[\]{}]*\/\*$/.test(part))
+      .map((part) => part.slice(0, -2)))].sort();
+    partsIn.set(dir, parts);
+  }
+  return parts;
+}
+
+/**
+ * The project a folder is a part of (in a folder a plugin says holds parts of the project around it), out to the
+ * outermost; the folder itself when it is none's. The projects list shows that one, not its parts.
+ * @param {string} folder
+ */
+export function outerProject(folder) {
+  const parts = projectParts();
+  let at = resolve(folder);
+  while (parts.includes(basename(dirname(at))) && isProjectFolder(dirname(dirname(at)))) at = dirname(dirname(at));
+  return at;
 }
 
 /** The project `from` is in: it, or the nearest folder above it that is one; null when none is. @param {string} from */

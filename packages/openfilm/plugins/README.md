@@ -17,8 +17,8 @@ my-plugin/
   plugin.json       its manifest: `$schema`, `name` (lowercase letters, digits, `.` and `-`), `version`, `description`,
                     `author`, `license`, `repository`, `keywords`; and under `extensions["dev.openfilm"]` how people see
                     it (`title`, `summary`, `icon`, by language; its category and profile), `requires`, `workbench`,
-                    `tab`, `blocks`, `opens`, where the page has its workbench (`start`, `view`, `kept`, `web`) and
-                    `permissions`, below
+                    `tab`, `blocks`, `opens`, `parts`, where the page has its workbench (`start`, `view`, `kept`, `web`)
+                    and `permissions`, below
   skills/<name>/    its skills, each a folder with a SKILL.md (front matter with `name` and `description`, then the way
                     to work): what an agent is taught. The one named as the plugin is what an agent is taught it by
   mcp.json          its MCP servers (optional), below
@@ -50,6 +50,13 @@ A folder with only a SKILL.md at its top is a skill, not a plugin (Agent Skills)
 `openfilm.json` beside it, with the same fields. A plugin made for another agent is read too, for what it gives any
 agent: an Agent Plugin without OpenFilm's namespace, or a Claude Code (`.claude-plugin/plugin.json`) or Codex
 (`.codex-plugin/plugin.json`) one, its skills and MCP servers given to OpenFilm's agents as theirs.
+
+What makes a folder a project is the plugins' to say too. A folder Studio gave an id is one; so is a folder that holds a
+file an installed plugin `opens`, named as a plain path (the edit opens `film.html`, so a film cloned from anywhere is
+a project before Studio has shown it; a pattern such as `stage/**` marks nothing). `parts`, a list of a project's
+folders each written `<folder>/*`, says that a project in one of those folders is a part of the project around it, and
+listed with it, not on its own (the film library's `["parts/*", "covers/*"]`: a compound clip's film, a cover). With no
+plugin, Studio's id alone makes a project.
 
 Put it in your Skills folder (`~/Movies/OpenFilm/Skills` on macOS, `~/Videos/OpenFilm/Skills` elsewhere; `OPENFILM_SKILLS`
 names another), or in a project's `skills/` folder to keep it with that project. Studio's Community window (the OpenFilm

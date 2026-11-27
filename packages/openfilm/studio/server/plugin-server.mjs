@@ -17,6 +17,8 @@
  *   the library     libraryIndex (the Library's items: the editor's own and the Community's), resolveLibraryId (an
  *                   item by its place or its name in the Community), refreshCommunity (the Community's catalog read again)
  *   answering       HttpError, json, readJson (http.mjs)
+ *   its list        writeProjectFacts(root, facts, of): what it learnt of the project for the projects list (the film's
+ *                   length, `duration`), told while the files it learnt it from (`of`, each with its stat then) are unchanged
  *   commands        OPENFILM_BIN, the `openfilm` command's own file: run with Node (`process.execPath`) in a project,
  *                   it is this Studio's OpenFilm's command
  *
@@ -36,6 +38,7 @@ export { readMade as readMediaMade } from './media-made.mjs';
 export { sharedHome } from '../../src/locations.mjs';
 export { HttpError, json, readJson } from './http.mjs';
 export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';
+export { writeProjectFacts } from './project-facts.mjs';
 
 export const OPENFILM_BIN = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));
 

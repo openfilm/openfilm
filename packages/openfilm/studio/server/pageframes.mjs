@@ -22,6 +22,7 @@ import { browserCopies, filmVideos, madeCopy } from '../../src/seekable.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { inProject } from './files.mjs';
+import { writeProjectFacts } from './project-facts.mjs';
 
 /**
  * How many pages are kept open, the least recently used closed past it: a film's pages are asked for their posters,
@@ -187,8 +188,9 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
     /* its facts, learnt on the way: the editor asks them of every page, and need not have it opened again for them */
     if (facts && current && rel !== FILM_PAGE && !tweaks) await keepFacts(root, rel, { facts }, deps).catch(() => {});
     if (rel === FILM_PAGE) {
-      /* the whole film's length, learnt on the way: the projects list shows it (projects.mjs filmDuration) */
-      if (Number.isFinite(duration)) await writeAtomic(join(root, TOOL_DIR, 'cache', FILM_DURATION), JSON.stringify({ film: `${info.mtimeMs}:${info.size}`, duration }));
+      /* the whole film's length, learnt on the way: the projects list shows it while film.html is as it was then
+         (project-facts.mjs) */
+      if (Number.isFinite(duration)) await writeProjectFacts(root, { duration }, { [FILM_FILE]: info });
       /* the film's poster, kept as its last whatever film.html becomes (filmPoster) */
       if (ms < 0 && w === POSTER_W) await writeAtomic(join(root, TOOL_DIR, 'cache', FILM_POSTER), jpeg);
     }
@@ -286,7 +288,6 @@ export function warmFilmPoster(root, base) {
 }
 
 /** Where the whole film's length is kept, in `.film/cache/`: `{ film: '<film.html mtime>:<size>', duration }`. */
-export const FILM_DURATION = 'film-duration.json';
 
 /** The page `rel` of the folder served at `base`, on the film's origin. */
 const pageUrl = (/** @type {string} */ base, /** @type {string} */ rel) => `${base.replace(/\/$/, '')}/${rel.split('/').map(encodeURIComponent).join('/')}`;

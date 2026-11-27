@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStudio } from './server.mjs';
+import { writeProjectFacts } from './project-facts.mjs';
 
 let studio, scratch;
 before(async () => {
@@ -76,8 +77,7 @@ test('the film\'s length is listed once Studio has learnt it, and only while fil
   assert.equal((await api('projects')).body.projects.find((p) => p.id === project.id).duration, undefined);
   writeFileSync(film, JSON.stringify({ stage: { w: 1920, h: 1080 }, tracks: [] }));
   const stat = statSync(film);
-  mkdirSync(join(project.path, '.film', 'cache'), { recursive: true });
-  writeFileSync(join(project.path, '.film', 'cache', 'film-duration.json'), JSON.stringify({ film: `${stat.mtimeMs}:${stat.size}`, duration: 12.5 }));
+  await writeProjectFacts(project.path, { duration: 12.5 }, { 'film.html': stat });
   assert.equal((await api('projects')).body.projects.find((p) => p.id === project.id).duration, 12.5);
   writeFileSync(film, JSON.stringify({ stage: { w: 640, h: 360 }, tracks: [{ clips: [] }] }));
   assert.equal((await api('projects')).body.projects.find((p) => p.id === project.id).duration, undefined);

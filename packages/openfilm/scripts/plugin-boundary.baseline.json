@@ -41,7 +41,6 @@
   "studio/server/person-merge-worker.mjs",
   "studio/server/preview-cache.mjs",
   "studio/server/project-presence.mjs",
-  "studio/server/projects.mjs",
   "studio/server/render-worker.mjs",
   "studio/server/saved.mjs",
   "studio/server/server.mjs",
