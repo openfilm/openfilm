@@ -9,9 +9,9 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import { UsageError } from '../../src/shared.mjs';
 import { findBlender, renderWithBlender } from './blender.mjs';
 import { RUN, command, projectHere, shotOf } from './shots.mjs';
+import { UsageError } from 'openfilm/plugin-command';
 
 const HELP = `${RUN} stage blend <shot> [--open]
 

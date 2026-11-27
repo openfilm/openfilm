@@ -8,10 +8,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { OPENFILM_BIN } from 'openfilm/plugin-server';
 import { copyLib } from './shots.mjs';
 
-const OPENFILM = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));
 const NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** The newest change to a shot's files and the project's stage/lib, in ms. @param {string} root @param {string} name */
@@ -30,7 +29,7 @@ function changed(root, name) {
 /** Run `openfilm <args…>` in the project, against this Studio. @param {string} cwd @param {string[]} args @param {string} port */
 function run(cwd, args, port) {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [OPENFILM, ...args], { cwd, env: { ...process.env, OPENFILM_STUDIO_PORT: port, OPENFILM_PROJECT: cwd }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [OPENFILM_BIN, ...args], { cwd, env: { ...process.env, OPENFILM_STUDIO_PORT: port, OPENFILM_PROJECT: cwd }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });

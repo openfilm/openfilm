@@ -7,8 +7,8 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { UsageError } from '../../src/shared.mjs';
 import { PLUGIN, RUN, command, projectHere } from './shots.mjs';
+import { UsageError } from 'openfilm/plugin-command';
 
 const HELP = `${RUN} stage models [name…]
 

@@ -14,9 +14,14 @@
  * workbench's own, wherever it is reached from: a workbench importing it by path walks through a door as well.
  *
  * The rest (src/, studio/server/, bin/): the kernel's files that know the film, those importing its reading and writing
- * (film-doc, timeline, closure, ops, person-merge, film-diff, render, look, host), which the film library will hold or
- * hook in; and the kernel's files naming a workbench by its id. And the plugins' own folders (`plugins/<id>/`): the
- * kernel's files they import by path, which they may not once each is a package of its own.
+ * (film-doc, timeline, closure, ops, person-merge, film-diff, render, look, host, and film-core, the public face of
+ * the film's Node code), which the film library will hold or hook in; and the kernel's files naming a workbench by
+ * its id. And the plugins' own folders (`plugins/<id>/`): the kernel's files they import by path, which they may not
+ * once each is a package of its own.
+ *
+ * An import is read as the bundler and Node read it: a query (`?raw`, `?url`) names the same file. A file named by its
+ * place beside the code (`new URL('../x', import.meta.url)`: a worker, a file or folder it reads or runs) is reached
+ * by path as well, as a door or a plugin's import.
  *
  * `--baseline` writes what may be today (plugin-boundary.baseline.json), which plugin-boundary.test.mjs holds the code
  * to: each set may shrink, never grow. Write it again once one shrank.
@@ -45,12 +50,21 @@ function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext) {
   return out;
 }
 
+const URL_PLACE = /new\s+URL\(\s*['"](\.{1,2}\/[^'"]*)['"]\s*,\s*import\.meta\.url\s*\)/g;
 const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"]/g;
 /** What a file imports, as written: its code's, not its comments' (a JSDoc type's `import()` is no dependency). */
-const importsOf = (/** @type {string} */ file) => [...readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]);
+const importsOf = (/** @type {string} */ file) => [...code(file).matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]);
+/** A file's code, its block comments taken out. */
+const code = (/** @type {string} */ file) => readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+/** The files and folders a file names by their place beside it (`new URL('./x', import.meta.url)`), where they are. */
+const placesOf = (/** @type {string} */ file) => [...code(file).matchAll(URL_PLACE)]
+  .map((m) => resolve(dirname(file), m[1].replace(/[?#].*$/, ''))).filter((p) => existsSync(p));
+/** What a file reaches by path: what it imports and the places it names. */
+const pathsOf = (/** @type {string} */ file) => [...importsOf(file).map((spec) => resolveImport(file, spec)), ...placesOf(file)];
 
 /** The file an import names, from `from`; null for a package (react, lucide-react…) or what is not there. */
 function resolveImport(/** @type {string} */ from, /** @type {string} */ spec) {
+  spec = spec.replace(/\?.*$/, '');
   let base;
   if (spec.startsWith('@/')) base = join(UI, spec.slice(2));
   else if (spec.startsWith('.')) base = resolve(dirname(from), spec);
@@ -121,10 +135,7 @@ const page = workbenches.map((name) => {
   /* the doors: the kernel's files it imports directly, not public: the shell's page code, and code Node runs too */
   const doors = new Set(/** @type {string[]} */ ([]));
   for (const f of mine) {
-    for (const spec of importsOf(f)) {
-      const to = resolveImport(f, spec);
-      if (to && !isPublic(to) && (shell.has(to) || !isPage(to))) doors.add(to);
-    }
+    for (const to of pathsOf(f)) if (to && !isPublic(to) && (shell.has(to) || !isPage(to))) doors.add(to);
   }
   return { name, own: own.length, ownLines: lines(own), doors: [...doors].map(rel).sort() };
 });
@@ -134,7 +145,8 @@ const unreached = uiAll.filter((f) => !shell.has(f) && !by.has(f));
 
 /* ── the rest of the kernel ──────────────────────────────────────────────── */
 
-const FILM = /(^|\/)(film-doc|timeline|closure|ops|person-merge|film-diff|render|look|host)\.mjs$/;
+/* the film's reading and writing, and film-core.mjs, their public face for plugins' Node code (`openfilm/film-core`) */
+const FILM = /(^|\/)(film-doc|film-core|timeline|closure|ops|person-merge|film-diff|render|look|host)\.mjs$/;
 const kernel = [...sources(join(PKG, 'src'), /\.mjs$/), ...sources(join(PKG, 'studio', 'server'), /\.mjs$/), ...sources(join(PKG, 'bin'), /\.mjs$/)];
 const knowsFilm = kernel.filter((f) => !FILM.test(rel(f)) && importsOf(f).some((spec) => { const to = resolveImport(f, spec); return Boolean(to && FILM.test(rel(to))); }));
 /* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame) */
@@ -147,17 +159,17 @@ const namesWorkbench = [...kernel, ...uiAll.filter((f) => shell.has(f))].flatMap
 
 /* ── the plugins' own folders: what of the kernel's insides they import (none, once each is a package of its own) ── */
 
-const pluginFolders = readdirSync(join(PKG, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+const PLUGINS = join(PKG, 'plugins');
+const pluginFolders = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 /** @type {Record<string, string[]>} by plugin, the kernel's files its own code imports by path (a public module, `openfilm/…`, is no path) */
 const pluginImports = {};
 for (const id of pluginFolders) {
   const own = sources(join(PKG, 'plugins', id), /\.(mjs|js|ts|tsx)$/);
   const used = new Set(/** @type {string[]} */ ([]));
   for (const f of own) {
-    for (const spec of importsOf(f)) {
-      const to = resolveImport(f, spec);
-      if (to && !to.startsWith(join(PKG, 'plugins') + sep)) used.add(rel(to));
-    }
+    /* the plugins' folder itself is no kernel's either (the stage's lib/stage.js, copied into a project's stage/lib/,
+       names the project's folder as `../../`) */
+    for (const to of pathsOf(f)) if (to && to !== PLUGINS && !to.startsWith(PLUGINS + sep)) used.add(rel(to));
   }
   if (used.size) pluginImports[id] = [...used].sort();
 }

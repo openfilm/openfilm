@@ -6,5 +6,5 @@
  */
 export { history } from './history.mjs';
 
-/** @returns {Record<string, import('../../studio/server/plugin-servers.mjs').PluginHandler>} */
+/** @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
 export default () => ({});

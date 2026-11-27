@@ -10,9 +10,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { launch, serve } from '../../src/host.mjs';
-import { ffmpeg, kill } from '../../src/shared.mjs';
 import { PLUGIN } from './shots.mjs';
+import { ffmpeg, kill, launch, serve } from 'openfilm/plugin-command';
 
 /**
  * Blender's program on this computer, or null: OPENFILM_BLENDER when set, else where it is installed (the newest

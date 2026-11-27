@@ -8,5 +8,11 @@
     "balance": "bin/balance.mjs",
     "match": "bin/match.mjs",
     "filter": "bin/filter.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "openfilm": "workspace:*"
   }
 }

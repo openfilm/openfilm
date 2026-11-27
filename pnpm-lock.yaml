@@ -216,7 +216,11 @@ importers:
         specifier: workspace:*
         version: link:../..
 
-  packages/openfilm/plugins/color: {}
+  packages/openfilm/plugins/color:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../..
 
   packages/openfilm/plugins/edit:
     devDependencies:
@@ -228,7 +232,11 @@ importers:
 
   packages/openfilm/plugins/screening: {}
 
-  packages/openfilm/plugins/stage: {}
+  packages/openfilm/plugins/stage:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../..
 
   packages/shared:
     dependencies:

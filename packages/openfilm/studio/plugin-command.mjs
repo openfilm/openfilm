@@ -11,6 +11,28 @@
  *                              it takes, and its answer
  *   agentWho(env)              who runs the command, when an agent does: `{ agent, session? }`, as what it adds is marked
  *   UsageError                 thrown for a command used wrongly
+ *   projectAround(folder)      the project a folder is in: it, or the nearest folder above it that is one; null
+ *   lookProject, runLook       a plugin's look run as the convention says (`openfilm <plugin> look …`): the project it
+ *                              works on, and the look given what was asked (LookArgs), its findings printed
+ *   launch, serve, open        a browser launched as OpenFilm draws films, a film's folder served to it, and a film
+ *                              opened in one once it is ready (host.mjs; shared.mjs's open)
+ *   render(args, opts)         a film rendered to a video, as `openfilm render` renders one (render.mjs)
+ *   mediaFacts(file)           a media file's facts, as ffprobe tells them: its length, its picture's size, its sound
+ *   ffmpeg(args, opts), kill   ffmpeg run (a time limit, a folder, its frames counted), a process stopped with its children
+ *   OPENFILM_BIN               the `openfilm` command's own file: run with Node (`process.execPath`), it is this
+ *                              OpenFilm's command, whichever way `openfilm` is typed here
+ *
+ * What a command reads or changes of the film itself is `openfilm/film-core`'s.
  */
+import { fileURLToPath } from 'node:url';
+
 export { agentWho, ensureStudio, post } from './client.mjs';
-export { UsageError } from '../src/shared.mjs';
+export { UsageError, ffmpeg, kill, open } from '../src/shared.mjs';
+export { projectAround } from '../src/project-folder.mjs';
+export { lookProject, runLook } from '../src/plugin-look.mjs';
+export { launch, mediaFacts, serve } from '../src/host.mjs';
+export { render } from '../src/render.mjs';
+
+export const OPENFILM_BIN = fileURLToPath(new URL('../bin/openfilm.mjs', import.meta.url));
+
+/** @typedef {import('../src/plugin-look.mjs').LookArgs} LookArgs   what `openfilm <plugin> look …` was asked */

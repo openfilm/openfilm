@@ -8,12 +8,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import { render } from '../../src/render.mjs';
-import { UsageError } from '../../src/shared.mjs';
-import { launch, serve } from '../../src/host.mjs';
 import { blenderVersion, findBlender, renderWithBlender } from './blender.mjs';
 import { passPage } from './passes.mjs';
 import { RUN, command, projectHere, shotOf } from './shots.mjs';
+import { launch, render, serve, UsageError } from 'openfilm/plugin-command';
 
 const HELP = `${RUN} stage render <shot> [a-b] [--depth] [--pose] [--still] [--fps 24] [--engine blender [--cycles] [--samples n]]
 

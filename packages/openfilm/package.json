@@ -43,8 +43,10 @@
     "./service": "./studio/server/providers/service.mjs",
     "./plugin-server": "./studio/server/plugin-server.mjs",
     "./plugin-command": "./studio/plugin-command.mjs",
+    "./film-core": "./src/film-core.mjs",
     "./desktop-account": "./studio/server/account.mjs",
     "./color": "./src/color/index.mjs",
+    "./color/transforms/*": "./src/color/transforms/*",
     "./film": "./studio/ui/src/film/model.ts",
     "./make": "./studio/ui/src/lib/make.ts",
     "./studio-ui/*": "./studio/ui/src/*",
@@ -74,6 +76,7 @@
     "studio/server/**/*.js",
     "!studio/server/**/*.test.mjs",
     "studio/client.mjs",
+    "studio/plugin-command.mjs",
     "studio/ui/dist",
     "THIRD_PARTY_NOTICES.md",
     "product.json"

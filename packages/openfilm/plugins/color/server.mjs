@@ -8,7 +8,7 @@
  *   GET  projects/:project/frame ?src=<file>&s=<second>&box=<px>   a picture of a video file at its own depth: 16-bit
  *                                         RGB as it is, its longer side `box` long (headers x-width, x-height)
  *   GET  projects/:project/footage ?src=<file>   what the file says it is: { kind: 'hlg' | 'pq' | null, full }
- *   GET  transforms/:name                 one of OpenFilm's color transforms (src/color/transforms), as text
+ *   GET  transforms/:name                 one of OpenFilm's color transforms (`openfilm/color/transforms/…`), as text
  *   GET  projects/:project/input ?src=<file>&kind=<kind>   the input file for footage of that kind (the variant for
  *                                         a full-range file when it has one): { path, text }
  *   POST projects/:project/clips/:clip/balance  { gentle? }  { path, text, chain, before, after }: its balance worked
@@ -20,14 +20,13 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FILM_FILE, srcHref } from '../../src/film-doc.mjs';
-import { fileOf } from '../../src/shared.mjs';
 import { adviceOf, facts, filmOf, gradedClips, INPUTS, planBalance, planMatch, referenceOf, TRANSFORMS } from './grade.mjs';
+import { fileOf, FILM_FILE, srcHref } from 'openfilm/film-core';
 
 /** The longest side of a picture the workbench asks for. */
 const MAX_BOX = 1920;
 
-/** @param {import('../../studio/server/plugin-servers.mjs').PluginStudio} studio */
+/** @param {import('openfilm/plugin-server').PluginStudio} studio */
 export default (studio) => {
   const { HttpError, readJson } = studio;
   const rootOf = async (/** @type {string} */ id) => (await studio.project(id)).path;
@@ -51,7 +50,7 @@ export default (studio) => {
     after: { middle: done.after.luma.median, kelvin: done.after.white.kelvin },
   });
 
-  /** @type {Record<string, import('../../studio/server/plugin-servers.mjs').PluginHandler>} */
+  /** @type {Record<string, import('openfilm/plugin-server').PluginHandler>} */
   const routes = {
     'GET /projects/:project/frame': async ({ res, params, url }) => {
       const root = await rootOf(params.project);

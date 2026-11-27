@@ -105,39 +105,5 @@
   "studio/ui/src/lib/plugin-profile.ts": 1,
   "studio/ui/src/shell/frame.ts": 1
  },
- "pluginImports": {
-  "color": [
-   "src/color/adjust.mjs",
-   "src/color/chain.mjs",
-   "src/color/ctf.mjs",
-   "src/color/edit.mjs",
-   "src/color/ops.mjs",
-   "src/color/page-grade.mjs",
-   "src/film-doc.mjs",
-   "src/plugin-look.mjs",
-   "src/shared.mjs",
-   "studio/server/film.mjs",
-   "studio/server/library.mjs"
-  ],
-  "edit": [
-   "src/film-doc.mjs",
-   "src/host.mjs",
-   "studio/server/film.mjs",
-   "studio/server/ops.mjs"
-  ],
-  "film": [
-   "src/film-diff.mjs",
-   "src/film-doc.mjs",
-   "studio/server/closure.mjs",
-   "studio/server/person-merge.mjs",
-   "studio/server/projects.mjs"
-  ],
-  "stage": [
-   "src/host.mjs",
-   "src/plugin-look.mjs",
-   "src/render.mjs",
-   "src/shared.mjs",
-   "src/skills-cli.mjs"
-  ]
- }
+ "pluginImports": {}
 }

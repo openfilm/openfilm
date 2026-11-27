@@ -4,8 +4,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { UsageError } from '../../src/shared.mjs';
 import { NAME, PLUGIN, RUN, command, copyLib, projectHere } from './shots.mjs';
+import { UsageError } from 'openfilm/plugin-command';
 
 const HELP = `${RUN} stage new <name>
 

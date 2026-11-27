@@ -18,9 +18,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FILM_FILE, clipIdFor, clipKind, clipSpan, kindOf, soundOnly } from '../../src/film-doc.mjs';
-import { applyOps, studioKind, trackKind } from '../../studio/server/ops.mjs';
-import { EditError, EMPTY_FILM, editProjectFilm, readProjectFilm } from '../../studio/server/film.mjs';
+import { applyOps, clipIdFor, clipKind, clipSpan, EditError, editProjectFilm, EMPTY_FILM, FILM_FILE, kindOf, readProjectFilm, soundOnly, studioKind, trackKind } from 'openfilm/film-core';
 
 /** How long a picture stays when it is added, in seconds. */
 export const STILL_SECONDS = 4;
@@ -42,7 +40,7 @@ const round = (/** @type {number} */ seconds) => Math.round(seconds * 1000) / 10
  * @returns {Promise<{ id: string, src: string, at: number, length: number, track: number, link: string }[]>}
  */
 export async function addToFilm(root, files, { cwd = root, facts } = {}) {
-  const lengthOf = facts ?? (await import('../../src/host.mjs')).mediaFacts;
+  const lengthOf = facts ?? (await import('openfilm/plugin-command')).mediaFacts;
   if (!files.length) throw new Error('Name the files to add.');
   /** @type {{ src: string, kind: string, length: number, sound: boolean }[]} */
   const taken = [];
@@ -63,7 +61,7 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
 
   const current = await readProjectFilm(root);
   if (!current.value && current.text.trim()) throw new Error(current.problems.join('\n'));
-  let value = /** @type {import('../../studio/server/ops.mjs').FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM));
+  let value = /** @type {import('openfilm/film-core').FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM));
   /* how long each clip already there lasts: its `#t=`, else its file's length; and the video clips of a sound alone */
   /** @type {Map<string, number | null>} */
   const lengths = new Map();
@@ -78,9 +76,9 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
   }
   const trackOf = (/** @type {string} */ id) => value.tracks.findIndex((t) => t.clips.some((c) => c.id === id));
   /* the kind of track a track is, a video clip of a sound alone counted as the sound it is */
-  const familyOf = (/** @type {import('../../studio/server/ops.mjs').Track} */ t) => trackKind({ ...t, clips: t.clips.map((c) => (alone.has(c.id) ? { ...c, sound: true } : c)) });
+  const familyOf = (/** @type {import('openfilm/film-core').Track} */ t) => trackKind({ ...t, clips: t.clips.map((c) => (alone.has(c.id) ? { ...c, sound: true } : c)) });
 
-  /** @type {import('../../studio/server/ops.mjs').Op[]} */
+  /** @type {import('openfilm/film-core').Op[]} */
   const ops = [];
   /** @type {{ id: string, src: string, at: number, length: number, track: number, link: string }[]} */
   const added = [];
@@ -90,7 +88,7 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
     const id = clipIdFor(src, value.tracks.flatMap((t) => t.clips.map((c) => c.id)));
     const clip = { src, id, ...(sound ? { sound: true } : {}), ...(kind === 'still' ? { time: [0, STILL_SECONDS] } : {}) };
     const family = studioKind(clip);
-    /** @type {import('../../studio/server/ops.mjs').Op} */
+    /** @type {import('openfilm/film-core').Op} */
     let op;
     let at = 0;
     if (last[family]) {

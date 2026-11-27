@@ -26,7 +26,7 @@ import { charactersRoute, projectCharactersRoute } from './characters.mjs';
 import { canvasMadeRoute, readMade } from './made.mjs';
 import { copyBoardInto, projectTemplatesRoute, templatesRoute } from './templates.mjs';
 
-/** @type {import('../../studio/server/plugin-hooks.mjs').HistoryHooks} */
+/** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
   merge: { '.film/canvas.json': mergeBoard, '.film/canvases/*.json': mergeBoard },
 };
@@ -34,7 +34,7 @@ export const history = {
 /** What its nodes made, as it noted it (made.mjs): how a file came to be, where Studio keeps no record of its own. */
 export const made = (/** @type {string} */ root) => readMade(root);
 
-/** @param {import('../../studio/server/plugin-servers.mjs').PluginStudio} studio @returns {Record<string, import('../../studio/server/plugin-servers.mjs').PluginHandler>} */
+/** @param {import('openfilm/plugin-server').PluginStudio} studio @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
 export default (studio) => {
   const root = async (/** @type {string} */ id) => (await studio.project(id)).path;
   /** A route of the modules', given the part of the address it reads: answered there, or none. */

@@ -1,10 +1,13 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, FrameError, launch, serve } from './host.mjs';
 import { FILM_FILE, readFilmFile } from './film-doc.mjs';
-import { readableLink, referenceSource } from './media-links.mjs';
+import { fileOf } from './media-links.mjs';
+
+/* where an address the film asks for lives on disk (media-links.mjs), as what reads a film imports it from here */
+export { fileOf };
 import { projectAround } from './project-folder.mjs';
 import { Bus, RATE, clipChain } from './sound-engine.mjs';
 import { renderSound } from './sound-render.mjs';
@@ -215,29 +218,6 @@ export function ffmpeg(args, { input = false, timeoutMs = 0, what = 'ffmpeg', cw
 
 export async function write(stream, buf) {
   if (!stream.write(buf)) await new Promise((r) => stream.once('drain', r));
-}
-
-/**
- * Where an address the film asks for (a sound's `src`, resolved from the entry as the browser would; a clip's src made
- * one by film-doc's srcHref) lives on disk. The
- * file is inside the film's folder; a link out of it is followed only to media the person linked (`readableLink`,
- * src/media-links.mjs), as the file server does.
- */
-export function fileOf(root, entry, src) {
-  const path = new URL(String(src), `http://film/${entry}`).pathname
-    .replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } });
-  /* the URL takes care of `..` before the path is decoded: `%2F` decoded after it is a `/` the join resolves, so
-     the file is checked to be inside the folder, and, when it is there, not a link out of it */
-  const home = resolve(root);
-  const file = resolve(join(root, path));
-  if (file !== home && !file.startsWith(home + sep)) throw new Error(`${src}: outside the film's folder`);
-  const linked = referenceSource(home, file);
-  if (linked) return linked;
-  if (existsSync(file)) {
-    const real = realpathSync(file), base = realpathSync(home);
-    if (real !== base && !real.startsWith(base + sep) && !readableLink(home, file)) throw new Error(`${src}: a link out of the film's folder`);
-  }
-  return file;
 }
 
 /** A sound as a film or a page lists it: a path, and numbers where numbers go (they end up in ffmpeg's filters). */

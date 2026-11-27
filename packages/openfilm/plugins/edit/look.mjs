@@ -6,10 +6,8 @@
  * given to it as typed, and what it prints and its exit status are its own.
  */
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { OPENFILM_BIN } from 'openfilm/plugin-command';
 
-const OPENFILM = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));
-
-const child = spawn(process.execPath, [OPENFILM, 'look', ...process.argv.slice(2)], { stdio: 'inherit' });
+const child = spawn(process.execPath, [OPENFILM_BIN, 'look', ...process.argv.slice(2)], { stdio: 'inherit' });
 child.on('error', (e) => { console.error(`openfilm edit look: ${e.message}`); process.exitCode = 1; });
 child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });

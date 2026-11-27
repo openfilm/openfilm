@@ -8,8 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UsageError } from '../../src/shared.mjs';
-import { projectAround } from '../../src/skills-cli.mjs';
+import { projectAround, UsageError } from 'openfilm/plugin-command';
 
 /** This plugin's folder. */
 export const PLUGIN = dirname(fileURLToPath(import.meta.url));

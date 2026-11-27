@@ -23,22 +23,14 @@ import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { declarations, FILM_FILE, kindOf, srcHref } from '../../src/film-doc.mjs';
-import { fileOf, UsageError } from '../../src/shared.mjs';
-import { lookProject, runLook } from '../../src/plugin-look.mjs';
-import { parseColorTransform } from '../../src/color/ctf.mjs';
-import { compile } from '../../src/color/ops.mjs';
-import { intoWorking, leftOut, pageStages, stagesFunction } from '../../src/color/page-grade.mjs';
-import { open } from '../../src/shared.mjs';
-import { cdlXml, newCtf, setOp } from '../../src/color/edit.mjs';
-import { chainOf, LOOKS, OUTPUT, ownLayer, partsOf, SDR_INPUT, withChain, withInput, withLayer, withScreen } from '../../src/color/chain.mjs';
-import { filterCtf, filterOfUrl, filterUrl } from '../../src/color/adjust.mjs';
-import { libraryIndex, refreshCommunity, resolveLibraryId } from '../../studio/server/library.mjs';
-import { editProjectFilm, readProjectFilm } from '../../studio/server/film.mjs';
 import { measure } from './measure.mjs';
+import { declarations, editProjectFilm, fileOf, FILM_FILE, kindOf, readProjectFilm, srcHref } from 'openfilm/film-core';
+import { lookProject, open, runLook, UsageError } from 'openfilm/plugin-command';
+import { libraryIndex, refreshCommunity, resolveLibraryId } from 'openfilm/plugin-server';
+import { cdlXml, chainOf, compile, filterCtf, filterOfUrl, filterUrl, intoWorking, leftOut, LOOKS, newCtf, OUTPUT, ownLayer, pageStages, parseColorTransform, partsOf, SDR_INPUT, setOp, stagesFunction, withChain, withInput, withLayer, withScreen } from 'openfilm/color';
 
-/** OpenFilm's own color management transforms (src/color/transforms), copied into a project when a clip first uses one. */
-const TRANSFORMS = fileURLToPath(new URL('../../src/color/transforms/', import.meta.url));
+/** OpenFilm's own color management transforms (`openfilm/color/transforms/…`), copied into a project when a clip first uses one. */
+const TRANSFORMS = dirname(fileURLToPath(import.meta.resolve('openfilm/color/transforms/out-rec709.ctf')));
 
 /** Footage an input transform is for, by the name a person or an agent gives it: its file, and a word on it. */
 export const INPUTS = /** @type {Record<string, { file: string, about: string, cv?: true }>} */ ({
@@ -77,7 +69,7 @@ const HEADROOM = 0.94;
 /** Pixels on the long side of a picture measured: plenty for numbers about the whole of it. */
 const MEASURE_WIDTH = 320;
 
-/** @typedef {import('../../src/film-doc.mjs').FilmClip} FilmClip */
+/** @typedef {import('openfilm/film-core').FilmClip} FilmClip */
 
 const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => new Promise((done, fail) => {
   const p = spawn(cmd, args, { windowsHide: true });
@@ -464,7 +456,7 @@ async function pictureOf(dir, root, clip, at) {
 
 /**
  * `look` (the look convention, src/plugin-look.mjs): the clips' finished pictures measured, their jumps at the cuts,
- * a picture each. @param {import('../../src/plugin-look.mjs').LookArgs} asked @param {string[]} [named] the clips named
+ * a picture each. @param {import('openfilm/plugin-command').LookArgs} asked @param {string[]} [named] the clips named
  * (the convention reads one)
  */
 async function look(asked, named = asked.what ? [asked.what] : []) {
@@ -702,7 +694,7 @@ export async function planMatch(root, clip, ref) {
 }
 
 /** The library's filters: each its id, its name in the Community (`cid`), name and grade (studio/server/library.mjs). */
-const libraryFilters = () => /** @type {{ id: string, cid?: string, name: Record<string, string>, about?: string, group?: string, grade: import('../../src/color/adjust.mjs').FilterGrade }[]} */ (
+const libraryFilters = () => /** @type {{ id: string, cid?: string, name: Record<string, string>, about?: string, group?: string, grade: import('openfilm/color').FilterGrade }[]} */ (
   /** @type {any[]} */ (libraryIndex().items).filter((i) => i?.grade && i.cat === 'filter'));
 
 /** A clip's CSS `filter` without a library filter worn the old way (an SVG in it, Studio's lib/grade). @param {string | undefined} style */

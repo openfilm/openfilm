@@ -14,8 +14,17 @@
  *   its media       probe (a file's facts: its kind, size, length), frame (a picture of a clip at a moment), and how
  *                   each of its files was made (readMediaMade, media-made.mjs)
  *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates, characters)
+ *   the library     libraryIndex (the Library's items: the editor's own and the Community's), resolveLibraryId (an
+ *                   item by its place or its name in the Community), refreshCommunity (the Community's catalog read again)
  *   answering       HttpError, json, readJson (http.mjs)
+ *   commands        OPENFILM_BIN, the `openfilm` command's own file: run with Node (`process.execPath`) in a project,
+ *                   it is this Studio's OpenFilm's command
+ *
+ * Its routes are written with PluginStudio and PluginHandler, the history hooks it exports with HistoryHooks (the
+ * types below); what it reads or changes of the film itself is `openfilm/film-core`'s.
  */
+import { fileURLToPath } from 'node:url';
+
 export { TOOL_DIR, listProjects, projectById } from './projects.mjs';
 export { isProjectFolder } from '../../src/project-folder.mjs';
 export { bringIn, cleanName, inProject, inside, readable } from './files.mjs';
@@ -26,8 +35,17 @@ export { frame, probe } from './derived.mjs';
 export { readMade as readMediaMade } from './media-made.mjs';
 export { sharedHome } from '../../src/locations.mjs';
 export { HttpError, json, readJson } from './http.mjs';
+export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';
+
+export const OPENFILM_BIN = fileURLToPath(new URL('../../bin/openfilm.mjs', import.meta.url));
 
 /**
  * @typedef {import('./http.mjs').Req} Req   a request, as a route is given it
  * @typedef {import('./http.mjs').Res} Res   its answer
+ */
+
+/**
+ * @typedef {import('./plugin-servers.mjs').PluginStudio} PluginStudio   what a plugin's routes are made with
+ * @typedef {import('./plugin-servers.mjs').PluginHandler} PluginHandler   one of its routes
+ * @typedef {import('./plugin-hooks.mjs').HistoryHooks} HistoryHooks   what Studio's history asks of a plugin's files
  */

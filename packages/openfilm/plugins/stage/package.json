@@ -9,5 +9,11 @@
     "look": "look.mjs",
     "blend": "blend.mjs",
     "models": "models.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "openfilm": "workspace:*"
   }
 }

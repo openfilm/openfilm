@@ -6,8 +6,8 @@
  */
 import * as React from 'react';
 import type { OutsideStep } from '../editor/use-film';
-import inRec709 from '../../../../src/color/transforms/in-rec709.ctf?raw';
-import outRec709 from '../../../../src/color/transforms/out-rec709.ctf?raw';
+import inRec709 from 'openfilm/color/transforms/in-rec709.ctf?raw';
+import outRec709 from 'openfilm/color/transforms/out-rec709.ctf?raw';
 import type { ColorText } from './clip-color.ts';
 import { filmApi } from 'openfilm/film';
 import { ApiError } from 'openfilm/studio';

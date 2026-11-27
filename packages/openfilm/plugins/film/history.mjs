@@ -8,11 +8,8 @@
  */
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { FILM_FILE, filmHtml, kindOf, readFilmFile } from '../../src/film-doc.mjs';
-import { alike, filmDiff, unitsOf } from '../../src/film-diff.mjs';
-import { STUDIO_STATE, clipFile, filmClosure, folderView } from '../../studio/server/closure.mjs';
-import { merge3 } from '../../studio/server/person-merge.mjs';
-import { TOOL_DIR } from '../../studio/server/projects.mjs';
+import { alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, folderView, kindOf, merge3, readFilmFile, STUDIO_STATE, unitsOf } from 'openfilm/film-core';
+import { TOOL_DIR } from 'openfilm/plugin-server';
 
 /* what a page may draw with */
 const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
@@ -28,7 +25,7 @@ function clipsOf(/** @type {string} */ text) {
       clips.set(clip.id, { sound: kindOf(clip) === 'sound', file: clipFile(src) ?? src });
     }
   }
-  return { film: /** @type {import('../../studio/server/ops.mjs').FilmValue | null} */ (doc), clips };
+  return { film: /** @type {import('openfilm/film-core').FilmValue | null} */ (doc), clips };
 }
 
 /**
@@ -59,7 +56,7 @@ export function mergeFilm(base, ours, theirs) {
   }
 }
 
-/** @type {import('../../studio/server/plugin-hooks.mjs').HistoryHooks} */
+/** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
   kept: (root) => filmClosure(folderView(root)),
   state: STUDIO_STATE,

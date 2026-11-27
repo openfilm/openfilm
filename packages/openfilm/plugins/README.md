@@ -158,6 +158,11 @@ A `bin` that is one file is one command, `openfilm my-plugin`. A command of a pl
 Studio running by `openfilm/plugin-command`: `ensureStudio()`, `post(run, path, body)` (its own routes are
 `/api/plugins/<id>/…`), `agentWho()` (the agent running it, to mark what it adds) and `UsageError`; the project around
 the folder it was run in is `OPENFILM_PROJECT`. The canvas's `openfilm canvas` is written so (`plugins/canvas/canvas.mjs`).
+The same module gives what a command draws a film with (a browser launched as OpenFilm draws films, `launch`; a film's
+folder served to it, `serve`; a film opened in one once it is ready, `open`; a film rendered, `render`), a media file's
+facts (`mediaFacts`), ffmpeg run (`ffmpeg`, `kill`), the project around a folder (`projectAround`), a plugin's `look`
+run as the convention says (`lookProject`, `runLook`) and the `openfilm` command's own file (`OPENFILM_BIN`, run with
+Node). What it reads or changes of the film is `openfilm/film-core`'s (below).
 
 A film never depends on a plugin. What a plugin writes into `film.html` is standard HTML and CSS and files of the project,
 so the film plays and renders with the plugin off.
@@ -448,9 +453,16 @@ plugin of OpenFilm's own (`plugins/<id>/`) may bring a `server.mjs` instead, who
 answers under `/api/plugins/<id>/…` while the plugin is on (`studio/server/plugin-servers.mjs` says how to write one).
 Its code imports what it needs of Studio's server by one name, `openfilm/plugin-server` (a project's own folder, its
 files read and written as Studio's rules say, written whole, put in the trash or the recycle bin, a file's facts and a
-clip's frame, how its files were made, the person's shared folder, and answering a request), and nothing of the package
-by its path: a test holds OpenFilm's own to it. Each is a package of the workspace that names `openfilm` as what it
-builds on, so the name resolves in the repository as it does installed. The canvas's boards, what its nodes made, the
+clip's frame, how its files were made, the person's shared folder, the Library's items, the `openfilm` command's own
+file, and answering a request; and the types its routes and hooks are written with, `PluginStudio`, `PluginHandler`
+and `HistoryHooks`), and nothing of the package by its path: a test holds OpenFilm's own to it, a file it names by its
+place (`new URL('../…', import.meta.url)`) and an import with a query (`?raw`) as well. What it reads or changes of the
+film it imports as `openfilm/film-core`: film.html read and written, a project's film changed by ops (`readProjectFilm`,
+`editProjectFilm`, `applyOps`, with `FilmValue`, `Track` and `Op`), how two films differ, what a version keeps of one,
+a three-way merge and where an address the film asks for lives on disk (`fileOf`); it loads no browser. OpenFilm's own
+color transforms are files of the package by name, `openfilm/color/transforms/<name>.ctf` (`import.meta.resolve` in
+Node, `?raw` in a page). Each is a package of the workspace that names `openfilm` as what it builds on, so the name
+resolves in the repository as it does installed. The canvas's boards, what its nodes made, the
 person's characters and templates, an example's board laid down and an agent's steps are its routes so
 (`plugins/canvas/server.mjs`).
 `pluginApi(id, { project })` calls them from the element (`id`: an own plugin's id, or the uid of one someone made;
@@ -534,7 +546,10 @@ settings), with the film's types (`Film`, `Clip`, `Op`, `ProjectSettings`…), t
 
 In Node (a plugin's tests), `openfilm/studio` gives the part of Studio's page interface that needs no page (a project's
 media fetched one at a time), as `openfilm/film`, `openfilm/make` and `openfilm/color` give theirs; Studio's server is
-`openfilm/server`.
+`openfilm/server`. Those of them written in TypeScript (`openfilm/studio`, `openfilm/film`, `openfilm/make`) are for a
+workbench's tests in the repository: Node does not read TypeScript from an installed package, so code that ships and
+Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/film-core`, `openfilm/plugin-server`,
+`openfilm/plugin-command` and `openfilm/color`.
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the

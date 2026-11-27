@@ -8,10 +8,9 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, serve } from '../../src/host.mjs';
-import { runLook } from '../../src/plugin-look.mjs';
 import { lookInPage } from './look-page.js';
 import { RUN, listShots, shotOf } from './shots.mjs';
+import { launch, runLook, serve } from 'openfilm/plugin-command';
 
 const USAGE = `${RUN} stage look [shot] [t | a-b] [--json]
 
