@@ -21,7 +21,10 @@
  *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
  *                                            what is there now; null when it cannot, and the lines are merged then
  *
- * Beside `history`, its `made(root)` → [{ path, make, at, prompt?, via?, model? }] says what it noted of the files it
+ * Beside `history`, its `opened(root, { folder })` → object says what it adds to a project as its page opens it, merged
+ * into the project's answer (the film library's: the film as it reads now, film.html's revision, whether it is missing,
+ * the project a compound clip's film is part of); `folder`: where the project's files are served for its pages. And
+ * its `made(root)` → [{ path, make, at, prompt?, via?, model? }] says what it noted of the files it
  * had made (the canvas's nodes), for a file of which Studio keeps no record of its own (media-made.mjs): how it came to
  * be is told from that, as far as it goes.
  *
@@ -83,6 +86,25 @@ export async function historyHooks(home) {
     if (!p.on) continue;
     const hooks = await hooksIn(join(pluginsDir(), p.id));
     if (hooks) out.push({ id: p.id, ...hooks });
+  }
+  return out;
+}
+
+/**
+ * What the plugins on add to the project at `root` as its page opens it (their server code's `opened(root, context)`),
+ * each object merged into the project's answer in their order. One that fails fails the answer: a page opened without
+ * what it needs would show it wrong.
+ * @param {string} root @param {{ folder: string }} context @param {string} [home] @returns {Promise<Record<string, unknown>>}
+ */
+export async function openedByPlugins(root, context, home) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const p of pluginStates(home)) {
+    if (!p.on) continue;
+    const opened = (await serverOf(join(pluginsDir(), p.id)))?.opened;
+    if (typeof opened !== 'function') continue;
+    const said = await opened(root, context);
+    if (said && typeof said === 'object') Object.assign(out, said);
   }
   return out;
 }

@@ -25,17 +25,46 @@
  *
  * The film's other routes are still Studio's, moving here one by one (internal/plugin-system.md §12).
  */
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
-import { EditError, FRAME_RATES, changeProjectFilm, editProjectFilm, patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, writePartFilm } from 'openfilm/film-core';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import {
+  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, compoundOuter, editProjectFilm, patchProjectSettings, readPartFilm, readProjectFilm,
+  readProjectSettings, settleProjectFilm, writePartFilm,
+} from 'openfilm/film-core';
 import {
   CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
-  makeCover, restoreCover, setMainCover,
+  makeCover, restoreCover, setMainCover, warmFilmPoster,
 } from 'openfilm/film-server';
 import { exportsRoot, openProject, reveal } from 'openfilm/plugin-server';
 import { readMarkers, writeMarkers } from './markers.mjs';
 
 export { history } from './history.mjs';
+
+/**
+ * What a project's page is given of its film as it opens (plugin-hooks.mjs `opened`): the film as it reads now, the
+ * person's edits kept over an agent's write (film.mjs settleProjectFilm: text, rev, value, doc, problems); `filmMissing`
+ * when film.html is not there (read as an empty film, see watch.mjs `film-missing`); `outer`, the project a compound
+ * clip's or a cover's film is part of, which its editor goes back to. A film with clips gets its poster drawn ahead, so
+ * its card in the projects list has a picture before the list first shows it.
+ * @param {string} root @param {{ folder: string }} context
+ */
+export async function opened(root, { folder }) {
+  const film = await settleProjectFilm(root);
+  if (film.doc?.tracks.some((t) => t.clips.length)) warmFilmPoster(root, folder);
+  const outer = await outerOf(root);
+  const missing = !statSync(join(root, FILM_FILE), { throwIfNoEntry: false })?.isFile();
+  return { ...film, ...(missing ? { filmMissing: true } : {}), ...(outer ? { outer } : {}) };
+}
+
+/** The project a compound clip's or a cover's film (its folder `path`) is part of, the one right around it; null for one that is none's. @param {string} path */
+async function outerOf(path) {
+  if (compoundOuter(path) === resolve(path)) return null;
+  const around = dirname(dirname(resolve(path)));
+  const found = await openProject(around, { create: false }).catch(() => null);
+  const kind = basename(dirname(resolve(path))) === COVERS ? 'cover' : 'part';
+  return found ? { id: found.id, name: found.name ?? basename(around), folder: basename(resolve(path)), kind } : null;
+}
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

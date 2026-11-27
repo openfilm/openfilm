@@ -61,7 +61,8 @@ import { createWatchers } from './watch.mjs';
 import { projectMissing } from './project-presence.mjs';
 import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
-import { FILM_PAGE, PageFrameError, closePageFrames, compoundSound, filmPoster, pageFacts, pageFrame, warmFilmPoster } from './pageframes.mjs';
+import { FILM_PAGE, PageFrameError, closePageFrames, compoundSound, filmPoster, pageFacts, pageFrame } from './pageframes.mjs';
+import { openedByPlugins } from './plugin-hooks.mjs';
 import { COVER_FRAME_W, CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
 import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
@@ -1394,14 +1395,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* `folder`: the project's files on the film's origin, where the preview loads them */
       if (req.method === 'GET') {
         if (chosenFolder('savedFolder')) await notifyReferences(() => repairLibraryReferences(project.path));
-        const film = await settleProjectFilm(project.path);
+        const folder = pages.folderUrl(project);
+        /* what its plugins add as it opens (plugin-hooks.mjs): the film library's film as it reads now */
+        const added = await openedByPlugins(project.path, { folder });
         requireProject();
-        /* opened: its card in the projects list gets a picture before the list first shows it */
-        if (film.doc?.tracks.some((t) => t.clips.length)) warmFilmPoster(project.path, pages.folderUrl(project));
-        /* `filmMissing`: read as an empty film, and said to be missing (see watch.mjs `film-missing`) */
-        /* `outer`: a compound clip's film is in this project, which its editor goes back to (parts.mjs) */
-        const outer = await outerProject(project.path);
-        return json(res, 200, { project, folder: pages.folderUrl(project), ...film, ...(projectMissing(project.path) === 'film' ? { filmMissing: true } : {}), ...(outer ? { outer } : {}) });
+        return json(res, 200, { project, folder, ...added });
       }
       if (req.method === 'PATCH') {
         const { name } = /** @type {{ name?: string }} */ (await readJson(req));
@@ -2231,19 +2229,6 @@ function filesFrom(listing, folder) {
     made: listing.made.filter(keep).map(named),
     ...(listing.links ? { links: Object.fromEntries(Object.entries(listing.links).filter(([path]) => keep(path)).map(([path, link]) => [named(path), link])) } : {}),
   };
-}
-
-/**
- * The project a compound clip's film (its folder `path`) is in, the one right around it: what its editor goes back
- * to. Null for a project that is none's.
- * @param {string} path
- */
-async function outerProject(path) {
-  if (compoundOuter(path) === resolve(path)) return null;
-  const around = dirname(dirname(resolve(path)));
-  const found = await openProject(around, { create: false }).catch(() => null);
-  const kind = basename(dirname(resolve(path))) === COVERS ? 'cover' : 'part';
-  return found ? { id: found.id, name: found.name ?? basename(around), folder: basename(resolve(path)), kind } : null;
 }
 
 /**
