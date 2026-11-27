@@ -1,0 +1,38 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "film",
+  "description": "The film itself: how film.html is written, read and changed, played and rendered. The editors build on it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/film",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "library": true,
+      "parts": [
+        "parts/*",
+        "covers/*"
+      ],
+      "order": 0,
+      "icon": "film",
+      "title": {
+        "en": "Film",
+        "zh-CN": "影片",
+        "ja": "映像",
+        "ko": "영상",
+        "es": "Película"
+      },
+      "summary": {
+        "en": "The film itself: its format, its player and its engine, which the editors build on.",
+        "zh-CN": "影片本身：它的写法、播放器和引擎，各个编辑器都基于它。",
+        "ja": "映像そのもの：書き方、プレーヤー、エンジン。各エディターの土台です。",
+        "ko": "영상 그 자체: 작성 방식, 플레이어, 엔진. 모든 에디터의 기반이에요.",
+        "es": "La película en sí: su formato, su reproductor y su motor, en los que se basan los editores."
+      },
+      "about": "the film's format, player and engine, which the editors build on"
+    }
+  }
+}

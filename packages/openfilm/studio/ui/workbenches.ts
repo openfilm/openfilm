@@ -15,7 +15,7 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 /** OpenFilm's own plugins, each a folder (src/plugins.mjs), and the sources of the workbenches they bring: in the
     plugin's own folder (`plugins/<name>/src/index.tsx`), importing Studio by its public modules alone. */
-const PLUGINS = at('../../plugins/');
+const PLUGINS = at('../../../../plugins/');
 const sourceOf = (name: string): string | null => [join(PLUGINS, name, 'src', 'index.tsx')].find((path) => existsSync(path)) ?? null;
 
 /**

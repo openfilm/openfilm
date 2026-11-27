@@ -86,7 +86,7 @@ Zajednica je otvoreni standard za sve što možeš dodati u OpenFilm, i svako mo
 - **Materijali** su muzika, zvučni efekti, prijelazi, efekti, stilovi teksta, naljepnice i šabloni.
 - **Primjeri** su kompletni projekti iz kojih možeš učiti i koje možeš remiksovati.
 
-Svaki od njih je običan folder. Dodaj ga iz prozora Zajednica u aplikaciji OpenFilm ili napravi svoj: [napravi dodatak](packages/openfilm/plugins/README.md), [napiši vještinu](https://openfilm.dev/docs/community/skills/), [podijeli materijale](https://openfilm.dev/docs/community/) ili podijeli gotov film kao primjer, a onda ga navedi u [OpenFilm Zajednicu](https://openfilm.dev/community/).
+Svaki od njih je običan folder. Dodaj ga iz prozora Zajednica u aplikaciji OpenFilm ili napravi svoj: [napravi dodatak](plugins/README.md), [napiši vještinu](https://openfilm.dev/docs/community/skills/), [podijeli materijale](https://openfilm.dev/docs/community/) ili podijeli gotov film kao primjer, a onda ga navedi u [OpenFilm Zajednicu](https://openfilm.dev/community/).
 
 ### Kako radi
 

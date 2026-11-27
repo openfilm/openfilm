@@ -115,7 +115,7 @@ test('new videos keep the ratio picked while the canvas stays open, including th
       await route.fulfill({ json: { ok: true, text: JSON.stringify({ src: 'assets/test-video.mp4' }) } });
     });
     await page.goto(url);
-    await page.locator('[data-work-mode="edit"]').waitFor();
+    await page.locator('[data-work-mode="cut"]').waitFor();
     await showWorkbench(page, 'canvas');
     await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
     await page.getByTestId('rf__node-video').click();
@@ -176,13 +176,13 @@ test('the edit warms a fitted hidden canvas without writing it; the first switch
     const requests = [];
     page.on('request', (r) => { if (new URL(r.url()).pathname === path) requests.push(r.method()); });
     await page.goto(url);
-    await page.locator('[data-work-mode="edit"]').waitFor({ state: 'visible' });
+    await page.locator('[data-work-mode="cut"]').waitFor({ state: 'visible' });
     await page.locator('.react-flow__node').first().waitFor({ state: 'attached' });
     await page.waitForFunction(() => document.querySelector('[data-studio-canvas]')?.dataset.canvasReady === '1');
     await page.waitForTimeout(800); // past the normal autosave delay
     assert.deepEqual(requests, ['GET'], 'only reads the current board, with no warm-up writes');
     assert.equal(await readFile(file, 'utf8'), board);
-    assert.equal(await page.locator('[data-work-mode="edit"]').count(), 1, 'still on the edit');
+    assert.equal(await page.locator('[data-work-mode="cut"]').count(), 1, 'still on the edit');
     assert.equal(await page.locator('.react-flow__node').evaluateAll((list) => list.some((el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))), false);
     const viewport = page.locator('[data-studio-canvas] .react-flow__viewport');
     const fitted = await viewport.getAttribute('style');
@@ -201,7 +201,7 @@ test('the edit warms a fitted hidden canvas without writing it; the first switch
     assert.equal(await page.locator('[data-canvas-loading]').count(), 0, 'the first switch is already prepared');
     assert.equal(await page.locator('.react-flow__node').count(), 2);
     assert.equal(await viewport.getAttribute('style'), fitted, 'no first-open refit');
-    await showWorkbench(page, 'edit');
+    await showWorkbench(page, 'cut');
     await showWorkbench(page, 'canvas');
     assert.equal(await viewport.getAttribute('style'), fitted, 'switching back also preserves the view');
     await page.waitForTimeout(800); // opening or changing layouts must stay clean past the autosave window too
@@ -223,7 +223,7 @@ test('opening before warm-up shows a canvas loading surface until an empty board
     try {
       await page.goto(url);
       // Test the first click while the board request is held, independently of frame scheduling on the runner.
-      await page.locator('[data-work-mode="edit"]').waitFor();
+      await page.locator('[data-work-mode="cut"]').waitFor();
       await showWorkbench(page, 'canvas', { dispatch: true });
       const loading = page.locator('[data-canvas-loading]');
       await loading.waitFor({ state: 'visible' });
@@ -243,10 +243,10 @@ test('a failed optional canvas preload leaves the edit usable', { timeout: 60_00
     const warming = page.waitForRequest((request) => /\/assets\/workbench-canvas-[^/]+\.js$/.test(new URL(request.url()).pathname));
     await page.route('**/assets/workbench-canvas-*.js', (route) => route.abort());
     await page.goto(url);
-    await page.locator('[data-work-mode="edit"]').waitFor({ state: 'visible' });
+    await page.locator('[data-work-mode="cut"]').waitFor({ state: 'visible' });
     await warming;
     await page.waitForTimeout(1800); // also cover the old delayed preload's unhandled rejection
-    assert.equal(await page.locator('[data-work-mode="edit"]').isVisible(), true);
+    assert.equal(await page.locator('[data-work-mode="cut"]').isVisible(), true);
     assert.equal(await page.locator('[data-studio-canvas]').count(), 0);
   });
 });

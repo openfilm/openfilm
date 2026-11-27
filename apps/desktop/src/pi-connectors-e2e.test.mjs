@@ -7,7 +7,16 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AgentSession } from './agents.mjs';
+
+/* the connector's plugin: one of its own in a folder of plugins (OpenFilm's own connectors are no longer in the
+   repository: they reach people through the Community), read before the agents' module loads the plugins' list */
+const pluginsDir = mkdtempSync(join(tmpdir(), 'of-pi-plugins-'));
+mkdirSync(join(pluginsDir, 'notion'));
+writeFileSync(join(pluginsDir, 'notion', 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'notion',
+  extensions: { 'dev.openfilm': { title: { en: 'Notion' } } } }));
+writeFileSync(join(pluginsDir, 'notion', 'mcp.json'), JSON.stringify({ mcpServers: { notion: { type: 'streamable-http', url: 'https://mcp.notion.com/mcp' } } }));
+process.env.OPENFILM_PLUGINS = pluginsDir;
+const { AgentSession } = await import('./agents.mjs');
 
 /** Notion as an MCP server: one tool, its answers noted. */
 async function notion() {

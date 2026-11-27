@@ -86,7 +86,7 @@ La Community è uno standard aperto per tutto ciò che puoi aggiungere a OpenFil
 - **Gli asset** sono musica, effetti sonori, transizioni, effetti, stili di testo, sticker e modelli.
 - **Gli esempi** sono progetti completi da cui imparare e da remixare.
 
-Ognuno è una semplice cartella. Aggiungine uno dalla finestra Community di OpenFilm oppure crea il tuo: [crea un plugin](packages/openfilm/plugins/README.md), [scrivi una skill](https://openfilm.dev/docs/community/skills/), [condividi asset](https://openfilm.dev/docs/community/) o condividi un film finito come esempio, poi aggiungilo a [la Community di OpenFilm](https://openfilm.dev/community/).
+Ognuno è una semplice cartella. Aggiungine uno dalla finestra Community di OpenFilm oppure crea il tuo: [crea un plugin](plugins/README.md), [scrivi una skill](https://openfilm.dev/docs/community/skills/), [condividi asset](https://openfilm.dev/docs/community/) o condividi un film finito come esempio, poi aggiungilo a [la Community di OpenFilm](https://openfilm.dev/community/).
 
 ### Come funziona
 

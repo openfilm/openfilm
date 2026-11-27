@@ -115,7 +115,7 @@ The Community is an open standard for everything you can add to OpenFilm, and an
 - **Examples** are complete projects to learn from and remix.
 
 Each is a plain folder. Add one from the Community window in OpenFilm, or build your own:
-[make a plugin](packages/openfilm/plugins/README.md) or [write a skill](https://openfilm.dev/docs/community/skills/), then
+[make a plugin](plugins/README.md) or [write a skill](https://openfilm.dev/docs/community/skills/), then
 share it, your assets or a finished film from OpenFilm's Community page; OpenFilm's reviewers read it before it is
 listed ([how sharing works](https://openfilm.dev/docs/community/)).
 

@@ -32,7 +32,7 @@ test('an undone chat turn refreshes the canvas and clears steps that could bring
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US' });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
-    await page.locator('[data-work-mode="edit"]').click();
+    await page.locator('[data-work-mode="cut"]').click();
     const note = (text) => page.locator('.react-flow__node').filter({ hasText: text });
     await note('Before the turn').waitFor({ state: 'visible' });
     const applied = await post('/api/plugins/canvas/agent', { folder: project.path, ops: [{ op: 'set', id: 'note', text: 'After the turn' }] });

@@ -174,7 +174,7 @@ async function checkNavigation(page, chat, output) {
   const chooser = page.locator('[data-new-workbench-page]');
   await chooser.waitFor();
   assert.equal((await chooser.boundingBox()).x, dockedChat.x + dockedChat.width);
-  await chooser.locator('[data-mode-option="edit"]').click();
+  await chooser.locator('[data-mode-option="cut"]').click();
   assert.deepEqual(await chat.boundingBox(), dockedChat);
   assert.equal(await dockedSidebar.isVisible(), true);
 
@@ -296,7 +296,7 @@ async function checkNavigation(page, chat, output) {
   await selectedEdit.waitFor();
 
   await add.click();
-  await picker.locator('[data-mode-option="edit"]').click();
+  await picker.locator('[data-mode-option="cut"]').click();
   await newTab.waitFor({ state: 'detached' });
   assert.equal(await edit.count(), 1, 'choosing an open workbench reuses its tab');
 
@@ -331,7 +331,7 @@ async function checkNavigation(page, chat, output) {
   await picker.waitFor();
   assert.equal(await edit.count(), 0);
   assert.equal(await titlebar.locator('[data-close-new-workbench]').isDisabled(), true, 'the new tab alone cannot be closed');
-  await picker.locator('[data-mode-option="edit"]').click();
+  await picker.locator('[data-mode-option="cut"]').click();
   await newTab.waitFor({ state: 'detached' });
   await selectedEdit.waitFor();
 

@@ -215,13 +215,13 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   assert.equal((await fetch(new URL('own.md', let_.files), { method: 'PUT', body: 'from the app', headers: { origin: studio.origin } })).status, 201);
   assert.equal(readFileSync(join(project.path, 'own.md'), 'utf8'), 'from the app');
   assert.equal((await fetch(new URL('own.md', let_.files), { method: 'PUT', body: 'x', headers: { origin: studio.filmOrigin } })).status, 403);
-  /* OpenFilm's own plugins bring their workbench the same way: the edit's element is a module in its folder, on the
+  /* OpenFilm's own plugins bring their workbench the same way: the cut's element is a module in its folder, on the
      plugins' origin, read by the editor's page; it names what was built with the editor, which the page's map finds */
   const ours = (await (await api('/api/plugins')).json()).plugins;
-  const edit = ours.find((p) => p.id === 'edit');
-  assert.ok(edit.element.startsWith(`${studio.pluginOrigin}/s/`) && edit.element.endsWith('/ui.js'), edit.element);
-  const stub = await fetch(edit.element, { headers: { origin: studio.origin } });
-  assert.match(await stub.text(), /export \{ default \} from 'openfilm\/workbench\/edit';/);
+  const cut = ours.find((p) => p.id === 'cut');
+  assert.ok(cut.element.startsWith(`${studio.pluginOrigin}/s/`) && cut.element.endsWith('/ui.js'), cut.element);
+  const stub = await fetch(cut.element, { headers: { origin: studio.origin } });
+  assert.match(await stub.text(), /export \{ default \} from 'openfilm\/workbench\/cut';/);
   assert.equal(stub.headers.get('access-control-allow-origin'), studio.origin);
   /* the canvas brings its own */
   for (const [id, workbench] of [['canvas', 'canvas']]) {
@@ -294,7 +294,7 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
 test('a plugin\'s app icon has a new URL when its file changes, so the page does not keep the old one', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-plugin-icon-'));
   const plugins = join(root, 'plugins');
-  cpSync(join(import.meta.dirname, '..', '..', 'plugins'), plugins, { recursive: true });
+  cpSync(join(import.meta.dirname, '..', '..', '..', '..', 'plugins'), plugins, { recursive: true, filter: (from) => !from.includes('node_modules') });
   const variables = { OPENFILM_HOME: join(root, 'home'), OPENFILM_LIBRARY: join(root, 'library'), OPENFILM_SHARED_HOME: join(root, 'home'), OPENFILM_PLUGINS: plugins };
   const previous = Object.fromEntries(Object.keys(variables).map((key) => [key, process.env[key]]));
   Object.assign(process.env, variables);
@@ -305,11 +305,11 @@ test('a plugin\'s app icon has a new URL when its file changes, so the page does
   const studio = await startStudio({ port: 0, openBrowser: () => {} });
   t.after(() => studio.close());
   const api = (path) => fetch(studio.origin + path, { headers: { 'x-studio-key': studio.key } });
-  const iconOf = async () => (await (await api('/api/plugins')).json()).plugins.find((p) => p.id === 'edit').appIcon;
+  const iconOf = async () => (await (await api('/api/plugins')).json()).plugins.find((p) => p.id === 'cut').appIcon;
   const before = await iconOf();
   assert.ok(before);
   const drawn = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#123456"/></svg>';
-  writeFileSync(join(plugins, 'edit', 'icon.svg'), drawn);
+  writeFileSync(join(plugins, 'cut', 'icon.svg'), drawn);
   const after = await iconOf();
   assert.notEqual(after, before);
   assert.equal(await (await api(after)).text(), drawn);

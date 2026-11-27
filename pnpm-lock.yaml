@@ -208,36 +208,6 @@ importers:
         specifier: ^7.3.6
         version: 7.3.7(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.15)(yaml@2.9.0)
 
-  packages/openfilm/plugins/browser: {}
-
-  packages/openfilm/plugins/canvas:
-    devDependencies:
-      openfilm:
-        specifier: workspace:*
-        version: link:../..
-
-  packages/openfilm/plugins/color:
-    devDependencies:
-      openfilm:
-        specifier: workspace:*
-        version: link:../..
-
-  packages/openfilm/plugins/edit:
-    devDependencies:
-      openfilm:
-        specifier: workspace:*
-        version: link:../..
-
-  packages/openfilm/plugins/motion: {}
-
-  packages/openfilm/plugins/screening: {}
-
-  packages/openfilm/plugins/stage:
-    devDependencies:
-      openfilm:
-        specifier: workspace:*
-        version: link:../..
-
   packages/shared:
     dependencies:
       zod:
@@ -253,6 +223,101 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
+
+  plugins/browser: {}
+
+  plugins/canvas:
+    devDependencies:
+      '@tiptap/core':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/pm@3.32.0)
+      '@tiptap/extension-heading':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))
+      '@tiptap/extension-list':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0)
+      '@tiptap/extension-paragraph':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))
+      '@tiptap/extension-table':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0)
+      '@tiptap/extension-text-align':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))
+      '@tiptap/extension-underline':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))
+      '@tiptap/extensions':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0)
+      '@tiptap/markdown':
+        specifier: 3.32.0
+        version: 3.32.0(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0)
+      '@tiptap/pm':
+        specifier: 3.32.0
+        version: 3.32.0
+      '@tiptap/react':
+        specifier: 3.32.0
+        version: 3.32.0(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@tiptap/starter-kit':
+        specifier: 3.32.0
+        version: 3.32.0
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      '@xyflow/react':
+        specifier: ^12.12.0
+        version: 12.12.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      lucide-react:
+        specifier: ^0.469.0
+        version: 0.469.0(react@19.3.0)
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
+
+  plugins/cut:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      lucide-react:
+        specifier: ^0.469.0
+        version: 0.469.0(react@19.3.0)
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
+
+  plugins/film:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+
+  plugins/media:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
 
 packages:
 

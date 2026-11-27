@@ -86,7 +86,7 @@ Społeczność to otwarty standard dla wszystkiego, co możesz dodać do OpenFil
 - **Zasoby** to muzyka, efekty dźwiękowe, przejścia, efekty, style tekstu, naklejki i szablony.
 - **Przykłady** to kompletne projekty, z których można się uczyć i które można remiksować.
 
-Każdy z nich to zwykły folder. Dodaj go z okna Społeczność w OpenFilm albo zbuduj własny: [stwórz wtyczkę](packages/openfilm/plugins/README.md), [napisz umiejętność](https://openfilm.dev/docs/community/skills/), [udostępnij zasoby](https://openfilm.dev/docs/community/) albo udostępnij gotowy film jako przykład, a potem dodaj go do listy w [Społeczności OpenFilm](https://openfilm.dev/community/).
+Każdy z nich to zwykły folder. Dodaj go z okna Społeczność w OpenFilm albo zbuduj własny: [stwórz wtyczkę](plugins/README.md), [napisz umiejętność](https://openfilm.dev/docs/community/skills/), [udostępnij zasoby](https://openfilm.dev/docs/community/) albo udostępnij gotowy film jako przykład, a potem dodaj go do listy w [Społeczności OpenFilm](https://openfilm.dev/community/).
 
 ### Jak to działa
 

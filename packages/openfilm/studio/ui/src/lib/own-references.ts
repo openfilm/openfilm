@@ -33,7 +33,7 @@ const quote = (text: string, max: number) => JSON.stringify(words(text, max));
 
 /** Who each of OpenFilm's own kinds belongs to. */
 export const OWN_KIND_OWNER: Readonly<Record<StudioRef['kind'], string>> = Object.freeze({
-  clip: 'edit', layer: 'edit', region: 'edit', time: 'edit', range: 'edit', track: 'edit', subtitle: 'edit',
+  clip: 'cut', layer: 'cut', region: 'cut', time: 'cut', range: 'cut', track: 'cut', subtitle: 'cut',
   node: 'canvas', file: 'library', voice: 'library', example: 'examples',
 });
 

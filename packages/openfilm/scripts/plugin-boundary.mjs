@@ -32,7 +32,9 @@ import { fileURLToPath } from 'node:url';
 
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const UI = join(PKG, 'studio', 'ui', 'src');
-const rel = (/** @type {string} */ p) => relative(PKG, p).split(sep).join('/');
+/* the plugins that come with OpenFilm: the repository's top-level folder, beside this package (src/plugins-dir.mjs) */
+const PLUGINS = resolve(PKG, '..', '..', 'plugins');
+const rel = (/** @type {string} */ p) => (p === PLUGINS || p.startsWith(PLUGINS + sep) ? `plugins/${relative(PLUGINS, p)}` : relative(PKG, p)).split(sep).join('/');
 
 /** Every source file under `dir` (no tests, no built files). */
 function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext) {
@@ -95,11 +97,11 @@ const lines = (/** @type {Iterable<string>} */ files) => [...files].reduce((n, f
 
 /* the workbenches: each in its plugin's folder (`plugins/<name>/src/index.tsx`, studio/ui/workbenches.ts); one still in
    the editor's (`studio/ui/src/plugins/<name>/`) is read too, should one come back there */
-const moved = readdirSync(join(PKG, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(PKG, 'plugins', e.name, 'src', 'index.tsx'))).map((e) => e.name);
+const moved = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(PLUGINS, e.name, 'src', 'index.tsx'))).map((e) => e.name);
 const workbenches = [...new Set([...moved, ...(existsSync(join(UI, 'plugins')) ? readdirSync(join(UI, 'plugins'), { withFileTypes: true }) : []).filter((e) => e.isDirectory()).map((e) => e.name)])].sort();
 /* a workbench's entry: its index, or, one without (the color workbench, drawn from its plugin's own element), its files */
 const entriesOf = (/** @type {string} */ name) => {
-  if (moved.includes(name)) return [join(PKG, 'plugins', name, 'src', 'index.tsx')];
+  if (moved.includes(name)) return [join(PLUGINS, name, 'src', 'index.tsx')];
   const index = resolveImport(join(UI, 'plugins', name, 'x'), './index');
   return index ? [index] : sources(join(UI, 'plugins', name), /\.tsx?$/);
 };
@@ -155,22 +157,24 @@ const NAMES_FILM = /['"`]film\.html['"`]|\/film\.html\b/;
 const FILM_NAMES = /^openfilm\/film(?:-core|-server)?$/;
 const knowsFilm = kernel.filter((f) => !FILM.test(rel(f)) && (importsOf(f).some((spec) => { const to = resolveImport(f, spec); return FILM_NAMES.test(spec) || Boolean(to && FILM.test(rel(to))); })
   || NAMES_FILM.test(code(f).replace(/^[ \t]*\/\/.*$/gm, ''))));
-/* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame) */
-const IDS = ['edit', 'canvas', 'screening', 'motion', 'composite'];
+/* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame); the
+   cut's is the clipboard's and the film's too (a transition's place), so a line that copies, pastes, names its action
+   or a place is not counted for it */
+const IDS = ['cut', 'canvas'];
 const NAMED = new RegExp(`['"\`](${IDS.join('|')})['"\`]`, 'g');
+const CLIPBOARD = /clipboard|copy|paste|\baction\b|\bplace\b/i;
 const namesWorkbench = [...kernel, ...uiAll.filter((f) => shell.has(f))].flatMap((f) => {
-  const n = [...readFileSync(f, 'utf8').matchAll(NAMED)].length;
+  const n = readFileSync(f, 'utf8').split('\n').reduce((sum, line) => sum + [...line.matchAll(NAMED)].filter((m) => m[1] !== 'cut' || !CLIPBOARD.test(line)).length, 0);
   return n ? [{ file: rel(f), n }] : [];
 }).sort((a, b) => b.n - a.n);
 
 /* ── the plugins' own folders: what of the kernel's insides they import (none, once each is a package of its own) ── */
 
-const PLUGINS = join(PKG, 'plugins');
 const pluginFolders = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 /** @type {Record<string, string[]>} by plugin, the kernel's files its own code imports by path (a public module, `openfilm/…`, is no path) */
 const pluginImports = {};
 for (const id of pluginFolders) {
-  const own = sources(join(PKG, 'plugins', id), /\.(mjs|js|ts|tsx)$/);
+  const own = sources(join(PLUGINS, id), /\.(mjs|js|ts|tsx)$/);
   const used = new Set(/** @type {string[]} */ ([]));
   for (const f of own) {
     /* the plugins' folder itself is no kernel's either (the stage's lib/stage.js, copied into a project's stage/lib/,

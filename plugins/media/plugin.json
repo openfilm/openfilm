@@ -1,0 +1,34 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "media",
+  "description": "Media for a project: the person's own, OpenFilm's free library and the services they connect; what `openfilm get` brings. The editors that use media build on it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/media",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "library": true,
+      "order": 1,
+      "icon": "music",
+      "title": {
+        "en": "Media",
+        "zh-CN": "素材",
+        "ja": "素材",
+        "ko": "소재",
+        "es": "Medios"
+      },
+      "summary": {
+        "en": "Media for a project: the person's own, OpenFilm's free library, and the services they connect.",
+        "zh-CN": "项目的素材：你自己的、OpenFilm 的免费素材库，以及你连接的服务。",
+        "ja": "プロジェクトの素材：あなた自身のもの、OpenFilm の無料ライブラリ、つないだサービス。",
+        "ko": "프로젝트의 소재: 내 것, OpenFilm 무료 라이브러리, 연결한 서비스.",
+        "es": "Medios para un proyecto: los tuyos, la biblioteca gratuita de OpenFilm y los servicios que conectes."
+      },
+      "about": "media for a project: the person's own, OpenFilm's free library and the services they connect"
+    }
+  }
+}

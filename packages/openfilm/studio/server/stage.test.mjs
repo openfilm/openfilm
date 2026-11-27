@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { HOST_FLAG, folderFiles, launch } from '../../src/host.mjs';
 import { filmHtml } from '../../src/film-doc.mjs';
 /* the pages the edit pastes layers into (its own lib, in the edit plugin's folder since the edit moved there) */
-import { cssEscape, pastedPage } from '../../plugins/edit/src/lib/layer-paste.ts';
+import { cssEscape, pastedPage } from '../../../../plugins/cut/src/lib/layer-paste.ts';
 
 const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
 

@@ -4,13 +4,13 @@
  * each, as its plugin's manifest says (src/plugins.mjs placingOf), so the shell names none of them:
  *
  * - `start`: a project opens on it when none was chosen there (the first on that says so, else the first on), and its
- *   element is put in the page with the page (OpenFilm's edit);
+ *   element is put in the page with the page (OpenFilm's cut);
  * - `view`: it is a view of another workbench, drawn by that one's element in an arrangement of its own, and shown as
- *   that one to the rest of the page (Motion and Color, the edit's);
+ *   that one to the rest of the page (a grading room someone makes as a view of the cut, say);
  * - `kept`: its element is put in a box of its own over the panes once the project has opened, and kept there while
  *   another is shown (the canvas);
  * - `web`: Studio in a browser (no app round it, lib/host) offers it too; every other workbench is the desktop app's
- *   (components/DesktopDialog says so). OpenFilm's edit and canvas say so.
+ *   (components/DesktopDialog says so). OpenFilm's cut and canvas say so.
  *
  * With one on, the top bar has no switch between them; with none, a project shows no workbench, only its library (and
  * the app's chat).
@@ -39,8 +39,8 @@ export const drawnBy = (name: string, plugins: readonly Placed[]): string => plu
 export const isKept = (name: string, plugins: readonly Placed[]): boolean => Boolean(pluginOf(drawnBy(name, plugins), plugins)?.kept);
 
 /**
- * Whether the element that draws `name` is put in the page with the page (its workbench says `start`: the edit, with
- * Motion and Color, its views), laid out among the panels.
+ * Whether the element that draws `name` is put in the page with the page (its workbench says `start`: the cut, with
+ * its views), laid out among the panels.
  */
 export const isWithPage = (name: string, plugins: readonly Placed[]): boolean => Boolean(pluginOf(drawnBy(name, plugins), plugins)?.start);
 
@@ -51,7 +51,7 @@ export const startOf = (modes: readonly string[], plugins: readonly Placed[]): s
 /**
  * The workbench whose arrangement is laid out among the panels under what has none there (a workbench kept in a box
  * of its own, a surface that takes the panes' place whole, none shown): the one put in the page with the page (the
- * edit's), on or not; none known yet: no arrangement (`''`).
+ * cut's), on or not; none known yet: no arrangement (`''`).
  */
 export const baseOf = (plugins: readonly Placed[]): string => plugins.find((p) => p.start && p.workbench)?.workbench ?? '';
 

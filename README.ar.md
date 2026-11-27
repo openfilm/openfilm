@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **الموارد** هي الموسيقى والمؤثرات الصوتية والانتقالات والمؤثرات وأنماط النصوص والملصقات والقوالب.
 - **الأمثلة** مشاريع كاملة تتعلّم منها وتعيد مزجها.
 
-كلٌّ منها مجلد عادي. أضِف واحدًا من نافذة المجتمع في OpenFilm، أو اصنع خاصتك: [اصنع إضافة](packages/openfilm/plugins/README.md)، [اكتب مهارة](https://openfilm.dev/docs/community/skills/)، [شارك موارد](https://openfilm.dev/docs/community/)، أو شارك فيلمًا مكتملًا كمثال، ثم أدرجه في [مجتمع OpenFilm](https://openfilm.dev/community/).
+كلٌّ منها مجلد عادي. أضِف واحدًا من نافذة المجتمع في OpenFilm، أو اصنع خاصتك: [اصنع إضافة](plugins/README.md)، [اكتب مهارة](https://openfilm.dev/docs/community/skills/)، [شارك موارد](https://openfilm.dev/docs/community/)، أو شارك فيلمًا مكتملًا كمثال، ثم أدرجه في [مجتمع OpenFilm](https://openfilm.dev/community/).
 
 ### كيف يعمل
 

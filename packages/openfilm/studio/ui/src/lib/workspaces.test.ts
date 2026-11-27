@@ -95,24 +95,24 @@ test('each arrangement is kept by its name and restores independently, recoverin
   const edit = { ...DEFAULT_WORKSPACE, libraryDock: 'right' as const, assetsWidth: 487 };
   const canvas = { ...DEFAULT_CANVAS_WORKSPACE, libraryDock: 'bottom' as const, libraryHeight: 333, chat: false };
   const color = { ...DEFAULT_WORKSPACE, mode: 'color', blocks: { scopes: { open: true, edge: 'left' as const, size: 300 } } };
-  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: serializeProfiles({ edit, canvas, color }) })), { edit, canvas, color });
-  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: JSON.stringify({ version: 3, arrangements: { edit: {}, canvas, other: { ...canvas } } }) })), { canvas }, 'a broken one, and one kept under another name, are left out');
+  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: serializeProfiles({ cut: edit, canvas, color }) })), { cut: edit, canvas, color });
+  assert.deepEqual(readWorkspaceProfiles(storage({ [CURRENT_WORKSPACE_KEY]: JSON.stringify({ version: 3, arrangements: { cut: {}, canvas, other: { ...canvas } } }) })), { canvas }, 'a broken one, and one kept under another name, are left out');
   assert.deepEqual(readWorkspaceProfiles({ getItem: () => { throw new Error('Storage unavailable'); } }), {});
 });
 
-test('the arrangements an earlier version kept are read once, and its keys are left readable', () => {
+test('the arrangements an earlier version kept are read once, the edit\'s as the cut\'s, and its keys are left readable', () => {
   const older = { version: 2, edit: { ...OLDER_EDIT, layers: true, libraryDock: 'right', assetsWidth: 487 }, canvas: { ...OLDER_CANVAS, chat: false } };
   const read = readWorkspaceProfiles(storage({ [OLDER_CURRENT_WORKSPACE_KEY]: JSON.stringify(older) }));
-  assert.deepEqual(read.edit, placed({ ...DEFAULT_WORKSPACE, libraryDock: 'right', assetsWidth: 487 }, { layers: { open: true } }));
+  assert.deepEqual(read.cut, placed({ ...DEFAULT_WORKSPACE, libraryDock: 'right', assetsWidth: 487 }, { layers: { open: true } }));
   assert.deepEqual(read.canvas, { ...DEFAULT_CANVAS_WORKSPACE, chat: false });
   assert.deepEqual(readWorkspaceProfiles(storage({ [OLDER_CURRENT_WORKSPACE_KEY]: JSON.stringify(older), [CURRENT_WORKSPACE_KEY]: serializeProfiles({}) })), {}, 'this version\'s own wins');
 });
 
-test('legacy panel preferences migrate once into edit, leaving canvas defaults independent', () => {
+test('legacy panel preferences migrate once into the cut, leaving canvas defaults independent', () => {
   const result = readWorkspaceProfiles(storage({ 'openfilm.project.layers': '1', 'openfilm.project.inspector': '0', 'openfilm.project.layersW': '300', 'openfilm.project.timelineH': '456' }));
-  assert.deepEqual(result.edit!.blocks.layers, { open: true, edge: 'left', size: 300 });
-  assert.equal(result.edit!.blocks.inspector!.open, false);
-  assert.equal(result.edit!.blocks.timeline!.size, 456);
+  assert.deepEqual(result.cut!.blocks.layers, { open: true, edge: 'left', size: 300 });
+  assert.equal(result.cut!.blocks.inspector!.open, false);
+  assert.equal(result.cut!.blocks.timeline!.size, 456);
   assert.equal(result.canvas, undefined);
   assert.deepEqual(readWorkspaceProfiles(storage({})), {});
 });

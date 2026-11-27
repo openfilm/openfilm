@@ -89,7 +89,7 @@ npx skills add openfilm/openfilm
 - **素材**包括音乐、音效、转场、特效、文字样式、贴纸和模板。
 - **示例**是完整的项目，可以照着学，也可以拿来改。
 
-每一样都是一个普通文件夹。在 OpenFilm 的社区窗口里添加，或者自己做：[做插件](packages/openfilm/plugins/README.md)或[写技能](https://openfilm.dev/docs/community/skills/)，然后在 OpenFilm 的社区页里分享它、你的素材或成片；OpenFilm 的审核员读过之后才上架（[分享指南](https://openfilm.dev/docs/community/)）。
+每一样都是一个普通文件夹。在 OpenFilm 的社区窗口里添加，或者自己做：[做插件](plugins/README.md)或[写技能](https://openfilm.dev/docs/community/skills/)，然后在 OpenFilm 的社区页里分享它、你的素材或成片；OpenFilm 的审核员读过之后才上架（[分享指南](https://openfilm.dev/docs/community/)）。
 
 ### 原理
 

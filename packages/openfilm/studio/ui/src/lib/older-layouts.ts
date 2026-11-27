@@ -15,6 +15,8 @@ export const OLDER_CURRENT_WORKSPACE_KEY = 'openfilm.workspace.current.v2';
 
 /** The two arrangements earlier versions had, and the panes each was made of. */
 const EDIT = 'edit', CANVAS = 'canvas';
+/* what each is called now: the edit's workbench is Cut's (plugins/cut) */
+const NOW: Readonly<Record<string, string>> = { [EDIT]: 'cut', [CANVAS]: CANVAS };
 const PANES: Readonly<Record<string, readonly string[]>> = { [EDIT]: ['viewer', 'chat', 'library', 'layers', 'inspector', 'timeline'], [CANVAS]: [CANVAS, 'chat', 'library'] };
 /** The page's own fields as those versions first had them. */
 const PAGE = { tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 } as const;
@@ -45,7 +47,7 @@ export function readOlderLayout(d: Record<string, unknown>): WorkspaceLayout | n
     timeline: { open: d.timeline as boolean, edge: (d.timelineEdge as 'top' | 'bottom') ?? 'bottom', size: d.timelineHeight === null ? null : bound(d.timelineHeight as number, 104, 1600) },
   };
   return {
-    mode, tree: tree && withoutPage(tree), assets: d.assets as boolean, chat: d.chat as boolean,
+    mode: NOW[mode] ?? mode, tree: tree && withoutPage(tree), assets: d.assets as boolean, chat: d.chat as boolean,
     libraryDock: (d.libraryDock as LibraryDock) ?? 'chat', chatSide: (d.chatSide as PanelSide) ?? 'left',
     assetsWidth: bound(d.assetsWidth as number, 220, 800), libraryHeight: bound((d.libraryHeight as number) ?? 280, 160, 900), chatWidth: bound(d.chatWidth as number, 340, 800),
     blocks,
@@ -62,7 +64,7 @@ export function readOlderProfiles(storage: Pick<Storage, 'getItem'>): WorkspaceP
     const out: Record<string, WorkspaceLayout> = {};
     for (const mode of [EDIT, CANVAS]) {
       const layout = older[mode] && typeof older[mode] === 'object' ? readOlderLayout({ ...older[mode], mode }) : null;
-      if (layout) out[mode] = layout;
+      if (layout) out[NOW[mode] ?? mode] = layout;
     }
     return out;
   }
@@ -73,5 +75,5 @@ export function readOlderProfiles(storage: Pick<Storage, 'getItem'>): WorkspaceP
   const legacy = readOlderLayout({ ...PAGE, mode: EDIT, layersSide: 'left', inspectorSide: 'right', timelineEdge: 'bottom',
     assets: flag('assets', false), layers: flag('layers', false), timeline: flag('timeline', true), inspector: flag('inspector', true),
     assetsWidth: size('assetsW', 320), layersWidth: size('layersW', 240), inspectorWidth: size('inspectorW', 360), timelineHeight: kept('timelineH') ? size('timelineH', 200) : null });
-  return legacy ? { [EDIT]: legacy } : {};
+  return legacy ? { [NOW[EDIT]!]: legacy } : {};
 }

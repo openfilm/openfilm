@@ -22,3 +22,5 @@ dist/
 *.log
 # the engine suite's vendored libraries keep their npm layout, dist/ folders included (test/engine/vendor/vendor.json)
 !packages/openfilm/test/engine/vendor/*/dist/
+# the built-in plugins a built package carries (scripts/bundle-plugins.mjs), made while it is packed
+packages/openfilm/plugins/

@@ -32,13 +32,13 @@ test('back on the edit, nothing of the canvas shows over the panes, and it comes
     const waitShown = () => page.waitForFunction(() => [...document.querySelectorAll('.react-flow__node')].some((el) =>
       el.textContent.includes('A note on the board') && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })));
 
-    await mode('edit').waitFor();
+    await mode('cut').waitFor();
     await showWorkbench(page, 'canvas');
     await node.waitFor({ state: 'attached', timeout: 30_000 });
     await waitShown();
     assert.equal(await shows(), true, 'on the canvas');
 
-    await showWorkbench(page, 'edit');
+    await showWorkbench(page, 'cut');
     assert.equal(await node.count(), 1, 'kept as it was left');
     assert.equal(await shows(), false, 'on the edit');
 

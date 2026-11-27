@@ -17,7 +17,7 @@ export function useArrangementWords(name: string, titled?: Readonly<Record<strin
   const own = usePlugins().find((p) => p.workbench === name)?.title;
   const words = titled ?? own;
   const title = words?.[language] ?? words?.en ?? name;
-  return name === 'edit' ? { layouts: t('layout.editLayouts'), editing: t('layout.editingEdit') }
+  return name === 'cut' ? { layouts: t('layout.editLayouts'), editing: t('layout.editingEdit') }
     : name === 'canvas' ? { layouts: t('layout.canvasLayouts'), editing: t('layout.editingCanvas') }
       : { layouts: t('layout.layoutsOf').replace('{name}', title), editing: t('layout.editingOf').replace('{name}', title) };
 }

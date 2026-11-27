@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **에셋**은 음악, 효과음, 트랜지션, 이펙트, 텍스트 스타일, 스티커, 템플릿입니다.
 - **예제**는 보고 배우고 리믹스할 수 있는 완성된 프로젝트입니다.
 
-각각은 평범한 폴더 하나입니다. OpenFilm의 커뮤니티 창에서 추가하거나 직접 만드세요. [플러그인 만들기](packages/openfilm/plugins/README.md), [스킬 작성하기](https://openfilm.dev/docs/community/skills/), [에셋 공유하기](https://openfilm.dev/docs/community/), 또는 완성한 영상을 예제로 공유한 뒤 [OpenFilm 커뮤니티](https://openfilm.dev/community/)에 등록하면 됩니다.
+각각은 평범한 폴더 하나입니다. OpenFilm의 커뮤니티 창에서 추가하거나 직접 만드세요. [플러그인 만들기](plugins/README.md), [스킬 작성하기](https://openfilm.dev/docs/community/skills/), [에셋 공유하기](https://openfilm.dev/docs/community/), 또는 완성한 영상을 예제로 공유한 뒤 [OpenFilm 커뮤니티](https://openfilm.dev/community/)에 등록하면 됩니다.
 
 ### 작동 방식
 

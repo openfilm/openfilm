@@ -86,7 +86,7 @@ La Communauté est un standard ouvert pour tout ce que vous pouvez ajouter à Op
 - **Les ressources** sont de la musique, des effets sonores, des transitions, des effets, des styles de texte, des stickers et des modèles.
 - **Les exemples** sont des projets complets dont on peut s'inspirer et qu'on peut remixer.
 
-Chacun est un simple dossier. Ajoutez-en un depuis la fenêtre Communauté d'OpenFilm, ou créez le vôtre : [créez un plugin](packages/openfilm/plugins/README.md), [écrivez un skill](https://openfilm.dev/docs/community/skills/), [partagez des ressources](https://openfilm.dev/docs/community/) ou partagez un film terminé comme exemple, puis référencez-le dans [la Communauté OpenFilm](https://openfilm.dev/community/).
+Chacun est un simple dossier. Ajoutez-en un depuis la fenêtre Communauté d'OpenFilm, ou créez le vôtre : [créez un plugin](plugins/README.md), [écrivez un skill](https://openfilm.dev/docs/community/skills/), [partagez des ressources](https://openfilm.dev/docs/community/) ou partagez un film terminé comme exemple, puis référencez-le dans [la Communauté OpenFilm](https://openfilm.dev/community/).
 
 ### Comment ça marche
 

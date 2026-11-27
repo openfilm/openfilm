@@ -15,8 +15,8 @@
     "animation"
   ],
   "skills": [
-    "./packages/openfilm/plugins/film/skills/",
-    "./packages/openfilm/plugins/media/skills/"
+    "./plugins/film/skills/",
+    "./plugins/media/skills/"
   ],
   "interface": {
     "displayName": "OpenFilm",

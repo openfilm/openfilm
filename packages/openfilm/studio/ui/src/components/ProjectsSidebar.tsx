@@ -23,7 +23,7 @@ const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true }: {
   onPlace: () => void;
   /** a new project, opened on this workbench */
-  onStart: (workbench: 'edit' | 'canvas') => void;
+  onStart: (workbench: 'cut' | 'canvas') => void;
   starting: boolean;
   showAccount?: boolean;
 }) {
@@ -33,7 +33,7 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
       {icon}<span>{label}</span>
     </button>
   );
-  const start = (workbench: 'edit' | 'canvas', icon: React.ReactNode, label: string, note: string) => (
+  const start = (workbench: 'cut' | 'canvas', icon: React.ReactNode, label: string, note: string) => (
     <button type="button" className={styles.row} title={note} disabled={starting} data-projects-start={workbench} onClick={() => onStart(workbench)}>
       {icon}<span>{label}</span>
     </button>
@@ -46,7 +46,7 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
       </div>
       <div className={styles.heading}>{t('projects.sideStart')}</div>
       <div className={styles.group}>
-        {start('edit', <Scissors {...ICON} />, t('projects.sideEdit'), t('projects.sideEditNote'))}
+        {start('cut', <Scissors {...ICON} />, t('projects.sideEdit'), t('projects.sideEditNote'))}
         {start('canvas', <Shapes {...ICON} />, t('projects.sideCanvas'), t('projects.sideCanvasNote'))}
       </div>
       <div className={styles.foot}>

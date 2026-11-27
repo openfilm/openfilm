@@ -387,14 +387,11 @@ test("a cover's format is what its bytes are, and a cover chosen before goes whe
 test("OpenFilm's own skills: in order, each listed after the system prompt, printed with the command as run here, never in the library", async () => {
   const manual = promptSkills(mkdtempSync(join(tmpdir(), 'of-prompt-skills-')));
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), [
-    'openfilm/film', 'openfilm/media', 'openfilm/canvas', 'openfilm/color', 'openfilm/motion', 'openfilm/stage',
-  ], 'in the order they are listed');
-  const offByDefault = new Set(['color', 'motion', 'stage']);
+  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/media', 'openfilm/canvas'], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title['zh-CN'] && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     const name = `- \`${s.name}\`${s.requires ? ` (after ${s.requires.map((n) => `\`${n}\``).join(', ')})` : ''}: ${s.description}`;
-    assert.equal(manual.includes(name), !offByDefault.has(s.name), `the prompt lists ${s.name} when it is enabled`);
+    assert.ok(manual.includes(name), `the prompt lists ${s.name}: the plugins OpenFilm comes with are on, and need it`);
     assert.ok(s.description.length > 40, `${s.name} says when it is read`);
   }
   assert.ok(manual.split(/\s+/).length < 400, 'a line for each: how a film is made is in the skill');
@@ -402,7 +399,6 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   assert.match(text('film'), /The one rule: the picture depends only on t/);
   assert.match(text('media'), /--take <id>/);
   assert.match(text('canvas'), /canvas apply/);
-  assert.match(text('color'), /openfilm color look/);
   /* read from their files, they say the command on the PATH (the app's own, or the one installed) */
   for (const s of core) assert.ok(!readFileSync(s.file, 'utf8').includes('npx openfilm'), `${s.name} says \`openfilm\``);
   assert.equal(asRun('`openfilm-film`: `openfilm look`, and `openfilm skill <name>`', 'npx -y openfilm@latest'),
@@ -415,8 +411,8 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   /* named as before it was the film's own skill, it is still found */
   assert.equal(findSkill('edit')?.uid, 'openfilm/film');
   /* printed, it says what it builds on: read those first */
-  const color = await skillCommand(['color'], 'openfilm', { cwd: tmpdir() });
-  assert.match(color.lines[0], /^<skill name="openfilm-color" [^>]* requires="film">/);
+  const canvas = await skillCommand(['canvas'], 'openfilm', { cwd: tmpdir() });
+  assert.match(canvas.lines[0], /^<skill name="openfilm-canvas" [^>]* requires="media">/);
   assert.ok(!listSkills().some((s) => core.some((c) => c.name === s.name)), 'in no library');
 });
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { revOf } from './film.mjs';
 import { createWatchers, watchFolder, watchTree } from './watch.mjs';
 /* the film library follows film.html (plugins/film/watch.mjs), as Studio's watch of a project is given it */
-import { watch as filmFollow } from '../../plugins/film/watch.mjs';
+import { watch as filmFollow } from '../../../../plugins/film/watch.mjs';
 
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 const until = async (ready) => {

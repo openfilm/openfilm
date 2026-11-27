@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **アセット**は、音楽、効果音、トランジション、エフェクト、テキストスタイル、ステッカー、テンプレートです。
 - **サンプル**は、学んだりリミックスしたりできる完成済みのプロジェクトです。
 
-どれもただのフォルダです。OpenFilm のコミュニティウィンドウから追加するか、自分で作りましょう。[プラグインを作る](packages/openfilm/plugins/README.md)、[スキルを書く](https://openfilm.dev/docs/community/skills/)、[アセットを共有する](https://openfilm.dev/docs/community/)、または完成した動画をサンプルとして共有し、[OpenFilm コミュニティ](https://openfilm.dev/community/) に登録します。
+どれもただのフォルダです。OpenFilm のコミュニティウィンドウから追加するか、自分で作りましょう。[プラグインを作る](plugins/README.md)、[スキルを書く](https://openfilm.dev/docs/community/skills/)、[アセットを共有する](https://openfilm.dev/docs/community/)、または完成した動画をサンプルとして共有し、[OpenFilm コミュニティ](https://openfilm.dev/community/) に登録します。
 
 ### 仕組み
 

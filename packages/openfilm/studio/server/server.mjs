@@ -785,13 +785,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { order: workbenchOrder() });
     }
     /* an own plugin's routes, `plugins/<id>/…`, from its server.mjs, while it is on (plugin-servers.mjs) */
-    /* but a clip's balance worked out (the color plugin's) is also the edit's own Auto adjust (inspector-color), so it
-       is answered with that plugin off too: POST plugins/color/projects/<id>/clips/<clip>/balance */
     if (parts[0] === 'plugins' && parts.length > 2) {
       /* a plugin someone made (its uid, `owner/name`): its program answers, as an own plugin's server.mjs does */
       if (parts[1].includes('/')) return programRoute(req, res, parts[1], parts.slice(2), url);
-      const balance = parts[1] === 'color' && req.method === 'POST' && parts.length === 7 && parts[2] === 'projects' && parts[4] === 'clips' && parts[6] === 'balance';
-      return pluginServers.route(req, res, parts[1], parts.slice(2), url, { always: balance });
+      return pluginServers.route(req, res, parts[1], parts.slice(2), url);
     }
     if (parts[0] === 'plugins' && parts.length === 2 && req.method === 'PUT') {
       const { on } = /** @type {{ on?: unknown }} */ (await readJson(req) ?? {});

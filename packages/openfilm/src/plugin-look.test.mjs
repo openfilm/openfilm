@@ -60,7 +60,7 @@ test('runLook prints the lines or one JSON object, and exits as openfilm look do
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('`openfilm edit look` is `openfilm look`: the same lines, the same status', { timeout: 120_000 }, () => {
+test('`openfilm cut look` is `openfilm look`: the same lines, the same status', { timeout: 120_000 }, () => {
   const root = project();
   const scratch = mkdtempSync(join(tmpdir(), 'of-plugin-look-home-'));
   const env = { ...process.env };
@@ -74,7 +74,7 @@ test('`openfilm edit look` is `openfilm look`: the same lines, the same status',
     for (const words of [[], ['1'], ['0-1'], ['6-3'], ['--count', '4']]) {
       const own = run('look', ...words);
       assert.ok(own.stdout || own.stderr, `openfilm look ${words.join(' ')} says something`);
-      assert.deepEqual(run('edit', 'look', ...words), own, `openfilm edit look ${words.join(' ')}`);
+      assert.deepEqual(run('cut', 'look', ...words), own, `openfilm cut look ${words.join(' ')}`);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

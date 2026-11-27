@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { CLIP_ATTRIBUTES, DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, TRACK_FLAGS } from './film-doc.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const skill = read('../plugins/film/skills/film/SKILL.md');
+const skill = read('../../../plugins/film/skills/film/SKILL.md');
 const spec = read('../SPEC.md');
 
 /** A document's part under `heading`, to the next heading of its level or above. */

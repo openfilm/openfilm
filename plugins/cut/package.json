@@ -1,0 +1,23 @@
+{
+  "name": "@openfilm/cut",
+  "private": true,
+  "browser": "ui.js",
+  "bin": {
+    "add": "add.mjs",
+    "look": "look.mjs"
+  },
+  "peerDependencies": {
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

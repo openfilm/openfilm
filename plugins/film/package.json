@@ -1,0 +1,11 @@
+{
+  "name": "@openfilm/film",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "openfilm": "workspace:*"
+  }
+}

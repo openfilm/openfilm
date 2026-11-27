@@ -86,7 +86,7 @@ A Comunidade é um padrão aberto para tudo o que você pode adicionar ao OpenFi
 - **Recursos** são músicas, efeitos sonoros, transições, efeitos, estilos de texto, figurinhas e modelos.
 - **Exemplos** são projetos completos para aprender e remixar.
 
-Cada um é uma pasta comum. Adicione um pela janela Comunidade do OpenFilm ou crie o seu: [crie um plugin](packages/openfilm/plugins/README.md), [escreva uma skill](https://openfilm.dev/docs/community/skills/), [compartilhe recursos](https://openfilm.dev/docs/community/) ou compartilhe um filme pronto como exemplo, e depois liste em [a Comunidade do OpenFilm](https://openfilm.dev/community/).
+Cada um é uma pasta comum. Adicione um pela janela Comunidade do OpenFilm ou crie o seu: [crie um plugin](plugins/README.md), [escreva uma skill](https://openfilm.dev/docs/community/skills/), [compartilhe recursos](https://openfilm.dev/docs/community/) ou compartilhe um filme pronto como exemplo, e depois liste em [a Comunidade do OpenFilm](https://openfilm.dev/community/).
 
 ### Como funciona
 

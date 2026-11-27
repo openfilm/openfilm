@@ -48,10 +48,10 @@
     "src",
     "vite.config.ts",
     "workbenches.ts",
-    "../../plugins/*/src"
+    "../../../../plugins/*/src"
   ],
   "exclude": [
     "src/**/*.test.ts",
-    "../../plugins/*/src/**/*.test.ts"
+    "../../../../plugins/*/src/**/*.test.ts"
   ]
 }

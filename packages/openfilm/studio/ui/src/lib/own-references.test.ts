@@ -49,7 +49,7 @@ test('a file a service made says who made it and the words it was asked with, an
 
 test('its pill: the words, the mark and colour of what it is, its picture; its own thing rides along without the picture', () => {
   const r = referenceOf(region);
-  assert.deepEqual([r.owner, r.kind, r.label, r.detail, r.icon, r.tone], ['edit', 'region', 'OpenFilm', undefined, 'crop', '#0fa596']);
+  assert.deepEqual([r.owner, r.kind, r.label, r.detail, r.icon, r.tone], ['cut', 'region', 'OpenFilm', undefined, 'crop', '#0fa596']);
   assert.deepEqual(r.image, region.image);
   assert.deepEqual(studioRefOf(JSON.parse(JSON.stringify(r))), { kind: 'region', time: 15.4, box: region.kind === 'region' ? region.box : null, clipIds: ['s3'], texts: ['OpenFilm'] });
   assert.equal(referenceOf(range).label, '12.6–17.2 s');
@@ -59,7 +59,7 @@ test('its pill: the words, the mark and colour of what it is, its picture; its o
   assert.equal(referenceOf(file).detail, '1200×400');
   assert.equal(referenceOf(moment).label, '0:15.4');
   /* each of OpenFilm's own kinds is a workbench's */
-  assert.deepEqual(Object.entries(OWN_KIND_OWNER).filter(([, owner]) => owner === 'edit').map(([kind]) => kind), ['clip', 'layer', 'region', 'time', 'range', 'track', 'subtitle']);
+  assert.deepEqual(Object.entries(OWN_KIND_OWNER).filter(([, owner]) => owner === 'cut').map(([kind]) => kind), ['clip', 'layer', 'region', 'time', 'range', 'track', 'subtitle']);
   /* a reference of anyone else's is not taken for one of OpenFilm's own */
   assert.equal(studioRefOf({ ...referenceOf(clip), owner: 'local/grade' }), null);
   /* the chat's own pill of a file of the project is that file */

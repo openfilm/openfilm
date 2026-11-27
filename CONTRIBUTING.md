@@ -146,7 +146,7 @@ that you are taking it, and open one before starting a large change, so nobody d
 - **The system prompt** ([SYSTEM_PROMPT.md](packages/openfilm/SYSTEM_PROMPT.md)), what `openfilm` prints for agents,
   is a few lines: where the agent is, how to be with the person, and that skills say how each kind of work is done.
   It holds nothing of any one kind of work, not what a film is nor any command: OpenFilm's own skills
-  ([manual/](packages/openfilm/manual), and each plugin's in [plugins/](packages/openfilm/plugins)) hold that, each
+  ([manual/](packages/openfilm/manual), and each plugin's in [plugins/](plugins)) hold that, each
   with the commands it uses: how a film is made and seen (the one rule: the picture depends only on t), its media, its
   canvas. A new part of OpenFilm an agent works with gets a skill of its own there, never more words in the system
   prompt. No style advice or methods. If an agent gets

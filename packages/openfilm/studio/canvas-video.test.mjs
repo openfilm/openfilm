@@ -38,7 +38,7 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
     await page.route('**/files?path=*clip.webm', async (route) => { await hold; await route.continue(); });
     const openCanvas = async () => {
       await page.goto(url);
-      await page.locator('[data-work-mode="edit"]').waitFor();
+      await page.locator('[data-work-mode="cut"]').waitFor();
       await showWorkbench(page, 'canvas');
       await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
     };
@@ -365,7 +365,7 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
       return compatible?.currentSrc.includes('/playback?') && compatible.readyState >= 2;
     }, id);
     assert.equal(await node.getByText('Video could not be played', { exact: true }).count(), 0);
-    await showWorkbench(page, 'edit');
+    await showWorkbench(page, 'cut');
     const libraryToggle = page.locator('[data-viewer-library]');
     if (await libraryToggle.getAttribute('aria-pressed') === 'false') await libraryToggle.click();
     await asset.dblclick();
@@ -390,7 +390,7 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
     }));
     await page.reload();
     await page.locator('[data-work-mode]').first().waitFor();
-    await showWorkbench(page, 'edit');
+    await showWorkbench(page, 'cut');
     await timelineRequestsCopy;
     const timelineVideo = page.frameLocator('iframe[title="film"]:not([data-loading]):not([data-leaving])').locator('video[src*="late.webm"]').first();
     await timelineVideo.waitFor({ state: 'attached' }).catch(async (error) => {
