@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FILM_FILE } from '../../src/film-doc.mjs';
+import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
 import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
@@ -254,11 +254,14 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
   };
   waited();
 
-  /** what was fetched is not what was asked for: no film.html, or no SKILL.md */
+  /* a project is a folder holding a file one of the plugins opens (film.html for the edit, src/project-folder.mjs) */
+  const marks = projectMarks();
+  /** what was fetched is not what was asked for: none of those, or no SKILL.md */
   const notThere = (/** @type {string[]} */ folder) => {
     const place = folder.length ? `“${folder.join('/')}”` : 'that repository';
+    const named = marks.filter((mark) => !mark.startsWith('.'));
     return skill ? new FetchError(`There is no ${SKILL_FILE} or plugin.json in ${place}: it is not a skill or a plugin.`, 422, 'no-skill')
-      : new FetchError(`There is no film.html in ${place}: it is not an OpenFilm film.`, 422, 'no-film');
+      : new FetchError(`There is no ${named.length ? named.join(' or ') : 'file OpenFilm opens'} in ${place}: it is not an OpenFilm project.`, 422, 'no-film');
   };
   const tooBig = () => new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
   /** @type {FetchProgress} */
@@ -275,13 +278,13 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
   await mkdir(library, { recursive: true });
   const work = join(library, `.fetching-${randomBytes(6).toString('hex')}`);
 
-  /** Over https: the list of files and their sizes first, so nothing is downloaded for a folder that is not a film. */
+  /** Over https: the list of files and their sizes first, so nothing is downloaded for a folder that is not a project. */
   const overHttp = async (/** @type {{ owner: string, repo: string }} */ at) => {
     const { commit, folder } = await resolveCommit(at, source.tree, source.blob, { signal: control.signal, hosts });
     const files = await listFiles(at, commit, folder, { signal: control.signal, hosts });
     /* a skill (a SKILL.md, anywhere in it) or a plugin (its manifest: plugin.json, or a Claude Code or Codex one) */
     const manifest = (/** @type {string} */ path) => /(^|\/)(?:\.(?:claude|codex)-plugin\/)?plugin\.json$/.test(path);
-    const fits = skill ? files.some((file) => file.path === SKILL_FILE || file.path.endsWith(`/${SKILL_FILE}`) || manifest(file.path)) : files.some((file) => file.path === FILM_FILE);
+    const fits = skill ? files.some((file) => file.path === SKILL_FILE || file.path.endsWith(`/${SKILL_FILE}`) || manifest(file.path)) : files.some((file) => marks.includes(file.path));
     if (!fits) throw notThere(folder);
     const total = files.reduce((sum, file) => sum + file.size, 0);
     if (total > maxBytes) throw tooBig();
@@ -330,7 +333,7 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
     const from = join(clone, ...folder);
     const kind = await stat(from).catch(() => null);
     if (!kind?.isDirectory()) throw new FetchError(`There is no folder “${folder.join('/')}” in that repository.`, 404, 'no-folder');
-    if (skill ? !holdsSkills(from) : !existsSync(join(from, FILM_FILE))) throw notThere(folder);
+    if (skill ? !holdsSkills(from) : !marks.some((mark) => existsSync(join(from, mark)))) throw notThere(folder);
     /* the copy is the person's own: no history of where it came from, no remote */
     await rm(join(from, '.git'), { recursive: true, force: true });
     return { from, folder };

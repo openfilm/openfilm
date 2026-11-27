@@ -15,7 +15,7 @@ import { copyFile, cp, link, lstat, mkdir, readFile, readdir, readlink, rename, 
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { FILM_FILE } from '../../src/film-doc.mjs';
+import { projectMarks } from '../../src/project-folder.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { savedRoot, libraryRoot } from '../../src/locations.mjs';
 import { addLinkedPlaces, changeMediaReferences, mediaReference, mediaReferences, readableLink, referenceSource } from '../../src/media-links.mjs';
@@ -244,8 +244,8 @@ export async function listFiles(root) {
       const info = await stat(abs).catch(() => null);
       if (!info) continue;
       if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
-      /* the film is not one of its pages */
-      else if (/\.html?$/i.test(entry.name) && rel !== FILM_FILE) pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs) });
+      /* what a plugin opens (film.html, the edit's) is the project's own, not one of its pages */
+      else if (/\.html?$/i.test(entry.name) && !projectMarks().includes(rel)) pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs) });
     }
     if (media && logical === dir) for (const ref of references) {
       const alias = join(root, ...ref.name.split('/'));
