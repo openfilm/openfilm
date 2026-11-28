@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     onSelect: on('desktop:conversations:select'),
     edit: (projectId, sessionId, edit) => ipcRenderer.invoke('desktop:conversations:edit', { projectId, sessionId, edit }),
     onEdit: on('desktop:conversations:edit'),
+    /* the project's conversations as its chat has them now (null: its chat is gone), for the other tabs' sidebars */
+    publish: (projectId, list) => ipcRenderer.send('desktop:conversations:publish', { projectId, list }),
+    onChanged: on('desktop:conversations:changed'),
   },
   tabs: {
     list: () => ipcRenderer.invoke('desktop:tabs:list'),

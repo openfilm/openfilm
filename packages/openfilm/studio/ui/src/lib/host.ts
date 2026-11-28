@@ -29,8 +29,9 @@ export interface HostTab { id: string; projectId: string; title: string; active:
 /** Session names for navigation, separate from the much larger chat transcripts. */
 export interface HostConversationList {
   current: string | null;
-  /** `archived`: put away, shown folded under Archived */
-  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; updatedAt?: string }[];
+  /** `archived`: put away (the project's Archived page shows it); `state`: an agent working in it, or one waiting on the
+      person's answer (a question, a permission); `unread`: answered since it was last read */
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
 /**
@@ -67,6 +68,8 @@ export interface StudioHost {
     edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
     setTitleSlot: (element: HTMLElement | null) => void;
     setManagerSlot: (slot: ConversationManagerSlot | null) => void;
+    /** another tab's chat changed a project's conversations (its list read again) */
+    onChanged?: (listener: (projectId: string) => void) => () => void;
   };
   /** The native Settings menu asks the current page to open General, including the launcher. */
   settings?: { onOpen: (listener: () => void) => () => void };

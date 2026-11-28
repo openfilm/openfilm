@@ -25,3 +25,12 @@ test('an archived conversation stays on the list, marked, so the sidebar can sho
   assert.deepEqual(listed.sessions.map(s => [s.id, Boolean(s.archived)]), [['gone', true], ['live', false]]);
   assert.equal('archived' in listed.sessions[1], false, 'one not archived carries no mark');
 });
+
+test('what runs in a conversation is said with it: an agent working, or waiting on the person', () => {
+  const listed = navigationSessions([
+    { id: 'a', title: 'A', updatedAt: '2026-11-22T10:00:00Z', turns: 2 },
+    { id: 'b', title: 'B', updatedAt: '2026-11-21T10:00:00Z', turns: 2 },
+    { id: 'c', title: 'C', updatedAt: '2026-11-20T10:00:00Z', turns: 2, unread: true },
+  ], 'a', { a: 'running', b: 'waiting', c: 'other' });
+  assert.deepEqual(listed.sessions.map(s => [s.id, s.state ?? null, Boolean(s.unread)]), [['a', 'running', false], ['b', 'waiting', false], ['c', null, true]]);
+});

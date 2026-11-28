@@ -929,8 +929,34 @@ async function start() {
     if (!project || projectGone(projects, projectId)) throw new Error('Project is unavailable.');
     return project;
   };
+  /* each open project's conversations as its page's chat has them (an agent working in one, one waiting on the person,
+     one unread), fresher than the record on disk: the other tabs' sidebars read it, told each time it changes. A page
+     gone takes its own with it */
+  const publishedChats = new Map();
+  const watchedPages = new Set();
+  const toldChats = (projectId, except) => {
+    for (const view of views.values()) if (!view.webContents.isDestroyed() && view.webContents !== except) view.webContents.send('desktop:conversations:changed', { projectId });
+  };
+  ipcMain.on('desktop:conversations:publish', (event, { projectId, list } = {}) => {
+    if (!fromPage(event) || typeof projectId !== 'string' || !projectId) return;
+    const page = event.sender;
+    if (list && typeof list === 'object' && Array.isArray(list.sessions)) publishedChats.set(projectId, { page: page.id, list });
+    else if (publishedChats.get(projectId)?.page === page.id) publishedChats.delete(projectId);
+    else return;
+    if (!watchedPages.has(page.id)) {
+      const id = page.id;
+      watchedPages.add(id);
+      page.once('destroyed', () => {
+        watchedPages.delete(id);
+        for (const [project, kept] of publishedChats) if (kept.page === id) { publishedChats.delete(project); toldChats(project); }
+      });
+    }
+    toldChats(projectId, page);
+  });
   tabHandle('desktop:conversations:list', async (_self, { projectId }) => {
     const project = await navigationProject(projectId);
+    const published = publishedChats.get(project.id);
+    if (published) return published.list;
     const { sessions, last } = readSessions(project.path);
     return navigationSessions(sessions, last);
   });

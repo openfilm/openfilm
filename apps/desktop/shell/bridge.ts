@@ -11,7 +11,7 @@
  */
 import { flushSync } from 'react-dom';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -34,6 +34,8 @@ interface Native {
     onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
+    publish(projectId: string, list: HostConversationList | null): void;
+    onChanged(listener: Listener<{projectId: string}>): Stop;
   };
   tabs: NonNullable<StudioHost['tabs']>;
   localAgents: Record<string, unknown>;
@@ -196,6 +198,22 @@ function selectConversation(request: {projectId: string; sessionId: string | nul
   else pendingConversation = request; // a cold project may still be reading its on-disk chat
 }
 native.conversations.onSelect(selectConversation);
+/* the chat's conversations, for this page's sidebar, and told to the app for the other tabs' (only when they change) */
+let publishedChats: { projectId: string; told: string } | null = null;
+function publishConversations(next: HostProjectConversations | null) {
+  conversationList.set(next);
+  if (next) {
+    const { projectId: id, ...list } = next;
+    const told = JSON.stringify(list);
+    if (publishedChats?.projectId === id && publishedChats.told === told) return;
+    if (publishedChats && publishedChats.projectId !== id) native.conversations.publish(publishedChats.projectId, null);
+    publishedChats = { projectId: id, told };
+    native.conversations.publish(id, list);
+  } else if (publishedChats) {
+    native.conversations.publish(publishedChats.projectId, null);
+    publishedChats = null;
+  }
+}
 let projectReady: Promise<void> = Promise.resolve();
 let projectRequest = 0;
 const projectId = () => /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? null;
@@ -366,6 +384,7 @@ export const host: StudioHost = {
     },
     setTitleSlot: titleSlot.set,
     setManagerSlot: managerSlot.set,
+    onChanged: listener => native.conversations.onChanged(({ projectId }) => listener(projectId)),
   },
   workbenchChanged: workbench.set,
   ...(mac ? { titlebar: { get inset() { return fullScreen.get() ? 0 : INSET; }, onChange: (listener: Listener<number>) => { fullScreen.on((full) => listener(full ? 0 : INSET)); } } } : {}),
@@ -472,7 +491,7 @@ const ready = hello.then((h) => {
   onTheme: theme.on,
   onLanguage: language.on,
   onProject: (listener: Listener<Project>) => project.on((p) => { if (p) listener(p); }),
-  publishConversations: conversationList.set,
+  publishConversations: publishConversations,
   conversationManagerSlot: managerSlot.get,
   onConversationManagerSlot: managerSlot.on,
   conversationTitleSlot: titleSlot.get,

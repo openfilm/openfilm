@@ -30,6 +30,7 @@ import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryPage } from '@/components/LibraryPage';
+import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
@@ -277,18 +278,27 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const pluginsWindow = usePluginsWindow();
   const community = pluginsWindow.open;
   const [library, setLibrary] = React.useState(false);
+  /* the project whose archived conversations are shown (its More's Archived), or none */
+  const [chatsOf, setChatsOf] = React.useState<string | null>(null);
   /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
      place is lit for them */
   const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
-  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : home ? 'projects' : null;
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home ? 'projects' : null;
   const { setProjectsOpen, setLoaded } = frame;
-  React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); } }, [community, setProjectsOpen]);
-  React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); } }, [frame.projectsOpen]);
+  React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); } }, [community, setProjectsOpen]);
+  React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {
     const next = asked ?? (home ? 'projects' : null);
     if (next === 'community') openPlugins(); else closePlugins();
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
+    if (next !== 'chats') setChatsOf(null);
+  };
+  const showArchived = (projectId: string) => {
+    closePlugins();
+    setProjectsOpen(false);
+    setLibrary(false);
+    setChatsOf(projectId);
   };
   /* the window's one history (lib/side-history): Back or Forward to a page not shown shows it; to a conversation, opens
      it (in its project's tab) */
@@ -413,7 +423,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       data-studio-host-panel aria-label={t('projectBrowser.sidebar')} className={tabStyles.sidebar}
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
       <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
-        onPage={next => { dismissPreview(); showPage(next); }} onRename={renameProject} onSearch={() => setSearching(true)}
+        onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
         footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
@@ -438,7 +448,8 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       event.preventDefault();
       showPage(null);
-    }}>{page === 'library' && <LibraryPage projectId={frame.projectId || null} />}</div>;
+    }}>{page === 'library' && <LibraryPage projectId={frame.projectId || null} />}
+    {page === 'chats' && chatsOf && <ArchivedChats key={chatsOf} projectId={chatsOf} onLeave={() => showPage(null)} />}</div>;
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
     {createPortal(<>{pageHost}{header}</>, document.body)}

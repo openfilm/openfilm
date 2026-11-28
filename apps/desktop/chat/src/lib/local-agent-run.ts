@@ -1242,6 +1242,24 @@ export function useRunningLocalTurns(): RunningLocalTurn[] {
   );
 }
 
+/**
+ * The conversations of these running turns that wait on the person: a permission or a question asked of them. Told
+ * again only when that changes (each turn's store also changes with every word streamed).
+ */
+export function useWaitingLocalTurns(list: readonly RunningLocalTurn[]): ReadonlySet<string> {
+  const read = React.useCallback(() => list
+    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.permission || state?.question); })
+    .map((r) => r.sessionId).sort().join('\n'), [list]);
+  const [key, setKey] = React.useState(read);
+  React.useEffect(() => {
+    const check = () => setKey(read());
+    check();
+    const stops = list.map((r) => localAgentTurn(r.id)?.store.subscribe(check));
+    return () => { for (const stop of stops) stop?.(); };
+  }, [list, read]);
+  return React.useMemo(() => new Set(key ? key.split('\n') : []), [key]);
+}
+
 /* A turn ended: subscribers can notify the person */
 export interface LocalTurnSettled {
   projectId: string; projectTitle: string; agent: LocalAgentId; prompt: string;

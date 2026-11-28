@@ -83,18 +83,17 @@
 .pinned { color: var(--text-faint); }
 /* a conversation not read since its agent answered (or marked unread): a dot in the indent before its title */
 .session { position: relative; }
-.session[data-unread]::before { content: ''; position: absolute; left: 22px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
-.session[data-unread] span { font-weight: 600; }
-/* Archived, at the foot of a project's conversations: quieter than them, its triangle in the indent, how many at its
-   right; those under it in the quiet color until pointed at or shown */
-.archivedToggle { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 10px 0 20px; color: var(--text-muted); font-size: 12.5px; text-align: start; }
-.archivedToggle:hover { color: var(--text); }
-.archivedToggle small { margin-left: auto; color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.archivedTriangle { display: grid; width: 10px; place-items: center; }
-.sessionRow:has(> .archivedToggle) { min-height: 28px; }
-.sessionRow[data-archived]:not([aria-current]) .session { color: var(--text-muted); }
-.sessionRow[data-archived]:not([aria-current]):is(:hover, :has(:focus-visible), [data-menu-open]) .session { color: var(--text); }
 
+/* a conversation's light, at its right where More comes as it is pointed at: an agent working (breathing), waiting on the
+   person (the warning colour, a ring round it), answered since it was read (the accent) */
+.light { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; }
+.light::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.light[data-light='running']::before { animation: lightBreathe 1.6s ease-in-out infinite; }
+.light[data-light='waiting']::before { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 24%, transparent); }
+.light[data-light='done']::before { background: var(--accent); }
+@keyframes lightBreathe { 0%, 100% { opacity: .3; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .light[data-light='running']::before { animation: none; opacity: .7; } }
+.sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .light { display: none; }
 .rowActions { display: none; flex: none; align-items: center; gap: 2px; padding-right: 6px; }
 .projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions, .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions { display: flex; }
 .rowAction { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }

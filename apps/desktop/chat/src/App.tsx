@@ -54,6 +54,7 @@ import {
   useAgentContext,
   useLocalAgentTurn,
   useRunningLocalTurns,
+  useWaitingLocalTurns,
   waitForRunningLocalTurn,
   type LocalAgentTurn,
   type LocalTranscriptStore,
@@ -1103,10 +1104,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   }
 
   const allRunning = useRunningLocalTurns();
-  const running = React.useMemo(
-    () => new Set(allRunning.filter((r) => r.projectId === projectKey).map((r) => r.sessionId)),
-    [allRunning, projectKey],
-  );
+  const runningHere = React.useMemo(() => allRunning.filter((r) => r.projectId === projectKey), [allRunning, projectKey]);
+  const running = React.useMemo(() => new Set(runningHere.map((r) => r.sessionId)), [runningHere]);
+  /* those waiting on the person's answer (a question, a permission): the sidebar's light says so */
+  const waiting = useWaitingLocalTurns(runningHere);
   const taskPaused = !active && (asset?.status === 'cancelled' || asset?.status === 'error' || agentInterrupted);
   const pausedAgent = asset?.localAgent?.id;
   const nativeRecovery = (agent === 'openfilm' || agent === 'byok') && agent === pausedAgent;
@@ -1233,8 +1234,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (assetsOverlay) app.setAssetsOpen(false);
   };
   React.useEffect(() => {
-    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId) });
-  }, [project.id, shownSessions, sessionId]);
+    const live: Record<string, 'running' | 'waiting'> = {};
+    for (const id of running) live[id] = waiting.has(id) ? 'waiting' : 'running';
+    if (spendAsk && running.has(sessionId)) live[sessionId] = 'waiting';
+    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live) });
+  }, [project.id, shownSessions, sessionId, running, waiting, spendAsk]);
   React.useEffect(() => () => app.publishConversations(null), []);
   const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
   selectFromNavigation.current = (id, message) => {
