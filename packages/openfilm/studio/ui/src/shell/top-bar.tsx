@@ -377,7 +377,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   /* a new conversation: in the project open; with none (the home), in the chat there, whose first message makes a
      folder of its own (the chat's HomeChat) */
   const newChat = () => {
-    if (home) { studioHost?.panel?.setOpen(true); window.dispatchEvent(new Event(HOME_CHAT)); return; }
+    if (home) { showPage(null); studioHost?.panel?.setOpen(true); window.dispatchEvent(new Event(HOME_CHAT)); return; }
     showPage(null);
     void navigation.open(frame.projectId, null);
   };
@@ -396,9 +396,11 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
 
   /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
   const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
-  /* the window's home with its chat open (where a conversation begun makes a folder of its own): its pages are drawn
-     beside the chat's column, as a project's editor is, not over it */
-  const besideChat = home && chatOpen;
+  /* the window's home with its chat open (where a conversation begun makes a folder of its own): the projects, the
+     home's own page, are drawn beside the chat's column, as a project's editor is; every other page (the Community,
+     the library, a profile) covers the chat there as it does on a project's page. River: "我移除对话栏的所有对话，怎么点开
+     社区怎么中间有这个对话栏" */
+  const besideChat = home && chatOpen && page === 'projects';
   /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
      the button. */
   const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
