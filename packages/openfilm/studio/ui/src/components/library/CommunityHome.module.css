@@ -317,13 +317,10 @@
 .profileTabs button[role='tab'] > span::before { grid-area: 1 / 1; height: 0; overflow: hidden; font-weight: 700; visibility: hidden; content: attr(data-label); }
 .profileTabs button[role='tab'] > span > b { grid-area: 1 / 1; font-weight: inherit; }
 .profileCount { flex: none; align-self: center; margin-left: auto; color: var(--text-muted); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.profileCount + .profileSort, .profileCount + .profileSortButton { margin-left: 0; }
-/* the order: one button left of the views (its menu the choices) */
-.profileSortButton { display: inline-flex; flex: none; align-self: center; align-items: center; gap: 6px; height: 34px; margin-left: auto; padding: 0 10px 0 12px; border-radius: 999px; background: var(--bg-field); color: var(--text); font-size: 13px; font-weight: 500; }
-.profileSortButton:hover, .profileSortButton[aria-expanded='true'] { background: var(--bg-hover); }
-.profileSortButton > svg:first-child { color: var(--text-muted); }
-.profileSortButton > svg:last-child { color: var(--text-faint); }
-.profileSortButton + .profileSort { margin-left: 0; }
+.profileCount + .profileSort { margin-left: 0; }
+/* the order: the Projects page's sort button, in the middle of the bar, left of the views */
+.profileTabs > :global(.side-page-menu-button) { align-self: center; }
+.profileTabs > :global(.side-page-menu-button) + .profileSort { margin-left: 0; }
 .profileTabs button[role='tab']:hover { background: var(--bg-hover); }
 .profileTabs button[aria-selected='true'] { color: var(--text); font-weight: 700; }
 .profileTabs button[aria-selected='true'] > span::after { position: absolute; bottom: 0; left: 50%; width: max(100%, 40px); height: 4px; transform: translateX(-50%); border-radius: 999px; background: var(--accent); content: ''; }

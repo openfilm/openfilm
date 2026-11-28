@@ -48,7 +48,7 @@
    lines' icons do (5 + 4 + 4 = 13 in), its corners the menu's less its padding, its words the lines' size; in it the
    account in use, a line of the panel that opens the accounts at the side (⇅), and under it the profile, a button of
    the panel's own. The accounts at the side are lines of the same measures. */
-.accountMenu { width: 264px; }
+.accountMenu { width: 244px; }
 .accountMenu { --menu-sep-margin: 5px 8px 5px 6px; }
 .panel { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 9px; background: color-mix(in srgb, var(--text) 4.5%, transparent); }
 .switch { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 8px 6px 4px; border-radius: 6px; color: var(--text); text-align: start; outline: none; }

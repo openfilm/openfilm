@@ -9,7 +9,7 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowDownUp, ArrowLeft, ArrowRight, BadgeCheck, Bookmark, Bot, Boxes, Building2, CalendarDays, ChevronDown, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
@@ -30,7 +30,7 @@ import { CommentsSection, OwnWorkActions, SaidIn, SocialActions } from './Commun
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
-import { useSidePageLead } from '../SidePage';
+import { SidePageMenuButton, useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { BenchmarkPanel } from './ModelBenchmark';
 import { ReportButton, ReportDialog } from './ReportDialog';
@@ -626,7 +626,6 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const kinds = CREATOR_KINDS.filter((k) => resources.some((r) => r.kind === k));
   const [tab, setTab] = React.useState<CreatorKind | 'all'>('all');
   const [sort, setSort] = React.useState<'latest' | 'popular'>('latest');
-  const [sortMenu, setSortMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = React.useState<'profile' | 'background' | null>(null);
   const [about, setAbout] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
@@ -739,12 +738,11 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
             </div>
             {/* how many the tab shown has, beside the order */}
             {shown.length ? <span className={styles.profileCount} data-creator-count={shown.length}>{(shown.length === 1 ? t('communityHome.searchWorksOne') : t('communityHome.searchWorks').replace('{n}', compact(shown.length, language)))}</span> : <span className={styles.profileCount} aria-hidden />}
-            {/* the order, one button (its menu the choices), left of the views */}
+            {/* the order: the Projects page's sort button (its mark, its menu the choices), left of the views */}
             {resources.length > 1 ? (
-              <button type="button" className={styles.profileSortButton} aria-haspopup="menu" aria-expanded={Boolean(sortMenu)} aria-label={`${t('communityHome.sort')}：${t(`communityHome.sort_${sort}`)}`} data-creator-sort={sort}
-                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: r.right, y: r.bottom + 6 }); }}>
-                <ArrowDownUp size={14} strokeWidth={1.9} aria-hidden />{t(`communityHome.sort_${sort}`)}<ChevronDown size={13} strokeWidth={2} aria-hidden />
-              </button>
+              <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
+                label={`${t('desktopNavigation.libSortLabel')} · ${t(`communityHome.sort_${sort}`)}`} data={{ 'data-creator-sort': sort }}
+                items={(['latest', 'popular'] as const).map((s) => ({ id: s, label: t(`communityHome.sort_${s}`), checked: sort === s, onSelect: () => setSort(s) }))} />
             ) : null}
             {own && profile ? (
               <div className={styles.profileSort} role="radiogroup" aria-label={t('communityHome.profileViews')}>
@@ -812,11 +810,6 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
           ...(own && profile ? [{ id: 'background', label: t('communityHome.backgroundChange'), icon: <Paintbrush size={15} />, onSelect: () => setEditing('background') }] : []),
           ...(!own && !official && profile ? [{ id: 'rule', separator: true } as const, { id: 'report', label: t('communityHome.reportMaker'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
         ]} />
-      ) : null}
-      {sortMenu ? (
-        <ContextMenu x={sortMenu.x} y={sortMenu.y} align="end" onClose={() => setSortMenu(null)} items={(['latest', 'popular'] as const).map((s) => (
-          { id: s, label: t(`communityHome.sort_${s}`), checked: sort === s, onSelect: () => setSort(s) }
-        ))} />
       ) : null}
       {reporting ? <ReportDialog entry={`user:${name}`} onClose={() => setReporting(false)} /> : null}
     </div>
