@@ -3,20 +3,25 @@
 /* the scrollbar's room kept whether or not the page is long enough to scroll: what is shown never moves sideways
    (a tab with fewer works, a page that loads) */
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.column { width: 100%; max-width: 1240px; margin: 0 auto; padding: 4px 32px 72px; }
+.column { width: 100%; max-width: 1240px; margin: 0 auto; padding: 4px 32px 72px; container-type: inline-size; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* a shelf: its name (the way to all of it), then its things */
-.shelf { margin-top: 38px; }
-.shelf > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 14px; }
-.shelf h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
-.shelf h2 button { display: inline-flex; align-items: center; gap: 3px; margin: 0 -4px; padding: 2px 4px; border-radius: 6px; color: inherit; font: inherit; }
-.shelf h2 button svg { color: var(--text-faint); transition: transform .15s ease; }
-.shelf h2 button:hover svg { transform: translateX(2px); color: var(--text-muted); }
-.shelf h2 button:focus-visible { outline: 1px solid var(--accent); }
-.shelf > header p { margin: 0; color: var(--text-faint); font-size: 12px; }
+/* a shelf: its name large, what it is beside it, the way to all of it at the right (a community's home's shelves) */
+.shelf { margin-top: 48px; }
+.shelf > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 16px; }
+.shelf h2 { margin: 0; color: var(--text); font-size: 20px; font-weight: 650; line-height: 26px; letter-spacing: -0.02em; }
+.shelf > header p { margin: 0; color: var(--text-faint); font-size: 13px; }
+.shelfAll { display: inline-flex; align-items: center; gap: 2px; margin: 0 -6px 0 auto; padding: 3px 6px; border-radius: 6px; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.shelfAll svg { color: var(--text-faint); transition: transform .15s ease; }
+.shelfAll:hover { color: var(--text); background: var(--bg-hover); }
+.shelfAll:hover svg { transform: translateX(2px); color: var(--text-muted); }
+.shelfAll:focus-visible { outline: 1px solid var(--accent); }
 
 .gridTutorials { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 18px 14px; }
+/* one row of guides on the first page: four, two where the window is narrow */
+.gridTutorialsRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 14px; }
+@container (max-width: 760px) { .gridTutorialsRow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .gridTutorialsWide { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 28px 20px; }
 .gridTutorialsWide .coverTile { width: 76px; height: 76px; border-radius: 22px; }
 .gridTutorialsWide .coverRings { width: 140px; height: 140px; }

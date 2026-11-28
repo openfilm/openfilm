@@ -19,11 +19,12 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
 import { usePart } from '@/studio/parts';
+import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 
 /** The search's key (components/PluginsWindow), as the system writes it. */
 const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
 
-/** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), a group's quiet name over the lines after it, or a rule. */
+/** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), or a rule between groups (a group's name is drawn as a rule too). */
 export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void } | { heading: string } | { rule: true };
 
 export interface CommunityChip { id: string; label: string; icon: React.ReactNode; on?: boolean; onPick: (from: HTMLElement) => void; /** its sub-levels, as a menu under it */ menu?: readonly CommunityMenuItem[] }
@@ -118,76 +119,43 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
   ];
 }
 
+/** A community menu's lines as the app's menus are drawn (ContextMenu, globals.css .of-menu): a group's name is a rule. */
+const menuEntries = (items: readonly CommunityMenuItem[]): ContextMenuEntry[] => items.map((item, i) => ('rule' in item || 'heading' in item
+  ? { id: `rule-${i}`, separator: true as const }
+  : { id: item.id, label: item.badge ? `${item.label}  ${item.badge}` : item.label, ...(item.icon ? { icon: item.icon } : {}), ...(item.note ? { note: item.note } : {}), onSelect: item.onPick }));
+
 /**
- * Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is (Esc or a press elsewhere
- * closes it). `wide`: the creator studio's, the width of its side, its menu under it.
+ * Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is, drawn as every menu of
+ * the app is (ContextMenu). `wide`: the creator studio's, the width of its side, its menu under it.
  */
 export function PublishMenu({ label, items, wide = false }: { label: string; items: readonly CommunityMenuItem[]; wide?: boolean }) {
-  const [open, setOpen] = React.useState(false);
-  const box = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const away = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
-    window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', key, true);
-    requestAnimationFrame(() => box.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus());
-    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
-  }, [open]);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   return (
-    <div ref={box} className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
-      <button type="button" className={wide ? styles.publishWideButton : 'side-page-primary'} data-community-publish aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
+      <button ref={trigger} type="button" className={wide ? styles.publishWideButton : 'side-page-primary'} data-community-publish aria-haspopup="menu" aria-expanded={Boolean(at)}
+        onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6 }); }}>
         <Upload size={wide ? 15 : 14} strokeWidth={2} aria-hidden />{label}<ChevronDown size={12} strokeWidth={2.2} aria-hidden />
       </button>
-      {open ? (
-        <div role="menu" aria-label={label} className={`${styles.menu} ${styles.publishMenu} ${wide ? styles.publishMenuWide : ''}`} data-community-publish-menu="">
-          {items.map((item, i) => 'rule' in item ? <div key={`rule-${i}`} role="separator" className={styles.menuRule} />
-            : 'heading' in item ? <div key={`heading-${i}`} className={styles.menuHeading}>{item.heading}</div>
-              : <button key={item.id} type="button" role="menuitem" className={styles.publishItem} data-community-publish-item={item.id} onClick={() => { setOpen(false); item.onPick(); }}>
-                  {item.icon ? <span className={styles.publishMark}>{item.icon}</span> : null}
-                  <span className={styles.publishWords}><b>{item.label}</b>{item.note ? <span>{item.note}</span> : null}</span>
-                </button>)}
-        </div>
-      ) : null}
+      {at ? <ContextMenu x={at.x} y={at.y} align={wide ? 'start' : 'end'} trigger={trigger} items={menuEntries(items)} onClose={() => setAt(null)} /> : null}
     </div>
   );
 }
 
-/** A chip with sub-levels: pressed, a menu of them under it (Esc or a press elsewhere closes it; ↑ ↓ step through). */
+/** A chip with sub-levels: pressed, a menu of them under it, drawn as every menu of the app is (ContextMenu). */
 function ChipMenu({ chip, open, onOpen }: { chip: CommunityChip; open: boolean; onOpen: (open: boolean) => void }) {
-  const box = React.useRef<HTMLDivElement>(null);
-  const menuId = React.useId();
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const away = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) onOpen(false); };
-    window.addEventListener('pointerdown', away, true);
-    requestAnimationFrame(() => box.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus());
-    return () => window.removeEventListener('pointerdown', away, true);
-  }, [open, onOpen]);
-  const step = (event: React.KeyboardEvent) => {
-    const items = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role=menuitem]') ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onOpen(false); box.current?.querySelector<HTMLButtonElement>('[aria-haspopup]')?.focus(); }
-    else if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length]?.focus(); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length]?.focus(); }
-  };
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  React.useEffect(() => { if (!open) setAt(null); }, [open]);
   return (
-    <div ref={box} className={styles.chipBox} onKeyDown={open ? step : undefined}>
-      <button type="button" className={styles.chip} data-on={chip.on || undefined} data-open={open || undefined} data-side-page-place={chip.id}
-        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => onOpen(!open)}>
+    <>
+      <button ref={trigger} type="button" className={styles.chip} data-on={chip.on || undefined} data-open={open || undefined} data-side-page-place={chip.id}
+        aria-haspopup="menu" aria-expanded={open}
+        onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setAt({ x: box.left, y: box.bottom + 6 }); onOpen(!open); }}>
         {chip.icon}{chip.label}<ChevronDown size={13} strokeWidth={2} className={styles.chev} aria-hidden />
       </button>
-      {open ? (
-        <div id={menuId} role="menu" aria-label={chip.label} className={styles.menu} data-community-menu={chip.id}>
-          {chip.menu!.map((item, i) => 'rule' in item ? <div key={`rule-${i}`} role="separator" className={styles.menuRule} />
-            : 'heading' in item ? <div key={`heading-${i}`} className={styles.menuHeading}>{item.heading}</div>
-              : <button key={item.id} type="button" role="menuitem" className={styles.menuItem} data-community-menu-item={item.id}
-                  onClick={() => { onOpen(false); item.onPick(); }}>
-                  <span>{item.label}</span>{item.badge ? <i>{item.badge}</i> : null}
-                </button>)}
-        </div>
-      ) : null}
-    </div>
+      {open && at ? <ContextMenu x={at.x} y={at.y} trigger={trigger} items={menuEntries(chip.menu!)} onClose={() => onOpen(false)} /> : null}
+    </>
   );
 }
 

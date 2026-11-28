@@ -11,6 +11,7 @@ import { useT } from '@/i18n';
 import { sizeText, useLocalModels, type LocalKind, type LocalModel } from '@/lib/local-models';
 import type { ContextMenuEntry } from '../ContextMenu';
 import { useInSidePage } from '../SidePage';
+import { BrandIcon, makerMarkOf } from './BrandIcon';
 import { MediaStage, PluginPoster, SideBlock, SideRows, WorkButton, WorkMore, WorkPage } from './WorkPage';
 
 export const MODEL_PAGE = 'model:';
@@ -50,16 +51,16 @@ export function LocalModelPage({ id, onBack }: { id: string; onBack: () => void 
   return (
     <WorkPage data={{ 'data-model-page': model.id }} scrollKey={model.id} {...(inPage ? {} : { onBack })}
       head={{
-        name: model.name,
-        mark: <LocalModelMark model={model} size={64} />,
-        title: model.name,
+        name: `${model.by}/${model.name}`,
+        mark: <BrandIcon id={makerMarkOf(model.by)} name={model.by} size={64} />,
+        title: `${model.by}/${model.name}`,
         facts: [{ key: 'kind', icon: Cpu, text: t('assetDrawer.modelKind') }, { key: 'does', text: kind }, { key: 'free', text: t('work.free') }],
         actions: <>{main}{more.length ? <WorkMore items={more} /> : null}</>,
         status,
         notice: (model.failed && model.error) || hook.problem
           ? <p role="alert" className="break-words text-[13.5px] text-[var(--warn)]">{model.error ?? hook.problem}</p> : undefined,
       }}
-      media={<MediaStage><PluginPoster mark={<LocalModelMark model={model} size={128} />} glow={<LocalModelMark model={model} size={128} />}
+      media={<MediaStage><PluginPoster mark={<BrandIcon id={makerMarkOf(model.by)} name={model.by} size={128} />} glow={<BrandIcon id={makerMarkOf(model.by)} name={model.by} size={128} />}
         points={[kind, sizeText(model.bytes), t('settings.local.facts.memoryValue').replace('{n}', String(model.memoryMb))]} /></MediaStage>}
       bar={main ?? undefined}
       side={(

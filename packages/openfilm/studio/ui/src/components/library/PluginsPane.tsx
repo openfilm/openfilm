@@ -57,10 +57,20 @@ import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded,
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
-import { ProviderMark } from '../settings/ProviderMark';
 import { foldGroups, isInstalled as serviceInstalled, membersOf, providerOrder, type OwnProvider } from '@/lib/providers';
 import { SERVICE_PAGE, ServicePage } from './ServicePage';
-import { LocalModelMark, LocalModelPage, MODEL_PAGE } from './LocalModelPage';
+import { BrandIcon, makerMarkOf } from './BrandIcon';
+
+/** A company's site from one of its pages' addresses: its name and where it is (platform.openai.com: openai.com). */
+const siteOf = (url: string | undefined): string | null => {
+  if (!url) return null;
+  try {
+    const labels = new URL(url).hostname.replace(/^www\./, '').split('.');
+    const two = labels.slice(-2).join('.');
+    return /^(com|co|net|org)\.[a-z]{2}$/.test(two) ? labels.slice(-3).join('.') : two;
+  } catch { return null; }
+};
+import { LocalModelPage, MODEL_PAGE } from './LocalModelPage';
 import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
@@ -339,7 +349,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   };
 
   /* the page opened, by its name (the Library's bar shows it after the place) */
-  const openedTitle = !opened ? null : opened.startsWith(MODEL_PAGE) ? localModels.models?.find((m) => m.id === opened.slice(MODEL_PAGE.length))?.name ?? null
+  const openedModel = opened?.startsWith(MODEL_PAGE) ? localModels.models?.find((m) => m.id === opened.slice(MODEL_PAGE.length)) : undefined;
+  const openedTitle = !opened ? null : opened.startsWith(MODEL_PAGE) ? (openedModel ? `${openedModel.by}/${openedModel.name}` : null)
     : opened.startsWith(SERVICE_PAGE) ? foldGroups(membersOf(opened.slice(SERVICE_PAGE.length), providers.state?.providers ?? []))[0]?.name ?? null
     : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
     : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
@@ -513,18 +524,28 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   };
   /* a service provider (makes media with the person's own key): its page, and Install (it is the person's then: their
      key on its page, or in Settings › Services) */
-  const serviceCard = (p: OwnProvider) => (
-    <StoreCard key={`service:${p.id}`} icon={<span className="grid h-11 w-11 place-items-center rounded-[12px] bg-[var(--bg-field)]"><ProviderMark id={p.id} size={26} /></span>}
+  /* as every plugin's row (Figma's): its icon (the company's mark on its colour), its name, where it is (its site) and
+     how many models it brings, what it makes */
+  const serviceCard = (p: OwnProvider) => {
+    const models = new Set(Object.values(p.models).flatMap((list) => (list ?? []).map((m) => m.id))).size;
+    return (
+    <StoreCard key={`service:${p.id}`} icon={<BrandIcon id={p.id} name={p.name} size={48} />}
       title={p.name} summary={p.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep'))}
+      by={siteOf(p.pricingUrl || p.keysUrl) ? <span className="inline-flex min-w-0 items-center gap-1.5"><Globe size={12} strokeWidth={2} aria-hidden className="shrink-0" /><span className="truncate">{siteOf(p.pricingUrl || p.keysUrl)}</span></span> : undefined}
+      meta={models ? t('communityHome.statModels').replace('{n}', String(models)) : undefined}
       onOpen={() => open(`${SERVICE_PAGE}${p.id}`)}
       action={serviceInstalled(providers.state, p) ? <StateMark />
         : <AddButton label={t('assetDrawer.getNamed').replace('{name}', p.name)} text={t('assetDrawer.serviceInstall')}
           onClick={() => { void (async () => { for (const m of membersOf(p.id, providers.state?.providers ?? [])) await providers.install(m.id); })(); }} />} />
-  );
+    );
+  };
   /* a model that runs on this computer: its page, and Install (it downloads; then it is one of the person's services) */
+  /* named by its maker, as models are ("OpenAI/Whisper Small"), its icon its maker's; what it does, its size and
+     license; what it is good for */
   const modelCard = (m: LocalModel) => (
-    <StoreCard key={`model:${m.id}`} icon={<LocalModelMark model={m} size={44} />}
-      title={m.name} summary={`${t(`settings.providers.verbs.${m.kind}`)} · ${sizeText(m.bytes)} · ${m.license}`}
+    <StoreCard key={`model:${m.id}`} icon={<BrandIcon id={makerMarkOf(m.by)} name={m.by} size={48} />} prefix={m.by}
+      title={m.name} meta={[t(`settings.providers.verbs.${m.kind}`), sizeText(m.bytes), m.license, t('work.free')].join(' · ')}
+      summary={t(`settings.local.about.${m.id}`)}
       onOpen={() => open(`${MODEL_PAGE}${m.id}`)}
       action={m.installed ? <StateMark off={!m.on} />
         : <AddButton label={t('assetDrawer.getNamed').replace('{name}', m.name)} text={t('assetDrawer.modelInstall')} busy={Boolean(m.installing)} onClick={() => void localModels.install(m.id)} />} />
@@ -1005,6 +1026,16 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         .filter((tile): tile is NonNullable<typeof tile> => Boolean(tile))
         .sort((a, b) => Number(pickedKeys.has(b.key)) - Number(pickedKeys.has(a.key))).slice(0, 10);
       const music = (library?.items ?? []).find((it) => it.cat === 'music');
+      /* plugins of every kind on the first page, a few of each: editors and connectors, then service providers (those
+         the person has first), then the models that run on this computer */
+      const homeServices = providerOrder(foldGroups(providers.state?.providers ?? []).filter((p) => p.id !== 'openfilm' && !p.noKey));
+      const homePlugins = q ? morePlugins.slice(0, 6) : [
+        ...morePlugins.slice(0, 4),
+        ...[...homeServices.connected, ...homeServices.recommended, ...homeServices.more].slice(0, 2).map(serviceCard),
+        ...(localModels.models ?? []).slice(0, 2).map(modelCard),
+      ];
+      /* packs to get, templates first, a row of them */
+      const homePacks = [...new Map([...packsOf('template'), ...packsOf(null)].filter((p) => !p.lone && !onShelf.has(`pack:${p.id}`)).map((p) => [p.id, p])).values()].slice(0, 4);
       const shownMakers = makers.length ? makers : creatorsOf().slice(0, 6);
       return (
         <>
@@ -1013,8 +1044,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             films={moreExamples.slice(0, 8)} filmKind={(e) => exampleKind(e.category)} onFilm={(e) => openExample(e.id)} onFilms={() => showPluginsLine('examples')}
             picked={picked.map(({ shelf, things }) => ({ id: shelf.id, title: inLanguage(shelf.title, lang) ?? shelf.id, note: inLanguage(shelf.text, lang), cards: things.map(shelfCard) }))}
             skills={(q ? byInstalls(catalogSkills) : moreSkills).slice(0, 6).map((k) => skillCard(k, false, true))} onSkills={() => showPluginsLine('skills')}
-            plugins={morePlugins.slice(0, 6)} onPlugins={() => showPluginsLine('plugins')}
-            templates={packsOf('template').filter((p) => !p.lone).slice(0, 6).map(packCard)} onTemplates={() => showPluginsLine('kind:template')}
+            plugins={homePlugins} onPlugins={() => showPluginsLine('plugins')}
+            packs={homePacks.map(packCard)} onPacks={() => showPluginsLine('assets')}
             stickers={(library?.items ?? []).filter((it) => it.cat === 'sticker').slice(0, 16).map((it) => <AssetCover key={it.id} item={it} lang={lang} />)}
             track={music ? { title: nameOf(music.name, lang), by: music.by ? makerName(music.by) : 'OpenFilm' } : null}
             panelPlugins={ownPlugins.filter((p) => !p.mcpServers && !p.soon).slice(0, 6).map((p) => ({ key: p.id, title: pluginWords(p).title, mark: <WorkbenchMark plugin={p} size={24} /> }))}
@@ -1965,6 +1996,8 @@ export function QuickSearch({ anchor, term, projectId, onSeeAll, onClose }: {
     ...['template', 'media', 'sticker', 'text', 'effect', 'transition', 'filter', 'music', 'sound'].map((k) => ({ key: `kind:${k}`, label: assetKind(k), within: t('communityHome.assets'), onPick: () => showPluginsLine(`kind:${k}`) })),
     { key: 'plugins:editors', label: t('assetDrawer.shelfEditors'), within: t('assetDrawer.tab_plugins'), onPick: () => showPluginsLine('plugins', 'editors') },
     { key: 'plugins:connectors', label: t('assetDrawer.shelfConnectors'), within: t('assetDrawer.tab_plugins'), onPick: () => showPluginsLine('plugins', 'connectors') },
+    { key: 'plugins:services', label: t('assetDrawer.shelfServices'), within: t('assetDrawer.tab_plugins'), onPick: () => showPluginsLine('plugins', 'services') },
+    { key: 'plugins:models', label: t('assetDrawer.shelfModels'), within: t('assetDrawer.tab_plugins'), onPick: () => showPluginsLine('plugins', 'models') },
     ...(['examples', 'tutorials', 'creators', 'benchmark'] as const).map((line) => ({ key: line, label: t(`communityHome.${line}`), within: t('assetDrawer.pluginsWindow'), onPick: () => showPluginsLine(line) })),
   ].filter((p) => { const label = p.label.toLowerCase(); return label.includes(q) || (q.length >= 2 && q.includes(label)); }).slice(0, 6);
   const films = examples.filter((e) => hit(e.title, e.description, exampleKind(e.category), e.owner, e.owner ? makerName(e.owner) : null)).slice(0, 3);

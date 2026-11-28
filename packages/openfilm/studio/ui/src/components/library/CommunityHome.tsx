@@ -41,11 +41,14 @@ export interface PanelPlugin { key: string; title: string; mark: React.ReactNode
 
 /** A shelf's head: its name, the way to all of it in the name itself, a word after it. */
 export function Shelf({ title, note, all, children }: { title: string; note?: string | undefined; all?: (() => void) | undefined; children: React.ReactNode }) {
+  const t = useT();
+  /* as a community's home names its shelves: the name large, what it is beside it, the way to all of it at the right */
   return (
     <section className={styles.shelf} data-community-shelf={title}>
       <header>
-        <h2>{all ? <button type="button" onClick={all}>{title}<ChevronRight size={15} strokeWidth={2} aria-hidden /></button> : title}</h2>
+        <h2>{title}</h2>
         {note ? <p>{note}</p> : null}
+        {all ? <button type="button" className={styles.shelfAll} onClick={all}>{t('communityHome.seeAll')}<ChevronRight size={14} strokeWidth={2} aria-hidden /></button> : null}
       </header>
       {children}
     </section>
@@ -260,7 +263,7 @@ function PublishBand({ onPublish }: { onPublish: () => void }) {
 }
 
 export function CommunityHome({ searching, status, heroTiles, films, filmKind, onFilm, onFilms, picked, skills, onSkills, plugins, onPlugins,
-  templates, onTemplates, stickers, track, panelPlugins, onAssets, onMusic, makers, onMaker, onMakers, onTutorials, onBenchmark, onPublish, results }: {
+  packs, onPacks, stickers, track, panelPlugins, onAssets, onMusic, makers, onMaker, onMakers, onTutorials, onBenchmark, onPublish, results }: {
   /** words were typed in the search: what matches, without the banner and the panels */
   searching: boolean;
   status?: React.ReactNode;
@@ -270,7 +273,8 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
   picked: ReadonlyArray<{ id: string; title: string; note?: string | undefined; cards: React.ReactNode[] }>;
   skills: readonly React.ReactNode[]; onSkills: () => void;
   plugins: readonly React.ReactNode[]; onPlugins: () => void;
-  templates: readonly React.ReactNode[]; onTemplates: () => void;
+  /** packs of assets to get (templates first), as cards */
+  packs: readonly React.ReactNode[]; onPacks: () => void;
   stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null; panelPlugins: readonly PanelPlugin[];
   onAssets: () => void; onMusic: () => void;
   makers: ReadonlyArray<{ name: string; count: number }>; onMaker: (name: string) => void; onMakers: () => void;
@@ -286,25 +290,28 @@ export function CommunityHome({ searching, status, heroTiles, films, filmKind, o
         {!searching && heroTiles.length ? <Hero tiles={heroTiles} /> : null}
         {lead}
         {status}
-        {/* the Tutorials place's: OpenFilm's guides (a film's notes are read under their film, never here) */}
-        {!searching ? (
-          <Shelf title={t('communityHome.tutorials')} all={onTutorials}>
-            <div className={styles.gridTutorials}>{TUTORIALS.map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
-          </Shelf>
-        ) : null}
-        {films.length ? (
-          <Shelf title={t('communityHome.films')} all={onFilms}>
-            <div className={styles.gridFilms}>{films.map(film => <FilmCard key={film.id} film={film} kind={filmKind(film)} onOpen={() => onFilm(film)} />)}</div>
-          </Shelf>
-        ) : null}
+        {/* what a maintainer picked first (the Community's featured.json), then the films, as a community's home opens
+            on its makers' work */}
         {picked.map(shelf => (
           <Shelf key={shelf.id} title={shelf.title} note={shelf.note}>
             <div className={styles.gridCards} data-featured-shelf={shelf.id}>{shelf.cards}</div>
           </Shelf>
         ))}
-        {skills.length ? <Shelf title={t('assetDrawer.tab_skills')} all={onSkills}><div className={styles.gridRows}>{skills}</div></Shelf> : null}
-        {plugins.length ? <Shelf title={t('assetDrawer.tab_plugins')} all={onPlugins}><div className={styles.gridRows}>{plugins}</div></Shelf> : null}
-        {templates.length ? <Shelf title={t('communityHome.templates')} all={onTemplates}><div className={styles.gridCards}>{templates}</div></Shelf> : null}
+        {films.length ? (
+          <Shelf title={t('communityHome.films')} all={onFilms}>
+            <div className={styles.gridFilms}>{films.map(film => <FilmCard key={film.id} film={film} kind={filmKind(film)} onOpen={() => onFilm(film)} />)}</div>
+          </Shelf>
+        ) : null}
+        {/* plugins of every kind (editors, connectors, service providers, models) and skills: rows, as Figma lists them */}
+        {plugins.length ? <Shelf title={t('assetDrawer.tab_plugins')} note={t('communityHome.pluginsNote')} all={onPlugins}><div className={styles.gridRows}>{plugins}</div></Shelf> : null}
+        {skills.length ? <Shelf title={t('assetDrawer.tab_skills')} note={t('communityHome.skillsNote')} all={onSkills}><div className={styles.gridRows}>{skills}</div></Shelf> : null}
+        {/* OpenFilm's guides: one row of them (the Tutorials place has all) */}
+        {!searching ? (
+          <Shelf title={t('communityHome.tutorials')} note={t('communityHome.tutorialsShort')} all={onTutorials}>
+            <div className={styles.gridTutorialsRow}>{TUTORIALS.slice(0, 4).map(tutorial => <TutorialCard key={tutorial.id} tutorial={tutorial} />)}</div>
+          </Shelf>
+        ) : null}
+        {packs.length ? <Shelf title={t('communityHome.assets')} note={t('communityHome.assetsNote')} all={onPacks}><div className={styles.gridCards}>{packs}</div></Shelf> : null}
         {results}
         {!searching ? (
           <Shelf title={t('communityHome.featuredCategories')}>

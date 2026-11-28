@@ -129,7 +129,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     ] : [];
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
-    const subNames: Record<string, string> = { editors: t('assetDrawer.shelfEditors'), connectors: t('assetDrawer.shelfConnectors') };
+    const subNames: Record<string, string> = { editors: t('assetDrawer.shelfEditors'), connectors: t('assetDrawer.shelfConnectors'), services: t('assetDrawer.shelfServices'), models: t('assetDrawer.shelfModels') };
     const below = line.startsWith('kind:') ? kindLabel(line.slice('kind:'.length))
       : sub && line === 'plugins' ? subNames[sub] : sub && line === 'skills' && (CATEGORIES as readonly string[]).includes(sub) ? t(`assetDrawer.skillCat_${sub}`) : undefined;
     const mark = { size: 15, strokeWidth: 1.7, 'aria-hidden': true } as const;
@@ -146,8 +146,10 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
       ...(['edit', 'picture', 'sound', 'material'] as const).map((c) => go('skills', t(`assetDrawer.skillCat_${c}`), c)), { rule: true },
       go('skills', t('assetDrawer.skillCat_tool'), 'tool'),
     ];
+    /* a plugin is an editor, a connector, a service provider, or a model that runs on this computer */
     const pluginsMenu: CommunityMenuItem[] = [
       go('plugins', t('assetDrawer.shelfEditors'), 'editors'), go('plugins', t('assetDrawer.shelfConnectors'), 'connectors'),
+      go('plugins', t('assetDrawer.shelfServices'), 'services'), go('plugins', t('assetDrawer.shelfModels'), 'models'),
     ];
     const assetsMenu: CommunityMenuItem[] = [
       kindItem('template'), { rule: true },

@@ -26,18 +26,21 @@ export const COVER_GRID = 'cover-grid grid grid-cols-[repeat(auto-fill,minmax(21
  * the right, a hairline over it. With one (a skill's cover, playing its preview while pointed at), a card: the picture,
  * then the same words under it. A click opens its page.
  */
-export function StoreCard({ icon, cover, title, badges, by, summary, meta, action, onOpen, dim = false }: {
+export function StoreCard({ icon, cover, title, prefix, badges, by, summary, meta, action, onOpen, dim = false }: {
   icon: React.ReactNode;
   /** its picture across the top (a skill's cover, playing its preview while pointed at): then it stands for the icon */
   cover?: ((hover: boolean) => React.ReactNode) | undefined;
-  title: string; badges?: React.ReactNode; by?: React.ReactNode; summary: string;
+  title: string;
+  /** whose it is, before its name and quieter, as a model is named by its maker ("OpenAI/" Whisper Small) */
+  prefix?: string | undefined;
+  badges?: React.ReactNode; by?: React.ReactNode; summary: string;
   meta?: React.ReactNode; action?: React.ReactNode; onOpen?: () => void; dim?: boolean;
 }) {
   const [hover, setHover] = React.useState(false);
   const inPage = useInSidePage();
   const name = (
     <div className="flex min-w-0 items-center gap-1.5">
-      <span className={`truncate text-[14.5px] font-semibold tracking-[-0.01em] ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{title}</span>
+      <span className={`truncate text-[14.5px] font-semibold tracking-[-0.01em] ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
       {badges}
     </div>
   );
@@ -54,7 +57,7 @@ export function StoreCard({ icon, cover, title, badges, by, summary, meta, actio
   if (inPage) {
     const said = (
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14.5px] font-semibold tracking-[-0.005em]'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{title}</span>
+        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14.5px] font-semibold tracking-[-0.005em]'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
         {badges}
       </div>
     );
