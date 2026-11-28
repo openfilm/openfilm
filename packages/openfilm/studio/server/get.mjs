@@ -619,7 +619,7 @@ function madeWith(provider, model, offered, settings, kind, verb) {
   const now = madeNowWith(verb, settings);
   /* the same model run another way (their own key, or their credits) is still the one it is made with */
   if (now && !('off' in now) && now.key === keyOf(provider.id, model ?? '')) return null;
-  return `Made by ${provider.name}${model ? ` with ${nameOf(model)}` : ''}, which is not what this is made with in Studio's Settings${now && !('off' in now) ? '' : ' (nothing is)'}: say in your reply which model you used, and why.`;
+  return `Made by ${provider.name}${model ? ` with ${nameOf(model)}` : ''}, which is not the person's choice for this in Studio's Settings${now && !('off' in now) ? '' : ' (none is chosen)'}: say in your reply which model you used, and why.`;
 }
 
 /** Go on when the person said yes; otherwise say what the agent does now. @param {Spend} spend @param {'allow' | 'deny' | 'timeout' | null} answer */
