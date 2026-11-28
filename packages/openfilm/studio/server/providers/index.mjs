@@ -52,6 +52,18 @@ const BUILT_IN = [elevenlabs, inworld, cartesia, openai, google, fal, openrouter
 /** Those, then the ones the person added (added.mjs), as last read (changed in place). */
 const OWN = [...BUILT_IN];
 
+/**
+ * Which services are the person's (installed): OpenFilm's own two always (its account, this computer's models), the
+ * third-party ones they installed from the Community (none installed yet: those that come with OpenFilm), and any they
+ * connected. The others are found in the Community; uninstalling one forgets its key.
+ */
+export const BUILT_IN_SERVICES = Object.freeze(['openfilm', 'local']);
+export const COMES_WITH = Object.freeze(['openai', 'google', 'elevenlabs']);
+/** @param {ProviderSettings} settings */
+export function installedOf(settings) {
+  return [...new Set([...BUILT_IN_SERVICES, ...(settings.installed ?? COMES_WITH), ...OWN.filter((p) => providerKey(p, settings)).map((p) => p.id)])];
+}
+
 /** The kinds of media the person chooses a provider and model for (Settings → Services). */
 const USE_VERBS = /** @type {Verb[]} */ (['tts', 'music', 'sfx', 'asr', 'cutout', 'image', 'image-search', 'video-search', 'video', 'translate', 'web-search']);
 export const isAudioGeneration = (/** @type {string} */ verb) => verb === 'music' || verb === 'sfx';
@@ -245,6 +257,8 @@ async function state() {
     /* the added services left out, and why */
     ...(addedProblems.size ? { addedProblems: [...addedProblems].map(([folder, problem]) => ({ folder, problem })) } : {}),
     signingIn,
+    /* the services that are the person's (installed), as Settings › Services and the Community show them */
+    installed: installedOf(settings),
     ...shownChoices(settings),
     custom: settings.custom.map(shownService),
     /* the library searched by meaning at OpenFilm's service, or by its words alone */
@@ -298,6 +312,8 @@ async function signOutOf(provider, account) {
  *                                       and with which of its models (its first when none is given)
  *   PUT    /api/providers/library-search { on }  the library searched by meaning at OpenFilm's service (on, the
  *                                       default) or by its words alone
+ *   PUT    /api/providers/:id/install   a service installed (the Community's Install): it is the person's (`installed`)
+ *   DELETE /api/providers/:id/install   uninstalled: no longer theirs, its key forgotten (OpenFilm's own two cannot be)
  *   POST   /api/providers/:id/billing → {}, the provider's own page for its balance opened in the person's browser
  *   POST   /api/providers/:id/sign-in  { add? }  a provider with `signIn`: its website opened in the person's browser to
  *                                       sign in (sign-in.mjs); the state's `signingIn` says who is waiting, and why
@@ -336,6 +352,17 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
       if (status) throw new HttpError(status, /** @type {Error} */ (e).message);
       throw e;
     }
+    return json(res, 200, await state());
+  }
+  if (parts.length === 2 && parts[1] === 'install' && (req.method === 'PUT' || req.method === 'DELETE')) {
+    const provider = OWN.find((p) => p.id === parts[0]);
+    if (!provider) throw new HttpError(404, 'no such provider');
+    if (BUILT_IN_SERVICES.includes(provider.id)) throw new HttpError(400, `${provider.name} comes with OpenFilm: it is always installed`);
+    if (req.method === 'DELETE' && providerKey(provider, await readSettings())) await signOutOf(provider, null);
+    await changeSettings((s) => {
+      const had = s.installed ?? [...COMES_WITH];
+      s.installed = req.method === 'PUT' ? [...new Set([...had, provider.id])] : had.filter((id) => id !== provider.id);
+    });
     return json(res, 200, await state());
   }
   if (parts.length === 2 && parts[1] === 'billing' && req.method === 'POST') {

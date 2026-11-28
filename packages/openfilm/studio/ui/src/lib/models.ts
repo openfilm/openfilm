@@ -87,7 +87,8 @@ export function menuGroupsOf(state: ProvidersState | null, verb: string, filter?
   };
   return {
     connected: order.connected.map(group).filter((g) => g.models.length),
-    waiting: [...order.recommended, ...order.more].filter((p) => (COMES_WITH as readonly string[]).includes(p.id)).map(group).filter((g) => g.models.length),
+    /* not connected: the person's own services only (installed); the others are found in the Community */
+    waiting: [...order.recommended, ...order.more].filter((p) => (state?.installed ?? (COMES_WITH as readonly string[])).includes(p.id)).map(group).filter((g) => g.models.length),
   };
 }
 

@@ -58,7 +58,8 @@ import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded,
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { ProviderMark } from '../settings/ProviderMark';
-import { foldGroups, providerOrder, type OwnProvider } from '@/lib/providers';
+import { foldGroups, isInstalled as serviceInstalled, membersOf, providerOrder, type OwnProvider } from '@/lib/providers';
+import { SERVICE_PAGE, ServicePage } from './ServicePage';
 import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
 import { connectService } from '@/studio';
 import { AppIcon } from '../AppIcon';
@@ -338,12 +339,15 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   };
 
   /* the page opened, by its name (the Library's bar shows it after the place) */
-  const openedTitle = !opened ? null : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
+  const openedTitle = !opened ? null : opened.startsWith(SERVICE_PAGE) ? foldGroups(membersOf(opened.slice(SERVICE_PAGE.length), providers.state?.providers ?? []))[0]?.name ?? null
+    : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
     : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
     : opened.startsWith(PLUGIN_PAGE)
     ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
     : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
   React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
+  /* a service provider's page (the Community's Providers) */
+  if (opened?.startsWith(SERVICE_PAGE)) return <ServicePage id={opened.slice(SERVICE_PAGE.length)} onBack={() => open(null)} />;
   /* an example film's page: the Community's, where it is watched, copied into a project or pointed at */
   if (opened?.startsWith(EXAMPLE_PAGE)) return <ExamplePage id={opened.slice(EXAMPLE_PAGE.length)} projectId={projectId} onBack={() => open(null)} />;
   /* a page: one of OpenFilm's own plugins, or a skill asked for by uid or by the name agents know it by (the chat's) */
@@ -504,12 +508,15 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         : got ? <StateMark off={!p.on} />
           : <AddButton label={t('assetDrawer.getNamed').replace('{name}', title)} onClick={() => turnPlugin(p, true)} />} />;
   };
-  /* a service that makes media with the person's own key: its card in Settings → Services takes the key (lib/service-connect) */
+  /* a service provider (makes media with the person's own key): its page, and Install (it is the person's then: their
+     key on its page, or in Settings › Services) */
   const serviceCard = (p: OwnProvider) => (
     <StoreCard key={`service:${p.id}`} icon={<span className="grid h-11 w-11 place-items-center rounded-[12px] bg-[var(--bg-field)]"><ProviderMark id={p.id} size={26} /></span>}
       title={p.name} summary={p.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep'))}
-      onOpen={() => connectService(p.id)} by={publisher()}
-      action={p.source ? <StateMark /> : <AddButton label={t('assetDrawer.serviceAddKey')} text={t('assetDrawer.serviceAddKey')} onClick={() => connectService(p.id)} />} />
+      onOpen={() => open(`${SERVICE_PAGE}${p.id}`)}
+      action={serviceInstalled(providers.state, p) ? <StateMark />
+        : <AddButton label={t('assetDrawer.getNamed').replace('{name}', p.name)} text={t('assetDrawer.serviceInstall')}
+          onClick={() => { void (async () => { for (const m of membersOf(p.id, providers.state?.providers ?? [])) await providers.install(m.id); })(); }} />} />
   );
   /* a model that runs on this computer: installed and managed in Settings → Services' local models */
   const modelCard = (m: LocalModel) => (

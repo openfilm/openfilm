@@ -74,6 +74,9 @@ export interface ProvidersState {
   providers: OwnProvider[];
   /** the person's own services */
   custom: OwnService[];
+  /** the services that are the person's: OpenFilm's own two, the third-party ones installed (from the Community, or
+      that come with OpenFilm), and any connected (studio/server/providers/index.mjs `installedOf`) */
+  installed?: string[];
   /** the models of each kind of media, one entry per model with its ways (lib/models) */
   catalog: Record<string, import('./models').CatalogModel[]>;
   /** what each kind of media is made with now (lib/models) */
@@ -96,6 +99,12 @@ export interface ProvidersState {
 export const PROVIDER_GROUPS: Readonly<Record<string, readonly string[]>> = { volcengine: ['volcengine', 'doubao'] };
 /** The service a provider is shown as: its group's first, else itself. */
 export const groupLead = (id: string): string => Object.entries(PROVIDER_GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? id;
+/** Whether a service is the person's (installed, or connected); before Studio says, those that come with OpenFilm. */
+export function isInstalled(state: Pick<ProvidersState, 'installed'> | null, p: Pick<OwnProvider, 'id' | 'source'>): boolean {
+  if (p.source) return true;
+  const ids = state?.installed ?? ['openfilm', 'local', 'openai', 'google', 'elevenlabs'];
+  return ids.includes(p.id) || (PROVIDER_GROUPS[p.id] ?? []).some((id) => ids.includes(id));
+}
 /** A shown service's providers: its group's, else itself alone. */
 export function membersOf<P extends Pick<OwnProvider, 'id'>>(id: string, providers: readonly P[]): P[] {
   const ids = PROVIDER_GROUPS[id] ?? [id];
@@ -314,6 +323,9 @@ export interface ProvidersHook {
   signOutAccount: (id: string, account: string) => Promise<void>;
   /** who makes that kind of media: a provider id with its model, or '' (none) */
   choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
+  /** a service installed (the Community's Install: it is the person's), or uninstalled (no longer theirs, its key forgotten) */
+  install: (id: string) => Promise<boolean>;
+  uninstall: (id: string) => Promise<boolean>;
   /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
   chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
   /** the library searched by meaning at OpenFilm's service, or by its words alone */
@@ -383,6 +395,8 @@ export function useProviders(): ProvidersHook {
     signOutAccount: async (id, account) => { await change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }); },
     cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
     choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
+    install: (id) => change(id, `/${encodeURIComponent(id)}/install`, { method: 'PUT' }),
+    uninstall: (id) => change(id, `/${encodeURIComponent(id)}/install`, { method: 'DELETE' }),
     chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
