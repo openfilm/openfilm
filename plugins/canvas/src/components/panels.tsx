@@ -11,7 +11,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
 import {
-  ArrowUp, ArrowUpRight, Camera, ChevronLeft, ChevronRight, FileText, AudioLines, Brush, Palette, UserRound, Film, Grid2x2, LayoutDashboard, Orbit, Check, ChevronDown, Clapperboard, CopyPlus, Download, FolderSearch, Group, Images, LayoutGrid, Maximize2, Mic, Minimize2, Music, Plus, Sparkles, Square, Trash2, Ungroup, Video, X, Type as TypeIcon, MessageSquareQuote, Shapes, ChevronUp, AtSign, Scissors, Upload, Image as ImageIcon, SunMedium, Expand, Layers, Repeat, Wand2, Crop, SlidersHorizontal, MessageSquareText, Lightbulb, GalleryHorizontal, Settings2, SkipBack, SkipForward, ScissorsLineDashed, RectangleHorizontal, ChevronsRight, PersonStanding, GripVertical, RotateCcw,
+  ArrowUp, ArrowUpRight, Camera, ChevronLeft, ChevronRight, FileText, AudioLines, Brush, Palette, UserRound, Film, Grid2x2, LayoutDashboard, Orbit, Check, ChevronDown, Clapperboard, CopyPlus, Download, FolderSearch, Group, Images, LayoutGrid, Maximize2, Mic, Minimize2, Music, Plus, Sparkles, Square, Trash2, Ungroup, Video, X, Type as TypeIcon, MessageSquareQuote, Shapes, ChevronUp, AtSign, Scissors, Upload, Image as ImageIcon, SunMedium, Expand, Layers, Repeat, Wand2, Crop, SlidersHorizontal, MessageSquareText, Lightbulb, GalleryHorizontal, Settings2, SkipBack, SkipForward, ScissorsLineDashed, RectangleHorizontal, ChevronsRight, PersonStanding, GripVertical, RotateCcw, Replace,
 } from 'lucide-react';
 import { GIF_FRAMES, GIF_FRAME_MS, IMAGE_RATIOS, MAKE_COUNTS, MAKE_MEDIA, VIDEO_RATIOS, frameRatio, lengthOf, lengthRange, modeOf, modesFor, ratioOf, type VideoMode } from '../lib/canvas';
 import { PRESETS, PRESET_GROUPS, presetOf, type CanvasPreset, type PresetGroup } from '../lib/canvas-presets';
@@ -302,6 +302,7 @@ export function ActionBar({ id, file, empty }: { id: string; file: WorkspaceReso
     tool('addToFilm', t('plugin.canvas.canvas.addToFilm'), Clapperboard, () => board.addToFilm(file)),
   ] : file.kind !== 'other' ? [tool('addToFilm', t('plugin.canvas.canvas.addToFilm'), Clapperboard, () => board.addToFilm(file))] : [];
   const kind: BarKind | null = file.kind === 'image' ? 'image' : video ? 'video' : null;
+  const replaceLabel = file.kind === 'image' || file.kind === 'video' || file.kind === 'audio' ? t(`plugin.canvas.canvas.actions.replace.${file.kind}`) : null;
   const keys = kind ? barLayout(kind) : all.map((x) => x.key);
   const shownTools = keys.map((k) => all.find((x) => x.key === k)).filter((x): x is BarTool => Boolean(x));
   const moreTools = all.filter((x) => !keys.includes(x.key));
@@ -321,6 +322,12 @@ export function ActionBar({ id, file, empty }: { id: string; file: WorkspaceReso
         {shownTools.map(render)}
         {moreTools.length ? <MoreTools tools={moreTools} open={open === 'more'} onOpen={(v) => setOpen(v ? 'more' : null)} /> : null}
         {line}
+        {/* another file of the computer in its place: its wires, place and words kept */}
+        {replaceLabel ? (
+          <Tooltip label={replaceLabel}>
+            <button type="button" aria-label={replaceLabel} className={icon} onClick={() => { setOpen(null); board.upload(id, 'replace'); }}><Replace size={17} /></button>
+          </Tooltip>
+        ) : null}
         {board.reveal ? (
           <Tooltip label={t('plugin.canvas.canvas.actions.reveal')}>
             <button type="button" aria-label={t('plugin.canvas.canvas.actions.reveal')} className={icon} onClick={() => board.reveal!(file.path)}><FolderSearch size={17} /></button>

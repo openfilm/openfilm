@@ -23,7 +23,7 @@ import {
   type Connection, type Edge, type FinalConnectionState,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
+import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Replace, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
 import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { NodeRef } from '../lib/node-reference';
@@ -596,10 +596,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   }, [shown, ready, addFiles?.n]);
 
   /** The picker hands off local files immediately so each caller can show what is being imported. */
-  const pickLocalFiles = (accept: string) => new Promise<File[]>((done) => {
+  const pickLocalFiles = (accept: string, multiple = true) => new Promise<File[]>((done) => {
     const input = pickerRef.current;
     if (!input) { done([]); return; }
     input.accept = accept;
+    input.multiple = multiple;
     input.value = '';
     input.onchange = () => done([...(input.files ?? [])]);
     input.oncancel = () => done([]);
@@ -695,7 +696,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     setNodes((previous) => [
       ...previous.map((node) => {
         const paths = versions.get(node.id);
-        return node.type === 'make' && paths ? { ...node, data: paths.reduce((data, path) => withVersion(data, { path, made: '' }), node.data) } : node;
+        if (!paths) return node;
+        if (node.type === 'make') return { ...node, data: paths.reduce((data, path) => withVersion(data, { path, made: '' }), node.data) };
+        /* a file node replaced: the new file is what it shows (the old one stays in the project, and an undo brings it back) */
+        if (node.type === 'file') return { ...node, data: { ...node.data, path: paths[paths.length - 1]! } };
+        return node;
       }),
       ...added,
     ]);
@@ -1617,6 +1622,13 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     },
     upload: (id, how) => {
       const node = now.current.nodes.find((n) => n.id === id);
+      if (how === 'replace') {
+        /* one file of the same kind in place of what it shows: where it stands, wired as it is */
+        const media = node?.type === 'make' ? MAKE_MEDIA[node.data.make] : node?.type === 'file' ? byPath.get(node.data.path)?.kind : undefined;
+        if (!node || (media !== 'image' && media !== 'video' && media !== 'audio')) return;
+        void pickLocalFiles(ACCEPT[media], false).then((list) => uploadFiles(list.slice(0, 1), { at: node.position, version: id }));
+        return;
+      }
       const kind = node?.type === 'make' ? node.data.make : null;
       const spec = node?.type === 'make' && kind === 'video' ? choiceOf(providers, kind, node.data.via, node.data.model)?.spec : undefined;
       const accept = how === 'input'
@@ -1863,6 +1875,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           disabled: !board.choices(node.data.make).length, hint: t('plugin.canvas.canvas.make.noService'), onSelect: () => { void makeNow(node.id); } }] : []),
       ...(node.type === 'cut' ? [{ id: 'send', label: t('plugin.canvas.canvas.cut.send'), icon: <Clapperboard size={15} />, onSelect: () => board.sendToFilm(node.id) }] : []),
       ...(file && file.kind !== 'other' ? [{ id: 'film', label: t('plugin.canvas.canvas.addToFilm'), icon: <Clapperboard size={15} />, onSelect: () => onAddToFilm(file) }] : []),
+      ...(file && !board.readOnly && (file.kind === 'image' || file.kind === 'video' || file.kind === 'audio') ? [{ id: 'replace', label: t(`plugin.canvas.canvas.actions.replace.${file.kind}`), icon: <Replace size={15} />, onSelect: () => board.upload(node.id, 'replace') }] : []),
       ...(file && onReveal ? [{ id: 'reveal', label: t('plugin.canvas.canvas.actions.reveal'), icon: <FolderSearch size={15} />, onSelect: () => onReveal(file.path) }] : []),
       ...(file ? [
         { id: 'view', label: t('plugin.canvas.canvas.actions.view'), icon: <Maximize2 size={15} />, onSelect: () => setViewing(file.path) },

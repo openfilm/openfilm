@@ -9,6 +9,11 @@
       "frame": "Take frame",
       "light": "Light",
       "redraw": "Smart edit",
+      "replace": {
+        "audio": "Replace audio",
+        "image": "Replace image",
+        "video": "Replace video"
+      },
       "reveal": "Show in Assets",
       "split": "Split grid",
       "splitAuto": "Find the grid",

@@ -9,6 +9,11 @@
       "frame": "프레임 추출",
       "light": "조명",
       "redraw": "스마트 편집",
+      "replace": {
+        "audio": "오디오 교체",
+        "image": "이미지 교체",
+        "video": "동영상 교체"
+      },
       "reveal": "소재에서 보기",
       "split": "그리드 분할",
       "splitAuto": "격자 자동 인식",

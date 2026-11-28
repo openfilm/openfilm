@@ -9,6 +9,11 @@
       "frame": "截帧",
       "light": "打光",
       "redraw": "智能修改",
+      "replace": {
+        "audio": "替换音频",
+        "image": "替换图片",
+        "video": "替换视频"
+      },
       "reveal": "在素材库中显示",
       "split": "宫格切分",
       "splitAuto": "自动识别格线",

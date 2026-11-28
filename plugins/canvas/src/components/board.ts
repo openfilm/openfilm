@@ -479,8 +479,11 @@ export interface Board {
   unwire: (edge: string) => void;
   /** the side ⊕ of a node pressed: what to add there, joined to it */
   sideMenu: (id: string, side: Side, screen: { x: number; y: number }) => void;
-  /** a file of the computer brought in: as this node's newest version (it makes something), or wired into it */
-  upload: (id: string, how: 'version' | 'input') => void;
+  /**
+   * a file of the computer brought in: as this node's newest version (it makes something), or wired into it; `replace`:
+   * one file in place of what the node shows (a making node's newest version, a file node's file), its wires kept
+   */
+  upload: (id: string, how: 'version' | 'input' | 'replace') => void;
   /** a node of the board, or a file of the project, wired into this one */
   wireIn: (id: string, from: { node: string } | { path: string }) => void;
   /** what a cut puts on the timeline, in its order */

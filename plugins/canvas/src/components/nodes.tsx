@@ -314,6 +314,8 @@ export function FileNodeView({ id, data, selected }: NodeProps<FileNode>) {
     return node?.width != null && node.height != null;
   });
   const file = board.fileOf(data.path);
+  /* another file on its way in its place */
+  const replacing = board.uploading?.(id);
   const Icon = KIND_ICON[data.upload?.kind ?? file?.kind ?? 'other'];
   const title = data.upload?.name ?? data.title ?? file?.name ?? data.path.split('/').pop() ?? data.path;
   const rename = file?.kind === 'video' && !board.readOnly ? (name: string) => {
@@ -325,7 +327,7 @@ export function FileNodeView({ id, data, selected }: NodeProps<FileNode>) {
       <ActionBar id={id} file={file} />
       <Frame id={id} selected={selected} icon={Icon} title={title} meta={sizeOf(file)} by={data.by} onRename={rename} pending={Boolean(data.upload)} aspect={aspectOf(file)}>
         <div className="relative" style={boxStyle(sized, file)}>
-          {data.upload ? <UploadPanel upload={data.upload} /> : file ? <Shown id={id} file={file} selected={selected} />
+          {data.upload ? <UploadPanel upload={data.upload} /> : replacing ? <UploadPanel upload={replacing} /> : file ? <Shown id={id} file={file} selected={selected} />
               : <div className="flex h-full w-full items-center justify-center gap-2 px-3 text-center text-[12px] text-[var(--cv-label)]"><FileQuestion size={14} />{t('plugin.canvas.canvas.missing')}</div>}
         </div>
       </Frame>

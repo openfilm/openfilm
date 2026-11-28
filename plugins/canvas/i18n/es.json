@@ -9,6 +9,11 @@
       "frame": "Tomar fotograma",
       "light": "Luz",
       "redraw": "Edición inteligente",
+      "replace": {
+        "audio": "Reemplazar audio",
+        "image": "Reemplazar imagen",
+        "video": "Reemplazar video"
+      },
       "reveal": "Mostrar en Recursos",
       "split": "Dividir cuadrícula",
       "splitAuto": "Detectar la cuadrícula",
