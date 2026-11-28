@@ -56,7 +56,8 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
         <h2 className="text-[17px] font-semibold text-[var(--text)]">{t('home.title')}</h2>
         <p className="max-w-[300px] text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t('home.note')}</p>
       </div>
-      <div className="flex shrink-0 flex-col gap-2 px-3 pb-3">
+      {/* the chat fills the place right of the sidebar at the home (shell/desktop-home): the composer keeps a width one reads */}
+      <div className="mx-auto flex w-full shrink-0 flex-col gap-2 px-3 pb-3" style={{ maxWidth: 760 }}>
         {banners}
         {error ? <p role="alert" className="px-1 text-[12px] leading-snug text-[var(--danger,#e5484d)]">{error}</p> : null}
         <div data-prompt-shell="" className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-raised)] transition-colors duration-150 focus-within:border-[var(--border-strong)] dark:bg-[#2b2b2b]">

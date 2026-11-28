@@ -272,12 +272,16 @@ export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar
   chat?: Pick<NonNullable<ProjectFrameState['chat']>, 'open'> | null | undefined;
   freeGeometry: ProjectFrameState['freeGeometry'] | null;
   workspacePrefs: Pick<ProjectFrameState['workspacePrefs'], 'chatSide'>;
+  /** the window's home only: its chat shown alone in the place of the pages (after New chat), not a page */
+  homeChat?: boolean;
+  setHomeChat?: (shown: boolean) => void;
 };
 
 /**
  * The project navigator previews over the workspace and can dock beside it. `home`: the window with no project open
- * (shell/desktop-home): one of the sidebar's pages is always shown (the projects, when none is asked for), as there is
- * no project behind them to go back to, and a new conversation starts a new project.
+ * (shell/desktop-home): one of the sidebar's pages is shown (the projects, when none is asked for), as there is no
+ * project behind them to go back to, or, after New chat, the home's chat alone in their place, where a new
+ * conversation starts a new project. A page never has the chat beside it.
  */
 export function DesktopHeader({ frame, navigation, menu, home = false, children }: {
   frame: DesktopFrame;
@@ -301,11 +305,14 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
      place is lit for them */
   const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
-  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home ? 'projects' : null;
-  const { setProjectsOpen, setLoaded } = frame;
-  React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); } }, [community, setProjectsOpen]);
-  React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); } }, [frame.projectsOpen]);
+  /* the home's chat is shown alone only while the chat is open; closed, the home is back on the projects */
+  const homeChatShown = home && Boolean(frame.homeChat) && chatOpen;
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
+  const { setProjectsOpen, setLoaded, setHomeChat } = frame;
+  React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
+  React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {
+    setHomeChat?.(false);
     const next = asked ?? (home ? 'projects' : null);
     if (next === 'community') openPlugins(); else closePlugins();
     setProjectsOpen(next === 'projects');
@@ -313,6 +320,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     if (next !== 'chats') setChatsOf(null);
   };
   const showArchived = (projectId: string) => {
+    setHomeChat?.(false);
     closePlugins();
     setProjectsOpen(false);
     setLibrary(false);
@@ -374,10 +382,19 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       frame.toast.showError(t('projects.localProjectFailed'));
     }
   };
-  /* a new conversation: in the project open; with none (the home), in the chat there, whose first message makes a
-     folder of its own (the chat's HomeChat) */
+  /* a new conversation: in the project open; with none (the home), in the chat there, shown alone in the pages' place,
+     whose first message makes a folder of its own (the chat's HomeChat) */
   const newChat = () => {
-    if (home) { showPage(null); studioHost?.panel?.setOpen(true); window.dispatchEvent(new Event(HOME_CHAT)); return; }
+    if (home) {
+      closePlugins();
+      setProjectsOpen(false);
+      setLibrary(false);
+      setChatsOf(null);
+      setHomeChat?.(true);
+      studioHost?.panel?.setOpen(true);
+      window.dispatchEvent(new Event(HOME_CHAT));
+      return;
+    }
     showPage(null);
     void navigation.open(frame.projectId, null);
   };
@@ -396,11 +413,6 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
 
   /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
   const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
-  /* the window's home with its chat open (where a conversation begun makes a folder of its own): the projects, the
-     home's own page, are drawn beside the chat's column, as a project's editor is; every other page (the Community,
-     the library, a profile) covers the chat there as it does on a project's page. River: "我移除对话栏的所有对话，怎么点开
-     社区怎么中间有这个对话栏" */
-  const besideChat = home && chatOpen && page === 'projects';
   /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
      the button. */
   const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
@@ -426,7 +438,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   </div>;
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
-    className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked && !besideChat ? { width: workspaceLeft } : null) }}
+    className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
     {corner}
     {menu}
@@ -456,12 +468,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     <div aria-hidden className={tabStyles.cornerHole} />
     {docked && <div aria-hidden className={tabStyles.stepsHole} style={stepsPlace} />}
   </header>;
-  /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the editor;
+  /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the
+     editor (the home's chat too: a page never has the chat beside it. River: "切换成项目、社区、library时肯定不用显示对话啊");
      Esc not taken in the page closes it */
   const pageHost = <div ref={setSidePageHost} data-side-page-host={page ?? undefined} data-docked={docked || undefined} aria-hidden={!page || undefined}
     className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"
-    style={{ left: besideChat && !rightChat ? `calc(${workspaceLeft}px + ${HOST_PANEL_WIDTH})` : workspaceLeft, right: besideChat && rightChat ? HOST_PANEL_WIDTH : 0,
-      top: 0, display: page ? undefined : 'none' }}
+    style={{ left: workspaceLeft, right: 0, top: 0, display: page ? undefined : 'none' }}
     onKeyDown={event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as HTMLElement;
