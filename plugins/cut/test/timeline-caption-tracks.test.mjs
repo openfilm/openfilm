@@ -45,14 +45,19 @@ test('caption tracks can be added, shown together, emptied by a drag, reused and
     const block = (id) => page.locator('[data-block-kind="caption"]').and(page.locator(`[data-block-id=${JSON.stringify(id)}]`));
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await block('cue:original.vtt#first').waitFor();
-    await page.getByRole('button', { name: 'Captions', exact: true }).click();
-    await page.getByRole('button', { name: 'By hand', exact: true }).click();
-    const addTrack = page.locator('[data-captions-new-track]');
-    await addTrack.click();
+    /* captions are made in the inspector (the timeline's Captions, its By hand tab); a track made selects its first
+       caption, so the inspector then shows that caption, and the maker is opened again for the next */
+    const newTrack = page.locator('[data-captions-new-track]');
+    const addTrack = async () => {
+      await page.getByRole('button', { name: 'Captions', exact: true }).click();
+      await page.getByRole('tab', { name: 'By hand', exact: true }).click();
+      await newTrack.click();
+    };
+    await addTrack();
     await until(async () => (await captions()).length === 2, 'the second caption track was created');
     const second = (await captions())[0].captions.src;
     await block(`cue:${second}#c1`).waitFor();
-    await addTrack.click();
+    await addTrack();
     await until(async () => (await captions()).length === 3, 'the third caption track was created');
     const third = (await captions())[0].captions.src;
     await block(`cue:${third}#c1`).waitFor();
@@ -106,6 +111,8 @@ test('caption tracks can be added, shown together, emptied by a drag, reused and
     assert.equal((await vtt(second)).cues.length, 1);
     assert.equal((await captions()).length, 3);
     await block('cue:original.vtt#first').click({ position: { x: 35, y: 10 } });
+    await page.getByRole('button', { name: 'Captions', exact: true }).click();
+    await page.getByRole('tab', { name: 'By hand', exact: true }).click();
     const addOne = page.locator('[data-captions-add-one]');
     assert.match(await addOne.textContent(), /V2/, 'manual captions target the selected original track, rather than the top track');
     const originalBox = await block('cue:original.vtt#first').boundingBox();

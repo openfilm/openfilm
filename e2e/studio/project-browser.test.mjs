@@ -64,6 +64,15 @@ test(
         window.openedProjects = [];
         window.openfilmHost = {
           version: 1,
+          /* the app's chat: none here, so the window with no project open draws its projects and sidebar only */
+          conversations: {
+            get: () => null,
+            subscribe: () => () => {},
+            list: async () => ({ current: null, sessions: [] }),
+            open: async () => {},
+            setTitleSlot: () => {},
+            setManagerSlot: () => {},
+          },
           settings: { onOpen: (listener) => { window.openAccountSettings = listener; return () => {}; } },
           tabs: {
             list: async () => ({ self: null, tabs: [] }),
@@ -93,9 +102,10 @@ test(
         await route.fulfill({ json: { providers: [{ id: 'openfilm', name: 'OpenFilm', ...identity, profile: { name: 'Studio editor', avatar: null } }], signingIn } });
       });
       await page.goto(`${studio.origin}/?key=${studio.key}`);
-      const dialog = page.getByRole('dialog', { name: /^(Resource center|资源中心)$/ });
+      /* the window with no project open: its projects page (the Resource center's region), the account in Settings */
+      const dialog = page.getByRole('region', { name: /^(Resource center|资源中心)$/ });
       try {
-        await dialog.locator('[data-projects-account="signed-in"]').getByText(identity.account).waitFor();
+        await dialog.waitFor();
         await page.evaluate(() => window.openAccountSettings());
         const account = page.getByRole('heading', { name: 'Account', exact: true }).locator('..');
         await account.getByText(identity.account).waitFor();
@@ -105,9 +115,9 @@ test(
       } finally { services.resolve(); }
       const item = (name) => dialog.getByRole('option', { name, exact: true });
       const chooseView = async (label, mode) => {
-        await dialog.getByRole('button', { name: /^(View|查看)$/, exact: true }).click();
+        await dialog.getByRole('button', { name: /^(View|查看)( ·|$)/ }).click();
         await page.getByRole('menuitem', { name: label, exact: true }).click();
-        await dialog.locator(`[data-resource-view="${mode}"]`).waitFor();
+        await dialog.locator(`[data-project-browser][data-icon-size="${mode}"]`).waitFor();
       };
       const selected = () => dialog.locator('[data-browser-item][aria-selected=true]');
       const surface = dialog.locator('[tabindex="0"][aria-label="Folder contents"]').first();
@@ -169,9 +179,9 @@ test(
       await item('Clients').dblclick();
       await item('Campaigns').waitFor();
       assert.equal(await item('Field notes').count(), 0, 'double click stops in the intended folder');
-      await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
       await item('Clients').waitFor();
-      await dialog.getByRole('button', { name: 'Forward', exact: true }).click();
+      await page.getByRole('button', { name: 'Forward', exact: true }).click();
       await item('Campaigns').dblclick();
       await item('Field notes').waitFor();
       /* one level up: the folder before it on the path */
@@ -243,7 +253,7 @@ test(
       await page.reload();
       await item('Deliverables').waitFor();
       assert.equal(
-        await dialog.locator('[data-resource-view]').getAttribute('data-resource-view'),
+        await dialog.locator('[data-project-browser]').getAttribute('data-icon-size'),
         'list',
         'view preference survives reopening',
       );
