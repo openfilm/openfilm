@@ -120,7 +120,9 @@
     "developer": {
       "playbackStats": "再生の統計を表示",
       "playbackStatsHint": "再生中、ビューアの隅に、1 秒間に描いた作品のフレーム数、画面が新しいフレームを得られなかった回数、レンダリング済みの区間を再生しているかを表示します。"
-    }
+    },
+    "playbackGroup": "再生",
+    "developerGroup": "開発者"
   },
   "textInspector": {
     "none": "なし"

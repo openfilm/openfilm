@@ -6,11 +6,16 @@
  * foot of the nav, quietly, where OpenFilm lives: its code, the examples and the website.
  */
 import React from 'react';
-import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, SlidersHorizontal, ChevronLeft } from 'lucide-react';
+import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft, Puzzle } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
-import { usePart } from '@/studio/parts';
+import { usePartsBy } from '@/studio/parts';
+import { useKeyTable } from '@/lib/keymap-store';
+import type { Plugin } from '@/lib/plugins';
+import { usePluginPages } from './plugin-pages';
+import { PLUGIN_ICONS } from '../WorkbenchMark';
+import { inLanguage } from '../SkillPage';
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
 import { api, type StudioPrefs, type StudioVersion } from '@/api';
@@ -18,22 +23,25 @@ import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
 import { SettingsSelect } from './SettingsSelect';
-import { ShortcutsSection } from './ShortcutsSection';
+import { PluginKeys, ShortcutsSection, useHasKeys } from './ShortcutsSection';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
 import { StorageGroup, StorageEntry } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
 
-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer' | 'shortcuts' | 'advanced';
+/** A page of Settings: OpenFilm's own, or a plugin's (`plugin:<its id>`: what it and the libraries it builds on set, and its keys). */
+type OwnSection = 'general' | 'agents' | 'models' | 'shortcuts' | 'developer';
+export type SettingsSection = OwnSection | `plugin:${string}`;
 
-/* the nav, in groups: what OpenFilm does, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
-   Advanced for what is already set for the best experience; Developer always, for its diagnostics). Read as it is
-   shown: the app may give Studio its host after this module has run (a build split into several files) */
-const navNow = (): Array<{ group: 'settings' | 'help'; sections: SettingsSection[] }> => [
-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
-  { group: 'help', sections: ['shortcuts', 'advanced', 'developer'] },
+/* the nav, in groups: OpenFilm's own, each plugin's, then help (Agents only inside an app with a chat: lib/host.ts
+   `agents`; Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this
+   module has run (a build split into several files) */
+const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
+  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'shortcuts'] },
+  { group: 'help', sections: ['developer'] },
 ];
+
 
 /** where OpenFilm lives, linked at the foot of the nav */
 const LINKS = [
@@ -42,24 +50,22 @@ const LINKS = [
   { label: 'settings.links.site', href: 'https://openfilm.dev' },
 ];
 
-const SECTION_ICON: Record<SettingsSection, React.ReactNode> = {
+const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
   general: <Settings2 size={18} strokeWidth={1.75} />,
   agents: <Bot size={18} strokeWidth={1.75} />,
   models: <Boxes size={18} strokeWidth={1.75} />,
   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
   shortcuts: <Keyboard size={18} strokeWidth={1.75} />,
-  advanced: <SlidersHorizontal size={18} strokeWidth={1.75} />,
 };
 
 /** what a search through each section reads: its name and every phrase it shows (Notifications only where it shows:
     inside an app that offers them, lib/host.ts `notifications`) */
-const SECTION_WORDS: Record<SettingsSection, string | string[]> = {
-  general: ['settings.account', 'settings.appearance'],
+const SECTION_WORDS: Record<OwnSection, string | string[]> = {
+  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions', 'settings.playback'],
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
   shortcuts: 'settings.shortcuts',
-  advanced: ['settings.advanced', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions', 'settings.playback'],
 };
 
 export interface SettingsModalProps {
@@ -82,15 +88,39 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
 
   React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSub(null); setQuery(''); } }, [open, opening]);
 
+  /* the plugins' pages, and what each is called and found by: its name and its keys' names */
+  const pluginPages = usePluginPages();
+  const keyTable = useKeyTable();
+  const titleOf = (p: Plugin) => inLanguage(p.title, language) ?? p.id;
+  const pageOf = (id: SettingsSection) => (id.startsWith('plugin:') ? pluginPages.find((p) => `plugin:${p.id}` === id) ?? null : null);
+  const nameOf = (id: SettingsSection) => { const p = pageOf(id); return p ? titleOf(p) : t(`settings.sections.${id}`); };
+
   /* the sections a search finds: by their names and by every phrase on them */
-  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as SettingsSection[]).map((id) => [
-    id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
-  ])) as Record<SettingsSection, string>, [t, language]);
+  const words = React.useMemo(() => ({
+    ...Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
+      id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
+    ])),
+    ...Object.fromEntries(pluginPages.map((p) => [`plugin:${p.id}`, [
+      ...Object.values(p.title ?? {}), inLanguage(p.summary, language) ?? '',
+      ...keyTable.actions.filter((a) => a.owner === p.id).map((a) => inLanguage(a.title, language) ?? ''),
+    ].join('\n').toLowerCase()])),
+  }) as Record<string, string>, [t, language, pluginPages, keyTable]);
   const needle = query.trim().toLowerCase();
-  const nav = navNow().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
+  const nav = [
+    ...ownNav().slice(0, 1),
+    { group: 'plugins' as const, sections: pluginPages.map((p) => `plugin:${p.id}` as SettingsSection) },
+    ...ownNav().slice(1),
+  ].map((group) => ({ ...group, sections: (group.sections as SettingsSection[]).filter((id) => !needle || words[id]?.includes(needle)) }))
     .filter((group) => group.sections.length > 0);
   const found = nav.flatMap((group) => group.sections);
   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
+  const showingPlugin = showing ? pageOf(showing) : null;
+  const iconOf = (id: SettingsSection) => {
+    const p = pageOf(id);
+    if (!p) return SECTION_ICON[id as OwnSection];
+    const Icon = (p.icon && PLUGIN_ICONS[p.icon]) || Puzzle;
+    return <Icon size={18} strokeWidth={1.75} />;
+  };
 
   if (!open) return null;
 
@@ -100,10 +130,10 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
         <>
           <LargeDialogSearch ref={search} value={query} onChange={setQuery} placeholder={t('settings.search')} />
           {nav.map((group) => (
-            <LargeDialogGroup key={group.group} title={t(group.group === 'help' ? 'settings.groups.help' : 'settings.title')}>
+            <LargeDialogGroup key={group.group} title={t(group.group === 'help' ? 'settings.groups.help' : group.group === 'plugins' ? 'settings.groups.plugins' : 'settings.title')}>
               {group.sections.map((id) => (
-                <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={SECTION_ICON[id]}>
-                  {t(`settings.sections.${id}`)}
+                <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={iconOf(id)}>
+                  {nameOf(id)}
                 </LargeDialogPlace>
               ))}
             </LargeDialogGroup>
@@ -128,13 +158,13 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
             <span className="text-[var(--text-faint)]">/</span>
             {t('settings.storage.group')}
           </span>
-        ) : showing ? t(`settings.sections.${showing}`) : undefined}>
+        ) : showing ? nameOf(showing) : undefined}>
         {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
         {showing === 'agents' && <AgentsSection />}
         {showing === 'models' && <ModelsSection />}
         {showing === 'developer' && <DeveloperSection />}
         {showing === 'shortcuts' && <ShortcutsSection />}
-        {showing === 'advanced' && <AdvancedSection />}
+        {showingPlugin && <PluginSection key={showingPlugin.id} plugin={showingPlugin} onScheme={() => setSection('shortcuts')} />}
       </LargeDialogPage>
     </LargeDialog>
   );
@@ -186,6 +216,9 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
+      {studioHost?.notifications ? <NotificationsGroup /> : null}
+      <VersionsGroup />
+      <PlaybackGroup />
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
     </SettingsPage>
   );
@@ -214,14 +247,12 @@ function NotificationsGroup() {
 }
 
 /**
- * How the preview plays heavy footage (studio/server/proxies.mjs): from a lighter copy made in the background (a
- * proxy), and how tall that copy is; then the rows of the plugin that plays a project's work (studio/parts
- * `settings.playback`: the film's, whether pages draw at the viewer's size and stretches that play late are rendered).
- * Exports always read the originals and draw at full size.
+ * How a project's heavy footage plays (studio/server/proxies.mjs): from a lighter copy made in the background (a
+ * proxy), and how tall that copy is. Exports always read the originals. How a plugin plays a project's work is on its
+ * own page (the film's, on Cut's).
  */
 function PlaybackGroup() {
   const t = useT();
-  const PluginRows = usePart('settings.playback');
   const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
   React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
   if (!prefs) return null;
@@ -250,7 +281,6 @@ function PlaybackGroup() {
           )}
         />
       ) : null}
-      {PluginRows ? <PluginRows /> : null}
     </SettingsGroup>
   );
 }
@@ -276,19 +306,6 @@ function VersionsGroup() {
         control={<SettingsSwitch checked={prefs.autoVersions === true} onChange={(on) => change({ autoVersions: on })} label={t('settings.versions.auto')} />}
       />
     </SettingsGroup>
-  );
-}
-
-/** What is already set for the best experience, for whoever wants it otherwise: versions saved on their own
- * (VersionsGroup), how the preview plays (PlaybackGroup). The library's categories are arranged in the library. */
-function AdvancedSection() {
-  const t = useT();
-  return (
-    <SettingsPage note={t('settings.advanced.intro')}>
-      {studioHost?.notifications ? <NotificationsGroup /> : null}
-      <VersionsGroup />
-      <PlaybackGroup />
-    </SettingsPage>
   );
 }
 
@@ -437,9 +454,9 @@ function AppAboutGroup() {
 }
 
 /**
- * Diagnostics (DiagnosticsGroup), for when something does not work; how playing goes, in the viewer's corner
- * (lib/preview-prefs `stats`); in the app, what its chat shows of each turn: what it changed in the files, and its
- * full log (lib/host.ts `developer`).
+ * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
+ * what it changed in the files, and its full log (lib/host.ts `developer`). A plugin's own (the film's playback
+ * stats) are on its page.
  */
 function DeveloperSection() {
   const t = useT();
@@ -454,16 +471,9 @@ function DeveloperSection() {
     setPrefs((was) => (was ? { ...was, ...next } : was));
     void developer?.set(next);
   };
-  /* the playback rows of the plugin that plays a project's work (studio/parts `settings.developer`: the film's stats) */
-  const PluginRows = usePart('settings.developer');
   return (
     <SettingsPage note={t('settings.developer.intro')}>
       <DiagnosticsGroup />
-      {PluginRows ? (
-        <SettingsGroup title={t('settings.developer.playbackGroup')}>
-          <PluginRows />
-        </SettingsGroup>
-      ) : null}
       {developer ? (
         <SettingsGroup title={t('settings.developer.group')} footnote={t('settings.developer.where')}>
           {/* drawn once the app has said whether each is on: drawn off first, a switch slid on each time the page opened */}
@@ -479,6 +489,23 @@ function DeveloperSection() {
           />
         </SettingsGroup>
       ) : null}
+    </SettingsPage>
+  );
+}
+
+/**
+ * A plugin's own page: what it sets (studio/parts `settings`), and what each library it builds on sets on its behalf
+ * (the film's playback, on Cut's), then its keys (`onScheme`: Keyboard shortcuts shown, where the scheme is chosen).
+ */
+function PluginSection({ plugin, onScheme }: { plugin: Plugin; onScheme: () => void }) {
+  const language = useLanguage();
+  const parts = usePartsBy('settings');
+  const hasKeys = useHasKeys(plugin.id);
+  const own = [plugin.id, ...(plugin.requires ?? [])].flatMap((id) => { const Part = parts.get(id); return Part ? [{ id, Part }] : []; });
+  return (
+    <SettingsPage note={inLanguage(plugin.summary, language)}>
+      {own.map(({ id, Part }) => <Part key={id} />)}
+      {hasKeys ? <PluginKeys plugin={plugin.id} onScheme={onScheme} /> : null}
     </SettingsPage>
   );
 }

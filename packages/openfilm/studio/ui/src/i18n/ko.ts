@@ -1727,6 +1727,14 @@ export const ko: Words = {
       words: '프롬프트',
     },
   },
+  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
+  pluginsBar: {
+    title: "플러그인",
+    pin: "도구 막대에 고정",
+    unpin: "도구 막대에서 고정 해제",
+    settings: "설정",
+    manage: "플러그인 관리…",
+  },
   record: {
     start: '오디오 녹음',
     recording: '녹음 중',
@@ -1855,6 +1863,7 @@ export const ko: Words = {
     noResults: '일치하는 설정이 없습니다',
     groups: {
       help: '도움말',
+      plugins: "플러그인",
     },
     links: {
       github: 'GitHub',
@@ -1867,7 +1876,6 @@ export const ko: Words = {
       developer: '개발자',
       general: '일반',
       shortcuts: '키보드 단축키',
-      advanced: '고급',
     },
     notifications: {
       group: '알림',
@@ -1949,14 +1957,7 @@ export const ko: Words = {
     versions: {
       group: '버전',
       auto: '자동 버전',
-      autoHint: '작업하는 동안 버전을 자동으로 커밋합니다. 에이전트 작업 전후, 그리고 영상이 몇 분 동안 바뀌지 않을 때. 영상이 바뀐 경우에만 저장합니다.',
-    },
-    advanced: {
-      intro: "최적의 환경으로 설정되어 있어 보통은 바꿀 필요가 없습니다.",
-      fitPages: "웹 페이지를 뷰어 크기로 그리기",
-      fitPagesHint: "웹 페이지의 Canvas와 3D를 뷰어에 보이는 크기로 그립니다. 보기에는 같고 더 부드럽게 재생됩니다. 끄면 영상의 전체 크기로 그립니다. 내보내기는 항상 전체 크기입니다.",
-      renders: "느리게 재생되는 구간 렌더링",
-      rendersHint: "뷰어가 제 속도로 재생하지 못하는 구간은 재생을 멈춘 뒤 백그라운드에서 렌더링되고, 그 뒤로는 부드럽게 재생됩니다.",
+      autoHint: '작업하는 동안 버전을 자동으로 커밋합니다. 에이전트 작업 전후, 그리고 프로젝트가 몇 분 동안 바뀌지 않을 때. 바뀐 것이 있을 때만 저장합니다.',
     },
     about: {
       group: '정보',
@@ -2231,9 +2232,6 @@ export const ko: Words = {
       mcpUnfiltered: '{agent}는 자체 앱에서처럼 OpenFilm에서도 내 MCP 서버 {n}개를 모두 사용합니다.',
     },
     developer: {
-      playbackGroup: '재생',
-      playbackStats: '재생 통계 표시',
-      playbackStatsHint: '재생 중 뷰어 모서리에 초당 그린 영상 프레임 수, 화면이 새 프레임을 받지 못한 횟수, 렌더링된 구간을 재생 중인지를 표시합니다.',
       intro: '무엇이 잘못되었는지, 에이전트가 무엇을 왜 했는지 정확히 확인하기 위한 기능입니다. 에이전트의 동작은 바뀌지 않습니다.',
       group: '각 턴',
       changes: '각 턴의 변경 사항 보기',
@@ -2246,6 +2244,7 @@ export const ko: Words = {
       hint: "키는 운영 체제에 따르며, 입력하는 동안에는 작동하지 않습니다. 스킴을 고르면 다른 편집 프로그램의 키를 쓸 수 있고, 사용자 지정 스킴에서는 어떤 키든 바꿀 수 있습니다.",
       customName: "사용자 지정 {n}",
       scheme: "단축키 스킴",
+      schemeIs: "스킴: {scheme} · 변경",
       wheelSideways: '가로 스크롤',
       wheelWithKey: '{key} + 마우스 휠',
       restore: "기본값 복원",

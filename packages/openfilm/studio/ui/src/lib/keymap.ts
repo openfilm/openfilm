@@ -32,19 +32,22 @@ export type Binding = readonly string[] | { readonly mac: readonly string[]; rea
  * Cut Pro X's where those apps have it (else OpenFilm's); its name by language (a plugin's; the editor's own are named
  * by its words, `settings.shortcuts.actions.<id>`).
  */
-export interface KeyAction { id: ActionId; tab: string; keys: readonly string[]; premiere?: Binding; fcp?: Binding; title?: Words }
+export interface KeyAction { id: ActionId; tab: string; keys: readonly string[]; premiere?: Binding; fcp?: Binding; title?: Words; owner?: string }
 /** A tab of Settings › Keyboard shortcuts: tabs are listed by `order`, the editor's own named by its words. */
-export interface KeyTab { id: string; order: number; title?: Words }
+export interface KeyTab { id: string; order: number; title?: Words; owner?: string }
 /**
  * Keys that do one thing wherever they are and are not set by a scheme, listed after the actions of their tab (Other
  * when it says none): `keys` as combinations (a modifier held during a drag is the modifier alone, `alt+`), or `held`,
  * each pair of actions pressed one while the other is held (stop held, then back: a frame back), as their keys are now.
  */
-export interface FixedKey { id: string; tab?: string; keys?: readonly string[]; held?: readonly (readonly [ActionId, ActionId])[]; title?: Words }
+export interface FixedKey { id: string; tab?: string; keys?: readonly string[]; held?: readonly (readonly [ActionId, ActionId])[]; title?: Words; owner?: string }
 /** The keys' table: tabs, actions and fixed keys, each in its order. */
 export interface KeyTable { tabs: readonly KeyTab[]; actions: readonly KeyAction[]; fixed: readonly FixedKey[] }
-/** A table as a plugin declares it, any part left out. */
-export type DeclaredKeys = Partial<KeyTable>;
+/**
+ * A table as a plugin declares it, any part left out; `owner`, the plugin whose it is (its id: what it declares is
+ * shown on its own page of Settings). The editor's own have none.
+ */
+export type DeclaredKeys = Partial<KeyTable> & { owner?: string };
 
 /** The editor's own tabs and actions. */
 export const OWN_KEYS: KeyTable = {
@@ -86,17 +89,18 @@ export function keyTableOf(declared: readonly (DeclaredKeys | null | undefined)[
     if (b && typeof b === 'object' && 'mac' in b && 'other' in b) return { mac: combos((b as { mac: unknown }).mac), other: combos((b as { other: unknown }).other) };
     return undefined;
   };
-  for (const table of [OWN_KEYS, ...declared]) {
-    for (const tab of table?.tabs ?? []) if (ID.test(tab.id) && !tabs.has(tab.id)) tabs.set(tab.id, { id: tab.id, order: Number.isFinite(tab.order) ? tab.order : 100, ...(tab.title ? { title: tab.title } : {}) });
+  for (const table of [OWN_KEYS as DeclaredKeys, ...declared]) {
+    const owner = table?.owner ? { owner: table.owner } : {};
+    for (const tab of table?.tabs ?? []) if (ID.test(tab.id) && !tabs.has(tab.id)) tabs.set(tab.id, { id: tab.id, order: Number.isFinite(tab.order) ? tab.order : 100, ...(tab.title ? { title: tab.title } : {}), ...owner });
     for (const a of table?.actions ?? []) {
       if (!ID.test(a.id) || actions.has(a.id)) continue;
       const premiere = binding(a.premiere), fcp = binding(a.fcp);
-      actions.set(a.id, { id: a.id, tab: a.tab, keys: combos(a.keys), ...(premiere ? { premiere } : {}), ...(fcp ? { fcp } : {}), ...(a.title ? { title: a.title } : {}) });
+      actions.set(a.id, { id: a.id, tab: a.tab, keys: combos(a.keys), ...(premiere ? { premiere } : {}), ...(fcp ? { fcp } : {}), ...(a.title ? { title: a.title } : {}), ...owner });
     }
     for (const f of table?.fixed ?? []) {
       if (!ID.test(f.id) || fixed.has(f.id)) continue;
       const held = (f.held ?? []).filter((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((id) => typeof id === 'string'));
-      fixed.set(f.id, { id: f.id, ...(f.tab ? { tab: f.tab } : {}), ...(f.keys ? { keys: f.keys.filter((k) => typeof k === 'string' && k.length <= 40) } : {}), ...(held.length ? { held } : {}), ...(f.title ? { title: f.title } : {}) });
+      fixed.set(f.id, { id: f.id, ...(f.tab ? { tab: f.tab } : {}), ...(f.keys ? { keys: f.keys.filter((k) => typeof k === 'string' && k.length <= 40) } : {}), ...(held.length ? { held } : {}), ...(f.title ? { title: f.title } : {}), ...owner });
     }
   }
   const inTab = <T extends { tab?: string }>(x: T): T => (x.tab && tabs.has(x.tab) ? x : { ...x, tab: LAST_TAB });
@@ -413,10 +417,18 @@ export function editable(prefs: KeyPrefs, mac: boolean): { prefs: KeyPrefs; slot
   return { prefs: { ...prefs, scheme: slot, custom: { ...prefs.custom, [slot]: copyOf(prefs, prefs.scheme, mac) } }, slot, copiedTo: slot };
 }
 
-/** A custom scheme set back to the keys of the scheme it was copied from. */
-export function restoreDefaults(prefs: KeyPrefs, slot: CustomSlot, mac: boolean): KeyPrefs {
+/**
+ * A custom scheme set back to the keys of the scheme it was copied from: all of them, or only those of the actions
+ * `only` names (a plugin's, on its own page).
+ */
+export function restoreDefaults(prefs: KeyPrefs, slot: CustomSlot, mac: boolean, only?: readonly ActionId[]): KeyPrefs {
   const base = prefs.custom[slot]?.base ?? 'openfilm';
-  return { ...prefs, custom: { ...prefs.custom, [slot]: copyOf(prefs, base, mac) } };
+  if (!only) return { ...prefs, custom: { ...prefs.custom, [slot]: copyOf(prefs, base, mac) } };
+  const was = prefs.custom[slot] ?? copyOf(prefs, 'openfilm', mac);
+  const from = schemeKeymap(base, mac);
+  const keys: Record<ActionId, readonly string[]> = { ...was.keys };
+  for (const id of only) keys[id] = [...(from[id] ?? [])];
+  return { ...prefs, custom: { ...prefs.custom, [slot]: { base: was.base, keys } } };
 }
 
 /** A custom scheme with one action's keys changed (`combo` alone; whatever had it loses it). */

@@ -34,7 +34,7 @@ function plugged(): void {
   const now = JSON.stringify(on.map((p) => p.shortcuts));
   if (now === declared) return;
   declared = now;
-  setKeyTable(keyTableOf(on.map((p) => p.shortcuts)));
+  setKeyTable(keyTableOf(on.map((p) => ({ ...p.shortcuts, owner: p.id }))));
   keymap = keymapOf(prefs, MAC);
   told();
 }

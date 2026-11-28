@@ -1736,6 +1736,14 @@ export const zhCN: Words = {
       words: '提示词',
     },
   },
+  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
+  pluginsBar: {
+    title: "插件",
+    pin: "固定到工具栏",
+    unpin: "从工具栏取消固定",
+    settings: "设置",
+    manage: "管理插件…",
+  },
   record: {
     start: '录音',
     recording: '正在录音',
@@ -1887,6 +1895,7 @@ export const zhCN: Words = {
     noResults: '没有匹配的设置',
     groups: {
       help: '帮助',
+      plugins: "插件",
     },
     links: {
       github: 'GitHub',
@@ -1899,7 +1908,6 @@ export const zhCN: Words = {
       developer: '开发者',
       general: '通用',
       shortcuts: '键盘快捷键',
-      advanced: '高级',
     },
     notifications: {
       group: '通知',
@@ -1981,14 +1989,7 @@ export const zhCN: Words = {
     versions: {
       group: '版本',
       auto: '自动保存版本',
-      autoHint: '工作时自动提交版本：智能体每一轮开始前和结束后，以及影片停下几分钟没变时。只有影片变了才保存。',
-    },
-    advanced: {
-      intro: "这些已设为最佳体验，一般不用改。",
-      fitPages: "按查看器尺寸绘制网页",
-      fitPagesHint: "网页里的 Canvas 和 3D 按查看器实际显示的尺寸绘制，看起来一样，播放更流畅。关闭后按影片完整尺寸绘制。导出始终按完整尺寸。",
-      renders: "渲染播放卡顿的片段",
-      rendersHint: "查看器无法全速播放的片段，会在停止播放后于后台渲染，之后就能流畅播放。",
+      autoHint: '工作时自动提交版本：智能体每一轮开始前和结束后，以及项目停下几分钟没变时。有改动才保存。',
     },
     about: {
       group: '关于',
@@ -2263,9 +2264,6 @@ export const zhCN: Words = {
       mcpUnfiltered: '{agent} 在 OpenFilm 里会使用你自己的全部 {n} 个 MCP 服务，和它自己的应用里一样。',
     },
     developer: {
-      playbackGroup: '播放',
-      playbackStats: '显示播放统计',
-      playbackStatsHint: '播放时在查看器角落显示每秒画出的影片帧数、屏幕每秒有几次没拿到新帧，以及当前是否在播放渲染好的片段。',
       intro: '用来弄清楚哪里出了问题，以及智能体到底做了什么、为什么这么做；这里的设置不会改变智能体的行为。',
       group: '每一轮',
       changes: '显示每一轮的改动',
@@ -2278,6 +2276,7 @@ export const zhCN: Words = {
       hint: "按键随操作系统而定，输入文字时暂停。选一个方案即可用其他剪辑软件的按键；在自定义方案里可以改任何一个键。",
       customName: "自定义 {n}",
       scheme: "快捷键方案",
+      schemeIs: "方案：{scheme} · 更换",
       wheelSideways: '横向滚动',
       wheelWithKey: '{key} + 鼠标滚轮',
       restore: "恢复默认值",

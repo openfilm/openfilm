@@ -1732,6 +1732,14 @@ export const es: Words = {
       words: 'Prompt',
     },
   },
+  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
+  pluginsBar: {
+    title: "Plugins",
+    pin: "Fijar en la barra",
+    unpin: "Quitar de la barra",
+    settings: "Ajustes",
+    manage: "Gestionar plugins…",
+  },
   record: {
     start: 'Grabar audio',
     recording: 'Grabando',
@@ -1861,6 +1869,7 @@ export const es: Words = {
     noResults: 'Ningún ajuste coincide',
     groups: {
       help: 'Ayuda',
+      plugins: "Plugins",
     },
     links: {
       github: 'GitHub',
@@ -1873,7 +1882,6 @@ export const es: Words = {
       developer: 'Desarrollador',
       general: 'General',
       shortcuts: 'Atajos de teclado',
-      advanced: 'Avanzado',
     },
     notifications: {
       group: 'Notificaciones',
@@ -1955,14 +1963,7 @@ export const es: Words = {
     versions: {
       group: 'Versiones',
       auto: 'Versiones automáticas',
-      autoHint: 'Confirma una versión por sí sola mientras trabajas: antes y después del turno de un agente, y cuando la película pasa un par de minutos sin cambios. Solo si la película cambió.',
-    },
-    advanced: {
-      intro: "Ya están ajustados para la mejor experiencia. Normalmente no hace falta cambiarlos.",
-      fitPages: "Dibujar las páginas al tamaño del visor",
-      fitPagesHint: "El canvas y el 3D de las páginas web se dibujan al tamaño con que los muestra el visor: se ven igual y se reproducen con más fluidez. Desactivado: al tamaño completo de la película. Las exportaciones siempre se dibujan a tamaño completo.",
-      renders: "Renderizar lo que se reproduce con retraso",
-      rendersHint: "Un tramo que el visor no puede reproducir a velocidad completa se renderiza en segundo plano cuando se detiene la película, y desde entonces se reproduce con fluidez.",
+      autoHint: 'Confirma una versión por sí sola mientras trabajas: antes y después del turno de un agente, y cuando el proyecto pasa un par de minutos sin cambios. Solo si algo cambió.',
     },
     about: {
       group: 'Acerca de',
@@ -2237,9 +2238,6 @@ export const es: Words = {
       mcpUnfiltered: '{agent} usa tus {n} servidores MCP en OpenFilm, como en su propia app.',
     },
     developer: {
-      playbackGroup: 'Reproducción',
-      playbackStats: 'Mostrar estadísticas de reproducción',
-      playbackStatsHint: 'Mientras se reproduce la película, la esquina del visor muestra cuántos fotogramas de la película dibuja por segundo, cuántas veces por segundo la pantalla no recibió un fotograma nuevo y si un tramo se reproduce desde su render.',
       intro: 'Para saber qué falló y exactamente qué hizo un agente y por qué: nada de esto cambia lo que hacen los agentes.',
       group: 'Cada turno',
       changes: 'Mostrar lo que cambió cada turno',
@@ -2252,6 +2250,7 @@ export const es: Words = {
       hint: "Las teclas siguen tu sistema operativo y se pausan mientras escribes. Elige un esquema para usar las teclas de otro editor, o cambia cualquier tecla en un esquema personalizado.",
       customName: "Personalizado {n}",
       scheme: "Esquema de atajos",
+      schemeIs: "Esquema: {scheme} · cambiar",
       wheelSideways: 'Desplazar en horizontal',
       wheelWithKey: '{key} + rueda del ratón',
       restore: "Restablecer valores",

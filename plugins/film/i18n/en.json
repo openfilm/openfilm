@@ -120,7 +120,9 @@
     "developer": {
       "playbackStats": "Show playback stats",
       "playbackStatsHint": "While the film plays, the viewer’s corner shows how many of the film’s frames it draws a second, how many times a second the screen got no new frame, and whether a stretch plays from its render."
-    }
+    },
+    "playbackGroup": "Playback",
+    "developerGroup": "Developer"
   },
   "textInspector": {
     "none": "None"

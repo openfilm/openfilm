@@ -1,7 +1,9 @@
 /**
- * Settings › Keyboard shortcuts: the actions of the editor and of the plugins on (lib/keymap's table) in their tabs
- * (the editor's Player, Basic and Other, and those the plugins declare), two columns of an action and its keys, and the
- * scheme they come from: OpenFilm, Premiere Pro, Final Cut Pro X, or one of three custom ones.
+ * Keyboard shortcuts in Settings, each owner's on its own page: the editor's own (Settings › Keyboard shortcuts:
+ * `ShortcutsSection`, with the scheme they all come from: OpenFilm, Premiere Pro, Final Cut Pro X, or one of three
+ * custom ones, and the wheel's sideways key), and each plugin's on the plugin's page (`PluginKeys`: what its manifest
+ * declares, lib/keymap). Each in its tabs, two columns of an action and its keys. One keymap holds them all, so a key
+ * one plugin has is a conflict on another's page too, named with the plugin whose it is.
  *
  * A built-in scheme is read-only: clicking a key there copies the scheme into a free custom slot first, and says so.
  * In a custom scheme a click records the next keys pressed (Esc cancels); keys another action has are offered to it
@@ -17,9 +19,10 @@ import {
   withKey, withoutKeys, type ActionId, type CustomSlot, type KeyPrefs, type SchemeId, type WheelSideways,
 } from '@/lib/keymap';
 import { MAC, saveKeyPrefs, useActionName, useKeyPrefs, useKeyTable } from '@/lib/keymap-store';
+import { usePlugins } from '@/lib/plugins';
 import { inLanguage } from '../SkillPage';
 import { SettingsSelect } from './SettingsSelect';
-import { SettingsButton, SettingsPage, SettingsSegmented, settingsError } from './ui';
+import { SettingsButton, SettingsGroup, SettingsPage, SettingsSegmented, settingsError } from './ui';
 
 /** The built-in schemes are named for the app whose keys they give. */
 const SCHEME_NAMES: Record<(typeof BUILT_IN_SCHEMES)[number], string> = { openfilm: 'OpenFilm', premiere: 'Premiere Pro', fcp: 'Final Cut Pro X' };
@@ -55,15 +58,47 @@ function KeyList({ keys, none }: { keys: readonly string[]; none: string }) {
   );
 }
 
+/** Settings › Keyboard shortcuts: the editor's own keys, the scheme every key comes from, and the wheel's sideways key. */
 export function ShortcutsSection() {
+  const t = useT();
+  return (
+    <SettingsPage note={t('settings.shortcuts.hint')}>
+      <KeysEditor owner={null} />
+    </SettingsPage>
+  );
+}
+
+/** A plugin's keys, on its own page of Settings (`onScheme`: Keyboard shortcuts shown, where the scheme is chosen). */
+export function PluginKeys({ plugin, onScheme }: { plugin: string; onScheme: () => void }) {
+  const t = useT();
+  return (
+    <SettingsGroup title={t('settings.sections.shortcuts')}>
+      <div className="px-4 py-3"><KeysEditor owner={plugin} onScheme={onScheme} /></div>
+    </SettingsGroup>
+  );
+}
+
+/** Whether a plugin has keys of its own to show (an action or a key that is always the same). */
+export function useHasKeys(plugin: string): boolean {
+  const table = useKeyTable();
+  return table.actions.some((a) => a.owner === plugin) || table.fixed.some((f) => f.owner === plugin);
+}
+
+/** The keys of `owner` (a plugin's id; null: the editor's own). */
+function KeysEditor({ owner, onScheme }: { owner: string | null; onScheme?: () => void }) {
   const t = useT();
   const lang = useLanguage();
   const saved = useKeyPrefs();
   const table = useKeyTable();
+  const plugins = usePlugins();
+  const mine = React.useCallback((x: { owner?: string }) => (x.owner ?? null) === owner, [owner]);
+  /* its tabs: those it has an action or a fixed key in (Settings' own key is the editor's, in Other) */
+  const tabs = React.useMemo(() => table.tabs.filter((x) => table.actions.some((a) => a.tab === x.id && mine(a))
+    || table.fixed.some((f) => f.tab === x.id && mine(f)) || (owner === null && x.id === 'other' && Boolean(studioHost?.settings))), [table, mine, owner]);
   const [draft, setDraft] = React.useState<KeyPrefs>(saved);
   const [chosenTab, setTab] = React.useState<string | null>(null);
   /* the tab chosen, while it is there (its plugin may be turned off); else the first */
-  const tab = table.tabs.some((x) => x.id === chosenTab) ? chosenTab! : table.tabs[0]?.id ?? 'other';
+  const tab = tabs.some((x) => x.id === chosenTab) ? chosenTab! : tabs[0]?.id ?? 'other';
   const [recording, setRecording] = React.useState<ActionId | null>(null);
   const [pending, setPending] = React.useState<{ id: ActionId; combo: string; other: ActionId } | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -76,9 +111,17 @@ export function ShortcutsSection() {
   React.useEffect(() => { if (!dirtyRef.current) setDraft(saved); }, [saved]);
 
   const schemeName = React.useCallback((id: SchemeId) => (isBuiltIn(id) ? SCHEME_NAMES[id] : t('settings.shortcuts.customName').replace('{n}', id.slice(-1))), [t]);
-  /* a plugin's action by its own words, the editor's by the editor's */
+  /* a plugin's action by its own words, the editor's by the editor's; another owner's, after that owner's name */
   const nameOf = useActionName();
   const actionName = React.useCallback((id: ActionId) => nameOf(id) ?? id, [nameOf]);
+  const otherName = React.useCallback((id: ActionId) => {
+    const whose = table.actions.find((a) => a.id === id)?.owner ?? null;
+    if (whose === owner) return actionName(id);
+    const plugin = whose ? plugins.find((p) => p.id === whose) : null;
+    const by = whose ? (plugin && inLanguage(plugin.title, lang)) ?? whose : 'OpenFilm';
+    return `${by} › ${actionName(id)}`;
+  }, [table, owner, plugins, lang, actionName, t]);
+  const ownIds = React.useMemo(() => table.actions.filter(mine).map((a) => a.id), [table, mine]);
   /* made again when the table changes too (a plugin turned on or off) */
   const keymap = React.useMemo(() => keymapFor(draft, draft.scheme, MAC, table), [draft, table]);
   const custom = isBuiltIn(draft.scheme) ? null : draft.scheme as CustomSlot;
@@ -146,7 +189,8 @@ export function ShortcutsSection() {
     setRecording(null);
     setPending(null);
     setNotice(null);
-    setDraft((d) => restoreDefaults(d, custom, MAC));
+    /* the editor's page sets every key back; a plugin's, its own */
+    setDraft((d) => restoreDefaults(d, custom, MAC, owner === null ? undefined : ownIds));
   };
 
   const cancel = () => {
@@ -173,12 +217,12 @@ export function ShortcutsSection() {
   };
 
   const actionRows: Row[] = table.actions
-    .filter((a) => a.tab === tab && (a.id !== 'refer' || studioHost?.refer))
+    .filter((a) => a.tab === tab && mine(a) && (a.id !== 'refer' || studioHost?.refer))
     .map((a) => ({ id: a.id, label: actionName(a.id), keys: keymap[a.id] ?? [], action: a.id }));
   /* the keys that are always the same, after the actions of their tab: Settings' own in Other, then the plugins' */
   const fixedRows: Row[] = [
-    ...(tab === 'other' && studioHost?.settings ? [{ id: 'settings', label: t('settings.title'), keys: ['mod+,'] }] : []),
-    ...table.fixed.filter((f) => f.tab === tab).map((f) => ({
+    ...(owner === null && tab === 'other' && studioHost?.settings ? [{ id: 'settings', label: t('settings.title'), keys: ['mod+,'] }] : []),
+    ...table.fixed.filter((f) => f.tab === tab && mine(f)).map((f) => ({
       id: f.id,
       label: inLanguage(f.title, lang) ?? f.id,
       keys: f.keys ?? [],
@@ -237,7 +281,7 @@ export function ShortcutsSection() {
         {conflict ? (
           <div role="alert" className="mb-1 mt-1.5 flex flex-col gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5">
             <span className="text-[13.5px] leading-snug text-[var(--text)]">
-              {t('settings.shortcuts.conflict').replace('{keys}', comboCaps(conflict.combo, MAC).join(MAC ? '' : '+')).replace('{action}', actionName(conflict.other))}
+              {t('settings.shortcuts.conflict').replace('{keys}', comboCaps(conflict.combo, MAC).join(MAC ? '' : '+')).replace('{action}', otherName(conflict.other))}
             </span>
             <span className="flex justify-end gap-2">
               <SettingsButton className="h-8" onClick={() => setPending(null)}>{t('settings.shortcuts.cancel')}</SettingsButton>
@@ -257,31 +301,39 @@ export function ShortcutsSection() {
 
   const schemeOptions = [...BUILT_IN_SCHEMES, ...CUSTOM_SLOTS].map((id) => ({ value: id as SchemeId, label: schemeName(id) }));
 
+  const tabOptions = tabs.map((x) => ({ value: x.id, label: x.title ? inLanguage(x.title, lang) ?? x.id : t(`settings.shortcuts.tabs.${x.id}`) }));
   return (
-    <SettingsPage note={t('settings.shortcuts.hint')}>
+    <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <SettingsSegmented<string>
-          label={t('settings.sections.shortcuts')}
-          value={tab}
-          onChange={(next) => { setTab(next); setRecording(null); }}
-          options={table.tabs.map((x) => ({ value: x.id, label: x.title ? inLanguage(x.title, lang) ?? x.id : t(`settings.shortcuts.tabs.${x.id}`) }))}
-        />
-        <SettingsSelect<SchemeId> label={t('settings.shortcuts.scheme')} value={draft.scheme} options={schemeOptions} onChange={chooseScheme} width={200} />
+        {tabOptions.length > 1 ? (
+          <SettingsSegmented<string> label={t('settings.sections.shortcuts')} value={tab} onChange={(next) => { setTab(next); setRecording(null); }} options={tabOptions} />
+        ) : <span />}
+        {owner === null ? (
+          <SettingsSelect<SchemeId> label={t('settings.shortcuts.scheme')} value={draft.scheme} options={schemeOptions} onChange={chooseScheme} width={200} />
+        ) : (
+          /* the scheme is everyone's: chosen on the editor's page */
+          <button type="button" onClick={onScheme} data-keys-scheme=""
+            className="rounded-[7px] px-2 py-1 text-[13px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+            {t('settings.shortcuts.schemeIs').replace('{scheme}', schemeName(draft.scheme))}
+          </button>
+        )}
       </div>
       {notice ? <p role="status" className="mb-3 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{notice}</p> : null}
       {/* the wheel, sideways: on a timeline, a strip, wherever the editor scrolls that way */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-        <span className="text-[14px] text-[var(--text)]">{t('settings.shortcuts.wheelSideways')}</span>
-        <SettingsSelect<WheelSideways>
-          label={t('settings.shortcuts.wheelSideways')}
-          value={draft.wheelSideways ?? 'shift'}
-          options={[
-            { value: 'shift', label: t('settings.shortcuts.wheelWithKey').replace('{key}', 'Shift') },
-            { value: 'alt', label: t('settings.shortcuts.wheelWithKey').replace('{key}', MAC ? 'Option (⌥)' : 'Alt') },
-          ]}
-          onChange={(next) => setDraft((d) => ({ ...d, wheelSideways: next === 'alt' ? 'alt' : undefined }))}
-        />
-      </div>
+      {owner === null ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <span className="text-[14px] text-[var(--text)]">{t('settings.shortcuts.wheelSideways')}</span>
+          <SettingsSelect<WheelSideways>
+            label={t('settings.shortcuts.wheelSideways')}
+            value={draft.wheelSideways ?? 'shift'}
+            options={[
+              { value: 'shift', label: t('settings.shortcuts.wheelWithKey').replace('{key}', 'Shift') },
+              { value: 'alt', label: t('settings.shortcuts.wheelWithKey').replace('{key}', MAC ? 'Option (⌥)' : 'Alt') },
+            ]}
+            onChange={(next) => setDraft((d) => ({ ...d, wheelSideways: next === 'alt' ? 'alt' : undefined }))}
+          />
+        </div>
+      ) : null}
       <div className="@container">
         <div className="grid grid-cols-1 gap-x-8 @xl:grid-cols-2">
           {columns(actionRows).map((rows, i) => (
@@ -307,6 +359,6 @@ export function ShortcutsSection() {
           <SettingsButton variant="primary" onClick={() => { void save(); }} disabled={!dirty || saving}>{t('settings.shortcuts.save')}</SettingsButton>
         </span>
       </div>
-    </SettingsPage>
+    </>
   );
 }

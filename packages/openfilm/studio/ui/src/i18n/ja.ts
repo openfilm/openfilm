@@ -1732,6 +1732,14 @@ export const ja: Words = {
       words: 'プロンプト',
     },
   },
+  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
+  pluginsBar: {
+    title: "プラグイン",
+    pin: "ツールバーに固定",
+    unpin: "ツールバーから外す",
+    settings: "設定",
+    manage: "プラグインを管理…",
+  },
   record: {
     start: '音声を録音',
     recording: '録音中',
@@ -1861,6 +1869,7 @@ export const ja: Words = {
     noResults: '一致する設定はありません',
     groups: {
       help: 'ヘルプ',
+      plugins: "プラグイン",
     },
     links: {
       github: 'GitHub',
@@ -1873,7 +1882,6 @@ export const ja: Words = {
       developer: '開発者',
       general: '一般',
       shortcuts: 'キーボードショートカット',
-      advanced: '詳細設定',
     },
     notifications: {
       group: '通知',
@@ -1955,14 +1963,7 @@ export const ja: Words = {
     versions: {
       group: 'バージョン',
       auto: '自動バージョン',
-      autoHint: '作業中にバージョンを自動でコミットします。エージェントの作業の前後と、作品が数分変わらないとき。作品が変わったときだけです。',
-    },
-    advanced: {
-      intro: "最適な設定になっています。通常は変更する必要はありません。",
-      fitPages: "Web ページをビューアのサイズで描画",
-      fitPagesHint: "Web ページの Canvas と 3D を、ビューアに表示されるサイズで描画します。見た目は同じで、より滑らかに再生できます。オフにすると作品のフルサイズで描画します。書き出しは常にフルサイズです。",
-      renders: "遅れる区間をレンダリング",
-      rendersHint: "ビューアがフルスピードで再生できない区間を、再生を止めたあとバックグラウンドでレンダリングし、以後は滑らかに再生します。",
+      autoHint: '作業中にバージョンを自動でコミットします。エージェントの作業の前後と、プロジェクトが数分変わらないとき。変更があったときだけです。',
     },
     about: {
       group: 'このアプリについて',
@@ -2237,9 +2238,6 @@ export const ja: Words = {
       mcpUnfiltered: '{agent} は本来のアプリと同じく、OpenFilm でも自分の MCP サーバー {n} 個をすべて使います。',
     },
     developer: {
-      playbackGroup: '再生',
-      playbackStats: '再生の統計を表示',
-      playbackStatsHint: '再生中、ビューアの隅に、1 秒間に描いた作品のフレーム数、画面が新しいフレームを得られなかった回数、レンダリング済みの区間を再生しているかを表示します。',
       intro: '何が問題だったのか、エージェントが何をなぜ行ったかを正確に確かめるためのものです。エージェントの動作は変わりません。',
       group: '各ターン',
       changes: '各ターンの変更を表示',
@@ -2252,6 +2250,7 @@ export const ja: Words = {
       hint: "キーはお使いの OS に従い、入力中は無効になります。スキームを選ぶとほかの編集ソフトのキーを使えます。カスタムスキームではどのキーも変更できます。",
       customName: "カスタム {n}",
       scheme: "ショートカットのスキーム",
+      schemeIs: "スキーム：{scheme} · 変更",
       wheelSideways: '横にスクロール',
       wheelWithKey: '{key} + マウスホイール',
       restore: "デフォルトに戻す",

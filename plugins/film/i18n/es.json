@@ -120,7 +120,9 @@
     "developer": {
       "playbackStats": "Mostrar estadísticas de reproducción",
       "playbackStatsHint": "Mientras se reproduce la película, la esquina del visor muestra cuántos fotogramas de la película dibuja por segundo, cuántas veces por segundo la pantalla no recibió un fotograma nuevo y si un tramo se reproduce desde su render."
-    }
+    },
+    "playbackGroup": "Reproducción",
+    "developerGroup": "Desarrollador"
   },
   "textInspector": {
     "none": "Ninguno"

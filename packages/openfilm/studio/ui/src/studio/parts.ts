@@ -6,7 +6,10 @@
  *
  *   history.preview     a version of the project shown as it plays, in its history (`{ projectId, commit }`; commit
  *                       null: the project as it is now)
- *   settings.playback   rows of Settings › Playback, under the editor's own; settings.developer, of its Playback stats
+ *   settings            the plugin's own page of Settings (its groups: SettingsGroup, SettingsItem from
+ *                       openfilm/studio/ui), drawn on the page of the plugin that gave it, or of each plugin that
+ *                       requires the library that gave it (the film library's playback, on Cut's page), above the
+ *                       plugin's keys
  *   drawer.captions     the library drawer's captions pane, filled with what the shown workbench gives it (the frame's
  *                       `captions`), and `drawer.covers`, its covers pane (the frame's `covers`)
  *   library.textSample  a text look's sample, as a Library item of the text kind shows it
@@ -25,8 +28,7 @@ import React from 'react';
 /** What each place takes. */
 export interface Parts {
   'history.preview': React.ComponentType<{ projectId: string; commit: string | null }>;
-  'settings.playback': React.ComponentType;
-  'settings.developer': React.ComponentType;
+  'settings': React.ComponentType;
   'drawer.captions': React.ComponentType<{ actions: unknown; source: string }>;
   'drawer.covers': React.ComponentType<{ actions: unknown; category: 'cover' | 'coverPicture'; line: string }>;
   'library.textSample': React.ComponentType<{ vars?: Record<string, string>; lang: string; words?: string }>;
@@ -78,6 +80,17 @@ export function partsAll<K extends PartName>(name: K): Parts[K][] {
 export function onParts(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/** What one plugin gave for a place, or undefined. */
+export function partOf<K extends PartName>(name: K, plugin: string): Parts[K] | undefined {
+  return given.get(name)?.find((g) => g.plugin === plugin)?.part as Parts[K] | undefined;
+}
+
+/** What each plugin gave for a place, by plugin, drawn again when that changes. */
+export function usePartsBy<K extends PartName>(name: K): ReadonlyMap<string, Parts[K]> {
+  const at = React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version, () => version);
+  return React.useMemo(() => new Map((given.get(name) ?? []).map((g) => [g.plugin, g.part as Parts[K]])), [name, at]);
 }
 
 /** What fills a place, drawn again when that changes. */

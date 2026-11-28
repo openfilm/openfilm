@@ -120,7 +120,9 @@
     "developer": {
       "playbackStats": "재생 통계 표시",
       "playbackStatsHint": "재생 중 뷰어 모서리에 초당 그린 영상 프레임 수, 화면이 새 프레임을 받지 못한 횟수, 렌더링된 구간을 재생 중인지를 표시합니다."
-    }
+    },
+    "playbackGroup": "재생",
+    "developerGroup": "개발자"
   },
   "textInspector": {
     "none": "없음"

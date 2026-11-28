@@ -120,7 +120,9 @@
     "developer": {
       "playbackStats": "显示播放统计",
       "playbackStatsHint": "播放时在查看器角落显示每秒画出的影片帧数、屏幕每秒有几次没拿到新帧，以及当前是否在播放渲染好的片段。"
-    }
+    },
+    "playbackGroup": "播放",
+    "developerGroup": "开发者"
   },
   "textInspector": {
     "none": "无"

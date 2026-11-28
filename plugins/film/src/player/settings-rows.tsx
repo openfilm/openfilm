@@ -1,9 +1,9 @@
 /**
- * The player's rows of Settings (the editor's places `settings.playback` and `settings.developer`, studio/parts):
- * whether pages draw at the viewer's size and stretches that play late are rendered to play smoothly; and, for a
- * developer, the preview's stats over the picture (lib/preview-prefs).
+ * The film's groups of Settings (the editor's place `settings`, studio/parts, on the page of each plugin that plays a
+ * film): whether pages draw at the viewer's size and stretches that play late are rendered to play smoothly; and, for
+ * a developer, the preview's stats over the picture (lib/preview-prefs).
  */
-import { SettingsItem, SettingsSwitch } from 'openfilm/studio/ui';
+import { SettingsGroup, SettingsItem, SettingsSwitch } from 'openfilm/studio/ui';
 import { useT } from 'openfilm/studio/base';
 import { usePreviewPrefs, writePreviewPref } from '../lib/preview-prefs.ts';
 
@@ -35,5 +35,23 @@ export function PlaybackStatsRows() {
       description={t('plugin.film.settings.developer.playbackStatsHint')}
       control={<SettingsSwitch checked={stats} onChange={(on) => writePreviewPref('stats', on)} label={t('plugin.film.settings.developer.playbackStats')} />}
     />
+  );
+}
+
+/**
+ * The film's own groups of Settings (studio/parts `settings`), on the page of each plugin that plays a film (Cut's):
+ * how the preview plays, and its stats for whoever looks into it.
+ */
+export function FilmSettings() {
+  const t = useT();
+  return (
+    <>
+      <SettingsGroup title={t('plugin.film.settings.playbackGroup')}>
+        <PlaybackRows />
+      </SettingsGroup>
+      <SettingsGroup title={t('plugin.film.settings.developerGroup')}>
+        <PlaybackStatsRows />
+      </SettingsGroup>
+    </>
   );
 }

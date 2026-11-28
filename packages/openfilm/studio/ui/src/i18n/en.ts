@@ -1737,6 +1737,14 @@ export const en = {
       words: 'Prompt',
     },
   },
+  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
+  pluginsBar: {
+    title: "Plugins",
+    pin: "Pin to the toolbar",
+    unpin: "Unpin from the toolbar",
+    settings: "Settings",
+    manage: "Manage plugins…",
+  },
   record: {
     start: 'Record audio',
     recording: 'Recording',
@@ -1888,6 +1896,7 @@ export const en = {
     noResults: 'No settings match',
     groups: {
       help: 'Help',
+      plugins: "Plugins",
     },
     links: {
       github: 'GitHub',
@@ -1900,7 +1909,6 @@ export const en = {
       developer: 'Developer',
       general: 'General',
       shortcuts: 'Keyboard shortcuts',
-      advanced: 'Advanced',
     },
     notifications: {
       group: 'Notifications',
@@ -1982,14 +1990,7 @@ export const en = {
     versions: {
       group: 'Versions',
       auto: 'Auto versions',
-      autoHint: 'Commit a version on its own while you work: before and after an agent’s turn, and when the film rests for a couple of minutes. Only when the film changed.',
-    },
-    advanced: {
-      intro: "These are set for the best experience. You don’t need to change them.",
-      fitPages: "Draw pages at the viewer’s size",
-      fitPagesHint: "Canvas and 3D in web pages are drawn at the size the viewer shows them, which plays more smoothly and looks the same. Off: at the film’s full size. Exports always draw at full size.",
-      renders: "Render what plays late",
-      rendersHint: "A stretch the viewer can’t play at full speed is rendered in the background once the film stops, and plays smoothly from then on.",
+      autoHint: 'Commit a version on its own while you work: before and after an agent’s turn, and when the project rests for a couple of minutes. Only when something changed.',
     },
     about: {
       group: 'About',
@@ -2264,9 +2265,6 @@ export const en = {
       mcpUnfiltered: '{agent} uses all {n} of your own MCP servers in OpenFilm, as in its own app.',
     },
     developer: {
-      playbackGroup: 'Playback',
-      playbackStats: 'Show playback stats',
-      playbackStatsHint: 'While the film plays, the viewer’s corner shows how many of the film’s frames it draws a second, how many times a second the screen got no new frame, and whether a stretch plays from its render.',
       intro: 'For finding out what went wrong, and exactly what an agent did and why: nothing here changes what the agents do.',
       group: 'Each turn',
       changes: 'Show what each turn changed',
@@ -2279,6 +2277,7 @@ export const en = {
       hint: "Keys follow your operating system, and pause while you type. Pick a scheme to use another editor's keys, or change any key in a custom scheme.",
       customName: "Custom {n}",
       scheme: "Shortcut scheme",
+      schemeIs: "Scheme: {scheme} · change",
       wheelSideways: 'Scroll sideways',
       wheelWithKey: '{key} + mouse wheel',
       restore: "Restore defaults",

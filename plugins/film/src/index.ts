@@ -21,7 +21,7 @@ import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './libra
 import { CoversPane, type CoversActions, type CoversLine } from './library/CoversPane.tsx';
 import { TextStyleSample } from './library/TextStyleSample.tsx';
 import { TransitionOnPicture } from './library/OnPicture.tsx';
-import { PlaybackRows, PlaybackStatsRows } from './player/settings-rows.tsx';
+import { FilmSettings } from './player/settings-rows.tsx';
 import { gradeFilter, type Grade } from './lib/grade.ts';
 import { FILM } from './lib/film-links.ts';
 import { readLastSubtitleStyle } from './lib/subtitles.ts';
@@ -171,15 +171,14 @@ const communityFilm: Parts['community.film'] = {
 
 /**
  * The film library's page module activated (its `browser` module, ui.js, as the page opens while it is on): what it
- * fills of the editor (studio/parts): a version of the project played in its history, the player's rows of Settings,
+ * fills of the editor (studio/parts): a version of the project played in its history, its groups of Settings,
  * the drawer's captions and covers panes, a text look's sample, a look's filter, a transition on a picture, the
  * subtitle look a new project starts with.
  */
 export function activate({ plugin }: { plugin: string }): void {
   provideParts(plugin, {
     'history.preview': VersionPreview,
-    'settings.playback': PlaybackRows,
-    'settings.developer': PlaybackStatsRows,
+    'settings': FilmSettings,
     'drawer.captions': ({ actions, source }) => React.createElement(CaptionsPane, { actions: actions as CaptionsActions, source: source as CaptionsSource }),
     'drawer.covers': ({ actions, category, line }) => React.createElement(CoversPane, { actions: actions as CoversActions, category, line: line as CoversLine }),
     'library.textSample': TextStyleSample as never,
