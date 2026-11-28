@@ -3,7 +3,7 @@
  * to that (lib/timeline-edit); these are for every other way a clip is changed — its box and its layers moved on the
  * picture, the arrow keys, the inspector's fields, words typed in place — so the rule holds whichever way an edit comes.
  */
-import { parseFilmDocLoc } from 'openfilm/film';
+import { parseFilmDocLoc } from '@openfilm/film/page';
 
 /** What a lock does not stop: switching the track itself (locking, hiding, muting, moving it up or down). */
 const TRACK_PROPS: ReadonlySet<string> = new Set(['locked', 'hidden', 'muted', 'trackOrder']);

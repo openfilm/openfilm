@@ -1099,7 +1099,7 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
 
 /* ── The record ──
    These turns are not stored on the server, so their text and process are saved with the project
-   (lib/chat-store.ts: the project's .film/chat) and put back in the conversation when the project
+   (lib/chat-store.ts: the project's .openfilm/chat) and put back in the conversation when the project
    reopens. Only finished turns are saved. */
 
 type SavedLocalTurn = SavedTurn;

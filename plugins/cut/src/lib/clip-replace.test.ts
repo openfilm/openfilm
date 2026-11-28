@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFilm } from '../../../film/lib/film-doc.mjs';
-import { applyOps } from '../../../film/server/ops.mjs';
-import type { Clip } from '../../../../packages/openfilm/studio/ui/src/api.ts';
+import { readFilm } from '@openfilm/film';
+import { applyOps } from '@openfilm/film';
+import type { Clip } from '@openfilm/film/page';
 import { canReplace, familyOfClip, replaceClip } from './clip-replace.ts';
 
 /* the edits applied by the server's own code, and the film read back strictly, as a host reads film.html */

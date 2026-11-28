@@ -2,13 +2,13 @@
 /**
  * How the version history (history.mjs) keeps files. git keeps the versions: each is a commit whose tree holds the
  * film's files (closure.mjs). Code, pages and data are blobs in it as usual; a video, a sound, a picture or anything
- * over BIG is kept by its content outside git, in `.film/history/media/<sha256>`, and the tree holds a pointer to it
+ * over BIG is kept by its content outside git, in `.openfilm/history/media/<sha256>`, and the tree holds a pointer to it
  * (POINTER: three short lines). git never compresses or packs footage, and a file kept twice is stored once.
  *
  * A media file is put in the store as a clone of the person's file (APFS, Btrfs, XFS: no space taken, and later
  * changes to either never reach the other), else as a copy; it comes back the same way. Nothing in the folder is
  * written unless it differs from what a version holds, and what differs is known without reading: a file's hash is
- * kept with its size, time and inode (`.film/cache/history-files.json`) and read again only when one of them changed.
+ * kept with its size, time and inode (`.openfilm/cache/history-files.json`) and read again only when one of them changed.
  *
  * git runs on the history only, never on the folder as its work tree: every read and write of the folder's files is
  * here, so nothing outside a version's files is ever looked at or touched. Set NODE_DEBUG=openfilm-history to see
@@ -175,7 +175,7 @@ const sha256File = (/** @type {string} */ path) => hashFile(path, 'sha256');
 
 /**
  * The folder's files' content ids, kept with the size, time and inode they were read at: a file is read again only when
- * one of those changed. One per project, saved to `.film/cache/history-files.json` after each action.
+ * one of those changed. One per project, saved to `.openfilm/cache/history-files.json` after each action.
  * @typedef {{ stat(rel: string): Promise<import('node:fs').BigIntStats | null>, sha256(rel: string, st?: import('node:fs').BigIntStats): Promise<string>,
  *   blob(rel: string, st?: import('node:fs').BigIntStats): Promise<string>, know(rel: string, st: import('node:fs').BigIntStats, ids: { sha256?: string, blob?: string }): void,
  *   withSha256(sha: string): string[], save(): Promise<void> }} Hashes

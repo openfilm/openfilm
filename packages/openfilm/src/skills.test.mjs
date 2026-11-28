@@ -411,8 +411,6 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   assert.ok(printed.lines[0].includes('`npx -y openfilm@latest look`') && !/npx openfilm /.test(printed.lines[0]));
   assert.equal(findSkill('openfilm-media')?.uid, 'openfilm/media', 'as an agent is given it');
   assert.equal(agentName(core[0]), 'openfilm-film');
-  /* named as before it was the film's own skill, it is still found */
-  assert.equal(findSkill('edit')?.uid, 'openfilm/film');
   /* printed, it says what it builds on: read those first */
   const canvas = await skillCommand(['canvas'], 'openfilm', { cwd: tmpdir() });
   assert.match(canvas.lines[0], /^<skill name="openfilm-canvas" [^>]* requires="media">/);

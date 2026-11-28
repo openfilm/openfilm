@@ -27,8 +27,8 @@ const COMMAND_HELP = {
   open: `openfilm open [folder | url]
 
   folder   a new project: a folder named after it (made if missing); or an existing project
-           A folder that is not a project yet becomes one (Studio keeps its id in .film/); nothing of the work is
-           written: it has no film until film.html is written (the edit starts it, or an agent writes it). Not a
+           A folder that is not a project yet becomes one (Studio keeps its id in .openfilm/); nothing of the work is
+           written: what it holds is written by its plugins and agents as the work starts. Not a
            code project (package.json, Cargo.toml, go.mod, pyproject.toml…): the project gets a folder of its own
            inside it.
   url      a film on GitHub or GitLab: a repository (https://github.com/owner/repo) or a folder in one
@@ -64,7 +64,7 @@ openfilm skill remove <name>
 
   Checks what OpenFilm needs here and prints a report to paste into an issue: OpenFilm's and Node's versions, the
   system, which agent ran the command, Studio, ffmpeg, the browser films are drawn in and its graphics, the data and
-  projects folders, how much the projects' .film folders hold, npm, and the last errors in Studio's log. Paths under
+  projects folders, how much the projects' .openfilm folders hold, npm, and the last errors in Studio's log. Paths under
   your home folder read ~; no keys, accounts or projects are in it. Exit status 1 when something needs fixing; the
   report says what.`,
 };
@@ -152,7 +152,7 @@ if (ofPlugin != null) {
     }),
   };
   /**
-   * Show a project in Studio; `.film/opened` marks a project Studio has shown. A folder named is made a project when it is
+   * Show a project in Studio; `.openfilm/opened` marks a project Studio has shown. A folder named is made a project when it is
    * not one (Studio gives it an id: src/project-folder.mjs; no film is written: the edit starts one when the film is
    * first written); with none, the project around the current folder, else the one opened last: the current folder (a
    * code repository, the home folder) is never made a project unasked.
@@ -161,7 +161,7 @@ if (ofPlugin != null) {
   async function open(folder) {
     /* a film on GitHub: copied into the library first, then opened as any folder */
     if (folder != null && /^(https?:\/\/|(www\.)?(github|gitlab)\.com\/)/i.test(folder)) {
-      const fetched = await fetchFilm(folder);
+      const fetched = await fetchProject(folder);
       if (!fetched.ok) return fetched;
       folder = fetched.path;
     }
@@ -189,8 +189,8 @@ if (ofPlugin != null) {
     try {
       const { project, url, pages } = await openInStudio(asked, { fallback, now, say: (line) => console.error(line) });
       if (project) {
-        mkdirSync(join(project.path, '.film'), { recursive: true });
-        writeFileSync(join(project.path, '.film', 'opened'), '');
+        mkdirSync(join(project.path, '.openfilm'), { recursive: true });
+        writeFileSync(join(project.path, '.openfilm', 'opened'), '');
       }
       /* an agent opens it in its own browser whatever else shows Studio: a page open elsewhere is not the agent's */
       return { ok: true, lines: [project ? `project  ${project.path}` : `project  none yet: the person starts one in Studio, or \`${RUN} open <folder>\` makes one`, `Studio   ${url}`,
@@ -206,8 +206,8 @@ if (ofPlugin != null) {
    * its progress on stderr.
    * @param {string} url
    */
-  async function fetchFilm(url) {
-    const { FetchError, fetchFilm: fetchInto, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
+  async function fetchProject(url) {
+    const { FetchError, fetchProject: fetchInto, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
     const { libraryRoot } = await import('../studio/server/projects.mjs');
     let source;
     try { source = parseRepoUrl(url); } catch (e) { return { ok: false, usage: true, lines: [`${RUN} open: ${e.message}`] }; }

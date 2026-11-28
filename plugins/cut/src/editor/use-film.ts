@@ -17,8 +17,8 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOps, DEFAULT_STAGE, EditError, filmApi, filmHead } from 'openfilm/film';
-import { type Film, type Op, type ProjectFilm } from 'openfilm/studio';
+import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@openfilm/film/page';
+import { type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
 import { inverse } from './undo';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, projectEvents } from 'openfilm/studio';
@@ -168,12 +168,13 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     };
     requestLatest.current = () => request(undefined, true);
     const stop = projectEvents(projectId, (event) => {
-      if (event.type === 'film') request(event.rev, !event.rev);
+      const film = event.type === 'followed' && (event.file == null || event.file === FILM);
+      /* gone once it was there: waited for (one never there is none yet: noFilmYet) */
+      if (film && event.missing) { if (!noneYet.current()) brokenRev.current ??= 'missing'; request(); }
+      else if (film) request(event.rev, !event.rev);
       /* The stream's initial project snapshot comes after the watcher is attached. Catch a write between the
          first HTTP read and that attachment, and recheck when a temporarily missing file is reported. */
       else if (event.type === 'project') request();
-      /* gone once it was there: waited for (one never there is none yet: noFilmYet) */
-      else if (event.type === 'film-missing') { if (!noneYet.current()) brokenRev.current ??= 'missing'; request(); }
     });
     const visible = () => { if (document.visibilityState === 'visible') request(); };
     document.addEventListener('visibilitychange', visible);
@@ -194,7 +195,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
    */
   /* `quiet`: the caller says why it was refused itself (the inspector, beside its field), so `error` is not set.
      `one`: the step an undo or redo takes, moved to the other list once applied here */
-  const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep): Promise<string | null> => {
+  const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'plugin.cut.history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep): Promise<string | null> => {
     const current = ref.current;
     if (!current || !ops.length) return Promise.resolve(null);
     /* Keep the last good film and pause edits while its source is being updated or cannot be read. */

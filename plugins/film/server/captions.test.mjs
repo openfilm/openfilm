@@ -8,11 +8,11 @@ import {
   CaptionError, SUBTITLE_STYLE_FILE, captionRoutes, captionText, filmCaptions, readSubtitleStyle, spokenLines,
   subtitlesForExport, transcriptOutlasts, translateFilmSubtitles, writeSubtitleStyle,
 } from './captions.mjs';
-import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, filmSubtitleSrt, filmSubtitleVtt } from '../../../packages/openfilm/studio/server/film-subtitle.mjs';
-import { HttpError, json } from '../../../packages/openfilm/studio/server/http.mjs';
-import { readTranscript, vttOf } from '../../../packages/openfilm/studio/server/transcripts.mjs';
+import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, filmSubtitleSrt, filmSubtitleVtt } from './film-subtitle.mjs';
+import { HttpError, json } from 'openfilm/kernel/server/http';
+import { readTranscript, vttOf } from 'openfilm/kernel/server/transcripts';
 import { subtitlesVtt } from './caption-tracks.mjs';
-import { cuePlain, readVtt } from '../../../packages/openfilm/src/captions.mjs';
+import { cuePlain, readVtt } from '../lib/captions.mjs';
 import { filmHtml } from '../lib/film-doc.mjs';
 
 /* "One two three. Four five six.", said in 2.5 s of a 3 s file */

@@ -39,11 +39,11 @@ test('the projects\' origin serves a reversed copy of the selected sound interva
   const project = { id: 'sound', path: root };
   const pages = await startPages({ port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project] });
   try {
-    const at = `${pages.folderUrl(project)}tone.wav?film-sound=1&film-sound-reverse=`;
+    const at = `${pages.folderUrl(project)}tone.wav?sound=1&sound-reverse=`;
     assert.equal((await fetch(at + '1.5,0.5')).status, 400);
     const response = await fetch(at + '0.5,1.5');
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('x-film-sound-length'), '1');
+    assert.equal(response.headers.get('x-sound-length'), '1');
     const file = join(root, 'copy.m4a');
     writeFileSync(file, Buffer.from(await response.arrayBuffer()));
     const samples = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 's16le', '-ar', '8000', '-ac', '1', 'pipe:1']);

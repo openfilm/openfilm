@@ -1,7 +1,7 @@
 /**
- * The film's model, the part of `openfilm/film` (index.ts) that needs no page: what reads, writes, times, lays out and
+ * The film's model, the part of `@openfilm/film/page` (index.ts) that needs no page: what reads, writes, times, lays out and
  * edits a film, and names its things. Node loads it as it is (the tests, by the openfilm package's `./film`, studio/ui/film.ts), and so does a
- * worker, which has no import map and bundles what it uses; the page's `openfilm/film` is index.ts, which adds what
+ * worker, which has no import map and bundles what it uses; the page's `@openfilm/film/page` is index.ts, which adds what
  * draws and plays the film and what asks Studio for it.
  *
  *   the film           film.html read and written (plugins/film/lib/film-doc.mjs), its clips, tracks and stage (lib/film), what its
@@ -58,10 +58,10 @@ export * from './lib/viewer-zoom.ts';
 export { ZOOM_MIN as VIEWER_ZOOM_MIN } from './lib/viewer-zoom.ts';
 
 /* subtitles */
-export * from 'openfilm/kernel/captions';
+export * from '../lib/captions.mjs';
 export * from './lib/caption-edits.ts';
 export * from './lib/caption-look.ts';
-export { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from 'openfilm/kernel/server/film-subtitle';
+export { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from '../server/film-subtitle.mjs';
 
 /* the timeline */
 export * from './lib/timeline-layout.ts';
@@ -79,6 +79,21 @@ export { EditError, applyOps } from '../server/ops.mjs';
 export type { FilmValue } from '../server/ops.mjs';
 /* a clip's video effects (src/vision-config.mjs): its subject cut out, a face made up, as the picture is analysed */
 export * from 'openfilm/kernel/vision-config';
+
+/* the film as Studio answers it to a page: its records and the ops a change is written as (lib/records) */
+export type * from './lib/records.ts';
+/* the library's things in a film, and where a thing being made goes on it meanwhile */
+export {
+  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isTextClip,
+  withRootVars, withLook as withLibraryLook,
+} from './lib/library-clips.ts';
+export * from './lib/generation-slot.ts';
+/* what the app's chat names of the film's things, and links to the film and the commands they stand for */
+export * from './lib/refs.ts';
+/* regionBox: a part of the picture dragged out (a subtitle region's box is captions' own) */
+export { regionBox } from './lib/refs.ts';
+export * from './lib/film-links.ts';
+export * from './lib/film-references.ts';
 
 /* versions: how two films differ, by clip, as a merge, an undo and a version's summary tell it (unitsOf: a film's
    clips and settings each as a unit; alike: one unit the same in two) */

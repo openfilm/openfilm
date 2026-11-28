@@ -20,7 +20,6 @@ import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
-import { readLastSubtitleStyle } from 'openfilm/film';
 import { useOpenProjects } from '@/lib/sidebar-state';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -287,7 +286,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const newProject = async () => {
     setCreating(true);
     try {
-      const project = await api.newProject(t('project.untitled'), readLastSubtitleStyle() ?? undefined);
+      const project = await api.newProject(t('project.untitled'));
       leave();
       openProject(project.id);
     } catch {

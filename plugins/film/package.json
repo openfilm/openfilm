@@ -2,8 +2,16 @@
   "name": "@openfilm/film",
   "private": true,
   "type": "module",
+  "browser": "ui.js",
   "exports": {
-    ".": "./index.mjs"
+    ".": "./index.mjs",
+    "./page": {
+      "types": "./src/index.ts",
+      "browser": "./src/index.ts",
+      "default": "./src/model.ts"
+    },
+    "./testing": "./test/stage-of.mjs",
+    "./pages": "./server/film-pages.mjs"
   },
   "scripts": {
     "typecheck": "tsc -p ."

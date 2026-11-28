@@ -28,10 +28,10 @@ export const tellCommand = (command: StudioCommand): void => commands.tell(comma
 /* ── what a workbench takes from others ── */
 
 /**
- * What the shell asks of one workbench alone: a board to lay down (`lay-board`: an example's, by its id, which the
- * workbench brings into the project itself, or one given whole). A thing of it to show is a link (`show`).
+ * What the shell asks of one workbench alone: what it kept of an example taken into the project (`take-example`: the
+ * example by its id, which the workbench brings in itself, then shows). A thing of it to show is a link (`show`).
  */
-export type WorkbenchCommand = StudioCommand | { type: 'lay-board'; example?: string; board?: unknown };
+export type WorkbenchCommand = StudioCommand | { type: 'take-example'; example: string };
 
 /** What a workbench lets others ask of it while it is in the page. Each is optional. */
 export interface Workbench {
@@ -40,12 +40,12 @@ export interface Workbench {
   /** A command meant for it alone. */
   command?: (command: WorkbenchCommand) => void;
   /**
-   * The files it shows, as patterns of paths in the project (lib/links matchesPattern: `film.html`, `.film/canvas.json`,
+   * The files it shows, as patterns of paths in the project (lib/links matchesPattern: `film.html`, `boards/*.json`,
    * `**` + `/*.cube`): a link to one of them opens it (`open`). Remembered once said, so a link opens it while it is
    * not in the page.
    */
   opens?: readonly string[];
-  /** Show what a link to one of its files names (`film.html#t=12.5`, `.film/canvas.json#<node>`); it is shown already. */
+  /** Show what a link to one of its files names (`film.html#t=12.5`, `boards/main.json#<node>`); it is shown already. */
   show?: (link: string) => void;
   /**
    * What a link to one of its files names, as a reference for the app's chat (lib/references: its pill's words and
@@ -53,12 +53,22 @@ export interface Workbench {
    * link dragged into the chat. Null: it names nothing now. Without it, the chat draws a plain pill for the link.
    */
   describe?: (link: string) => Reference | null | Promise<Reference | null>;
-  /** Show one of its things that has no link (a reference of its own given without one), by the reference. */
-  reveal?: (reference: Reference) => void;
-  /** The app's chat points at one of its things (its pill under the pointer): light it; null, light nothing. */
+  /**
+   * Show one of its things, its pill pressed in the app's chat: true when it was shown so. A reference it does not show
+   * so (false, or without `reveal`) is opened as its link; one without a link is given here alone.
+   */
+  reveal?: (reference: Reference) => boolean | void;
+  /**
+   * The app's chat points at one of its things, or at a thing of a file it shows (its pill under the pointer): light
+   * it; null, light nothing.
+   */
   hover?: (reference: Reference | null) => void;
-  /** Its things in the message being written in the app's chat (marked while they are; empty: none). */
-  draft?: (references: readonly Reference[]) => void;
+  /**
+   * Its things, and things of the files it shows, in the message being written in the app's chat (marked while they
+   * are; empty: none), with each one's number there (its place among all the message's references, from 1: the
+   * number the agent reads it by).
+   */
+  draft?: (references: readonly Reference[], numbers: readonly number[]) => void;
   /**
    * Where a reference of its own that asks for a `viewer` picture is on screen: the element the app takes the picture
    * of (`crop` is in the pixels of `stage`, that element's size), and how much around the crop to keep. Null: it is not
@@ -197,8 +207,8 @@ let opener: ((link: string) => void) | null = null;
 const toOpen: string[] = [];
 
 /**
- * Send the person to what a link names: the workbench that shows its file is shown and shows it (`film.html#<clip>`
- * the clip selected, `film.html#t=12.5` the moment); a file no workbench shows is pointed out in the library.
+ * Send the person to what a link names: the workbench that shows its file is shown and shows it (a thing of it by its
+ * id, a moment by `#t=`); a file no workbench shows is pointed out in the library.
  */
 export function open(link: string): void {
   if (opener) opener(link); else toOpen.push(link);
@@ -238,29 +248,60 @@ export async function describeLinks(links: readonly string[]): Promise<Array<Ref
   }));
 }
 
-/** The shell's: a reference of a plugin's shown (its link opened, or, without one, its workbench's `reveal`). */
-export function revealReference(reference: Reference): void {
-  if (reference.link && parseLink(reference.link)) { open(reference.link); return; }
-  holderOf(reference)?.reveal?.(reference);
-}
-
-let hovered: Workbench | null = null;
-/** The shell's: the chat's pill under the pointer lit by the workbench it is a thing of (null: none). */
-export function hoverReference(reference: Reference | null): void {
-  const holder = reference ? holderOf(reference) : null;
-  if (hovered && hovered !== holder) hovered.hover?.(null);
-  hovered = holder;
-  holder?.hover?.(reference);
-}
-
-/** The shell's: the references of the message being written, each workbench told of its own (empty: none of its). */
-export function draftReferences(references: readonly Reference[]): void {
-  const byHolder = new Map<Workbench, Reference[]>();
-  for (const reference of references) {
-    const holder = holderOf(reference);
-    if (holder) byHolder.set(holder, [...(byHolder.get(holder) ?? []), reference]);
+/**
+ * The workbenches a reference is a thing of, for the chat's pointing (hover, draft): its owner while that one is there,
+ * and each that shows its link's file.
+ */
+function holdersOf(reference: Pick<Reference, 'owner' | 'link'>): Workbench[] {
+  const out = new Set<Workbench>();
+  const own = provided.get(reference.owner);
+  if (own) out.add(own);
+  const read = reference.link ? parseLink(reference.link) : null;
+  if (read) {
+    for (const [name, patterns] of workbenchOpens()) {
+      const workbench = provided.get(name);
+      if (workbench && patterns.some((pattern) => matchesPattern(pattern, read.path))) out.add(workbench);
+    }
   }
-  for (const workbench of provided.values()) workbench.draft?.(byHolder.get(workbench) ?? []);
+  return [...out];
+}
+
+/** The shell's: a reference of a plugin's shown (its workbench's `reveal`, else its link opened). */
+export function revealReference(reference: Reference): void {
+  const holder = holderOf(reference);
+  const link = reference.link && parseLink(reference.link) ? reference.link : null;
+  if (link) {
+    if (holder?.reveal?.(reference) === true) return;
+    open(link);
+    return;
+  }
+  holder?.reveal?.(reference);
+}
+
+let hovered: Workbench[] = [];
+/** The shell's: the chat's pill under the pointer lit by the workbenches it is a thing of (null: none). */
+export function hoverReference(reference: Reference | null): void {
+  const holders = reference ? holdersOf(reference) : [];
+  for (const was of hovered) if (!holders.includes(was)) was.hover?.(null);
+  hovered = holders;
+  for (const holder of holders) holder.hover?.(reference);
+}
+
+/** The shell's: the references of the message being written, in order, each workbench told of those that are its things. */
+export function draftReferences(references: readonly Reference[]): void {
+  const byHolder = new Map<Workbench, { references: Reference[]; numbers: number[] }>();
+  references.forEach((reference, i) => {
+    for (const holder of holdersOf(reference)) {
+      const mine = byHolder.get(holder) ?? { references: [], numbers: [] };
+      mine.references.push(reference);
+      mine.numbers.push(i + 1);
+      byHolder.set(holder, mine);
+    }
+  });
+  for (const workbench of provided.values()) {
+    const mine = byHolder.get(workbench);
+    workbench.draft?.(mine?.references ?? [], mine?.numbers ?? []);
+  }
 }
 
 /** The shell's: a reference of a message about to be sent, finished by its workbench (its `complete`), else as it is. */

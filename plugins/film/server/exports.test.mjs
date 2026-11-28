@@ -8,12 +8,12 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createExports, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
-import { encoders, hardwareEncoder } from '../../../packages/openfilm/src/encoders.mjs';
+import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { pptxParts } from './slides.mjs';
-import { filmSubtitleSrt, parseFilmSubtitleStyle } from '../../../packages/openfilm/studio/server/film-subtitle.mjs';
-import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
+import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
+import { zipFiles } from 'openfilm/kernel/server/zip';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml } from '../lib/film-doc.mjs';
@@ -481,7 +481,7 @@ test('what an export Studio could not finish left behind goes before the next on
   const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']);
   try {
     const out = exportsRoot();
-    const cache = (sub) => join(root, '.film', 'cache', sub);
+    const cache = (sub) => join(root, '.openfilm', 'cache', sub);
     const left = (pid) => [join(out, `.Old.partial-${pid}-0123456789ab.mp4`), join(out, `.Old draft.partial-${pid}-0123456789ab`, 'media', 'p.mov'),
       join(cache('export'), `nle-${pid}-0123abcd`, 'film.html'), join(cache('render'), `.parts-${pid}`, 'part-0.mov'),
       join(cache('seek'), `0123abcd.mp4.part-${pid}-0123abcd.mp4`)];
@@ -507,7 +507,7 @@ test('Studio closing stops its exports and waits for their half-made files to go
   const [a, b] = [first, second].map((j) => exports.list('p').find((x) => x.id === j.id));
   assert.deepEqual([a.status, b.status], ['cancelled', 'cancelled']);
   assert.deepEqual(readdirSync(exportsRoot()).filter((n) => n.startsWith('Closing') || n.includes('.partial-')), [], 'nothing under their names, nothing half made');
-  const parts = join(root, '.film', 'cache', 'render');
+  const parts = join(root, '.openfilm', 'cache', 'render');
   assert.deepEqual(existsSync(parts) ? readdirSync(parts).filter((n) => n.startsWith('.parts-')) : [], [], 'no render parts');
 });
 
@@ -642,7 +642,7 @@ test('transparent: one clip alone from its start, with alpha; the whole film wit
   assert.equal(probe(clip.out, 'stream=width,height'), '160,90');
   assert.equal(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', clip.out]).toString().trim(), '5');
   assert.deepEqual(clip.alpha, { any: true }, 'around the badge is transparent');
-  assert.deepEqual(existsSync(join(root, '.film', 'cache', 'export')) ? readdirSync(join(root, '.film', 'cache', 'export')) : [], [], 'the one-clip edit is gone');
+  assert.deepEqual(existsSync(join(root, '.openfilm', 'cache', 'export')) ? readdirSync(join(root, '.openfilm', 'cache', 'export')) : [], [], 'the one-clip edit is gone');
   /* the title paints its own background: the export is right, and says it is not see-through */
   const whole = await exported({ kind: 'video', codec: 'vp9', fps: 5, range: [0, 0.2] });
   assert.deepEqual(whole.alpha, { any: false });
@@ -1196,7 +1196,7 @@ test('editing software: an xmeml folder; pages rendered with alpha, footage plac
   }
   assert.equal(probe(join(folder, 'media', 'badge.png'), 'stream=width,height'), '160,80', 'the drawing drawn as big as it shows');
   assert.ok(Math.abs(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(folder, 'media', 'bed x2.wav')]).toString()) - 1) < 0.05, 'the bed at twice the speed');
-  assert.ok(!existsSync(join(cut, '.film', 'cache', 'export')) || readdirSync(join(cut, '.film', 'cache', 'export')).length === 0, 'nothing left behind');
+  assert.ok(!existsSync(join(cut, '.openfilm', 'cache', 'export')) || readdirSync(join(cut, '.openfilm', 'cache', 'export')).length === 0, 'nothing left behind');
   assert.deepEqual(readdirSync(exportsRoot()).filter((n) => n.startsWith('.')), [], 'no half-made folder');
 
   const [{ error, found }] = await parseXml([readFileSync(done.out, 'utf8')], (doc) => {
@@ -1593,7 +1593,7 @@ test('burned-in subtitles: drawn over the frame, bars included; a subtitle file 
   assert.deepEqual(video.outputs.map((f) => f.slice(exportsRoot().length + 1)), ['Burn 360p 0-1s.mp4', 'Burn 360p 0-1s.vtt']);
   assert.match(readFileSync(video.outputs[1], 'utf8'), /^WEBVTT\n\n00:00:00\.000 --> 00:00:00\.800\n<v Ann>Hello there\n\n00:00:00\.800 --> 00:00:01\.000\nAnd welcome\n$/);
   assert.equal(frameCount(video.out), 5);
-  assert.deepEqual(readdirSync(join(root, '.film', 'cache', 'export')), [], 'the page drawing them is gone');
+  assert.deepEqual(readdirSync(join(root, '.openfilm', 'cache', 'export')), [], 'the page drawing them is gone');
 });
 
 test('burned-in bilingual subtitles: the original and its translation, each once', ffmpeg, async () => {
@@ -1698,21 +1698,21 @@ test('a zip copies a big file a piece at a time, its checksum right', async () =
   }
 });
 
-/** A project with every part of .film/, and what never goes in an export. */
+/** A project with every part of .openfilm/, and what never goes in an export. */
 function fullProject() {
   const dir = join(mkdtempSync(join(tmpdir(), 'of-project-')), 'My Film');
   const put = (rel, text = rel) => { mkdirSync(join(dir, rel, '..'), { recursive: true }); writeFileSync(join(dir, rel), text); };
   put('film.html', filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
   put('scenes/one.html');
   put('assets/audio/vo/line.mp3');
-  put('.film/id', 'abc123\n');
-  put('.film/opened', '');
-  put('.film/subtitles.json', '{}');
-  put('.film/history/HEAD', 'ref: refs/heads/main');
-  put('.film/chat/sessions.json', '{}');
-  put('.film/chat/agent/s.jsonl');
-  put('.film/logs/t1.jsonl');
-  put('.film/cache/posters/x.jpg');
+  put('.openfilm/id', 'abc123\n');
+  put('.openfilm/opened', '');
+  put('.openfilm/subtitles.json', '{}');
+  put('.openfilm/history/HEAD', 'ref: refs/heads/main');
+  put('.openfilm/chat/sessions.json', '{}');
+  put('.openfilm/chat/agent/s.jsonl');
+  put('.openfilm/logs/t1.jsonl');
+  put('.openfilm/cache/posters/x.jpg');
   put('.git/HEAD');
   put('node_modules/x/index.js');
   put('.DS_Store');
@@ -1730,16 +1730,16 @@ function fullProject() {
 test('a project\'s export takes its work and the parts asked, never its id, cache or another tool\'s files', async () => {
   const dir = fullProject();
   const names = async (parts) => (await projectFiles(dir, parts)).map((f) => f.name).sort();
-  const work = ['.film/subtitles.json', 'assets/audio/vo/line.mp3', 'assets/shoot.mov', 'film.html', 'scenes/one.html'];
+  const work = ['.openfilm/subtitles.json', 'assets/audio/vo/line.mp3', 'assets/shoot.mov', 'film.html', 'scenes/one.html'];
   assert.deepEqual(await names([]), work);
-  assert.deepEqual(await names(['history', 'chat', 'logs']), [...work, '.film/chat/agent/s.jsonl', '.film/chat/sessions.json', '.film/history/HEAD', '.film/logs/t1.jsonl'].sort());
+  assert.deepEqual(await names(['history', 'chat', 'logs']), [...work, '.openfilm/chat/agent/s.jsonl', '.openfilm/chat/sessions.json', '.openfilm/history/HEAD', '.openfilm/logs/t1.jsonl'].sort());
   /* the folder being written to, inside the project, is left out */
   assert.deepEqual((await projectFiles(dir, [], join(dir, 'scenes'))).map((f) => f.name).sort(), work.filter((n) => !n.startsWith('scenes/')));
   const sizes = await projectSizes(dir);
-  assert.equal(sizes.chat, '{}'.length + '.film/chat/agent/s.jsonl'.length);
-  assert.equal(sizes.logs, '.film/logs/t1.jsonl'.length);
+  assert.equal(sizes.chat, '{}'.length + '.openfilm/chat/agent/s.jsonl'.length);
+  assert.equal(sizes.logs, '.openfilm/logs/t1.jsonl'.length);
   assert.ok(sizes.work > 0 && sizes.history > 0);
-  rmSync(join(dir, '.film', 'logs'), { recursive: true });
+  rmSync(join(dir, '.openfilm', 'logs'), { recursive: true });
   assert.equal((await projectSizes(dir)).logs, null);
 });
 
@@ -1748,12 +1748,12 @@ test('a project exports as a zip holding its folder, or as the folder, each open
   const zipped = await exported({ kind: 'project', parts: ['history'] }, 'My Film', dir);
   assert.equal(zipped.out, join(exportsRoot(), 'My Film.zip'));
   const entries = zipEntries(zipped.out);
-  assert.deepEqual([...entries.keys()].sort(), ['My Film/.film/history/HEAD', 'My Film/.film/subtitles.json', 'My Film/assets/audio/vo/line.mp3', 'My Film/assets/shoot.mov', 'My Film/film.html', 'My Film/scenes/one.html']);
+  assert.deepEqual([...entries.keys()].sort(), ['My Film/.openfilm/history/HEAD', 'My Film/.openfilm/subtitles.json', 'My Film/assets/audio/vo/line.mp3', 'My Film/assets/shoot.mov', 'My Film/film.html', 'My Film/scenes/one.html']);
   assert.equal(entries.get('My Film/assets/shoot.mov').toString(), 'footage');
   const copied = await exported({ kind: 'project', as: 'folder', parts: ['chat', 'logs'] }, 'My Film', dir);
   assert.equal(copied.out, join(exportsRoot(), 'My Film'));
-  assert.ok(existsSync(join(copied.out, 'film.html')) && existsSync(join(copied.out, '.film', 'chat', 'sessions.json')) && existsSync(join(copied.out, '.film', 'logs', 't1.jsonl')));
-  assert.ok(!existsSync(join(copied.out, '.film', 'id')) && !existsSync(join(copied.out, '.film', 'history')) && !existsSync(join(copied.out, '.film', 'cache')));
+  assert.ok(existsSync(join(copied.out, 'film.html')) && existsSync(join(copied.out, '.openfilm', 'chat', 'sessions.json')) && existsSync(join(copied.out, '.openfilm', 'logs', 't1.jsonl')));
+  assert.ok(!existsSync(join(copied.out, '.openfilm', 'id')) && !existsSync(join(copied.out, '.openfilm', 'history')) && !existsSync(join(copied.out, '.openfilm', 'cache')));
   assert.equal(readFileSync(join(copied.out, 'assets', 'shoot.mov'), 'utf8'), 'footage');
   /* never over an earlier one */
   assert.equal((await exported({ kind: 'project', as: 'folder' }, 'My Film', dir)).out, join(exportsRoot(), 'My Film 2'));
@@ -1850,7 +1850,7 @@ test('a project export named where it is asked for: the zip and the folder in it
 test('the API: where exports go and what can be made here; several at once; open and reveal only what is there', async () => {
   process.env.OPENFILM_HOME = join(scratch, 'home');
   process.env.OPENFILM_LIBRARY = join(scratch, 'library');
-  const { startStudio } = await import('../../../packages/openfilm/studio/server/server.mjs');
+  const { startStudio } = await import('openfilm/server');
   const studio = await startStudio({ port: 0, openBrowser: () => {} });
   try {
     const api = (path, { method = 'GET', body } = {}) => fetch(`${studio.origin}/api${path}`, {

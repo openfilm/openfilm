@@ -1,7 +1,7 @@
 import { test as it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SavedGroupClip } from '../../../../packages/openfilm/studio/ui/src/api.ts';
-import type { EditModel } from '../../../film/src/lib/timeline-edit.ts';
+import type { SavedGroupClip } from '@openfilm/film/page';
+import type { EditModel } from '@openfilm/film/page';
 import { groupInsertAt, groupInsertOps } from './saved-insert.ts';
 
 const clip = (src: string, link?: string) => ({ src, ...(link ? { attrs: { 'data-link': link } } : {}) });

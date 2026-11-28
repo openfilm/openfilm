@@ -246,7 +246,7 @@ export async function draftEngineVersion() {
 
 /** Successful per-clip results, not render's crash-resume chunks. @param {string} root @param {string} version */
 export function draftCache(root, version) {
-  const folder = join(root, '.film', 'cache', 'draft-media');
+  const folder = join(root, '.openfilm', 'cache', 'draft-media');
   /** @type {Map<string, {stamp:string, hash:Promise<string>}>} */ const hashes = new Map();
   const hashed = (/** @type {string} */ path) => {
     const stamp = signature(path), previous = hashes.get(path);
@@ -300,7 +300,7 @@ export function draftCache(root, version) {
         // Never retain temporary wrapper documents. The descriptor carries their stable content instead.
         const paths = [...new Set(dependencies)].filter((p) => {
           const rel = relative(root, p);
-          return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || !rel.split(sep).includes('.film');
+          return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || !rel.split(sep).includes('.openfilm');
         });
         if (!paths.length) return;
         const unchanged = () => !snapshots || paths.every((p) => snapshots.get(p) === signature(p));

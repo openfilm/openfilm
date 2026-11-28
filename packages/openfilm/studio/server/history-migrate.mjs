@@ -10,7 +10,7 @@
  * they are in the folder now. A history of format 2 kept the film's files only: the same is added to it
  * (upgradeHistory).
  *
- * It is made beside the old one (`.film/history-next`), borrowing its objects, then packed on its own and checked
+ * It is made beside the old one (`.openfilm/history-next`), borrowing its objects, then packed on its own and checked
  * before it takes its place. The old history goes to the Trash, so nothing is lost if something went wrong; the
  * person's files are never written. A version's film.html, pages and code come back exactly as they were; so does its
  * media where the old history had it.

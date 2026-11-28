@@ -63,7 +63,8 @@ const MEDIA_KIND = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kern
 /* a page clip's overrides, applied: the timeline imports it from here, and so do Studio's thumbnails of a page clip */
 const OVERRIDES = readFileSync(fileURLToPath(new URL('./overrides.mjs', import.meta.url)), 'utf8');
 /* the timeline's reading of caption tracks' WebVTT (SPEC §1 Captions): the kernel's, served as media-kind is */
-const CAPTIONS = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/captions')), 'utf8');
+const CAPTIONS = readFileSync(new URL('./captions.mjs', import.meta.url), 'utf8');
+const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/webvtt')), 'utf8');
 /* the library's text component (the openfilm package's library/text/text): its fonts and motions are a caption's too
    (the kernel's captions.mjs) */
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
@@ -198,6 +199,10 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
     }
     if (path.endsWith('/__film/captions.mjs')) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(CAPTIONS);
+      return true;
+    }
+    if (path.endsWith('/__film/webvtt.mjs')) {
+      res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(WEBVTT);
       return true;
     }
     if (path.endsWith('/__film/caption-text.css')) {

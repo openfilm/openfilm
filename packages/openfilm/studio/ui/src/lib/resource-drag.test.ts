@@ -1,23 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearResourceDrag, peekResourceDrag, readResourceDragData, setResourceDragData } from './resource-drag.ts';
-import { assetDropInsert, assetDropPreview, assetRunMs, pendingDropOf } from '../../../../../../plugins/film/src/lib/asset-timeline.ts';
 
-test('a source range survives drag serialization and determines both preview and written clip length', () => {
+test('a source range survives drag serialization', () => {
   const values = new Map<string, string>();
   setResourceDragData({ setData: (k, v) => values.set(k, v) }, { path: 'assets/a.mp4', kind: 'video', name: 'a.mp4', durationMs: 30000, range: { inMs: 4750, outMs: 7125 } });
   const file = readResourceDragData({ getData: (k) => values.get(k) ?? '' })!;
   assert.deepEqual(file.range, { inMs: 4750, outMs: 7125 });
   assert.deepEqual(peekResourceDrag(), file);
-  assert.equal(assetRunMs([file]), 2375);
-  const target = { lane: null, insertTrackAt: null };
-  const plan = assetDropInsert(file, [], target, 5000);
-  assert.ok(!('error' in plan));
-  assert.deepEqual(plan.element, { src: 'assets/a.mp4', time: [4.75, 7.125] });
-  const preview = assetDropPreview(file, [], null, 5000)!;
-  assert.equal(preview.endMs - preview.startMs, 2375);
-  const pending = pendingDropOf(file, target, 5000)!;
-  assert.equal(pending.endMs - pending.startMs, 2375);
   clearResourceDrag();
   assert.equal(peekResourceDrag(), null);
 });

@@ -7,7 +7,7 @@
  */
 import { LOOK_VARS, TEXT_DEFAULTS } from './text-look.ts';
 import { cueRule } from './caption-edits.ts';
-import { readVtt } from 'openfilm/kernel/captions';
+import { readVtt } from '../../lib/captions.mjs';
 
 /** A caption as the renderer draws it with nothing said (CAPTION_BASE_CSS), in the text's variables. */
 export const CAPTION_DEFAULTS: Record<string, string> = {

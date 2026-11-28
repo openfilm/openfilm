@@ -6,7 +6,7 @@
 import {
   mainTrackOf, MIN_BLOCK_MS, NO_SWITCHES, planMove, stepFrames, TOUCH_MS, type EditModel, type EditPlan, type Switches,
   type TimelineBlock, type TimelineTrack,
-} from 'openfilm/film';
+} from '@openfilm/film/page';
 
 /**
  * Every clip edge on the tracks that can be cut (not locked) and are seen (not hidden), in order, once each: what

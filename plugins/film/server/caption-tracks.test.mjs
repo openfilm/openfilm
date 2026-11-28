@@ -5,10 +5,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
-import { clipsNote, cueCss, madeOfSpeech, readVtt, speechClips, speechNote } from '../../../packages/openfilm/src/captions.mjs';
+import { clipsNote, cueCss, madeOfSpeech, readVtt, speechClips, speechNote } from '../lib/captions.mjs';
 import { captionTrackRoutes, subtitleStyleVtt, subtitlesVtt } from './caption-tracks.mjs';
-import { FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_LOOKS } from '../../../packages/openfilm/studio/server/film-subtitle.mjs';
-import { HttpError, json } from '../../../packages/openfilm/studio/server/http.mjs';
+import { FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_LOOKS } from './film-subtitle.mjs';
+import { HttpError, json } from 'openfilm/kernel/server/http';
 import { noteFor, noteSaid } from './person-edits.mjs';
 
 function project(tracks, files = {}) {
@@ -97,7 +97,7 @@ test('the routes: a caption track\'s file read and written whole, inside the pro
     assert.equal(readFileSync(join(root, 'captions', 'Subtitles.vtt'), 'utf8'), 'WEBVTT\n\nc1\n00:00:01.000 --> 00:00:02.000\nHi\n');
     assert.equal((await (await call('GET', 'caption-tracks/file?src=captions%2FSubtitles.vtt')).json()).text.includes('Hi'), true);
     assert.equal((await call('GET', 'caption-tracks/file?src=captions%2Fnone.vtt')).status, 404);
-    for (const src of ['../out.vtt', '.film/x.vtt', 'captions/a.txt']) assert.equal((await call('PUT', 'caption-tracks/file', { src, text: 'WEBVTT' })).status, 400, src);
+    for (const src of ['../out.vtt', '.openfilm/x.vtt', 'captions/a.txt']) assert.equal((await call('PUT', 'caption-tracks/file', { src, text: 'WEBVTT' })).status, 400, src);
   } finally { close(); }
 });
 
@@ -123,7 +123,7 @@ test('the captions of what is said: put on top once something is said, written a
   const root = project([{ clips: [{ id: 'vo', src: 'assets/vo.mp3' }] }], {
     'assets/vo.mp3': 'x',
     'assets/vo.vtt': transcript,
-    '.film/subtitles.json': JSON.stringify({ ...FILM_SUBTITLE_DEFAULT, ...FILM_SUBTITLE_LOOKS.yellow, pos: { x: 0.5, y: 0.8 } }),
+    '.openfilm/subtitles.json': JSON.stringify({ ...FILM_SUBTITLE_DEFAULT, ...FILM_SUBTITLE_LOOKS.yellow, pos: { x: 0.5, y: 0.8 } }),
   });
   const { base, close } = await serve(root);
   const sync = () => fetch(`${base}/caption-tracks/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Captions' }) }).then((r) => r.json());

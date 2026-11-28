@@ -15,7 +15,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { MonitorDown, Puzzle } from 'lucide-react';
-import { api, ApiError, type ProjectFilm } from '@/api';
+import { api, ApiError, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
@@ -34,7 +34,6 @@ import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
-import { readLastSubtitleStyle } from 'openfilm/film';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
@@ -63,7 +62,7 @@ export const TOP_BTN =
  * The page's own windows, open or not, and the project's name: held in the frame, so a workbench opens Settings or
  * the projects too. `loaded`: the project as read.
  */
-export function usePageWindows(loaded: ProjectFilm | null) {
+export function usePageWindows(loaded: ProjectRead | null) {
   const title = loaded?.project.name ?? '';
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
   React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
@@ -88,7 +87,7 @@ export function TopBar({ frame }: { frame: ReturnType<typeof useProjectFrame> })
   return <Bar frame={frame} loaded={loaded} />;
 }
 
-function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loaded: ProjectFilm }) {
+function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loaded: ProjectRead }) {
   const t = useT();
   const bar = useWiring('topBar')?.topBar;
   const {
@@ -146,7 +145,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const shownPlugin = benchPlugins.find((p) => p.workbench === nowShown), otherPlugin = benchPlugins.find((p) => p.workbench !== nowShown);
   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
-    facts={{ project: loaded.project, ...(bar ? { film: bar.film } : {}) }}
+    facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
     actions={{ onRename: startRename, onCoverFromFrame: coverFromFrame, onReveal: () => reveal('') }}
     onAll={() => setProjectsOpen(true)} />;
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
@@ -349,7 +348,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   }, []);
   const newProject = async () => {
     try {
-      const project = await api.newProject(t('project.untitled'), readLastSubtitleStyle() ?? undefined);
+      const project = await api.newProject(t('project.untitled'));
       showPage(null);
       openProject(project.id);
     } catch {

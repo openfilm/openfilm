@@ -45,7 +45,7 @@ test('with no plugin, Studio keeps a folder: projects made and listed, versions 
   assert.equal(history.json.status.changes, null, 'all of it kept');
 
   /* an agent's turn: kept as it settles, and taken back */
-  const hold = join(project.path, '.film', 'cache', 'turn-files', 'local-z1');
+  const hold = join(project.path, '.openfilm', 'cache', 'turn-files', 'local-z1');
   mkdirSync(hold, { recursive: true });
   writeFileSync(join(hold, 'notes.md'), 'first');
   writeFileSync(join(project.path, 'notes.md'), 'the agent\'s');

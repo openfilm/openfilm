@@ -53,7 +53,7 @@ test('current versions and malformed batches are refused atomically, including a
   try {
     for (const selection of [[], ['--all'], ['../film.html'], [null], [first, '0'.repeat(40)], Array.from({ length: 1001 }, () => first)]) {
       await assert.rejects(deleteVersions(root, selection));
-      assert.equal(existsSync(join(root, '.film/history/deleted-versions.json')), false);
+      assert.equal(existsSync(join(root, '.openfilm/history/deleted-versions.json')), false);
     }
     await refused(deleteVersions(root, [first, fourth]), 'current');
     assert.equal((await log(root)).versions.length, 4);

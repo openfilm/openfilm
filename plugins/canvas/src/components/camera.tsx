@@ -60,7 +60,7 @@ export function CameraPicker({ start, onClose, onPick }: { start?: CameraPick; o
   const [pick, setPick] = React.useState<CameraPick>(start ?? NO_CAMERA);
   const [active, setActive] = React.useState<Wheel>('body');
   const wheelAt = React.useRef(0);
-  const name = (wheel: Wheel, id: string) => (wheel === 'focal' && id !== 'auto' ? `${id}mm` : t(`canvas.camera.${GROUP[wheel]}.${id}`));
+  const name = (wheel: Wheel, id: string) => (wheel === 'focal' && id !== 'auto' ? `${id}mm` : t(`plugin.canvas.canvas.camera.${GROUP[wheel]}.${id}`));
   const turn = (wheel: Wheel, by: number) => {
     const list = WHEELS.find(([w]) => w === wheel)![1];
     setPick((p) => {
@@ -90,13 +90,13 @@ export function CameraPicker({ start, onClose, onPick }: { start?: CameraPick; o
 
   return createPortal(
     <div className="cv-fade fixed inset-0 z-[2000] flex items-center justify-center bg-black/80 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('canvas.camera.title')}
+      <div role="dialog" aria-label={t('plugin.canvas.canvas.camera.title')}
         className="cv-grow relative flex max-h-[calc(100vh-48px)] w-[min(1040px,calc(100vw-48px))] flex-col overflow-hidden rounded-[24px] bg-[var(--cv-modal)] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]">
         <div className="flex items-center gap-3 px-6 pt-5">
-          <span className="text-[14px] font-semibold">{t('canvas.camera.title')}</span>
+          <span className="text-[14px] font-semibold">{t('plugin.canvas.canvas.camera.title')}</span>
           <span className="flex-1" />
-          <button type="button" onClick={() => setPick(NO_CAMERA)} className="h-8 rounded-[9px] px-3 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('canvas.camera.reset')}</button>
-          <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={16} /></button>
+          <button type="button" onClick={() => setPick(NO_CAMERA)} className="h-8 rounded-[9px] px-3 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.camera.reset')}</button>
+          <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={16} /></button>
         </div>
         {/* what it looks like through this lens */}
         <div className="flex justify-center px-6 pt-4">
@@ -119,8 +119,8 @@ export function CameraPicker({ start, onClose, onPick }: { start?: CameraPick; o
                   wheelAt.current = now;
                   turn(wheel, event.deltaY > 0 ? 1 : -1);
                 }}>
-                <span className={`text-[14px] transition ${on ? 'font-semibold text-[var(--cv-ink)]' : 'text-[var(--cv-ink-3)]'}`}>{t(`canvas.camera.wheels.${wheel}`)}</span>
-                <button type="button" aria-label={t('canvas.camera.previous')} disabled={!prev} onClick={() => turn(wheel, -1)}
+                <span className={`text-[14px] transition ${on ? 'font-semibold text-[var(--cv-ink)]' : 'text-[var(--cv-ink-3)]'}`}>{t(`plugin.canvas.canvas.camera.wheels.${wheel}`)}</span>
+                <button type="button" aria-label={t('plugin.canvas.canvas.camera.previous')} disabled={!prev} onClick={() => turn(wheel, -1)}
                   className={`flex h-7 w-11 items-center justify-center rounded-[8px] transition disabled:opacity-0 ${on ? 'bg-[var(--cv-chip)] text-[var(--cv-ink)] hover:bg-[var(--cv-float-hover)]' : 'text-[var(--cv-ink-3)]'}`}><ChevronUp size={16} /></button>
                 <button type="button" disabled={!prev} onClick={() => turn(wheel, -1)} className="h-9 w-full truncate rounded-t-[14px] bg-[color-mix(in_srgb,var(--cv-ink)_3%,transparent)] px-2 text-[12.5px] text-[var(--cv-ink-3)] opacity-60 transition hover:opacity-100 disabled:invisible">
                   {prev ? name(wheel, prev.id) : ''}
@@ -132,7 +132,7 @@ export function CameraPicker({ start, onClose, onPick }: { start?: CameraPick; o
                 <button type="button" disabled={!next} onClick={() => turn(wheel, 1)} className="h-9 w-full truncate rounded-b-[14px] bg-[color-mix(in_srgb,var(--cv-ink)_3%,transparent)] px-2 text-[12.5px] text-[var(--cv-ink-3)] opacity-60 transition hover:opacity-100 disabled:invisible">
                   {next ? name(wheel, next.id) : ''}
                 </button>
-                <button type="button" aria-label={t('canvas.camera.next')} disabled={!next} onClick={() => turn(wheel, 1)}
+                <button type="button" aria-label={t('plugin.canvas.canvas.camera.next')} disabled={!next} onClick={() => turn(wheel, 1)}
                   className={`flex h-7 w-11 items-center justify-center rounded-[8px] transition disabled:opacity-0 ${on ? 'bg-[var(--cv-chip)] text-[var(--cv-ink)] hover:bg-[var(--cv-float-hover)]' : 'text-[var(--cv-ink-3)]'}`}><ChevronDown size={16} /></button>
               </div>
             );
@@ -140,7 +140,7 @@ export function CameraPicker({ start, onClose, onPick }: { start?: CameraPick; o
         </div>
         <div className="flex items-center justify-end gap-2 px-8 pb-6 pt-3">
           <button type="button" onClick={() => onPick(pick)}
-            className="h-11 min-w-[128px] rounded-[14px] bg-[var(--cv-invert)] px-6 text-[14px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90">{t('canvas.camera.confirm')}</button>
+            className="h-11 min-w-[128px] rounded-[14px] bg-[var(--cv-invert)] px-6 text-[14px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90">{t('plugin.canvas.canvas.camera.confirm')}</button>
         </div>
       </div>
     </div>,

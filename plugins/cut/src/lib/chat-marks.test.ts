@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, draftNumbersOf, NO_DRAFT, sameClip, samePictureMarks } from './chat-marks.ts';
-import type { StudioRef } from '../../../../packages/openfilm/studio/ui/src/lib/host';
+import type { FilmRef as StudioRef } from '@openfilm/film/page';
 
 const clip: StudioRef = { kind: 'clip', id: 's3', loc: 'film.html#0.2', label: 'Title', clipKind: 'mg', src: 's3.html', start: 13.6, end: 18.2 };
 const box = { x: 600, y: 300, w: 700, h: 120 };

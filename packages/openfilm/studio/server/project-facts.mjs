@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * What a plugin learnt of a project for the projects list, kept in Studio's folder of it (`.film/cache/facts.json`):
+ * What a plugin learnt of a project for the projects list, kept in Studio's folder of it (`.openfilm/cache/facts.json`):
  * the film library keeps its film's length there (`duration`, in seconds) once Studio drew it. Each fact holds while
  * the files it was learnt from are as they were then (`of`: a file of the project and its modification time and size
  * when it was learnt); once one changed or went, the facts are not told. The kernel reads them without knowing what

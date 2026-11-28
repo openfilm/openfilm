@@ -2,12 +2,12 @@
  * The chat's record of a project, kept in the project's own folder, so it goes where the project goes and is there
  * whatever the window's address. Two parts, each its own folder (a project's export takes or leaves each one):
  *
- * the conversations, `.film/chat/`:
+ * the conversations, `.openfilm/chat/`:
  *   sessions.json          the conversations (the session bar's list) and the one shown last
  *   turns/<turn>.json      each finished turn: what was asked and how it ended, and what the chat shows of it
  *   agent/                 the app's own agent's sessions (pi-agent.mjs), so a conversation goes on where it stopped
  *
- * the debug logs, `.film/logs/`:
+ * the debug logs, `.openfilm/logs/`:
  *   <turn>.jsonl           each turn as it happened, one event a line: the prompt and its settings, every
  *                          update the agent sent (what it said and thought, each tool call with its input and output),
  *                          every question and permission and the answer, how it ended; for whoever needs every detail.
@@ -23,11 +23,11 @@
  *   images/<sha1>.<ext>    each picture a message carried to its agent or a tool gave back, by its content (the log
  *                          names the file)
  *
- * the pictures a message's references point at, `.film/refs/`:
+ * the pictures a message's references point at, `.openfilm/refs/`:
  *   <turn>-<n>.jpg         the picture of the message's reference [n] (a frame, or the part of it pointed at), for its
  *                          agent to look at: the message names the path
  *
- * the files pasted into a message, `.film/attachments/`:
+ * the files pasted into a message, `.openfilm/attachments/`:
  *   <name>                 a file with no place on the disk of its own (a screenshot, a picture copied from a page),
  *                          kept for the agent: the message names the path. A file or folder dragged in from the disk
  *                          stays where it is, and the message names that path instead
@@ -35,7 +35,7 @@
  * A conversation deleted takes its own files of these to the system's trash, and leaves those another may share
  * (conversationFiles says which).
  *
- * `.film/` is Studio's own (its projects.mjs says what else is there): a film never reads it, and nothing in it is
+ * `.openfilm/` is Studio's own (its projects.mjs says what else is there): a film never reads it, and nothing in it is
  * served. Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
@@ -60,10 +60,10 @@ const PICTURES_FROM = 16 * 1024;
 const LINE_MAX = 1024 * 1024;
 const STRING_MAX = 64 * 1024;
 
-export const chatDir = (project) => join(project, '.film', 'chat');
-export const logsDir = (project) => join(project, '.film', 'logs');
-export const refsDir = (project) => join(project, '.film', 'refs');
-export const attachmentsDir = (project) => join(project, '.film', 'attachments');
+export const chatDir = (project) => join(project, '.openfilm', 'chat');
+export const logsDir = (project) => join(project, '.openfilm', 'logs');
+export const refsDir = (project) => join(project, '.openfilm', 'refs');
+export const attachmentsDir = (project) => join(project, '.openfilm', 'attachments');
 /** a reference's picture: a JPEG, of a frame at most 1280 px wide (the page makes it so) */
 const REF_IMAGE_MAX = 8 * 1024 * 1024;
 const REF_MAX = 64;
@@ -116,7 +116,7 @@ export function saveTurn(project, entry) {
 }
 
 /**
- * Keep the picture of reference [n] of a turn; → its path in the project (`.film/refs/<turn>-<n>.jpg`). The name is
+ * Keep the picture of reference [n] of a turn; → its path in the project (`.openfilm/refs/<turn>-<n>.jpg`). The name is
  * made here from the turn's id and the number, both checked, so the page cannot write anywhere else, nor anything but a
  * JPEG of a sensible size.
  */
@@ -130,11 +130,11 @@ export function saveRefImage(project, turnId, n, bytes) {
   const dir = refsDir(project);
   mkdirSync(dir, { recursive: true });
   writeAtomic(join(dir, name), data);
-  return { path: `.film/refs/${name}` };
+  return { path: `.openfilm/refs/${name}` };
 }
 
 /**
- * Keep a file pasted into a message; → its path in the project (`.film/attachments/<name>`). The name is cut to its last
+ * Keep a file pasted into a message; → its path in the project (`.openfilm/attachments/<name>`). The name is cut to its last
  * part and cleaned here, so the page cannot write anywhere else; a name already there gets ` 2`, ` 3`… before its ending.
  */
 export function saveAttachment(project, name, bytes) {
@@ -150,7 +150,7 @@ export function saveAttachment(project, name, bytes) {
     const file = n === 1 ? clean : `${stem.slice(0, 200 - ending.length - String(n).length - 1)} ${n}${ending}`;
     if (existsSync(join(dir, file))) continue;
     writeAtomic(join(dir, file), data);
-    return { path: `.film/attachments/${file}` };
+    return { path: `.openfilm/attachments/${file}` };
   }
 }
 
@@ -339,7 +339,7 @@ export function readLog(project, turnId, { since = null, calls: withCalls = true
 const UNSAVED_MAX = 20;
 
 /**
- * The turns that have a log and no saved record (`.film/chat/turns`): ones the app closed on, or crashed in, before it
+ * The turns that have a log and no saved record (`.openfilm/chat/turns`): ones the app closed on, or crashed in, before it
  * kept them. Each with its events, for the chat to make what it shows of it again; the newest first, at most
  * UNSAVED_MAX. `except`: turn ids not to read (running now).
  */
@@ -383,13 +383,13 @@ const agentIdsOf = (session) => (session?.agentSessions && typeof session.agentS
 
 /**
  * The files of the conversation `sessionId` that are there now (their paths), to go with it when it is deleted: its
- * finished turns (`.film/chat/turns`), each turn's logs (`.film/logs`) and the pictures its references point at
- * (`.film/refs`); a turn with a log and no saved record (the app closed on it) is its own when the log's first line
- * (its prompt) names the conversation. And the app's own agent's sessions (`.film/chat/agent`) it records as its own
+ * finished turns (`.openfilm/chat/turns`), each turn's logs (`.openfilm/logs`) and the pictures its references point at
+ * (`.openfilm/refs`); a turn with a log and no saved record (the app closed on it) is its own when the log's first line
+ * (its prompt) names the conversation. And the app's own agent's sessions (`.openfilm/chat/agent`) it records as its own
  * (`agentSessions`), each found by its first line as Pi finds it, unless another conversation records the same one.
  *
- * Left where they are: the pictures in `.film/logs/images` (named by their content: another turn's log may name the
- * same one), the files pasted into its messages (`.film/attachments`: another message may name the same path), and
+ * Left where they are: the pictures in `.openfilm/logs/images` (named by their content: another turn's log may name the
+ * same one), the files pasted into its messages (`.openfilm/attachments`: another message may name the same path), and
  * what another agent (Claude Code, Codex…) keeps of it in its own folder, outside the project.
  */
 export function conversationFiles(project, sessionId) {
@@ -463,7 +463,7 @@ const IMAGE_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp
 
 /**
  * Keep a picture a message carried (base64) in the logs, named by its content, so a turn's log can say which picture
- * went without carrying its bytes; → its path in the project (`.film/logs/images/<sha1>.<ext>`), or null.
+ * went without carrying its bytes; → its path in the project (`.openfilm/logs/images/<sha1>.<ext>`), or null.
  */
 export function saveLogImage(project, data, mimeType) {
   try {
@@ -473,7 +473,7 @@ export function saveLogImage(project, data, mimeType) {
     const dir = join(logsDir(project), 'images');
     mkdirSync(dir, { recursive: true });
     if (!existsSync(join(dir, name))) writeAtomic(join(dir, name), bytes);
-    return `.film/logs/images/${name}`;
+    return `.openfilm/logs/images/${name}`;
   } catch { return null; }
 }
 

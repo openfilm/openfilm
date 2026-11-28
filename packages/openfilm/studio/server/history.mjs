@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * A project's version history: a git repository of its own in `.film/history`. It never touches a `.git` the folder
+ * A project's version history: a git repository of its own in `.openfilm/history`. It never touches a `.git` the folder
  * may have (the person's or the agent's own repository): every call names this one explicitly.
  *
  * A version holds the project: every file of the folder that is not a video, a sound or a picture, nor larger than
@@ -63,7 +63,7 @@ export async function git(/** @type {string} */ root, /** @type {string[]} */ ar
 
 /**
  * The settings a history Studio made has: the ones `git init` and `ready` write. A folder from elsewhere (a film
- * downloaded or cloned) can bring a `.film/history` of its own, whose settings would have git run its commands (an
+ * downloaded or cloned) can bring a `.openfilm/history` of its own, whose settings would have git run its commands (an
  * fsmonitor, a filter, an include of other settings…). git is never run on such a history; `ready` puts it aside.
  */
 const OWN_SETTINGS = new Set(['core.repositoryformatversion', 'core.filemode', 'core.bare', 'core.logallrefupdates', 'core.worktree',
@@ -185,7 +185,7 @@ const NOT_KEPT = /(^|\/)(\.[^/]*|node_modules|dist|build)(\/|$)/;
  * The files a version of the folder at `root` holds: path → size. What the plugins on keep (plugin-hooks.mjs `kept`:
  * the film library's film and every file it uses, media too); the folder's others but videos, sounds and pictures,
  * files over UNUSED_MAX, and what NOT_KEPT says; and what the workbenches show (workbenchState: the canvas's boards in
- * .film/, with the files a board names). A project with no film yet (src/project-folder.mjs) is kept all the same.
+ * .openfilm/, with the files a board names). A project with no film yet (src/project-folder.mjs) is kept all the same.
  * @param {string} root @returns {Promise<Map<string, number>>}
  */
 export async function versionFiles(root) {
@@ -208,7 +208,7 @@ const STATE_READ_MAX = 8 << 20;
 
 /**
  * What the workbenches show of the folder at `root` that a version would otherwise leave out, as it is in a dot folder
- * (OpenFilm's plugins' `opens`: the canvas's `.film/canvas.json` and `.film/canvases/*.json`), and every file of the
+ * (OpenFilm's plugins' `opens`: the canvas's `.openfilm/canvas.json` and `.openfilm/canvases/*.json`), and every file of the
  * project such a file names (a string in it that is the path of one: the pictures and videos a board shows), media
  * too. So a version is the boards as they were, with what is on them. path → size.
  * @param {string} root @returns {Promise<Map<string, number>>}
@@ -315,7 +315,7 @@ async function summarize(root, from, to, paths) {
 }
 
 /**
- * @typedef {{ head: string | null, branch: string | null, changes: { count: number, summary: Record<string, unknown>, files: Change[] } | null, filmMissing?: boolean }} Status
+ * @typedef {{ head: string | null, branch: string | null, changes: { count: number, summary: Record<string, unknown>, files: Change[] } | null, lost?: string[] }} Status
  *   `branch`: the branch checked out (null: a version checked out on its own, as git's detached HEAD)
  */
 
@@ -325,7 +325,7 @@ const LISTED = 500;
 /**
  * Where the history is: the version checked out (null: none yet), and what the folder holds that it does not: the
  * files added, modified and deleted, and what that does in the plugins' terms (`summary`: the film's scenes and
- * sounds; null: nothing). A project never saved holds all it has as changes. `filmMissing`: a file a plugin needs is
+ * sounds; null: nothing). A project never saved holds all it has as changes. `lost`: the files a plugin needs that are
  * gone though the version checked out holds it (lostNow: the film library's film.html), and restoreLost is how it
  * comes back; a project with no film yet has none to lose.
  * @param {string} root @param {Options} [o] @returns {Promise<Status>}
@@ -338,7 +338,8 @@ export function status(root, { onProgress } = {}) {
     const changes = files.length
       ? { count: files.length, summary: (await summarize(root, head, null, files.map((p) => p.path))).summary, files: files.slice(0, LISTED) }
       : null;
-    return { head, branch: head ? (await currentBranch(root)) || null : 'main', changes, ...((await lostNow(root)).length ? { filmMissing: true } : {}) };
+    const lost = await lostNow(root);
+    return { head, branch: head ? (await currentBranch(root)) || null : 'main', changes, ...(lost.length ? { lost } : {}) };
   });
 }
 
@@ -570,7 +571,7 @@ async function commitFolder(repo, kind, text, progress) {
  * Commit the folder as a version. By the person: `message` is theirs (none: 'saved'); with nothing changed it is
  * refused ('nothing'). On its own (`kind` 'auto' or 'agent'): null unless a plugin says what changed is worth one
  * (summarize `changed`: the film's picture or sound, not notes alone). Returns the version. Without a file a plugin
- * needs that the version checked out holds (lostNow: the film library's film.html), refused ('missing-film'), and on
+ * needs that the version checked out holds (lostNow: the film library's film.html), refused ('lost'), and on
  * its own, null: restoreLost brings it back first. A project with no film yet is saved as it is.
  * @param {string} root @param {{ message?: string, kind?: 'auto' | 'agent' } & Options} [o] @returns {Promise<string | null>}
  */
@@ -579,7 +580,7 @@ export function saveVersion(root, { message = '', kind, onProgress } = {}) {
     const lost = await lostNow(root);
     if (lost.length) {
       if (kind) return null;
-      throw new HistoryError(`${lost.join(', ')} is missing, so there is nothing to save: restore it first`, 409, 'missing-film');
+      throw new HistoryError(`${lost.join(', ')} is missing, so there is nothing to save: restore it first`, 409, 'lost');
     }
     const text = String(message ?? '').trim().replace(/\s+/g, ' ').slice(0, 200);
     const repo = await ready(root, throttled(onProgress));
@@ -689,7 +690,7 @@ export function checkoutVersion(root, commit, { discard = false, onProgress } = 
  * What a plugin needs is gone (lostNow: the film library's film.html): put back only that, as version `commit` has it.
  * Every other file stays as it is (none written over, none to the trash: an agent's other work is kept), and the
  * version checked out does not change. Refused when nothing such is missing ('dirty': restoring the version is then
- * the way) or the version has none of it ('no-film').
+ * the way) or the version has none of it ('not-in-version').
  * @param {string} root @param {string} commit @param {Options} [o]
  */
 export function restoreLost(root, commit, { onProgress } = {}) {
@@ -702,7 +703,7 @@ export function restoreLost(root, commit, { onProgress } = {}) {
     if (!gone.length) throw new HistoryError(`${restorable.join(', ') || 'nothing'} is there: restore the whole version instead`, 409, 'dirty');
     const version = await readVersion(repo, full);
     const back = gone.filter((path) => version.has(path));
-    if (!back.length) throw new HistoryError(`that version has no ${gone.join(', ')}`, 409, 'no-film');
+    if (!back.length) throw new HistoryError(`that version has no ${gone.join(', ')}`, 409, 'not-in-version');
     await writeFiles(repo, version, { paths: back, progress });
     return { commit: full };
   });
@@ -717,7 +718,7 @@ export const MERGES_KEPT = 50;
  * Keep `files` (a name and its text or bytes each) aside in the history, out of every list of versions: a commit of its own
  * with `message`, under MERGES_REFS by the time it was made, the last MERGES_KEPT kept. What a merge of the person's
  * edits over an agent's write read and wrote (person-edits.mjs), so a merge can always be undone by hand:
- * `git --git-dir .film/history for-each-ref refs/openfilm/merges`, then `git show <ref>:agent.html`. It waits for no
+ * `git --git-dir .openfilm/history for-each-ref refs/openfilm/merges`, then `git show <ref>:agent.html`. It waits for no
  * history action (git writes objects and refs of its own safely beside one); a history not made yet is made first,
  * in turn, as opening the project's versions would.
  * @param {string} root @param {Record<string, string | Buffer>} files @param {string} message

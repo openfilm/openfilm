@@ -403,9 +403,9 @@ test('real desktop panels move and resize in layout edit mode, cancel cleanly, a
   try {
     prepare(dir);
     const root=join(dir,'projects','Workspace');
-    await mkdir(join(root,'.film'),{recursive:true});
+    await mkdir(join(root,'.openfilm'),{recursive:true});
     await writeFile(join(root,'film.html'),filmHtml({stage:{w:1280,h:720},tracks:[]}));
-    await writeFile(join(root,'.film','canvas.json'),JSON.stringify({nodes:[{id:'note',x:0,y:0,w:350,h:200,text:'Canvas layout'}],edges:[]}));
+    await writeFile(join(root,'.openfilm','canvas.json'),JSON.stringify({nodes:[{id:'note',x:0,y:0,w:350,h:200,text:'Canvas layout'}],edges:[]}));
     const createdAt = new Date().toISOString();
     saveSessions(root, { last: 'storyboard', sessions: [
       { id: 'storyboard', title: 'Storyboard', turns: 1, createdAt, updatedAt: createdAt },

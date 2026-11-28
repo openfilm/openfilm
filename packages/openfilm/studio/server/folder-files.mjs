@@ -23,7 +23,7 @@ export const isMediaFile = (/** @type {string} */ path) => {
 const NOT_THE_PROJECT = new Set(['.git', 'node_modules', TOOL_DIR, '.DS_Store', 'Thumbs.db']);
 
 /**
- * Every file of the project folder (but Studio's own `.film/`, version control and packages): path → size (0 when
+ * Every file of the project folder (but Studio's own `.openfilm/`, version control and packages): path → size (0 when
  * `sizes` is false: the walk alone, without asking each file's size).
  * @param {string} root @param {{ sizes?: boolean }} [o] @returns {Promise<Map<string, number>>}
  */

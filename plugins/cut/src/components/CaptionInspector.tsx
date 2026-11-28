@@ -6,15 +6,15 @@
  * lit as said, and preset looks, the person's own saved too) or Word art; Animation: in, loop and out (TextInspector's).
  *
  * A look is written in the file's STYLE (the caption renderer styles a cue's words by the library text's variables,
- * src/captions.mjs; underline and line height are WebVTT's own `::cue` CSS): with "Apply to all captions" on (as
+ * plugins/film/lib/captions.mjs; underline and line height are WebVTT's own `::cue` CSS): with "Apply to all captions" on (as
  * captions are one look) on the track's `::cue`, every cue's own say of it taken away; off, on the picked cues'
  * own `::cue(#c3)`. A track's look from before (plain CSS: `font`, `color`…) is read as the variables and given up
  * for them once changed. The size is a share of the frame's short side, shown as a % of it.
  */
 import React from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
-import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from 'openfilm/film';
-import { captionLookVars, CaptionPresets, useSavedLooks } from 'openfilm/studio/ui';
+import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
+import { captionLookVars, CaptionPresets, useSavedLooks } from '@openfilm/film/page';
 import { appHost as studioHost } from 'openfilm/studio';
 import { useLanguage, useT } from 'openfilm/studio/react';
 import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '../lib/caption-tracks';
@@ -75,9 +75,9 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const [saved, saveLook, dropLook] = useSavedLooks();
   const ids = React.useMemo(() => [...(sel?.ids ?? [])], [sel]);
   const tabs = [
-    { id: 'lines', label: t('captionTrack.tabLines') },
-    { id: 'text', label: t('textInspector.text') },
-    { id: 'motion', label: t('captionTrack.tabMotion') },
+    { id: 'lines', label: t('plugin.cut.captionTrack.tabLines') },
+    { id: 'text', label: t('plugin.cut.textInspector.text') },
+    { id: 'motion', label: t('plugin.cut.captionTrack.tabMotion') },
   ];
   const vttRef = React.useRef(vtt);
   vttRef.current = vtt;
@@ -95,7 +95,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     return { overrides: () => [{ at: ':root', style }, ...words], preview: () => {}, point: () => {} } as unknown as PropsHost;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vtt, sel, scope, ids]);
-  if (!sel || !vtt || !host) return <InspectorPanel title={t('captionTrack.title')} width={width} onClose={onClose}><p className="mt-3 text-[11.5px] text-[var(--text-muted)]">{t('captionTrack.pickHint')}</p></InspectorPanel>;
+  if (!sel || !vtt || !host) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><p className="mt-3 text-[11.5px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.pickHint')}</p></InspectorPanel>;
 
   /**
    * A look written for the scope: `set` the text's variables (a look from before given up for them), `own` WebVTT's
@@ -112,7 +112,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     } else {
       for (const id of ids) out = setCueRule(out, `::cue(#${id})`, { ...(vars ? lookDecls(cueRule(out, `::cue(#${id})`), set) : {}), ...own });
     }
-    void write(out, 'captionTrack.stepLook');
+    void write(out, 'plugin.cut.captionTrack.stepLook');
   };
   const setVar = (k: string, v: string) => apply({ [k]: v });
 
@@ -124,7 +124,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     for (const k of Object.keys(now)) if (now[k] !== was[k] && k !== '--align') set[k] = k === '--size' ? fromInspector(now[k]!) : now[k]!;
     if (Object.keys(set).length) { apply(set); return; }
     const words = textWords(next);
-    if (ids.length === 1 && words?.trim() && words !== cuePlain(vtt.cues.find((c) => c.id === ids[0])?.text ?? '')) void write(setCueText(vtt, ids[0]!, words.trim()), 'captionTrack.stepText');
+    if (ids.length === 1 && words?.trim() && words !== cuePlain(vtt.cues.find((c) => c.id === ids[0])?.text ?? '')) void write(setCueText(vtt, ids[0]!, words.trim()), 'plugin.cut.captionTrack.stepText');
   };
 
   /* a preset: its look on every caption (they take it, their own look given up) or on the picked ones; none: no look */
@@ -134,7 +134,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     let out: Vtt = vtt;
     if (scope === 'all') { out = setCueRule(out, '::cue', off); for (const c of out.cues) out = setCueRule(out, `::cue(#${c.id})`, off); }
     else for (const id of ids) out = setCueRule(out, `::cue(#${id})`, off);
-    void write(out, 'captionTrack.stepLook');
+    void write(out, 'plugin.cut.captionTrack.stepLook');
   };
   const lookNow = captionLookSet(look);
   const same = (vars: Record<string, string>) => { const set = captionLookSet(vars); return LOOK_VARS.every((k) => set[k] === lookNow[k]); };
@@ -148,9 +148,9 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const targets = () => new Set(scope === 'all' ? vtt.cues.map((c) => c.id) : ids);
   const placeAt = (pct: number) => {
     /* a place of its own: out of its region, its line where it was put, its text kept in the middle */
-    void write(setCueSettings(vtt, targets(), (s) => withSettings(s, { region: null, line: `${Math.round(pct)}%`, position: null })), 'captionTrack.stepPlace');
+    void write(setCueSettings(vtt, targets(), (s) => withSettings(s, { region: null, line: `${Math.round(pct)}%`, position: null })), 'plugin.cut.captionTrack.stepPlace');
   };
-  const alignTo = (a: string) => void write(setCueSettings(vtt, targets(), (s) => withSettings(s, { align: a === 'left' ? 'start' : a === 'right' ? 'end' : 'center' })), 'captionTrack.stepPlace');
+  const alignTo = (a: string) => void write(setCueSettings(vtt, targets(), (s) => withSettings(s, { align: a === 'left' ? 'start' : a === 'right' ? 'end' : 'center' })), 'plugin.cut.captionTrack.stepPlace');
   const ownCount = ids.filter((id) => Object.keys(cueRule(vtt, `::cue(#${id})`)).length).length;
   const family = splitFontFamily(look['--font'] ?? '')[0] ?? '';
   const withFont = (f: string) => joinFontFamily(f, splitFontFamily(TEXT_DEFAULTS['--font']!)[1]);
@@ -164,14 +164,14 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     <div className="flex flex-col gap-1.5">
       <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--text)]">
         <input type="checkbox" data-caption-apply-all="" checked={all} onChange={(e) => setCaptionApplyAll(e.target.checked)} className="accent-[var(--accent)]" />
-        {t('captionTrack.scopeAll')}
+        {t('plugin.cut.captionTrack.scopeAll')}
       </label>
       {ownCount ? (
         <div data-caption-own="" className="flex items-center justify-between gap-2 rounded-[5px] bg-[var(--bg-field)] px-2 py-1 text-[10.5px] text-[var(--text-muted)]">
-          <span>{t(ownCount === 1 && ids.length === 1 ? 'captionTrack.ownOne' : 'captionTrack.ownSome').replace('{n}', String(ownCount))}</span>
+          <span>{t(ownCount === 1 && ids.length === 1 ? 'plugin.cut.captionTrack.ownOne' : 'plugin.cut.captionTrack.ownSome').replace('{n}', String(ownCount))}</span>
           <button type="button" className="flex shrink-0 items-center gap-1 text-[var(--text)] hover:underline"
-            onClick={() => { let next = vtt; for (const cid of ids) next = setCueRule(next, `::cue(#${cid})`, null); void write(next, 'captionTrack.stepLook'); }}>
-            <RotateCcw size={11} />{t('captionTrack.useTrack')}
+            onClick={() => { let next = vtt; for (const cid of ids) next = setCueRule(next, `::cue(#${cid})`, null); void write(next, 'plugin.cut.captionTrack.stepLook'); }}>
+            <RotateCcw size={11} />{t('plugin.cut.captionTrack.useTrack')}
           </button>
         </div>
       ) : null}
@@ -189,62 +189,62 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const basic = (
     <div data-caption-basic="" className="flex flex-col gap-2.5">
       <Words key={`${sel.src}:${ids.join(',')}`} text={ids.length === 1 && first ? cuePlain(first.text) : ''} many={ids.length > 1 ? ids.length : 0}
-        onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'captionTrack.stepText'); }} />
-      <Line label={t('textInspector.font')}>
-        <FontFamilyPicker label={t('textInspector.font')} value={family} sample={first ? cuePlain(first.text) : 'Aa'}
+        onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'plugin.cut.captionTrack.stepText'); }} />
+      <Line label={t('plugin.cut.textInspector.font')}>
+        <FontFamilyPicker label={t('plugin.cut.textInspector.font')} value={family} sample={first ? cuePlain(first.text) : 'Aa'}
           onPreview={() => {}} onRevert={() => {}} onCommit={(f) => setVar('--font', withFont(f))} className={FIELD} />
       </Line>
-      <SliderField label={t('textInspector.size')} value={num(look['--size'], 5)} min={1} max={20} step={0.5} unit="%" onCommit={(n) => setVar('--size', `${n}cqmin`)} />
-      <Line label={t('captionTrack.style')}>
+      <SliderField label={t('plugin.cut.textInspector.size')} value={num(look['--size'], 5)} min={1} max={20} step={0.5} unit="%" onCommit={(n) => setVar('--size', `${n}cqmin`)} />
+      <Line label={t('plugin.cut.captionTrack.style')}>
         <div className="flex gap-1.5">
-          {toggle(bold, t('captionTrack.bold'), <Bold size={14} />, () => setVar('--weight', bold ? '400' : '700'))}
-          {toggle(underline, t('captionTrack.underline'), <Underline size={14} />, () => apply({}, { 'text-decoration': underline ? null : 'underline' }))}
-          {toggle(italic, t('captionTrack.italic'), <Italic size={14} />, () => setVar('--italic', italic ? 'normal' : 'italic'))}
+          {toggle(bold, t('plugin.cut.captionTrack.bold'), <Bold size={14} />, () => setVar('--weight', bold ? '400' : '700'))}
+          {toggle(underline, t('plugin.cut.captionTrack.underline'), <Underline size={14} />, () => apply({}, { 'text-decoration': underline ? null : 'underline' }))}
+          {toggle(italic, t('plugin.cut.captionTrack.italic'), <Italic size={14} />, () => setVar('--italic', italic ? 'normal' : 'italic'))}
         </div>
       </Line>
-      <Line label={t('textInspector.color')}>
-        <ColorField label={t('textInspector.color')} value={look['--color'] ?? '#ffffff'} onCommit={(c) => apply({ '--color': c, '--fill': 'none' })} />
+      <Line label={t('plugin.cut.textInspector.color')}>
+        <ColorField label={t('plugin.cut.textInspector.color')} value={look['--color'] ?? '#ffffff'} onCommit={(c) => apply({ '--color': c, '--fill': 'none' })} />
       </Line>
-      <Line label={t('captionTrack.letterSpacing')}>
+      <Line label={t('plugin.cut.captionTrack.letterSpacing')}>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <NumField label={t('captionTrack.letterSpacing')} value={look['--spacing'] === 'normal' ? 0 : num(look['--spacing'])} unit="em" step={0.01} min={-0.1} max={1}
+          <NumField label={t('plugin.cut.captionTrack.letterSpacing')} value={look['--spacing'] === 'normal' ? 0 : num(look['--spacing'])} unit="em" step={0.01} min={-0.1} max={1}
             onCommit={(n) => setVar('--spacing', `${n}em`)} />
-          <span className="text-[11px] text-[var(--text-muted)]">{t('captionTrack.lineSpacing')}</span>
-          <NumField label={t('captionTrack.lineSpacing')} value={num(css('line-height'), 1.25)} step={0.05} min={0.8} max={3}
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.lineSpacing')}</span>
+          <NumField label={t('plugin.cut.captionTrack.lineSpacing')} value={num(css('line-height'), 1.25)} step={0.05} min={0.8} max={3}
             onCommit={(n) => apply({}, { 'line-height': String(n) })} />
         </div>
       </Line>
-      <Line label={t('textInspector.align')}>
-        <Segmented label={t('textInspector.align')} value={alignNow} onChange={alignTo} options={[
-          { value: 'left', label: <AlignLeft size={14} />, title: t('textInspector.left') },
-          { value: 'center', label: <AlignCenter size={14} />, title: t('textInspector.center') },
-          { value: 'right', label: <AlignRight size={14} />, title: t('textInspector.right') },
+      <Line label={t('plugin.cut.textInspector.align')}>
+        <Segmented label={t('plugin.cut.textInspector.align')} value={alignNow} onChange={alignTo} options={[
+          { value: 'left', label: <AlignLeft size={14} />, title: t('plugin.cut.textInspector.left') },
+          { value: 'center', label: <AlignCenter size={14} />, title: t('plugin.cut.textInspector.center') },
+          { value: 'right', label: <AlignRight size={14} />, title: t('plugin.cut.textInspector.right') },
         ]} />
       </Line>
-      <Line label={t('textInspector.edge')}>
+      <Line label={t('plugin.cut.textInspector.edge')}>
         <div className="grid grid-cols-2 gap-2">
-          <NumField label={t('textInspector.edge')} value={num(look['--stroke'])} unit="em" step={0.01} min={0} max={0.4} onCommit={(n) => setVar('--stroke', `${n}em`)} />
-          <ColorField label={t('textInspector.edgeColor')} value={look['--stroke-color'] ?? '#000000'} onCommit={(c) => setVar('--stroke-color', c)} />
+          <NumField label={t('plugin.cut.textInspector.edge')} value={num(look['--stroke'])} unit="em" step={0.01} min={0} max={0.4} onCommit={(n) => setVar('--stroke', `${n}em`)} />
+          <ColorField label={t('plugin.cut.textInspector.edgeColor')} value={look['--stroke-color'] ?? '#000000'} onCommit={(c) => setVar('--stroke-color', c)} />
         </div>
       </Line>
-      <Line label={t('textInspector.box')}>
-        <ColorField label={t('textInspector.box')} value={clear(box) ? 'transparent' : box}
+      <Line label={t('plugin.cut.textInspector.box')}>
+        <ColorField label={t('plugin.cut.textInspector.box')} value={clear(box) ? 'transparent' : box}
           onCommit={(c) => apply(clear(c) ? { '--box': 'transparent' } : { '--box': c, ...(num(look['--box-pad']) ? {} : { '--box-pad': '0.1em 0.35em', '--box-radius': '0.15em' }) })} />
       </Line>
-      <Line label={t('captionTrack.shadow')}>
-        <ColorField label={t('captionTrack.shadow')} value={look['--shadow'] && look['--shadow'] !== 'none' ? colorIn(look['--shadow']) : 'transparent'}
+      <Line label={t('plugin.cut.captionTrack.shadow')}>
+        <ColorField label={t('plugin.cut.captionTrack.shadow')} value={look['--shadow'] && look['--shadow'] !== 'none' ? colorIn(look['--shadow']) : 'transparent'}
           onCommit={(c) => setVar('--shadow', clear(c) ? 'none' : `0 0.05em 0.25em ${c}`)} />
       </Line>
-      <Line label={t('captionTrack.place')}>
-        <Segmented label={t('captionTrack.place')} value={PLACES.find((p) => Math.abs(p.at - line) < 1)?.id ?? ''} onChange={(v) => placeAt(PLACES.find((p) => p.id === v)!.at)}
-          options={PLACES.map((p) => ({ value: p.id, label: t(`captionTrack.place_${p.id}`) }))} />
+      <Line label={t('plugin.cut.captionTrack.place')}>
+        <Segmented label={t('plugin.cut.captionTrack.place')} value={PLACES.find((p) => Math.abs(p.at - line) < 1)?.id ?? ''} onChange={(v) => placeAt(PLACES.find((p) => p.id === v)!.at)}
+          options={PLACES.map((p) => ({ value: p.id, label: t(`plugin.cut.captionTrack.place_${p.id}`) }))} />
       </Line>
-      <SliderField label={t('captionTrack.height')} value={Number.isFinite(line) ? line : 90} min={0} max={100} unit="%" onCommit={placeAt} />
+      <SliderField label={t('plugin.cut.captionTrack.height')} value={Number.isFinite(line) ? line : 90} min={0} max={100} unit="%" onCommit={placeAt} />
       <div className="mt-1 border-t border-[var(--border)] pt-2.5">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11.5px] font-semibold text-[var(--text)]">{t('captionTrack.presets')}</span>
+          <span className="text-[11.5px] font-semibold text-[var(--text)]">{t('plugin.cut.captionTrack.presets')}</span>
           <button type="button" data-caption-save-look="" onClick={() => saveLook(captionLookSet(look))}
-            className="h-6 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('captionTrack.saveLook')}</button>
+            className="h-6 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('plugin.cut.captionTrack.saveLook')}</button>
         </div>
         <CaptionPresets on={presetOn} saved={saved} onDrop={dropLook} onPick={(_, vars) => preset(vars)} />
       </div>
@@ -252,20 +252,20 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   );
 
   return (
-    <InspectorPanel title={t('captionTrack.title')} width={width} onClose={onClose} tabs={tabs} tab={tab} onTab={setTab}>
+    <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose} tabs={tabs} tab={tab} onTab={setTab}>
       {tab === 'lines' ? (
         <Lines key={sel.src} projectId={projectId} vtt={vtt} src={sel.src} ids={ids} timeMs={timeMs} info={infoOf(sel.src)} onSeek={onSeek}
-          onEdit={(id, words) => void write(setCueText(vtt, id, words), 'captionTrack.stepText')}
-          onRemove={(gone) => { setCaptionSelection(null); void write(removeCues(vtt, gone), 'captionTrack.stepRemove'); }}
+          onEdit={(id, words) => void write(setCueText(vtt, id, words), 'plugin.cut.captionTrack.stepText')}
+          onRemove={(gone) => { setCaptionSelection(null); void write(removeCues(vtt, gone), 'plugin.cut.captionTrack.stepRemove'); }}
           onAdd={onAdd} onCut={onCut} onTranslated={onTranslated} />
       ) : (
         <div className="mt-3 flex flex-col gap-3">
           {tab === 'text' ? (
-            <Segmented label={t('textInspector.text')} value={part} onChange={setPart}
-              options={[{ value: 'basic', label: t('captionTrack.partBasic') }, { value: 'wordart', label: t('textInspector.wordart') }]} />
+            <Segmented label={t('plugin.cut.textInspector.text')} value={part} onChange={setPart}
+              options={[{ value: 'basic', label: t('plugin.cut.captionTrack.partBasic') }, { value: 'wordart', label: t('plugin.cut.textInspector.wordart') }]} />
           ) : null}
           {scopeBar}
-          {tab === 'motion' ? <WordEffects vtt={vtt} onWrite={(next, step) => void write(next, step ?? 'captionTrack.stepLook')} /> : null}
+          {tab === 'motion' ? <WordEffects vtt={vtt} onWrite={(next, step) => void write(next, step ?? 'plugin.cut.captionTrack.stepLook')} /> : null}
           {tab === 'text' && part === 'basic' ? basic : (
             /* a text's inspector, its one part shown */
             <div data-caption-look={tab === 'motion' ? 'motion' : 'wordart'} className="-mx-3">
@@ -297,7 +297,7 @@ function Words({ text, many, onEdit }: { text: string; many: number; onEdit: (wo
   return (
     <textarea data-caption-words="" value={draft} disabled={many > 0} rows={3} onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
-      placeholder={many ? t('captionTrack.manyPicked').replace('{n}', String(many)) : t('textInspector.wordsHint')}
+      placeholder={many ? t('plugin.cut.captionTrack.manyPicked').replace('{n}', String(many)) : t('plugin.cut.textInspector.wordsHint')}
       className="w-full resize-none rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2 text-[12px] leading-[1.5] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent placeholder:text-[var(--text-faint)] focus:ring-[var(--accent)] disabled:opacity-70" />
   );
 }
@@ -323,23 +323,23 @@ function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onRemov
   const language = info.language ? FILM_SUBTITLE_LANGUAGES.find((l) => l.code === info.language)?.native ?? info.language : null;
   const facts = [
     info.badge,
-    info.speech ? t(info.speech.auto ? 'captionTrack.infoSpeechAuto' : 'captionTrack.infoSpeechEdited') : t('captionTrack.infoOwn'),
+    info.speech ? t(info.speech.auto ? 'plugin.cut.captionTrack.infoSpeechAuto' : 'plugin.cut.captionTrack.infoSpeechEdited') : t('plugin.cut.captionTrack.infoOwn'),
     language,
-    t('captionTrack.infoLines').replace('{n}', String(vtt.cues.length)).replace('{t}', `${Math.floor(lastEnd / 60)}:${String(Math.round(lastEnd % 60)).padStart(2, '0')}`),
+    t('plugin.cut.captionTrack.infoLines').replace('{n}', String(vtt.cues.length)).replace('{t}', `${Math.floor(lastEnd / 60)}:${String(Math.round(lastEnd % 60)).padStart(2, '0')}`),
   ].filter(Boolean).join(' · ');
   const iconBtn = 'grid h-7 w-7 shrink-0 place-items-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]';
   return (
     <div className="mt-3 flex min-h-0 flex-col gap-2">
       <div className="flex items-center gap-1.5">
-        {cutting ? <span className="min-w-0 flex-1 truncate px-0.5 text-[12px] font-semibold text-[var(--text)]">{t('captionTrack.cutMode')}</span> : null}
+        {cutting ? <span className="min-w-0 flex-1 truncate px-0.5 text-[12px] font-semibold text-[var(--text)]">{t('plugin.cut.captionTrack.cutMode')}</span> : null}
         <label className={`${cutting ? 'hidden' : 'flex'} h-7 min-w-0 flex-1 items-center gap-1.5 rounded-[6px] bg-[var(--bg-field)] px-2 text-[var(--text-faint)] focus-within:ring-1 focus-within:ring-[var(--accent)]`}>
           <Search size={13} className="shrink-0" />
-          <input data-caption-search="" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('captionTrack.search')}
+          <input data-caption-search="" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('plugin.cut.captionTrack.search')}
             className="min-w-0 flex-1 bg-transparent text-[11.5px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]" />
-          {q ? <button type="button" aria-label={t('project.close')} onClick={() => setQ('')} className="shrink-0 hover:text-[var(--text)]"><X size={12} /></button> : null}
+          {q ? <button type="button" aria-label={t('plugin.cut.project.close')} onClick={() => setQ('')} className="shrink-0 hover:text-[var(--text)]"><X size={12} /></button> : null}
         </label>
-        <Tooltip label={t('captionTrack.cutMode')}>
-          <button type="button" data-caption-cut-mode="" aria-pressed={cutting} aria-label={t('captionTrack.cutMode')}
+        <Tooltip label={t('plugin.cut.captionTrack.cutMode')}>
+          <button type="button" data-caption-cut-mode="" aria-pressed={cutting} aria-label={t('plugin.cut.captionTrack.cutMode')}
             onClick={() => setCutting(!cutting)}
             className={`${iconBtn} ${cutting ? 'bg-[var(--bg-picked)] !text-[var(--accent)]' : ''}`}><Scissors size={14} /></button>
         </Tooltip>
@@ -355,7 +355,7 @@ function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onRemov
             onAdd={() => { setProblem(null); void onAdd(src, Math.round(c.end * 1000)).then((why) => setProblem(why)); }}
             onRemove={() => onRemove(new Set([c.id]))} />
         ))}
-        {!rows.length ? <p className="px-1 py-3 text-[11.5px] text-[var(--text-faint)]">{t('captionTrack.searchNone')}</p> : null}
+        {!rows.length ? <p className="px-1 py-3 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.captionTrack.searchNone')}</p> : null}
       </div>
       )}
       {problem ? <p role="alert" className="text-[11px] text-[var(--err)]">{problem}</p> : null}
@@ -381,9 +381,9 @@ function CueLine({ n, text, on, picked, onGo, onEdit, onAdd, onRemove }: {
         onBlur={() => { if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
         className={`min-w-0 flex-1 resize-none rounded-[5px] bg-transparent px-1.5 py-0.5 text-[12px] leading-snug outline-none [field-sizing:content] focus:bg-[var(--bg-field)] focus:ring-1 focus:ring-[var(--accent)] ${lit ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`} />
       <span className="mt-px flex shrink-0 gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-        <button type="button" data-caption-add-after="" aria-label={t('captionTrack.addAfter')} title={t('captionTrack.addAfter')} onClick={onAdd}
+        <button type="button" data-caption-add-after="" aria-label={t('plugin.cut.captionTrack.addAfter')} title={t('plugin.cut.captionTrack.addAfter')} onClick={onAdd}
           className="grid h-6 w-6 place-items-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><Plus size={13} /></button>
-        <button type="button" data-caption-remove="" aria-label={t('subtitleRow.delete')} title={t('subtitleRow.delete')} onClick={onRemove}
+        <button type="button" data-caption-remove="" aria-label={t('plugin.cut.subtitleRow.delete')} title={t('plugin.cut.subtitleRow.delete')} onClick={onRemove}
           className="grid h-6 w-6 place-items-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--err)]"><Trash2 size={13} /></button>
       </span>
     </div>
@@ -412,11 +412,11 @@ function Translate({ projectId, src, onTranslated, className }: {
     setState({ busy: null, error: why, connect: false });
     if (!why) setOpen(false);
   };
-  const failure = state.connect ? (studioHost?.agents ? 'timeline.subtitleTranslateAgent' : 'timeline.subtitleTranslateConnect') : 'timeline.subtitleTranslateFailed';
+  const failure = state.connect ? (studioHost?.agents ? 'plugin.cut.timeline.subtitleTranslateAgent' : 'plugin.cut.timeline.subtitleTranslateConnect') : 'plugin.cut.timeline.subtitleTranslateFailed';
   return (
     <Popover open={open} onOpenChange={setOpen} align="end" trigger={(
-      <Tooltip label={t('captionTrack.translate')}>
-        <button type="button" data-caption-translate="" aria-label={t('captionTrack.translate')} aria-expanded={open} onClick={() => setOpen(!open)}
+      <Tooltip label={t('plugin.cut.captionTrack.translate')}>
+        <button type="button" data-caption-translate="" aria-label={t('plugin.cut.captionTrack.translate')} aria-expanded={open} onClick={() => setOpen(!open)}
           className={`${className} ${open ? 'bg-[var(--bg-picked)] !text-[var(--accent)]' : ''}`}>
           {state.busy ? <Loader2 size={14} className="animate-spin" /> : <Languages size={14} />}
         </button>
@@ -425,7 +425,7 @@ function Translate({ projectId, src, onTranslated, className }: {
       {/* the popup menu (globals.css .of-menu): what it is for over the languages; the one being made keeps its ink
           while the others wait */}
       <div className="of-menu flex w-[220px] flex-col">
-        <p className="of-menu-header pb-1">{t('captionTrack.translateWhy')}</p>
+        <p className="of-menu-header pb-1">{t('plugin.cut.captionTrack.translateWhy')}</p>
         <div className="flex max-h-[240px] flex-col overflow-y-auto">
           {FILM_SUBTITLE_LANGUAGES.map((l) => (
             <button key={l.code} type="button" disabled={!!state.busy} onClick={() => void run(l.code)}

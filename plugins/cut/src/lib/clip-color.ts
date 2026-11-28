@@ -7,7 +7,7 @@
  * of its files; lib/color-files reads and writes them.
  */
 import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
-import { declared, withDeclarations, withGrade } from 'openfilm/film';
+import { declared, withDeclarations, withGrade } from '@openfilm/film/page';
 
 export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from 'openfilm/color';
 

@@ -9,7 +9,7 @@ import { WorkspacePreview } from './WorkspacePreview';
 import { Popover } from './Popover';
 import styles from './ProjectLayoutMenu.module.css';
 
-/** The words naming an arrangement's layouts and its rearranging: the edit's and the canvas's own, else with its workbench's name. */
+/** The words naming an arrangement's layouts and its rearranging, with its workbench's name. */
 export function useArrangementWords(name: string, titled?: Readonly<Record<string, string>>): { layouts: string; editing: string } {
   const t = useT();
   const language = useLanguage();
@@ -17,9 +17,7 @@ export function useArrangementWords(name: string, titled?: Readonly<Record<strin
   const own = usePlugins().find((p) => p.workbench === name)?.title;
   const words = titled ?? own;
   const title = words?.[language] ?? words?.en ?? name;
-  return name === 'cut' ? { layouts: t('layout.editLayouts'), editing: t('layout.editingEdit') }
-    : name === 'canvas' ? { layouts: t('layout.canvasLayouts'), editing: t('layout.editingCanvas') }
-      : { layouts: t('layout.layoutsOf').replace('{name}', title), editing: t('layout.editingOf').replace('{name}', title) };
+  return { layouts: t('layout.layoutsOf').replace('{name}', title), editing: t('layout.editingOf').replace('{name}', title) };
 }
 
 export function ProjectLayoutMenu({ className, value, spec, title, onChange, onReset, hasChat, onEdit, layoutEditing, storageFailed, viewport, sizes }: {

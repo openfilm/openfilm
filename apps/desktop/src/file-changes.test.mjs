@@ -56,7 +56,7 @@ test('Studio\'s own folder, hidden folders and node_modules are not read', async
   const dir = project();
   try {
     const before = await snapshot(dir);
-    for (const folder of ['.film', '.git', 'node_modules']) {
+    for (const folder of ['.openfilm', '.git', 'node_modules']) {
       mkdirSync(join(dir, folder));
       writeFileSync(join(dir, folder, 'x.json'), '{}\n');
     }
@@ -88,13 +88,13 @@ test('canvas snapshots do not read linked board documents or a linked tools fold
   const elsewhere = project();
   try {
     writeFileSync(join(elsewhere, 'canvas.json'), 'private');
-    symlinkSync(elsewhere, join(dir, '.film'), 'dir');
+    symlinkSync(elsewhere, join(dir, '.openfilm'), 'dir');
     const linked = await snapshot(dir, { canvas: true });
     assert.equal(linked.cut, true);
     assert.equal(linked.files.size, 0);
-    rmSync(join(dir, '.film'));
-    mkdirSync(join(dir, '.film'));
-    symlinkSync(join(elsewhere, 'canvas.json'), join(dir, '.film', 'canvas.json'));
+    rmSync(join(dir, '.openfilm'));
+    mkdirSync(join(dir, '.openfilm'));
+    symlinkSync(join(elsewhere, 'canvas.json'), join(dir, '.openfilm', 'canvas.json'));
     const board = await snapshot(dir, { canvas: true });
     assert.equal(board.cut, true);
     assert.equal(board.files.size, 0);
@@ -121,7 +121,7 @@ test('how the files a turn changed were as it began, for Studio to keep: texts w
   try {
     writeFileSync(join(dir, 'title.html'), '<h1>A</h1>');
     writeFileSync(join(dir, 'shot.mp4'), 'footage');
-    const hold = join(dir, '.film', 'cache', 'turn-files', 't1');
+    const hold = join(dir, '.openfilm', 'cache', 'turn-files', 't1');
     const before = await snapshot(dir, { hold });
     writeFileSync(join(dir, 'title.html'), '<h1>B</h1>');
     rmSync(join(dir, 'shot.mp4'));

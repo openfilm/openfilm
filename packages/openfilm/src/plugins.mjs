@@ -232,7 +232,7 @@ const byLanguage = (/** @type {unknown} */ v, max = 300) => (v && typeof v === '
 export const skillNames = (raw) => namesOf(raw);
 
 /**
- * The files a workbench shows, as patterns of paths in a project (`film.html`, `.film/canvas.json`, `**` + `/*.cube`):
+ * The files a workbench shows, as patterns of paths in a project (`film.html`, `.openfilm/canvas.json`, `**` + `/*.cube`):
  * up to 20, each a path in the project (no `..`, not from the disk's root). @param {unknown} raw @returns {string[]}
  */
 export const opensOf = (raw) => (Array.isArray(raw) ? raw.filter((p) => typeof p === 'string' && p.length <= 200 && /^[^/\\]/.test(p) && !p.split('/').includes('..')).slice(0, 20) : []);

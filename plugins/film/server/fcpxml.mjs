@@ -1,7 +1,7 @@
 // @ts-check
 import { pathToFileURL } from 'node:url';
 import { frameSpan, nleRate, xmlEscape } from './nle.mjs';
-import { filmSubtitleCuesInRange, filmSubtitleSequence, filmSubtitleText } from 'openfilm/kernel/server/film-subtitle';
+import { filmSubtitleCuesInRange, filmSubtitleSequence, filmSubtitleText } from './film-subtitle.mjs';
 
 const STEM_ROLES = { voice: 'dialogue.Voice', footage: 'dialogue.Footage', sfx: 'effects', music: 'music' };
 // FCP's bundled template identifier, resolved by FCP on import rather than by the exporting machine.
@@ -48,7 +48,7 @@ function connectionAt(primary, frame) {
  * FCPXML 1.10 adapter for the shared NLE plan. Media is prepared by exports.mjs;
  * HTML pages arrive as rendered ProRes clips. FCP roles and connection times belong here.
  * @param {import('./nle.mjs').NleTimeline} timeline
- * @param {{ cues?: readonly import('openfilm/kernel/server/film-subtitle').FilmSubtitleCue[] }} [subtitles]
+ * @param {{ cues?: readonly import('./film-subtitle.mjs').FilmSubtitleCue[] }} [subtitles]
  */
 export function fcpxmlDocument(timeline, { cues = [] } = {}) {
   const { rate, width, height } = timeline;

@@ -39,8 +39,8 @@ export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, childr
       ) : (
         <div className={PANE_BAR}>
           <span className={`${PANE_TITLE} flex-1 px-1`}>{title}</span>
-          <Tooltip label={t('inspector.hide')} side="bottom">
-            <button type="button" aria-label={t('inspector.hide')} onClick={onClose} className={PANE_BTN}><X size={PANE_ICON} /></button>
+          <Tooltip label={t('plugin.cut.inspector.hide')} side="bottom">
+            <button type="button" aria-label={t('plugin.cut.inspector.hide')} onClick={onClose} className={PANE_BTN}><X size={PANE_ICON} /></button>
           </Tooltip>
         </div>
       )}

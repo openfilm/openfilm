@@ -77,7 +77,7 @@ export function readableLink(root, abs) {
 const references = new Map();
 /** @type {MediaReference[]} */
 const noReferences = [];
-const referenceFile = (/** @type {string} */ root) => join(root, '.film', 'media-links.json');
+const referenceFile = (/** @type {string} */ root) => join(root, '.openfilm', 'media-links.json');
 const pathKey = (/** @type {string} */ name) => process.platform === 'win32' ? name.toLowerCase() : name;
 const referenceName = (/** @type {unknown} */ name) => typeof name === 'string' && name.startsWith('assets/')
   && name.split('/').every((part) => part && !part.startsWith('.') && !/[:\\\0]/.test(part) && !/[. ]$/.test(part));

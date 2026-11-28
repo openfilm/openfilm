@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFieldInput, parseFieldInput } from './field-input.ts';
-import { formatTimecode, frameAt } from '../../../film/src/lib/timecode.ts';
+import { formatTimecode, frameAt } from '@openfilm/film/page';
 
 test('a typed number, arithmetic and px', () => {
   assert.deepEqual(parseFieldInput('240'), { set: 240 });

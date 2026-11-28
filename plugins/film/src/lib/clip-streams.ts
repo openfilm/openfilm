@@ -11,7 +11,7 @@
  * an agent) gets them from its menu (`missingStreams`, timeline-edit planAddStreams). Pure: `node --test` runs
  * clip-streams.test.ts.
  */
-import type { Clip, Op } from 'openfilm/studio';
+import type { Clip, Op } from './records.ts';
 import { filmClipKind, filmSrcKind } from './film.ts';
 import { freshLink, soundTrackFor, type EditClip, type EditModel, type EditTrack, type TrackDest } from './timeline-edit.ts';
 

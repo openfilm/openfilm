@@ -15,8 +15,8 @@ import type { Plugin } from '@/lib/plugins';
 import { byOpenFilm, libraryUrl, makerName, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import { AppIcon } from '../AppIcon';
 import { WorkbenchMark } from '../WorkbenchMark';
-import { PLAIN } from './OnPicture';
-import { TextStyleSample } from './TextStyleSample';
+import { PLAIN } from '@/lib/plain-picture';
+import { usePart } from '@/studio/parts';
 
 type Lang = ReturnType<typeof useLanguage>;
 
@@ -203,10 +203,11 @@ export const ASSET_GRID: Record<Exclude<AssetShape, 'sound'>, string> = {
  * of the app's language, a sticker whole, a sound or a piece of music by its mark, the rest by its poster.
  */
 export function AssetCover({ item, lang }: { item: LibraryItem; lang: Lang }) {
+  const TextStyleSample = usePart('library.textSample');
   if (item.kind === 'sound') return <GradientCover hue={item.cat === 'music' ? 286 : 200} Icon={item.cat === 'music' ? Music : AudioLines} />;
   if (item.kind === 'file' && item.media === 'audio') return <GradientCover Icon={AudioLines} />;
   if (item.kind === 'look') return <img src={item.sample ? libraryUrl(item.sample) : PLAIN} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ filter: item.filter }} />;
-  if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) return <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} />;
+  if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) return TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} /> : null;
   return <img src={posterUrl(item)} alt="" loading="lazy" decoding="async" draggable={false} data-sticker-idle={item.idle}
     className={`absolute inset-0 h-full w-full ${item.cat === 'sticker' ? 'object-contain p-3' : 'object-cover'}`} />;
 }

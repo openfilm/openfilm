@@ -12,7 +12,7 @@
  */
 import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { Film } from 'openfilm/studio';
+import type { Film } from '../lib/records.ts';
 import { useT } from 'openfilm/studio/base';
 import type { ClipSpan } from '../lib/film-shape';
 import type { Anchor, Sound } from './player';
@@ -671,21 +671,21 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         ))}
         </div>
         {shown && !failed && !filmUnavailable ? children : null}
-        {!shown && !failed && !filmUnavailable ? <div className="cover"><span role="status" className="text-sweep">{t('project.previewStageMount')}</span></div> : null}
+        {!shown && !failed && !filmUnavailable ? <div className="cover"><span role="status" className="text-sweep">{t('plugin.film.project.previewStageMount')}</span></div> : null}
         {showError && managed && shown && !shown.error ? (
           <details className="absolute left-2 top-2 z-[3] max-w-[min(24rem,90%)] rounded-md bg-black/75 px-2.5 py-1.5 text-[11.5px] text-white/85">
-            <summary className="cursor-pointer">{t('project.previewPrevious')}</summary>
+            <summary className="cursor-pointer">{t('plugin.film.project.previewPrevious')}</summary>
             <p className="mt-1 max-h-32 overflow-auto break-words text-white/65">{failed}</p>
           </details>
         ) : showError ? (
           <div className="cover" role="alert">
             <div className="max-w-[420px] text-[13px] leading-relaxed text-white/70">
-              <p>{t('project.previewFailed')}</p>
+              <p>{t('plugin.film.project.previewFailed')}</p>
               {/* in Safari or Firefox the likely reason is the browser: films are drawn and exported in Chromium */}
-              {!chromiumBased() ? <p className="mt-1.5">{t('project.previewBrowser')}</p> : null}
+              {!chromiumBased() ? <p className="mt-1.5">{t('plugin.film.project.previewBrowser')}</p> : null}
               {/* what went wrong as the film said it, for whoever wants it */}
               <details className="mt-1.5 text-[11.5px] text-white/45">
-                <summary className="cursor-pointer select-none hover:text-white/70">{t('project.previewDetails')}</summary>
+                <summary className="cursor-pointer select-none hover:text-white/70">{t('plugin.film.project.previewDetails')}</summary>
                 <p className="mt-1 break-words text-left">{failed}</p>
               </details>
             </div>

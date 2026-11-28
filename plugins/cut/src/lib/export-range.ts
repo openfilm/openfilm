@@ -1,4 +1,4 @@
-import { exactRate, timecodeSeconds, type ExportRequest } from 'openfilm/film';
+import { exactRate, timecodeSeconds, type ExportRequest } from '@openfilm/film/page';
 
 export type ExportRangeDraft = { id: string; from: string; to: string };
 export type RangeDelivery = 'separate' | 'merged';

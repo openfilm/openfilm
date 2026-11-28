@@ -12,7 +12,7 @@
  */
 import {
   CAPTION_LINE_PCT, cssRules, cueEscape, cueLayout, cuePlain, regionBox, regionSettings, vttTime, withSettings, type Vtt, type VttCue,
-} from 'openfilm/kernel/captions';
+} from '../../lib/captions.mjs';
 
 export type { Vtt, VttCue };
 

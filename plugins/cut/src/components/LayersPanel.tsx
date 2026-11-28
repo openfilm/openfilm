@@ -22,8 +22,8 @@ import {
 } from '../lib/layers-tree';
 import type { StageArrangeResult } from './stage-menu';
 import { PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE, Tooltip } from 'openfilm/studio/ui';
-import { filmSrcIsStill, parseFilmDocLoc } from 'openfilm/film';
-import { isLibrarySticker } from 'openfilm/studio';
+import { filmSrcIsStill, parseFilmDocLoc } from '@openfilm/film/page';
+import { isLibrarySticker } from '@openfilm/film/page';
 
 const ROW_H = 26;
 const INDENT = 12;
@@ -191,8 +191,8 @@ export function LayersPanel(p: LayersPanelProps) {
     if (!order) return;
     const clipId = d.mover.clipId;
     void p.ask<StageArrangeResult>('restack', { order, moved: d.mover.row.branch }).then((r) => {
-      if (!r) { p.onNotify(t('layers.restackFailed')); return; }
-      if (!r.edits.length) { if (r.reason === 'blocked') p.onNotify(t('stageMenu.arrangeBlocked')); return; }
+      if (!r) { p.onNotify(t('plugin.cut.layers.restackFailed')); return; }
+      if (!r.edits.length) { if (r.reason === 'blocked') p.onNotify(t('plugin.cut.stageMenu.arrangeBlocked')); return; }
       p.onRestack(clipId, r.edits);
     });
   };
@@ -243,18 +243,18 @@ export function LayersPanel(p: LayersPanelProps) {
     <div data-layers-panel className="relative flex h-full min-h-0 flex-col" style={{ width: p.width }}
       onPointerLeave={() => p.onPoint(null)}>
       <div className={PANE_BAR}>
-        <span className={`${PANE_TITLE} px-1`}>{t('layers.title')}</span>
+        <span className={`${PANE_TITLE} px-1`}>{t('plugin.cut.layers.title')}</span>
         <span className="min-w-0 flex-1" />
-        <Tooltip label={t('layers.hidePane')} side="bottom">
-          <button type="button" onClick={p.onClose} aria-label={t('layers.hidePane')} className={PANE_BTN}>
+        <Tooltip label={t('plugin.cut.layers.hidePane')} side="bottom">
+          <button type="button" onClick={p.onClose} aria-label={t('plugin.cut.layers.hidePane')} className={PANE_BTN}>
             <X size={PANE_ICON} />
           </button>
         </Tooltip>
       </div>
       {clips && !clips.length ? (
-        <p className="px-4 pt-6 text-center text-[12px] leading-relaxed text-[var(--text-muted)]">{t('layers.empty')}</p>
+        <p className="px-4 pt-6 text-center text-[12px] leading-relaxed text-[var(--text-muted)]">{t('plugin.cut.layers.empty')}</p>
       ) : null}
-      <div ref={list} role="tree" aria-label={t('layers.title')} aria-multiselectable="true"
+      <div ref={list} role="tree" aria-label={t('plugin.cut.layers.title')} aria-multiselectable="true"
         className="relative min-h-0 flex-1 select-none overflow-y-auto overscroll-contain pb-4"
         onPointerMove={(e) => {
           const pr = press.current;
@@ -309,7 +309,7 @@ export function LayersPanel(p: LayersPanelProps) {
               style={{ top: drag.y - 1, left: 8 + drag.mover.depth * INDENT }}>
               {groupMoved ? (
                 <span className="absolute right-0 top-1 max-w-[80%] truncate rounded bg-[var(--accent)] px-1.5 py-px text-[11px] text-[var(--on-accent)]">
-                  {t('layers.movesGroup').replace('{name}', groupMoved)}
+                  {t('plugin.cut.layers.movesGroup').replace('{name}', groupMoved)}
                 </span>
               ) : null}
             </div>
@@ -367,11 +367,11 @@ function LayerLineRow({ line, top, t, clipOf, tone, joinUp, joinDown, dragging, 
       data-layer-tone={tone ?? undefined}
       className={`group absolute inset-x-1 flex items-center gap-1 pr-1 text-[12.5px] ${corners} ${fill} ${dragging ? 'opacity-50' : ''}`}
       style={{ top, height: ROW_H, paddingLeft: 4 + line.depth * INDENT }}
-      title={row?.off && !row.hidden ? t('layers.notNow') : undefined}
+      title={row?.off && !row.hidden ? t('plugin.cut.layers.notNow') : undefined}
       /* its outline on the picture while the pointer is on the row, and gone as it leaves (to another row: that one's) */
       onPointerDown={onPress} onClick={onClick} onPointerEnter={onPoint} onPointerLeave={onUnpoint} onContextMenu={onMenu}>
       {line.canOpen ? (
-        <button type="button" aria-label={t(line.open ? 'layers.collapse' : 'layers.expand')}
+        <button type="button" aria-label={t(line.open ? 'plugin.cut.layers.collapse' : 'plugin.cut.layers.expand')}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onToggleOpen(); }}
           className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--text)]">
@@ -381,8 +381,8 @@ function LayerLineRow({ line, top, t, clipOf, tone, joinUp, joinDown, dragging, 
       <Icon size={13} className={`shrink-0 ${dim ? 'opacity-40' : tone ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} aria-hidden />
       <span className={`min-w-0 flex-1 truncate ${row ? '' : 'font-medium text-[var(--text)]'} ${dim ? 'opacity-45' : ''}`}>{label}</span>
       {row && !row.locked ? (
-        <Tooltip label={t('layers.delete')} side="bottom">
-          <button type="button" aria-label={t('layers.delete')}
+        <Tooltip label={t('plugin.cut.layers.delete')} side="bottom">
+          <button type="button" aria-label={t('plugin.cut.layers.delete')}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 hover:bg-[var(--bg-hover)] hover:text-[var(--err)] focus-visible:opacity-100 group-hover:opacity-100">
@@ -390,8 +390,8 @@ function LayerLineRow({ line, top, t, clipOf, tone, joinUp, joinDown, dragging, 
           </button>
         </Tooltip>
       ) : null}
-      {row ? flag('locked', row.locked, Lock, LockOpen, t('layers.unlock'), t('layers.lock')) : null}
-      {row ? flag('hidden', row.hidden, EyeOff, Eye, t('layers.show'), t('layers.hide')) : null}
+      {row ? flag('locked', row.locked, Lock, LockOpen, t('plugin.cut.layers.unlock'), t('plugin.cut.layers.lock')) : null}
+      {row ? flag('hidden', row.hidden, EyeOff, Eye, t('plugin.cut.layers.show'), t('plugin.cut.layers.hide')) : null}
     </div>
   );
 }

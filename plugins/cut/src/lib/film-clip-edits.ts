@@ -4,7 +4,7 @@
  * A whole object is written (or removed), not a dotted path — film.html edits only know a clip's top-level keys.
  * A box goes through stage-clip's compactBox first, so what follows from the picture is not written.
  */
-import type { TimelineBlock } from 'openfilm/film';
+import type { TimelineBlock } from '@openfilm/film/page';
 
 export type ClipEditValue = number | string | boolean | readonly number[] | Record<string, unknown> | null;
 

@@ -1,5 +1,5 @@
 /**
- * A project's chat record, kept by the app in the project's own folder (`.film/chat`, src/chat-store.mjs): its
+ * A project's chat record, kept by the app in the project's own folder (`.openfilm/chat`, src/chat-store.mjs): its
  * conversations, the one shown last, and each finished turn with what the chat shows of it. Read once when the
  * project opens (openProjectChat), held here so the chat reads it as it always has, and written back as it changes.
  */

@@ -408,16 +408,16 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
   const toolBtn = (on: boolean) => `flex h-9 w-9 items-center justify-center rounded-[10px] transition disabled:pointer-events-none disabled:opacity-30 ${on ? 'bg-[var(--cv-invert)] text-[var(--cv-on-invert)]' : 'text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]'}`;
   const sep = <span className="mx-1 h-5 w-px shrink-0 bg-[var(--cv-float-line)]" />;
   const tools: Array<[Tool, React.ComponentType<{ size?: number; strokeWidth?: number }>, string, string]> = [
-    ['brush', Brush, 'canvas.redraw.brush', 'B'], ['rect', SquareDashed, 'canvas.redraw.rect', 'M'], ['lasso', Lasso, 'canvas.redraw.lasso', 'L'],
+    ['brush', Brush, 'plugin.canvas.canvas.redraw.brush', 'B'], ['rect', SquareDashed, 'plugin.canvas.canvas.redraw.rect', 'M'], ['lasso', Lasso, 'plugin.canvas.canvas.redraw.lasso', 'L'],
   ];
   const cursor = hand || panning ? (panning ? 'cursor-grabbing' : 'cursor-grab') : brushing ? 'cursor-none' : 'cursor-crosshair';
   const ringSize = brush * scale;
   const float = 'border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] shadow-[var(--cv-float-shadow)]';
-  const warn = problem ?? (!picked ? t('canvas.redraw.noModel') : !way ? t(marked ? 'canvas.redraw.cannotMarks' : 'canvas.redraw.cannotMask') : null);
-  const hint = marked ? 'canvas.redraw.pinHint' : selected ? 'canvas.redraw.markedHint' : 'canvas.redraw.wholeHint';
+  const warn = problem ?? (!picked ? t('plugin.canvas.canvas.redraw.noModel') : !way ? t(marked ? 'plugin.canvas.canvas.redraw.cannotMarks' : 'plugin.canvas.canvas.redraw.cannotMask') : null);
+  const hint = marked ? 'plugin.canvas.canvas.redraw.pinHint' : selected ? 'plugin.canvas.canvas.redraw.markedHint' : 'plugin.canvas.canvas.redraw.wholeHint';
 
   return (
-    <CanvasModal label={t('canvas.redraw.title')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.redraw.title')} onClose={onClose}>
       <div ref={stage} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onPointerEnter={() => { if (ring.current) ring.current.style.opacity = '1'; }} onPointerLeave={() => { if (ring.current) ring.current.style.opacity = '0'; }}
         onContextMenu={(event) => event.preventDefault()}
@@ -442,7 +442,7 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
           ) : null}
           {finding ? (
             <div className="cv-fade pointer-events-none absolute inset-0 flex items-center justify-center rounded-[8px] bg-black/25">
-              <span className="flex h-8 items-center gap-2 rounded-full bg-[var(--cv-float)] px-3 text-[12.5px] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]"><Loader2 size={14} className="animate-spin" />{t('canvas.redraw.finding')}</span>
+              <span className="flex h-8 items-center gap-2 rounded-full bg-[var(--cv-float)] px-3 text-[12.5px] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]"><Loader2 size={14} className="animate-spin" />{t('plugin.canvas.canvas.redraw.finding')}</span>
             </div>
           ) : null}
         </div>
@@ -456,7 +456,7 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
         ) : null}
 
         {/* its name, where every picture window has it */}
-        <div className="pointer-events-none absolute left-5 top-[22px] flex items-center gap-2 text-[14px] font-semibold text-[var(--cv-ink)]">{t('canvas.redraw.title')}</div>
+        <div className="pointer-events-none absolute left-5 top-[22px] flex items-center gap-2 text-[14px] font-semibold text-[var(--cv-ink)]">{t('plugin.canvas.canvas.redraw.title')}</div>
         {/* the tools, over the picture */}
         <div onPointerDown={(event) => event.stopPropagation()}
           className={`absolute left-1/2 top-4 flex -translate-x-1/2 cursor-default items-center gap-0.5 rounded-[14px] p-1 ${float}`}>
@@ -464,35 +464,35 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
             <Tooltip key={k} label={`${t(label)} · ${key}`}><button type="button" aria-label={t(label)} className={toolBtn(tool === k)} onClick={() => setTool(k)}><Icon size={17} strokeWidth={1.8} /></button></Tooltip>
           ))}
           {onSubject ? (
-            <Tooltip label={`${t('canvas.redraw.subject')} · S`}>
+            <Tooltip label={`${t('plugin.canvas.canvas.redraw.subject')} · S`}>
               <button type="button" disabled={finding} onClick={() => { void subject(); }}
                 className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] disabled:opacity-40">
-                {finding ? <Loader2 size={15} className="animate-spin" /> : <Scan size={15} strokeWidth={1.8} />}{t('canvas.redraw.subject')}
+                {finding ? <Loader2 size={15} className="animate-spin" /> : <Scan size={15} strokeWidth={1.8} />}{t('plugin.canvas.canvas.redraw.subject')}
               </button>
             </Tooltip>
           ) : null}
-          <Tooltip label={`${t('canvas.redraw.erase')} · E`}><button type="button" aria-label={t('canvas.redraw.erase')} className={toolBtn(tool === 'eraser')} onClick={() => setTool('eraser')}><Eraser size={17} strokeWidth={1.8} /></button></Tooltip>
+          <Tooltip label={`${t('plugin.canvas.canvas.redraw.erase')} · E`}><button type="button" aria-label={t('plugin.canvas.canvas.redraw.erase')} className={toolBtn(tool === 'eraser')} onClick={() => setTool('eraser')}><Eraser size={17} strokeWidth={1.8} /></button></Tooltip>
           {sep}
-          <Tooltip label={`${t('canvas.redraw.pin')} · N`}><button type="button" aria-label={t('canvas.redraw.pin')} className={toolBtn(tool === 'pin')} onClick={() => setTool('pin')}><MapPin size={17} strokeWidth={1.8} /></button></Tooltip>
+          <Tooltip label={`${t('plugin.canvas.canvas.redraw.pin')} · N`}><button type="button" aria-label={t('plugin.canvas.canvas.redraw.pin')} className={toolBtn(tool === 'pin')} onClick={() => setTool('pin')}><MapPin size={17} strokeWidth={1.8} /></button></Tooltip>
           {sep}
-          <label title={`${t('canvas.redraw.size')} · [ ]`} className="flex items-center gap-2 px-1.5">
+          <label title={`${t('plugin.canvas.canvas.redraw.size')} · [ ]`} className="flex items-center gap-2 px-1.5">
             <span className="flex h-4 w-4 items-center justify-center"><span className="rounded-full bg-[var(--cv-ink-2)]" style={{ width: Math.max(3, Math.min(14, brush / short * 90)), height: Math.max(3, Math.min(14, brush / short * 90)) }} /></span>
             <input type="range" min={2} max={brushMax} value={brush} onChange={(event) => setSize(Number(event.target.value))} className="h-1 w-20 cursor-pointer accent-[var(--cv-ink)]" />
           </label>
           {sep}
-          <Tooltip label={`${t('canvas.redraw.undo')} · ${MOD}Z`}><button type="button" aria-label={t('canvas.redraw.undo')} className={toolBtn(false)} disabled={!marks.length} onClick={undo}><Undo2 size={16} /></button></Tooltip>
-          <Tooltip label={`${t('canvas.redraw.redo')} · ⇧${MOD}Z`}><button type="button" aria-label={t('canvas.redraw.redo')} className={toolBtn(false)} disabled={!undone.length} onClick={redo}><Redo2 size={16} /></button></Tooltip>
+          <Tooltip label={`${t('plugin.canvas.canvas.redraw.undo')} · ${MOD}Z`}><button type="button" aria-label={t('plugin.canvas.canvas.redraw.undo')} className={toolBtn(false)} disabled={!marks.length} onClick={undo}><Undo2 size={16} /></button></Tooltip>
+          <Tooltip label={`${t('plugin.canvas.canvas.redraw.redo')} · ⇧${MOD}Z`}><button type="button" aria-label={t('plugin.canvas.canvas.redraw.redo')} className={toolBtn(false)} disabled={!undone.length} onClick={redo}><Redo2 size={16} /></button></Tooltip>
           {/* the rest: the selection turned inside out, grown, shrunk, cleared */}
           <div className="relative">
-            <button type="button" aria-label={t('canvas.redraw.more')} className={toolBtn(open === 'more')} onClick={() => setOpen(open === 'more' ? null : 'more')}><MoreHorizontal size={17} /></button>
+            <button type="button" aria-label={t('plugin.canvas.canvas.redraw.more')} className={toolBtn(open === 'more')} onClick={() => setOpen(open === 'more' ? null : 'more')}><MoreHorizontal size={17} /></button>
             {open === 'more' ? (
               /* the popup menu (globals.css .of-menu) */
               <div className="of-menu cv-bar-down absolute right-0 top-full z-20 mt-2 w-[200px]">
                 {([
-                  [FlipHorizontal2, 'canvas.redraw.invert', 'I', invert, false],
-                  [Grow, 'canvas.redraw.grow', null, () => grow(step), !selected],
-                  [Shrink, 'canvas.redraw.shrink', null, () => grow(-step), !selected],
-                  [Trash2, 'canvas.redraw.clear', null, clear, !marks.length],
+                  [FlipHorizontal2, 'plugin.canvas.canvas.redraw.invert', 'I', invert, false],
+                  [Grow, 'plugin.canvas.canvas.redraw.grow', null, () => grow(step), !selected],
+                  [Shrink, 'plugin.canvas.canvas.redraw.shrink', null, () => grow(-step), !selected],
+                  [Trash2, 'plugin.canvas.canvas.redraw.clear', null, clear, !marks.length],
                 ] as const).map(([Icon, label, key, run, off]) => (
                   <button key={label} type="button" disabled={off} onClick={() => { run(); setOpen(null); }}
                     className="of-menu-item">
@@ -504,11 +504,11 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
           </div>
           {sep}
           {/* how far in */}
-          <button type="button" aria-label={t('canvas.redraw.zoomOut')} className={toolBtn(false)} onClick={() => zoomTo(view.z / 1.25)}><Minus size={15} /></button>
-          <Tooltip label={`${t('canvas.redraw.fit')} · ${MOD}0`}>
+          <button type="button" aria-label={t('plugin.canvas.canvas.redraw.zoomOut')} className={toolBtn(false)} onClick={() => zoomTo(view.z / 1.25)}><Minus size={15} /></button>
+          <Tooltip label={`${t('plugin.canvas.canvas.redraw.fit')} · ${MOD}0`}>
             <button type="button" onClick={fitView} className="h-9 min-w-[48px] rounded-[10px] px-1 text-[12px] tabular-nums text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{Math.round(scale * 100)}%</button>
           </Tooltip>
-          <button type="button" aria-label={t('canvas.redraw.zoomIn')} className={toolBtn(false)} onClick={() => zoomTo(view.z * 1.25)}><Plus size={15} /></button>
+          <button type="button" aria-label={t('plugin.canvas.canvas.redraw.zoomIn')} className={toolBtn(false)} onClick={() => zoomTo(view.z * 1.25)}><Plus size={15} /></button>
         </div>
 
         {/* what it should become, in one place under the picture: pictures to take from, the words, the model, send */}
@@ -521,15 +521,15 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                 {refs.map((r) => (
                   <span key={r.path} className="group/ref relative h-12 w-12 shrink-0 overflow-hidden rounded-[12px] ring-1 ring-inset ring-[var(--cv-float-line)]">
                     <img src={r.src} alt="" draggable={false} className="h-full w-full object-cover" />
-                    <button type="button" aria-label={t('canvas.redraw.removeRef')} onClick={() => setRefs((list) => list.filter((x) => x.path !== r.path))}
+                    <button type="button" aria-label={t('plugin.canvas.canvas.redraw.removeRef')} onClick={() => setRefs((list) => list.filter((x) => x.path !== r.path))}
                       className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition group-hover/ref:opacity-100"><X size={11} /></button>
                   </span>
                 ))}
                 {(picked?.refs ?? 4) - 1 > refs.length ? (
                   <Popover open={open === 'refs'} onOpenChange={(v) => setOpen(v ? 'refs' : null)} placement="top" align="start"
                     trigger={(
-                      <Tooltip label={t('canvas.redraw.addRef')}>
-                        <button type="button" aria-label={t('canvas.redraw.addRef')} onClick={() => setOpen(open === 'refs' ? null : 'refs')}
+                      <Tooltip label={t('plugin.canvas.canvas.redraw.addRef')}>
+                        <button type="button" aria-label={t('plugin.canvas.canvas.redraw.addRef')} onClick={() => setOpen(open === 'refs' ? null : 'refs')}
                           className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] ${open === 'refs' ? 'bg-[var(--cv-float-hover)]' : 'bg-[color-mix(in_srgb,var(--cv-ink)_5%,transparent)]'}`}><Plus size={18} /></button>
                       </Tooltip>
                     )}>
@@ -537,12 +537,12 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                     <div className="of-menu w-[300px]">
                       {onAddRef ? (
                         <button type="button" onClick={() => { setOpen(null); file.current?.click(); }} className="of-menu-item">
-                          <span className="of-menu-icon"><Upload /></span>{t('canvas.redraw.fromComputer')}
+                          <span className="of-menu-icon"><Upload /></span>{t('plugin.canvas.canvas.redraw.fromComputer')}
                         </button>
                       ) : null}
                       {pictures?.length ? (
                         <>
-                          <div className="of-menu-header">{t('canvas.redraw.fromProject')}</div>
+                          <div className="of-menu-header">{t('plugin.canvas.canvas.redraw.fromProject')}</div>
                           <div className="grid max-h-[220px] grid-cols-4 gap-1.5 overflow-y-auto px-1 pb-1">
                             {pictures.filter((p) => !refs.some((r) => r.path === p.path)).map((p) => (
                               <button key={p.path} type="button" title={p.name} onClick={() => { setRefs((list) => [...list, { path: p.path, src: p.src }]); setOpen(null); }}
@@ -584,10 +584,10 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                 </div>
               ) : null}
               <span className="min-w-0 flex-1 truncate px-1 text-[11.5px] text-[var(--cv-ink-3)]">
-                {way ? t(`canvas.redraw.way.${way}`) : null}{selected ? ` · ${t('canvas.redraw.covered').replace('{n}', cover < 0.01 ? '<1' : String(Math.round(cover * 100)))}` : ''}
+                {way ? t(`plugin.canvas.canvas.redraw.way.${way}`) : null}{selected ? ` · ${t('plugin.canvas.canvas.redraw.covered').replace('{n}', cover < 0.01 ? '<1' : String(Math.round(cover * 100)))}` : ''}
               </span>
-              <Tooltip label={`${t('canvas.redraw.send')} · ↵`}>
-                <button type="button" aria-label={t('canvas.redraw.send')} disabled={!ready} onClick={() => { void make(); }}
+              <Tooltip label={`${t('plugin.canvas.canvas.redraw.send')} · ↵`}>
+                <button type="button" aria-label={t('plugin.canvas.canvas.redraw.send')} disabled={!ready} onClick={() => { void make(); }}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--cv-invert)] text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:bg-[var(--cv-chip)] disabled:text-[var(--cv-ink-3)]">
                   {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <ArrowUp size={16} />}
                 </button>

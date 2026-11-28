@@ -24,8 +24,8 @@ beforeEach(() => {
 });
 const put = (rel, text = 'x') => { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text); };
 
-test('paths stay inside the project and out of .film/', () => {
-  for (const bad of ['../x', '/etc/passwd', '.film/id', '.FILM/id', '.film./id', '.film /x', 'a/../../b', '']) assert.throws(() => inside(root, bad), FileError, bad);
+test('paths stay inside the project and out of .openfilm/', () => {
+  for (const bad of ['../x', '/etc/passwd', '.openfilm/id', '.OPENFILM/id', '.openfilm./id', '.openfilm /x', 'a/../../b', '']) assert.throws(() => inside(root, bad), FileError, bad);
   assert.equal(inside(root, 'assets/a.png'), join(root, 'assets', 'a.png'));
   assert.equal(inProject(root, '../x'), null, 'a path a film names: null, not thrown');
   assert.equal(inProject(root, 'assets/a.png'), join(root, 'assets', 'a.png'));
@@ -61,17 +61,17 @@ test('a link in a downloaded project leads nowhere: nothing is imported, moved, 
   assert.ok(existsSync(join(root, 'assets', 'real', 'x.png')));
 });
 
-test('a link to .film/ is .film/', links, () => {
-  mkdirSync(join(root, '.film'));
-  writeFileSync(join(root, '.film', 'id'), 'x');
-  symlinkSync(join(root, '.film'), join(root, 'cache'));
+test('a link to .openfilm/ is .openfilm/', links, () => {
+  mkdirSync(join(root, '.openfilm'));
+  writeFileSync(join(root, '.openfilm', 'id'), 'x');
+  symlinkSync(join(root, '.openfilm'), join(root, 'cache'));
   assert.throws(() => inside(root, 'cache/id'), FileError);
   assert.throws(() => inside(root, 'cache'), FileError);
 });
 
 test('Studio\'s folder by any spelling Windows reads as it: a stream of it, its short name', { skip: process.platform !== 'win32' && 'Windows names' }, () => {
-  mkdirSync(join(root, '.film'));
-  for (const bad of ['.film::$INDEX_ALLOCATION/id', '.film:$I30:$INDEX_ALLOCATION/id', 'FILM~1/id', 'film~1/id', 'assets/a.png::$DATA']) {
+  mkdirSync(join(root, '.openfilm'));
+  for (const bad of ['.openfilm::$INDEX_ALLOCATION/id', '.openfilm:$I30:$INDEX_ALLOCATION/id', 'OPENFI~1/id', 'openfi~1/id', 'assets/a.png::$DATA']) {
     assert.throws(() => inside(root, bad), FileError, bad);
   }
 });
@@ -79,7 +79,7 @@ test('Studio\'s folder by any spelling Windows reads as it: a stream of it, its 
 test('media under assets/ at any depth, pages outside it, folders even when empty', async () => {
   put('assets/footage/a.mp4'); put('assets/b.png'); put('assets/sfx/hit.wav'); put('assets/notes.txt');
   mkdirSync(join(root, 'assets', 'empty'));
-  put('scenes/title.html'); put('index.html'); put('node_modules/x/page.html'); put('.film/cache/p.html');
+  put('scenes/title.html'); put('index.html'); put('node_modules/x/page.html'); put('.openfilm/cache/p.html');
   const { files, folders, pages } = await listFiles(root);
   assert.deepEqual(files.map((f) => [f.path, f.kind]), [
     ['assets/b.png', 'image'], ['assets/footage/a.mp4', 'video'], ['assets/notes.txt', 'other'], ['assets/sfx/hit.wav', 'audio'],
@@ -314,7 +314,7 @@ test('Windows shares that refuse links can reference both files and folders thro
   assert.equal(await (await fetch(new URL(child, base))).text(), 'picture');
   changeMediaReferences(root, (entries) => [...entries, { name: 'assets/private.txt', to: join(nas, 'private.txt'), directory: false, added: 1 }]);
   assert.equal((await fetch(new URL('assets/private.txt', base))).status, 404, 'project metadata cannot approve another local file');
-  assert.equal((await fetch(new URL('.film/media-links.json', base))).status, 404);
+  assert.equal((await fetch(new URL('.openfilm/media-links.json', base))).status, 404);
 
   const exported = await exportedFiles(root, []);
   assert.deepEqual(exported.map((f) => f.name).sort(), [child, rel, 'film.html']);
@@ -364,7 +364,7 @@ test('outside assets/ (Saved), a link Windows refuses comes in as a file of its 
   assert.equal(readFileSync(join(root, 'saved', 'Selected', 'reel.mp4'), 'utf8'), 'more footage');
   assert.equal(readFileSync(join(root, 'saved', 'Selected', 'Day 1', 'take.mp4'), 'utf8'), 'a take');
   assert.ok(!lstatSync(join(root, 'saved', 'footage.mp4')).isSymbolicLink());
-  assert.ok(!existsSync(join(root, '.film', 'media-links.json')), 'no reference outside assets/');
+  assert.ok(!existsSync(join(root, '.openfilm', 'media-links.json')), 'no reference outside assets/');
   assert.deepEqual(readdirSync(join(root, 'saved')).filter((n) => n.endsWith('.importing')), [], 'no half-imported files left');
   assert.equal(readFileSync(footage, 'utf8'), 'big footage', 'the original stays where it is');
 

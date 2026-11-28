@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { FilmDoc } from '../../../film/src/lib/film.ts';
+import type { FilmDoc } from '@openfilm/film/page';
 import { pageMayHave, similarClasses, similarEdits } from './similar-layers.ts';
 
 const doc = (tracks: unknown): FilmDoc => ({ stage: { w: 1920, h: 1080 }, tracks } as unknown as FilmDoc);

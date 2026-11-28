@@ -33,7 +33,7 @@ const started = performance.now();
 exports.start({ id: 'benchmark', name: 'T12 benchmark', path: root }, { kind: 'nle', format: 'jianying', fps: 30, ...(workers != null ? { workers } : {}) }, { folder: output });
 const samples = [];
 while (!latest || !['done', 'failed', 'cancelled'].includes(latest.status)) {
-  const [out, cache] = await Promise.all([bytes(output), bytes(join(root, '.film', 'cache'))]);
+  const [out, cache] = await Promise.all([bytes(output), bytes(join(root, '.openfilm', 'cache'))]);
   samples.push({ seconds: (performance.now() - started) / 1000, outputBytes: out, cacheBytes: cache });
   await delay(1000);
 }

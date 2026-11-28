@@ -8,13 +8,13 @@
  * first written (the edit starts it), and a project of boards or notes alone has none:
  *
  *   film.html, its pages and code, assets/   the work
- *   .film/id, .film/subtitles.json           its id (a copy gets its own) and the subtitles' style (captions.mjs)
- *   .film/settings.json                      the editor's settings: its frame rate, its tracks' names (project-settings.mjs)
- *   .film/media.json                         what is known of each media file: its fingerprint, to find it again (media-index.mjs)
- *   .film/history/                           its versions (history.mjs)
- *   .film/chat/                              an app's conversations about it, with its agent's sessions
- *   .film/logs/                              an app's full record of every turn, for debugging
- *   .film/cache/                             what can be made again: frames, posters, waves, look and render output
+ *   .openfilm/id, .openfilm/subtitles.json           its id (a copy gets its own) and the subtitles' style (captions.mjs)
+ *   .openfilm/settings.json                      the editor's settings: its frame rate, its tracks' names (project-settings.mjs)
+ *   .openfilm/media.json                         what is known of each media file: its fingerprint, to find it again (media-index.mjs)
+ *   .openfilm/history/                           its versions (history.mjs)
+ *   .openfilm/chat/                              an app's conversations about it, with its agent's sessions
+ *   .openfilm/logs/                              an app's full record of every turn, for debugging
+ *   .openfilm/cache/                             what can be made again: frames, posters, waves, look and render output
  *
  * Each part is a folder of its own, so the project's export (exports.mjs, kind 'project') takes or leaves it.
  */
@@ -25,7 +25,7 @@ import { constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { isProjectFolder, outerProject, projectMarks } from '../../src/project-folder.mjs';
+import { PROJECT_DIR, isProjectFolder, outerProject, projectMarks } from '../../src/project-folder.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { CLONE_MIN_BYTES, cloneFile, eachLimited } from './clone.mjs';
 import { coverAt } from './cover.mjs';
@@ -33,9 +33,9 @@ import { libraryProjects, libraryRoot, requireOutsideInstallation, savedRoot } f
 import { projectMissing } from './project-presence.mjs';
 import { readProjectFacts } from './project-facts.mjs';
 
-export const TOOL_DIR = '.film';
+export const TOOL_DIR = PROJECT_DIR;
 
-/** What an export of the project may take besides the work, each a folder in `.film/` (see above); never the cache. */
+/** What an export of the project may take besides the work, each a folder in `.openfilm/` (see above); never the cache. */
 export const PROJECT_PARTS = /** @type {const} */ (['history', 'chat', 'logs']);
 
 export class ProjectError extends Error {
@@ -150,7 +150,7 @@ function requireNewProjectFolder(/** @type {string} */ folder) {
 
 const newId = () => randomBytes(9).toString('base64url');
 
-/** The folder's project id (`.film/id`), made on first open. A copied folder that brings its original's id gets a new one. */
+/** The folder's project id (`.openfilm/id`), made on first open. A copied folder that brings its original's id gets a new one. */
 /** Whether two paths are one folder on disk. */
 function sameFolder(/** @type {string} */ a, /** @type {string} */ b) {
   try {
@@ -176,9 +176,9 @@ async function folderId(/** @type {string} */ folder, /** @type {StudioState} */
 }
 
 /**
- * Open a folder as a project: it is made when missing, and given an id when it has none (`.film/id`: what makes it a
+ * Open a folder as a project: it is made when missing, and given an id when it has none (`.openfilm/id`: what makes it a
  * project, src/project-folder.mjs); nothing of the work is written (no film: the edit starts one when the film is first
- * written); `.film/` keeps itself out of the folder's own git. Returns the project and puts it first in the list.
+ * written); `.openfilm/` keeps itself out of the folder's own git. Returns the project and puts it first in the list.
  * `create` false: only a folder that is there and is a project already opens (else 'not-found' or 'not-project', and
  * nothing is written), so the editor can ask before it makes a folder a project.
  * @param {string} path @param {{ create?: boolean }} [options]

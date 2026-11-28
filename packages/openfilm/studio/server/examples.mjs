@@ -388,7 +388,7 @@ const DAY = 24 * 60 * 60 * 1000;
  * plays itself (the project's own render, which `openfilm render` writes beside its film), the largest if there are
  * several; null when it has none, or no page. @param {string} folder @returns {string | null}
  */
-export function filmVideo(folder) {
+export function exampleVideo(folder) {
   let names;
   try { names = readdirSync(folder); } catch { return null; }
   const pages = names.filter((name) => /\.html?$/i.test(name)).map((name) => { try { return readFileSync(join(folder, name), 'utf8'); } catch { return ''; } });

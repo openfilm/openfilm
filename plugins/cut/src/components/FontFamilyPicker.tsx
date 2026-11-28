@@ -23,12 +23,12 @@ import { familyRenders, readRecentFonts, rememberRecentFont, useInstalledFonts, 
 import { Tooltip } from 'openfilm/studio/ui';
 
 const SECTION_LABEL: Record<SectionId, string> = {
-  project: 'inspector.fontGroupProject',
-  recent: 'inspector.fontGroupRecent',
-  'zh-CN': 'inspector.fontGroupZh',
-  'ja-JP': 'inspector.fontGroupJa',
-  'ko-KR': 'inspector.fontGroupKo',
-  latin: 'inspector.fontGroupLatin',
+  project: 'plugin.cut.inspector.fontGroupProject',
+  recent: 'plugin.cut.inspector.fontGroupRecent',
+  'zh-CN': 'plugin.cut.inspector.fontGroupZh',
+  'ja-JP': 'plugin.cut.inspector.fontGroupJa',
+  'ko-KR': 'plugin.cut.inspector.fontGroupKo',
+  latin: 'plugin.cut.inspector.fontGroupLatin',
 };
 
 export function FontFamilyPicker({
@@ -183,8 +183,8 @@ export function FontFamilyPicker({
         >
           {row.family}
         </span>
-        {gone ? <AlertTriangle size={11} className="shrink-0 text-[var(--warn)]" aria-label={t('inspector.fontMissing')} /> : null}
-        {row.elsewhere ? <span className="of-menu-hint">{t('inspector.fontElsewhere')}</span> : null}
+        {gone ? <AlertTriangle size={11} className="shrink-0 text-[var(--warn)]" aria-label={t('plugin.cut.inspector.fontMissing')} /> : null}
+        {row.elsewhere ? <span className="of-menu-hint">{t('plugin.cut.inspector.fontElsewhere')}</span> : null}
         {glyph ? (
           <span aria-hidden className="of-menu-hint" style={{ fontFamily: rowFontFamily(row) }}>{glyph}</span>
         ) : null}
@@ -217,8 +217,8 @@ export function FontFamilyPicker({
           {value || '—'}
         </span>
         {missing ? (
-          <Tooltip label={t('inspector.fontMissing')}>
-            <span className="mr-1 flex shrink-0 items-center text-[var(--warn)]" aria-label={t('inspector.fontMissing')} role="img">
+          <Tooltip label={t('plugin.cut.inspector.fontMissing')}>
+            <span className="mr-1 flex shrink-0 items-center text-[var(--warn)]" aria-label={t('plugin.cut.inspector.fontMissing')} role="img">
               <AlertTriangle size={12} aria-hidden />
             </span>
           </Tooltip>
@@ -242,8 +242,8 @@ export function FontFamilyPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('inspector.fontSearch')}
-              aria-label={t('inspector.fontSearch')}
+              placeholder={t('plugin.cut.inspector.fontSearch')}
+              aria-label={t('plugin.cut.inspector.fontSearch')}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
                 else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
@@ -261,7 +261,7 @@ export function FontFamilyPicker({
               onPointerLeave={() => show(undefined)}
             >
               {installed == null && !rows.length ? (
-                <p className="of-menu-header">{t('inspector.fontLoading')}</p>
+                <p className="of-menu-header">{t('plugin.cut.inspector.fontLoading')}</p>
               ) : null}
               {sections.map((s) => (
                 <div key={s.id} role="group" aria-label={t(SECTION_LABEL[s.id])}>
@@ -270,7 +270,7 @@ export function FontFamilyPicker({
                 </div>
               ))}
               {installed != null && !options.length ? (
-                <p className="of-menu-header">{t('inspector.fontNone')}</p>
+                <p className="of-menu-header">{t('plugin.cut.inspector.fontNone')}</p>
               ) : null}
             </div>
           </div>

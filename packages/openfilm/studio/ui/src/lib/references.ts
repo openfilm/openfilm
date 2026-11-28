@@ -188,3 +188,6 @@ export function plainReference(link: string): Reference | null {
     facts,
   };
 }
+
+/** For a plugin's references (openfilm/studio `references`): a moment as the chat's clock says it, a link as a reference's id. */
+export const references = { clock, id: referenceId } as const;

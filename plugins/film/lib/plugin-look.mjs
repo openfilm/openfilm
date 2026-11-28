@@ -11,7 +11,7 @@
  *
  * It prints plain text an agent reads, a line each: what it looked at first, then its findings with their numbers and
  * units (`-14.2 LUFS`, `12 %`, `3.5 s`), what is wrong (`✗ …`), what to watch (`! …`), what is right (`✓ …`), and last
- * the path of each picture it saved (`→ …`), under the project's `.film/look/<plugin>/`. Its exit status is
+ * the path of each picture it saved (`→ …`), under the project's `.openfilm/look/<plugin>/`. Its exit status is
  * `openfilm look`'s: 0 done, 1 the film or the look failed (the output says why), 2 not a project or a wrong command.
  *
  * `runLook` does the convention's part round a plugin's own function: the words read (`lookArgs`), the project found,
@@ -50,7 +50,7 @@ export function lookProject(words, cwd = process.cwd()) {
  * @property {[number, number] | null} range a stretch, in seconds
  * @property {boolean} json whether to print JSON
  * @property {Record<string, string | boolean | undefined>} values the plugin's own options, by name
- * @property {() => string} dir the folder its pictures go in, `.film/look/<plugin>/` of the project (made when asked for)
+ * @property {() => string} dir the folder its pictures go in, `.openfilm/look/<plugin>/` of the project (made when asked for)
  * @property {(path: string) => string} shown a path as the person reads it: from the current folder when it is under it
  */
 
@@ -78,7 +78,7 @@ export function lookArgs(args, { plugin, options = {}, cwd = process.cwd() }) {
   return {
     plugin, project: root, what: film === '.' ? null : film, at, range: /** @type {[number, number] | null} */ (range),
     json: Boolean(values.json), help, values: /** @type {Record<string, string | boolean | undefined>} */ (values),
-    dir: () => { const dir = join(root, '.film', 'look', plugin); mkdirSync(dir, { recursive: true }); return dir; },
+    dir: () => { const dir = join(root, '.openfilm', 'look', plugin); mkdirSync(dir, { recursive: true }); return dir; },
     shown,
   };
 }

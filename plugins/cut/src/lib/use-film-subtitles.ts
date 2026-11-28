@@ -6,7 +6,7 @@
  */
 import * as React from 'react';
 
-import { fetchFilmCaptions, requestSubtitleTranscription, type FilmCaptions, type SubtitleTranscribeResult } from 'openfilm/film';
+import { fetchFilmCaptions, requestSubtitleTranscription, type FilmCaptions, type SubtitleTranscribeResult } from '@openfilm/film/page';
 import { historyMoved, projectEvents } from 'openfilm/studio';
 
 /** Changes come in bursts (an agent writes several files): one request after they settle. */
@@ -39,7 +39,7 @@ export function useFilmSubtitles(projectId: string): FilmSubtitles {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const stop = projectEvents(projectId, (event) => {
       /* a version restored may bring other corrections of the lines (Studio's own file, which no folder event tells) */
-      if (event.type !== 'film' && event.type !== 'files' && !historyMoved(event)) return;
+      if (event.type !== 'followed' && event.type !== 'files' && !historyMoved(event)) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => { timer = null; void refresh(); }, REFRESH_MS);
     });

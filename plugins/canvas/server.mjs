@@ -28,7 +28,7 @@ import { copyBoardInto, projectTemplatesRoute, templatesRoute } from './template
 
 /** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
-  merge: { '.film/canvas.json': mergeBoard, '.film/canvases/*.json': mergeBoard },
+  merge: { '.openfilm/canvas.json': mergeBoard, '.openfilm/canvases/*.json': mergeBoard },
 };
 
 /** What its nodes made, as it noted it (made.mjs): how a file came to be, where Studio keeps no record of its own. */

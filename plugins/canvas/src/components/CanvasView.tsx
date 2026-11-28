@@ -1,7 +1,7 @@
 /**
  * The project's canvas: the board beside the edit where a film's material is made and laid out. Words, pictures,
  * clips, sounds and music are nodes, wired into what is made from them; a cut puts what is wired into it on the
- * timeline, in its order. Nothing on it is in the film until it is put there. Kept in `.film/canvas.json` (lib/canvas,
+ * timeline, in its order. Nothing on it is in the film until it is put there. Kept in `.openfilm/canvas.json` (lib/canvas,
  * studio/server/canvas.mjs), written a moment after each change.
  *
  * A node that makes something does it with the person's own services (`openfilm get`, as their agent does), asked its
@@ -25,7 +25,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import { agentWriteStream, ApiError, inApp, isComputerFileDrag, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource, type Ref as StudioRef } from 'openfilm/studio';
+import { agentWriteStream, ApiError, inApp, isComputerFileDrag, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
@@ -260,12 +261,12 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const addBoard = async (from?: string) => {
     try {
       const list = await loadBoards();
-      const name = from ? t('canvas.boards.copyName').replace('{name}', boardName(list, from, t)) : nextBoardName(list, t);
+      const name = from ? t('plugin.canvas.canvas.boards.copyName').replace('{name}', boardName(list, from, t)) : nextBoardName(list, t);
       if (from === boardRef.current) await canvasApi.putCanvas(projectId, docNow(), from).catch(() => {});
       const made = await canvasApi.newCanvasBoard(projectId, { name, ...(from ? { from } : {}) });
       await loadBoards();
       await showBoard(made.id);
-      onNotice(t(from ? 'canvas.boards.copied' : 'canvas.boards.added'));
+      onNotice(t(from ? 'plugin.canvas.canvas.boards.copied' : 'plugin.canvas.canvas.boards.added'));
       return made.id;
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); return null; }
   };
@@ -333,7 +334,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       /* a board that is not there (any more): the first */
       if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setBoardId(MAIN_BOARD); keepLastBoard(projectId, MAIN_BOARD); return; }
       setReady(true);
-      onError(t('canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
+      onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
     });
     return () => { live = false; };
   }, [projectId, boardId, loads]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -385,7 +386,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (key === saved.current) return undefined;
     const write = setTimeout(() => {
       void canvasApi.putCanvas(projectId, doc, boardId).then(() => { saved.current = key; },
-        (e: unknown) => onError(t('canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
+        (e: unknown) => onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
     }, SAVE_AFTER_MS);
     return () => clearTimeout(write);
   }, [nodes, edges, ready, projectId, boardId, shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -447,7 +448,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const frame: FrameNode = {
       id, type: 'frame', position: origin, zIndex: -1, selected: true, ...GROUP_HELD,
       width: box.x1 - box.x0 + 2 * GROUP_PAD, height: box.y1 - box.y0 + 2 * GROUP_PAD + GROUP_HEAD / 2,
-      data: { label: `${t('canvas.group')} ${now.current.nodes.filter((n) => n.type === 'frame').length + 1}`, color: 'gray' },
+      data: { label: `${t('plugin.canvas.canvas.group')} ${now.current.nodes.filter((n) => n.type === 'frame').length + 1}`, color: 'gray' },
     };
     const inIt = new Set(picked.map((n) => n.id));
     setEdges(unselectEdges);
@@ -546,11 +547,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   /** a node's name as its name row shows it */
   const nameOfNode = (n: BoardNode): string => {
     const nth = () => String(numberOf(now.current.nodes, n.id));
-    if (n.type === 'note') return n.data.title ?? t('canvas.titles.note').replace('{n}', nth());
-    if (n.type === 'make') return n.data.title ?? (n.data.preset ? t(`canvas.presets.names.${n.data.preset}`) : t(`canvas.titles.${n.data.make}`).replace('{n}', nth()));
+    if (n.type === 'note') return n.data.title ?? t('plugin.canvas.canvas.titles.note').replace('{n}', nth());
+    if (n.type === 'make') return n.data.title ?? (n.data.preset ? t(`plugin.canvas.canvas.presets.names.${n.data.preset}`) : t(`plugin.canvas.canvas.titles.${n.data.make}`).replace('{n}', nth()));
     if (n.type === 'file') return n.data.title ?? (byPath.get(n.data.path)?.name ?? n.data.path.split('/').pop() ?? n.data.path).replace(/\.[^.]+$/, '');
-    if (n.type === 'frame') return n.data.label || t('canvas.group');
-    return t('canvas.titles.cut').replace('{n}', nth());
+    if (n.type === 'frame') return n.data.label || t('plugin.canvas.canvas.group');
+    return t('plugin.canvas.canvas.titles.cut').replace('{n}', nth());
   };
   /**
    * The name of what a tool makes from a node: its name, `_`, what the tool did ("Picture 1_Expand"); a number after
@@ -736,17 +737,17 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const fail = (key: string) => { runErrors.set(`${projectId}/${id}`, t(key)); runsChanged(); return Promise.resolve(false); };
     /* what is wired in is used, so nothing wired in is left out unsaid: words still to write, a node still to make */
     const wired = doc.edges.filter((e) => e.to === id).map((e) => doc.nodes.find((n) => n.id === e.from));
-    if (wired.some((n) => n && n.text != null && n.group == null && !n.text.trim())) return fail('canvas.make.emptyNote');
-    if (wired.some((n) => n?.make && !n.path)) return fail('canvas.make.unmadeInput');
+    if (wired.some((n) => n && n.text != null && n.group == null && !n.text.trim())) return fail('plugin.canvas.canvas.make.emptyNote');
+    if (wired.some((n) => n?.make && !n.path)) return fail('plugin.canvas.canvas.make.unmadeInput');
     const inputs = inputsOf(doc, id, mediaOf);
     /* a cut-out: the first picture wired in, its background taken out by what cuts out here (Settings: Local services,
        or another service); nothing does yet: the way to have it, then made */
     if (node.preset === 'cutout') {
       const picture = inputs.find((i) => 'media' in i && i.media === 'image');
-      if (!picture || !('path' in picture)) return fail('canvas.makeNeeds.refs');
+      if (!picture || !('path' in picture)) return fail('plugin.canvas.canvas.makeNeeds.refs');
       if (!providers?.use.cutout) { setCutoutThen({ run: () => { void makeNow(id); } }); return Promise.resolve(false); }
       return startRun(projectId, folder, id, { verb: 'cutout', args: { src: picture.path, out: makeName(node as MakingNode) } }, {}, inputsKey(node, inputs),
-        { nothing: t('canvas.make.nothing'), balance: t('canvas.make.noBalance') }, boardId);
+        { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
     }
     const choice = choiceOf(providers, node.make, node.via, node.model);
     const spec = choice?.spec;
@@ -755,8 +756,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (node.preset === 'expand') {
       const picture = inputs.find((i) => 'media' in i && i.media === 'image');
       const plan = expandPlan(node.opts?.mask);
-      if (!picture || !('path' in picture)) return fail('canvas.makeNeeds.refs');
-      if (!plan || !node.opts?.mask) return fail('canvas.make.nothing');
+      if (!picture || !('path' in picture)) return fail('plugin.canvas.canvas.makeNeeds.refs');
+      if (!plan || !node.opts?.mask) return fail('plugin.canvas.canvas.make.nothing');
       const mask = node.opts.mask;
       return (async () => {
         try {
@@ -766,7 +767,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           const asked = { ...node, prompt: [EXPAND_ASK, node.prompt?.trim()].filter(Boolean).join('\n\n') } as MakingNode;
           const request = makeRequest(asked, [{ from: picture.from, path: held, media: 'image' }], makeName(node as MakingNode), spec);
           const pick = node.via ? { via: node.via, ...(node.model ? { model: node.model } : {}) } : {};
-          const ok = await startRun(projectId, folder, id, request, pick, inputsKey(node, inputs), { nothing: t('canvas.make.nothing'), balance: t('canvas.make.noBalance') }, boardId);
+          const ok = await startRun(projectId, folder, id, request, pick, inputsKey(node, inputs), { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
           if (ok) await cropMade(id, plan.crop).catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
           /* made again from the picture and the mask each time: the framed picture was only for this run */
           dropWork(held);
@@ -789,11 +790,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const clip = inputs.some((i) => 'media' in i && i.media === 'video');
       const sound = inputs.some((i) => 'media' in i && i.media === 'audio');
       const way = modeOf(node.opts, spec, pictures, clip, sound);
-      if (way === 'first' && pictures < 1) return fail('canvas.makeNeeds.first');
-      if (way === 'firstLast' && pictures < 2) return fail('canvas.makeNeeds.firstLast');
-      if (way === 'refs' && pictures < 1) return fail('canvas.makeNeeds.refs');
+      if (way === 'first' && pictures < 1) return fail('plugin.canvas.canvas.makeNeeds.first');
+      if (way === 'firstLast' && pictures < 2) return fail('plugin.canvas.canvas.makeNeeds.firstLast');
+      if (way === 'refs' && pictures < 1) return fail('plugin.canvas.canvas.makeNeeds.refs');
       if (way === 'omni' && !(pictures > 0 && spec?.refs !== 0)
-        && !(clip && spec?.clip) && !(sound && spec?.voice && !spec.voiceNeedsVisual)) return fail('canvas.makeNeeds.omni');
+        && !(clip && spec?.clip) && !(sound && spec?.voice && !spec.voiceNeedsVisual)) return fail('plugin.canvas.canvas.makeNeeds.omni');
       /* from a first frame: its shape, unless one was picked */
       const first = inputs.find((i) => 'media' in i && i.media === 'image');
       const frame = first && 'path' in first ? byPath.get(first.path) : undefined;
@@ -805,14 +806,14 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     /* a voice-over in the voice picked, else in its service's first voice in the person's language */
     if (node.make === 'tts' && !node.opts?.voice) {
       const voice = defaultVoice(voicesOf(libraryVoices, serviceOf(choice)), language);
-      if (!voice) return fail('canvas.make.noVoice');
+      if (!voice) return fail('plugin.canvas.canvas.make.noVoice');
       node.opts = { ...node.opts, voice: voice.id };
     }
     const request = makeRequest(node as MakingNode, inputs, makeName(node as MakingNode), spec);
-    if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
+    if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('plugin.canvas.canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
     const pick = choice?.via === 'openfilm' ? {via:choice.via,...(choice.model ? {model:choice.model} : {})}
       : node.via ? { via: node.via, ...(node.model ? { model: node.model } : {}) } : {};
-    const say = { nothing: t('canvas.make.nothing'), balance: t('canvas.make.noBalance') };
+    const say = { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') };
     const account = providers?.providers.find(provider=>provider.id==='openfilm');
     let resumed = false;
     const recovery = choice?.via === 'openfilm' ? {scope:JSON.stringify([account?.account ?? '',account?.last4 ?? '']),onResumed:()=>{resumed=true;}} : undefined;
@@ -859,7 +860,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       grew = false;
       for (const id of members) if (!need.has(id) && feeds.get(id)!.some((f) => need.has(f))) { need.add(id); grew = true; }
     }
-    if (!need.size) { onNotice(t('canvas.upToDate')); return; }
+    if (!need.size) { onNotice(t('plugin.canvas.canvas.upToDate')); return; }
     const done = new Set(members.filter((id) => !need.has(id)));
     const failed = new Set<string>();
     for (;;) {
@@ -875,7 +876,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const [ownTemplates, setOwnTemplates] = React.useState<CanvasTemplate[]>([]);
   const loadTemplates = () => { void canvasApi.canvasTemplates().then(setOwnTemplates, () => {}); };
   React.useEffect(loadTemplates, []);
-  const builtIns = React.useMemo(() => builtInTemplates((key) => t(`canvas.templates.${key}`)), [t]);
+  const builtIns = React.useMemo(() => builtInTemplates((key) => t(`plugin.canvas.canvas.templates.${key}`)), [t]);
   const templates = React.useMemo(() => [...ownTemplates, ...builtIns], [ownTemplates, builtIns]);
   /** a template laid down with its corner at `at`: every node new */
   const layTemplate = async (template: CanvasTemplate, at: { x: number; y: number }) => {
@@ -907,7 +908,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     let said = '';
     try {
       const model = writingModel.selection();
-      if (model === null) return t('canvas.write.noAgent');
+      if (model === null) return t('plugin.canvas.canvas.write.noAgent');
       willChange();
       const { text } = await agentWriteStream(projectId, ask, mine ? [...inputs, `(the node's words now, to rework) ${mine}`] : inputs, model, attachments, (delta) => {
         said += delta;
@@ -921,7 +922,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       /* stopped, or not written after all: its words as they were */
       if (said) put({ text: before });
       if (stop.signal.aborted) return null;
-      if (error instanceof ApiError && error.body.code === 'no-agent') return t('canvas.write.noAgent');
+      if (error instanceof ApiError && error.body.code === 'no-agent') return t('plugin.canvas.canvas.write.noAgent');
       return error instanceof Error ? error.message : String(error);
     } finally {
       writers.current.delete(id);
@@ -972,7 +973,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       setNodes((list) => list.map((n) => (n.id === into.id && n.type === 'make' ? { ...n, data: { ...n.data, opts: { ...n.data.opts, [kind === 'styles' ? 'style' : 'effect']: item.id } } } : n)));
       return;
     }
-    const text = `${t(`canvas.library.tag.${kind}`)} · ${t(`canvas.${kind}.names.${item.id}`)} — ${item.words}`;
+    const text = `${t(`plugin.canvas.canvas.library.tag.${kind}`)} · ${t(`canvas.${kind}.names.${item.id}`)} — ${item.words}`;
     const target = modalFor && now.current.nodes.some((n) => n.id === modalFor) ? modalFor : null;
     const at = target ? spotBeside(target, 'target', NOTE_W) : middle();
     place({ id: canvasId('n'), type: 'note', position: target ? at : { x: at.x - NOTE_W / 2, y: at.y - NOTE_H / 2 }, width: NOTE_W, height: NOTE_H, data: { text } },
@@ -1073,7 +1074,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (!source) return;
     const fits = (c: Choice) => (way === 'edit' ? c.spec?.refs !== 0 : Boolean(c.spec?.[way]));
     const choice = redrawModels.find((c) => keyOfChoice(c) === model && fits(c)) ?? redrawModels.find(fits);
-    if (!choice) { onError(t('canvas.redraw.noModel')); return; }
+    if (!choice) { onError(t('plugin.canvas.canvas.redraw.noModel')); return; }
     try {
       /* what was marked, kept in the project: the mask or the marks the model reads */
       const kept = drawn ? await keepWork(drawn, `${way}-${Date.now().toString(36)}.png`) : undefined;
@@ -1088,7 +1089,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const held = refs.map((path, i) => ({ id: canvasId('n'), x: at.x + i * (REF + 20), y: at.y + size.h + 72, w: REF, h: REF, path }));
       add({
         nodes: [
-          { id, x: at.x, y: at.y, w: size.w, h: size.h, make: 'image', title: nameFrom(source.id, t('canvas.names.redraw')), prompt, via: choice.via, ...(choice.model ? { model: choice.model } : {}),
+          { id, x: at.x, y: at.y, w: size.w, h: size.h, make: 'image', title: nameFrom(source.id, t('plugin.canvas.canvas.names.redraw')), prompt, via: choice.via, ...(choice.model ? { model: choice.model } : {}),
             opts: { ...(ratio ? { ratio } : {}), ...(kept && way !== 'edit' ? { [way]: kept } : {}) } },
           ...held,
         ],
@@ -1102,19 +1103,19 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   /** the picture's subject cut out, for smart edit to select: by what cuts out here, once there is something that does */
   const subjectOf = (path: string) => new Promise<string>((resolve, reject) => {
     const picture = byPath.get(path);
-    if (!folder || !picture) { reject(new Error(t('canvas.missing'))); return; }
+    if (!folder || !picture) { reject(new Error(t('plugin.canvas.canvas.missing'))); return; }
     const go = () => {
       void makeMedia(folder, 'cutout', { src: path, out: `${picture.name.replace(/\.[^.]+$/, '')}-subject` }, {}).then((text) => {
         const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(text);
         const made = receipt.src ?? receipt.images?.[0]?.src;
-        if (!made) throw new Error(t('canvas.make.nothing'));
+        if (!made) throw new Error(t('plugin.canvas.canvas.make.nothing'));
         resolve(sources.file({ ...picture, path: made }));
         /* only to select by: gone once the editor has read it */
         window.setTimeout(() => dropWork(made), 20_000);
       }).catch(reject);
     };
     if (providers?.use.cutout) go();
-    else setCutoutThen({ run: go, cancel: () => reject(new Error(t('canvas.redraw.subjectNone'))) });
+    else setCutoutThen({ run: go, cancel: () => reject(new Error(t('plugin.canvas.canvas.redraw.subjectNone'))) });
   });
 
   /**
@@ -1144,7 +1145,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const outpaint = async (sourceId: string, expanded: Expanded, model?: string) => {
     const masking = choicesFor(providers, 'image').filter((c) => c.spec?.mask);
     const choice = masking.find((c) => keyOfChoice(c) === model) ?? masking[0];
-    if (!choice) { onError(t('canvas.redraw.noModel')); return; }
+    if (!choice) { onError(t('plugin.canvas.canvas.redraw.noModel')); return; }
     try {
       const mask = await keepWork(expanded.mask, expandName(Date.now().toString(36), expanded.place, expanded.crop));
       if (!mask) return;
@@ -1152,7 +1153,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const size = makeSize('image', `${expanded.crop.width}:${expanded.crop.height}`);
       const id = canvasId('n');
       place({ id, type: 'make', position: spotBeside(sourceId, 'source', size.w), width: size.w, height: size.h,
-        data: { make: 'image', preset: 'expand', title: nameFrom(sourceId, t('canvas.expand.title')), prompt: expanded.words, via: choice.via, ...(choice.model ? { model: choice.model } : {}), opts: { ratio, mask } } },
+        data: { make: 'image', preset: 'expand', title: nameFrom(sourceId, t('plugin.canvas.canvas.expand.title')), prompt: expanded.words, via: choice.via, ...(choice.model ? { model: choice.model } : {}), opts: { ratio, mask } } },
       { node: sourceId, side: 'source' });
       setPictureTool(null);
       requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(id); }));
@@ -1200,14 +1201,14 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const frameOf = (path: string) => (ms: number) => `/api/projects/${encodeURIComponent(projectId)}/media?path=${encodeURIComponent(path)}&what=frame&ms=${ms}&w=160`;
   /** a clip worked on this computer, what it made beside it, wired from it, named for the tool */
   const runClip = async (sourceId: string, body: ClipToolAsk, tool: string) => {
-    onNotice(t('canvas.clipTools.working'));
+    onNotice(t('plugin.canvas.canvas.clipTools.working'));
     try {
       const { paths } = await project(projectId).clipTool(body);
       for (const path of paths) addFile(path, { at: spotBeside(sourceId, 'source', FILE_W), from: { node: sourceId, side: 'source' }, corner: true }, undefined, nameFrom(sourceId, tool));
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      onError(message.includes('no-audio') ? t('canvas.clipTools.noAudio') : message);
+      onError(message.includes('no-audio') ? t('plugin.canvas.canvas.clipTools.noAudio') : message);
       return false;
     }
   };
@@ -1239,7 +1240,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       if (there) return there.id;
       const node = canvasId('n');
       brought.push({ id: node, path: p, x: at.x, y: at.y + i * (CARD_H + 24), w: FILE_W, h: CARD_H,
-        ...(p === input && made.part ? { title: nameFrom(sourceId, `${t('canvas.clipTools.part')} ${made.part.map((v) => v.toFixed(1)).join('–')}s`) } : {}) });
+        ...(p === input && made.part ? { title: nameFrom(sourceId, `${t('plugin.canvas.canvas.clipTools.part')} ${made.part.map((v) => v.toFixed(1)).join('–')}s`) } : {}) });
       return node;
     });
     /* as long as what it is made from (a clip carried on: as long as asked), within what the model makes */
@@ -1247,7 +1248,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const sec = made.sec ?? lengthOf('video', Math.round(used), made.choice.spec, 'omni') ?? undefined;
     add({
       nodes: [{ id, x: at.x + COLUMN, y: at.y, w: size.w, h: size.h, make: 'video', prompt: made.words, preset: tool.preset, via: made.choice.via,
-        ...(made.choice.model ? { model: made.choice.model } : {}), title: nameFrom(sourceId, t(`canvas.clipTools.${tool.key}`)),
+        ...(made.choice.model ? { model: made.choice.model } : {}), title: nameFrom(sourceId, t(`plugin.canvas.canvas.clipTools.${tool.key}`)),
         opts: { ...(made.choice.spec?.needs ? {} : { mode: 'omni' as const }), ratio, ...(sec ? { sec } : {}), ...(made.style ? { style: made.style } : {}) } }, ...brought],
       edges: [
         ...(made.part ? [] : [{ id: canvasId('e'), from: sourceId, to: id, order: 0 }]),
@@ -1274,7 +1275,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   };
   /** a clip's shots, a still where each begins, laid out in a group beside it as wide as the clip */
   const layShots = async (sourceId: string, path: string) => {
-    onNotice(t('canvas.clipTools.working'));
+    onNotice(t('plugin.canvas.canvas.clipTools.working'));
     try {
       const { paths } = await project(projectId).clipTool({ op: 'shots', path });
       const clip = byPath.get(path);
@@ -1288,7 +1289,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const group = canvasId('n');
       add({
         nodes: [
-          { id: group, x: at.x, y: at.y, w, h, group: nameFrom(sourceId, t('canvas.clipTools.shots')), color: 'gray' },
+          { id: group, x: at.x, y: at.y, w, h, group: nameFrom(sourceId, t('plugin.canvas.canvas.clipTools.shots')), color: 'gray' },
           ...paths.map((p, i) => ({ id: canvasId('n'), parent: group, path: p, x: GROUP_PAD + (i % cols) * (W + GAP), y: GROUP_PAD + GROUP_HEAD / 2 + Math.floor(i / cols) * (H + GAP), w: W, h: H })),
         ],
         edges: [],
@@ -1301,7 +1302,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const tongue = ({ 'zh-CN': 'Simplified Chinese', en: 'English', ja: 'Japanese', ko: 'Korean', es: 'Spanish' } as Record<string, string>)[language] ?? 'English';
     const at = spotBeside(sourceId, 'source', NOTE_W);
     const note = canvasId('n');
-    add({ nodes: [{ id: note, x: at.x, y: at.y, w: NOTE_W, h: CARD_H, text: '', title: t(`canvas.clipTools.${kind === 'shots' ? 'shotList' : 'prompt'}`) }], edges: [] }, false);
+    add({ nodes: [{ id: note, x: at.x, y: at.y, w: NOTE_W, h: CARD_H, text: '', title: t(`plugin.canvas.canvas.clipTools.${kind === 'shots' ? 'shotList' : 'prompt'}`) }], edges: [] }, false);
     /* nothing written: the empty note goes, the reason is said */
     const dropNote = () => setNodes((list) => list.filter((n) => n.id !== note));
     try {
@@ -1325,7 +1326,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (!source) return;
     if (!providers?.use.cutout) { setCutoutThen({ run: () => { void splitLayers(sourceId, path); } }); return; }
     const base = source.name.replace(/\.[^.]+$/, '');
-    onNotice(t('canvas.marketing.parting'));
+    onNotice(t('plugin.canvas.canvas.marketing.parting'));
     try {
       const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(await makeMedia(folder, 'cutout', { src: path, out: `${base}-subject` }, {}));
       const subject = receipt.src ?? receipt.images?.[0]?.src;
@@ -1362,15 +1363,15 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const y = GROUP_PAD + GROUP_HEAD / 2;
       add({
         nodes: [
-          { id: group, x: at.x, y: at.y, w, h, group: t('canvas.marketing.layers'), color: 'gray' },
-          { id: canvasId('n'), parent: group, x: GROUP_PAD, y, w: size.w, h: size.h, path: subject, title: t('canvas.marketing.subject') },
-          ...(choice && maskPath ? [{ id: background, parent: group, x: GROUP_PAD + size.w + gap, y, w: size.w, h: size.h, make: 'image' as const, title: t('canvas.marketing.background'),
+          { id: group, x: at.x, y: at.y, w, h, group: t('plugin.canvas.canvas.marketing.layers'), color: 'gray' },
+          { id: canvasId('n'), parent: group, x: GROUP_PAD, y, w: size.w, h: size.h, path: subject, title: t('plugin.canvas.canvas.marketing.subject') },
+          ...(choice && maskPath ? [{ id: background, parent: group, x: GROUP_PAD + size.w + gap, y, w: size.w, h: size.h, make: 'image' as const, title: t('plugin.canvas.canvas.marketing.background'),
             prompt: 'Remove the subject in the masked area completely and fill the place in with the background behind it, continuing its texture, light and perspective, with no trace of the subject and no shadow of it.',
             via: choice.via, ...(choice.model ? { model: choice.model } : {}), opts: { ratio, mask: maskPath } }] : []),
         ],
         edges: choice && maskPath ? [{ id: canvasId('e'), from: sourceId, to: background, order: 0 }] : [],
       });
-      if (!choice) onError(t('canvas.redraw.noModel'));
+      if (!choice) onError(t('plugin.canvas.canvas.redraw.noModel'));
       else requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(background); }));
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
@@ -1389,7 +1390,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     };
     const at = spotBeside(sourceId, 'source', NOTE_W);
     const note = canvasId('n');
-    const nodesAdded: CanvasDoc['nodes'] = [{ id: note, x: at.x, y: at.y, w: NOTE_W, h: CARD_H, text: '', title: t(`canvas.assist.${kind}`) }];
+    const nodesAdded: CanvasDoc['nodes'] = [{ id: note, x: at.x, y: at.y, w: NOTE_W, h: CARD_H, text: '', title: t(`plugin.canvas.canvas.assist.${kind}`) }];
     const edgesAdded: CanvasDoc['edges'] = [];
     /* the words in it: the lines wired, with the picture, into a node that changes them */
     if (kind === 'text') {
@@ -1418,15 +1419,15 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const role = n.type === 'make' ? part?.role ?? 'other' : node.type === 'frame' ? 'other' : 'body';
       return [{ role, path, kind: part?.kind }];
     });
-    if (!pictures.length) { onError(t('canvas.characters.noPictures')); return; }
+    if (!pictures.length) { onError(t('plugin.canvas.canvas.characters.noPictures')); return; }
     const about = inIt.flatMap((n) => (n.type === 'note' && n.data.text.trim() ? [n.data.text.trim()] : [])).join('\n\n');
-    const name = node.type === 'frame' ? node.data.label : byPath.get(pictures[0]!.path)?.name.replace(/\.[^.]+$/, '') ?? t('canvas.characters.title');
+    const name = node.type === 'frame' ? node.data.label : byPath.get(pictures[0]!.path)?.name.replace(/\.[^.]+$/, '') ?? t('plugin.canvas.canvas.characters.title');
     try {
       /* its kind as its pictures were made: a product's or a place's sheet, else a character */
       const kind = pictures.find((p) => p.kind)?.kind ?? 'person';
       await canvasApi.saveCanvasCharacter(projectId, { name, kind, ...(about ? { about } : {}), pictures: pictures.map(({ role, path }) => ({ role, path })) });
       loadSubjects();
-      onNotice(t('canvas.characters.kept').replace('{name}', name));
+      onNotice(t('plugin.canvas.canvas.characters.kept').replace('{name}', name));
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
 
@@ -1435,8 +1436,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const node = doc.nodes.find((n) => n.id === groupId);
     if (!node) return;
     try {
-      const kept = await canvasApi.saveCanvasTemplate(projectId, node.group || t('canvas.group'), copyOf(doc, new Set([groupId]), { x: 0, y: 0 }));
-      onNotice(t('canvas.templateKept').replace('{name}', kept.name));
+      const kept = await canvasApi.saveCanvasTemplate(projectId, node.group || t('plugin.canvas.canvas.group'), copyOf(doc, new Set([groupId]), { x: 0, y: 0 }));
+      onNotice(t('plugin.canvas.canvas.templateKept').replace('{name}', kept.name));
       loadTemplates();
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
@@ -1517,20 +1518,20 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     resize: (id, size) => setNodes((list) => unstack(list.map((n) => (n.id === id ? { ...n, width: size.w, height: size.h } : n)), [id])),
     spawn: (id, kind, data) => {
       /* named from where it came: the picture's name and the preset, or a clip */
-      const tool = data?.title ? null : data?.preset ? t(`canvas.presets.names.${data.preset}`) : kind === 'video' ? t('canvas.names.clip') : null;
+      const tool = data?.title ? null : data?.preset ? t(`plugin.canvas.canvas.presets.names.${data.preset}`) : kind === 'video' ? t('plugin.canvas.canvas.names.clip') : null;
       const named = tool ? { ...data, title: nameFrom(id, tool) } : data;
       const made = addKind(kind, { at: spotBeside(id, 'source', WIDE[kind]), from: { node: id, side: 'source' }, corner: true });
       if (named) setNodes((list) => list.map((n) => (n.id === made ? { ...n, data: { ...n.data, ...named } } as BoardNode : n)));
       return made;
     },
     openTool: (id, path, which) => setPictureTool({ id, path, tool: which }),
-    sizes: (id, ratios) => makeGroupFrom(id, t('canvas.presets.names.multiSize'), ratios.map((ratio) => ({ preset: 'multiSize', ratio }))),
-    productSet: (id, presets) => makeGroupFrom(id, t('canvas.marketing.set'), presets.map((preset) => ({ preset, ratio: presetOf(preset)?.ratio ?? '1:1' }))),
+    sizes: (id, ratios) => makeGroupFrom(id, t('plugin.canvas.canvas.presets.names.multiSize'), ratios.map((ratio) => ({ preset: 'multiSize', ratio }))),
+    productSet: (id, presets) => makeGroupFrom(id, t('plugin.canvas.canvas.marketing.set'), presets.map((preset) => ({ preset, ratio: presetOf(preset)?.ratio ?? '1:1' }))),
     layers: (id, path) => { void splitLayers(id, path); },
     assist: (id, path, kind) => assist(id, path, kind),
     clipTool: (id, path, op, ratio) => {
       if (op === 'trim') { setTrimming({ id, path }); return; }
-      void runClip(id, { op, path, ...(ratio ? { ratio } : {}) }, t(op === 'audio' ? 'canvas.clipTools.audio' : 'canvas.clipTools.crop'));
+      void runClip(id, { op, path, ...(ratio ? { ratio } : {}) }, t(op === 'audio' ? 'plugin.canvas.canvas.clipTools.audio' : 'plugin.canvas.canvas.clipTools.crop'));
     },
     shots: (id, path) => { void layShots(id, path); },
     clipAssist: (id, path, kind) => { void clipAssist(id, path, kind); },
@@ -1545,7 +1546,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const size = makeSize('image', ratio);
       const made = canvasId('n');
       place({ id: made, type: 'make', position: spotBeside(id, 'source', size.w), width: size.w, height: size.h,
-        data: { make: 'image', prompt: '', preset: 'cutout', title: nameFrom(id, t('canvas.actions.cutout')), opts: { ratio } } }, { node: id, side: 'source' });
+        data: { make: 'image', prompt: '', preset: 'cutout', title: nameFrom(id, t('plugin.canvas.canvas.actions.cutout')), opts: { ratio } } }, { node: id, side: 'source' });
       requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(made); }));
     },
     split: (id, path, rows, cols) => {
@@ -1576,7 +1577,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           edges: [],
         });
         requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: [{ id: group }], padding: 0.2, maxZoom: 1, duration: 300 }); }));
-      }).catch((e: unknown) => onError(e instanceof Error && e.message === 'no grid found' ? t('canvas.split.none') : e instanceof Error ? e.message : String(e)));
+      }).catch((e: unknown) => onError(e instanceof Error && e.message === 'no grid found' ? t('plugin.canvas.canvas.split.none') : e instanceof Error ? e.message : String(e)));
     },
     remove,
     willChange,
@@ -1652,7 +1653,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const item = readResourceDragData(event.dataTransfer);
     if (item) {
       event.preventDefault(); event.stopPropagation();
-      if (item.apply) { onNotice(t('layout.canvasEffectInEdit')); return; }
+      if (item.apply) { onNotice(t('plugin.canvas.layout.canvasEffectInEdit')); return; }
       /* one of another project's media: copied into this one's assets first */
       if (item.fromProject) {
         void project(projectId).fileFrom(item.fromProject, item.path).then(path => addFile(path, { at }), error => onError(error instanceof Error ? error.message : String(error)));
@@ -1684,7 +1685,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const opts = Object.fromEntries(Object.entries(data.opts ?? {}).filter((entry): entry is [string, string | number | boolean] => ['string', 'number', 'boolean'].includes(typeof entry[1])));
     return { maker: { via: choice.via, ...(choice.model ? { model: choice.model } : {}), ...(Object.keys(opts).length ? { opts } : {}) } };
   };
-  const refOf = (n: BoardNode): StudioRef | null => {
+  const refOf = (n: BoardNode): NodeRef | null => {
     /* its pill says its name, as the board's name row does ("Text 2", "Picture node 1", a file's name), kept short */
     const short = (name: string) => (name.length > 16 ? `${name.slice(0, 15)}…` : name);
     const number = () => String(numberOf(now.current.nodes, n.id));
@@ -1693,14 +1694,14 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const src = !file ? undefined : file.kind === 'image' ? sources.file(file) : file.kind === 'video' ? sources.poster?.(file) : file.kind === 'mg' ? sources.pagePoster?.(file) : undefined;
       return src ? { image: { src } } : {};
     };
-    if (n.type === 'note') return { kind: 'node', id: n.id, nodeKind: 'note', label: short(n.data.title ?? t('canvas.titles.note').replace('{n}', number())), text: n.data.text };
-    if (n.type === 'frame') return { kind: 'node', id: n.id, nodeKind: 'group', label: short(n.data.label || t('canvas.group')) };
-    if (n.type === 'cut') return { kind: 'node', id: n.id, nodeKind: 'cut', label: t('canvas.kinds.cut') };
+    if (n.type === 'note') return { kind: 'node', id: n.id, nodeKind: 'note', label: short(n.data.title ?? t('plugin.canvas.canvas.titles.note').replace('{n}', number())), text: n.data.text };
+    if (n.type === 'frame') return { kind: 'node', id: n.id, nodeKind: 'group', label: short(n.data.label || t('plugin.canvas.canvas.group')) };
+    if (n.type === 'cut') return { kind: 'node', id: n.id, nodeKind: 'cut', label: t('plugin.canvas.canvas.kinds.cut') };
     if (n.type === 'file') {
       return { kind: 'node', id: n.id, nodeKind: 'file', label: short(n.data.title ?? byPath.get(n.data.path)?.name ?? n.data.path.split('/').pop() ?? n.data.path), path: n.data.path, ...picture(n.data.path) };
     }
     return {
-      kind: 'node', id: n.id, nodeKind: n.data.make, label: short(n.data.title ?? (n.data.preset ? t(`canvas.presets.names.${n.data.preset}`) : t(`canvas.titles.${n.data.make}`).replace('{n}', number()))), prompt: n.data.prompt ?? '',
+      kind: 'node', id: n.id, nodeKind: n.data.make, label: short(n.data.title ?? (n.data.preset ? t(`plugin.canvas.canvas.presets.names.${n.data.preset}`) : t(`plugin.canvas.canvas.titles.${n.data.make}`).replace('{n}', number()))), prompt: n.data.prompt ?? '',
       ...(n.data.path ? { path: n.data.path } : {}), ...(n.data.versions?.length ? { versions: n.data.versions.length } : {}), ...picture(n.data.path),
       ...makerOf(n.data),
     };
@@ -1712,7 +1713,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     onRefer(refs);
     return true;
   };
-  /* a link shown (`.film/canvases/<board>.json#<node>`): its board first, then the node on it once it is in view */
+  /* a link shown (`.openfilm/canvases/<board>.json#<node>`): its board first, then the node on it once it is in view */
   const focusSwitched = React.useRef(0);
   const focusDone = React.useRef(0);
   React.useEffect(() => {
@@ -1721,12 +1722,12 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       /* tried once: a board that is not there falls back to the first, and is said gone */
       if (focusSwitched.current !== focus.n) { focusSwitched.current = focus.n; void showBoard(focus.board); return; }
       focusDone.current = focus.n;
-      onError(t('canvas.gone'));
+      onError(t('plugin.canvas.canvas.gone'));
       return;
     }
     focusDone.current = focus.n;
     if (!focus.id) return;
-    if (!now.current.nodes.some((n) => n.id === focus.id)) { onError(t('canvas.gone')); return; }
+    if (!now.current.nodes.some((n) => n.id === focus.id)) { onError(t('plugin.canvas.canvas.gone')); return; }
     showNode(focus.id);
   }, [focus, ready, fitted, boardId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1848,18 +1849,18 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const running = node.type === 'make' && board.run(node.id);
     setContext({ x: event.clientX, y: event.clientY, items: [
       ...(node.type === 'make' ? [running
-        ? { id: 'stop', label: t('canvas.make.stop'), icon: <Square size={15} />, onSelect: () => board.stop(node.id) }
-        : { id: 'make', label: node.data.versions?.length ? t('canvas.make.again') : t('canvas.make.run'), icon: <Sparkles size={15} />, shortcut: `${MOD}↵`,
-          disabled: !board.choices(node.data.make).length, hint: t('canvas.make.noService'), onSelect: () => { void makeNow(node.id); } }] : []),
-      ...(node.type === 'cut' ? [{ id: 'send', label: t('canvas.cut.send'), icon: <Clapperboard size={15} />, onSelect: () => board.sendToFilm(node.id) }] : []),
-      ...(file && file.kind !== 'other' ? [{ id: 'film', label: t('canvas.addToFilm'), icon: <Clapperboard size={15} />, onSelect: () => onAddToFilm(file) }] : []),
-      ...(file && onReveal ? [{ id: 'reveal', label: t('canvas.actions.reveal'), icon: <FolderSearch size={15} />, onSelect: () => onReveal(file.path) }] : []),
+        ? { id: 'stop', label: t('plugin.canvas.canvas.make.stop'), icon: <Square size={15} />, onSelect: () => board.stop(node.id) }
+        : { id: 'make', label: node.data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run'), icon: <Sparkles size={15} />, shortcut: `${MOD}↵`,
+          disabled: !board.choices(node.data.make).length, hint: t('plugin.canvas.canvas.make.noService'), onSelect: () => { void makeNow(node.id); } }] : []),
+      ...(node.type === 'cut' ? [{ id: 'send', label: t('plugin.canvas.canvas.cut.send'), icon: <Clapperboard size={15} />, onSelect: () => board.sendToFilm(node.id) }] : []),
+      ...(file && file.kind !== 'other' ? [{ id: 'film', label: t('plugin.canvas.canvas.addToFilm'), icon: <Clapperboard size={15} />, onSelect: () => onAddToFilm(file) }] : []),
+      ...(file && onReveal ? [{ id: 'reveal', label: t('plugin.canvas.canvas.actions.reveal'), icon: <FolderSearch size={15} />, onSelect: () => onReveal(file.path) }] : []),
       ...(file ? [
-        { id: 'view', label: t('canvas.actions.view'), icon: <Maximize2 size={15} />, onSelect: () => setViewing(file.path) },
-        { id: 'download', label: t('canvas.actions.download'), icon: <Download size={15} />, onSelect: () => { const a = document.createElement('a'); a.href = sources.file(file); a.download = file.name; a.click(); } },
+        { id: 'view', label: t('plugin.canvas.canvas.actions.view'), icon: <Maximize2 size={15} />, onSelect: () => setViewing(file.path) },
+        { id: 'download', label: t('plugin.canvas.canvas.actions.download'), icon: <Download size={15} />, onSelect: () => { const a = document.createElement('a'); a.href = sources.file(file); a.download = file.name; a.click(); } },
       ] : []),
       /* a picture onto the clipboard, to paste anywhere */
-      ...(file?.kind === 'image' && typeof ClipboardItem !== 'undefined' ? [{ id: 'clip', label: t('canvas.toClipboard'), onSelect: () => {
+      ...(file?.kind === 'image' && typeof ClipboardItem !== 'undefined' ? [{ id: 'clip', label: t('plugin.canvas.canvas.toClipboard'), onSelect: () => {
         void fetch(sources.file(file)).then((res) => res.blob()).then(async (blob) => {
           const bitmap = await createImageBitmap(blob);
           const canvas = document.createElement('canvas');
@@ -1867,28 +1868,28 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
           const png = await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('no picture'))), 'image/png'));
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-          onNotice(t('canvas.copiedPicture'));
+          onNotice(t('plugin.canvas.canvas.copiedPicture'));
         }).catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
       } }] : []),
       ...(node.type === 'make' || node.type === 'cut' || file ? [{ id: 's0', separator: true as const }] : []),
-      ...(onRefer ? [{ id: 'refer', label: t('host.refer'), shortcut: `${MOD}L`, onSelect: () => { refer(); } }] : []),
-      { id: 'copy', label: t('canvas.copy'), shortcut: `${MOD}C`, onSelect: () => { copy(); } },
-      { id: 'duplicate', label: t('canvas.duplicate'), shortcut: `${MOD}D`, onSelect: duplicate },
-      { id: 'paste', label: t('canvas.paste'), shortcut: `${MOD}V`, disabled: !clipboard, hint: t('canvas.nothingCopied'), onSelect: paste },
-      ...(node.type === 'frame' && board.makesIn(node.id) ? [{ id: 'all', label: t('canvas.makeAll'), icon: <Play size={15} />, disabled: board.busyIn(node.id), onSelect: () => { void makeAll(node.id); } }] : []),
-      ...(node.type === 'frame' ? [{ id: 'template', label: t('canvas.keepTemplate'), icon: <LayoutTemplate size={15} />, onSelect: () => { void keepTemplate(node.id); } }] : []),
+      ...(onRefer ? [{ id: 'refer', label: t('plugin.canvas.host.refer'), shortcut: `${MOD}L`, onSelect: () => { refer(); } }] : []),
+      { id: 'copy', label: t('plugin.canvas.canvas.copy'), shortcut: `${MOD}C`, onSelect: () => { copy(); } },
+      { id: 'duplicate', label: t('plugin.canvas.canvas.duplicate'), shortcut: `${MOD}D`, onSelect: duplicate },
+      { id: 'paste', label: t('plugin.canvas.canvas.paste'), shortcut: `${MOD}V`, disabled: !clipboard, hint: t('plugin.canvas.canvas.nothingCopied'), onSelect: paste },
+      ...(node.type === 'frame' && board.makesIn(node.id) ? [{ id: 'all', label: t('plugin.canvas.canvas.makeAll'), icon: <Play size={15} />, disabled: board.busyIn(node.id), onSelect: () => { void makeAll(node.id); } }] : []),
+      ...(node.type === 'frame' ? [{ id: 'template', label: t('plugin.canvas.canvas.keepTemplate'), icon: <LayoutTemplate size={15} />, onSelect: () => { void keepTemplate(node.id); } }] : []),
       ...(node.type === 'frame' || (file?.kind === 'image') || (node.type === 'make' && node.data.make === 'image' && node.data.path)
-        ? [{ id: 'character', label: t('canvas.characters.keep'), icon: <UserRound size={15} />, onSelect: () => { void keepCharacter(node.id); } }] : []),
+        ? [{ id: 'character', label: t('plugin.canvas.canvas.characters.keep'), icon: <UserRound size={15} />, onSelect: () => { void keepCharacter(node.id); } }] : []),
       ...(node.type === 'frame'
-        ? [{ id: 'ungroup', label: t('canvas.ungroup'), shortcut: `${SHIFT}G`, onSelect: () => ungroup() }]
-        : node.parentId ? [] : [{ id: 'group', label: t('canvas.groupThem'), shortcut: `${MOD}G`, onSelect: group }]),
-      ...(node.type === 'frame' ? [{ id: 'color', label: t('canvas.color'), submenu: GROUP_COLORS.map((c) => ({
-        id: c, label: t(`canvas.colors.${c}`), checked: (node.data as FrameData).color === c,
+        ? [{ id: 'ungroup', label: t('plugin.canvas.canvas.ungroup'), shortcut: `${SHIFT}G`, onSelect: () => ungroup() }]
+        : node.parentId ? [] : [{ id: 'group', label: t('plugin.canvas.canvas.groupThem'), shortcut: `${MOD}G`, onSelect: group }]),
+      ...(node.type === 'frame' ? [{ id: 'color', label: t('plugin.canvas.canvas.color'), submenu: GROUP_COLORS.map((c) => ({
+        id: c, label: t(`plugin.canvas.canvas.colors.${c}`), checked: (node.data as FrameData).color === c,
         icon: <span className="block h-3 w-3 rounded-full" style={{ background: FRAME_COLOR[c].dot }} />,
         onSelect: () => { willChange(); board.setData(node.id, { color: c }); },
       })) }] : []),
       { id: 's1', separator: true },
-      { id: 'delete', label: t('canvas.remove'), shortcut: '⌫', danger: true, onSelect: removeSelected },
+      { id: 'delete', label: t('plugin.canvas.canvas.remove'), shortcut: '⌫', danger: true, onSelect: removeSelected },
     ] });
   };
   const paneMenu = (event: React.MouseEvent | MouseEvent) => {
@@ -1896,15 +1897,15 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const { clientX, clientY } = event;
     const at = flow.screenToFlowPosition({ x: clientX, y: clientY });
     setContext({ x: clientX, y: clientY, items: [
-      { id: 'upload', label: t('canvas.menu.upload'), icon: <Upload size={15} />, onSelect: () => { void pickUpload({ at }); } },
-      { id: 'add', label: t('canvas.addHere'), icon: <Plus size={15} />, shortcut: '/', onSelect: () => openMenu(clientX, clientY) },
+      { id: 'upload', label: t('plugin.canvas.canvas.menu.upload'), icon: <Upload size={15} />, onSelect: () => { void pickUpload({ at }); } },
+      { id: 'add', label: t('plugin.canvas.canvas.addHere'), icon: <Plus size={15} />, shortcut: '/', onSelect: () => openMenu(clientX, clientY) },
       { id: 's0', separator: true },
-      { id: 'undo', label: t('canvas.keys.undo'), shortcut: `${MOD}Z`, disabled: !history.current.past.length, onSelect: () => step(true) },
-      { id: 'redo', label: t('canvas.keys.redo'), shortcut: `${SHIFT}Z`, disabled: !history.current.future.length, onSelect: () => step(false) },
-      { id: 'paste', label: t('canvas.paste'), shortcut: `${MOD}V`, disabled: !clipboard, hint: t('canvas.nothingCopied'), onSelect: paste },
-      { id: 'all', label: t('canvas.selectAll'), shortcut: `${MOD}A`, onSelect: selectAll },
+      { id: 'undo', label: t('plugin.canvas.canvas.keys.undo'), shortcut: `${MOD}Z`, disabled: !history.current.past.length, onSelect: () => step(true) },
+      { id: 'redo', label: t('plugin.canvas.canvas.keys.redo'), shortcut: `${SHIFT}Z`, disabled: !history.current.future.length, onSelect: () => step(false) },
+      { id: 'paste', label: t('plugin.canvas.canvas.paste'), shortcut: `${MOD}V`, disabled: !clipboard, hint: t('plugin.canvas.canvas.nothingCopied'), onSelect: paste },
+      { id: 'all', label: t('plugin.canvas.canvas.selectAll'), shortcut: `${MOD}A`, onSelect: selectAll },
       { id: 's', separator: true },
-      { id: 'fit', label: t('canvas.fit'), shortcut: '⇧1', onSelect: () => { void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); } },
+      { id: 'fit', label: t('plugin.canvas.canvas.fit'), shortcut: '⇧1', onSelect: () => { void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); } },
     ] });
   };
   const edgeMenu = (event: React.MouseEvent, edge: Edge) => {
@@ -1912,12 +1913,12 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const target = now.current.nodes.find((n) => n.id === edge.target);
     const into = (target?.type === 'make' || target?.type === 'cut') && now.current.edges.filter((e) => e.target === edge.target).length > 1;
     setContext({ x: event.clientX, y: event.clientY, items: [
-      ...(into ? [{ id: 'first', label: t('canvas.make.first'), onSelect: () => {
+      ...(into ? [{ id: 'first', label: t('plugin.canvas.canvas.make.first'), onSelect: () => {
         willChange();
         const order = new Map(reorder(docNow(), edge.target, edge.id).map((e) => [e.id, e.order]));
         setEdges((list) => list.map((e) => (e.target === edge.target ? { ...e, data: { ...e.data, order: order.get(e.id) } } : e)));
       } }, { id: 's', separator: true as const }] : []),
-      { id: 'delete', label: t('canvas.removeWire'), danger: true, onSelect: () => { willChange(); setEdges((list) => list.filter((e) => e.id !== edge.id)); } },
+      { id: 'delete', label: t('plugin.canvas.canvas.removeWire'), danger: true, onSelect: () => { willChange(); setEdges((list) => list.filter((e) => e.id !== edge.id)); } },
     ] });
   };
 
@@ -2091,8 +2092,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
         </ReactFlow>
         {picking ? (
           <div className="pointer-events-auto absolute left-1/2 top-3 z-30 flex h-10 -translate-x-1/2 items-center gap-3 rounded-full bg-[var(--cv-edge-lit)] pl-4 pr-1.5 text-[13px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
-            <MousePointerClick size={15} />{t('canvas.pick.banner')}
-            <button type="button" onClick={() => setPicking(null)} className="flex h-7 items-center gap-1 rounded-full bg-white/20 px-3 text-[12.5px] hover:bg-white/30">{t('canvas.pick.done')}<kbd className="font-sans text-[11px] opacity-80">Esc</kbd></button>
+            <MousePointerClick size={15} />{t('plugin.canvas.canvas.pick.banner')}
+            <button type="button" onClick={() => setPicking(null)} className="flex h-7 items-center gap-1 rounded-full bg-white/20 px-3 text-[12.5px] hover:bg-white/30">{t('plugin.canvas.canvas.pick.done')}<kbd className="font-sans text-[11px] opacity-80">Esc</kbd></button>
           </div>
         ) : null}
         {picking ? null : <BottomToolbar
@@ -2142,7 +2143,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
         })() : null}
         {trimming && byPath.get(trimming.path) ? (
           <TrimEditor file={byPath.get(trimming.path)!} sources={sources} frameAt={frameOf(trimming.path)} onClose={() => setTrimming(null)}
-            onDone={async (from, to) => { if (await runClip(trimming.id, { op: 'trim', path: trimming.path, from, to }, t('canvas.clipTools.trim'))) setTrimming(null); }} />
+            onDone={async (from, to) => { if (await runClip(trimming.id, { op: 'trim', path: trimming.path, from, to }, t('plugin.canvas.canvas.clipTools.trim'))) setTrimming(null); }} />
         ) : null}
         {pictureTool && byPath.get(pictureTool.path) ? (() => {
           const picture = byPath.get(pictureTool.path)!;
@@ -2152,13 +2153,13 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
             return <ExpandEditor src={src} onClose={close} onMake={(expanded, model) => outpaint(pictureTool.id, expanded, model)} model={redrawFirst(pictureTool.id)}
               models={choicesFor(providers, 'image').map((c) => ({ key: keyOfChoice(c), name: c.name, via: c.via, mask: Boolean(c.spec?.mask), ratios: c.spec?.ratios ?? [] }))} />;
           }
-          if (pictureTool.tool === 'crop') return <CropEditor src={src} name={picture.name} onClose={close} onDone={(file) => bringEdited(pictureTool.id, file, t('canvas.names.crop'))} />;
-          if (pictureTool.tool === 'adjust') return <AdjustEditor src={src} name={picture.name} onClose={close} onDone={(file) => bringEdited(pictureTool.id, file, t('canvas.names.adjust'))} />;
+          if (pictureTool.tool === 'crop') return <CropEditor src={src} name={picture.name} onClose={close} onDone={(file) => bringEdited(pictureTool.id, file, t('plugin.canvas.canvas.names.crop'))} />;
+          if (pictureTool.tool === 'adjust') return <AdjustEditor src={src} name={picture.name} onClose={close} onDone={(file) => bringEdited(pictureTool.id, file, t('plugin.canvas.canvas.names.adjust'))} />;
           return (
             <LightPanel src={src} onClose={close} onMake={(made) => {
               /* made at once, as every picture window makes what it was set to */
               const shape = frameRatio(picture.w, picture.h) ?? '1:1';
-              const id = board.spawn(pictureTool.id, 'image', { ...('preset' in made ? { preset: made.preset } : {}), prompt: made.words, opts: { ratio: shape }, title: nameFrom(pictureTool.id, t('canvas.actions.light')) });
+              const id = board.spawn(pictureTool.id, 'image', { ...('preset' in made ? { preset: made.preset } : {}), prompt: made.words, opts: { ratio: shape }, title: nameFrom(pictureTool.id, t('plugin.canvas.canvas.actions.light')) });
               close();
               requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(id); }));
             }} />
@@ -2211,7 +2212,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
         ) : null}
         {context ? <ContextMenu canvas x={context.x} y={context.y} items={context.items} onClose={() => setContext(null)} /> : null}
         {cutAt && edges.some((e) => e.id === cutAt.id) ? (
-          <button type="button" aria-label={t('canvas.removeWire')} title={t('canvas.removeWire')}
+          <button type="button" aria-label={t('plugin.canvas.canvas.removeWire')} title={t('plugin.canvas.canvas.removeWire')}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() => { willChange(); setEdges((list) => list.filter((e) => e.id !== cutAt.id)); setCutAt(null); }}
             className="cv-pop absolute z-30 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)] transition hover:bg-[#e5484d] hover:text-white"
@@ -2249,7 +2250,7 @@ export interface CanvasViewProps {
   /** a word that something went as asked (a template kept) */
   onNotice: (message: string) => void;
   /** the selected nodes into the chat as references (⌘L); none: no chat here */
-  onRefer?: (refs: StudioRef[]) => void;
+  onRefer?: (refs: NodeRef[]) => void;
   /** a node to show (a chat's reference to it clicked): selected and in view; `n` is new each time */
   focus?: { id: string | null; board?: string; n: number } | null;
   /** a board to lay down below what is there (an example's canvas, copied in): its nodes new; `n` is new each time */
@@ -2335,9 +2336,14 @@ function Preview({ doc, fileUrl }: { doc: CanvasDoc; fileUrl: (path: string) => 
 }
 
 export function CanvasPreview(props: { doc: CanvasDoc; fileUrl: (path: string) => string }) {
+  const t = useT();
   return (
     <ReactFlowProvider>
       <Preview {...props} />
+      {/* how it is looked at, under the board */}
+      <span style={{ position: 'absolute', left: '50%', bottom: 8, transform: 'translateX(-50%)', pointerEvents: 'none', whiteSpace: 'nowrap', padding: '3px 10px', borderRadius: 999, fontSize: 11.5, color: 'var(--text-faint)', background: 'color-mix(in srgb, var(--bg-panel) 82%, transparent)' }}>
+        {t('plugin.canvas.gallery.canvasHint')}
+      </span>
     </ReactFlowProvider>
   );
 }

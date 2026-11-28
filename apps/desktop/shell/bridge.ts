@@ -583,7 +583,7 @@ const ready = hello.then((h) => {
   },
   /* a menu of the chat's floats in its own layer over everything: nothing to make room for */
   setMenuOpen() {},
-  /* the chat's record of each project, in its .film/chat and .film/logs */
+  /* the chat's record of each project, in its .openfilm/chat and .openfilm/logs */
   chat: native.chat,
   skills: native.skills,
   asks: { get: asks.get, onChange: asks.on, answer: (id: string, allow: boolean) => answerAsk(id, allow) },

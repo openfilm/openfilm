@@ -39,12 +39,12 @@ import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
   agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
-import { FetchError, createFetches, fetchFilm, parseRepoUrl } from './fetch-repo.mjs';
+import { FetchError, createFetches, fetchProject, parseRepoUrl } from './fetch-repo.mjs';
 import { sealKeysWith, sealPlainKeys } from './keys.mjs';
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
-import { exampleFile, exampleFolder, filmVideo, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
+import { exampleFile, exampleFolder, exampleVideo, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { ensurePlayback, ensureProxies, playChecks, readyProxy } from './proxies.mjs';
@@ -66,19 +66,19 @@ import { chooseStorage } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, saveFile, takeSaved } from './saved.mjs';
 import { editOwnPack, ownPacks } from './own-packs.mjs';
-import { addLibraryAsset, assetCatalog, assetUsage, filmAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
+import { addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
 import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { isProjectFolder, outerProject, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
 import { binDelete, binList, binRestore, recycle } from './recycle-bin.mjs';
 import { allowProjectSkill, appIconIn, revocationOf, revokedNow, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
-import { startPluginPages } from './plugin-pages.mjs';
+import { namesPath, startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
 import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
-import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
+import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
 import { freshProviders, providersRoute } from './providers/index.mjs';
@@ -202,7 +202,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const pluginsTurned = () => { void followAgain(); pagesTold(); };
   /* every change of an open project's folder: a version once it rests, when the person asked for that */
   const watchers = createWatchers({ follows: () => follows, onChange: (root, e) => {
-    if (e.type === 'files' || follows.some((f) => f.event === e.type)) autoVersions.changed(root);
+    if (e.type === 'files' || (e.type === 'followed' && !e.missing)) autoVersions.changed(root);
     if (e.type === 'files') mediaIndex.soon(root);
   } });
   /* what is known of the person's media (media-index.mjs): a project's, a moment after its files changed or it was
@@ -264,7 +264,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** @type {(event: unknown) => void} */
   const toPages = (event) => { for (const send of editorPages.keys()) send(event); };
   let origin = '';
-  let filmOrigin = '';
+  let pagesOrigin = '';
 
   /** where each project's exports report their progress: the pages watching it */
   const exportRoots = new Map();
@@ -314,7 +314,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* A page reconnecting after a rename takes the current path even if it missed the live event. */
     send({ type: 'project', project });
     /* a file a plugin follows missing as the page connects (or reconnects): said at once, not only when it goes */
-    for (const f of follows) if (f.missing && !statSync(join(project.path, f.file), { throwIfNoEntry: false })?.isFile()) send({ type: f.missing });
+    for (const f of follows) if (!statSync(join(project.path, f.file), { throwIfNoEntry: false })?.isFile()) send({ type: 'followed', file: f.file, missing: true });
     for (const ask of asks.pending(project.path)) send(ask);
     return stop;
   };
@@ -360,7 +360,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* which Studio this is: the CLI replaces an older one, and finds its own home's when run.json is gone. Asked
        without the key, so it says nothing of the machine: its home only as a digest (homeTag), no process id */
     /* `app`: the desktop app's Studio, which updates with the app (`openfilm update` says so instead) */
-    if (path === '/api/health') return json(res, 200, { product: 'openfilm-studio', version: VERSION, home: homeTag(), filmOrigin, ...(stays ? { app: true } : {}) });
+    if (path === '/api/health') return json(res, 200, { product: 'openfilm-studio', version: VERSION, home: homeTag(), pagesOrigin, ...(stays ? { app: true } : {}) });
     /* a browser signs in with the key it was given: Studio's (the person's), or the agents' (a browser an agent opened
        Studio in, which has all but the person's say) */
     const signIn = (/** @type {string} */ k) => [`${COOKIE}=${k}; Path=/; HttpOnly; SameSite=Strict`, `${FRAMED}=${k}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`];
@@ -373,7 +373,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return at.pathname + at.search;
     };
     /* Opened as localhost or [::1] (ownHost lets both in): go to Studio's own address, which its cookie, its writes'
-       Origin and its film origin's CORS are all of. A key the caller showed travels along; one it did not is not added. */
+       Origin and its projects' origin's CORS are all of. A key the caller showed travels along; one it did not is not added. */
     const canonical = new URL(origin);
     if (!path.startsWith('/api/') && String(req.headers.host ?? '').toLowerCase() !== canonical.host.toLowerCase() && ownHost(req, Number(canonical.port || 80))) {
       const here = `${path}${url.search}`;
@@ -619,7 +619,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the person's own packs (own-packs.mjs): every one, one made or renamed */
       if (sub === 'packs' && req.method === 'GET') return json(res, 200, await ownPacks());
       if (sub === 'packs' && req.method === 'POST') return json(res, 200, await editOwnPack(await readJson(req)));
-      if (sub === 'film' && req.method === 'GET') return json(res, 200, await filmAssets(url.searchParams.get('project')));
+      if (sub === 'in-project' && req.method === 'GET') return json(res, 200, await projectAssets(url.searchParams.get('project')));
       /* the library page's shelf (tags, collections, how much it holds), what the person says of files (tags, stars, a
          note), and its collections */
       if (sub === 'shelf' && req.method === 'GET') return json(res, 200, await libraryShelf());
@@ -894,9 +894,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'folder' && req.method === 'POST') {
       return json(res, 200, { folder: await exampleFolderHere(decodeURIComponent(parts[1])) });
     }
-    /* the film an example renders to (examples.mjs filmVideo), played on its page: its path in its folder, or null */
+    /* the film an example renders to (examples.mjs exampleVideo), played on its page: its path in its folder, or null */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'video' && req.method === 'GET') {
-      return json(res, 200, { path: filmVideo(await exampleFolderHere(decodeURIComponent(parts[1]))) });
+      return json(res, 200, { path: exampleVideo(await exampleFolderHere(decodeURIComponent(parts[1]))) });
     }
     /* an example's description (README.md at its top, any case), read on its page; its pictures are its `files` below */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'readme' && req.method === 'GET') {
@@ -904,11 +904,26 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const name = (await readdir(folder).catch(() => [])).find((n) => README.test(n));
       return json(res, 200, { readme: name ? { path: name, text: await readFile(join(folder, name), 'utf8').catch(() => '') } : null });
     }
-    /* an example's board, as its file holds it (null: none), for the plugin that draws one to look at (its Preview),
-       and the files it shows (below): looked at, not changed */
-    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'canvas' && req.method === 'GET') {
-      const board = join(await exampleFolderHere(decodeURIComponent(parts[1])), TOOL_DIR, 'canvas.json');
-      return json(res, 200, { canvas: existsSync(board) ? await readFile(board, 'utf8').then(JSON.parse, () => null) : null });
+    /* what plugins keep of an example beside its pages (in its folder's TOOL_DIR): for each plugin on whose workbench
+       shows such a file (its `opens`), the first of them it shows, as the file holds it, for that plugin to draw it to
+       be looked at (its Preview), and the files it shows (below): looked at, not changed */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'kept' && req.method === 'GET') {
+      const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
+      const kept = (await readdir(join(folder, TOOL_DIR), { recursive: true }).catch(() => []))
+        .map((name) => `${TOOL_DIR}/${String(name).split(sep).join('/')}`)
+        .filter((path) => statSync(join(folder, path), { throwIfNoEntry: false })?.isFile());
+      const out = [];
+      for (const plugin of pluginStates()) {
+        if (!plugin.on || !plugin.workbench || !plugin.opens?.length) continue;
+        const path = plugin.opens.flatMap((pattern) => kept.filter((p) => namesPath(pattern, p)))[0];
+        if (!path || statSync(join(folder, path)).size > 8 * 1024 * 1024) continue;
+        const text = await readFile(join(folder, path), 'utf8').catch(() => null);
+        if (text === null) continue;
+        let content = text;
+        if (path.endsWith('.json')) { try { content = JSON.parse(text); } catch { continue; } }
+        out.push({ plugin: plugin.id, workbench: plugin.workbench, path, content });
+      }
+      return json(res, 200, { kept: out });
     }
     if (parts[0] === 'examples' && parts[2] === 'files' && parts.length > 3 && req.method === 'GET') {
       const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
@@ -1406,7 +1421,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     const project = await projectById(parts[1]);
     const rest = parts.slice(2).join('/');
-    /** A reference changes .film metadata, which the project file watcher skips. @template T @param {() => Promise<T>} work */
+    /** A reference changes .openfilm metadata, which the project file watcher skips. @template T @param {() => Promise<T>} work */
     const notifyReferences = async (work) => {
       const before = mediaReferences(project.path);
       try { return await work(); }
@@ -1450,7 +1465,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           watchers.emit(renamed.path, { type: 'project', project: renamed });
           /* Reload changes waiting to settle when the old watcher closed. A blank revision also refreshes
              an unchanged film, but only for this project after an actual rename. */
-          for (const f of follows) watchers.emit(renamed.path, /** @type {import('./watch.mjs').FolderEvent} */ ({ type: f.event, rev: '' }));
+          for (const f of follows) watchers.emit(renamed.path, /** @type {import('./watch.mjs').FolderEvent} */ ({ type: 'followed', file: f.file, rev: '' }));
           watchers.emit(renamed.path, { type: 'files' });
           watchers.emit(renamed.path, { type: 'history' });
         }
@@ -1493,7 +1508,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          GET    history[?limit=n]                → { status, versions, more }: the version checked out and the changes
                                                    against it, and the versions, newest first, with their parents
          GET    history/versions/:commit         → { files }: what that version changed
-         GET    history/versions/:commit/preview → { folder, doc, missing }: a read-only copy on the film origin
+         GET    history/versions/:commit/preview → { folder, doc, missing }: a read-only copy on the projects' origin
          POST   history/save      { message? }   commit the changes as a version
          POST   history/discard                  the folder as the version checked out holds it
          POST   history/checkout  { commit, discard? }   check out a version (no version is made)
@@ -1557,7 +1572,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
            trash would not take (left where they are, the version checked out around them) */
         return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
       }
-      if (history[0] === 'film' && history.length === 1 && req.method === 'POST') {
+      if (history[0] === 'lost' && history.length === 1 && req.method === 'POST') {
         const { commit: target } = /** @type {{ commit?: string }} */ (await readJson(req));
         for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
         const done = await restoreLost(project.path, String(target ?? ''), { onProgress: onProgress('restore') });
@@ -1987,7 +2002,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     await new Promise((done) => editor.close(() => done(undefined)));
     throw e;
   });
-  filmOrigin = pages.origin;
+  pagesOrigin = pages.origin;
   pagesTold = () => { void pages.sourcesChanged(); };
   /* the plugins' origin, on the port after the film's when that one is free (a page's own storage is kept by its
      origin), else on any */
@@ -2051,14 +2066,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const supervisor = Number(process.env.OPENFILM_STUDIO_SUPERVISOR) || undefined;
     /* `keepKey`: the agents' key only (anyone of this user reads the file), which the CLI sends as it is */
     const named = keepKey ? { key: agentKey, keyKind: 'agent' } : { key };
-    writeFileSync(runFile(), `${JSON.stringify({ pid: process.pid, ...(supervisor ? { supervisor } : {}), origin, filmOrigin: pages.origin, ...named })}\n`, { mode: 0o600 });
+    writeFileSync(runFile(), `${JSON.stringify({ pid: process.pid, ...(supervisor ? { supervisor } : {}), origin, pagesOrigin: pages.origin, ...named })}\n`, { mode: 0o600 });
   }
 
   /** @type {Promise<void> | null} */
   let closing = null;
   const studio = {
     origin,
-    filmOrigin: pages.origin,
+    pagesOrigin: pages.origin,
     pluginOrigin: pluginPages.origin,
     port: address.port,
     key,
@@ -2157,7 +2172,7 @@ export const homeTag = () => createHash('sha256').update(studioHome()).digest('h
 /** Where the Studio running on this machine says it listens (see `advertise`). */
 export const runFile = () => join(studioHome(), 'run.json');
 
-/** @returns {{ pid: number, origin: string, filmOrigin: string, key: string } | null} */
+/** @returns {{ pid: number, origin: string, pagesOrigin: string, key: string } | null} */
 function advertised() {
   try { return JSON.parse(readFileSync(runFile(), 'utf8')); } catch { return null; }
 }
@@ -2259,7 +2274,7 @@ async function exampleFolderHere(id) {
     return await exampleFolder(id, { home: studioHome(), fetchFolder: (address, into) => {
       /* a film shared from OpenFilm is fetched from OpenFilm's service; any other from its repository */
       const hosted = parseHosted(address);
-      return hosted ? fetchHostedFilm(hosted, { library: into }) : fetchFilm(parseRepoUrl(address), { library: into });
+      return hosted ? fetchHostedProject(hosted, { library: into }) : fetchProject(parseRepoUrl(address), { library: into });
     } });
   } catch (e) {
     throw new HttpError(e instanceof FetchError ? e.status : 404, e instanceof Error ? e.message : String(e));

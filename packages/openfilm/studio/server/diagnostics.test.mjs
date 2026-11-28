@@ -57,10 +57,10 @@ test('the diagnostic file: the report, the problems, the logs, the failed turns,
   const appLogs = join(root, 'app-logs');
   const project = join(root, 'Film');
   const codexHome = join(root, 'codex');
-  for (const dir of [join(home, 'logs'), appLogs, join(project, '.film', 'logs'), codexHome]) mkdirSync(dir, { recursive: true });
+  for (const dir of [join(home, 'logs'), appLogs, join(project, '.openfilm', 'logs'), codexHome]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(home, 'logs', 'studio.log'), 'listening\nexport failed: no codec\n');
   writeFileSync(join(appLogs, 'updates.log'), '{"status":"current"}\n');
-  const log = join(project, '.film', 'logs', 'local-abc.jsonl');
+  const log = join(project, '.openfilm', 'logs', 'local-abc.jsonl');
   writeFileSync(log, TURN);
   const at = new Date('2026-10-18T13:13:15Z');
   recordProblem({ area: 'agent', agent: 'Codex', agentId: 'codex', step: 'session/prompt', what: 'Codex stopped while answering without saying why.', project, log, ownLogs: codexHome }, { file: problemsFile(home), now: at });

@@ -3,7 +3,7 @@
  *
  * The film has no frames: time is milliseconds and the picture is drawn live in the browser. The last two digits are
  * a reading scale, not a unit of the document: people cut by frame ("second 47, frame 29"). The scale is the
- * project's frame rate (kept in `.film/settings.json`, see lib/project-settings), 30 until a project says otherwise.
+ * project's frame rate (kept in `.openfilm/settings.json`, see lib/project-settings), 30 until a project says otherwise.
  * It also sets the grid a click, a drag and the arrow keys land on.
  *
  * At 23.976, 29.97 and 59.94 the timecode is the clock's: the seconds are the film's own seconds, and the frames count

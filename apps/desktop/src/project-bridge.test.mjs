@@ -145,10 +145,10 @@ test('a confirmed rename updates the existing chat immediately, ahead of its pen
   assert.equal(h.bridge.chat, chat, 'the same chat bridge stays attached');
 });
 
-test('film reads cannot restore an old folder after a confirmed rename', async () => {
+test('project reads cannot restore an old folder after a confirmed rename', async () => {
   const h = harness();
   await opened(h);
-  const oldFilm = h.api.film('a');
+  const oldFilm = h.api.read('a');
   const rename = h.api.rename('a', 'My film');
   h.requests[2].respond({ project: project('My film') });
   await rename;
@@ -167,10 +167,10 @@ test('the shared project stream updates chat for a rename in another page', asyn
   assert.equal(h.sockets.length, 1);
   const renamed = project('Renamed elsewhere');
   h.sockets[0].emit({ type: 'project', project: renamed });
-  h.sockets[0].emit({ type: 'film', rev: '' });
+  h.sockets[0].emit({ type: 'followed', file: null, rev: '' });
   assert.deepEqual({ ...(await h.bridge.hello()).project }, shown(renamed));
   assert.deepEqual(h.changed.map((p) => p.name), ['Untitled', 'Renamed elsewhere']);
-  assert.deepEqual(received, ['project', 'film']);
+  assert.deepEqual(received, ['project', 'followed']);
   assert.equal(h.requests.length, 1, 'current project metadata needs no extra HTTP lookup');
 });
 
@@ -183,7 +183,7 @@ test('the project snapshot on reconnect repairs a rename missed while disconnect
   assert.equal(h.sockets.length, 2);
   h.sockets[1].emit({ type: 'project', project: project('Renamed while offline') });
   assert.deepEqual({ ...(await h.bridge.hello()).project }, shown(project('Renamed while offline')));
-  assert.deepEqual(received, ['film', 'files', 'history', 'project']);
+  assert.deepEqual(received, ['followed', 'files', 'history', 'project']);
 });
 
 test('an initial project snapshot prevents an older list response from restoring the old folder', async () => {

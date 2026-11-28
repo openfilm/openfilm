@@ -11,7 +11,7 @@ A folder:
 - `film.html`: the film. The person edits it in Studio at any moment: read it right before you change it, and change only what you mean to. Take a file out of it before you delete the file, so the film never points at one that is gone.
 - Pages (`*.html`): pictures written as code, with the files they load by relative path.
 - `assets/`: media files (video, pictures, sound). The person sees every one in Studio: keep only what the film can use, and delete the pieces you made them from.
-- Files and folders starting with a dot (`.film`, `.git`) belong to the tools: leave them.
+- Files and folders starting with a dot (`.openfilm`, `.git`) belong to the tools: leave them.
 
 Studio can merge the person's timeline edits back into `film.html` when an outside tool overwrites it with an older copy. Before a large edit, the person can open **Version history** in Studio and choose **Save version**. To return the project to a saved version, select it there and choose **Restore this version**.
 

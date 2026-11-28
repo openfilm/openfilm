@@ -1,6 +1,6 @@
 import { test as it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { FilmOverride } from '../../../film/src/lib/film.ts';
+import type { FilmOverride } from '@openfilm/film/page';
 import { changedImage, changedText, changedVar, cssUrl, fieldOf, isFontVar, labelOf, pathIsAt, pictureStyle, relativeTo, urlOf, valueOf, withImage, withText, withVar } from './template-controls.ts';
 
 it('a custom property is changed as a color, a number with its unit, words, or as typed', () => {

@@ -24,7 +24,7 @@ const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB
 const lengthOf = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** A file brought into this film (its own copy or link there): its path in the project. */
-export async function takeIntoFilm(projectId: string, file: WorkspaceResource): Promise<string | null> {
+export async function takeIntoProject(projectId: string, file: WorkspaceResource): Promise<string | null> {
   const taken = await api.takeSaved(projectId, file.path);
   /* the Library page's "In this film" and the chat's Assets follow */
   refreshSaved();
@@ -99,14 +99,14 @@ export function libraryFileItems(_shelf: LibraryShelf | null, paths: string[], w
   ];
 }
 
-export function LibraryInspector({ files, meta, starred, shelf, projectId, inFilm, tagFocus, onClose, onCollectionMade, onPackMade, auto }: {
+export function LibraryInspector({ files, meta, starred, shelf, projectId, inProject, tagFocus, onClose, onCollectionMade, onPackMade, auto }: {
   files: WorkspaceResource[];
   meta: Readonly<Record<string, FileMeta>>;
   starred: ReadonlySet<string>;
   shelf: LibraryShelf | null;
   projectId: string | null;
   /** the library's files this film has taken already */
-  inFilm?: ReadonlySet<string>;
+  inProject?: ReadonlySet<string>;
   /** a number changed by "Add tags…": the tag field takes the focus */
   tagFocus: number;
   onClose: () => void;
@@ -190,7 +190,7 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inFil
   }
 
   const file = files[0]!;
-  return <OneFile key={file.path} file={file} meta={meta[file.path]} starred={starred.has(file.path)} shelf={shelf} known={known} projectId={projectId} inFilm={Boolean(inFilm?.has(file.path))}
+  return <OneFile key={file.path} file={file} meta={meta[file.path]} starred={starred.has(file.path)} shelf={shelf} known={known} projectId={projectId} inProject={Boolean(inProject?.has(file.path))}
     tagField={tagField} head={head} said={said} setSaid={setSaid} onCollectionMenu={collectionMenu} onAssetMenu={assetMenu} menu={menuEl} />;
 }
 
@@ -199,8 +199,8 @@ function Thumb({ file }: { file: WorkspaceResource }) {
   return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
 }
 
-function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projectId, inFilm: _inFilm, tagField, head, said, setSaid: _setSaid, onAssetMenu, menu }: {
-  file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inFilm: boolean;
+function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projectId, inProject: _inProject, tagField, head, said, setSaid: _setSaid, onAssetMenu, menu }: {
+  file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inProject: boolean;
   tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
   onCollectionMenu: (from: HTMLElement) => void; onAssetMenu: (from: HTMLElement) => void; menu: React.ReactNode;
 }) {

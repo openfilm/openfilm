@@ -13,7 +13,7 @@
     "dev:desktop": "pnpm --filter @openfilm/desktop start",
     "build": "pnpm --filter openfilm build:ui && pnpm --filter @openfilm/desktop build:shell",
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --if-present typecheck && node packages/openfilm/node_modules/typescript/bin/tsc -p plugins",
     "audit:public": "node scripts/audit-public.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "changeset": "changeset",

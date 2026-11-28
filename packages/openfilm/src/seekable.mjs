@@ -184,7 +184,7 @@ export async function copyNeed(file, { plays, slow = true, played = null } = {})
 
 /** Where `file`'s copy is kept in `root`'s cache, by the file's version: the path without its extension. */
 const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {import('node:fs').Stats} */ stat) =>
-  join(root, '.film', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}`)));
+  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}`)));
 
 /** What a copy of `file` says it is a copy of (cache-sweep.mjs): the file as its name was made from it (copyBase). */
 const sourceNote = (/** @type {string} */ file, /** @type {import('node:fs').Stats} */ stat) => ({ v: VERSION, file, size: stat.size, mtimeMs: stat.mtimeMs });
@@ -564,7 +564,7 @@ export function gradeKey(file, luts, fine = false, range = null) {
 /** The graded copy named `key` (gradeKey) in `root`'s cache, or null; nothing is said of its use. @param {string} root @param {string} key */
 function gradedFile(root, key) {
   if (!/^[0-9a-f]{12}$/.test(key)) return null;
-  const base = join(root, '.film', 'cache', 'seek', key);
+  const base = join(root, '.openfilm', 'cache', 'seek', key);
   return [`${base}.mp4`, `${base}.webm`].find((f) => existsSync(f)) ?? null;
 }
 
@@ -785,5 +785,5 @@ function staleCopy(note) {
  * @param {string} root @param {{ now?: number, force?: boolean }} [options]
  */
 export function sweepSeek(root, options) {
-  return sweepCopies(join(root, '.film', 'cache', 'seek'), KEPT, options);
+  return sweepCopies(join(root, '.openfilm', 'cache', 'seek'), KEPT, options);
 }

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { compoundOuter, readPartFilm, writePartFilm } from './parts.mjs';
-import { inside } from '../../../packages/openfilm/studio/server/files.mjs';
+import { inside } from 'openfilm/kernel/server/files';
 
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'of-parts-'));
@@ -36,7 +36,7 @@ test('a compound clip\'s folder reaches the files of the project it is in, never
   assert.equal(compoundOuter(own), compoundOuter(root));
   assert.equal(inside(own, '../../assets/a.mp4'), join(root, 'assets', 'a.mp4'));
   assert.throws(() => inside(own, '../../../x'));
-  assert.throws(() => inside(own, '.film/state.json'));
-  assert.throws(() => inside(own, '../../.film/state.json'));
+  assert.throws(() => inside(own, '.openfilm/state.json'));
+  assert.throws(() => inside(own, '../../.openfilm/state.json'));
   assert.throws(() => inside(root, '../x'), 'a project of its own is as it was');
 });

@@ -13,7 +13,7 @@ test('the dialog\'s times: tenths only where the time is not a whole second', ()
 });
 
 const job = (status: ExportJobStatus) => ({ status }) as ExportJob;
-const words = (key: string) => key.replace('exportTray.', '');
+const words = (key: string) => key.replace('plugin.film.exportTray.', '');
 const headline = (...statuses: ExportJobStatus[]) => endedHeadline(statuses.map(job), words);
 
 test('the tray says how the exports ended: cancelled is not finished, and a mix says each part', () => {

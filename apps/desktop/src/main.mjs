@@ -902,7 +902,7 @@ async function start() {
     state = { ...state, chatOpen: next.chatOpen === true, ...(Number.isFinite(width) ? { chatWidth: Math.max(CHAT_MIN, Math.round(width)) } : {}) };
     saveState();
   });
-  /* the chat's record of each project (in the project's .film/chat and .film/logs) and the app's own preferences */
+  /* the chat's record of each project (in the project's .openfilm/chat and .openfilm/logs) and the app's own preferences */
   registerChatIpc(ipcMain, {
     trusted: fromPage,
     projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },

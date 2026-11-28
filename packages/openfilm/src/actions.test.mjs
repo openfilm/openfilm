@@ -16,8 +16,8 @@ const places = () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-')));
   const home = join(root, 'home'), film = join(root, 'film');
   mkdirSync(home, { recursive: true });
-  mkdirSync(join(film, '.film'), { recursive: true });
-  writeFileSync(join(film, '.film', 'opened'), '');
+  mkdirSync(join(film, '.openfilm'), { recursive: true });
+  writeFileSync(join(film, '.openfilm', 'opened'), '');
   mkdirSync(join(film, 'assets'));
   writeFileSync(join(film, 'assets', 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#486b8e"/></svg>');
   writeFileSync(join(film, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
@@ -128,7 +128,7 @@ test('as a command: Cut\'s add puts files in the film, the film\'s look says whe
     assert.match(cli(['get', '--help'], { cwd: film, home }).stdout, /^openfilm get \[what\]/);
     const look = cli(['look', '1', '--count', '2'], { cwd: film, home });
     assert.equal(look.status, 0, look.stderr);
-    assert.match(look.stdout, /→ \.film\/cache\/look\//);
+    assert.match(look.stdout, /→ \.openfilm\/cache\/look\//);
     assert.equal(cli(['look', '--count', '0'], { cwd: film, home }).status, 2, 'out of its range: a wrong command');
     /* `openfilm actions` lists them; with every plugin off, the film's words say whose they are */
     assert.match(cli(['actions'], { cwd: film, home }).stdout, /openfilm cut add +Put into the film {2}\[write\]/);

@@ -33,10 +33,6 @@ export { TOP_BTN } from '@/shell/top-bar';
 export { CLEAR, KIND_ICON, MediaPreview } from '@/components/MediaPreview';
 export { CategoryIcon } from '@/components/library/icons';
 export { CcMark } from '@/components/CcMark';
-/* the library drawer's film panes, which Cut fills: the film's captions (made from speech, translated, styled) and
-   their looks, its covers, a transition shown on a picture, a text style's sample */
-export { CaptionsPane, type CaptionsActions, type CaptionsMake, type CaptionsSource } from '@/components/library/CaptionsPane';
-export { CaptionPresets, SavedLookTiles, captionLookVars, useSavedLooks } from '@/components/CaptionPresets';
-export { CoversPane, type CoversActions } from '@/components/library/CoversPane';
-export { TransitionOnPicture } from '@/components/library/OnPicture';
-export { TextStyleSample } from '@/components/library/TextStyleSample';
+/* the library drawer's room under its panes; Settings' rows, groups and switches, for a plugin's rows (studio/parts) */
+export { FOOT_ROOM } from '@/components/library/AudioList';
+export { SettingsGroup, SettingsItem, SettingsSwitch } from '@/components/settings/ui';

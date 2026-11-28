@@ -24,7 +24,7 @@ import {
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { useCurrentAccount } from '@/lib/community-profiles';
-import { libraryMeta, matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
+import { libraryMeta, matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
 import { openPlugins } from '@/lib/plugins-window';
@@ -36,7 +36,7 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { AssetViewer, FileStage, ItemStage, viewedKey, viewedName, type Viewed } from './viewer/AssetViewer';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
-import { assetPackItems, AutoOpen, LibraryInspector, ProjectFileDetails, takeIntoFilm } from './library/LibraryInspector';
+import { assetPackItems, AutoOpen, LibraryInspector, ProjectFileDetails, takeIntoProject } from './library/LibraryInspector';
 import { byOpenFilm, makerName, nameOf, toggleFavorite, useLibraryFavorites, useLibraryIndex } from '@/lib/library';
 import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
 import { openInAssets } from './library/LibraryKind';
@@ -131,7 +131,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const shelf = useLibraryShelf(true);
   const starred = useStarredSaved();
   /* the film one came from: what of the library it has taken (its own place, "In this film", and a mark on each) */
-  const film = useFilmAssets(projectId);
+  const film = useProjectAssets(projectId);
   /* the place shown: all, recent, starred, unused, duplicates, kind:<kind>, a folder (its saved/ path),
      collection:<id> or smart:<id>, tag:<tag>; opened by Back or Forward (lib/side-history), the one it was on then */
   const [opening] = React.useState(() => sideHistory.pending('library'));
@@ -243,7 +243,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const shown = React.useMemo(() => {
     if (!listing.ready) return null;
     const keep = listing.files.filter((file) => !inOwnPacks(file.path) && matchesRule(file, listing.meta[file.path], rule, starred)
-      && (spot !== 'film' || film.inFilm.has(file.path))
+      && (spot !== 'film' || film.inProject.has(file.path))
       && (browsing || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
     /* the person's own packs' folder is 素材's */
     return { ...listing, files: keep, dirs: listing.dirs.filter((d) => !inOwnPacksRel(d)), made: (listing.made ?? []).filter((d) => !inOwnPacksRel(d)) };
@@ -318,7 +318,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
       { id: 'asset', icon: <Package size={14} />, label: t('desktopNavigation.libAddToAssets'), submenu: assetPackItems(ownAll, paths, t('desktopNavigation.libNewPackName'), language, (pack) => choose(`cat:${pack.kind}`)) },
       ...(spot.startsWith('collection:') && collection ? [{ id: 'out', icon: <X size={14} />, label: t(collection.pack ? 'desktopNavigation.libRemoveFromPack' : 'desktopNavigation.libRemoveFromCollection'), onSelect: () => void libraryMeta.collection('remove', { id: collection.id, paths }) }] : []),
       { id: 'tags', icon: <Hash size={14} />, label: t('desktopNavigation.libAddTags'), onSelect: () => { setSelection(list); if (list.length === 1) setPicked(list[0]!); setTagFocus((n) => n + 1); } },
-      ...(projectId ? [{ id: 'film', icon: <Plus size={14} />, label: t('desktopNavigation.libAddHere'), onSelect: () => { for (const f of list) void takeIntoFilm(projectId, f).catch(() => {}); } }] : []),
+      ...(projectId ? [{ id: 'film', icon: <Plus size={14} />, label: t('desktopNavigation.libAddHere'), onSelect: () => { for (const f of list) void takeIntoProject(projectId, f).catch(() => {}); } }] : []),
     ];
   };
   /* right-click on a folder: its star (none for the folder open, whose blank was right-clicked) */
@@ -333,7 +333,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     const stars = shown?.meta[file.path]?.rating ?? 0;
     const kind = file.kind === 'mg' ? t('assets.kindPage') : extOf(file.name);
     const said = stars ? `${kind} · ${'★'.repeat(stars)}` : kind;
-    return film.inFilm.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
+    return film.inProject.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
   };
 
   /* 项目: every project a folder (`projects`); one of them, its media (`project:<id>`), looked at, its files copied out
@@ -662,7 +662,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 <ProjectFileDetails file={projectPicked.file} sources={projectPicked.sources} project={{ id: projectSpot, name: placeName }} projectId={projectId}
                   onClose={() => keepDetails(false)} auto={auto} />
               ) : !projectSpot && chosen.length ? (
-                <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inFilm={film.inFilm} tagFocus={tagFocus}
+                <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inProject={film.inProject} tagFocus={tagFocus}
                   onClose={() => keepDetails(false)} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} auto={auto} />
               ) : (
                 <aside className="library-details" aria-label={t('desktopNavigation.libDetailsPane')}>

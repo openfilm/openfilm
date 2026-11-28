@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, mkdirSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { serve, launch } from './host.mjs';
-import { studioHomeDir } from '../../../packages/openfilm/src/locations.mjs';
+import { studioHomeDir } from 'openfilm/kernel/locations';
 const portrait = process.env.OPENFILM_VISION_TEST_PORTRAIT;
 const modelHome = join(studioHomeDir(), 'cache/vision/1');
 const subject = join(modelHome, 'subject.onnx');

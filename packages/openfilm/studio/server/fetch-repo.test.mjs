@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FetchError, cloneInto, createFetches, fetchFilm, parseRepoUrl, splitTree } from './fetch-repo.mjs';
+import { FetchError, cloneInto, createFetches, fetchProject, parseRepoUrl, splitTree } from './fetch-repo.mjs';
 import { downloadFiles } from './fetch-github.mjs';
 
 const refused = (input, code) => assert.throws(() => parseRepoUrl(input), (e) => e instanceof FetchError && e.code === code, String(input));
@@ -117,7 +117,7 @@ test('a folder is a partial clone: only its files download, and only it is check
 test('a fetched folder lands in the library under its own name, without .git; a second copy gets a new name', async () => {
   const lib = library();
   const progress = [];
-  const first = await fetchFilm(source(['main', 'films', 'one']), { library: lib, onProgress: (p) => progress.push(p) });
+  const first = await fetchProject(source(['main', 'films', 'one']), { library: lib, onProgress: (p) => progress.push(p) });
   assert.equal(first, join(lib, 'one'));
   assert.ok(existsSync(join(first, 'film.html')));
   assert.ok(existsSync(join(first, 'assets', 'a.txt')));
@@ -127,29 +127,29 @@ test('a fetched folder lands in the library under its own name, without .git; a 
   const percents = progress.filter((p) => p.phase === 'download' && p.percent != null).map((p) => p.percent);
   assert.ok(percents.length && percents.at(-1) === 100, `the download says how far it got: ${percents}`);
   assert.deepEqual(percents, [...percents].sort((a, b) => a - b), `it only goes up: ${percents}`);
-  const second = await fetchFilm(source(['feature', 'x', 'films', 'one']), { library: lib });
+  const second = await fetchProject(source(['feature', 'x', 'films', 'one']), { library: lib });
   assert.equal(second, join(lib, 'one 2'), 'a branch with a slash in its name');
   assert.deepEqual(readdirSync(lib).sort(), ['one', 'one 2'], 'nothing else left behind');
 });
 
 test('a whole repository is copied without its .git; a file\'s address fetches its folder', async () => {
   const lib = library();
-  const whole = await fetchFilm(source(null), { library: lib });
+  const whole = await fetchProject(source(null), { library: lib });
   assert.equal(whole, join(lib, 'origin'));
   assert.ok(existsSync(join(whole, 'film.html')));
   assert.ok(existsSync(join(whole, 'films', 'two', 'film.html')));
   assert.ok(!existsSync(join(whole, '.git')));
-  const two = await fetchFilm(source(['main', 'films', 'two', 'film.html'], true), { library: lib });
+  const two = await fetchProject(source(['main', 'films', 'two', 'film.html'], true), { library: lib });
   assert.equal(two, join(lib, 'two'));
 });
 
 test('no film.html, no such folder, no such branch, too big: said plainly, and nothing is left in the library', async () => {
   const lib = library();
   const fails = async (src, code, options = {}) => {
-    await assert.rejects(fetchFilm(src, { library: lib, ...options }), (e) => e instanceof FetchError && e.code === code);
+    await assert.rejects(fetchProject(src, { library: lib, ...options }), (e) => e instanceof FetchError && e.code === code);
     assert.deepEqual(readdirSync(lib), [], `${code}: nothing left`);
   };
-  await fails(source(['main', 'docs']), 'no-film');
+  await fails(source(['main', 'docs']), 'not-a-project');
   await fails(source(['main', 'films', 'three']), 'no-folder');
   await fails(source(['nope', 'films']), 'ref');
   await fails(source(null), 'too-big', { maxBytes: 64 * 1024 });
@@ -227,7 +227,7 @@ const overHttp = (tree, blob = false, owner = 'o') => ({ ...source(tree, blob), 
 test('over https: the size is known before the first byte, and the bar only goes up, to 100', async () => {
   const lib = library();
   const seen = [];
-  const to = await fetchFilm(overHttp(['main', 'films', 'one']), { library: lib, hosts: github.hosts, onProgress: (p) => seen.push(p) });
+  const to = await fetchProject(overHttp(['main', 'films', 'one']), { library: lib, hosts: github.hosts, onProgress: (p) => seen.push(p) });
   assert.equal(to, join(lib, 'one'));
   assert.equal(readFileSync(join(to, 'film.html'), 'utf8'), '<!doctype html><title>one</title>');
   assert.equal(readFileSync(join(to, 'assets', 'a.txt'), 'utf8'), 'a');
@@ -244,19 +244,19 @@ test('over https: the size is known before the first byte, and the bar only goes
 
 test('over https: a branch with a slash in its name; the whole repository; a file\'s address means its folder', async () => {
   const lib = library();
-  assert.equal(await fetchFilm(overHttp(['feature', 'x', 'films', 'one']), { library: lib, hosts: github.hosts }), join(lib, 'one'));
-  const whole = await fetchFilm(overHttp(null), { library: lib, hosts: github.hosts });
+  assert.equal(await fetchProject(overHttp(['feature', 'x', 'films', 'one']), { library: lib, hosts: github.hosts }), join(lib, 'one'));
+  const whole = await fetchProject(overHttp(null), { library: lib, hosts: github.hosts });
   assert.equal(whole, join(lib, 'origin'));
   assert.ok(existsSync(join(whole, 'films', 'two', 'film.html')));
   assert.ok(!existsSync(join(whole, '.git')));
-  assert.equal(await fetchFilm(overHttp(['main', 'films', 'two', 'film.html'], true), { library: lib, hosts: github.hosts }), join(lib, 'two'));
+  assert.equal(await fetchProject(overHttp(['main', 'films', 'two', 'film.html'], true), { library: lib, hosts: github.hosts }), join(lib, 'two'));
 });
 
 test('over https: files and folders whose names start with two dots are fetched, as through git', async () => {
   const lib = library();
   const tree = ['main', 'films', 'dots'];
-  const fromGit = await fetchFilm(source(tree), { library: lib });
-  const fromHttp = await fetchFilm(overHttp(tree), { library: lib, hosts: github.hosts });
+  const fromGit = await fetchProject(source(tree), { library: lib });
+  const fromHttp = await fetchProject(overHttp(tree), { library: lib, hosts: github.hosts });
   for (const path of ['film.html', '..notes.md', '..assets/frame.svg']) {
     assert.equal(readFileSync(join(fromHttp, path), 'utf8'), readFileSync(join(fromGit, path), 'utf8'), path);
   }
@@ -278,11 +278,11 @@ test('over https: no film, no folder, no branch, too big: said before anything d
   const lib = library();
   const fails = async (src, code, options = {}) => {
     asked.length = 0;
-    await assert.rejects(fetchFilm(src, { library: lib, hosts: github.hosts, ...options }), (e) => e instanceof FetchError && e.code === code);
+    await assert.rejects(fetchProject(src, { library: lib, hosts: github.hosts, ...options }), (e) => e instanceof FetchError && e.code === code);
     assert.deepEqual(readdirSync(lib), [], `${code}: nothing left`);
     assert.ok(!asked.some((path) => path.startsWith('/raw/')), `${code}: no file was downloaded`);
   };
-  await fails(overHttp(['main', 'docs']), 'no-film');
+  await fails(overHttp(['main', 'docs']), 'not-a-project');
   await fails(overHttp(['main', 'films', 'three']), 'no-folder');
   await fails(overHttp(['nope', 'films']), 'ref');
   await fails(overHttp(null), 'too-big', { maxBytes: 64 * 1024 });
@@ -292,7 +292,7 @@ test('over https: a connection that drops is tried again, and its bytes are not 
   const lib = library();
   dropOnce.add('big.bin');
   let last = null;
-  const to = await fetchFilm(overHttp(null), { library: lib, hosts: github.hosts, onProgress: (p) => { last = p; } });
+  const to = await fetchProject(overHttp(null), { library: lib, hosts: github.hosts, onProgress: (p) => { last = p; } });
   assert.equal(dropOnce.size, 0, 'it did drop');
   assert.ok(readFileSync(join(to, 'big.bin')).equals(readFileSync(join(scratch, 'work', 'big.bin'))));
   assert.equal(last.bytes, last.total);
@@ -300,7 +300,7 @@ test('over https: a connection that drops is tried again, and its bytes are not 
 
 test('a repository GitHub\'s API cannot see (private) is fetched with git instead', async () => {
   const lib = library();
-  const to = await fetchFilm(overHttp(['main', 'films', 'one'], false, 'private'), { library: lib, hosts: github.hosts });
+  const to = await fetchProject(overHttp(['main', 'films', 'one'], false, 'private'), { library: lib, hosts: github.hosts });
   assert.equal(to, join(lib, 'one'));
   assert.ok(existsSync(join(to, 'film.html')));
 });
@@ -309,7 +309,7 @@ test('over https: cancelled while downloading, it stops and leaves nothing', asy
   const lib = library();
   const control = new AbortController();
   await assert.rejects(
-    fetchFilm(overHttp(null), { library: lib, hosts: github.hosts, signal: control.signal, onProgress: (p) => { if (p.phase === 'download') control.abort(); } }),
+    fetchProject(overHttp(null), { library: lib, hosts: github.hosts, signal: control.signal, onProgress: (p) => { if (p.phase === 'download') control.abort(); } }),
     (e) => e.code === 'cancelled',
   );
   assert.deepEqual(readdirSync(lib), []);

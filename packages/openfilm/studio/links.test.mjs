@@ -17,14 +17,14 @@ test('a link shows what it names: the workbench of its file is shown, and the cl
   try {
     const root = join(process.env.OPENFILM_LIBRARY, 'Links');
     await mkdir(join(root, 'assets'), { recursive: true });
-    await mkdir(join(root, '.film'), { recursive: true });
+    await mkdir(join(root, '.openfilm'), { recursive: true });
     for (const [name, fill] of [['a', '#486b8e'], ['b', '#8e6b48']]) {
       await writeFile(join(root, 'assets', `${name}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="${fill}"/></svg>`);
     }
     await writeFile(join(root, 'film.html'), filmHtml({
       stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'a', src: 'assets/a.svg', time: [0, 2] }, { id: 'b', src: 'assets/b.svg', time: [0, 2], at: 2 }] }],
     }));
-    await writeFile(join(root, '.film', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'n1', x: 0, y: 0, text: 'First' }, { id: 'n2', x: 2400, y: 1600, text: 'Far' }], edges: [] }));
+    await writeFile(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'n1', x: 0, y: 0, text: 'First' }, { id: 'n2', x: 2400, y: 1600, text: 'Far' }], edges: [] }));
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
@@ -74,20 +74,20 @@ test('a link shows what it names: the workbench of its file is shown, and the cl
 
     /* a node of the canvas's board: the canvas is shown, the node selected and in view */
     await canvasShown(false);
-    await page.evaluate(() => import('openfilm/studio').then((studio) => studio.open('.film/canvas.json#n2')));
+    await page.evaluate(() => import('openfilm/studio').then((studio) => studio.open('.openfilm/canvas.json#n2')));
     await canvasShown(true);
     await nodeSelected('n2');
 
-    /* from the canvas, a clip: the edit is shown again, the clip selected (the app's select-clip, as it was) */
-    await page.evaluate(() => window.studioCommand({ type: 'select-clip', id: 'a', loc: null, seek: true }));
+    /* from the canvas, a clip by its link: the edit is shown again, the clip selected */
+    await page.evaluate(() => window.studioCommand({ type: 'open', link: 'film.html#a' }));
     await canvasShown(false);
     await selected(['a'], 0);
-    /* the app's show-node, as it was: the canvas, on the node */
-    await page.evaluate(() => window.studioCommand({ type: 'show-node', id: 'n1' }));
+    /* a node again, by its link: the canvas, on the node */
+    await page.evaluate(() => window.studioCommand({ type: 'open', link: '.openfilm/canvas.json#n1' }));
     await canvasShown(true);
     await nodeSelected('n1');
-    /* the app's seek from the canvas: the edit, at the moment */
-    await page.evaluate(() => window.studioCommand({ type: 'seek', time: 0.5 }));
+    /* a moment from the canvas: the edit, at the moment */
+    await page.evaluate(() => window.studioCommand({ type: 'open', link: 'film.html#t=0.5' }));
     await canvasShown(false);
     await selected(['a'], 0.5);
     /* what names nothing in the project is let be */

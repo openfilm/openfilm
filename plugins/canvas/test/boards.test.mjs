@@ -13,7 +13,7 @@ test('a canvas keeps notes and project files as nodes, and edges between nodes i
       { id: 'b', x: 400, y: 0, w: 5, path: 'assets/dawn.mp4' },
       { id: 'a', x: 0, y: 0, text: 'same id again' },
       { id: 'c', x: 0, y: 0, path: '../outside.png' },
-      { id: 'd', x: 0, y: 0, path: '.film/canvas.json' },
+      { id: 'd', x: 0, y: 0, path: '.openfilm/canvas.json' },
       { id: 'e', x: Infinity, y: 0, text: 'nowhere' },
       { id: 'f', x: 0, y: 0 },
       null,
@@ -68,7 +68,7 @@ test('a group has a name and a color of the board\'s; a node is in a group only 
   ]);
 });
 
-test('a project keeps its canvas in .film/canvas.json, outside film.html', async () => {
+test('a project keeps its canvas in .openfilm/canvas.json, outside film.html', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-canvas-'));
   try {
     assert.deepEqual(await readCanvas(root), { nodes: [], edges: [] }, 'none yet');
@@ -78,7 +78,7 @@ test('a project keeps its canvas in .film/canvas.json, outside film.html', async
     assert.deepEqual(await readCanvas(root), kept);
     await assert.rejects(writeCanvas(root, 'nope'), /canvas: \{ nodes/);
     /* a file written wrong reads as an empty board */
-    mkdirSync(join(root, '.film'), { recursive: true });
+    mkdirSync(join(root, '.openfilm'), { recursive: true });
     writeFileSync(join(root, CANVAS_FILE), '{ not json');
     assert.deepEqual(await readCanvas(root), { nodes: [], edges: [] });
   } finally {

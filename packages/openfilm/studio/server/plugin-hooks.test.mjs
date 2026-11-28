@@ -21,7 +21,7 @@ const clip = (id, extra = '') => `  <iframe id="${id}" src="${id}.html" at="0"${
 
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'of-hooks-'));
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   mkdirSync(join(root, 'assets'));
   writeFileSync(join(root, 'film.html'), film(clip('title'), '  <video src="assets/shot.mp4" at="2"></video>'));
   writeFileSync(join(root, 'title.html'), 'title');

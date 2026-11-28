@@ -2,7 +2,7 @@
 /**
  * A film's subtitles: what is said in it, line by line, at the film's own times, made from film.html and the
  * transcripts of its media (a WebVTT beside each file, transcripts.mjs). An agent places voices and footage, the person
- * styles the lines (`.film/subtitles.json`) and corrects their words, and Studio draws them over the picture and into
+ * styles the lines (`.openfilm/subtitles.json`) and corrects their words, and Studio draws them over the picture and into
  * exports.
  *
  * Which clips speak: sound and video clips that have a transcript, when they can be heard (not on a muted track,
@@ -26,17 +26,17 @@ import { probe } from 'openfilm/kernel/server/derived';
 import { readProjectFilm } from './film.mjs';
 import { HttpError, json, readJson } from 'openfilm/kernel/server/http';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
-import { filmSubtitleLanguageOf, filmSubtitleLanguagesIn, isFilmSubtitleLanguage, parseFilmSubtitleStyle, sameFilmSubtitleLanguage } from 'openfilm/kernel/server/film-subtitle';
+import { filmSubtitleLanguageOf, filmSubtitleLanguagesIn, isFilmSubtitleLanguage, parseFilmSubtitleStyle, sameFilmSubtitleLanguage } from './film-subtitle.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { inProject } from 'openfilm/kernel/server/files';
 import { alignTranslation, segmentLine, subtitleEnd, umIsWord } from 'openfilm/kernel/server/subtitle-segments';
 import { readTranscript, setLine, transcriptIsCurrent, translationsOf, writeTranscript } from 'openfilm/kernel/server/transcripts';
-import { cssRules, cuePlain, cueSettings, readVtt } from 'openfilm/kernel/captions';
+import { cssRules, cuePlain, cueSettings, readVtt } from '../lib/captions.mjs';
 
 export { spokenLines, stripAudioTags } from 'openfilm/kernel/server/transcripts';
 export { SUBTITLE_SEGMENT_RULES } from 'openfilm/kernel/server/subtitle-segments';
 
-/** @typedef {import('openfilm/kernel/server/film-subtitle').FilmSubtitleCue} FilmSubtitleCue @typedef {import('openfilm/kernel/server/film-subtitle').FilmSubtitleStyle} FilmSubtitleStyle */
+/** @typedef {import('./film-subtitle.mjs').FilmSubtitleCue} FilmSubtitleCue @typedef {import('./film-subtitle.mjs').FilmSubtitleStyle} FilmSubtitleStyle */
 /** @typedef {{ token: string, startSec: number, endSec?: number }} Word */
 /** @typedef {import('openfilm/kernel/server/transcripts').SpokenLine} SpokenLine */
 
@@ -341,7 +341,7 @@ async function outlastsItsFile(root, src) {
 /* ── the person's style ──────────────────────────────────────────────────── */
 
 /**
- * The project's subtitle style (`.film/subtitles.json`), or null when the person never changed it (the editor then
+ * The project's subtitle style (`.openfilm/subtitles.json`), or null when the person never changed it (the editor then
  * starts from the look they used last, or the default). It is the person's look of this project: beside film.html,
  * not in it, so an agent rewriting the film never resets it; each version in the history keeps it (closure.mjs).
  * @param {string} root @returns {Promise<FilmSubtitleStyle | null>}

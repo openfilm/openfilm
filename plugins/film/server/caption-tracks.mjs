@@ -3,15 +3,15 @@
  * Caption tracks (SPEC §1 Captions): a track's `<track kind="captions" src="captions/….vtt">`, its file standard
  * WebVTT on the film's time. Studio reads and writes the file whole for the timeline's caption rows; the agent reads
  * and writes the same file as it is, nothing taught. A project's subtitles from before (its voices' transcripts, shown
- * by the style in `.film/subtitles.json`) become one here: the lines as the film plays them, the style as CSS.
+ * by the style in `.openfilm/subtitles.json`) become one here: the lines as the film plays them, the style as CSS.
  */
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CLIPS_NOTE, SPEECH_NOTE, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from 'openfilm/kernel/captions';
+import { CLIPS_NOTE, SPEECH_NOTE, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
 import { editProjectFilm, readProjectFilm } from './film.mjs';
-import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from 'openfilm/kernel/server/film-subtitle';
+import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
 
 export { subtitleStyleVtt };
 import { FileError, inside } from 'openfilm/kernel/server/files';
@@ -31,13 +31,13 @@ function captionFile(/** @type {string} */ root, /** @type {unknown} */ src) {
  * A caption track's file from subtitles as the film plays them (film ms, word times when known, the speaker when
  * there are several): one cue for each, `c1`, `c2`…, in the region the style places them; noted as made of what is
  * said, with a print of its cues (speechNote), and of `clips` when only theirs (clipsNote).
- * @param {readonly import('openfilm/kernel/server/film-subtitle').FilmSubtitleCue[]} cues
- * @param {import('openfilm/kernel/server/film-subtitle').FilmSubtitleStyle} style
+ * @param {readonly import('./film-subtitle.mjs').FilmSubtitleCue[]} cues
+ * @param {import('./film-subtitle.mjs').FilmSubtitleStyle} style
  * @param {readonly string[] | null} [clips]
  */
 export function subtitlesVtt(cues, style, clips = null) {
   const look = subtitleStyleVtt(style);
-  const text = (/** @type {import('openfilm/kernel/server/film-subtitle').FilmSubtitleCue} */ c) => {
+  const text = (/** @type {import('./film-subtitle.mjs').FilmSubtitleCue} */ c) => {
     const said = c.words?.length ? timedWords(c.text, c.words) : cueEscape(c.text);
     return c.speaker ? `<v ${c.speaker.replace(/>/g, '')}>${said}</v>` : said;
   };
@@ -242,7 +242,7 @@ export async function syncSpeechCaptions(root, { name, label }) {
     const was = speech.vtt;
     /* the person's words are theirs: written again only when they are Studio's, or when what is said now says them
        all (a cut took out a caption's words with its sound) */
-    const words = (/** @type {import('openfilm/kernel/captions').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
+    const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
     if (!untouchedSpeech(was) && words(was) !== words(said)) return {};
     const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
     const next = writeVtt({ ...was, notes: said.notes, styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });

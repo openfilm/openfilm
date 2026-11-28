@@ -27,7 +27,6 @@ import { stillThere } from '@/lib/project-delete';
 import { studioHost } from '@/lib/host';
 import { SourceError, sourcesApi } from '@/lib/project-sources';
 import { LIST_WAIT_MS, within } from '@/lib/projects-page';
-import { readLastSubtitleStyle } from 'openfilm/film';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProjectsView, type LibraryProject } from './ProjectsView';
 import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
@@ -419,10 +418,10 @@ export function ProjectsPopover({
    * A new project in `folderId` (null: the top level), named as Studio names it (Untitled, Untitled 2…), opened at once:
    * it is renamed later. `workbench`: the one it opens on.
    */
-  async function newProject(folderId: string | null, workbench?: 'cut' | 'canvas') {
+  async function newProject(folderId: string | null, workbench?: string) {
     setBusy('creating');
     try {
-      const project = await newProjectIn(folderId, { create: () => api.newProject(t('project.untitled'), readLastSubtitleStyle() ?? undefined), move: folderApi.move });
+      const project = await newProjectIn(folderId, { create: () => api.newProject(t('project.untitled')), move: folderApi.move });
       if (workbench) openOn(project.id, workbench);
       go(project.id, 'creating');
     } catch {
@@ -538,7 +537,7 @@ export function ProjectsPopover({
     <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
   );
   const ways: ProjectStartWays = {
-    busy: busy !== null, onNew: () => void newProject(null, 'cut'), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
+    busy: busy !== null, onNew: () => void newProject(null), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
   };
 
   const content = (

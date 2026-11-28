@@ -10,7 +10,7 @@ import { Trash2 } from 'lucide-react';
 
 import { useT } from 'openfilm/studio/react';
 import { MARKER_COLORS, MARKER_NAME_MAX, MARKER_PAINT, type Marker, type MarkerColor, type PlacedMarker } from '../lib/markers';
-import { formatTimecode } from 'openfilm/film';
+import { formatTimecode } from '@openfilm/film/page';
 
 import type { MarkerLaneView } from './Timeline';
 
@@ -83,7 +83,7 @@ function MarkerCard({ placed, x, y, focusName, actions, onClose }: {
       ref={box}
       tabIndex={-1}
       role="dialog"
-      aria-label={marker.name || t('editorTools.markerUntitled')}
+      aria-label={marker.name || t('plugin.cut.editorTools.markerUntitled')}
       data-popover-panel=""
       data-marker-card={marker.id}
       /* portaled, but React still bubbles its events up to the pin's ruler or clip (which take the press for
@@ -107,8 +107,8 @@ function MarkerCard({ placed, x, y, focusName, actions, onClose }: {
           ref={field}
           defaultValue={marker.name ?? ''}
           maxLength={MARKER_NAME_MAX}
-          aria-label={t('editorTools.markerName')}
-          placeholder={t('editorTools.markerUntitled')}
+          aria-label={t('plugin.cut.editorTools.markerName')}
+          placeholder={t('plugin.cut.editorTools.markerUntitled')}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Enter') { e.preventDefault(); close(); }
@@ -118,15 +118,15 @@ function MarkerCard({ placed, x, y, focusName, actions, onClose }: {
           className="h-[24px] min-w-0 flex-1 rounded-[4px] bg-[var(--bg-panel)] px-1.5 text-[12px] text-[var(--text)] outline-none ring-1 ring-[var(--border)] focus:ring-[var(--accent)]"
         />
       </div>
-      <div className="flex items-center gap-1" role="radiogroup" aria-label={t('editorTools.markerColor')}>
+      <div className="flex items-center gap-1" role="radiogroup" aria-label={t('plugin.cut.editorTools.markerColor')}>
         {MARKER_COLORS.map((c) => (
           <button
             key={c}
             type="button"
             role="radio"
             aria-checked={marker.color === c}
-            aria-label={t(`editorTools.colors.${c}`)}
-            title={t(`editorTools.colors.${c}`)}
+            aria-label={t(`plugin.cut.editorTools.colors.${c}`)}
+            title={t(`plugin.cut.editorTools.colors.${c}`)}
             onClick={() => actions.onChange(marker.id, { color: c })}
             className="flex h-[22px] w-[22px] items-center justify-center rounded-full outline-none transition hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-[var(--accent)] dark:hover:bg-white/10"
           >
@@ -142,7 +142,7 @@ function MarkerCard({ placed, x, y, focusName, actions, onClose }: {
           className="flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[11px] outline-none transition hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-[var(--accent)] dark:hover:bg-white/10"
           style={{ color: 'var(--text-muted)' }}
         >
-          <Trash2 size={12} aria-hidden />{t('editorTools.markerDelete')}
+          <Trash2 size={12} aria-hidden />{t('plugin.cut.editorTools.markerDelete')}
         </button>
       </div>
     </div>
@@ -157,7 +157,7 @@ function MarkerTag({ marker, ms, flip }: { marker: Marker; ms: number; flip: boo
       className="pointer-events-none absolute top-1/2 z-[3] flex h-[14px] items-center gap-1 whitespace-nowrap rounded-[3px] px-[5px] text-[10px] font-medium leading-none tabular-nums shadow-[0_1px_3px_rgba(0,0,0,.35)]"
       style={{ left: 0, background: MARKER_PAINT[marker.color], color: '#111', transform: `translate(${flip ? 'calc(-100% - 9px)' : '9px'}, -50%)` }}
     >
-      <span className="max-w-[160px] truncate">{marker.name || t('editorTools.markerUntitled')}</span>
+      <span className="max-w-[160px] truncate">{marker.name || t('plugin.cut.editorTools.markerUntitled')}</span>
       <span style={{ opacity: 0.65 }}>{formatTimecode(ms, { hours: false })}</span>
     </span>
   );
@@ -339,7 +339,7 @@ export function ClipMarkers({ placed, pxPerMs, height, actions, onSeek }: {
           className="absolute z-[15] cursor-pointer"
           data-clip-marker={p.marker.id}
           style={{ left: p.ms * pxPerMs - 4, top: height - 10, width: 8, height: 9 }}
-          title={`${p.marker.name || t('editorTools.markerUntitled')} · ${formatTimecode(p.ms)}`}
+          title={`${p.marker.name || t('plugin.cut.editorTools.markerUntitled')} · ${formatTimecode(p.ms)}`}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();

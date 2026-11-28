@@ -98,14 +98,14 @@ test('a film\'s closure: its clips, what its pages load, subtitles beside its me
     'vendor/jsm/loaders/GLTF.js': '',
     'renders/f0001.exr': 'frame',
     'render.log': 'log',
-    '.film/settings.json': '{}',
-    '.film/markers.json': '[]',
-    '.film/id': 'x',
-    '.film/cache/frame.jpg': 'jpg',
+    '.openfilm/settings.json': '{}',
+    '.openfilm/markers.json': '[]',
+    '.openfilm/id': 'x',
+    '.openfilm/cache/frame.jpg': 'jpg',
   });
   const closure = await filmClosure(folderView(root));
   assert.deepEqual([...closure.keys()].sort(), [
-    '.film/markers.json', '.film/settings.json',
+    '.openfilm/markers.json', '.openfilm/settings.json',
     'assets/v.mp4', 'assets/v.srt', 'assets/v.vtt', 'assets/v.zh.vtt',
     'film.html', 'fonts/f.woff2', 'fonts/x.woff2', 'img/p one.png', 'look/base.css', 'look/film.css',
     'scenes/a.png', 'scenes/b.png', 'scenes/bg.png', 'scenes/clips/c1.png', 'scenes/clips/hero.mp4',
@@ -116,7 +116,7 @@ test('a film\'s closure: its clips, what its pages load, subtitles beside its me
   ]);
   assert.equal(closure.get('assets/v.mp4'), 5, 'with its size');
   const all = await projectFiles(root);
-  assert.ok(!all.has('.film/id') && all.has('render.log'), 'the folder\'s files, without Studio\'s own');
+  assert.ok(!all.has('.openfilm/id') && all.has('render.log'), 'the folder\'s files, without Studio\'s own');
 });
 
 test('a clip\'s file is the film\'s whatever its name holds: quotes, #, ?, %', async () => {

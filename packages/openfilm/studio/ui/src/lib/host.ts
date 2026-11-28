@@ -446,118 +446,59 @@ export interface HostAgentUsage {
 /** Whose sign-in an agent uses: how (a claude.ai or ChatGPT account, an API key…), and what the program tells of it. */
 export interface HostAgentAccount { method: 'claude.ai' | 'console' | 'api-key' | 'chatgpt' | 'other'; email?: string; org?: string; plan?: string }
 
-/** A box on the picture, in the film's stage pixels (the stage is `stage.w` × `stage.h`, film.html's stage). */
+/** A box on a picture, in its pixels (a plugin's stage: the film's is film.html's). */
 export interface StageBox { x: number; y: number; w: number; h: number }
 
 /**
- * A picture for a reference, for its pill and for the agent. Either `src`, an address the host can load (a clip's own
- * frame or a still on Studio's origin, a data: URL), or `viewer`: what the viewer shows right now, which the host
- * takes itself as it hears of the reference (a screenshot of the viewer). `crop`, when only part of it is meant (a
- * region, a layer), is that part in stage pixels of a picture that shows the whole stage (`stage`).
- *
- * The moment at the playhead, a region and a layer are `viewer` pictures: drawing the whole film on the server for
- * them was slow, and while it drew Studio answered nothing else (an edit waited half a minute). A range and a subtitle
- * line have none: their times and clips say enough.
+ * A picture for a reference, for its pill and for the agent. Either `src`, an address the host can load (a still on
+ * Studio's origin, a data: URL), or `viewer`: what a workbench shows right now, which the host takes itself as it hears
+ * of the reference. `crop`, when only part of it is meant, is that part in pixels of a picture of size `stage`.
  */
 export interface StudioRefImage { src?: string; viewer?: boolean; crop?: StageBox; stage?: { w: number; h: number } }
 
 /**
- * Something the person points at, as the host hears of it. Times are seconds of the film; `id`s are film.html clip
- * ids; `loc` is a clip's place (`film.html#<track>.<clip>`); `track` is film.html's track index (0 = the top one).
+ * Studio's own things the person points at, as its own code names them (lib/own-references makes each a reference;
+ * a plugin's things are references its plugin makes, the film's by the film library):
  *
- *   · clip    a clip on the timeline: its file, its span on the film, its trim (`in`, source seconds) and `speed`
- *   · layer   an element inside a page clip: its words and tag, where it is on the picture at `time` (`box`), and
- *             where it is written (`source`, `file:line` of the page, when Studio knows it)
- *   · region  a box drawn on the picture at `time`: the clips showing there, the words inside it
- *   · time    a moment of the film
- *   · range   a stretch of the film (marked on the timeline's ruler, or with I and O): the clips playing in it
- *   · track   a whole track
- *   · file    a file of the project (the media pane): its path, kind, and length / size when known; when a service
- *             made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model)
- *   · example  an example film (ExamplesGallery), or a part of it (`start`–`end`, a `segment` it names): where it comes
- *             from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app
- *             when the message is sent, if not yet); `canvas` when its folder has the canvas it was made on
- *   · node     a node of the project's canvas (plugins/canvas/src): its id there, what it is (`nodeKind`: note, file,
- *             group, or what it makes: image, video, sfx, music), its words (a note's `text`, a making node's
- *             `prompt`), its file (`path`: a file, or the version a making node shows) and how many versions it made;
- *             a making node's `maker`: the service, model and options it makes with (what the person set on it)
- *   · subtitle a line of the film's subtitles (the subtitle panel), or words picked inside one: their span on the film,
- *             the words, the language they are in when a translation is shown (`lang`), the line's number in the panel
- *             (`index`, from 1), and each word's own span when the transcript has word times (`words`)
- *
+ *   · file     a file of the project (the media pane): its path, kind, and length / size when known; when a service
+ *              made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model)
+ *   · example  an example (the Community's), or a part of it (`start`–`end`, a `segment` it names): where it comes
+ *              from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app when
+ *              the message is sent, if not yet); `files`, the files of it a plugin keeps beside the rest (its board…)
  *   · voice    a voice of the library (the assets drawer's Voices) to speak a voice-over in: its service (`provider`,
- *             named `service`), its `id` there, and how the agent speaks in it now (`via`: the provider `openfilm get tts`
- *             runs, `models`: those it may name; none: not connected yet)
- *
- * `image` is the picture its pill shows and the agent is given (see StudioRefImage): a clip's own frame, the viewer as
- * it is for a moment, a region and a layer, none for a range or a subtitle line.
+ *              named `service`), its `id` there, and how the agent speaks in it now (`via`: the provider `openfilm get tts`
+ *              runs, `models`: those it may name; none: not connected yet)
  */
 export type StudioRef = (
-  | { kind: 'clip'; id: string | null; loc: string | null; label: string; clipKind: string; src: string | null; start: number; end: number; track?: number; in?: number; speed?: number }
-  | { kind: 'layer'; label: string; loc: string | null; clipId: string | null; text: string | null; tag: string | null; time?: number; box?: StageBox; source?: string | null }
-  | { kind: 'region'; time: number; box: StageBox; clipIds: string[]; texts: string[] }
-  | { kind: 'time'; time: number }
-  | { kind: 'range'; start: number; end: number; clipIds: string[] }
-  | { kind: 'track'; track: number; label: string; clipIds: string[] }
   | { kind: 'file'; path: string; fileKind: string; duration?: number; w?: number; h?: number; made?: { prompt?: string; by?: string; model?: string } }
-  | { kind: 'node'; id: string; nodeKind: string; label: string; text?: string; prompt?: string; path?: string; versions?: number; maker?: { via: string; model?: string; opts?: Record<string, string | number | boolean> } }
-  | { kind: 'subtitle'; start: number; end: number; text: string; lang?: string | null; index?: number; words?: Array<{ text: string; start: number; end: number }> }
-  | { kind: 'example'; id: string; title: string; url: string; folder?: string; start?: number; end?: number; segment?: string; description?: string; canvas?: boolean }
+  | { kind: 'example'; id: string; title: string; url: string; folder?: string; start?: number; end?: number; segment?: string; description?: string; files?: Array<{ path: string; plugin: string }> }
   | { kind: 'voice'; provider: string; service: string; id: string; name: string; via: string | null; models: string[]; language?: string | null; description?: string | null }
 ) & { image?: StudioRefImage };
 
 /**
- * The drag type a thing pointed at carries when dragged out of Studio (a clip, a layer, the marked range, a file of the
- * media pane, a thing of a plugin's): a JSON array of references (lib/references). The app's composer takes them as
- * its pills.
+ * The drag type a thing pointed at carries when dragged out of Studio (a thing of a workbench's, a file of the media
+ * pane): a JSON array of references (lib/references). The app's composer takes them as its pills.
  */
 export const STUDIO_REF_TYPE = 'application/x-openfilm-ref';
 
-export interface StudioSelection {
-  projectId: string;
-  /** the playhead, in seconds */
-  time: number;
-  /** the clips selected, then the layer picked inside a page clip, then the subtitle line picked in the subtitle panel */
-  refs: StudioRef[];
-  /** the range marked on the timeline's ruler, when there is one */
-  range?: { start: number; end: number } | null;
-  /** the film's stage, for boxes in stage pixels */
-  stage?: { w: number; h: number };
-}
-
 /**
- * What an app can ask Studio to show: a clip selected (by its film.html id, or its place), a moment, a range briefly lit,
- * a box on the picture shown at its moment, a track, a file of the media pane, a subtitle line (its span marked, the
- * subtitle panel open on it), whatever a link names (`open`).
+ * What an app can ask Studio to show: a file of the media pane, whatever a link names (`open`), a workbench.
  *
- * And what a chat points at, without moving the playhead or changing the selection: `highlight`, the thing a pill the
- * person hovers stands for, lit until the next one (null: none); `draft-refs`, the things the message being written
- * references, in its order (the numbers the agent reads them by), marked with those numbers until the next list
- * (empty: sent or cleared).
+ * And what a chat points at: its pill pressed (`show-reference`), the one under the pointer (`highlight-reference`,
+ * null: none), the references of the message being written, in its order (the numbers the agent reads them by:
+ * `draft-references`, empty: sent or cleared). The shell gives each to the workbenches it is a thing of (studio/hub);
+ * one of Studio's own (a file) is told to every workbench as `highlight`.
  */
 export type StudioCommand =
   | { type: 'show-workbench'; projectId: string; workbench: string }
-  | { type: 'select-clip'; id?: string | null; loc?: string | null; seek?: boolean }
-  | { type: 'seek'; time: number }
-  | { type: 'show-range'; start: number; end: number }
-  | { type: 'show-box'; time: number; box: StageBox }
-  | { type: 'show-track'; track: number }
   | { type: 'show-file'; path: string }
-  /* a node of the canvas: the canvas opened, the node selected and in view */
-  | { type: 'show-node'; id: string }
-  /* a link to a thing of the project (lib/links: `film.html#<clip>`, `film.html#t=12.5`, a file): the workbench that
-     shows its file shown, and showing it */
+  /* a link to a thing of the project (lib/links): the workbench that shows its file shown, and showing it */
   | { type: 'open'; link: string }
-  | { type: 'show-subtitle'; start: number; end: number }
-  /* the app's chat, of a reference (lib/references): its pill pressed (shown where it is), the pill under the pointer
-     (lit there; null: none), the references of the message being written (marked there). The shell gives each to the
-     workbench it is a thing of */
   | { type: 'show-reference'; reference: Reference }
   | { type: 'highlight-reference'; reference: Reference | null }
   | { type: 'draft-references'; references: Reference[] }
-  /* the edit's own, of OpenFilm's own things as Studio names them (the shell's, from the three above) */
+  /* the shell's, to the workbenches: one of Studio's own things the chat points at (null: none) */
   | { type: 'highlight'; ref: StudioRef | null }
-  | { type: 'draft-refs'; refs: StudioRef[] }
   /* the app's chat sends the person to Settings (an agent to set up) */
   | { type: 'settings'; section?: 'agents' | 'providers' }
   /* the app's chat shows the plugins' window (the installed, Discover, or a skill's page) or the projects window's

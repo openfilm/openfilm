@@ -140,7 +140,7 @@ test('a proxy says what it is a proxy of; the one of footage changed since is sw
       return /** @type {string} */ (readyProxy(root, 'assets/big.mp4', 540));
     };
     /* what is kept there but the notes of the proxies' use and of the folder's last sweep */
-    const kept = () => readdirSync(join(root, '.film/cache/proxies')).filter((f) => !f.endsWith('.used') && f !== '.swept');
+    const kept = () => readdirSync(join(root, '.openfilm/cache/proxies')).filter((f) => !f.endsWith('.used') && f !== '.swept');
     shoot(1);
     const first = await made();
     const was = statSync(footage);

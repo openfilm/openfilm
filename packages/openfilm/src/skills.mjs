@@ -764,12 +764,6 @@ export function usableSkills({ home, ...where } = {}) {
   return listSkills(where).filter((s) => !keeps(off, s) && projectSkillAllowed(s, where.project, home) && !revocationOf(s, revoked));
 }
 
-/** OpenFilm's own skills by name, in the order they are listed: how a film is written, its media, its canvas, its motion. */
-export const CORE_SKILLS = Object.freeze(['film', 'media', 'canvas']);
-
-/** Names OpenFilm's own skills had before, read as their names now (`edit`, which became `film`). */
-const RENAMED = Object.freeze(/** @type {Record<string, string>} */ ({ edit: 'film' }));
-
 /**
  * Skills as a package manager resolves dependencies: those `roots` name (each `[by, name]`), then what each of these
  * requires (its `requires`), and so on, from `pool` by name; each once, a skill after those it builds on, in the order
@@ -841,14 +835,12 @@ export function skillGiven(name, { home, project } = {}) {
 const after = (skill) => (skill.requires?.length ? ` (after ${skill.requires.map((n) => `\`${n}\``).join(', ')})` : '');
 
 /**
- * OpenFilm's own skills, in CORE_SKILLS's order: those OpenFilm's plugins bring, each in its plugin's folder
- * (src/plugins.mjs pluginSkillDir), libraries' too (the film's `film`, the media's `media`). With no plugin, none.
+ * OpenFilm's own skills: those OpenFilm's plugins bring, each in its plugin's folder (src/plugins.mjs pluginSkillDir),
+ * libraries' too, in the plugins' order and each plugin's own. With no plugin, none.
  * @returns {Skill[]}
  */
 export function coreSkills() {
-  const rank = (/** @type {Skill} */ s) => (CORE_SKILLS.includes(s.name) ? CORE_SKILLS.indexOf(s.name) : CORE_SKILLS.length);
-  const ofPlugins = PLUGINS.flatMap((p) => p.skills.flatMap((name) => readSkill(pluginSkillDir(p.id, name), 'official') ?? []));
-  return ofPlugins.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return PLUGINS.flatMap((p) => p.skills.flatMap((name) => readSkill(pluginSkillDir(p.id, name), 'official') ?? []));
 }
 
 /**
@@ -868,7 +860,7 @@ export function findSkill(key, where) {
  */
 export function skillsNamed(key, where) {
   const said = key.trim().toLowerCase();
-  const k = RENAMED[said] ?? said;
+  const k = said;
   const had = [...coreSkills(), ...listSkills(where)];
   const all = [...had, ...discoverSkills().filter((d) => !had.some((s) => s.uid === d.uid))];
   const full = /^[a-z0-9-]+[/:][a-z0-9-]+$/.test(k) ? k.replace(':', '/') : null;

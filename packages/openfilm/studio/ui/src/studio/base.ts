@@ -1,9 +1,9 @@
 /**
- * `openfilm/studio/base`: the editor's services a library's page side builds on (the film library's, `openfilm/film`),
+ * `openfilm/studio/base`: the editor's services a library's page side builds on (the film library's, `@openfilm/film/page`),
  * none of which shows or changes a film, so the editor's own code that shows a film can build on that library in turn,
- * and the page loads each once. Studio's routes a plugin asks (`pluginApi`) and those a film asks (`projectCalls`: the
- * project's film as Studio reads it, its pages as text, its media's loudness, what it is missing, a still of a video,
- * its cover, a clip brought from another project), the person's language (`useT`), a tooltip, which browser the page
+ * and the page loads each once. Studio's routes a plugin asks (`pluginApi`) and those of a project's (`projectCalls`: the
+ * project as Studio reads it, its pages as text, its media's loudness, what it is missing, a still of a video, its
+ * cover), the person's language (`useT`), a tooltip, which browser the page
  * runs in, a Library file's address, the transport's jump. What else of the editor such code takes is types, from
  * `openfilm/studio`, which gives all of these too.
  */
@@ -17,6 +17,6 @@ export { libraryUrl } from '@/lib/library-url';
 export { JUMP_FRAMES } from '@/lib/timeline-keys';
 
 export const projectCalls = {
-  film: api.film, readPage: api.readPage, writePage: api.writePage, bringClip: api.bringClip, loudness: api.loudness,
-  mixLoudness: api.mixLoudness, missingMedia: api.missingMedia, setCover: api.setCover, freezeFrame: api.freezeFrame,
+  read: api.read, readPage: api.readPage, writePage: api.writePage, loudness: api.loudness,
+  missingMedia: api.missingMedia, setCover: api.setCover, freezeFrame: api.freezeFrame,
 };

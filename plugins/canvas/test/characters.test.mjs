@@ -61,12 +61,12 @@ test('a character is kept only from pictures inside the project, however a path 
   });
   const root = join(scratch, 'projects', 'a');
   mkdirSync(join(root, 'assets'), { recursive: true });
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   writeFileSync(join(root, 'assets', 'in.png'), 'inside');
-  writeFileSync(join(root, '.film', 'own.png'), 'tools');
+  writeFileSync(join(root, '.openfilm', 'own.png'), 'tools');
   const outside = join(scratch, 'projects', 'out.png');
   writeFileSync(outside, 'outside');
-  for (const path of ['../out.png', String.raw`..\out.png`, 'assets/../../out.png', String.raw`assets\..\..\out.png`, outside, '.film/own.png']) {
+  for (const path of ['../out.png', String.raw`..\out.png`, 'assets/../../out.png', String.raw`assets\..\..\out.png`, outside, '.openfilm/own.png']) {
     await assert.rejects(saveCharacter(root, { name: 'Out', pictures: [{ role: 'face', path }] }), /none of its pictures/, path);
   }
   const kept = await saveCharacter(root, { name: 'In', pictures: [{ role: 'face', path: 'assets/../../out.png' }, { role: 'body', path: 'assets/in.png' }] });

@@ -6,8 +6,9 @@
  *
  * Pure: no React, so `node --test` runs it (lib/saved-insert.test.ts).
  */
-import { freshLink, type EditModel } from 'openfilm/film';
-import { type Op, type SavedGroupClip } from 'openfilm/studio';
+import { freshLink, type EditModel } from '@openfilm/film/page';
+import { type Op } from '@openfilm/film/page';
+import { type SavedGroupClip } from 'openfilm/studio';
 
 /** The edit that puts a saved thing's @keyframes in the film; none when it plays none. */
 export const keyframesOps = (keyframes: Record<string, string> | undefined): Op[] => (keyframes && Object.keys(keyframes).length ? [{ op: 'keyframes', set: keyframes } as Op] : []);

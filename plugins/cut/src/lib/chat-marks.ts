@@ -1,10 +1,10 @@
 /**
- * What the app's chat points at in Studio (lib/host.ts StudioCommand `highlight` and `draft-refs`): the thing a pill
- * hovered there stands for, lit while it is hovered, and the things the message being written references, numbered
- * as the agent will read them ([1], [2], …). Pure, so `node --test` runs it (chat-marks.test.ts).
+ * What the app's chat points at in the edit (the workbench's `hover` and `draft`, and Studio's `highlight` of a file):
+ * the thing a pill hovered there stands for, lit while it is hovered, and the things the message being written
+ * references, numbered as the agent will read them ([1], [2], …). Pure, so `node --test` runs it (chat-marks.test.ts).
  */
 import type { Ref as StudioRef, StageBox } from 'openfilm/studio';
-import type { FilmRange } from 'openfilm/studio';
+import type { FilmRange, FilmRef } from '@openfilm/film/page';
 
 /** A clip as the timeline has it: its film.html id and its place (`film.html#<track>.<clip>`). */
 export interface ClipKey { clipId?: string | null; loc?: string | null }
@@ -37,7 +37,7 @@ export interface ChatPoint {
 const ms = (s: number) => Math.round(s * 1000);
 const NOTHING: ChatPoint = { clip: null, box: null, span: null, track: null, file: null };
 
-export function chatPointOf(ref: StudioRef | null | undefined): ChatPoint | null {
+export function chatPointOf(ref: FilmRef | StudioRef | null | undefined): ChatPoint | null {
   if (!ref) return null;
   switch (ref.kind) {
     case 'clip': return ref.id || ref.loc ? { ...NOTHING, clip: { clipId: ref.id, loc: ref.loc } } : null;
@@ -72,12 +72,17 @@ export interface DraftMarks {
 
 export const NO_DRAFT: DraftMarks = { clips: [], boxes: [] };
 
-export function draftMarksOf(refs: readonly StudioRef[]): DraftMarks {
+/**
+ * `numbers`: each one's number in the message (its place among all its references, from 1); none, its place here. A
+ * reference that is not the film's (null) takes its number and shows nowhere.
+ */
+export function draftMarksOf(refs: ReadonlyArray<FilmRef | null>, numbers?: readonly number[]): DraftMarks {
   if (!refs.length) return NO_DRAFT;
   const clips: Array<{ n: number; clip: ClipKey }> = [];
   const boxes: Array<{ n: number } & BoxAt> = [];
   refs.forEach((ref, i) => {
-    const n = i + 1;
+    const n = numbers?.[i] ?? i + 1;
+    if (!ref) return;
     if (ref.kind === 'clip' && (ref.id || ref.loc)) clips.push({ n, clip: { clipId: ref.id, loc: ref.loc } });
     else if (ref.kind === 'layer' && ref.box && typeof ref.time === 'number') boxes.push({ n, timeMs: ms(ref.time), box: ref.box });
     else if (ref.kind === 'region') boxes.push({ n, timeMs: ms(ref.time), box: ref.box });

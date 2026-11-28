@@ -155,8 +155,8 @@ test('what a canvas made before there was a record says its words and who made i
   const { path: root } = await createProject('Canvas');
   media(root, 'assets/image/a.png', 1);
   media(root, 'assets/image/b.png', 2);
-  mkdirSync(join(root, '.film'), { recursive: true });
-  writeFileSync(join(root, '.film/canvas-made.json'), JSON.stringify({ made: [
+  mkdirSync(join(root, '.openfilm'), { recursive: true });
+  writeFileSync(join(root, '.openfilm/canvas-made.json'), JSON.stringify({ made: [
     { path: 'assets/image/a.png', make: 'image', prompt: 'a red door', via: 'fal', model: 'flux-2', at: 1000 },
     { path: 'assets/image/b.png', make: 'image', prompt: 'a red door', via: 'fal', model: 'flux-2', at: 2000 },
     { path: 'assets/image/gone.png', make: 'image', prompt: 'a blue door', at: 3000 },

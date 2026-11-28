@@ -8,7 +8,7 @@
  * worked out, `0-20`.
  */
 
-import { exactRate, timecodeSeconds } from 'openfilm/film';
+import { exactRate, timecodeSeconds } from '@openfilm/film/page';
 
 /** A value to set, or a change of the value there (each of several selected things changes from its own). */
 export type FieldInput = { set: number } | { rel: '+' | '-' | '*' | '/'; by: number };

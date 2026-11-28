@@ -39,11 +39,11 @@ import { Empty } from './icons';
 import { CategoryMark, useCategoryName, usePluginTabs, withTabs } from './plugin-tabs';
 import { PluginSurface } from '../surfaces';
 import { SourceBadge, sourcesIn, type Source } from './SourceChips';
-import { TextStyleSample } from './TextStyleSample';
-import { useSavedLooks } from '../CaptionPresets';
+import { useSavedLooks } from '@/lib/saved-looks';
 import { arrangedCategories } from '@/lib/library-categories';
-import { PLAIN } from './OnPicture';
-import { isClipMotion } from 'openfilm/film';
+import { PLAIN } from '@/lib/plain-picture';
+import { isClipMotion } from '@/lib/library';
+import { usePart } from '@/studio/parts';
 import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackNames } from './arrangement';
 import { Tooltip } from '../Tooltip';
 import { RecordPane, type Recorder } from '../RecordPane';
@@ -51,14 +51,17 @@ import { useLibraryVoices, type SpeakVoice } from '@/lib/library-voices';
 import { useOtherProjects } from '@/lib/other-projects';
 import { MY_VOICES } from '@/lib/private-voices';
 import { providerName } from '@/lib/providers';
-import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './CaptionsPane';
 import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
-import { CoversPane, type CoversActions, type CoversLine } from './CoversPane';
 import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
 import { GenerationPane } from './GenerationPane';
 import { packEntry, useSocial } from '@/lib/community-social';
 
 type OwnCategory = 'media' | 'voice' | 'captions' | 'cover' | 'coverPicture' | LibraryCategory;
+/* what the shown workbench gives the captions and the covers panes (the frame's `captions` and `covers`), which the
+   plugin that fills them reads (studio/parts `drawer.captions`, `drawer.covers`); of the covers' the drawer reads the
+   looks' categories, its lines */
+type CaptionsActions = unknown;
+type CoversActions = { looks?: { categories?: readonly { id: string; name: Parameters<typeof nameOf>[0] }[] } | null };
 /** One of OpenFilm's own categories, or a plugin's tab (by its plugin's id). */
 type Category = OwnCategory | (string & {});
 /* OpenFilm's order (the person's own in Settings › Advanced, lib/library-categories): the media, the voice-over and the
@@ -215,6 +218,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /** browsed, not used in a film (the Library page): no 本片 or new line, nothing made; "+" opens the Assets on it */
   browse?: boolean;
 }) {
+  /* the captions and the covers panes, as the plugin that makes them gives them (studio/parts) */
+  const CaptionsPane = usePart('drawer.captions');
+  const CoversPane = usePart('drawer.covers');
   const t = useT();
   const lang = useLanguage();
   const index = useLibraryIndex(true);
@@ -1157,8 +1163,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions ? <CaptionsPane actions={captions} source={group as CaptionsSource} /> : null)
-            : cat === 'cover' || cat === 'coverPicture' ? (covers ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group as CoversLine} /> : null)
+          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
+            : cat === 'cover' || cat === 'coverPicture' ? (covers && CoversPane ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group} /> : null)
             : (
             <>
               {/* the person's own voice-over: recording at the top, then cloning their voice (and those cloned) */}
@@ -1415,6 +1421,7 @@ function PresetCard({ item, lang, picked, onPick, onAdd, onDrop }: {
   onPick: () => void; onAdd: () => void; onDrop: () => void;
 }) {
   const t = useT();
+  const TextStyleSample = usePart('library.textSample');
   const { vars } = item;
   const name = nameOf(item.name, lang);
   const text = builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`);
@@ -1424,7 +1431,7 @@ function PresetCard({ item, lang, picked, onPick, onAdd, onDrop }: {
       onDragStart={drag ? (e) => { setResourceDragData(e.dataTransfer, { ...drag, vars }); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; } : undefined}
       onDragEnd={() => clearResourceDrag()} onClick={(e) => { if (e.detail < 2) onPick(); }}>
       <div className={`relative aspect-square overflow-hidden rounded-md ${picked ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-transparent group-hover:ring-[var(--text-faint)]'}`}>
-        <TextStyleSample vars={vars} lang={lang} />
+        {TextStyleSample ? <TextStyleSample vars={vars} lang={lang} /> : null}
         <span className="absolute bottom-1 right-1 flex items-center gap-1">
           <button type="button" aria-label={t('assetDrawer.textDropPreset')} onClick={(e) => { e.stopPropagation(); onDrop(); }}
             className={`${ROUND} hidden bg-black/55 text-white group-hover:grid`}><X size={11} strokeWidth={2.6} /></button>
@@ -1533,6 +1540,7 @@ export function Card({ item, lang, picked, kept, square, here, hover, previewing
   mark?: boolean;
 }) {
   const t = useT();
+  const TextStyleSample = usePart('library.textSample');
   /* Static posters keep the grid from running pages or decoding video before a click. */
   const fit = item.cat === 'sticker' ? 'object-contain' : 'object-cover';
   const name = nameOf(item.name, lang);
@@ -1556,7 +1564,7 @@ export function Card({ item, lang, picked, kept, square, here, hover, previewing
           /* a recording of the Community's media: no picture of its own */
           : item.kind === 'file' && item.media === 'audio' ? <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><AudioLines size={22} aria-hidden /></span>
           /* a sticker whole in its square card (a wide one is not cut at its ends); loaded as it comes into view */
-          : drawn ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : {})} />
+          : drawn ? (TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : {})} /> : null)
           : <img src={posterUrl(item)} alt="" draggable={false} loading="lazy" decoding="async" className={`absolute inset-0 h-full w-full ${fit}`} />}
         {previewing ? (
           <video src={item.kind === 'group' ? templatePreviewUrl(item) : previewUrl(item)} data-library-hover-preview="" autoPlay muted loop playsInline

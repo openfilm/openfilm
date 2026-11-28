@@ -10,7 +10,7 @@
  * public modules (`public`: what the page's import map names for any plugin, workbenches.ts SHARED) with all they are
  * made of. A page file only workbenches reach goes with them when they move (`own`, by workbench, or `shared` by
  * several); one the shell reaches too is the kernel's, and one a workbench imports of it is a door it walks through that
- * must become public (`openfilm/studio`, `openfilm/film`) or move. Code Node runs too (src/, studio/server/) is never a
+ * must become public (`openfilm/studio`, `@openfilm/film/page`) or move. Code Node runs too (src/, studio/server/) is never a
  * workbench's own, wherever it is reached from: a workbench importing it by path walks through a door as well.
  *
  * The rest (src/, studio/server/, studio/*.mjs, bin/): the kernel's files that know the film, those reaching a
@@ -18,7 +18,7 @@
  * importing the film's public names or naming its file in their code ('film.html'), which the film library holds or
  * hooks in (none, since the film's modules left the kernel); and the kernel's files naming a workbench by its id. The
  * editor's page code reaching a plugin's files by path (`pageReadsPlugins`: none; the film's page side is the film
- * library's, plugins/film/src) and the editor's files using the film by its public name (`pageNamesFilm`, `openfilm/film`:
+ * library's, plugins/film/src) and the editor's files using the film by its public name (`pageNamesFilm`, `@openfilm/film/page`:
  * its features that show or change a film). And the plugins' own folders (`plugins/<id>/`): the kernel's files they
  * import by path, which they may not once each is a package of its own.
  *
@@ -40,7 +40,7 @@ const PLUGINS = resolve(PKG, '..', '..', 'plugins');
 const rel = (/** @type {string} */ p) => (p === PLUGINS || p.startsWith(PLUGINS + sep) ? `plugins/${relative(PLUGINS, p)}` : relative(PKG, p)).split(sep).join('/');
 
 /** Every source file under `dir` (no tests, no built files). */
-function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext) {
+function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext, withTests = false) {
   /** @type {string[]} */
   const out = [];
   const walk = (/** @type {string} */ d) => {
@@ -48,7 +48,7 @@ function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext) {
       if (e.name === 'node_modules' || e.name === 'dist' || e.name.startsWith('.')) continue;
       const p = join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (ext.test(e.name) && !/\.test\.[cm]?[jt]sx?$/.test(e.name)) out.push(p);
+      else if (ext.test(e.name) && (withTests || !/\.test\.[cm]?[jt]sx?$/.test(e.name))) out.push(p);
     }
   };
   if (existsSync(dir)) walk(dir);
@@ -153,47 +153,74 @@ const unreached = uiAll.filter((f) => !shell.has(f) && !by.has(f));
 /* the kernel's Node code: its own files, and the commands' module beside Studio (plugin-command.mjs, client.mjs) */
 const kernel = [...sources(join(PKG, 'src'), /\.mjs$/), ...sources(join(PKG, 'studio', 'server'), /\.mjs$/), ...sources(join(PKG, 'bin'), /\.mjs$/),
   ...sources(join(PKG, 'studio'), /\.mjs$/).filter((f) => dirname(f) === join(PKG, 'studio'))];
-/** Whether a file is a plugin's (the repository's plugins/, where the film library's modules are). */
+/* and its page code: the editor's own, whatever reaches it */
+const kernelAll = [...kernel, ...uiAll];
+/** Whether a file is a plugin's (the repository's plugins/). */
 const inPlugins = (/** @type {string} */ file) => file.startsWith(PLUGINS + sep);
-/* or names the film's file in its code ('film.html', a path ending in it), which no import shows */
-const NAMES_FILM = /['"`]film\.html['"`]|\/film\.html\b/;
-/* or imports the film's public names (`openfilm/film`, and those it had: `openfilm/film-core`, `openfilm/film-server`,
-   `openfilm/film-doc`): the same film by another door */
-const FILM_NAMES = /^openfilm\/film(?:-core|-server|-doc)?$/;
-const knowsFilm = kernel.filter((f) => pathsOf(f).some((to) => Boolean(to && inPlugins(to))) || importsOf(f).some((spec) => FILM_NAMES.test(spec))
-  || NAMES_FILM.test(code(f).replace(/^[ \t]*\/\/.*$/gm, '')));
-/* the editor's page code (not a workbench's) reaching a plugin's files by path: none, the film library's page side
-   (plugins/film/src) included, which it reaches by its public name */
-const pageReadsPlugins = [...new Set(uiAll.filter((f) => shell.has(f) || !by.has(f)).flatMap((f) => pathsOf(f).filter((to) => to && inPlugins(to)).map((to) => `${rel(f)} → ${rel(/** @type {string} */ (to))}`)))].sort();
-/* and those using the film by that name (`openfilm/film`): the editor's own features that show or change a film (a
-   version's preview, the library's film panes, the subtitle look a project starts with), which are to be the film
-   library's contributions in turn */
-const pageNamesFilm = uiAll.filter((f) => importsOf(f).some((spec) => spec === 'openfilm/film')).map(rel).sort();
-/* the workbenches' ids that are no everyday word (color, stage and browser are: a CSS property, the film's frame); the
-   cut's is the clipboard's and the film's too (a transition's place), so a line that copies, pastes, names its action
-   or a place is not counted for it */
-const IDS = ['cut', 'canvas'];
-const NAMED = new RegExp(`['"\`](${IDS.join('|')})['"\`]`, 'g');
-const CLIPBOARD = /clipboard|copy|paste|\baction\b|\bplace\b/i;
-const namesWorkbench = [...kernel, ...uiAll.filter((f) => shell.has(f))].flatMap((f) => {
-  const n = readFileSync(f, 'utf8').split('\n').reduce((sum, line) => sum + [...line.matchAll(NAMED)].filter((m) => m[1] !== 'cut' || !CLIPBOARD.test(line)).length, 0);
+/** A file's code: its block comments and its line comments taken out (what it says, not what is said of it). */
+const bare = (/** @type {string} */ file) => code(file).split('\n').map((line) => line.replace(/(^|[\s;,{}()])\/\/.*$/, '$1')).join('\n');
+
+/* what the plugins say of themselves (their manifests): their ids, their workbenches, the files of a project they open
+   and share, and their packages' names; what the kernel is not to name, as the plugins are its to read */
+const pluginFolders = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+const manifestOf = (/** @type {string} */ id) => {
+  try { return JSON.parse(readFileSync(join(PLUGINS, id, 'plugin.json'), 'utf8'))?.extensions?.['dev.openfilm'] ?? {}; } catch { return {}; }
+};
+const packageOf = (/** @type {string} */ id) => {
+  try { return JSON.parse(readFileSync(join(PLUGINS, id, 'package.json'), 'utf8')); } catch { return {}; }
+};
+/* a plugin's files, as their names are written: what it opens and shares that is a plain path (no pattern) */
+const PLUGIN_FILES = [...new Set(pluginFolders.flatMap((id) => [...(manifestOf(id).opens ?? []), ...(manifestOf(id).shares ?? [])])
+  .filter((p) => typeof p === 'string' && !/[*?[\]{}]/.test(p)))].sort();
+const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/* a plugin's file named in code (`'film.html'`, `.openfilm/canvas.json`), a path into a plugin's folder
+   (`plugins/film/`), or a plugin's routes by its id (`/api/plugins/film/`) */
+const NAMES_PLUGIN = new RegExp([
+  ...PLUGIN_FILES.map((f) => `(?<![\\w-])${escape(f)}(?![\\w-])`),
+  `\\bplugins/(?:${pluginFolders.map(escape).join('|')})/`,
+].join('|'), 'm');
+const namesPluginFiles = kernelAll.flatMap((f) => (NAMES_PLUGIN.test(bare(f)) ? [rel(f)] : [])).sort();
+/* the kernel's files reaching a plugin's files by path */
+const reachesPlugins = kernelAll.filter((f) => pathsOf(f).some((to) => Boolean(to && inPlugins(to)))).map(rel).sort();
+/* the kernel's files importing a plugin's package (`@openfilm/<id>`, its page side `@openfilm/film/page`) */
+const PACKAGES = pluginFolders.map((id) => packageOf(id).name).filter((n) => typeof n === 'string');
+const importsPlugins = kernelAll.filter((f) => importsOf(f).some((spec) => PACKAGES.some((name) => spec === name || spec.startsWith(`${name}/`)))).map(rel).sort();
+/* the workbenches by their ids in a string of the kernel's code (`'cut'`); a line that copies, pastes or cuts, or draws
+   on a <canvas>, is not counted (the words are everyday ones there) */
+const IDS = [...new Set(pluginFolders.map((id) => manifestOf(id).workbench).filter((w) => typeof w === 'string' && !['color', 'stage', 'browser'].includes(w)))];
+const NAMED = new RegExp(`['"\`](${IDS.map(escape).join('|')})['"\`]`, 'g');
+const EVERYDAY = /clipboard|copy|paste|\baction\b|\bplace\b|createElement\(|mod\+x/i;
+const namesWorkbench = kernelAll.filter((f) => !f.includes(`${sep}i18n${sep}`)).flatMap((f) => {
+  const n = bare(f).split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].length), 0);
   return n ? [{ file: rel(f), n }] : [];
 }).sort((a, b) => b.n - a.n);
+/* the kernel's tests reaching a plugin's files by path, or its routes by its id: they are the plugin's tests, or the
+   product's (Studio with the plugins it comes with, e2e/) */
+const tests = [...sources(join(PKG, 'src'), /\.test\.[cm]?[jt]sx?$/, true), ...sources(join(PKG, 'studio'), /\.test\.[cm]?[jt]sx?$/, true), ...sources(join(PKG, 'scripts'), /\.test\.[cm]?[jt]sx?$/, true)];
+const testsReachPlugins = tests.filter((f) => pathsOf(f).some((to) => Boolean(to && inPlugins(to))) || NAMES_PLUGIN.test(bare(f))
+  || importsOf(f).some((spec) => PACKAGES.some((name) => spec === name || spec.startsWith(`${name}/`)))).map(rel).sort();
 
-/* ── the plugins' own folders: what of the kernel's insides they import (none, once each is a package of its own) ── */
+/* ── the plugins' own folders: none reaches the kernel's insides, or another plugin's, by path (tests too) ── */
 
-const pluginFolders = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 /** @type {Record<string, string[]>} by plugin, the kernel's files its own code imports by path (a public module, `openfilm/…`, is no path) */
 const pluginImports = {};
+/** @type {Record<string, string[]>} by plugin, the other plugins' files it reaches by path */
+const pluginsReach = {};
 for (const id of pluginFolders) {
-  const own = sources(join(PLUGINS, id), /\.(mjs|js|ts|tsx)$/);
-  const used = new Set(/** @type {string[]} */ ([]));
+  const own = sources(join(PLUGINS, id), /\.(mjs|js|ts|tsx)$/, true);
+  const kernelUsed = new Set(/** @type {string[]} */ ([]));
+  const othersUsed = new Set(/** @type {string[]} */ ([]));
   for (const f of own) {
-    /* the plugins' folder itself is no kernel's either (the stage's lib/stage.js, copied into a project's stage/lib/,
-       names the project's folder as `../../`) */
-    for (const to of pathsOf(f)) if (to && to !== PLUGINS && !to.startsWith(PLUGINS + sep)) used.add(rel(to));
+    for (const to of pathsOf(f)) {
+      if (!to || to === PLUGINS) continue;
+      /* the plugins' folder itself is no kernel's either (the stage's lib/stage.js, copied into a project's stage/lib/,
+         names the project's folder as `../../`) */
+      if (!to.startsWith(PLUGINS + sep)) kernelUsed.add(rel(to));
+      else if (!to.startsWith(join(PLUGINS, id) + sep)) othersUsed.add(rel(to));
+    }
   }
-  if (used.size) pluginImports[id] = [...used].sort();
+  if (kernelUsed.size) pluginImports[id] = [...kernelUsed].sort();
+  if (othersUsed.size) pluginsReach[id] = [...othersUsed].sort();
 }
 
 /* the shell importing a workbench's own code: never (it loads them by name, as any plugin's) */
@@ -209,8 +236,8 @@ const shellIntoWorkbench = [...shell].filter((f) => importsOf(f).some((spec) => 
  */
 export const report = {
   page: { workbenches: page, shared: { files: shared.length, lines: lines(shared) }, shell: { files: shell.size, lines: lines(shell) }, unreached: unreached.length, shellIntoWorkbench },
-  kernel: { knowsFilm: knowsFilm.map(rel).sort(), namesWorkbench, pageReadsPlugins, pageNamesFilm },
-  plugins: { imports: pluginImports },
+  kernel: { reachesPlugins, namesPluginFiles, importsPlugins, namesWorkbench, testsReachPlugins },
+  plugins: { imports: pluginImports, reach: pluginsReach },
 };
 
 /** The baseline the import-boundary test holds to (plugin-boundary.test.mjs): what may be, no more. */
@@ -218,11 +245,8 @@ export const BASELINE = join(PKG, 'scripts', 'plugin-boundary.baseline.json');
 /** What the baseline keeps of a report: the sets that may only shrink. */
 export const allowed = (/** @type {typeof report} */ r) => ({
   doors: Object.fromEntries(r.page.workbenches.map((w) => [w.name, w.doors])),
-  knowsFilm: r.kernel.knowsFilm,
-  pageReadsPlugins: r.kernel.pageReadsPlugins,
-  pageNamesFilm: r.kernel.pageNamesFilm,
   namesWorkbench: Object.fromEntries(r.kernel.namesWorkbench.map((x) => [x.file, x.n])),
-  pluginImports: r.plugins.imports,
+  testsReachPlugins: r.kernel.testsReachPlugins,
 });
 
 const main = resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url);
@@ -238,8 +262,13 @@ if (main && process.argv.includes('--baseline')) {
   out.push(`  the shell reaches ${report.page.shell.files} files, ${report.page.shell.lines} lines; it imports a workbench's own code in ${shellIntoWorkbench.length}`);
   for (const w of page) out.push(`  ${w.name.padEnd(10)} its own: ${String(w.own).padStart(4)} files, ${String(w.ownLines).padStart(6)} lines; doors into the shell's files: ${w.doors.length}`);
   out.push(`  shared by workbenches only: ${report.page.shared.files} files, ${report.page.shared.lines} lines; reached by none: ${unreached.length}`);
-  out.push('', `The kernel's files that read or write the film (${knowsFilm.length}):`, ...report.kernel.knowsFilm.map((f) => `  ${f}`));
+  const list = (/** @type {string} */ title, /** @type {string[]} */ files) => out.push('', `${title} (${files.length}):`, ...files.slice(0, 25).map((f) => `  ${f}`));
+  list('The kernel\'s files reaching a plugin\'s files by path', reachesPlugins);
+  list('The kernel\'s files naming a plugin\'s files, folder or routes', namesPluginFiles);
+  list('The kernel\'s files importing a plugin\'s package', importsPlugins);
   out.push('', `The kernel's files that name a workbench (${namesWorkbench.length}, ${namesWorkbench.reduce((n, x) => n + x.n, 0)} times):`, ...namesWorkbench.slice(0, 25).map((x) => `  ${String(x.n).padStart(3)}  ${x.file}`));
-  out.push('', 'The plugins\' own folders importing the kernel\'s insides:', ...Object.entries(pluginImports).map(([id, files]) => `  ${id.padEnd(10)} ${files.length}: ${files.slice(0, 6).join(', ')}${files.length > 6 ? ', …' : ''}`));
+  list('The kernel\'s tests reaching a plugin', testsReachPlugins);
+  out.push('', 'The plugins\' own folders importing the kernel\'s insides by path:', ...Object.entries(pluginImports).map(([id, files]) => `  ${id.padEnd(10)} ${files.length}: ${files.slice(0, 6).join(', ')}${files.length > 6 ? ', …' : ''}`));
+  out.push('', 'The plugins\' own folders reaching another plugin\'s by path:', ...Object.entries(pluginsReach).map(([id, files]) => `  ${id.padEnd(10)} ${files.length}: ${files.slice(0, 6).join(', ')}${files.length > 6 ? ', …' : ''}`));
   console.log(out.join('\n'));
 }

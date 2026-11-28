@@ -88,13 +88,13 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
 });
 
 test('OpenFilm comes with the cut, the canvas and the browser, and the two libraries they build on', async () => {
-  const { CORE_SKILLS } = await import('./skills.mjs');
+  const { coreSkills } = await import('./skills.mjs');
   /* a library has no switch: what is listed for the person is what can be turned */
   assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true]]);
   assert.deepEqual(PLUGINS.filter((p) => p.library).map((p) => p.id), ['film', 'media']);
   assert.equal(PLUGINS.some((p) => p.soon), false, 'nothing listed that is not made: the Community lists what can be got');
   /* the film's and the media's skills are their libraries': each there while a plugin on needs it */
-  assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), ['film', 'media', 'canvas']);
+  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['media', 'media'], ['canvas', 'canvas']]);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
     [['film', ['film'], []], ['cut', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', [], []]]);
 });

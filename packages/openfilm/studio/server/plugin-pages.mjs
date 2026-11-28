@@ -22,7 +22,7 @@
  * this machine by name (ownHost). Nor can a page here reach the editor: it has neither its key nor its cookie (another
  * site). Plugins are not kept apart from each other: they share this origin's storage, as projects share the film's.
  *
- * A write names a file that could be read (pages.mjs servable: no hidden file or folder such as `.film/` or `.env`, no
+ * A write names a file that could be read (pages.mjs servable: no hidden file or folder such as `.openfilm/` or `.env`, no
  * way out of the folder, not through a link), never a folder, at most MAX_BYTES. `If-Match` with the tag a GET gave
  * takes it only if the file is still that one (412 otherwise); `If-None-Match: *` only if there is none. It is written
  * whole, through a file beside it, and Studio then sees it as it sees an agent's write: merged with the person's edits

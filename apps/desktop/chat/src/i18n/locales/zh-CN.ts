@@ -296,7 +296,7 @@ export const zhCN: Words = {
     deleteBusy: '对话进行中，无法删除',
     deleteTitle: '删除这个对话？',
     deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-    deleteKept: `对话已删除，但有些文件没能移到${TRASH}，仍留在项目的 .film 文件夹里。`,
+    deleteKept: `对话已删除，但有些文件没能移到${TRASH}，仍留在项目的 .openfilm 文件夹里。`,
     more: '更多',
     manageSessions: '管理对话',
     archive: '归档',

@@ -8,7 +8,7 @@
  * the change as lost. Pages that make their classes in code name them in that code, so they are found the same way.
  */
 import { nextOverrides, type OverrideGeometry } from './film-overrides.ts';
-import { filmDocLoc, filmSrcIsPage, type FilmDoc } from 'openfilm/film';
+import { filmDocLoc, filmSrcIsPage, type FilmDoc } from '@openfilm/film/page';
 
 /** The classes a `similar` selector names: `h2.title.big` → title, big. */
 export function similarClasses(selector: string): string[] {

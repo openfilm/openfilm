@@ -9,12 +9,12 @@ const track = { id: 'edit:track:1', owner: 'edit', kind: 'track', label: 'V1', i
 const grade = { id: 'grades/main.cube#node-3', link: 'grades/main.cube#node-3', owner: 'local/grade', kind: 'node', label: 'Warm look', icon: 'data:image/svg+xml,%3Csvg/%3E', facts: 'grade node `node-3` · gain 1.05', card: { title: 'Grade node', rows: [['Gain', '1.05']], text: ['A node of the grade'] } };
 
 test('the block after the message: each number\'s link, then what its plugin says of it, then where its picture is', () => {
-  const text = studioReferencesText([clip, region, track, grade], { pictures: [undefined, '.film/refs/local-abc-2.jpg'] });
+  const text = studioReferencesText([clip, region, track, grade], { pictures: [undefined, '.openfilm/refs/local-abc-2.jpg'] });
   assert.equal(text, `
 
 <studio_references>
 [1](film.html#s3) clip \`s3\` (s3.html) · track 0 · 13.600–18.200 s of the film
-[2](film.html#t=15.4&xywh=576,216,730.4,594) region of the picture at 15.400 s in the 1920x1080 stage · clips s3 · picture: .film/refs/local-abc-2.jpg
+[2](film.html#t=15.4&xywh=576,216,730.4,594) region of the picture at 15.400 s in the 1920x1080 stage · clips s3 · picture: .openfilm/refs/local-abc-2.jpg
 [3] track 1 "V1" · clips v1, v2
 [4](grades/main.cube#node-3) grade node \`node-3\` · gain 1.05
 </studio_references>`);

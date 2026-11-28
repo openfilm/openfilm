@@ -99,12 +99,12 @@ test('a turn\'s model requests are kept beside its log and read back with it', a
   assert.ok(read.file.endsWith('local-m1.jsonl'));
 });
 
-test('a reference\'s picture is kept as .film/refs/<turn>-<n>.jpg, and nothing but a JPEG under a name made here', () => {
+test('a reference\'s picture is kept as .openfilm/refs/<turn>-<n>.jpg, and nothing but a JPEG under a name made here', () => {
   const dir = project();
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-  assert.deepEqual(saveRefImage(dir, 'local:abc123', 2, jpeg), { path: '.film/refs/local-abc123-2.jpg' });
+  assert.deepEqual(saveRefImage(dir, 'local:abc123', 2, jpeg), { path: '.openfilm/refs/local-abc123-2.jpg' });
   assert.deepEqual([...readFileSync(join(refsDir(dir), 'local-abc123-2.jpg'))], [...jpeg]);
-  assert.equal(saveRefImage(dir, 'local:abc123', 3, jpeg.buffer).path, '.film/refs/local-abc123-3.jpg');
+  assert.equal(saveRefImage(dir, 'local:abc123', 3, jpeg.buffer).path, '.openfilm/refs/local-abc123-3.jpg');
   assert.throws(() => saveRefImage(dir, '../../etc', 1, jpeg), /not a turn/);
   assert.throws(() => saveRefImage(dir, 'local:a/b', 1, jpeg), /not a turn/);
   assert.throws(() => saveRefImage(dir, 'local:abc', 0, jpeg), /reference number/);
@@ -113,17 +113,17 @@ test('a reference\'s picture is kept as .film/refs/<turn>-<n>.jpg, and nothing b
   assert.throws(() => saveRefImage(dir, 'local:abc', 1, 'not bytes'), /not a picture/);
 });
 
-test('a pasted file is kept in .film/attachments under its own name, cleaned, and never anywhere else', () => {
+test('a pasted file is kept in .openfilm/attachments under its own name, cleaned, and never anywhere else', () => {
   const dir = project();
   const bytes = new Uint8Array([1, 2, 3]);
-  assert.deepEqual(saveAttachment(dir, 'image.png', bytes), { path: '.film/attachments/image.png' });
+  assert.deepEqual(saveAttachment(dir, 'image.png', bytes), { path: '.openfilm/attachments/image.png' });
   assert.deepEqual([...readFileSync(join(attachmentsDir(dir), 'image.png'))], [1, 2, 3]);
-  assert.equal(saveAttachment(dir, 'image.png', bytes.buffer).path, '.film/attachments/image 2.png', 'a name already there is not written over');
-  assert.equal(saveAttachment(dir, 'image.png', bytes).path, '.film/attachments/image 3.png');
-  assert.equal(saveAttachment(dir, '../../etc/passwd', bytes).path, '.film/attachments/passwd');
-  assert.equal(saveAttachment(dir, '..\\..\\win.ini', bytes).path, '.film/attachments/win.ini');
-  assert.equal(saveAttachment(dir, '.hidden', bytes).path, '.film/attachments/hidden');
-  assert.equal(saveAttachment(dir, '', bytes).path, '.film/attachments/file');
+  assert.equal(saveAttachment(dir, 'image.png', bytes.buffer).path, '.openfilm/attachments/image 2.png', 'a name already there is not written over');
+  assert.equal(saveAttachment(dir, 'image.png', bytes).path, '.openfilm/attachments/image 3.png');
+  assert.equal(saveAttachment(dir, '../../etc/passwd', bytes).path, '.openfilm/attachments/passwd');
+  assert.equal(saveAttachment(dir, '..\\..\\win.ini', bytes).path, '.openfilm/attachments/win.ini');
+  assert.equal(saveAttachment(dir, '.hidden', bytes).path, '.openfilm/attachments/hidden');
+  assert.equal(saveAttachment(dir, '', bytes).path, '.openfilm/attachments/file');
   assert.throws(() => saveAttachment(dir, 'empty.txt', new Uint8Array()), /empty/);
   assert.throws(() => saveAttachment(dir, 'x.txt', 'not bytes'), /empty/);
 });
@@ -232,7 +232,7 @@ test('a log keeps a picture as a file and cuts a very long text; past its most i
   const picture = read.events[1].update.content[0].content;
   assert.equal(picture.data, undefined, 'no bytes in the line');
   assert.equal(picture.bytes, 300 * 1024);
-  assert.match(picture.file, /^\.film\/logs\/images\/[0-9a-f]{40}\.png$/);
+  assert.match(picture.file, /^\.openfilm\/logs\/images\/[0-9a-f]{40}\.png$/);
   assert.ok(existsSync(join(dir, picture.file)));
   const long = read.events[2].update.rawOutput;
   assert.ok(long.length < 70 * 1024 && long.endsWith('more characters not kept]'), 'a 2 MB text cut');
@@ -293,10 +293,10 @@ test('a very long attachment name keeps its ending whole', () => {
   const bytes = new Uint8Array([1, 2, 3]);
   const first = saveAttachment(dir, 'a'.repeat(196) + '.jpeg', bytes).path;
   assert.ok(first.endsWith('.jpeg'), first);
-  assert.ok(first.length <= '.film/attachments/'.length + 200, first);
+  assert.ok(first.length <= '.openfilm/attachments/'.length + 200, first);
   const second = saveAttachment(dir, 'a'.repeat(196) + '.jpeg', bytes).path;
   assert.ok(second.endsWith(' 2.jpeg'), second);
-  assert.ok(second.length <= '.film/attachments/'.length + 200, second);
+  assert.ok(second.length <= '.openfilm/attachments/'.length + 200, second);
 });
 
 /** a project with two conversations: s1's turns, logs, pictures and agent session, and s2's beside them */
@@ -341,22 +341,22 @@ const names = (dir, files) => files.map((f) => relative(dir, f).replace(/\\/g, '
 test('a conversation\'s files are its turns, their logs and pictures, the logs of its unsaved turns, and its own agent sessions', async () => {
   const dir = await twoConversations();
   assert.deepEqual(names(dir, conversationFiles(dir, 's1')), [
-    '.film/chat/agent/2026-11-23T00-00-00-000Z_pi-one.jsonl',
-    '.film/chat/turns/local-a1.json',
-    '.film/logs/local-a1.jsonl',
-    '.film/logs/local-a1.model.jsonl',
-    '.film/logs/local-lost.jsonl',
-    '.film/refs/local-a1-1.jpg',
-    '.film/refs/local-a1-12.jpg',
+    '.openfilm/chat/agent/2026-11-23T00-00-00-000Z_pi-one.jsonl',
+    '.openfilm/chat/turns/local-a1.json',
+    '.openfilm/logs/local-a1.jsonl',
+    '.openfilm/logs/local-a1.model.jsonl',
+    '.openfilm/logs/local-lost.jsonl',
+    '.openfilm/refs/local-a1-1.jpg',
+    '.openfilm/refs/local-a1-12.jpg',
   ], 'not another\'s turn whose id starts the same, an agent session another records too, a file only named like one, the pictures logs share or what was pasted');
   assert.deepEqual(names(dir, conversationFiles(dir, 's2')), [
-    '.film/chat/agent/2026-11-23T00-00-01-000Z_pi-two.jsonl',
-    '.film/chat/turns/local-a1-2.json',
-    '.film/chat/turns/local-b1.json',
-    '.film/logs/local-a1-2.jsonl',
-    '.film/logs/local-lost2.jsonl',
-    '.film/refs/local-a1-2-1.jpg',
-    '.film/refs/local-b1-1.jpg',
+    '.openfilm/chat/agent/2026-11-23T00-00-01-000Z_pi-two.jsonl',
+    '.openfilm/chat/turns/local-a1-2.json',
+    '.openfilm/chat/turns/local-b1.json',
+    '.openfilm/logs/local-a1-2.jsonl',
+    '.openfilm/logs/local-lost2.jsonl',
+    '.openfilm/refs/local-a1-2-1.jpg',
+    '.openfilm/refs/local-b1-1.jpg',
   ]);
   assert.deepEqual(conversationFiles(dir, 'nope'), []);
   assert.deepEqual(conversationFiles(dir, ''), []);
@@ -391,9 +391,9 @@ test('a conversation deleted goes to the trash file by file, a file the trash re
   /* the agent session both recorded is the other's own once the first is gone */
   const all = await deleteConversation(dir, 's2', () => {});
   assert.equal(all.ok, true);
-  assert.deepEqual(names(dir, all.trashed).filter((f) => f.startsWith('.film/chat/agent/')), [
-    '.film/chat/agent/2026-11-23T00-00-01-000Z_pi-two.jsonl',
-    '.film/chat/agent/2026-11-23T00-00-02-000Z_pi-shared.jsonl',
+  assert.deepEqual(names(dir, all.trashed).filter((f) => f.startsWith('.openfilm/chat/agent/')), [
+    '.openfilm/chat/agent/2026-11-23T00-00-01-000Z_pi-two.jsonl',
+    '.openfilm/chat/agent/2026-11-23T00-00-02-000Z_pi-shared.jsonl',
   ]);
   assert.equal(all.trashed.length, 8);
   assert.deepEqual(readSessions(dir).sessions, []);

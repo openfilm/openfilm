@@ -5,12 +5,19 @@
  *
  *   media     a project's media fetched one at a time, as the page reads it (`mediaFetch`, `mediaImage`)
  *   names     the one rule for names and uids (`isName`, `isUid`; src/plugin-rules.mjs)
- *   a film's  the timeline's keys, what the chat names of a film's things, the film's links (as index.ts gives them
- *             beside the film's own, `openfilm/film`)
+ *   words     the person's language: a plugin's own words (`addPluginWords`) and any said (`lookup`)
+ *   for a plugin's page side  the timeline's keys, a file as the chat names it, a length as a clock says it, what
+ *             of the Library a clip's things are (as index.ts gives them)
  */
 export { mediaFetch, mediaImage } from '../lib/media-queue.ts';
 export { isName, isUid } from '../../../../src/plugin-rules.mjs';
 export * from '../lib/timeline-keys.ts';
-export * from '../lib/studio-refs.ts';
-export { filmRefOfLink, referenceOf } from '../lib/own-references.ts';
-export { FILM, filmCommandOf } from '../lib/links.ts';
+export { fileRef, stillUrl } from '../lib/file-refs.ts';
+export { formatDuration } from '../lib/duration.ts';
+export { isClipMotion, libraryBox, BUILT_IN, TEXT_COMPONENT } from '../lib/library.ts';
+import { boxOf, parseLink, timeOf } from '../lib/links.ts';
+/** A link read: its file and what in it, its time and its part of the picture (as index.ts gives them). */
+export const links = { parse: parseLink, time: timeOf, box: boxOf };
+export { addPluginWords, lookup } from '../i18n/index.ts';
+export { references } from '../lib/references.ts';
+export { factsOfProbe, mediaListingOf, resourceKindOf } from '../lib/workspace-resources.ts';

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Listening on this computer: a server of Studio's, of its film origin and its plugins' origin, a sign-in's callback,
+ * Listening on this computer: a server of Studio's, of its projects' origin and its plugins' origin, a sign-in's callback,
  * a render's or a look's film served to its browser. On 127.0.0.1 only, at a port a browser opens.
  */
 

@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Dine ændringer forbliver dine.** Når du ændrer noget inde i et shot i hånden, for eksempel tekst, farve, position eller størrelse, gemmer OpenFilm det i klippets `overrides` i stedet for i sidens kode. Agenten kan skrive siden om, og dine ændringer gælder stadig. Hele formatet står i [SPEC.md](packages/openfilm/SPEC.md).
+**Dine ændringer forbliver dine.** Når du ændrer noget inde i et shot i hånden, for eksempel tekst, farve, position eller størrelse, gemmer OpenFilm det i klippets `overrides` i stedet for i sidens kode. Agenten kan skrive siden om, og dine ændringer gælder stadig. Hele formatet står i [SPEC.md](plugins/film/SPEC.md).
 
 ### Bidrag
 

@@ -13,7 +13,7 @@
  * box. A page that sets no size of its own is laid out at the canvas's: it is given the old canvas as its `size`, so
  * it is scaled as a video is rather than laid out again in the new shape.
  */
-import { customFilmFrame, filmSrcKind, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from 'openfilm/film';
+import { customFilmFrame, filmSrcKind, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from '@openfilm/film/page';
 
 type Size = { w: number; h: number };
 

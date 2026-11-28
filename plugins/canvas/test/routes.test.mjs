@@ -18,8 +18,8 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 const film = join(process.env.OPENFILM_LIBRARY, 'Board');
 mkdirSync(film, { recursive: true });
 writeFileSync(join(film, 'film.html'), '<!doctype html><html><head></head><body></body></html>\n');
-const { setPluginOn } = await import('../../../packages/openfilm/src/plugins.mjs');
-const { startStudio } = await import('../../../packages/openfilm/studio/server/server.mjs');
+const { setPluginOn } = await import('openfilm/plugins');
+const { startStudio } = await import('openfilm/server');
 
 test('the canvas\'s routes answer while its plugin is on', { timeout: 60_000 }, async (t) => {
   const studio = await startStudio({ port: 0, openBrowser: () => {} });

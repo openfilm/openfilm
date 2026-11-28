@@ -89,8 +89,8 @@ export function TemplatePicker({ name, slots, media, used, onImport, onUse, onCl
       <div role="dialog" aria-label={name} className="flex max-h-[min(640px,90vh)] w-[min(760px,92vw)] flex-col overflow-hidden rounded-[10px] bg-[var(--bg-raised)] shadow-[0_18px_60px_rgba(0,0,0,0.55)] ring-1 ring-[var(--border)]">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] px-4">
           <span className="truncate text-[13px] font-semibold text-[var(--text)]">{name}</span>
-          <span className="text-[12px] text-[var(--text-muted)]">{t('template.pickTitle').replace('{n}', String(slots.length))}</span>
-          <button type="button" aria-label={t('template.cancel')} onClick={onClose} className="ml-auto grid h-7 w-7 place-items-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
+          <span className="text-[12px] text-[var(--text-muted)]">{t('plugin.cut.template.pickTitle').replace('{n}', String(slots.length))}</span>
+          <button type="button" aria-label={t('plugin.cut.template.cancel')} onClick={onClose} className="ml-auto grid h-7 w-7 place-items-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
         </div>
         {/* its places, in the order they play */}
         <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-[var(--border)] px-4 py-3">
@@ -106,7 +106,7 @@ export function TemplatePicker({ name, slots, media, used, onImport, onUse, onCl
                   <span className="absolute bottom-1 right-1 rounded-[3px] bg-black/60 px-1 text-[10px] tabular-nums leading-[14px] text-white">{secs(durMs)}</span>
                 </button>
                 {picks[i] ? (
-                  <button type="button" aria-label={t('template.clear')} onClick={() => { setPicks((had) => had.map((p, k) => (k === i ? null : p))); setAt(i); }}
+                  <button type="button" aria-label={t('plugin.cut.template.clear')} onClick={() => { setPicks((had) => had.map((p, k) => (k === i ? null : p))); setAt(i); }}
                     className="absolute -right-1.5 -top-1.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-[var(--bg-raised,#2a2a2a)] text-[var(--text)] ring-1 ring-[var(--border-strong)] hover:bg-[var(--bg-hover)]"><X size={11} /></button>
                 ) : null}
               </div>
@@ -115,11 +115,11 @@ export function TemplatePicker({ name, slots, media, used, onImport, onUse, onCl
         </div>
         {/* the project's own videos and pictures */}
         <div className="min-h-[200px] flex-1 overflow-y-auto px-4 py-3">
-          <div className="mb-2 text-[11.5px] text-[var(--text-muted)]">{t('template.pickHint')}</div>
+          <div className="mb-2 text-[11.5px] text-[var(--text-muted)]">{t('plugin.cut.template.pickHint')}</div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2.5">
             <button type="button" data-picker-import="" disabled={importing} onClick={() => void importOwn()}
               className="grid aspect-square place-items-center rounded-[6px] border border-dashed border-[var(--border-strong)] text-[var(--text-muted)] hover:border-[var(--text-faint)] hover:text-[var(--text)] disabled:opacity-50">
-              <span className="flex flex-col items-center gap-1.5 text-[11.5px]"><ImagePlus size={18} />{t('template.import')}</span>
+              <span className="flex flex-col items-center gap-1.5 text-[11.5px]"><ImagePlus size={18} />{t('plugin.cut.template.import')}</span>
             </button>
             {media.map((f) => {
               const n = count(f.path);
@@ -136,16 +136,16 @@ export function TemplatePicker({ name, slots, media, used, onImport, onUse, onCl
               );
             })}
           </div>
-          {!media.length ? <p className="mt-6 text-center text-[12px] text-[var(--text-muted)]">{t('template.noMedia')}</p> : null}
+          {!media.length ? <p className="mt-6 text-center text-[12px] text-[var(--text-muted)]">{t('plugin.cut.template.noMedia')}</p> : null}
         </div>
         <div className="flex h-14 shrink-0 items-center gap-2 border-t border-[var(--border)] px-4">
           {media.length && !ready ? (
-            <button type="button" data-picker-fill="" onClick={fill} className="h-8 rounded-[6px] bg-[var(--bg-field)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">{t('template.fill')}</button>
+            <button type="button" data-picker-fill="" onClick={fill} className="h-8 rounded-[6px] bg-[var(--bg-field)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">{t('plugin.cut.template.fill')}</button>
           ) : null}
           <span className="text-[11.5px] tabular-nums text-[var(--text-muted)]">{picks.filter(Boolean).length} / {slots.length}</span>
-          <button type="button" onClick={onClose} className="ml-auto h-8 rounded-[6px] px-3 text-[12px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">{t('template.cancel')}</button>
+          <button type="button" onClick={onClose} className="ml-auto h-8 rounded-[6px] px-3 text-[12px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">{t('plugin.cut.template.cancel')}</button>
           <button type="button" data-picker-use="" disabled={!ready} onClick={() => onUse(picks as string[])}
-            className="h-8 rounded-[6px] bg-[var(--accent)] px-4 text-[12px] font-semibold text-black hover:brightness-110 disabled:cursor-default disabled:opacity-40 disabled:hover:brightness-100">{t('template.use')}</button>
+            className="h-8 rounded-[6px] bg-[var(--accent)] px-4 text-[12px] font-semibold text-black hover:brightness-110 disabled:cursor-default disabled:opacity-40 disabled:hover:brightness-100">{t('plugin.cut.template.use')}</button>
         </div>
       </div>
     </div>

@@ -22,8 +22,8 @@ import {
   MoveHorizontal, Replace, RotateCcw, Scissors, Unlink2, Waypoints, X,
 } from 'lucide-react';
 
-import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf, filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from 'openfilm/film';
-import { isFilterLayer, isTextClip, type MotionBlur } from 'openfilm/studio';
+import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf, filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@openfilm/film/page';
+import { isFilterLayer, isTextClip, type MotionBlur } from '@openfilm/film/page';
 import { useT } from 'openfilm/studio/react';
 import { groupDragged, wrapDeg, type GroupDrag } from '../lib/stage-gesture';
 import type { OverrideGeometry } from '../lib/film-overrides';
@@ -424,24 +424,24 @@ function RedesignHint({ t, stage }: { t: T; stage: { w: number; h: number } }) {
   const [open, setOpen] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const shape = filmFrameOf(stage);
-  const ask = t('inspector.redesignAsk').replace('{ratio}', shape === 'native' ? `${stage.w}:${stage.h}` : shape).replace('{size}', `${stage.w}×${stage.h}`);
+  const ask = t('plugin.cut.inspector.redesignAsk').replace('{ratio}', shape === 'native' ? `${stage.w}:${stage.h}` : shape).replace('{size}', `${stage.w}×${stage.h}`);
   React.useEffect(() => { setCopied(false); }, [ask]);
   return (
     <div className="flex flex-col gap-2">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
         className="flex h-7 items-center gap-1.5 self-start rounded-md px-1.5 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
         <MessageSquarePlus size={12} />
-        {t('inspector.redesignOpen')}
+        {t('plugin.cut.inspector.redesignOpen')}
       </button>
       {open ? (
         <div className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-field)] p-2.5">
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-muted)]">{t('inspector.redesignBody')}</p>
+          <p className="text-[10.5px] leading-[15px] text-[var(--text-muted)]">{t('plugin.cut.inspector.redesignBody')}</p>
           <p className="select-text rounded-md bg-[var(--bg-panel)] px-2 py-1.5 text-[11px] leading-[16px] text-[var(--text)]">{ask}</p>
           <button type="button"
             onClick={() => { void navigator.clipboard?.writeText(ask).then(() => setCopied(true), () => {}); }}
             className="flex h-7 items-center justify-center gap-1.5 rounded-md bg-[var(--primary)] text-[11px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
             {copied ? <Check size={12} /> : <Copy size={12} />}
-            {t(copied ? 'inspector.redesignCopied' : 'inspector.redesignCopy')}
+            {t(copied ? 'plugin.cut.inspector.redesignCopied' : 'plugin.cut.inspector.redesignCopy')}
           </button>
         </div>
       ) : null}
@@ -496,16 +496,16 @@ function FilmPanel({
   );
   return (
     <InspectorWorkspace kind="film">
-      <Section id="film-stage" title={t('inspector.stage')}>
+      <Section id="film-stage" title={t('plugin.cut.inspector.stage')}>
         {canvas ? (
           <MenuSelect
-            label={t('inspector.stageShape')}
+            label={t('plugin.cut.inspector.stageShape')}
             value={isFit ? 'original' : preset?.id ?? 'custom'}
             groups={[
               {
                 choices: [
-                  ...(fit ? [{ value: 'original', label: t('viewer.ratioOriginal') }] : []),
-                  ...(preset || isFit ? [] : [{ value: 'custom', label: t('viewer.frameCustom') }]),
+                  ...(fit ? [{ value: 'original', label: t('plugin.cut.viewer.ratioOriginal') }] : []),
+                  ...(preset || isFit ? [] : [{ value: 'custom', label: t('plugin.cut.viewer.frameCustom') }]),
                 ],
               },
               { choices: CANVAS_RATIOS.filter((r) => r.group === 'wide').map((r) => ({ value: r.id, label: canvasRatioLabel(t, r) })) },
@@ -518,51 +518,51 @@ function FilmPanel({
         ) : null}
         <Row>
           {/* dragged, the canvas changes on the picture as the mark moves; kept when it is let go */}
-          <NumField label={t('inspector.width')} prefix="W" value={stage.w} unit="px" step={8} min={CANVAS_SIDE.min} max={CANVAS_SIDE.max} disabled={!canvas}
+          <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={stage.w} unit="px" step={8} min={CANVAS_SIDE.min} max={CANVAS_SIDE.max} disabled={!canvas}
             onCommit={(w) => setSize(canvasSide(w, kept.h), kept.h)} onPreview={(w) => onCanvasPreview?.({ w: canvasSide(w, kept.h), h: kept.h })} onRevert={() => onCanvasPreview?.(null)} />
-          <NumField label={t('inspector.height')} prefix="H" value={stage.h} unit="px" step={8} min={CANVAS_SIDE.min} max={CANVAS_SIDE.max} disabled={!canvas}
+          <NumField label={t('plugin.cut.inspector.height')} prefix="H" value={stage.h} unit="px" step={8} min={CANVAS_SIDE.min} max={CANVAS_SIDE.max} disabled={!canvas}
             onCommit={(h) => setSize(kept.w, canvasSide(h, kept.w))} onPreview={(h) => onCanvasPreview?.({ w: kept.w, h: canvasSide(h, kept.w) })} onRevert={() => onCanvasPreview?.(null)} />
         </Row>
         {/* with clips: the words that ask the agent to lay the film out again for this canvas */}
         {placed ? <RedesignHint t={t} stage={stage} /> : null}
       </Section>
       {rate ? (
-        <Section id="film-rate" title={t('inspector.frameRate')}>
+        <Section id="film-rate" title={t('plugin.cut.inspector.frameRate')}>
           <MenuSelect
-            label={t('inspector.frameRate')}
+            label={t('plugin.cut.inspector.frameRate')}
             value={String(rate.fps)}
             groups={[{ choices: FRAME_RATES.map((r) => ({ value: String(r), label: `${r} fps` })) }]}
             onPick={(v) => rate.onChange(Number(v))}
           />
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t(rate.fromFootage ? 'inspector.frameRateFootage' : 'inspector.frameRateNote')}</p>
+          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t(rate.fromFootage ? 'plugin.cut.inspector.frameRateFootage' : 'plugin.cut.inspector.frameRateNote')}</p>
         </Section>
       ) : null}
       {exportMotionBlur ? (
-        <Section id="export-motion-blur" title={t('inspector.exportMotionBlur')}>
-          <InspectorToggle label={t('inspector.motionBlurEnabled')} on={sampling.enabled} disabled={Boolean(savingSampling)}
+        <Section id="export-motion-blur" title={t('plugin.cut.inspector.exportMotionBlur')}>
+          <InspectorToggle label={t('plugin.cut.inspector.motionBlurEnabled')} on={sampling.enabled} disabled={Boolean(savingSampling)}
             onChange={(enabled) => saveSampling({ ...sampling, enabled })} />
           {sampling.enabled ? <>
-            <NumField word label={t('inspector.motionSamples')} value={sampling.samples} min={2} max={64} disabled={Boolean(savingSampling)}
+            <NumField word label={t('plugin.cut.inspector.motionSamples')} value={sampling.samples} min={2} max={64} disabled={Boolean(savingSampling)}
               onCommit={(samples) => saveSampling({ ...sampling, samples: Math.round(samples) })} />
-            <NumField word label={t('inspector.motionShutter')} value={sampling.shutter} min={0} max={1} step={0.05} disabled={Boolean(savingSampling)}
+            <NumField word label={t('plugin.cut.inspector.motionShutter')} value={sampling.shutter} min={0} max={1} step={0.05} disabled={Boolean(savingSampling)}
               onCommit={(shutter) => saveSampling({ ...sampling, shutter })} />
           </> : null}
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('inspector.exportMotionBlurNote')}</p>
+          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.exportMotionBlurNote')}</p>
         </Section>
       ) : null}
       {film ? (
-        <Section id="film-info" title={t('inspector.filmInfo')}>
+        <Section id="film-info" title={t('plugin.cut.inspector.filmInfo')}>
           <div className="flex flex-col">
-            {info(t('inspector.duration'), formatTimecode(film.durationMs))}
-            {info(t('inspector.tracks'), String(film.tracks))}
-            {info(t('inspector.clipsCount'), String(film.clips))}
+            {info(t('plugin.cut.inspector.duration'), formatTimecode(film.durationMs))}
+            {info(t('plugin.cut.inspector.tracks'), String(film.tracks))}
+            {info(t('plugin.cut.inspector.clipsCount'), String(film.clips))}
           </div>
           {/* the whole film faster or slower, picture and sound in sync (⌘R with nothing selected) */}
           {onRetime && placed ? (
             <button type="button" onClick={onRetime} data-retime-film=""
               className="flex h-7 items-center gap-1.5 self-start rounded-md px-1.5 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
               <Gauge size={12} />
-              {t('retime.open')}
+              {t('plugin.cut.retime.open')}
             </button>
           ) : null}
         </Section>
@@ -571,7 +571,7 @@ function FilmPanel({
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]">
           <MousePointerClick size={15} strokeWidth={1.75} />
         </div>
-        <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--text-faint)]">{t('inspector.empty')}</p>
+        <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.inspector.empty')}</p>
       </div></InspectorCategory>
     </InspectorWorkspace>
   );
@@ -580,8 +580,8 @@ function FilmPanel({
 /* ───────────────────────────── header ───────────────────────────── */
 
 function layerKindLabel(t: T, kind: StageElement['kind']): string {
-  return t(kind === 'text' ? 'inspector.kindText' : kind === 'image' ? 'inspector.kindImage'
-    : kind === 'shape' ? 'inspector.kindShape' : 'inspector.kindBox');
+  return t(kind === 'text' ? 'plugin.cut.inspector.kindText' : kind === 'image' ? 'plugin.cut.inspector.kindImage'
+    : kind === 'shape' ? 'plugin.cut.inspector.kindShape' : 'plugin.cut.inspector.kindBox');
 }
 
 /** What a clip is, by its file (as the media panel names them): the timeline's voice / music / sfx are all a sound. */
@@ -604,12 +604,12 @@ function clipWhat(block: TimelineBlock): ClipWhat {
  */
 function AlignBar({ t, onAlign, onDistribute }: { t: T; onAlign?: (edge: AlignEdge) => void; onDistribute?: (axis: 'x' | 'y') => void }) {
   const items: { edge: AlignEdge; label: string; icon: React.ReactNode }[] = [
-    { edge: 'left', label: t('inspector.alignLeft'), icon: <AlignStartVertical size={ICON} /> },
-    { edge: 'hcenter', label: t('inspector.alignHCenter'), icon: <AlignCenterVertical size={ICON} /> },
-    { edge: 'right', label: t('inspector.alignRight'), icon: <AlignEndVertical size={ICON} /> },
-    { edge: 'top', label: t('inspector.alignTop'), icon: <AlignStartHorizontal size={ICON} /> },
-    { edge: 'vcenter', label: t('inspector.alignVCenter'), icon: <AlignCenterHorizontal size={ICON} /> },
-    { edge: 'bottom', label: t('inspector.alignBottom'), icon: <AlignEndHorizontal size={ICON} /> },
+    { edge: 'left', label: t('plugin.cut.inspector.alignLeft'), icon: <AlignStartVertical size={ICON} /> },
+    { edge: 'hcenter', label: t('plugin.cut.inspector.alignHCenter'), icon: <AlignCenterVertical size={ICON} /> },
+    { edge: 'right', label: t('plugin.cut.inspector.alignRight'), icon: <AlignEndVertical size={ICON} /> },
+    { edge: 'top', label: t('plugin.cut.inspector.alignTop'), icon: <AlignStartHorizontal size={ICON} /> },
+    { edge: 'vcenter', label: t('plugin.cut.inspector.alignVCenter'), icon: <AlignCenterHorizontal size={ICON} /> },
+    { edge: 'bottom', label: t('plugin.cut.inspector.alignBottom'), icon: <AlignEndHorizontal size={ICON} /> },
   ];
   const btn = (key: string, label: string, icon: React.ReactNode, onClick?: () => void) => (
     <Tooltip key={key} label={label}>
@@ -633,8 +633,8 @@ function AlignBar({ t, onAlign, onDistribute }: { t: T; onAlign?: (edge: AlignEd
       ))}
       {onDistribute ? (
         <div className="flex h-[26px] w-[54px] shrink-0 items-center rounded-[5px] bg-[var(--bg-field)] p-px">
-          {btn('dx', t('inspector.distributeH'), <AlignHorizontalDistributeCenter size={ICON} />, () => onDistribute('x'))}
-          {btn('dy', t('inspector.distributeV'), <AlignVerticalDistributeCenter size={ICON} />, () => onDistribute('y'))}
+          {btn('dx', t('plugin.cut.inspector.distributeH'), <AlignHorizontalDistributeCenter size={ICON} />, () => onDistribute('x'))}
+          {btn('dy', t('plugin.cut.inspector.distributeV'), <AlignVerticalDistributeCenter size={ICON} />, () => onDistribute('y'))}
         </div>
       ) : null}
     </div>
@@ -643,7 +643,7 @@ function AlignBar({ t, onAlign, onDistribute }: { t: T; onAlign?: (edge: AlignEd
 
 /** The proportion lock beside W / H. */
 function LockToggle({ t, locked, onChange }: { t: T; locked: boolean; onChange?: (next: boolean) => void }) {
-  const label = locked ? t('inspector.aspectLocked') : t('inspector.aspectFree');
+  const label = locked ? t('plugin.cut.inspector.aspectLocked') : t('plugin.cut.inspector.aspectFree');
   return (
     <Tooltip label={label}>
       <button
@@ -680,7 +680,7 @@ function RefusalBanner({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label={t('inspector.dismiss')}
+          aria-label={t('plugin.cut.inspector.dismiss')}
           className="-mr-1 -mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--text)]"
         >
           <X size={12} />
@@ -923,18 +923,18 @@ function LayerPanel({
       {copies || likeIt ? (
         <InspectorEditable><div className="px-3 pb-2.5">
           <Segmented
-            label={t('inspector.scope')}
+            label={t('plugin.cut.inspector.scope')}
             value={scope}
             onChange={(v) => setScope(v as Scope)}
             options={[
               copies
-                ? { value: 'one', label: t('inspector.scopeOne').replace('{i}', String(element.instance ?? 1)) }
-                : { value: 'one', label: t('inspector.scopeThis') },
-              ...(copies ? [{ value: 'all', label: t('inspector.scopeAll').replace('{n}', String(copies)) }] : []),
+                ? { value: 'one', label: t('plugin.cut.inspector.scopeOne').replace('{i}', String(element.instance ?? 1)) }
+                : { value: 'one', label: t('plugin.cut.inspector.scopeThis') },
+              ...(copies ? [{ value: 'all', label: t('plugin.cut.inspector.scopeAll').replace('{n}', String(copies)) }] : []),
               /* the look of every title like it, in every page that has one (lib/similar-layers); words and places stay each one's */
               ...(likeIt ? [{
-                value: 'similar', title: t('inspector.scopeSimilarHint'),
-                label: likeCount && likeCount > 1 ? t('inspector.scopeSimilarIn').replace('{n}', String(likeCount)) : t('inspector.scopeSimilar'),
+                value: 'similar', title: t('plugin.cut.inspector.scopeSimilarHint'),
+                label: likeCount && likeCount > 1 ? t('plugin.cut.inspector.scopeSimilarIn').replace('{n}', String(likeCount)) : t('plugin.cut.inspector.scopeSimilar'),
               }] : []),
             ]}
           />
@@ -960,11 +960,11 @@ function LayerPanel({
       {element.picture && pictures ? (
         <Section
           id="picture"
-          title={t('inspector.picture')}
+          title={t('plugin.cut.inspector.picture')}
           aside={(
             <span className="flex items-center">
               {element.picture.changed ? (
-                <SectionAction label={t('stageMenu.pictureOwn')} onClick={() => pictures.put(element, null)}>
+                <SectionAction label={t('plugin.cut.stageMenu.pictureOwn')} onClick={() => pictures.put(element, null)}>
                   <RotateCcw size={11} />
                 </SectionAction>
               ) : null}
@@ -975,7 +975,7 @@ function LayerPanel({
           <PictureInput
             src={element.picture.src}
             host={{ pictures: pictures.pictures, ...(pictures.pickFromComputer ? { pickPicture: pictures.pickFromComputer } : {}) }}
-            label={t('inspector.picture')}
+            label={t('plugin.cut.inspector.picture')}
             onPick={(path) => pictures.put(element, path)}
             t={t}
           />
@@ -985,10 +985,10 @@ function LayerPanel({
       {canMove ? (
         <Section
           id="position"
-          title={t('inspector.position')}
+          title={t('plugin.cut.inspector.position')}
           aside={moved ? (
             <SectionAction
-              label={t('inspector.resetPosition')}
+              label={t('plugin.cut.inspector.resetPosition')}
               onClick={() => {
                 onPreviewOverride?.(styleLoc, overrideStyleKeys.length ? { style: override.style } : {});
                 /* reset the geometry only: style overrides stay (Advanced has its own Clear) */
@@ -1002,7 +1002,7 @@ function LayerPanel({
           <AlignBar t={t} onAlign={geo ? alignTo : undefined} />
           <Row>
             <NumField
-              label={geo ? t('inspector.x') : t('inspector.offsetX')}
+              label={geo ? t('plugin.cut.inspector.x') : t('plugin.cut.inspector.offsetX')}
               prefix="X"
               value={geo ? geo.x : ot[0]}
               min={-COORD_LIMIT}
@@ -1013,7 +1013,7 @@ function LayerPanel({
               onCommit={(x) => { void commitOverride({ t: offsetFor(x, null) }); }}
             />
             <NumField
-              label={geo ? t('inspector.y') : t('inspector.offsetY')}
+              label={geo ? t('plugin.cut.inspector.y') : t('plugin.cut.inspector.offsetY')}
               prefix="Y"
               value={geo ? geo.y : ot[1]}
               min={-COORD_LIMIT}
@@ -1027,7 +1027,7 @@ function LayerPanel({
           {geo ? (
             <div className="grid grid-cols-[1fr_1fr_24px] items-center gap-1.5">
               <NumField
-                label={t('inspector.width')}
+                label={t('plugin.cut.inspector.width')}
                 prefix="W"
                 value={geo.w}
                 min={1}
@@ -1038,7 +1038,7 @@ function LayerPanel({
                 onCommit={(w) => { const g = sizeFor(w, null); if (g) void commitOverride(g, PIVOT_TOP_LEFT); }}
               />
               <NumField
-                label={t('inspector.height')}
+                label={t('plugin.cut.inspector.height')}
                 prefix="H"
                 value={geo.h}
                 min={1}
@@ -1053,7 +1053,7 @@ function LayerPanel({
           ) : null}
           <Row>
             <NumField
-              label={t('inspector.rotate')}
+              label={t('plugin.cut.inspector.rotate')}
               prefix={<RotateGlyph />}
               value={geo ? geo.r : override.r ?? 0}
               unit="°"
@@ -1063,7 +1063,7 @@ function LayerPanel({
             />
             {geo ? <span /> : (
               <NumField
-                label={t('inspector.scale')}
+                label={t('plugin.cut.inspector.scale')}
                 prefix={<Maximize2 size={10} />}
                 value={Math.round(osx * 1000) / 10}
                 unit="%"
@@ -1109,13 +1109,13 @@ function LayerPanel({
         look={look}
         t={t}
         fills={[
-          ...(kind === 'text' ? [{ prop: svgText ? 'fill' : 'color', label: svgText ? t('inspector.fill') : t('inspector.color') }] : []),
-          ...(textFilled ? [{ prop: bgProp, label: t('inspector.background'), removable: true }] : []),
-          ...(kind === 'box' && style.backgroundColor != null ? [{ prop: bgProp, label: t('inspector.fill'), removable: true }] : []),
+          ...(kind === 'text' ? [{ prop: svgText ? 'fill' : 'color', label: svgText ? t('plugin.cut.inspector.fill') : t('plugin.cut.inspector.color') }] : []),
+          ...(textFilled ? [{ prop: bgProp, label: t('plugin.cut.inspector.background'), removable: true }] : []),
+          ...(kind === 'box' && style.backgroundColor != null ? [{ prop: bgProp, label: t('plugin.cut.inspector.fill'), removable: true }] : []),
           /* a shape's fill, as its CSS or its own fill="" attribute paints it */
-          ...(kind === 'shape' && (style.fill != null || declaredKeys.has('fill')) ? [{ prop: 'fill', label: t('inspector.fill') }] : []),
+          ...(kind === 'shape' && (style.fill != null || declaredKeys.has('fill')) ? [{ prop: 'fill', label: t('plugin.cut.inspector.fill') }] : []),
         ]}
-        add={kind === 'box' && style.backgroundColor == null ? { prop: bgProp, label: t('inspector.fill'), value: '#ffffff' } : null}
+        add={kind === 'box' && style.backgroundColor == null ? { prop: bgProp, label: t('plugin.cut.inspector.fill'), value: '#ffffff' } : null}
       />
       {kind === 'shape' || svgText ? null : <StrokeSection look={look} t={t} />}
       <EffectsSection look={look} t={t} inner={kind === 'box' || textFilled} />
@@ -1170,14 +1170,14 @@ function PropButton({ element, type, actions, t }: {
   const bound = propOf(list, type, target);
   const words = element.text?.value.replace(/\s+/g, ' ').trim() ?? '';
   const file = picture ? decodeURIComponent(picture.src.split(/[?#]/)[0]!.split('/').pop() ?? '').replace(/\.[^.]+$/, '') : '';
-  const name = type === 'text' ? (words.length > 24 ? `${words.slice(0, 24)}…` : words) || t('inspector.propText')
-    : type === 'image' ? file || t('inspector.picture')
+  const name = type === 'text' ? (words.length > 24 ? `${words.slice(0, 24)}…` : words) || t('plugin.cut.inspector.propText')
+    : type === 'image' ? file || t('plugin.cut.inspector.picture')
       /* a layer named by its tag alone (div) is named by its picture, else its kind */
-      : t('inspector.propShowName').replace('{name}', element.label && element.label !== element.tag ? element.label
+      : t('plugin.cut.inspector.propShowName').replace('{name}', element.label && element.label !== element.tag ? element.label
         : file || (element.kind === 'clip' ? element.label : layerKindLabel(t, element.kind)));
   const label = bound
-    ? t('inspector.propBound').replace('{name}', bound.name)
-    : t(type === 'text' ? 'inspector.propMakeText' : type === 'image' ? 'inspector.propMakePicture' : 'inspector.propMakeShow');
+    ? t('plugin.cut.inspector.propBound').replace('{name}', bound.name)
+    : t(type === 'text' ? 'plugin.cut.inspector.propMakeText' : type === 'image' ? 'plugin.cut.inspector.propMakePicture' : 'plugin.cut.inspector.propMakeShow');
   const make = (): ComponentProp => (type === 'image'
     ? { name, type, kind: picture!.kind, ...target }
     : { name, type, ...target });
@@ -1242,12 +1242,12 @@ function TextSection({
   return (
     <Section
       id="text"
-      title={t('inspector.content')}
+      title={t('plugin.cut.inspector.content')}
       aside={shared || aside ? (
         <span className="flex items-center gap-1.5">
           {shared ? (
             <span className="text-[10.5px] text-[var(--text-faint)]">
-              {t('inspector.mapTextShared').replace('{n}', String(shared))}
+              {t('plugin.cut.inspector.mapTextShared').replace('{n}', String(shared))}
             </span>
           ) : null}
           {aside}
@@ -1256,7 +1256,7 @@ function TextSection({
     >
       <textarea
         value={raw}
-        aria-label={t('inspector.content')}
+        aria-label={t('plugin.cut.inspector.content')}
         onChange={(e) => {
           cancelled.current = false;
           typing.current = true;
@@ -1283,7 +1283,7 @@ function TextSection({
         className={`w-full resize-none rounded-[5px] bg-[var(--bg-field)] px-2 py-1.5 text-[11.5px] leading-[1.5] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent transition hover:ring-[var(--border)] focus:bg-[var(--bg-panel)] focus:ring-[1.5px] focus:ring-[var(--accent)] ${saving ? 'opacity-60' : ''}`}
       />
       <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">
-        {t('inspector.editOnCanvas')}
+        {t('plugin.cut.inspector.editOnCanvas')}
       </p>
     </Section>
   );
@@ -1325,18 +1325,18 @@ function GroupPanel({ geometry, group, layers, onEditLayers, onPlace, t }: {
   }) : null;
   const allText = targets.length > 0 && targets.every((l) => l.kind === 'text' && !isSvgTextTag(l.tag ?? ''));
   return (
-    <InspectorWorkspace kind="multiple" label={t('inspector.multiLayers').replace('{n}', String(group.n))}>
+    <InspectorWorkspace kind="multiple" label={t('plugin.cut.inspector.multiLayers').replace('{n}', String(group.n))}>
       {refusal ? <RefusalBanner message={refusal} onDismiss={() => setRefusal(null)} t={t} /> : null}
-      <Section id="position" title={t('inspector.position')}>
-        <Row>{cell(t('inspector.x'), geometry.x, 'x')}{cell(t('inspector.y'), geometry.y, 'y')}</Row>
-        <Row>{cell(t('inspector.width'), geometry.w, 'w')}{cell(t('inspector.height'), geometry.h, 'h')}</Row>
-        <p className="text-[11px] leading-[16px] text-[var(--text-faint)]">{t('inspector.multiLayersHint')}</p>
+      <Section id="position" title={t('plugin.cut.inspector.position')}>
+        <Row>{cell(t('plugin.cut.inspector.x'), geometry.x, 'x')}{cell(t('plugin.cut.inspector.y'), geometry.y, 'y')}</Row>
+        <Row>{cell(t('plugin.cut.inspector.width'), geometry.w, 'w')}{cell(t('plugin.cut.inspector.height'), geometry.h, 'h')}</Row>
+        <p className="text-[11px] leading-[16px] text-[var(--text-faint)]">{t('plugin.cut.inspector.multiLayersHint')}</p>
       </Section>
       {look ? (
         <>
           {allText ? <TypographySection look={look} t={t} sample={targets[0]?.text?.value ?? ''} /> : null}
           <AppearanceSection look={look} t={t} radius={targets.every((l) => l.kind === 'box' || l.kind === 'image')} />
-          {allText ? <FillSection look={look} t={t} fills={[{ prop: 'color', label: t('inspector.color') }]} /> : null}
+          {allText ? <FillSection look={look} t={t} fills={[{ prop: 'color', label: t('plugin.cut.inspector.color') }]} /> : null}
           {targets.some((l) => l.kind === 'shape') ? null : <StrokeSection look={look} t={t} />}
           <EffectsSection look={look} t={t} inner={targets.every((l) => l.kind === 'box')} />
           <AdjustSection look={look} t={t} />
@@ -1506,7 +1506,7 @@ function ClipPanel({
       ) : null}
       {!editable ? (
         <p className="mx-3 rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2 text-[11px] text-[var(--text-muted)]">
-          {t('inspector.noEdit')}
+          {t('plugin.cut.inspector.noEdit')}
         </p>
       ) : (
         <>
@@ -1603,7 +1603,7 @@ function ClipPanel({
           ) : null}
           {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} commit={commit} /> : null}
           {blockHasVolume(block) ? (
-            <Section id="sound" title={t('inspector.sound')}>
+            <Section id="sound" title={t('plugin.cut.inspector.sound')}>
               <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
             </Section>
           ) : null}
@@ -1620,7 +1620,7 @@ function ClipPanel({
             />
           ) : null}
           {block.src && replaceEntries && block.clipId ? (
-            <Section id="source" title={t('inspector.workspace.source')}>
+            <Section id="source" title={t('plugin.cut.inspector.workspace.source')}>
               <p className="break-all text-[11px] text-[var(--text-muted)]">{block.src}</p>
               <ReplaceButton block={block} entries={replaceEntries} t={t} />
             </Section>
@@ -1679,7 +1679,7 @@ function ReplaceButton({ block, entries, t }: { block: TimelineBlock; entries: (
         className="flex h-6 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-field)] hover:text-[var(--text)]"
       >
         <Replace size={12} />
-        {t('editorTools.replaceButton')}
+        {t('plugin.cut.editorTools.replaceButton')}
       </button>
       {menu ? <ContextMenu x={menu.x} y={menu.y} flipTo={menu.top} align="end" dense items={menu.items} trigger={ref} onClose={() => setMenu(null)} /> : null}
     </>
@@ -1767,16 +1767,16 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
   return (
     <Section
       id="timing"
-      title={t('inspector.timing')}
+      title={t('plugin.cut.inspector.timing')}
       aside={(
-        <div role="radiogroup" aria-label={t('inspector.timeUnit')} className="flex h-5 items-center rounded-[4px] bg-[var(--bg-field)] p-px text-[10px]">
+        <div role="radiogroup" aria-label={t('plugin.cut.inspector.timeUnit')} className="flex h-5 items-center rounded-[4px] bg-[var(--bg-field)] p-px text-[10px]">
           {(['timecode', 'seconds'] as const).map((u) => (
             <button
               key={u}
               type="button"
               role="radio"
               aria-checked={unit === u}
-              title={t(u === 'timecode' ? 'inspector.timeTimecode' : 'inspector.timeSeconds')}
+              title={t(u === 'timecode' ? 'plugin.cut.inspector.timeTimecode' : 'plugin.cut.inspector.timeSeconds')}
               onClick={() => setUnit(u)}
               className={`h-[18px] rounded-[3px] px-1.5 font-medium transition ${unit === u ? 'bg-[var(--bg-panel)] text-[var(--text)]' : 'text-[var(--text-faint)] hover:text-[var(--text)]'}`}
             >
@@ -1789,7 +1789,7 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
       <Row>
         {block.anchor?.move ? (
           <NumField
-            label={t('inspector.at')}
+            label={t('plugin.cut.inspector.at')}
             prefix={<ArrowRightToLine size={11} />}
             value={round3(block.startMs / 1000 - parentSec)}
             min={0}
@@ -1799,7 +1799,7 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
         ) : <span />}
         {block.anchor?.resize === 'end' ? (
           <NumField
-            label={t('inspector.duration')}
+            label={t('plugin.cut.inspector.duration')}
             prefix={<MoveHorizontal size={11} />}
             value={round3(durSec)}
             min={1 / fps}
@@ -1812,7 +1812,7 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
       {trimFrom != null ? (
         <Row>
           <NumField
-            label={t('inspector.inPoint')}
+            label={t('plugin.cut.inspector.inPoint')}
             prefix={<Scissors size={11} />}
             value={round3(reverse ? trimTo : trimFrom)}
             min={reverse ? round3(span) : 0}
@@ -1836,17 +1836,17 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
           onCommit={(next) => commit([{ loc, prop: 'speed', value: next, from: k }])}
         />
       ) : null}
-      {canReverse ? <InspectorToggle label={t('inspector.reverse')} on={reverse} disabled={writingReverse}
+      {canReverse ? <InspectorToggle label={t('plugin.cut.inspector.reverse')} on={reverse} disabled={writingReverse}
         onChange={(next) => { void changeReverse(next); }} /> : null}
       {wholeFile ? (
         <p data-in-point-limit="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
-          {t('inspector.inPointWhole')}
+          {t('plugin.cut.inspector.inPointWhole')}
         </p>
       ) : null}
       {/* why it cannot get slower: the next clip; the magnet would push it along instead */}
       {trimFrom != null && canSpeed && !magnet && minSpeed > FILM_SPEED_MIN ? (
         <p data-speed-limit="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
-          {t('inspector.speedLimit').replace('{n}', String(minSpeed))}
+          {t('plugin.cut.inspector.speedLimit').replace('{n}', String(minSpeed))}
         </p>
       ) : null}
       {trimFrom != null && block.sourceDurMs != null && block.sourceDurMs > 0 && block.anchor?.resize === 'end' && !block.anchor.still ? (
@@ -1941,12 +1941,12 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
               ) : secs(lengthMs)}
             </span>
             {known !== 1 && slide == null ? (
-              <SectionAction label={t('inspector.speedReset')} onClick={() => settle(fit(1))}><RotateCcw size={11} /></SectionAction>
+              <SectionAction label={t('plugin.cut.inspector.speedReset')} onClick={() => settle(fit(1))}><RotateCcw size={11} /></SectionAction>
             ) : null}
           </span>
         )}
       >
-        <span className="flex items-center gap-1"><Gauge size={11} />{label ?? t('inspector.speed')}</span>
+        <span className="flex items-center gap-1"><Gauge size={11} />{label ?? t('plugin.cut.inspector.speed')}</span>
       </SubLabel>
       <div className="grid items-center gap-2" style={{ gridTemplateColumns: 'minmax(0,1fr) 56px' }}>
         <div className="relative pb-[13px]">
@@ -1966,8 +1966,8 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
               max={SPEED_PLACES}
               step={1}
               value={Math.round(pos * SPEED_PLACES)}
-              aria-label={t('inspector.speed')}
-              aria-valuetext={filled ? speedText(shown) : t('inspector.mixed')}
+              aria-label={t('plugin.cut.inspector.speed')}
+              aria-valuetext={filled ? speedText(shown) : t('plugin.cut.inspector.mixed')}
               onChange={(e) => setSlide(fit(speedAtPosition(Number(e.target.value) / SPEED_PLACES)))}
               onPointerDown={(e) => { pressX.current = e.clientX; }}
               /* dragged: written. A click alone moves nothing: the first click of a double-click (back to 1×) must not
@@ -2018,7 +2018,7 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
         <div className="self-start">
           <NumField
             bare
-            label={t('inspector.speed')}
+            label={t('plugin.cut.inspector.speed')}
             value={slide ?? speed}
             unit="×"
             step={0.1}
@@ -2118,7 +2118,7 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: 
       <div
         ref={bar}
         role="group"
-        aria-label={t('inspector.sourceBar')}
+        aria-label={t('plugin.cut.inspector.sourceBar')}
         className="relative h-[22px] rounded-[4px]"
         style={{ background: 'repeating-linear-gradient(90deg, var(--bg-field) 0 14px, transparent 14px 28px), var(--bg-field)' }}
       >
@@ -2127,13 +2127,13 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: 
           onPointerMove={move}
           onPointerUp={end}
           onPointerCancel={() => setDrag(null)}
-          title={t('inspector.slipHint')}
+          title={t('plugin.cut.inspector.slipHint')}
           className={`absolute inset-y-0 touch-none rounded-[4px] bg-[var(--accent-soft)] ${drag?.mode === 'slip' ? 'cursor-grabbing' : 'cursor-grab'}`}
           style={{ left: pct(a), width: pct(b - a), boxShadow: 'inset 0 0 0 2px var(--text)' }}
         >
-          <span onPointerDown={start('head')} onPointerMove={move} onPointerUp={end} title={t(reverse ? 'inspector.trimTail' : 'inspector.trimHead')}
+          <span onPointerDown={start('head')} onPointerMove={move} onPointerUp={end} title={t(reverse ? 'plugin.cut.inspector.trimTail' : 'plugin.cut.inspector.trimHead')}
             className="absolute inset-y-0 -left-1 w-2.5 cursor-ew-resize touch-none" />
-          <span onPointerDown={start('tail')} onPointerMove={move} onPointerUp={end} title={t(reverse ? 'inspector.trimHead' : 'inspector.trimTail')}
+          <span onPointerDown={start('tail')} onPointerMove={move} onPointerUp={end} title={t(reverse ? 'plugin.cut.inspector.trimHead' : 'plugin.cut.inspector.trimTail')}
             className="absolute inset-y-0 -right-1 w-2.5 cursor-ew-resize touch-none" />
         </div>
       </div>
@@ -2150,7 +2150,7 @@ function VolumeField({ value, onCommit, t }: { value: number | Mixed; onCommit: 
   return (
     <>
       <SliderField
-        label={t('inspector.gainDb')}
+        label={t('plugin.cut.inspector.gainDb')}
         value={value === MIXED ? MIXED : volumeToDb(value)}
         min={VOLUME_DB_MIN}
         max={VOLUME_DB_MAX}
@@ -2163,7 +2163,7 @@ function VolumeField({ value, onCommit, t }: { value: number | Mixed; onCommit: 
       {value !== MIXED && value <= 0 ? (
         <button type="button" data-volume-restore="" onClick={() => onCommit(() => 0)}
           className="mt-1 flex items-center gap-1 px-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]">
-          <RotateCcw size={11} />{t('timeline.menuUnmute')}
+          <RotateCcw size={11} />{t('plugin.cut.timeline.menuUnmute')}
         </button>
       ) : null}
     </>
@@ -2207,25 +2207,25 @@ function PageChangesSection({ read, onRemove, t }: {
   }, [read]);
   if (!changes?.list.length) return null;
   const what = (o: FilmOverride) => [
-    o.text != null && t('inspector.pageChangeText'),
-    o.t && t('inspector.pageChangeMoved'),
-    o.s != null && t('inspector.pageChangeScaled'),
-    o.r != null && t('inspector.pageChangeRotated'),
-    o.style && Object.keys(o.style).length && t('inspector.pageChangeStyled'),
+    o.text != null && t('plugin.cut.inspector.pageChangeText'),
+    o.t && t('plugin.cut.inspector.pageChangeMoved'),
+    o.s != null && t('plugin.cut.inspector.pageChangeScaled'),
+    o.r != null && t('plugin.cut.inspector.pageChangeRotated'),
+    o.style && Object.keys(o.style).length && t('plugin.cut.inspector.pageChangeStyled'),
   ].filter(Boolean).join(', ');
   return (
-    <Section id="page-changes" title={t('inspector.pageChanges')}>
+    <Section id="page-changes" title={t('plugin.cut.inspector.pageChanges')}>
       <ul className="flex flex-col gap-1">
         {changes.list.map((o, i) => {
           const lost = changes.lost.includes(o.at ?? '');
           return (
             <li key={`${o.at}#${o.n ?? 0}`} className="flex min-w-0 items-center gap-1.5 text-[11px]">
-              {lost ? <CircleAlert size={12} className="shrink-0 text-[var(--warn)]" aria-label={t('inspector.pageChangeLost')} /> : null}
-              <span className="min-w-0 flex-1 truncate" title={lost ? `${o.at} · ${t('inspector.pageChangeLost')}` : o.at}>
+              {lost ? <CircleAlert size={12} className="shrink-0 text-[var(--warn)]" aria-label={t('plugin.cut.inspector.pageChangeLost')} /> : null}
+              <span className="min-w-0 flex-1 truncate" title={lost ? `${o.at} · ${t('plugin.cut.inspector.pageChangeLost')}` : o.at}>
                 <span className="font-mono text-[var(--text)]">{o.at}{o.n ? ` (${o.n})` : ''}</span>
-                <span className="text-[var(--text-muted)]"> · {lost ? t('inspector.pageChangeLost') : what(o)}</span>
+                <span className="text-[var(--text-muted)]"> · {lost ? t('plugin.cut.inspector.pageChangeLost') : what(o)}</span>
               </span>
-              <SectionAction label={t('inspector.pageChangeRemove')} onClick={() => onRemove(changes.list.filter((_, j) => j !== i))}>
+              <SectionAction label={t('plugin.cut.inspector.pageChangeRemove')} onClick={() => onRemove(changes.list.filter((_, j) => j !== i))}>
                 <X size={12} />
               </SectionAction>
             </li>
@@ -2359,35 +2359,35 @@ function MultiClipPanel({
       {/* the whole of a template of the library picked: the template first */}
       {templateSection?.(blocks)}
       {allPlaced ? (
-        <Section id="position" title={t('inspector.position')}>
+        <Section id="position" title={t('plugin.cut.inspector.position')}>
           <AlignBar t={t} onAlign={alignTo} {...(allPlaced.length >= 3 ? { onDistribute: distribute } : {})} />
           <Row>
-            <NumField label={t('inspector.x')} prefix="X" value={bounds ? round1(bounds.x) : MIXED} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stage.w }}
+            <NumField label={t('plugin.cut.inspector.x')} prefix="X" value={bounds ? round1(bounds.x) : MIXED} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stage.w }}
               onCommit={(x) => { if (bounds) groupEdit({ dx: x - bounds.x }); }} />
-            <NumField label={t('inspector.y')} prefix="Y" value={bounds ? round1(bounds.y) : MIXED} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stage.h }}
+            <NumField label={t('plugin.cut.inspector.y')} prefix="Y" value={bounds ? round1(bounds.y) : MIXED} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stage.h }}
               onCommit={(y) => { if (bounds) groupEdit({ dy: y - bounds.y }); }} />
           </Row>
           <div className="grid grid-cols-[1fr_1fr_24px] items-center gap-1.5">
-            <NumField label={t('inspector.width')} prefix="W" value={bounds ? round1(bounds.w) : MIXED} min={1} max={COORD_LIMIT} ctx={{ percent: stage.w }}
+            <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={bounds ? round1(bounds.w) : MIXED} min={1} max={COORD_LIMIT} ctx={{ percent: stage.w }}
               onCommit={(w) => { if (bounds) scaleBounds(w / bounds.w); }} />
-            <NumField label={t('inspector.height')} prefix="H" value={bounds ? round1(bounds.h) : MIXED} min={1} max={COORD_LIMIT} ctx={{ percent: stage.h }}
+            <NumField label={t('plugin.cut.inspector.height')} prefix="H" value={bounds ? round1(bounds.h) : MIXED} min={1} max={COORD_LIMIT} ctx={{ percent: stage.h }}
               onCommit={(h) => { if (bounds) scaleBounds(h / bounds.h); }} />
             <LockToggle t={t} locked />
           </div>
           <Row>
-            <NumField label={t('inspector.rotate')} prefix={<RotateGlyph />} value={common((p) => p.value.rotate)} unit="°"
+            <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={common((p) => p.value.rotate)} unit="°"
               onCommit={(_, apply) => commit(boxEdits((p) => ({ rotate: wrapDeg(apply(p.value.rotate)) })))} />
             <span />
           </Row>
         </Section>
       ) : null}
       {speeds ? (
-        <Section id="speed" title={t('inspector.speed')}>
+        <Section id="speed" title={t('plugin.cut.inspector.speed')}>
           <SpeedField
             key={speeds.id}
             t={t}
             id={speeds.id}
-            label={t('inspector.speedMany').replace('{n}', String(speeds.count))}
+            label={t('plugin.cut.inspector.speedMany').replace('{n}', String(speeds.count))}
             speed={speeds.speed}
             min={speeds.ripple ? FILM_SPEED_MIN : Math.max(FILM_SPEED_MIN, speeds.floor)}
             lengthMs={speeds.spanMs}
@@ -2398,12 +2398,12 @@ function MultiClipPanel({
             })}
           />
           <p data-speed-many="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
-            {t(speeds.ripple ? 'inspector.speedManyRipple' : 'inspector.speedManyHeld')}
-            {speeds.skipped ? ` ${t('inspector.speedManySkipped').replace('{n}', String(speeds.skipped))}` : ''}
+            {t(speeds.ripple ? 'plugin.cut.inspector.speedManyRipple' : 'plugin.cut.inspector.speedManyHeld')}
+            {speeds.skipped ? ` ${t('plugin.cut.inspector.speedManySkipped').replace('{n}', String(speeds.skipped))}` : ''}
           </p>
           {!speeds.ripple && speeds.floor > FILM_SPEED_MIN ? (
             <p data-speed-limit="" className="px-0.5 text-[10.5px] leading-snug text-[var(--text-faint)]">
-              {t('inspector.speedLimit').replace('{n}', String(speeds.floor))}
+              {t('plugin.cut.inspector.speedLimit').replace('{n}', String(speeds.floor))}
             </p>
           ) : null}
         </Section>
@@ -2429,7 +2429,7 @@ function MultiClipPanel({
         </>
       ) : null}
       {volumeAll ? (
-        <Section id="sound" title={t('inspector.sound')}>
+        <Section id="sound" title={t('plugin.cut.inspector.sound')}>
           <VolumeField value={volume} t={t} onCommit={(apply) => commit(volumeEdits(blocks, apply))} />
         </Section>
       ) : null}
@@ -2459,11 +2459,11 @@ function FadeSection({ t, blocks, fades, commit }: { t: T; blocks: readonly Time
   }));
   const longest = Math.min(...blocks.map((b) => (b.endMs - b.startMs) / 1000));
   return (
-    <Section id="fades" title={t('inspector.fades')}>
+    <Section id="fades" title={t('plugin.cut.inspector.fades')}>
       <Row>
-        <NumField label={t('inspector.fadeIn')} word value={common(0)} min={0} max={round3(longest)} step={1 / fps} unit="s"
+        <NumField label={t('plugin.cut.inspector.fadeIn')} word value={common(0)} min={0} max={round3(longest)} step={1 / fps} unit="s"
           ctx={{ time: true, fps }} onCommit={(_, apply) => set(0, apply)} />
-        <NumField label={t('inspector.fadeOut')} word value={common(1)} min={0} max={round3(longest)} step={1 / fps} unit="s"
+        <NumField label={t('plugin.cut.inspector.fadeOut')} word value={common(1)} min={0} max={round3(longest)} step={1 / fps} unit="s"
           ctx={{ time: true, fps }} onCommit={(_, apply) => set(1, apply)} />
       </Row>
     </Section>
@@ -2485,9 +2485,9 @@ function TransitionPanel({ t, pick }: { t: T; pick: TransitionPick }) {
   return (
     <InspectorWorkspace kind="transition">
       {refusal ? <RefusalBanner message={refusal} onDismiss={() => setRefusal(null)} t={t} /> : null}
-      <Section id="transition" title={t('inspector.transition')}>
+      <Section id="transition" title={t('plugin.cut.inspector.transition')}>
         <Row>
-          <NumField label={t('inspector.transitionLength')} word value={round3(pick.durationMs / 1000)} min={1 / fps} step={1 / fps} unit="s"
+          <NumField label={t('plugin.cut.inspector.transitionLength')} word value={round3(pick.durationMs / 1000)} min={1 / fps} step={1 / fps} unit="s"
             ctx={{ time: true, fps }}
             onCommit={(n) => { void pick.onDuration(Math.round(n * 1000)).then((failed) => setRefusal(failed)); }} />
           <span />
@@ -2496,7 +2496,7 @@ function TransitionPanel({ t, pick }: { t: T; pick: TransitionPick }) {
           className="mt-1 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border text-[11.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
           style={{ borderColor: 'var(--border)' }}>
           <X size={12} aria-hidden />
-          {t('inspector.transitionRemove')}
+          {t('plugin.cut.inspector.transitionRemove')}
         </button>
       </Section>
     </InspectorWorkspace>
@@ -2566,16 +2566,16 @@ function ClipPositionSection({
   return (
     <Section
       id="position"
-      title={t('inspector.position')}
+      title={t('plugin.cut.inspector.position')}
       aside={placed || onAnimate ? (
         <span className="flex items-center">
           {onAnimate ? (
-            <SectionAction label={t('inspector.animate')} onClick={onAnimate}>
+            <SectionAction label={t('plugin.cut.inspector.animate')} onClick={onAnimate}>
               <Waypoints size={11} />
             </SectionAction>
           ) : null}
           {placed ? (
-            <SectionAction label={t('inspector.resetTransform')} onClick={() => onCommit([{ loc, prop: 'box', value: home }])}>
+            <SectionAction label={t('plugin.cut.inspector.resetTransform')} onClick={() => onCommit([{ loc, prop: 'box', value: home }])}>
               <RotateCcw size={11} />
             </SectionAction>
           ) : null}
@@ -2584,16 +2584,16 @@ function ClipPositionSection({
     >
       <AlignBar t={t} onAlign={alignTo} />
       <Row>
-        <NumField label={t('inspector.x')} prefix="X" value={geometry.x} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind(xPart)} />
-        <NumField label={t('inspector.y')} prefix="Y" value={geometry.y} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind(yPart)} />
+        <NumField label={t('plugin.cut.inspector.x')} prefix="X" value={geometry.x} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind(xPart)} />
+        <NumField label={t('plugin.cut.inspector.y')} prefix="Y" value={geometry.y} min={-COORD_LIMIT} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind(yPart)} />
       </Row>
       <div className="grid grid-cols-[1fr_1fr_24px] items-center gap-1.5">
-        <NumField label={t('inspector.width')} prefix="W" value={geometry.w} min={1} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind((w) => sizePart('w', w))} />
-        <NumField label={t('inspector.height')} prefix="H" value={geometry.h} min={1} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind((h) => sizePart('h', h))} />
+        <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={geometry.w} min={1} max={COORD_LIMIT} ctx={{ percent: stageW }} {...bind((w) => sizePart('w', w))} />
+        <NumField label={t('plugin.cut.inspector.height')} prefix="H" value={geometry.h} min={1} max={COORD_LIMIT} ctx={{ percent: stageH }} {...bind((h) => sizePart('h', h))} />
         <LockToggle t={t} locked={lockedNow} {...(page ? {} : { onChange: setLocked })} />
       </div>
       <Row>
-        <NumField label={t('inspector.rotate')} prefix={<RotateGlyph />} value={value.rotate} unit="°" {...bind((rotate) => ({ rotate: wrapDeg(rotate) }))} />
+        <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={value.rotate} unit="°" {...bind((rotate) => ({ rotate: wrapDeg(rotate) }))} />
         <span />
       </Row>
     </Section>

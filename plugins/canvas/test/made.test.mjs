@@ -57,9 +57,9 @@ test('a version made with `openfilm get` is noted with the service, model and wo
   const root = mkdtempSync(join(tmpdir(), 'of-made-'));
   try {
     mkdirSync(join(root, 'assets/image'), { recursive: true });
-    mkdirSync(join(root, '.film'), { recursive: true });
+    mkdirSync(join(root, '.openfilm'), { recursive: true });
     writeFileSync(join(root, 'assets/image/c.png'), 'c');
-    writeFileSync(join(root, '.film/media-made.json'), JSON.stringify({ version: 1, made: {
+    writeFileSync(join(root, '.openfilm/media-made.json'), JSON.stringify({ version: 1, made: {
       'f1-0123456789abcdef0123456789abcdef': { path: 'assets/image/c.png', verb: 'image', at: 1, via: 'openfilm', by: 'OpenFilm', model: 'gpt-image-new', args: { prompt: 'as a cartoon' }, refs: [], ask: 'a' },
     } }));
     await writeCanvas(root, { nodes: [{ id: 'm', x: 0, y: 0, make: 'image', prompt: '', via: 'openfilm', model: 'gpt-image-old', versions: ['assets/image/c.png'] }], edges: [] });

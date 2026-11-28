@@ -38,7 +38,7 @@
  * Anything else in `mask-image` (written by hand, or by an agent) is a custom mask: shown as such, never rewritten,
  * the raw CSS (Advanced) has it.
  */
-import { fadeCss, fadeOf, filterParts, isMaskStroke, MASK_STROKE_ID, type Fade } from 'openfilm/film';
+import { fadeCss, fadeOf, filterParts, isMaskStroke, MASK_STROKE_ID, type Fade } from '@openfilm/film/page';
 
 export type MaskShape = 'linear' | 'mirror' | 'ellipse' | 'rect' | 'star' | 'heart';
 export const MASK_SHAPES: readonly MaskShape[] = ['linear', 'mirror', 'ellipse', 'rect', 'star', 'heart'];

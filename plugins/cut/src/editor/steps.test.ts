@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps, EditError } from '../../../film/server/ops.mjs';
-import type { Film, Op } from '../../../../packages/openfilm/studio/ui/src/api';
+import { applyOps, EditError } from '@openfilm/film';
+import type { Film, Op } from '@openfilm/film/page';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps.ts';
 import { inverse } from './undo.ts';
 

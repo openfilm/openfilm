@@ -1,6 +1,6 @@
 // @ts-check
 import { readFileSync } from 'node:fs';
-import { cssRules, readVtt } from 'openfilm/kernel/captions';
+import { cssRules, readVtt } from '../lib/captions.mjs';
 import { inProject } from 'openfilm/kernel/server/files';
 
 /** Static caption pictures change only when a cue enters or leaves. All boundaries are on the same frame grid

@@ -1,6 +1,6 @@
 // @ts-check
 import { installedFontFile } from 'openfilm/kernel/server/fonts';
-import { cueLayout } from 'openfilm/kernel/captions';
+import { cueLayout } from '../lib/captions.mjs';
 
 /** @typedef {{ css: Record<string, string>, align?: string, settings?: string, render?: boolean }} CaptionLook */
 /** @typedef {{ name: string, path: string }} DraftFont */

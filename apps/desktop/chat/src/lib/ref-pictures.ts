@@ -1,6 +1,6 @@
 /**
  * The pictures of a message's references, for its agent: each the frame Studio gave the reference (only the part
- * pointed at, for a region or a layer), as a JPEG kept in the project (.film/refs/<turn>-<n>.jpg, which the message
+ * pointed at, for a region or a layer), as a JPEG kept in the project (.openfilm/refs/<turn>-<n>.jpg, which the message
  * names) and, for an agent that takes pictures, sent with the message.
  */
 import { app, type Reference, type ReferenceImage } from '@/app-bridge';

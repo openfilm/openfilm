@@ -8,7 +8,7 @@ import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm
 import {
   basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,
-} from 'openfilm/film';
+} from '@openfilm/film/page';
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
    Closed ones stay closed while Studio runs, the project or the page opened again or not (its exports are this
@@ -38,7 +38,7 @@ export interface ExportTrayHandle {
  */
 export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void }>(function ExportTray({ projectId, onError }, ref) {
   const t = useT();
-  const fileAction = (run: Promise<void>) => { void run.catch(() => onError?.(t('exportTray.fileGone'))); };
+  const fileAction = (run: Promise<void>) => { void run.catch(() => onError?.(t('plugin.cut.exportTray.fileGone'))); };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
@@ -61,7 +61,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const pct = current ? overallPercent(current) : null;
   const currentPhase = current ? phaseLabel(current, t) : '';
   const exportStage = pct == null && running.length
-    ? currentPhase || t(running.some(cancelling) ? 'exportTray.cancelling' : 'exportTray.queued') : null;
+    ? currentPhase || t(running.some(cancelling) ? 'plugin.cut.exportTray.cancelling' : 'plugin.cut.exportTray.queued') : null;
   React.useEffect(() => {
     studioHost?.tabs?.report({ exporting: pct == null ? share : pct / 100, exportStage });
   }, [share, pct, exportStage]);
@@ -125,7 +125,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
           if (!jobIsActive(j)) return j;
           const known = there.get(j.id);
           if (known) return known;
-          return { ...j, status: 'failed', phase: null, etaMs: null, cancelling: false, error: t('exportTray.studioStopped'), finishedAt: Date.now() };
+          return { ...j, status: 'failed', phase: null, etaMs: null, cancelling: false, error: t('plugin.cut.exportTray.studioStopped'), finishedAt: Date.now() };
         }));
       }).catch(() => {});
     });
@@ -139,8 +139,8 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const ended = active.length ? null : endedHeadline(visible, t);
 
   const headline = ended ? ended.text
-    : stopping === active.length ? t('exportTray.cancelling')
-      : t('exportTray.running').replace('{n}', String(active.length - stopping));
+    : stopping === active.length ? t('plugin.cut.exportTray.cancelling')
+      : t('plugin.cut.exportTray.running').replace('{n}', String(active.length - stopping));
   const badge = pct != null ? `${pct}%` : exportStage || visible.length;
   const detail = currentPhase || exportStage;
   const statusLabel = [headline, detail === headline ? '' : detail, pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
@@ -170,7 +170,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
             <button
               type="button"
               onClick={() => { const closed = new Set(jobs.map((j) => j.id)); keepClosed(projectId, closed); setDismissed(closed); setOpen(false); }}
-              aria-label={t('exportTray.close')}
+              aria-label={t('plugin.cut.exportTray.close')}
               className="rounded-md p-1 text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
             >
               <X size={14} />
@@ -189,15 +189,15 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                     onClick={() => cancel(job)}
                     className="shrink-0 rounded-md px-1.5 py-0.5 text-[11.5px] text-[var(--text-muted)] transition enabled:hover:bg-[var(--bg-hover)] enabled:hover:text-[var(--err)] disabled:cursor-default disabled:opacity-50"
                   >
-                    {t('exportTray.cancel')}
+                    {t('plugin.cut.exportTray.cancel')}
                   </button>
                 ) : job.status === 'done' && job.outputs[0] ? (
                   <span className="flex shrink-0 items-center gap-0.5">
                     <button
                       type="button"
                       onClick={() => fileAction(openExport(projectId, job.id))}
-                      title={t('exportTray.open')}
-                      aria-label={t('exportTray.open')}
+                      title={t('plugin.cut.exportTray.open')}
+                      aria-label={t('plugin.cut.exportTray.open')}
                       className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                     >
                       <Play size={13} />
@@ -223,7 +223,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   );
 });
 
-const phaseLabel = (job: ExportJob, t: (key: string) => string) => t(`exportTray.phase.${job.phase ?? 'preparing'}`);
+const phaseLabel = (job: ExportJob, t: (key: string) => string) => t(`plugin.cut.exportTray.phase.${job.phase ?? 'preparing'}`);
 
 /** The whole export's progress, 0 to 99 while it runs (100 is done). */
 function overallPercent(job: ExportJob) {
@@ -257,11 +257,11 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
   const drawing = job.framesTotal > 0 && job.framesDone > 0 && job.framesDone < job.framesTotal;
   const preparing = !job.framesDone && (job.phase == null || job.phase === 'preparing');
   const finishing = job.framesTotal > 0 && job.framesDone >= job.framesTotal;
-  const status = stalled ? t('exportTray.stalled')
+  const status = stalled ? t('plugin.cut.exportTray.stalled')
     : preparing ? phaseLabel(job, t)
-      : finishing ? t('exportTray.almostDone')
-        : t('exportTray.exporting');
-  const left = drawing ? (job.etaMs != null ? t('exportTray.remaining').replace('{time}', formatDuration(job.etaMs)) : t('exportTray.estimating')) : '';
+      : finishing ? t('plugin.cut.exportTray.almostDone')
+        : t('plugin.cut.exportTray.exporting');
+  const left = drawing ? (job.etaMs != null ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(job.etaMs)) : t('plugin.cut.exportTray.estimating')) : '';
   const details = [
     job.framesTotal ? `${job.framesDone}/${job.framesTotal}` : '',
     job.rate ? `${job.rate.toFixed(job.rate < 10 ? 1 : 0)} fps` : '',
@@ -270,7 +270,7 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
   ].filter(Boolean).join(' · ');
   return (
     <div className="mt-2" title={details || undefined}>
-      {job.software ? <p className="mb-1.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('exportTray.software')}</p> : null}
+      {job.software ? <p className="mb-1.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.software')}</p> : null}
       <div className="flex items-baseline justify-between gap-2 tabular-nums">
         <span className="text-[20px] font-semibold leading-none text-[var(--text)]">{pct}%</span>
         <span className="text-[11.5px] text-[var(--text-muted)]">{left}</span>
@@ -281,7 +281,7 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
       </div>
       <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
         <span role="status" data-export-phase={job.phase ?? 'preparing'} className={stalled ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}>{status}</span>
-        <span className="shrink-0 text-[var(--text-faint)]">{t('exportTray.elapsed').replace('{time}', formatDuration(elapsed))}</span>
+        <span className="shrink-0 text-[var(--text-faint)]">{t('plugin.cut.exportTray.elapsed').replace('{time}', formatDuration(elapsed))}</span>
       </div>
     </div>
   );
@@ -290,10 +290,10 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
 function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; t: (k: string) => string }) {
   const [whole, setWhole] = React.useState(false);
   if (cancelling) {
-    return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('exportTray.cancelling')}</p>;
+    return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.exportTray.cancelling')}</p>;
   }
   if (job.status === 'waiting') {
-    return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('exportTray.queued')}</p>;
+    return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.exportTray.queued')}</p>;
   }
   if (job.status === 'running') return <RunningLine job={job} t={t} />;
   if (job.status === 'done') {
@@ -302,20 +302,20 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
     const opaque = job.alpha != null && !job.alpha.any;
     return (
       <>
-        {opaque && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('exportTray.notTransparent')}</p>}
-        {job.draftsRefused ? <p className="mt-0.5 break-words text-[11.5px] leading-snug text-[var(--warn)]">{t('exportTray.draftsRefused').replace('{folder}', job.draftsRefused)}</p> : null}
+        {opaque && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.notTransparent')}</p>}
+        {job.draftsRefused ? <p className="mt-0.5 break-words text-[11.5px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.draftsRefused').replace('{folder}', job.draftsRefused)}</p> : null}
         <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-faint)]" title={job.outputs.join('\n')}>
-          {[job.outputs.length === 1 ? basenameOf(job.outputs[0]!) : t('exportTray.files').replace('{n}', String(job.outputs.length)),
-            job.bytes ? formatBytes(job.bytes) : '', took ? t('exportTray.took').replace('{time}', took) : ''].filter(Boolean).join(' · ')}
+          {[job.outputs.length === 1 ? basenameOf(job.outputs[0]!) : t('plugin.cut.exportTray.files').replace('{n}', String(job.outputs.length)),
+            job.bytes ? formatBytes(job.bytes) : '', took ? t('plugin.cut.exportTray.took').replace('{time}', took) : ''].filter(Boolean).join(' · ')}
         </p>
       </>
     );
   }
   if (job.status === 'cancelled') {
-    return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('exportTray.cancelled')}</p>;
+    return <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.exportTray.cancelled')}</p>;
   }
   /* a long failure is cut to three lines: a click (or the pointer resting on it) shows all of it */
-  const error = job.diskFull ? t('exportTray.diskFull') : job.error || t('exportTray.failed');
+  const error = job.diskFull ? t('plugin.cut.exportTray.diskFull') : job.error || t('plugin.cut.exportTray.failed');
   return (
     <p
       role="button"

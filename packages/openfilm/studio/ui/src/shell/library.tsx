@@ -23,12 +23,12 @@ import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
 import type { Plugin } from '@/lib/plugins';
 import { OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
-import { matchesRule, searchWordsOf, useFilmAssets, useLibraryShelf } from '@/lib/library-meta';
+import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
 import { Star, Upload } from 'lucide-react';
 import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
-import { fileRef, stillUrl } from '@/lib/studio-refs';
+import { fileRef, stillUrl } from '@/lib/file-refs';
 import type { MediaListing, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
@@ -239,12 +239,12 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       (id) => switchMedia(`library:collection:${id}`)), { id: 'lib-sep', separator: true } as const] : []),
   ];
   /* what of the library this film has taken: the Library's files in it, the film's files from it (marked both ways) */
-  const film = useFilmAssets(projectId, scopedListing);
+  const film = useProjectAssets(projectId, scopedListing);
   const kindWord = (file: WorkspaceResource) => file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
   const libraryBadge = (file: WorkspaceResource) => {
     const stars = savedListing.meta[file.path]?.rating ?? 0;
     const said = stars ? `${kindWord(file)} · ${'★'.repeat(stars)}` : kindWord(file);
-    return film.inFilm.has(file.path) ? `${t('assetDrawer.mediaProject')} · ${said}` : said;
+    return film.inProject.has(file.path) ? `${t('assetDrawer.mediaProject')} · ${said}` : said;
   };
   /* the film's files that came from the Library: said so on their tiles */
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;

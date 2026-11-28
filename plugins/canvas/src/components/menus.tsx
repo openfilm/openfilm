@@ -72,28 +72,28 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
   const kind = (k: Exclude<SpawnKind, 'cut'>): Row => {
     const Icon = k === 'note' ? TypeIcon : k === 'music' ? MAKE_ICON.sfx : MAKE_ICON[k];
     /* a sound is one node (music or a sound effect, by its model): "Audio" */
-    const label = k === 'note' ? t('canvas.kinds.note') : k === 'music' ? t('canvas.make.audio') : t(`canvas.make.${k}`);
+    const label = k === 'note' ? t('plugin.canvas.canvas.kinds.note') : k === 'music' ? t('plugin.canvas.canvas.make.audio') : t(`plugin.canvas.canvas.make.${k}`);
     return { key: `kind:${k}`, label, icon: <Icon size={MENU_ICON} />, run: () => onKind(k) };
   };
-  const upload: Row = { key: 'upload', label: t('canvas.menu.upload'), icon: <Upload size={MENU_ICON} />, run: onUpload };
-  const fromAssets: Row = { key: 'assets', label: t('canvas.menu.fromAssets'), icon: <Images size={MENU_ICON} />, run: () => { setView('files'); setActive(0); }, more: true };
+  const upload: Row = { key: 'upload', label: t('plugin.canvas.canvas.menu.upload'), icon: <Upload size={MENU_ICON} />, run: onUpload };
+  const fromAssets: Row = { key: 'assets', label: t('plugin.canvas.canvas.menu.fromAssets'), icon: <Images size={MENU_ICON} />, run: () => { setView('files'); setActive(0); }, more: true };
   const fileRows: Row[] = files.filter((f) => f.kind !== 'other' && (match(f.name) || match(f.path))).slice(0, MENU_FILES).map((f) => {
     const Icon = KIND_ICON[f.kind];
     return { key: `file:${f.path}`, label: f.name, icon: <Icon size={MENU_ICON} />, run: () => onFile(f) };
   });
   const templateRows: Row[] = templates.filter((tp) => match(tp.name)).map((tp) => ({
     key: `template:${tp.id}`, label: tp.name, icon: <LayoutTemplate size={MENU_ICON} />, run: () => onTemplate(tp),
-    ...(tp.builtIn ? { badge: t('canvas.menu.builtIn') } : { remove: () => onRemoveTemplate(tp) }),
+    ...(tp.builtIn ? { badge: t('plugin.canvas.canvas.menu.builtIn') } : { remove: () => onRemoveTemplate(tp) }),
   }));
-  const sections: Array<{ title: string; rows: Row[] }> = view === 'files' ? [{ title: t('canvas.menu.fromAssets'), rows: fileRows }]
-    : view === 'templates' ? [{ title: t('canvas.menu.templates'), rows: templateRows }]
-      : menu.from?.side === 'source' ? [{ title: t('canvas.menu.fromNode'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) }]
-        : menu.from?.side === 'target' ? [{ title: t('canvas.menu.intoNode'), rows: [upload, fromAssets, kind('note'), kind('image')].filter((r) => match(r.label)) }]
+  const sections: Array<{ title: string; rows: Row[] }> = view === 'files' ? [{ title: t('plugin.canvas.canvas.menu.fromAssets'), rows: fileRows }]
+    : view === 'templates' ? [{ title: t('plugin.canvas.canvas.menu.templates'), rows: templateRows }]
+      : menu.from?.side === 'source' ? [{ title: t('plugin.canvas.canvas.menu.fromNode'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) }]
+        : menu.from?.side === 'target' ? [{ title: t('plugin.canvas.canvas.menu.intoNode'), rows: [upload, fromAssets, kind('note'), kind('image')].filter((r) => match(r.label)) }]
           : [
-            { title: t('canvas.menu.nodes'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) },
-            { title: t('canvas.menu.resources'), rows: [upload, fromAssets].filter((r) => match(r.label)) },
+            { title: t('plugin.canvas.canvas.menu.nodes'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) },
+            { title: t('plugin.canvas.canvas.menu.resources'), rows: [upload, fromAssets].filter((r) => match(r.label)) },
             /* searching: the project's files and the templates too */
-            ...(needle ? [{ title: t('canvas.menu.fromAssets'), rows: fileRows.slice(0, 8) }, { title: t('canvas.menu.templates'), rows: templateRows }] : []),
+            ...(needle ? [{ title: t('plugin.canvas.canvas.menu.fromAssets'), rows: fileRows.slice(0, 8) }, { title: t('plugin.canvas.canvas.menu.templates'), rows: templateRows }] : []),
           ];
   const flat = sections.flatMap((s) => s.rows);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -117,12 +117,12 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
     : { left, top };
   let n = -1;
   /* the first part's title heads the menu, and typed into searches */
-  const head = sections[0]?.title ?? t('canvas.menu.nodes');
+  const head = sections[0]?.title ?? t('plugin.canvas.canvas.menu.nodes');
   return (
     <div ref={ref} data-canvas-add-menu className={`${MENU} fixed z-[200] overflow-hidden`} style={{ ...place, width: MENU_WIDTH }}>
       <label className="flex min-h-[var(--menu-row-h)] items-center gap-[var(--menu-gap)] px-[var(--menu-row-px)]">
         {view === 'kinds' ? null : (
-          <button type="button" aria-label={t('canvas.menu.back')} onClick={() => { setView('kinds'); setActive(0); }}
+          <button type="button" aria-label={t('plugin.canvas.canvas.menu.back')} onClick={() => { setView('kinds'); setActive(0); }}
             className="-ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--menu-muted)] hover:text-[var(--menu-text)]">
             <ChevronLeft size={15} />
           </button>
@@ -157,7 +157,7 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
                   {row.badge ? <span className="of-menu-hint">{row.badge}</span> : null}
                   {row.more ? <ChevronRight aria-hidden /> : null}
                   {row.remove && i === active ? (
-                    <span role="button" tabIndex={-1} aria-label={t('canvas.removeTemplate')} title={t('canvas.removeTemplate')}
+                    <span role="button" tabIndex={-1} aria-label={t('plugin.canvas.canvas.removeTemplate')} title={t('plugin.canvas.canvas.removeTemplate')}
                       onClick={(event) => { event.stopPropagation(); row.remove!(); }}
                       className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]">
                       <X size={12} />
@@ -168,7 +168,7 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
             })}
           </div>
         ))}
-        {flat.length ? null : <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('canvas.nothing')}</div>}
+        {flat.length ? null : <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('plugin.canvas.canvas.nothing')}</div>}
       </div>
     </div>
   );

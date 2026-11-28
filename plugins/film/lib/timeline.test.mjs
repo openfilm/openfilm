@@ -402,7 +402,7 @@ test('an editor\'s preview asks for a video clip\'s file with the part the clip 
   /** @type {(string | null)[]} the part each request for the video's picture said */
   const asked = [];
   const site = await serve(dir, { swap: (file, query) => {
-    if (file.endsWith('clip.mp4') && !query?.has('film-sound')) asked.push(query?.get('of-time') ?? null);
+    if (file.endsWith('clip.mp4') && !query?.has('sound')) asked.push(query?.get('of-time') ?? null);
     return null;
   } });
   const browser = await launch();
@@ -1279,7 +1279,7 @@ test('look\'s check and a render of a film of many video clips: the same t draws
   /* a check that failed keeps what it drew for CI to upload: the two pictures of the t that differed */
   if (r.ok === false && process.env.OPENFILM_TEST_ARTIFACTS) {
     const kept = join(process.env.OPENFILM_TEST_ARTIFACTS, 'many-video-clips');
-    cpSync(join(dir, '.film/cache/look'), kept, { recursive: true });
+    cpSync(join(dir, '.openfilm/cache/look'), kept, { recursive: true });
     writeFileSync(join(kept, 'look.txt'), `${r.lines.join('\n')}\n`);
   }
   assert.notEqual(r.ok, false, r.lines.join('\n'));

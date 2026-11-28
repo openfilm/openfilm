@@ -9,7 +9,7 @@
  *   @keyframes rect--var-copies { 0% { --copies: 5 } 100% { --copies: 27; } }
  *   overrides='[{"at":":root","style":{"animation":"rect--var-copies 5s linear both"}}]'
  */
-import { cssList, EASES, type FilmOverride, type Key } from 'openfilm/film';
+import { cssList, EASES, type FilmOverride, type Key } from '@openfilm/film/page';
 import { nextOverrides, overrideOf } from './film-overrides.ts';
 
 /** A variable's keyframes, its numbers in one unit (`px`, `deg`, `%`, or none). */

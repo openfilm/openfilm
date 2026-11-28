@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Tvoje izmjene ostaju tvoje.** Kad nešto unutar kadra promijeniš ručno, recimo tekst, boju, poziciju ili veličinu, OpenFilm to sprema u `overrides` klipa, a ne u kod stranice. Agent može prepisati stranicu, a tvoje izmjene i dalje važe. Cijeli format je opisan u [SPEC.md](packages/openfilm/SPEC.md).
+**Tvoje izmjene ostaju tvoje.** Kad nešto unutar kadra promijeniš ručno, recimo tekst, boju, poziciju ili veličinu, OpenFilm to sprema u `overrides` klipa, a ne u kod stranice. Agent može prepisati stranicu, a tvoje izmjene i dalje važe. Cijeli format je opisan u [SPEC.md](plugins/film/SPEC.md).
 
 ### Doprinos
 

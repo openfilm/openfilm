@@ -8,7 +8,7 @@
  * Start times are kept so several clips keep their spacing; tracks are kept so clips copied from several tracks keep
  * their rows: back onto their own tracks, or moved together to the track the person points at.
  */
-import type { Op } from 'openfilm/studio';
+import type { Op } from './records.ts';
 import { newTrackSide } from './timeline-drag.ts';
 import {
   TOUCH_MS, freshLink, insertPointOn, mainTrackOf, magnetOn, planRoom,

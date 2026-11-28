@@ -16,7 +16,7 @@ import { lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/prom
 import { join } from 'node:path';
 import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
-import { fetchHostedFilm, parseHosted } from './fetch-hosted.mjs';
+import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
@@ -232,7 +232,7 @@ export async function cloneInto({ cloneUrl, ref, folder, dir, signal, onLine }) 
  * @param {{ library: string, onProgress?: (p: FetchProgress) => void, signal?: AbortSignal, maxBytes?: number, timeoutMs?: number,
  *   hosts?: import('./fetch-github.mjs').GitHubHosts, skill?: boolean }} options
  */
-export async function fetchFilm(source, { library, onProgress = () => {}, signal, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS, hosts, skill = false }) {
+export async function fetchProject(source, { library, onProgress = () => {}, signal, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS, hosts, skill = false }) {
   try { requireOutsideInstallation(library); }
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const where = source.host === 'github' ? 'GitHub' : 'GitLab';
@@ -261,7 +261,7 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
     const place = folder.length ? `“${folder.join('/')}”` : 'that repository';
     const named = marks.filter((mark) => !mark.startsWith('.'));
     return skill ? new FetchError(`There is no ${SKILL_FILE} or plugin.json in ${place}: it is not a skill or a plugin.`, 422, 'no-skill')
-      : new FetchError(`There is no ${named.length ? named.join(' or ') : 'file OpenFilm opens'} in ${place}: it is not an OpenFilm project.`, 422, 'no-film');
+      : new FetchError(`There is no ${named.length ? named.join(' or ') : 'file OpenFilm opens'} in ${place}: it is not an OpenFilm project.`, 422, 'not-a-project');
   };
   const tooBig = () => new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
   /** @type {FetchProgress} */
@@ -395,8 +395,8 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
       const job = { id, url: String(url).trim(), label, state: 'running', phase: 'lookup', percent: null, bytes: 0, total: null };
       jobs.set(id, { job, control });
       const fetched = hosted
-        ? fetchHostedFilm(hosted, { library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
-        : fetchFilm(/** @type {RepoSource} */ (source), {
+        ? fetchHostedProject(hosted, { library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
+        : fetchProject(/** @type {RepoSource} */ (source), {
           library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
           onProgress: (p) => Object.assign(job, p),
         });

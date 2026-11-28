@@ -2,7 +2,7 @@
 /**
  * The film as Node runs it, in Studio's server and in a command: what the film library's server code (server.mjs)
  * and other plugins' code that read or change a film have of it (other plugins as `library('film')`, index.mjs, which
- * gives this). The page's `openfilm/film`, which Node loads in a plugin's tests, is the page's: its model is
+ * gives this). The page's `@openfilm/film/page`, which Node loads in a plugin's tests, is the page's: its model is
  * TypeScript, which Node reads in the repository but not from an installed package. It loads no browser: what draws a
  * film (a browser launched, its pages served, a film rendered) is the film's host and render (host.mjs, render.mjs),
  * and its server pieces that draw (its covers) are film-server.mjs's.

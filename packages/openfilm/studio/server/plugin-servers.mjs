@@ -19,7 +19,7 @@
  *   id, folder               the plugin's id, and its folder
  *   project(id)              a project by its id: { id, name, path }; 404 when there is none, 410 when its folder is gone
  *   inside(root, rel)        the absolute path of a project's file, to write it (files.mjs): refused (400) when it is
- *                            outside the project or in its `.film/`
+ *                            outside the project or in its `.openfilm/`
  *   readable(root, rel)      the same, to read it: a linked file is followed to where it is kept
  *   emit(root, data)         told to the pages showing the project at `root`, as `{ type: 'plugin', plugin: id, data }`
  *   exampleFolder(id)        an example film's folder (the Community's), fetched when it is not here yet

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { attrsOf, groupsOf, pasteAttrs, type AttrClip, type AttrGroup } from './clip-attrs.ts';
-import { declared, withDeclarations } from '../../../film/src/lib/clip-look.ts';
+import { declared, withDeclarations } from '@openfilm/film/page';
 import { maskCss, maskDefault, maskOf, maskStrokeOf } from './clip-mask.ts';
 
 const ALL = new Set<AttrGroup>(['place', 'blend', 'volume', 'fade']);

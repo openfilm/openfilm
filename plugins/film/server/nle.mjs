@@ -31,7 +31,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { clipKind, declarations, pictureRect, soundRole } from '../lib/film-doc.mjs';
 import { exactRate } from '../lib/rate.mjs';
-import { cssRules } from 'openfilm/kernel/captions';
+import { cssRules } from '../lib/captions.mjs';
 
 /**
  * @typedef {import('../lib/film-doc.mjs').FilmBox} FilmBox

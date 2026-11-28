@@ -3,7 +3,7 @@
  * thumbnail (a picture's own, a video's frame) and name (lib/attachment-pills). Any number, and folders too. A file or
  * folder from the disk stays where it is: the message names its path where its pill is, as an agent's own chat does,
  * and the agent copies into the project what the film uses. Only a pasted one, which has no path, is kept in the
- * project (.film/attachments/). Pictures are also sent to the agent beside the text, as one pasted in its own chat
+ * project (.openfilm/attachments/). Pictures are also sent to the agent beside the text, as one pasted in its own chat
  * is, to an agent that takes pictures (attachedPictures), in the order of their pills.
  */
 import React from 'react';

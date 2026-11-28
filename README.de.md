@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Deine Änderungen bleiben deine.** Wenn du in einer Einstellung etwas von Hand änderst, etwa Text, Farbe, Position oder Größe, speichert OpenFilm das in den `overrides` des Clips statt im Code der Seite. Der Agent kann die Seite neu schreiben, und deine Änderungen gelten weiter. Das vollständige Format steht in [SPEC.md](packages/openfilm/SPEC.md).
+**Deine Änderungen bleiben deine.** Wenn du in einer Einstellung etwas von Hand änderst, etwa Text, Farbe, Position oder Größe, speichert OpenFilm das in den `overrides` des Clips statt im Code der Seite. Der Agent kann die Seite neu schreiben, und deine Änderungen gelten weiter. Das vollständige Format steht in [SPEC.md](plugins/film/SPEC.md).
 
 ### Mitwirken
 

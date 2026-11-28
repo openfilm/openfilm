@@ -251,11 +251,11 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
     cursor: `${k}-resize`,
   });
   return (
-    <CanvasModal label={t('canvas.expand.title')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.expand.title')} onClose={onClose}>
       <div className="flex flex-wrap items-center gap-2 px-5 pr-16 pt-4">
-        <span className="mr-1 text-[14px] font-semibold">{t('canvas.expand.title')}</span>
+        <span className="mr-1 text-[14px] font-semibold">{t('plugin.canvas.canvas.expand.title')}</span>
         <div className="flex flex-wrap items-center gap-0.5 rounded-[11px] bg-[var(--cv-chip)] p-[3px]">
-          {FRAMES.map((f) => <button key={f} type="button" className={seg(f === frame)} onClick={() => pick(f)}>{f === 'free' ? t('canvas.expand.free') : f.startsWith('x') ? `×${f.slice(1)}` : f}</button>)}
+          {FRAMES.map((f) => <button key={f} type="button" className={seg(f === frame)} onClick={() => pick(f)}>{f === 'free' ? t('plugin.canvas.canvas.expand.free') : f.startsWith('x') ? `×${f.slice(1)}` : f}</button>)}
         </div>
       </div>
       {/* the canvas: the picture in it, dragged; its edges and corners dragged out */}
@@ -289,21 +289,21 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
       <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
         <label className="flex items-center gap-1.5 text-[12px] text-[var(--cv-ink-3)]">W<input key={`w${W}`} defaultValue={W} inputMode="numeric" className={number}
           onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }} onBlur={(event) => typed('w', Number(event.target.value))} /></label>
-        <button type="button" title={t(lock ? 'canvas.expand.unlock' : 'canvas.expand.lock')} aria-pressed={lock} onClick={() => setLock((v) => !v)}
+        <button type="button" title={t(lock ? 'plugin.canvas.canvas.expand.unlock' : 'plugin.canvas.canvas.expand.lock')} aria-pressed={lock} onClick={() => setLock((v) => !v)}
           className="flex h-8 w-8 items-center justify-center rounded-[9px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{lock ? <Link2 size={15} /> : <Link2Off size={15} />}</button>
         <label className="flex items-center gap-1.5 text-[12px] text-[var(--cv-ink-3)]">H<input key={`h${H}`} defaultValue={H} inputMode="numeric" className={number}
           onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }} onBlur={(event) => typed('h', Number(event.target.value))} /></label>
         <span className="mx-1 h-5 w-px bg-[var(--cv-float-line)]" />
-        <button type="button" aria-pressed={snap} onClick={() => setSnap((v) => !v)} className={toggle(snap)}><Grid3x3 size={14} />{t('canvas.expand.snap')}</button>
+        <button type="button" aria-pressed={snap} onClick={() => setSnap((v) => !v)} className={toggle(snap)}><Grid3x3 size={14} />{t('plugin.canvas.canvas.expand.snap')}</button>
         <button type="button" onClick={() => setBox(held({ ...b, x: -(b.w - iw) / 2, y: -(b.h - ih) / 2 }))}
-          className="flex h-8 items-center rounded-[9px] px-2.5 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('canvas.expand.center')}</button>
-        <span className={`ml-auto truncate text-[11.5px] ${picked?.mask ? 'text-[var(--cv-ink-3)]' : 'text-amber-400'}`}>{picked?.mask ? t('canvas.expand.made').replace('{ratio}', made).replace('{size}', `${W} × ${H}`) : t(picked ? 'canvas.expand.cannotPicked' : 'canvas.redraw.noModel')}</span>
+          className="flex h-8 items-center rounded-[9px] px-2.5 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.expand.center')}</button>
+        <span className={`ml-auto truncate text-[11.5px] ${picked?.mask ? 'text-[var(--cv-ink-3)]' : 'text-amber-400'}`}>{picked?.mask ? t('plugin.canvas.canvas.expand.made').replace('{ratio}', made).replace('{size}', `${W} × ${H}`) : t(picked ? 'plugin.canvas.canvas.expand.cannotPicked' : 'plugin.canvas.canvas.redraw.noModel')}</span>
       </div>
       <div className="px-4 pb-4 pt-2.5">
         <div className="flex items-end gap-3 rounded-[20px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] py-3 pl-4 pr-3 shadow-[var(--cv-float-shadow)] transition focus-within:!border-[var(--cv-ring)]">
           <textarea value={words} rows={2} onChange={(event) => setWords(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void make(); } }}
-            placeholder={t('canvas.expand.hint')}
+            placeholder={t('plugin.canvas.canvas.expand.hint')}
             className="min-h-[44px] min-w-0 flex-1 resize-none bg-transparent py-1 text-[14px] leading-relaxed text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-ink-3)]" />
           {/* the model that fills it: one that cannot is said so, and nothing is sent */}
           {picked ? (
@@ -321,7 +321,7 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
                       <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{m.name}</span>
-                        {!m.mask ? <span className="of-menu-sub truncate">{t('canvas.expand.cannot')}</span> : null}
+                        {!m.mask ? <span className="of-menu-sub truncate">{t('plugin.canvas.canvas.expand.cannot')}</span> : null}
                       </span>
                       {m.key === picked.key ? <Check aria-hidden /> : null}
                     </button>
@@ -330,7 +330,7 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
               ) : null}
             </div>
           ) : null}
-          <button type="button" aria-label={t('canvas.expand.make')} disabled={!img || busy || !picked?.mask} onClick={() => { void make(); }}
+          <button type="button" aria-label={t('plugin.canvas.canvas.expand.make')} disabled={!img || busy || !picked?.mask} onClick={() => { void make(); }}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--cv-invert)] text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:bg-[var(--cv-chip)] disabled:text-[var(--cv-ink-3)]">
             {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <ArrowUp size={17} />}
           </button>

@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Thay đổi của bạn luôn được giữ.** Khi bạn tự tay sửa thứ gì đó trong một cảnh, như chữ, màu, vị trí hay kích thước, OpenFilm lưu nó vào `overrides` của clip chứ không phải trong mã của trang. Agent có viết lại trang thì thay đổi của bạn vẫn được áp dụng. Định dạng đầy đủ có trong [SPEC.md](packages/openfilm/SPEC.md).
+**Thay đổi của bạn luôn được giữ.** Khi bạn tự tay sửa thứ gì đó trong một cảnh, như chữ, màu, vị trí hay kích thước, OpenFilm lưu nó vào `overrides` của clip chứ không phải trong mã của trang. Agent có viết lại trang thì thay đổi của bạn vẫn được áp dụng. Định dạng đầy đủ có trong [SPEC.md](plugins/film/SPEC.md).
 
 ### Đóng góp
 

@@ -183,6 +183,6 @@ export async function skillCommand(args, run, opts = {}) {
 
 /** A skill on GitHub or GitLab, fetched into a folder of `into` (src/../studio/server/fetch-repo.mjs). */
 async function fetchSkill(/** @type {string} */ url, /** @type {string} */ into) {
-  const { fetchFilm, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
-  return fetchFilm(parseRepoUrl(url), { library: into, skill: true });
+  const { fetchProject, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
+  return fetchProject(parseRepoUrl(url), { library: into, skill: true });
 }

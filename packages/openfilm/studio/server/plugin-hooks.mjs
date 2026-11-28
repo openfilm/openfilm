@@ -171,7 +171,7 @@ export async function watchedByPlugins(home) {
     if (!p.on) continue;
     const watch = /** @type {any} */ ((await serverOf(join(pluginsDir(), p.id)))?.watch);
     if (watch && typeof watch === 'object' && typeof watch.file === 'string' && typeof watch.read === 'function'
-      && typeof watch.settle === 'function' && typeof watch.event === 'string') out.push(/** @type {import('./watch.mjs').Follow} */ (watch));
+      && typeof watch.settle === 'function') out.push(/** @type {import('./watch.mjs').Follow} */ (watch));
   }
   return out;
 }

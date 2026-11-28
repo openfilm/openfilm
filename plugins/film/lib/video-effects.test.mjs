@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { FilmPage, serve, launch } from './host.mjs';
 import { filmHtml } from './film-doc.mjs';
-import { studioHomeDir } from '../../../packages/openfilm/src/locations.mjs';
+import { studioHomeDir } from 'openfilm/kernel/locations';
 
-const cached = existsSync(fileURLToPath(new URL('../../../packages/openfilm/models/vision/person.tflite', import.meta.url)));
+const cached = existsSync(fileURLToPath(new URL('models/vision/person.tflite', import.meta.resolve('openfilm/package.json'))));
 const optionalHome = join(studioHomeDir(), 'cache/vision/1');
 const testHome = mkdtempSync(join(tmpdir(), 'of-effects-home-'));
 process.env.OPENFILM_HOME = testHome;
@@ -113,7 +113,7 @@ test('real person segmentation is shared by exact frames, backward seeks, previe
   await expectRed('disabling restores the original');
 
   const out = join(root, 'cutout.mp4');
-  execFileSync(process.execPath, [fileURLToPath(new URL('../../../packages/openfilm/bin/openfilm.mjs', import.meta.url)), 'render', root, '0-0.6', '--fps', '5', '--workers', '2', '--out', out], { timeout: 60000, stdio: 'pipe' });
+  execFileSync(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', root, '0-0.6', '--fps', '5', '--workers', '2', '--out', out], { timeout: 60000, stdio: 'pipe' });
   const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
   const at = (90 * 320 + 160) * 3;
   assert.ok(pixels[at + 1] > 220 && pixels[at] < 40, 'the encoded parallel export includes the cutout and lower track');
@@ -158,7 +158,7 @@ test('real face retouching preserves the background and combines with person cut
     value.tracks[0].clips[0].style = '--of-cutout: 1; --of-beauty-smooth: 0.3; --of-beauty-lip: 0.4';
     writeFileSync(join(root, 'film.html'), filmHtml(value));
     const out = join(root, 'portrait.mp4');
-    execFileSync(process.execPath, [fileURLToPath(new URL('../../../packages/openfilm/bin/openfilm.mjs', import.meta.url)), 'render', root, '0-0.4', '--fps', '5', '--workers', '2', '--out', out], { timeout: 60000, stdio: 'pipe' });
+    execFileSync(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', root, '0-0.4', '--fps', '5', '--workers', '2', '--out', out], { timeout: 60000, stdio: 'pipe' });
     const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     const corner = (5 * 410 + 5) * 3, face = (110 * 410 + 205) * 3;
     assert.ok(pixels[corner] < 15 && pixels[corner + 1] < 15 && pixels[corner + 2] < 15, 'full-quality parallel export removes the original background');
@@ -194,7 +194,7 @@ test('optional edge refinement and semantic beauty survive backward seeking and 
     });
     assert.ok(preview.corner[3] < 20 && preview.face[3] > 230);
     const out = join(root, 'refined.mp4');
-    execFileSync(process.execPath, [fileURLToPath(new URL('../../../packages/openfilm/bin/openfilm.mjs', import.meta.url)), 'render', root, '0-0.4', '--fps', '5', '--workers', '2', '--out', out], { timeout: 120000, stdio: 'pipe' });
+    execFileSync(process.execPath, [fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json'))), 'render', root, '0-0.4', '--fps', '5', '--workers', '2', '--out', out], { timeout: 120000, stdio: 'pipe' });
     const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     const corner = (5 * 410 + 5) * 3, face = (110 * 410 + 205) * 3;
     assert.ok(pixels[corner] < 15 && pixels[corner + 1] < 15 && pixels[corner + 2] < 15);

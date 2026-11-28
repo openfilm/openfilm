@@ -8,7 +8,7 @@ import React from 'react';
 import { Grid2x2, Maximize, PanelTopOpen, PenLine, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
-import { COVER_SHAPES, coverThumb, FEED_WIDTH, filmThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from 'openfilm/film';
+import { COVER_SHAPES, coverThumb, FEED_WIDTH, filmThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from '@openfilm/film/page';
 
 const clock = (s: number, fine = false) => {
   const m = Math.floor(s / 60), sec = s - m * 60;
@@ -40,7 +40,7 @@ export function CoverTile({ thumb, size, leftGap, onOpen, menu }: {
       <button type="button" data-cover-tile="" onClick={(e) => { e.stopPropagation(); onOpen(); }}
         onPointerDown={(e) => e.stopPropagation()}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }); }}
-        title={thumb ? t('covers.tileTip') : t('covers.tileNewTip')}
+        title={thumb ? t('plugin.cut.covers.tileTip') : t('plugin.cut.covers.tileNewTip')}
         className={`group absolute top-1/2 z-10 flex -translate-y-1/2 flex-col items-center justify-center overflow-hidden rounded-[5px] text-[10px] leading-none transition ${thumb
           ? 'bg-black text-[#f0f0f0] shadow-[0_0_0_1px_var(--border-strong)] hover:shadow-[0_0_0_1.5px_var(--accent)]'
           : 'gap-0.5 border border-dashed border-[var(--border-strong)] bg-[var(--bg-field)] text-[var(--editor-control)] hover:border-[var(--accent)]'}`}
@@ -48,9 +48,9 @@ export function CoverTile({ thumb, size, leftGap, onOpen, menu }: {
         {thumb ? (
           <>
             <img src={thumb} alt="" draggable={false} className="min-h-0 w-full flex-1 object-cover" />
-            <span className="flex h-[13px] w-full shrink-0 items-center justify-center bg-black/75">{t('covers.title')}</span>
+            <span className="flex h-[13px] w-full shrink-0 items-center justify-center bg-black/75">{t('plugin.cut.covers.title')}</span>
           </>
-        ) : <><PenLine size={13} strokeWidth={1.8} /><span>{t('covers.title')}</span></>}
+        ) : <><PenLine size={13} strokeWidth={1.8} /><span>{t('plugin.cut.covers.title')}</span></>}
       </button>
       {at ? <ContextMenu x={at.x} y={at.y} items={menu()} onClose={() => setAt(null)} /> : null}
     </>
@@ -80,8 +80,8 @@ export function CoverHeader({ covers, current, main, safe, feed, onShape, onSafe
   const shown = covers.find((c) => c.folder === current) ?? null;
   return (
     <div data-cover-topbar="" className="@container flex h-14 shrink-0 items-center gap-3 border-b border-[var(--border)] pl-5 pr-14 text-[12.5px]">
-      <span className="shrink-0 text-[15px] font-semibold text-[var(--text)]">{t('covers.designTitle')}</span>
-      <div role="tablist" aria-label={t('covers.shapes')} className="ml-3 flex items-center gap-0.5 rounded-lg bg-[var(--bg-field)] p-0.5">
+      <span className="shrink-0 text-[15px] font-semibold text-[var(--text)]">{t('plugin.cut.covers.designTitle')}</span>
+      <div role="tablist" aria-label={t('plugin.cut.covers.shapes')} className="ml-3 flex items-center gap-0.5 rounded-lg bg-[var(--bg-field)] p-0.5">
         {HEADER_SHAPES.map((id) => {
           const shape = COVER_SHAPES.find((s) => s.id === id)!;
           const cover = covers.find((c) => shapeOf(c.stage).id === id) ?? null;
@@ -89,19 +89,19 @@ export function CoverHeader({ covers, current, main, safe, feed, onShape, onSafe
           return (
             <button key={id} type="button" role="tab" aria-selected={on} data-cover-shape={id} data-cover-tab={cover?.folder}
               onClick={() => { if (!on) onShape(shape, cover); }}
-              title={`${t(`covers.shape_${id}`)} ${shape.ratio} · ${t(`covers.where_${id}`)}${cover && cover.folder === main ? ` · ${t('covers.mainTip')}` : ''}`}
+              title={`${t(`plugin.cut.covers.shape_${id}`)} ${shape.ratio} · ${t(`plugin.cut.covers.where_${id}`)}${cover && cover.folder === main ? ` · ${t('plugin.cut.covers.mainTip')}` : ''}`}
               className={`relative flex h-7 items-center gap-1.5 rounded-md px-2.5 transition ${on ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
               <ShapeMark shape={shape} size={13} />
               <span className="tabular-nums">{shape.ratio}</span>
-              <span className="hidden @[820px]:inline">{t(`covers.shape_${id}`)}</span>
-              {cover && cover.folder === main ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-label={t('covers.mainTip')} /> : null}
+              <span className="hidden @[820px]:inline">{t(`plugin.cut.covers.shape_${id}`)}</span>
+              {cover && cover.folder === main ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-label={t('plugin.cut.covers.mainTip')} /> : null}
             </button>
           );
         })}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        <Toggle on={safe} onClick={() => onSafe(!safe)} icon={<Grid2x2 size={14} />} label={t('covers.safe')} tip={t('covers.safeTip')} />
-        <Toggle on={feed} onClick={() => onFeed(!feed)} icon={<PanelTopOpen size={14} />} label={t('covers.feed')} tip={t('covers.feedTip')} />
+        <Toggle on={safe} onClick={() => onSafe(!safe)} icon={<Grid2x2 size={14} />} label={t('plugin.cut.covers.safe')} tip={t('plugin.cut.covers.safeTip')} />
+        <Toggle on={feed} onClick={() => onFeed(!feed)} icon={<PanelTopOpen size={14} />} label={t('plugin.cut.covers.feed')} tip={t('plugin.cut.covers.feedTip')} />
       </div>
     </div>
   );
@@ -186,14 +186,14 @@ export function CoverFrameBar({ outerId, filmSeconds, frameAt, busy, canUndo, ca
   return (
     <div data-cover-bottom="" className="flex shrink-0 flex-col gap-2 px-6 pb-4 pt-2">
       <div className="flex h-7 items-center gap-1 text-[11.5px]">
-        <button type="button" className={icon} disabled={!canUndo} onClick={onUndo} title={t('covers.undo')} aria-label={t('covers.undo')}><Undo2 size={15} /></button>
-        <button type="button" className={icon} disabled={!canRedo} onClick={onRedo} title={t('covers.redo')} aria-label={t('covers.redo')}><Redo2 size={15} /></button>
-        <button type="button" className={`${icon} w-auto gap-1 px-1.5`} onClick={onFill} title={t('covers.fillTip')}><Maximize size={14} />{t('covers.fill')}</button>
+        <button type="button" className={icon} disabled={!canUndo} onClick={onUndo} title={t('plugin.cut.covers.undo')} aria-label={t('plugin.cut.covers.undo')}><Undo2 size={15} /></button>
+        <button type="button" className={icon} disabled={!canRedo} onClick={onRedo} title={t('plugin.cut.covers.redo')} aria-label={t('plugin.cut.covers.redo')}><Redo2 size={15} /></button>
+        <button type="button" className={`${icon} w-auto gap-1 px-1.5`} onClick={onFill} title={t('plugin.cut.covers.fillTip')}><Maximize size={14} />{t('plugin.cut.covers.fill')}</button>
         <span className="ml-auto tabular-nums text-[var(--text-muted)]">
-          {busy === 'frame' && drag == null ? t('covers.takingFrame') : said != null ? clock(said, true) : frameAt != null ? `${t('covers.ofFilm')} ${clock(frameAt, true)}` : t('covers.pickFrame')}
+          {busy === 'frame' && drag == null ? t('plugin.cut.covers.takingFrame') : said != null ? clock(said, true) : frameAt != null ? `${t('plugin.cut.covers.ofFilm')} ${clock(frameAt, true)}` : t('plugin.cut.covers.pickFrame')}
         </span>
       </div>
-      <div ref={strip} role="slider" tabIndex={0} aria-label={t('covers.pickFrame')} aria-valuemin={0} aria-valuemax={length} aria-valuenow={shown ?? 0} data-cover-strip=""
+      <div ref={strip} role="slider" tabIndex={0} aria-label={t('plugin.cut.covers.pickFrame')} aria-valuemin={0} aria-valuemax={length} aria-valuenow={shown ?? 0} data-cover-strip=""
         className="relative cursor-grab touch-none select-none overflow-visible rounded-lg bg-[var(--bg-field)] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:cursor-grabbing"
         style={{ height: HEIGHT }}
         onPointerDown={(e) => {
@@ -238,14 +238,14 @@ export function CoverFooter({ busy, canRemove, onRemove, onCancel, onDone }: {
       {canRemove ? (
         <button type="button" data-cover-remove="" onClick={onRemove} disabled={busy === 'finish'}
           className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--err)] disabled:opacity-50">
-          <Trash2 size={14} />{t('covers.remove')}
+          <Trash2 size={14} />{t('plugin.cut.covers.remove')}
         </button>
       ) : null}
       <span className="flex-1" />
       <button type="button" data-cover-cancel="" onClick={onCancel} disabled={busy === 'finish'}
-        className="h-8 rounded-md bg-[var(--bg-field)] px-4 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('covers.cancel')}</button>
+        className="h-8 rounded-md bg-[var(--bg-field)] px-4 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('plugin.cut.covers.cancel')}</button>
       <button type="button" data-cover-done="" onClick={onDone} disabled={busy === 'finish'}
-        className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-black transition hover:brightness-110 disabled:opacity-50">{t('covers.setAsCover')}</button>
+        className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-black transition hover:brightness-110 disabled:opacity-50">{t('plugin.cut.covers.setAsCover')}</button>
     </div>
   );
 }
@@ -260,7 +260,7 @@ export function CoverFeed({ projectId, cover, title, inline = false }: { project
   return (
     <div data-cover-feed="" className={inline ? 'mx-auto max-w-full rounded-lg bg-[var(--bg-field)] p-2'
       : 'pointer-events-none absolute right-3 top-3 z-20 hidden rounded-lg @[760px]:block bg-[var(--bg-raised)] p-2 shadow-[0_8px_24px_rgba(0,0,0,.45),0_0_0_1px_var(--border)]'} style={{ width: w + 16 }}>
-      <div className="mb-1.5 text-[10.5px] text-[var(--text-faint)]">{t('covers.feedTitle')}</div>
+      <div className="mb-1.5 text-[10.5px] text-[var(--text-faint)]">{t('plugin.cut.covers.feedTitle')}</div>
       <img src={coverThumb(projectId, cover, 480)} alt="" className="w-full rounded-[4px]" />
       <div className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-[var(--text)]">{title}</div>
       <div className="mt-1 flex items-center gap-1.5">
@@ -283,12 +283,12 @@ export function CoverSafeArea({ stage }: { stage: { w: number; h: number } }) {
       {covered.map((r) => (
         <div key={r.label} className="absolute flex items-start justify-start border border-dashed border-white/70 bg-[repeating-linear-gradient(135deg,rgba(0,0,0,.34)_0_6px,rgba(0,0,0,.16)_6px_12px)]"
           style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}>
-          <span className="m-1 rounded-[3px] bg-black/70 px-1 py-px text-[10px] leading-tight text-white/90">{t(`covers.safe_${r.label}`)}</span>
+          <span className="m-1 rounded-[3px] bg-black/70 px-1 py-px text-[10px] leading-tight text-white/90">{t(`plugin.cut.covers.safe_${r.label}`)}</span>
         </div>
       ))}
       {crop ? (
         <div className="absolute border-2 border-dashed border-[var(--accent)]" style={{ left: pct(crop.x), top: pct(crop.y), width: pct(crop.w), height: pct(crop.h) }}>
-          <span className="absolute left-1 top-1 rounded-[3px] bg-black/70 px-1 py-px text-[10px] leading-tight text-white/90">{t('covers.safe_grid')}</span>
+          <span className="absolute left-1 top-1 rounded-[3px] bg-black/70 px-1 py-px text-[10px] leading-tight text-white/90">{t('plugin.cut.covers.safe_grid')}</span>
         </div>
       ) : null}
     </div>

@@ -4,7 +4,7 @@
  * painted on the picture while dragged and written when let go.
  */
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { gradeFilter, gradeOf } from 'openfilm/film';
+import { gradeFilter, gradeOf } from '@openfilm/film/page';
 import { BUILT_IN, builtInItem, nameOf } from 'openfilm/studio';
 import { Section, SliderField } from './inspector-fields';
 
@@ -29,10 +29,10 @@ export function FilterLayerSection({ css, onPreview, onCommit }: {
   const item = graded ? builtInItem(`${BUILT_IN}/${graded.id}`) : null;
   const at = (n: number) => (item?.grade && graded ? withBackdrop(css, gradeFilter(graded.id, item.grade, n / 100)) : null);
   return (
-    <Section id="filter" title={item ? nameOf(item.name, lang) : t('filterLayer.title')}>
-      <p className="text-[11px] leading-[1.5] text-[var(--text-muted)]">{t('filterLayer.hint')}</p>
+    <Section id="filter" title={item ? nameOf(item.name, lang) : t('plugin.cut.filterLayer.title')}>
+      <p className="text-[11px] leading-[1.5] text-[var(--text-muted)]">{t('plugin.cut.filterLayer.hint')}</p>
       <SliderField
-        label={t('filterLayer.strength')}
+        label={t('plugin.cut.filterLayer.strength')}
         value={graded ? Math.round(graded.amount * 100) : undefined}
         min={0}
         max={100}

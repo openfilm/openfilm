@@ -3,7 +3,7 @@
  * scale of its own size, its turn and its opacity, and the edits that write a change of them with its keyframes. The
  * inspector's Transform and the motion timeline's rows read and write a clip through these alike.
  */
-import { declared, withDeclarations, type FilmBox, type MgBox, type MgTransform, type Motion } from 'openfilm/film';
+import { declared, withDeclarations, type FilmBox, type MgBox, type MgTransform, type Motion } from '@openfilm/film/page';
 import type { ClipEdit } from './film-clip-edits';
 import { clipFieldPart, clipFields, compactBox, transformOf } from './stage-clip';
 

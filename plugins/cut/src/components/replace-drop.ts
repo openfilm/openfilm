@@ -1,4 +1,4 @@
-import type { DropBand, TimelineBlock } from 'openfilm/film';
+import type { DropBand, TimelineBlock } from '@openfilm/film/page';
 
 export type ClipDropZone = 'replace' | 'above' | 'below' | 'before' | 'after';
 

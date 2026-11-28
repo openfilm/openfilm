@@ -17,8 +17,8 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from 'openfilm/film';
-import { type FilmRange } from 'openfilm/studio';
+import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@openfilm/film/page';
+import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder } from 'openfilm/studio';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'openfilm/studio/ui';
 import { CustomFrame } from '../FramePicker';
@@ -50,9 +50,9 @@ const DESTS: readonly { id: Dest; icon: React.ReactNode }[] = [
 
 /** XML destinations: names are not translated; formats and help stay with their editor. */
 const NLE_APPS = {
-  premiere: { name: 'Premiere Pro', format: 'xml', hint: 'exportCenter.nleHintPremiere' },
-  resolve: { name: 'DaVinci Resolve', format: 'xml', hint: 'exportCenter.nleHintResolve' },
-  finalcut: { name: 'Final Cut Pro', format: 'fcpxml', hint: 'exportCenter.nleHintFinalCut' },
+  premiere: { name: 'Premiere Pro', format: 'xml', hint: 'plugin.cut.exportCenter.nleHintPremiere' },
+  resolve: { name: 'DaVinci Resolve', format: 'xml', hint: 'plugin.cut.exportCenter.nleHintResolve' },
+  finalcut: { name: 'Final Cut Pro', format: 'fcpxml', hint: 'plugin.cut.exportCenter.nleHintFinalCut' },
 } as const;
 const DRAFT_APP_NAME = { jianying: '剪映', capcut: 'CapCut' } as const;
 
@@ -231,7 +231,7 @@ export interface ExportCenterProps {
   onQueued?: (jobs: ExportJob[]) => void;
   /** The film's covers (lib/covers): shown with a video, the ticked ones exported as pictures beside it; `edit` opens the cover studio. */
   covers?: { projectId: string; list: readonly CoverInfo[]; main: string | null; edit: () => void } | null;
-  /** The project's frame rate (`.film/settings.json`, else its footage's): a video's rate unless another is picked. */
+  /** The project's frame rate (`.openfilm/settings.json`, else its footage's): a video's rate unless another is picked. */
   projectFps?: number;
   /** Media files the film uses that are gone: an export that draws or plays the film stops at them, so it is held back. */
   missingFiles?: readonly string[];
@@ -419,7 +419,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const canRange = totalMs > 0 && supportsRange(dest, Boolean(alphaBlock));
   const scopeUnavailable = !canRange && range;
   const rangeInvalid = canRange && range && !parsedRanges;
-  const rangeError = activeParts.length ? t('exportCenter.rangeInvalid').replace('{end}', String(totalMs / 1000)) : t('exportCenter.rangePickOne');
+  const rangeError = activeParts.length ? t('plugin.cut.exportCenter.rangeInvalid').replace('{end}', String(totalMs / 1000)) : t('plugin.cut.exportCenter.rangePickOne');
   /* how long what comes out is: one element alone is its own length, not the film's */
   const outMs = dest === 'alpha' && alphaBlock ? alphaBlock.durMs : rangeMs;
   const selectedVideoPreset = exportPreset(s.video.preset);
@@ -454,7 +454,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const nleAlphaPicked = nleAlphaKind === 'draft' ? s.nle.alphaDraft : s.nle.alphaXml;
   const nleAlpha: NleAlpha = !nleAlphaKind ? 'prores4444'
     : NLE_ALPHA[nleAlphaKind].includes(nleAlphaPicked) && (!nleAlphaPicked.startsWith('prores') || codecAvailable('prores4444', can)) ? nleAlphaPicked : NLE_ALPHA[nleAlphaKind][0];
-  const codecName = (c: ExportVideoCodec) => CODEC_LABEL[c] + (c === 'png' ? ` ${t('exportCenter.sequence')}` : '');
+  const codecName = (c: ExportVideoCodec) => CODEC_LABEL[c] + (c === 'png' ? ` ${t('plugin.cut.exportCenter.sequence')}` : '');
 
   /* the parts of the project asked that it has (a part it has none of is left out) */
   const projectParts = React.useMemo(
@@ -490,28 +490,28 @@ export function ExportCenter(props: ExportCenterProps) {
       case 'audio': {
         const stems = s.audio.stems;
         const mixed = stems ? s.audio.mix : true;
-        return [{ kind: 'audio', format: audioFormat, stems, mix: mixed, label: t(stems ? 'exportCenter.audioStems' : 'exportCenter.audioMix'),
+        return [{ kind: 'audio', format: audioFormat, stems, mix: mixed, label: t(stems ? 'plugin.cut.exportCenter.audioStems' : 'plugin.cut.exportCenter.audioMix'),
           ...(mixed && s.audio.loudness != null ? { loudness: s.audio.loudness } : {}) }];
       }
       case 'nle':
         return [{
           kind: 'nle', format: nleApp === 'draft' ? draftApp : NLE_APPS[nleApp].format, fps: s.nle.fps === 'source' ? (nleSourceFps ?? projectFps) : s.nle.fps, audio: s.nle.audio, media: s.nle.media, alpha: nleAlpha,
-          label: nleApp === 'draft' ? tApp('exportCenter.nleDraftTitle') : `${NLE_APPS[nleApp].name} XML`,
+          label: nleApp === 'draft' ? tApp('plugin.cut.exportCenter.nleDraftTitle') : `${NLE_APPS[nleApp].name} XML`,
         }];
       case 'subtitles':
-        return [{ kind: 'subtitles', format: s.subtitles.format, label: s.subtitles.format === 'txt' ? t('exportCenter.transcript') : s.subtitles.format.toUpperCase() }];
+        return [{ kind: 'subtitles', format: s.subtitles.format, label: s.subtitles.format === 'txt' ? t('plugin.cut.exportCenter.transcript') : s.subtitles.format.toUpperCase() }];
       case 'images': {
         const at = momentSeconds(moments);
         if (!at.length) return [];
         const framing = { shortEdge: s.images.shortEdge, frame: resolveFrame(s.images.frame), fill: s.images.fill, at, ...burn(s.images.burn) };
         return s.images.as === 'pdf' || s.images.as === 'pptx'
           ? [{ kind: 'slides', format: s.images.as, ...framing, label: s.images.as.toUpperCase() }]
-          : [{ kind: 'stills', as: s.images.as, format: s.images.format, ...framing, label: t('exportCenter.summaryImages').replace('{n}', String(at.length)) }];
+          : [{ kind: 'stills', as: s.images.as, format: s.images.format, ...framing, label: t('plugin.cut.exportCenter.summaryImages').replace('{n}', String(at.length)) }];
       }
       case 'project':
         return [{
           kind: 'project', as: s.project.as, parts: projectParts,
-          label: t(s.project.as === 'zip' ? 'exportCenter.projectZip' : 'exportCenter.projectFolder'),
+          label: t(s.project.as === 'zip' ? 'plugin.cut.exportCenter.projectZip' : 'plugin.cut.exportCenter.projectFolder'),
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -575,7 +575,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const sizeCap = dest === 'video' && videoTarget === 'size' && requests.length === 1 ? `≤ ${Number(s.video.targetMB.toFixed(2))} MB` : '';
 
   const folder = s.folder || defaultFolder;
-  const folderLabel = folderName(folder) || t('exportCenter.defaultFolder');
+  const folderLabel = folderName(folder) || t('plugin.cut.exportCenter.defaultFolder');
 
   const fileCount = requests.reduce((n, r) => {
     if (r.kind === 'stills' && r.as === 'files') return n + (r.at?.length ?? 1);
@@ -587,25 +587,25 @@ export function ExportCenter(props: ExportCenterProps) {
   /* The preview's missing-file report is advisory. A selection may render without those sources. */
   const missing = props.missingFiles ?? [];
   const missingReason = missing.length && PICTURE_EXPORTS.has(dest) && !(canRange && range)
-    ? t('exportCenter.missingMedia').replace('{n}', String(missing.length))
+    ? t('plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
       .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : ''))
     : null;
   const emptyReason = ((): string | null => {
-    if (!totalMs && dest !== 'project') return t('exportCenter.emptyFilm');
-    if (scopeUnavailable) return t('exportCenter.rangeUnavailable');
+    if (!totalMs && dest !== 'project') return t('plugin.cut.exportCenter.emptyFilm');
+    if (scopeUnavailable) return t('plugin.cut.exportCenter.rangeUnavailable');
     if (rangeInvalid) return rangeError;
     if (dest === 'video' && videoTarget) {
       const mbps = videoTarget === 'bitrate' ? s.video.targetMbps : Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity))) / 1e6;
-      if (videoTarget === 'bitrate' && !(mbps >= TARGET_MBPS[0] && mbps <= TARGET_MBPS[1])) return t('exportCenter.targetRange');
+      if (videoTarget === 'bitrate' && !(mbps >= TARGET_MBPS[0] && mbps <= TARGET_MBPS[1])) return t('plugin.cut.exportCenter.targetRange');
       if (videoTarget === 'size' && !(mbps >= TARGET_MBPS[0])) {
         const least = Math.max(...requests.map((r) => (r.kind === 'video' ? sizeTargetLeast(r.codec, requestDurationMs(r, totalMs), targetAudio(r)) : 0)));
-        return t('exportCenter.targetTooSmall').replace('{min}', `${Math.ceil(least / 1e5) / 10} MB`);
+        return t('plugin.cut.exportCenter.targetTooSmall').replace('{min}', `${Math.ceil(least / 1e5) / 10} MB`);
       }
     }
-    if (dest === 'images' && moments.length === 0) return t('exportCenter.pickMoments');
-    if (dest === 'images' && imageDocument && moments.length > MOMENTS_MAX.slides) return t('exportCenter.imagePageLimit').replace('{n}', String(MOMENTS_MAX.slides));
-    if (dest === 'subtitles' && captionCount != null && captions === 0) return t('exportCenter.noCaptions');
-    if (dest === 'audio' && knownSilent) return t('exportCenter.noAudio');
+    if (dest === 'images' && moments.length === 0) return t('plugin.cut.exportCenter.pickMoments');
+    if (dest === 'images' && imageDocument && moments.length > MOMENTS_MAX.slides) return t('plugin.cut.exportCenter.imagePageLimit').replace('{n}', String(MOMENTS_MAX.slides));
+    if (dest === 'subtitles' && captionCount != null && captions === 0) return t('plugin.cut.exportCenter.noCaptions');
+    if (dest === 'audio' && knownSilent) return t('plugin.cut.exportCenter.noAudio');
     return null;
   })();
 
@@ -613,7 +613,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const queue = async (jobs: ExportRequest[]) => {
     if (working || rangeInvalid || scopeUnavailable) return;
     setResult(null);
-    setWorking(t('exportCenter.queueing'));
+    setWorking(t('plugin.cut.exportCenter.queueing'));
     try {
       /* the name typed here, unless there is none or its field is hidden (a draft is named by its app): every way out
          of this screen comes through here */
@@ -630,9 +630,9 @@ export function ExportCenter(props: ExportCenterProps) {
     } catch (e) {
       if (e instanceof Error && 'code' in e && e.code === 'export-preview-expired') {
         props.refreshPreview?.();
-        setResult({ ok: false, text: t('exportCenter.previewRefreshing') });
+        setResult({ ok: false, text: t('plugin.cut.exportCenter.previewRefreshing') });
       } else {
-        setResult({ ok: false, text: e instanceof TypeError ? t('exportCenter.engineDown') : (e instanceof Error ? e.message : String(e)) });
+        setResult({ ok: false, text: e instanceof TypeError ? t('plugin.cut.exportCenter.engineDown') : (e instanceof Error ? e.message : String(e)) });
       }
     } finally {
       setWorking(null);
@@ -653,7 +653,7 @@ export function ExportCenter(props: ExportCenterProps) {
     if (picking) return;
     setPicking(true);
     try {
-      const ask = { title: t('exportCenter.pickTitle'), button: t('exportCenter.pickButton'), ...(folder ? { at: folder } : {}) };
+      const ask = { title: t('plugin.cut.exportCenter.pickTitle'), button: t('plugin.cut.exportCenter.pickButton'), ...(folder ? { at: folder } : {}) };
       const pick = studioHost?.folders?.pick;
       const picked = pick ? await pick(ask) : await pickFolder(ask.title, ask.at);
       if (picked) patch('folder', picked === defaultFolder ? '' : picked);
@@ -667,7 +667,7 @@ export function ExportCenter(props: ExportCenterProps) {
   if (!open || typeof document === 'undefined') return null;
 
   const primaryLabel = working
-    ?? (fileCount > 1 ? t('exportCenter.exportN').replace('{n}', String(fileCount)) : t('exportCenter.export'));
+    ?? (fileCount > 1 ? t('plugin.cut.exportCenter.exportN').replace('{n}', String(fileCount)) : t('plugin.cut.exportCenter.export'));
   const disabled = Boolean(working) || Boolean(emptyReason) || (dest === 'nle' && s.nle.app === 'auto' && !can);
 
   return createPortal(
@@ -682,7 +682,7 @@ export function ExportCenter(props: ExportCenterProps) {
         role="dialog"
         tabIndex={-1}
         aria-modal="true"
-        aria-label={t('exportCenter.title')}
+        aria-label={t('plugin.cut.exportCenter.title')}
         className={`${LARGE_DIALOG} outline-none`}
         style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
         onClick={(e) => e.stopPropagation()}
@@ -690,7 +690,7 @@ export function ExportCenter(props: ExportCenterProps) {
         {/* left: destinations */}
         {/* the list scrolls when the window is short; the note under it stays whole */}
         <nav className={LARGE_DIALOG_SIDE}>
-          <h2 className="shrink-0 px-5 pb-2 pt-4 text-[15px] font-semibold tracking-tight text-[var(--text)]">{t('exportCenter.title')}</h2>
+          <h2 className="shrink-0 px-5 pb-2 pt-4 text-[15px] font-semibold tracking-tight text-[var(--text)]">{t('plugin.cut.exportCenter.title')}</h2>
           <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-3 pb-2">
           {DESTS.map((d) => {
             const on = dest === d.id;
@@ -707,16 +707,16 @@ export function ExportCenter(props: ExportCenterProps) {
                 <span className={`mt-0.5 shrink-0 ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{d.icon}</span>
                 <span className="min-w-0">
                   <span className={`block text-[13px] font-medium ${on ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
-                    {t(`exportCenter.dest.${d.id}`)}
+                    {t(`plugin.cut.exportCenter.dest.${d.id}`)}
                   </span>
-                  <span className="block text-[11px] leading-snug text-[var(--text-faint)]">{tApp(`exportCenter.destHint.${d.id}`)}</span>
+                  <span className="block text-[11px] leading-snug text-[var(--text-faint)]">{tApp(`plugin.cut.exportCenter.destHint.${d.id}`)}</span>
                 </span>
               </button>
             );
           })}
           </div>
           <div className="shrink-0 border-t border-[var(--border)] px-5 py-3 text-[10.5px] leading-relaxed text-[var(--text-faint)]">
-            {t('exportCenter.engineDesktop')}
+            {t('plugin.cut.exportCenter.engineDesktop')}
           </div>
         </nav>
 
@@ -724,14 +724,14 @@ export function ExportCenter(props: ExportCenterProps) {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex shrink-0 items-center gap-2 px-5 pb-1 pt-4">
             <div className="min-w-0 flex-1">
-              <h3 className="text-[14px] font-semibold text-[var(--text)]">{t(`exportCenter.dest.${dest}`)}</h3>
-              <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-muted)]">{tApp(`exportCenter.destDesc.${dest}`)}</p>
+              <h3 className="text-[14px] font-semibold text-[var(--text)]">{t(`plugin.cut.exportCenter.dest.${dest}`)}</h3>
+              <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-muted)]">{tApp(`plugin.cut.exportCenter.destDesc.${dest}`)}</p>
             </div>
             <button
               type="button"
               onClick={onClose}
               disabled={Boolean(working)}
-              aria-label={t('exportDialog.close')}
+              aria-label={t('plugin.cut.exportDialog.close')}
               className="self-start rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
             >
               <X size={16} />
@@ -741,13 +741,13 @@ export function ExportCenter(props: ExportCenterProps) {
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 pt-3">
             <div className="flex flex-col gap-5">
               {(canRange || timelineRange || range) && (
-                <Field label={t('exportCenter.range')}>
+                <Field label={t('plugin.cut.exportCenter.range')}>
                   <Segmented<ExportScope>
                     value={scope}
                     options={[
-                      { value: 'all', label: `${t('exportCenter.rangeAll')} · ${formatFilmTime(totalMs)}` },
-                      ...(timelineRange ? [{ value: 'timeline' as const, label: t('exportCenter.rangeTimeline') }] : []),
-                      { value: 'custom', label: t('exportCenter.rangePart') },
+                      { value: 'all', label: `${t('plugin.cut.exportCenter.rangeAll')} · ${formatFilmTime(totalMs)}` },
+                      ...(timelineRange ? [{ value: 'timeline' as const, label: t('plugin.cut.exportCenter.rangeTimeline') }] : []),
+                      { value: 'custom', label: t('plugin.cut.exportCenter.rangePart') },
                     ]}
                     onChange={(next) => { setScope(next); setResult(null); }}
                   />
@@ -773,7 +773,7 @@ export function ExportCenter(props: ExportCenterProps) {
                 </Field>
               )}
               {dest === 'video' && props.covers && scope !== 'timeline' ? (
-                <Field label={t('covers.exportField')}>
+                <Field label={t('plugin.cut.covers.exportField')}>
                   {props.covers.list.length ? (
                     <div className="flex flex-wrap items-end gap-2.5" data-export-covers="">
                       {props.covers.list.map((c) => {
@@ -785,64 +785,64 @@ export function ExportCenter(props: ExportCenterProps) {
                             className="flex flex-col items-center gap-1">
                             <img src={coverThumb(props.covers!.projectId, c, 200)} alt="" draggable={false}
                               className={`max-h-[84px] max-w-[120px] rounded-[5px] transition ${on ? 'ring-2 ring-[var(--accent)]' : 'opacity-45 ring-1 ring-[var(--border)]'}`} />
-                            <span className="text-[11px] text-[var(--text-muted)]">{on ? '✓ ' : ''}{shape.ratio}{c.folder === props.covers!.main ? ` · ${t('covers.mainBadge')}` : ''}</span>
+                            <span className="text-[11px] text-[var(--text-muted)]">{on ? '✓ ' : ''}{shape.ratio}{c.folder === props.covers!.main ? ` · ${t('plugin.cut.covers.mainBadge')}` : ''}</span>
                           </button>
                         );
                       })}
                     </div>
-                  ) : <p className="text-[12px] text-[var(--text-faint)]">{t('covers.exportNone')}</p>}
+                  ) : <p className="text-[12px] text-[var(--text-faint)]">{t('plugin.cut.covers.exportNone')}</p>}
                   <button type="button" onClick={() => { onClose(); props.covers!.edit(); }} className="mt-2 self-start text-[12px] text-[var(--accent)] hover:underline">
-                    {props.covers.list.length ? t('covers.exportEdit') : t('covers.exportMake')} ›
+                    {props.covers.list.length ? t('plugin.cut.covers.exportEdit') : t('plugin.cut.covers.exportMake')} ›
                   </button>
-                  <Hint>{t('covers.exportHint')}</Hint>
+                  <Hint>{t('plugin.cut.covers.exportHint')}</Hint>
                   {props.covers.list.length ? (
                     <label className={`mt-2 flex items-start gap-2 text-[12px] ${videoCodec === 'h264' || videoCodec === 'hevc' ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>
                       <input type="checkbox" data-export-cover-first="" className="mt-0.5" checked={coverFirst} disabled={!(videoCodec === 'h264' || videoCodec === 'hevc')}
                         onChange={(e) => setCoverFirst(e.target.checked)} />
-                      <span>{t('covers.exportFirst')}<span className="block text-[11px] text-[var(--text-faint)]">
-                        {videoCodec === 'h264' || videoCodec === 'hevc' ? t('covers.exportFirstNote').replace('{ratio}', firstCoverRatio) : t('covers.exportFirstCodec')}
+                      <span>{t('plugin.cut.covers.exportFirst')}<span className="block text-[11px] text-[var(--text-faint)]">
+                        {videoCodec === 'h264' || videoCodec === 'hevc' ? t('plugin.cut.covers.exportFirstNote').replace('{ratio}', firstCoverRatio) : t('plugin.cut.covers.exportFirstCodec')}
                       </span></span>
                     </label>
                   ) : null}
                 </Field>
               ) : null}
               {['video', 'alpha', 'gif', 'nle'].includes(dest) && (
-                <Field label={t('exportCenter.workers')}>
+                <Field label={t('plugin.cut.exportCenter.workers')}>
                   <Segmented<number | 'auto'> value={s.workers} options={[
-                    { value: 'auto', label: renderAuto == null ? t('exportCenter.workersAuto') : t('exportCenter.workersAutoCount').replace('{n}', String(renderAuto)) },
+                    { value: 'auto', label: renderAuto == null ? t('plugin.cut.exportCenter.workersAuto') : t('plugin.cut.exportCenter.workersAutoCount').replace('{n}', String(renderAuto)) },
                     ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: n, label: String(n) })),
                   ]} onChange={(workers) => setS((current) => ({ ...current, workers }))} />
-                  <Hint>{t('exportCenter.workersHint')}</Hint>
+                  <Hint>{t('plugin.cut.exportCenter.workersHint')}</Hint>
                 </Field>
               )}
               {dest === 'video' && (
                 <>
-                  <Field label={t('exportCenter.videoPreset')}>
+                  <Field label={t('plugin.cut.exportCenter.videoPreset')}>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                       <div className="inline-flex w-fit min-w-[128px] max-w-full">
                         <MenuSelect
                           className="max-w-[280px]"
                           menuWidth="content"
-                          label={t('exportCenter.videoPreset')}
+                          label={t('plugin.cut.exportCenter.videoPreset')}
                           value={s.video.preset}
                           size="md"
                           groups={[
-                            { choices: [{ value: 'default', label: t('exportCenter.presetDefault') }] },
-                            { label: t('exportCenter.platformPresets'), choices: presets.map((p) => ({ value: p.id, label: `${p.name} · ${p.frame}` })) },
-                            ...(s.video.preset === 'custom' ? [{ choices: [{ value: 'custom', label: t('exportCenter.presetCustom') }] }] : []),
+                            { choices: [{ value: 'default', label: t('plugin.cut.exportCenter.presetDefault') }] },
+                            { label: t('plugin.cut.exportCenter.platformPresets'), choices: presets.map((p) => ({ value: p.id, label: `${p.name} · ${p.frame}` })) },
+                            ...(s.video.preset === 'custom' ? [{ choices: [{ value: 'custom', label: t('plugin.cut.exportCenter.presetCustom') }] }] : []),
                           ]}
                           onPick={(id) => { if (id !== 'custom') patch('video', videoExportPreset(id, projectFps)); }}
                         />
                       </div>
                       <span className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                        {s.video.preset === 'custom' ? t('exportCenter.presetCustomHint') : selectedVideoPreset
+                        {s.video.preset === 'custom' ? t('plugin.cut.exportCenter.presetCustomHint') : selectedVideoPreset
                           ? `${selectedVideoPreset.frame} · ${s.video.shortEdge === 2160 ? '4K' : `${s.video.shortEdge}p`} · ${fpsFor(s.video.fps)} fps`
-                          : t('exportCenter.presetDefaultHint')}
+                          : t('plugin.cut.exportCenter.presetDefaultHint')}
                       </span>
                     </div>
-                    {selectedVideoPreset?.maxDurationSec != null && rangeMs / 1000 > selectedVideoPreset.maxDurationSec ? <p className="mt-2 text-[11px] text-[var(--warn)]">{t('exportCenter.tooLong').replace('{max}', formatFilmTime(selectedVideoPreset.maxDurationSec * 1000))}</p> : null}
+                    {selectedVideoPreset?.maxDurationSec != null && rangeMs / 1000 > selectedVideoPreset.maxDurationSec ? <p className="mt-2 text-[11px] text-[var(--warn)]">{t('plugin.cut.exportCenter.tooLong').replace('{max}', formatFilmTime(selectedVideoPreset.maxDurationSec * 1000))}</p> : null}
                   </Field>
-                  <Field label={t('exportCenter.codec')}>
+                  <Field label={t('plugin.cut.exportCenter.codec')}>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {VIDEO_CODECS.map((c) => {
                         const unavailable = !codecAvailable(c, can);
@@ -852,7 +852,7 @@ export function ExportCenter(props: ExportCenterProps) {
                             on={videoCodec === c}
                             disabled={unavailable}
                             title={codecName(c)}
-                            desc={unavailable ? t('exportCenter.notOnThisComputer') : t(`exportCenter.codecHint.${c}`)}
+                            desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.codecHint.${c}`)}
                             onClick={() => patch('video', { codec: c })}
                           />
                         );
@@ -868,7 +868,7 @@ export function ExportCenter(props: ExportCenterProps) {
                     onFill={(fill) => patch('video', { fill })}
                     t={t}
                   />
-                  <Field label={t('exportCenter.resolution')}>
+                  <Field label={t('plugin.cut.exportCenter.resolution')}>
                     <Chips
                       value={s.video.shortEdge}
                       options={SHORT_EDGES.map((p) => {
@@ -879,17 +879,17 @@ export function ExportCenter(props: ExportCenterProps) {
                     />
                   </Field>
                   <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-                    <Field label={t('exportCenter.fps')}>
+                    <Field label={t('plugin.cut.exportCenter.fps')}>
                       <FpsSelect
-                        label={t('exportCenter.fps')}
+                        label={t('plugin.cut.exportCenter.fps')}
                         value={fpsFor(s.video.fps)}
                         rates={FPS_CHOICES}
-                        own={{ fps: projectFps, note: t('exportCenter.fpsProject') }}
+                        own={{ fps: projectFps, note: t('plugin.cut.exportCenter.fpsProject') }}
                         onPick={(fps) => patch('video', { fps: fps === projectFps ? 'source' : fps })}
                       />
                     </Field>
                     {!(videoCodec.startsWith('prores') || videoCodec === 'png') && (
-                      <Field label={t('exportCenter.quality')}>
+                      <Field label={t('plugin.cut.exportCenter.quality')}>
                         <QualityPicker
                           value={videoTarget ?? s.video.quality}
                           targets={targetable}
@@ -902,13 +902,13 @@ export function ExportCenter(props: ExportCenterProps) {
                               key={videoTarget}
                               value={videoTarget === 'bitrate' ? s.video.targetMbps : s.video.targetMB}
                               unit={videoTarget === 'bitrate' ? 'Mb/s' : 'MB'}
-                              label={t(videoTarget === 'bitrate' ? 'exportCenter.qBitrate' : 'exportCenter.qSize')}
+                              label={t(videoTarget === 'bitrate' ? 'plugin.cut.exportCenter.qBitrate' : 'plugin.cut.exportCenter.qSize')}
                               onChange={(n) => patch('video', videoTarget === 'bitrate' ? { targetMbps: n } : { targetMB: n })}
                             />
                             <span className="text-[11px] leading-snug text-[var(--text-faint)]">
                               {videoTarget === 'bitrate'
-                                ? t('exportCenter.targetBitrateHint')
-                                : t('exportCenter.targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity)))))}
+                                ? t('plugin.cut.exportCenter.targetBitrateHint')
+                                : t('plugin.cut.exportCenter.targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity)))))}
                             </span>
                           </div>
                         )}
@@ -917,30 +917,30 @@ export function ExportCenter(props: ExportCenterProps) {
                   </div>
                   {videoCodec !== 'png' && (
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <Field label={t('exportCenter.audio')}>
-                        <Toggle checked={s.video.audio} onChange={(audio) => patch('video', { audio })} label={t('exportCenter.includeAudio')} />
+                      <Field label={t('plugin.cut.exportCenter.audio')}>
+                        <Toggle checked={s.video.audio} onChange={(audio) => patch('video', { audio })} label={t('plugin.cut.exportCenter.includeAudio')} />
                         {s.video.audio && (
                           <div className="mt-2">
                             <Segmented
                               value={s.video.loudness == null ? 'mixed' : String(s.video.loudness)}
                               options={[
-                                { value: 'mixed', label: t('exportCenter.loudnessAsMixed') },
+                                { value: 'mixed', label: t('plugin.cut.exportCenter.loudnessAsMixed') },
                                 ...LOUDNESS_TARGETS.map((n) => ({ value: String(n), label: `${n} LUFS` })),
                               ]}
                               onChange={(v) => patch('video', { loudness: v === 'mixed' ? null : Number(v), loudnessChosen: true })}
                             />
-                            <span className="mt-1 block text-[11px] leading-snug text-[var(--text-faint)]">{t('exportCenter.loudnessHint')}</span>
+                            <span className="mt-1 block text-[11px] leading-snug text-[var(--text-faint)]">{t('plugin.cut.exportCenter.loudnessHint')}</span>
                           </div>
                         )}
                       </Field>
                       {captions > 0 && (
-                        <Field label={t('exportCenter.subtitles')}>
-                          {captionTracks ? <Hint>{t('exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.video.burn} onChange={(burn) => patch('video', { burn })} label={t('exportCenter.burnIn')} />}
+                        <Field label={t('plugin.cut.exportCenter.subtitles')}>
+                          {captionTracks ? <Hint>{t('plugin.cut.exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.video.burn} onChange={(burn) => patch('video', { burn })} label={t('plugin.cut.exportCenter.burnIn')} />}
                           <div className="mt-2">
                             <Segmented
                               value={s.video.sidecar}
                               options={[
-                                { value: 'none', label: t('exportCenter.noSidecar') },
+                                { value: 'none', label: t('plugin.cut.exportCenter.noSidecar') },
                                 { value: 'srt', label: '+ SRT' },
                                 { value: 'vtt', label: '+ VTT' },
                               ]}
@@ -956,9 +956,9 @@ export function ExportCenter(props: ExportCenterProps) {
 
               {dest === 'alpha' && (
                 <>
-                  <Field label={t('exportCenter.alphaSource')}>
+                  <Field label={t('plugin.cut.exportCenter.alphaSource')}>
                     <div className="flex max-h-[200px] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1">
-                      {[{ clipId: WHOLE_FILM, label: t('exportCenter.alphaWhole'), startMs: 0, durMs: totalMs }, ...blocks].map((b) => {
+                      {[{ clipId: WHOLE_FILM, label: t('plugin.cut.exportCenter.alphaWhole'), startMs: 0, durMs: totalMs }, ...blocks].map((b) => {
                         const on = (alphaBlock ? alphaBlock.clipId : WHOLE_FILM) === b.clipId;
                         return (
                           <button
@@ -973,15 +973,15 @@ export function ExportCenter(props: ExportCenterProps) {
                             <span className={`h-3.5 w-3.5 shrink-0 rounded-full border ${on ? 'border-[4px] border-[var(--text)]' : 'border-[var(--text-faint)]'}`} />
                             <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text)]">{b.label}</span>
                             <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-faint)]">
-                              {b.clipId === WHOLE_FILM ? t('exportCenter.alphaWholeHint') : `${formatFilmTime(b.startMs)} · ${formatFilmTime(b.durMs)}`}
+                              {b.clipId === WHOLE_FILM ? t('plugin.cut.exportCenter.alphaWholeHint') : `${formatFilmTime(b.startMs)} · ${formatFilmTime(b.durMs)}`}
                             </span>
                           </button>
                         );
                       })}
-                      {blocks.length === 0 && <Hint>{t('exportCenter.alphaNoBlocks')}</Hint>}
+                      {blocks.length === 0 && <Hint>{t('plugin.cut.exportCenter.alphaNoBlocks')}</Hint>}
                     </div>
                   </Field>
-                  <Field label={t('exportCenter.format')}>
+                  <Field label={t('plugin.cut.exportCenter.format')}>
                     <div className="grid grid-cols-2 gap-2">
                       {EXPORT_ALPHA_CODECS.map((c) => {
                         const unavailable = !codecAvailable(c, can);
@@ -991,7 +991,7 @@ export function ExportCenter(props: ExportCenterProps) {
                             on={alphaCodec === c}
                             disabled={unavailable}
                             title={codecName(c)}
-                            desc={unavailable ? t('exportCenter.notOnThisComputer') : t(`exportCenter.alphaCodecHint.${c}`)}
+                            desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.alphaCodecHint.${c}`)}
                             onClick={() => patch('alpha', { codec: c })}
                           />
                         );
@@ -1000,11 +1000,11 @@ export function ExportCenter(props: ExportCenterProps) {
                   </Field>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {alphaBlock ? (
-                      <Field label={t('exportCenter.alphaScale')}>
+                      <Field label={t('plugin.cut.exportCenter.alphaScale')}>
                         <Chips value={s.alpha.scale} options={ALPHA_SCALES.map((k) => ({ value: k, label: `${k}×` }))} onChange={(scale) => patch('alpha', { scale })} />
                       </Field>
                     ) : (
-                      <Field label={t('exportCenter.resolution')}>
+                      <Field label={t('plugin.cut.exportCenter.resolution')}>
                         <Chips
                           value={s.alpha.shortEdge}
                           options={SHORT_EDGES.map((p) => ({ value: p, label: p === 2160 ? '4K' : `${p}p` }))}
@@ -1012,26 +1012,26 @@ export function ExportCenter(props: ExportCenterProps) {
                         />
                       </Field>
                     )}
-                    <Field label={t('exportCenter.fps')}>
+                    <Field label={t('plugin.cut.exportCenter.fps')}>
                       <FpsSelect
-                        label={t('exportCenter.fps')}
+                        label={t('plugin.cut.exportCenter.fps')}
                         value={s.alpha.fps}
                         rates={FPS_CHOICES}
-                        own={{ fps: projectFps, note: t('exportCenter.fpsProject') }}
+                        own={{ fps: projectFps, note: t('plugin.cut.exportCenter.fpsProject') }}
                         onPick={(fps) => patch('alpha', { fps })}
                       />
                     </Field>
                   </div>
                   {alphaCodec !== 'png' && (
-                    <Toggle checked={s.alpha.audio} onChange={(audio) => patch('alpha', { audio })} label={t('exportCenter.includeAudio')} />
+                    <Toggle checked={s.alpha.audio} onChange={(audio) => patch('alpha', { audio })} label={t('plugin.cut.exportCenter.includeAudio')} />
                   )}
-                  <Callout>{t('exportCenter.alphaHint')}</Callout>
+                  <Callout>{t('plugin.cut.exportCenter.alphaHint')}</Callout>
                 </>
               )}
 
               {dest === 'nle' && (
                 <>
-                  <Field label={t('exportCenter.nleFor')}>
+                  <Field label={t('plugin.cut.exportCenter.nleFor')}>
                     <Segmented
                       value={nleApp}
                       options={[
@@ -1043,15 +1043,15 @@ export function ExportCenter(props: ExportCenterProps) {
                       onChange={(app) => patch('nle', { app })}
                     />
                   </Field>
-                  <Field label={t('exportCenter.nleMedia')}>
+                  <Field label={t('plugin.cut.exportCenter.nleMedia')}>
                     <Segmented value={s.nle.media} options={[
-                      { value: 'link', label: t('exportCenter.nleMediaLink') },
-                      { value: 'copy', label: t('exportCenter.nleMediaCopy') },
+                      { value: 'link', label: t('plugin.cut.exportCenter.nleMediaLink') },
+                      { value: 'copy', label: t('plugin.cut.exportCenter.nleMediaCopy') },
                     ]} onChange={(media) => patch('nle', { media })} />
-                    <Hint>{t(s.nle.media === 'link' ? 'exportCenter.nleMediaLinkHint' : 'exportCenter.nleMediaCopyHint')}</Hint>
+                    <Hint>{t(s.nle.media === 'link' ? 'plugin.cut.exportCenter.nleMediaLinkHint' : 'plugin.cut.exportCenter.nleMediaCopyHint')}</Hint>
                   </Field>
                   {nleAlphaKind && (
-                    <Field label={t('exportCenter.nleAlpha')}>
+                    <Field label={t('plugin.cut.exportCenter.nleAlpha')}>
                       <div className="grid grid-cols-2 gap-2">
                         {NLE_ALPHA[nleAlphaKind].map((c) => {
                           const unavailable = c.startsWith('prores') && !codecAvailable('prores4444', can);
@@ -1060,8 +1060,8 @@ export function ExportCenter(props: ExportCenterProps) {
                               key={c}
                               on={nleAlpha === c}
                               disabled={unavailable}
-                              title={c === 'auto' ? t('exportCenter.nleAlphaAuto') : NLE_ALPHA_NAME[c]}
-                              desc={unavailable ? t('exportCenter.notOnThisComputer') : t(`exportCenter.nleAlphaHint.${c}`)}
+                              title={c === 'auto' ? t('plugin.cut.exportCenter.nleAlphaAuto') : NLE_ALPHA_NAME[c]}
+                              desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.nleAlphaHint.${c}`)}
                               onClick={() => patch('nle', nleAlphaKind === 'draft' ? { alphaDraft: c } : { alphaXml: c })}
                             />
                           );
@@ -1069,27 +1069,27 @@ export function ExportCenter(props: ExportCenterProps) {
                       </div>
                     </Field>
                   )}
-                  <Field label={t('exportCenter.fps')}>
+                  <Field label={t('plugin.cut.exportCenter.fps')}>
                     <FpsSelect
-                      label={t('exportCenter.fps')}
+                      label={t('plugin.cut.exportCenter.fps')}
                       value={s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps}
                       rates={NLE_FPS}
-                      own={nleSourceFps ? { fps: nleSourceFps, note: t('exportCenter.fpsSource') } : null}
+                      own={nleSourceFps ? { fps: nleSourceFps, note: t('plugin.cut.exportCenter.fpsSource') } : null}
                       onPick={(fps) => patch('nle', { fps: fps === nleSourceFps ? 'source' : fps })}
                     />
                   </Field>
-                  <Field label={t('exportCenter.nleAudio')}>
+                  <Field label={t('plugin.cut.exportCenter.nleAudio')}>
                     <Segmented
                       value={s.nle.audio}
                       options={[
-                        { value: 'clips', label: t('exportCenter.nleAudioClips') },
-                        { value: 'stems', label: t('exportCenter.nleAudioStems') },
+                        { value: 'clips', label: t('plugin.cut.exportCenter.nleAudioClips') },
+                        { value: 'stems', label: t('plugin.cut.exportCenter.nleAudioStems') },
                       ]}
                       onChange={(audio) => patch('nle', { audio })}
                     />
                   </Field>
                   <Hint>{tApp(nleApp === 'draft'
-                    ? draftHere ? 'exportCenter.nleHintDraft' : 'exportCenter.nleHintDraftNone'
+                    ? draftHere ? 'plugin.cut.exportCenter.nleHintDraft' : 'plugin.cut.exportCenter.nleHintDraftNone'
                     : NLE_APPS[nleApp].hint)}</Hint>
                 </>
               )}
@@ -1105,22 +1105,22 @@ export function ExportCenter(props: ExportCenterProps) {
                     onFill={(fill) => patch('gif', { fill })}
                     t={t}
                   />
-                  <Field label={t('exportCenter.gifWidth')}>
+                  <Field label={t('plugin.cut.exportCenter.gifWidth')}>
                     <Chips value={s.gif.width} options={GIF_WIDTHS.map((w) => ({ value: w, label: `${w}px` }))} onChange={(width) => patch('gif', { width })} />
                   </Field>
-                  <Field label={t('exportCenter.fps')}>
+                  <Field label={t('plugin.cut.exportCenter.fps')}>
                     <Chips value={s.gif.fps} options={GIF_FPS.map((f) => ({ value: f, label: `${f}` }))} onChange={(fps) => patch('gif', { fps })} />
                   </Field>
                   {captions > 0 && (
-                    captionTracks ? <Hint>{t('exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.gif.burn} onChange={(burn) => patch('gif', { burn })} label={t('exportCenter.burnIn')} />
+                    captionTracks ? <Hint>{t('plugin.cut.exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.gif.burn} onChange={(burn) => patch('gif', { burn })} label={t('plugin.cut.exportCenter.burnIn')} />
                   )}
-                  <Hint>{t('exportCenter.gifHint')}</Hint>
+                  <Hint>{t('plugin.cut.exportCenter.gifHint')}</Hint>
                 </>
               )}
 
               {dest === 'audio' && (
                 <>
-                  <Field label={t('exportCenter.format')}>
+                  <Field label={t('plugin.cut.exportCenter.format')}>
                     <div className="grid grid-cols-3 gap-2">
                       {(['wav', 'm4a', 'mp3'] as const).map((f) => {
                         const unavailable = f === 'mp3' && can != null && !can.mp3;
@@ -1130,83 +1130,83 @@ export function ExportCenter(props: ExportCenterProps) {
                             on={audioFormat === f}
                             disabled={unavailable}
                             title={f.toUpperCase()}
-                            desc={unavailable ? t('exportCenter.notOnThisComputer') : t(`exportCenter.audioHint.${f}`)}
+                            desc={unavailable ? t('plugin.cut.exportCenter.notOnThisComputer') : t(`plugin.cut.exportCenter.audioHint.${f}`)}
                             onClick={() => patch('audio', { format: f })}
                           />
                         );
                       })}
                     </div>
                   </Field>
-                  <Field label={t('exportCenter.contents')}>
+                  <Field label={t('plugin.cut.exportCenter.contents')}>
                     <div className="flex flex-col gap-2">
-                      <Toggle checked={s.audio.mix || !s.audio.stems} onChange={(mix) => patch('audio', { mix })} label={t('exportCenter.audioMix')} disabled={!s.audio.stems} />
-                      <Toggle checked={s.audio.stems} onChange={(stems) => patch('audio', { stems })} label={t('exportCenter.audioStems')} />
+                      <Toggle checked={s.audio.mix || !s.audio.stems} onChange={(mix) => patch('audio', { mix })} label={t('plugin.cut.exportCenter.audioMix')} disabled={!s.audio.stems} />
+                      <Toggle checked={s.audio.stems} onChange={(stems) => patch('audio', { stems })} label={t('plugin.cut.exportCenter.audioStems')} />
                       {s.audio.stems && film && (
                         <p className="pl-6 text-[11.5px] text-[var(--text-faint)]">
-                          {STEM_KINDS.filter((k) => soundKinds.has(k)).map((k) => t(`exportCenter.stem.${k}`)).join(' · ') || t('exportCenter.noAudio')}
+                          {STEM_KINDS.filter((k) => soundKinds.has(k)).map((k) => t(`plugin.cut.exportCenter.stem.${k}`)).join(' · ') || t('plugin.cut.exportCenter.noAudio')}
                         </p>
                       )}
                     </div>
                   </Field>
                   {(s.audio.mix || !s.audio.stems) && (
-                    <Field label={t('exportCenter.loudness')}>
+                    <Field label={t('plugin.cut.exportCenter.loudness')}>
                       <Segmented
                         value={s.audio.loudness == null ? 'mixed' : String(s.audio.loudness)}
                         options={[
-                          { value: 'mixed', label: t('exportCenter.loudnessAsMixed') },
+                          { value: 'mixed', label: t('plugin.cut.exportCenter.loudnessAsMixed') },
                           ...LOUDNESS_TARGETS.map((n) => ({ value: String(n), label: `${n} LUFS` })),
                         ]}
                         onChange={(v) => patch('audio', { loudness: v === 'mixed' ? null : Number(v), loudnessChosen: true })}
                       />
-                      <span className="mt-1 block text-[11px] leading-snug text-[var(--text-faint)]">{t('exportCenter.loudnessHint')}</span>
+                      <span className="mt-1 block text-[11px] leading-snug text-[var(--text-faint)]">{t('plugin.cut.exportCenter.loudnessHint')}</span>
                     </Field>
                   )}
-                  <Hint>{t('exportCenter.stemsHint')}</Hint>
+                  <Hint>{t('plugin.cut.exportCenter.stemsHint')}</Hint>
                 </>
               )}
 
               {dest === 'subtitles' && (
                 <>
-                  <Field label={t('exportCenter.format')}>
+                  <Field label={t('plugin.cut.exportCenter.format')}>
                     <div className="grid grid-cols-3 gap-2">
                       {(['srt', 'vtt', 'txt'] as const).map((f) => (
                         <OptionCard
                           key={f}
                           on={s.subtitles.format === f}
-                          title={f === 'txt' ? t('exportCenter.transcript') : f.toUpperCase()}
-                          desc={t(`exportCenter.subsHint.${f}`)}
+                          title={f === 'txt' ? t('plugin.cut.exportCenter.transcript') : f.toUpperCase()}
+                          desc={t(`plugin.cut.exportCenter.subsHint.${f}`)}
                           onClick={() => patch('subtitles', { format: f })}
                         />
                       ))}
                     </div>
                   </Field>
-                  <Hint>{t('exportCenter.captionCount').replace('{n}', String(captions))}</Hint>
+                  <Hint>{t('plugin.cut.exportCenter.captionCount').replace('{n}', String(captions))}</Hint>
                 </>
               )}
 
               {dest === 'project' && (
                 <>
-                  <Field label={t('exportCenter.format')}>
+                  <Field label={t('plugin.cut.exportCenter.format')}>
                     <div className="grid grid-cols-2 gap-2">
                       {(['zip', 'folder'] as const).map((as) => (
                         <OptionCard
                           key={as}
                           on={s.project.as === as}
-                          title={t(as === 'zip' ? 'exportCenter.projectZip' : 'exportCenter.projectFolder')}
-                          desc={t(as === 'zip' ? 'exportCenter.projectZipHint' : 'exportCenter.projectFolderHint')}
+                          title={t(as === 'zip' ? 'plugin.cut.exportCenter.projectZip' : 'plugin.cut.exportCenter.projectFolder')}
+                          desc={t(as === 'zip' ? 'plugin.cut.exportCenter.projectZipHint' : 'plugin.cut.exportCenter.projectFolderHint')}
                           onClick={() => patch('project', { as })}
                         />
                       ))}
                     </div>
                   </Field>
-                  <Field label={t('exportCenter.contents')}>
+                  <Field label={t('plugin.cut.exportCenter.contents')}>
                     <div className="flex flex-col gap-2.5">
                       <PartToggle
                         checked
                         locked
                         onChange={() => {}}
-                        label={t('exportCenter.projectPart.work')}
-                        hint={t('exportCenter.projectPartHint.work')}
+                        label={t('plugin.cut.exportCenter.projectPart.work')}
+                        hint={t('plugin.cut.exportCenter.projectPartHint.work')}
                         size={projectSizes ? formatBytes(projectSizes.work) : ''}
                       />
                       {PROJECT_PARTS.map((part) => {
@@ -1217,15 +1217,15 @@ export function ExportCenter(props: ExportCenterProps) {
                             checked={s.project[part] && !none}
                             disabled={none}
                             onChange={(on) => patch('project', { [part]: on })}
-                            label={t(`exportCenter.projectPart.${part}`)}
-                            hint={none ? t('exportCenter.projectPartNone') : t(`exportCenter.projectPartHint.${part}`)}
+                            label={t(`plugin.cut.exportCenter.projectPart.${part}`)}
+                            hint={none ? t('plugin.cut.exportCenter.projectPartNone') : t(`plugin.cut.exportCenter.projectPartHint.${part}`)}
                             size={!none && projectSizes ? formatBytes(projectSizes[part] ?? 0) : ''}
                           />
                         );
                       })}
                     </div>
                   </Field>
-                  <Hint>{t('exportCenter.projectHint')}</Hint>
+                  <Hint>{t('plugin.cut.exportCenter.projectHint')}</Hint>
                 </>
               )}
 
@@ -1245,24 +1245,24 @@ export function ExportCenter(props: ExportCenterProps) {
                     value={moments}
                     onChange={pickMoments}
                     max={imageDocument ? MOMENTS_MAX.slides : MOMENTS_MAX.frames}
-                    note={captions > 0 && s.images.burn && !captionTracks ? t('exportCenter.moments.noSubtitles') : undefined}
+                    note={captions > 0 && s.images.burn && !captionTracks ? t('plugin.cut.exportCenter.moments.noSubtitles') : undefined}
                   />
                   <div className="flex min-w-0 flex-col gap-5">
-                    <Field label={t('exportCenter.imageOutput')}>
+                    <Field label={t('plugin.cut.exportCenter.imageOutput')}>
                       <div className="grid grid-cols-2 gap-2">
                         {IMAGE_OUTPUTS.map((output) => (
                           <OptionCard
                             key={output}
                             on={s.images.as === output}
-                            title={output === 'files' ? t('exportCenter.imageFiles') : output.toUpperCase()}
-                            desc={t(output === 'files' ? 'exportCenter.imageFilesHint' : output === 'zip' ? 'exportCenter.imageZipHint' : `exportCenter.slidesHint.${output}`)}
+                            title={output === 'files' ? t('plugin.cut.exportCenter.imageFiles') : output.toUpperCase()}
+                            desc={t(output === 'files' ? 'plugin.cut.exportCenter.imageFilesHint' : output === 'zip' ? 'plugin.cut.exportCenter.imageZipHint' : `plugin.cut.exportCenter.slidesHint.${output}`)}
                             onClick={() => patch('images', { as: output })}
                           />
                         ))}
                       </div>
                     </Field>
                     {!imageDocument && (
-                      <Field label={t('exportCenter.imageFormat')}>
+                      <Field label={t('plugin.cut.exportCenter.imageFormat')}>
                         <Segmented
                           value={s.images.format}
                           options={[{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }]}
@@ -1279,7 +1279,7 @@ export function ExportCenter(props: ExportCenterProps) {
                       onFill={(fill) => patch('images', { fill })}
                       t={t}
                     />
-                    <Field label={t('exportCenter.resolution')}>
+                    <Field label={t('plugin.cut.exportCenter.resolution')}>
                       <Chips
                         value={s.images.shortEdge}
                         options={STILL_EDGES.map((p) => ({ value: p, label: p === 2160 ? '4K' : `${p}p` }))}
@@ -1287,7 +1287,7 @@ export function ExportCenter(props: ExportCenterProps) {
                       />
                     </Field>
                     {captions > 0 && (
-                      captionTracks ? <Hint>{t('exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.images.burn} onChange={(burn) => patch('images', { burn })} label={t('exportCenter.burnIn')} />
+                      captionTracks ? <Hint>{t('plugin.cut.exportCenter.captionTracksDrawn')}</Hint> : <Toggle checked={s.images.burn} onChange={(burn) => patch('images', { burn })} label={t('plugin.cut.exportCenter.burnIn')} />
                     )}
                   </div>
                 </div>
@@ -1303,14 +1303,14 @@ export function ExportCenter(props: ExportCenterProps) {
               {toDrafts ? (
                 <span className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-[13px] text-[var(--text-muted)]">
                   <Clapperboard size={15} className="shrink-0" />
-                  <span className="truncate">{tApp('exportCenter.nleDraftTitle')}</span>
+                  <span className="truncate">{tApp('plugin.cut.exportCenter.nleDraftTitle')}</span>
                 </span>
               ) : folderDraft != null ? (
                 <input
                   autoFocus
                   value={folderDraft}
                   spellCheck={false}
-                  aria-label={t('exportCenter.saveTo')}
+                  aria-label={t('plugin.cut.exportCenter.saveTo')}
                   onChange={(e) => setFolderDraft(e.target.value)}
                   onFocus={(e) => e.currentTarget.select()}
                   onBlur={commitFolder}
@@ -1326,7 +1326,7 @@ export function ExportCenter(props: ExportCenterProps) {
                   onClick={() => void changeFolder()}
                   disabled={picking}
                   title={folder}
-                  aria-label={`${t('exportCenter.saveTo')}: ${folder || folderLabel}. ${t('exportCenter.change')}`}
+                  aria-label={`${t('plugin.cut.exportCenter.saveTo')}: ${folder || folderLabel}. ${t('plugin.cut.exportCenter.change')}`}
                   className="flex h-10 min-w-0 max-w-[45%] shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] pl-3 pr-2.5 text-[13px] text-[var(--text)] outline-none transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] focus-visible:border-[var(--accent)] disabled:opacity-60"
                 >
                   {picking ? <Loader2 size={15} className="shrink-0 animate-spin text-[var(--text-muted)]" /> : <FolderOpen size={15} className="shrink-0 text-[var(--text-muted)]" />}
@@ -1340,8 +1340,8 @@ export function ExportCenter(props: ExportCenterProps) {
                   value={exportName}
                   spellCheck={false}
                   placeholder={props.title}
-                  aria-label={t('exportCenter.fileName')}
-                  title={t('exportCenter.fileName')}
+                  aria-label={t('plugin.cut.exportCenter.fileName')}
+                  title={t('plugin.cut.exportCenter.fileName')}
                   onChange={(e) => { setExportName(e.target.value); setNameTyped(true); }}
                   onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => {
@@ -1367,11 +1367,11 @@ export function ExportCenter(props: ExportCenterProps) {
                       <span className="block text-[var(--text-muted)] tabular-nums">{momentsSummary(s.images.as, moments.length, t)}</span>
                     ) : dest !== 'project' ? (
                       <span className="block text-[var(--text-muted)] tabular-nums">
-                        {t('exportCenter.summary').replace('{n}', String(fileCount)).replace('{dur}', formatFilmTime(outMs))}
+                        {t('plugin.cut.exportCenter.summary').replace('{n}', String(fileCount)).replace('{dur}', formatFilmTime(outMs))}
                       </span>
                     ) : null}
                     {sizeCap ? <span className="block text-[11px] text-[var(--text-faint)] tabular-nums">{sizeCap}</span>
-                      : estText ? <span className="block text-[11px] text-[var(--text-faint)] tabular-nums">{`${t('exportCenter.approx')} ${estText}`}</span> : null}
+                      : estText ? <span className="block text-[11px] text-[var(--text-faint)] tabular-nums">{`${t('plugin.cut.exportCenter.approx')} ${estText}`}</span> : null}
                   </>
                 )}
               </div>
@@ -1397,8 +1397,8 @@ export function ExportCenter(props: ExportCenterProps) {
 
 /** What the picked moments come out as: one picture, pictures in a zip, or pages. */
 function momentsSummary(output: ImageOutput, n: number, t: (k: string) => string): string {
-  if (output === 'pdf' || output === 'pptx') return `${output.toUpperCase()} · ${t(n === 1 ? 'exportCenter.summarySlide' : 'exportCenter.summarySlides').replace('{n}', String(n))}`;
-  return t(output === 'zip' ? 'exportCenter.summaryImagesZip' : n === 1 ? 'exportCenter.summaryImage' : 'exportCenter.summaryImages').replace('{n}', String(n));
+  if (output === 'pdf' || output === 'pptx') return `${output.toUpperCase()} · ${t(n === 1 ? 'plugin.cut.exportCenter.summarySlide' : 'plugin.cut.exportCenter.summarySlides').replace('{n}', String(n))}`;
+  return t(output === 'zip' ? 'plugin.cut.exportCenter.summaryImagesZip' : n === 1 ? 'plugin.cut.exportCenter.summaryImage' : 'plugin.cut.exportCenter.summaryImages').replace('{n}', String(n));
 }
 
 /** A folder's own name, the last part of its path (the whole path is the button's tooltip). */
@@ -1573,10 +1573,10 @@ function QualityPicker<Q extends ExportQuality | 'bitrate' | 'size'>({ value, on
   value: Q; onChange: (q: Q) => void; targets?: boolean; t: (k: string) => string;
 }) {
   const options = [
-    { value: 'standard', label: t('exportCenter.qStandard') },
-    { value: 'high', label: t('exportCenter.qHigh') },
-    { value: 'master', label: t('exportCenter.qMaster') },
-    ...(targets ? [{ value: 'bitrate', label: t('exportCenter.qBitrate') }, { value: 'size', label: t('exportCenter.qSize') }] : []),
+    { value: 'standard', label: t('plugin.cut.exportCenter.qStandard') },
+    { value: 'high', label: t('plugin.cut.exportCenter.qHigh') },
+    { value: 'master', label: t('plugin.cut.exportCenter.qMaster') },
+    ...(targets ? [{ value: 'bitrate', label: t('plugin.cut.exportCenter.qBitrate') }, { value: 'size', label: t('plugin.cut.exportCenter.qSize') }] : []),
   ] as { value: Q; label: string }[];
   return <Segmented value={value} options={options} onChange={onChange} />;
 }
@@ -1642,7 +1642,7 @@ function FrameField({ value, fill, current, stage, onChange, onFill, t }: {
   const resolved = value === 'current' ? current : value;
   const differs = resolved !== 'native' && Math.abs(filmFrameRatio(resolved, stage) - stage.w / Math.max(1, stage.h)) > 0.01;
   return (
-    <Field label={t('exportCenter.frame')}>
+    <Field label={t('plugin.cut.exportCenter.frame')}>
       <div className="flex flex-wrap gap-1.5">
         {[...FILM_FRAME_IDS, ...(FILM_FRAME_IDS.includes(resolved) ? [] : [resolved])].map((f) => {
           const on = resolved === f;
@@ -1657,7 +1657,7 @@ function FrameField({ value, fill, current, stage, onChange, onFill, t }: {
               }`}
             >
               <AspectGlyph frame={f} stage={stage} fill={fill} />
-              {f === 'native' ? t('exportCenter.frameNative') : f}
+              {f === 'native' ? t('plugin.cut.exportCenter.frameNative') : f}
             </button>
           );
         })}
@@ -1667,8 +1667,8 @@ function FrameField({ value, fill, current, stage, onChange, onFill, t }: {
         <Segmented
           value={fill}
           options={[
-            { value: 'contain', label: t('exportCenter.fillContain') },
-            { value: 'cover', label: t('exportCenter.fillCover') },
+            { value: 'contain', label: t('plugin.cut.exportCenter.fillContain') },
+            { value: 'cover', label: t('plugin.cut.exportCenter.fillCover') },
           ]}
           onChange={onFill}
         />

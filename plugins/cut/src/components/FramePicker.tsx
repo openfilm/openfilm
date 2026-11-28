@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { Check } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { customFilmFrame, type FilmFrameId } from 'openfilm/film';
+import { customFilmFrame, type FilmFrameId } from '@openfilm/film/page';
 
 /** The shapes a canvas is offered in: landscape, then portrait. */
 export const CANVAS_RATIOS: { group: 'wide' | 'tall'; id: FilmFrameId; phone?: true }[] = [
@@ -24,7 +24,7 @@ export const CANVAS_RATIOS: { group: 'wide' | 'tall'; id: FilmFrameId; phone?: t
 
 /** A ratio's name in the menu: "9:16", or "5.8″ phone" for a phone's screen. */
 export function canvasRatioLabel(t: (key: string) => string, item: { id: FilmFrameId; phone?: true }): string {
-  return item.phone ? t('viewer.ratioPhone') : item.id;
+  return item.phone ? t('plugin.cut.viewer.ratioPhone') : item.id;
 }
 
 /**
@@ -53,14 +53,14 @@ export function CustomFrame({ value, disabled, onPick, className = '', chip = fa
     <div className={chip
       ? `flex items-center gap-1 rounded-lg border border-[var(--border)] py-[4px] pl-2.5 pr-[4px] ${className}`
       : `flex items-center gap-1.5 px-2 py-1 ${className}`}>
-      <span className={chip ? 'mr-1 text-[12px] font-medium text-[var(--text-muted)]' : 'mr-auto text-[11.5px] text-[var(--text-muted)]'}>{t('viewer.frameCustom')}</span>
-      <input aria-label={t('viewer.frameCustomW')} inputMode="decimal" value={w} disabled={disabled}
+      <span className={chip ? 'mr-1 text-[12px] font-medium text-[var(--text-muted)]' : 'mr-auto text-[11.5px] text-[var(--text-muted)]'}>{t('plugin.cut.viewer.frameCustom')}</span>
+      <input aria-label={t('plugin.cut.viewer.frameCustomW')} inputMode="decimal" value={w} disabled={disabled}
         onChange={(e) => setW(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} className={field} />
       <span className="text-[12px] text-[var(--text-faint)]">:</span>
-      <input aria-label={t('viewer.frameCustomH')} inputMode="decimal" value={h} disabled={disabled}
+      <input aria-label={t('plugin.cut.viewer.frameCustomH')} inputMode="decimal" value={h} disabled={disabled}
         onChange={(e) => setH(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} className={field} />
-      <button type="button" disabled={disabled || !id} onClick={apply} aria-label={t('viewer.frameCustomApply')}
-        title={id ? undefined : t('viewer.frameCustomRange')}
+      <button type="button" disabled={disabled || !id} onClick={apply} aria-label={t('plugin.cut.viewer.frameCustomApply')}
+        title={id ? undefined : t('plugin.cut.viewer.frameCustomRange')}
         className={`flex h-6 w-6 items-center justify-center ${chip ? 'rounded-full' : 'rounded-[5px]'} text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-30`}>
         <Check size={13} />
       </button>

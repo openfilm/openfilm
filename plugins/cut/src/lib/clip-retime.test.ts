@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyOps } from '../../../film/server/ops.mjs';
-import { readVtt } from '../../../../packages/openfilm/src/captions.mjs';
-import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
+import { applyOps } from '@openfilm/film';
+import { readVtt } from '@openfilm/film/page';
+import type { Op } from '@openfilm/film/page';
 import {
   planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, retimedStyle, slowestSpeeds,
 } from './clip-retime.ts';
-import type { EditClip, EditModel, EditTrack } from '../../../film/src/lib/timeline-edit.ts';
+import type { EditClip, EditModel, EditTrack } from '@openfilm/film/page';
 
 /*
  * As in timeline-edit's tests: every plan is applied to film.html's value by the server's own code (ops.mjs), and the

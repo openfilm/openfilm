@@ -257,8 +257,12 @@
         "media"
       ],
       "opens": [
-        ".film/canvas.json",
-        ".film/canvases/*.json"
+        ".openfilm/canvas.json",
+        ".openfilm/canvases/*.json"
+      ],
+      "shares": [
+        ".openfilm/canvas.json",
+        ".openfilm/canvases/*.json"
       ],
       "actions": {
         "read": {

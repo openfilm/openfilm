@@ -9,7 +9,7 @@
  * the film is as soon as the browser lets it start.
  *
  * `sounds` is the timeline's own list (plugins/film/lib/timeline.mjs `__filmSounds`): each sound clip's sound and each video's own,
- * already placed and cut to its clip, with its volume and speed. Each file's sound is fetched small (`?film-sound`, see
+ * already placed and cut to its clip, with its volume and speed. Each file's sound is fetched small (`?sound`, see
  * studio/server/pages.mjs): a video's is a copy of its sound alone, never the whole video. A sound heard at its own
  * speed (its clip's speed by the viewer's is 1) is decoded and played sample-accurate, unless it is longer than
  * LONG_SOUND (a recording of hours would not fit in memory decoded): that one streams, as below. One heard faster or
@@ -57,8 +57,8 @@ const GAIN_RAMP = 0.02;
  * sample for sample.
  */
 export const LONG_SOUND = 30 * 60;
-/** The header the film's origin tells a sound's length in (s), see studio/server/pages.mjs SOUND_LENGTH. */
-const SOUND_LENGTH = 'x-film-sound-length';
+/** The header the projects' origin tells a sound's length in (s), see studio/server/pages.mjs SOUND_LENGTH. */
+const SOUND_LENGTH = 'x-sound-length';
 
 /** Whether a sound of `length` seconds is decoded (not known: it is, as before lengths were told). */
 export function decodes(length: number | null): boolean {
@@ -326,13 +326,13 @@ export class Player {
   }
 
   /**
-   * The address of a file's sound, small (`?film-sound`, its number in the file: `=2` its second), past the browser's
+   * The address of a file's sound, small (`?sound`, its number in the file: `=2` its second), past the browser's
    * cache when the file was made again.
    */
   private soundUrl(s: Sound): string {
     const url = new URL(s.src, this.origin);
-    url.searchParams.set('film-sound', String(s.stream && s.stream > 1 ? s.stream : 1));
-    if (s.reverse) url.searchParams.set('film-sound-reverse', reverseBounds(s));
+    url.searchParams.set('sound', String(s.stream && s.stream > 1 ? s.stream : 1));
+    if (s.reverse) url.searchParams.set('sound-reverse', reverseBounds(s));
     const version = this.versionOf(s.src);
     if (version !== undefined) url.searchParams.set('v', String(version));
     return url.href;

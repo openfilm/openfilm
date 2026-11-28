@@ -2,7 +2,7 @@
 /**
  * The room the person's projects take on disk, and the part of it that can be given back.
  *
- * A project's folder holds its work (film.html, its pages, assets/) and, hidden in `.film/`, what Studio keeps for
+ * A project's folder holds its work (film.html, its pages, assets/) and, hidden in `.openfilm/`, what Studio keeps for
  * it: versions, conversations and logs, and a cache. The cache is what can be made again from the work: frames and
  * waveforms for the timeline, lighter copies of heavy footage for the preview, copies a render seeks in, the parts of
  * a render, what `look` drew. It grows unseen (half an hour of footage can leave gigabytes of it), so Settings says

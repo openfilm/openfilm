@@ -33,7 +33,7 @@ export declare class UsageError extends Error {}
 export declare function kill(proc: import('node:child_process').ChildProcess): void;
 /** Run ffmpeg (`-nostdin`, errors only) with `args`; rejects with its error, or when it runs past `timeoutMs`. `onFrames`: the frames written so far, as it goes. */
 export declare function ffmpeg(args: string[], opts?: { input?: boolean; timeoutMs?: number; what?: string; cwd?: string; signal?: AbortSignal; onFrames?: (frames: number) => void }): { proc: import('node:child_process').ChildProcess; done: Promise<void> };
-/** A project's cache folder for `sub` (`.film/cache/<sub>` in `root`), made if missing. */
+/** A project's cache folder for `sub` (`.openfilm/cache/<sub>` in `root`), made if missing. */
 export declare function outDir(root: string, sub: string): string;
 /** The first twelve hex digits of a buffer's SHA-1. */
 export declare function hash(buf: Buffer): string;

@@ -9,20 +9,20 @@
  *   POST   /api/projects/:id/history/save     { message? }
  *   POST   /api/projects/:id/history/discard
  *   POST   /api/projects/:id/history/checkout { commit, discard? }
- *   POST   /api/projects/:id/history/film     { commit }   film.html missing: only film.html put back from it
+ *   POST   /api/projects/:id/history/lost     { commit }   a file a plugin needs is missing: only it put back from it
  *   POST   /api/projects/:id/history/copy     { commit, name } → { project }
  *   POST   /api/projects/:id/history/delete   { commits }   move records to Deleted (current version protected)
  *   POST   /api/projects/:id/history/recover  { commits }   recover records without checking them out
  *
  * While an action runs, the project's events say how far it is ({ type: 'history-progress' }: HistoryProgress); when
  * it is done, `{ type: 'history', moved? }` (`moved`: the folder's files changed). A refusal comes with a `code`
- * ('nothing', 'dirty', 'none', 'missing-film'), which the panel says in its own words.
+ * ('nothing', 'dirty', 'none', 'lost', 'not-in-version'), which the panel says in its own words.
  */
 
-import type { Film } from '@/api';
 
 export interface Counts { added: number; removed: number; edited: number }
-export interface VersionPreview { folder: string; doc: Film | null; missing: string[] }
+/** A version's read-only folder, what the plugins show of it (their `preview` hooks: the film's `doc`), and its files gone. */
+export interface VersionPreview { folder: string; doc: unknown; missing: string[]; [more: string]: unknown }
 /** What changed, as the film tells it (see history.mjs Summary). */
 export interface Summary { scenes: Counts; sounds: Counts; stage: boolean; other: boolean }
 /** A file changed, by its path in the project, as git's status letters say it. */
@@ -35,7 +35,7 @@ export interface HistoryStatus {
   /** what the folder holds that the version checked out does not; null: nothing */
   changes: { count: number; summary: Summary; files: Change[] } | null;
   /** the folder has no film.html: there is nothing to save, and restoring a version brings back only film.html */
-  filmMissing?: boolean;
+  lost?: string[];
 }
 /** How far an action is: `phase` reading the files, keeping media, writing files, or updating the history. */
 export interface HistoryProgress { op: string; phase: 'scan' | 'store' | 'write' | 'migrate'; done: number; total: number }
@@ -90,7 +90,7 @@ export function normalizeHistory(raw: unknown): HistoryState | null {
     }];
   });
   return {
-    status: { head: typeof s.head === 'string' ? s.head : null, branch: typeof s.branch === 'string' ? s.branch : null, changes, ...(s.filmMissing === true ? { filmMissing: true } : {}) },
+    status: { head: typeof s.head === 'string' ? s.head : null, branch: typeof s.branch === 'string' ? s.branch : null, changes, ...(Array.isArray(s.lost) && s.lost.length ? { lost: s.lost.filter((p): p is string => typeof p === 'string') } : {}) },
     versions,
     more: body.more === true,
     deletedCount: Math.max(0, num(body.deletedCount)),
@@ -239,7 +239,7 @@ export const historyApi = {
   discard: (id: string) => call<{ missing?: string[]; kept?: Kept[] }>(id, '/discard', 'POST', {}),
   checkout: (id: string, commit: string, discard = false) => call<{ commit: string; missing?: string[]; kept?: Kept[] }>(id, '/checkout', 'POST', { commit, discard }),
   /** film.html missing: only it put back, as the version has it; the other files are left as they are */
-  restoreFilm: (id: string, commit: string) => call<{ commit: string }>(id, '/film', 'POST', { commit }),
+  restoreLost: (id: string, commit: string) => call<{ commit: string }>(id, '/lost', 'POST', { commit }),
   copy: (id: string, commit: string, name: string) => call<{ project: { id: string; name: string }; missing?: string[] }>(id, '/copy', 'POST', { commit, name }),
   delete: (id: string, commits: string[]) => call<{ commits: string[] }>(id, '/delete', 'POST', { commits }),
   recover: (id: string, commits: string[]) => call<{ commits: string[] }>(id, '/recover', 'POST', { commits }),
@@ -249,8 +249,8 @@ export const historyApi = {
 export function historyErrorKey(result: { status: number; code: string | null }): string {
   switch (result.code) {
     case 'nothing': return 'versions.errorNothing';
-    case 'missing-film': return 'versions.errorMissingFilm';
-    case 'no-film': return 'versions.errorNoFilm';
+    case 'lost': return 'versions.errorLost';
+    case 'not-in-version': return 'versions.errorNotInVersion';
     case 'dirty': return 'versions.errorDirty';
     case 'current': return 'versions.errorDeleteCurrent';
     case 'deleted': return 'versions.errorDeleted';

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../film/server/ops.mjs';
-import { clipFade, parseFilm } from '../../../film/lib/film-doc.mjs';
-import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
-import type { EditClip, EditModel, EditTrack } from '../../../film/src/lib/timeline-edit.ts';
+import { applyOps } from '@openfilm/film';
+import { clipFade, parseFilm } from '@openfilm/film';
+import type { Op } from '@openfilm/film/page';
+import type { EditClip, EditModel, EditTrack } from '@openfilm/film/page';
 import {
   cutForClick, cutNear, findTransitions, foldHeads, headsOf, pictureCuts, planRemoveTransition, planResizeTransition, planTransition,
   type ClipFacts, type FactsOf, type TransitionOpts,
-} from '../../../film/src/lib/transitions.ts';
+} from '@openfilm/film/page';
 import { fadeEdits, fadeFromPointer, fadeHandleX } from './clip-fade.ts';
 
 /*

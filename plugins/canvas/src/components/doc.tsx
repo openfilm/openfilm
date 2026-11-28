@@ -164,7 +164,7 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
     /* pressed without taking the words' focus */
     <div data-writing-bar="" className="flex items-center gap-0.5" onMouseDown={(event) => event.preventDefault()}>
       <span className="relative">
-        <button type="button" aria-label={t('canvas.words.level')} aria-expanded={menu === 'level'} onClick={() => setMenu(menu === 'level' ? null : 'level')} className={btn(menu === 'level')}>
+        <button type="button" aria-label={t('plugin.canvas.canvas.words.level')} aria-expanded={menu === 'level'} onClick={() => setMenu(menu === 'level' ? null : 'level')} className={btn(menu === 'level')}>
           <TypeIcon size={size} strokeWidth={1.75} /><ChevronDown size={14} />
         </button>
         {menu === 'level' ? (
@@ -174,7 +174,7 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
                 onClick={() => { (level ? run().setHeading({ level }) : run().setParagraph()).run(); setMenu(null); }}>
                 {/* each level set as it reads */}
                 <span className={`min-w-0 flex-1 truncate ${level === 1 ? 'text-[16px] font-semibold' : level === 2 ? 'text-[14.5px] font-semibold' : level === 3 ? 'text-[13.5px] font-semibold' : ''}`}>
-                  {level ? t('canvas.words.heading').replace('{n}', String(level)) : t('canvas.words.body')}
+                  {level ? t('plugin.canvas.canvas.words.heading').replace('{n}', String(level)) : t('plugin.canvas.canvas.words.body')}
                 </span>
                 {on.level === level ? <Check aria-hidden /> : null}
               </button>
@@ -182,12 +182,12 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
           </span>
         ) : null}
       </span>
-      {one(t('canvas.words.list'), <List size={size} strokeWidth={1.75} />, () => run().toggleBulletList().run(), on.bullet)}
-      {one(t('canvas.words.ordered'), <ListOrdered size={size} strokeWidth={1.75} />, () => run().toggleOrderedList().run(), on.ordered)}
-      {one(t('canvas.words.quote'), <Quote size={size} strokeWidth={1.75} />, () => run().toggleBlockquote().run(), on.quote)}
+      {one(t('plugin.canvas.canvas.words.list'), <List size={size} strokeWidth={1.75} />, () => run().toggleBulletList().run(), on.bullet)}
+      {one(t('plugin.canvas.canvas.words.ordered'), <ListOrdered size={size} strokeWidth={1.75} />, () => run().toggleOrderedList().run(), on.ordered)}
+      {one(t('plugin.canvas.canvas.words.quote'), <Quote size={size} strokeWidth={1.75} />, () => run().toggleBlockquote().run(), on.quote)}
       {line}
       <span className="relative">
-        <button type="button" aria-label={t('canvas.words.align')} aria-expanded={menu === 'align'} onClick={() => setMenu(menu === 'align' ? null : 'align')} className={btn(menu === 'align')}>
+        <button type="button" aria-label={t('plugin.canvas.canvas.words.align')} aria-expanded={menu === 'align'} onClick={() => setMenu(menu === 'align' ? null : 'align')} className={btn(menu === 'align')}>
           <AlignIcon size={size} strokeWidth={1.75} /><ChevronDown size={14} />
         </button>
         {menu === 'align' ? (
@@ -198,7 +198,7 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
                 <button key={align} type="button" className={pick}
                   onClick={() => { run().setTextAlign(align).run(); setMenu(null); }}>
                   <span className="of-menu-icon"><Icon size={MENU_ICON} /></span>
-                  <span className="min-w-0 flex-1 truncate">{t(`canvas.words.${align}`)}</span>
+                  <span className="min-w-0 flex-1 truncate">{t(`plugin.canvas.canvas.words.${align}`)}</span>
                   {on.align === align ? <Check aria-hidden /> : null}
                 </button>
               );
@@ -207,17 +207,17 @@ export function FormatBar({ editor, onExpand, large }: { editor: Editor; onExpan
         ) : null}
       </span>
       {line}
-      {one(t('canvas.words.bold'), <Bold size={size} strokeWidth={1.75} />, () => run().toggleBold().run(), on.bold)}
-      {one(t('canvas.words.strike'), <Strikethrough size={size} strokeWidth={1.75} />, () => run().toggleStrike().run(), on.strike)}
-      {one(t('canvas.words.italic'), <Italic size={size} strokeWidth={1.75} />, () => run().toggleItalic().run(), on.italic)}
-      {one(t('canvas.words.underline'), <UnderlineIcon size={size} strokeWidth={1.75} />, () => run().toggleUnderline().run(), on.underline)}
+      {one(t('plugin.canvas.canvas.words.bold'), <Bold size={size} strokeWidth={1.75} />, () => run().toggleBold().run(), on.bold)}
+      {one(t('plugin.canvas.canvas.words.strike'), <Strikethrough size={size} strokeWidth={1.75} />, () => run().toggleStrike().run(), on.strike)}
+      {one(t('plugin.canvas.canvas.words.italic'), <Italic size={size} strokeWidth={1.75} />, () => run().toggleItalic().run(), on.italic)}
+      {one(t('plugin.canvas.canvas.words.underline'), <UnderlineIcon size={size} strokeWidth={1.75} />, () => run().toggleUnderline().run(), on.underline)}
       {line}
-      {one(t('canvas.keys.undo'), <Undo2 size={size - 2} strokeWidth={1.75} />, () => run().undo().run(), false, !on.undo)}
-      {one(t('canvas.keys.redo'), <Redo2 size={size - 2} strokeWidth={1.75} />, () => run().redo().run(), false, !on.redo)}
+      {one(t('plugin.canvas.canvas.keys.undo'), <Undo2 size={size - 2} strokeWidth={1.75} />, () => run().undo().run(), false, !on.undo)}
+      {one(t('plugin.canvas.canvas.keys.redo'), <Redo2 size={size - 2} strokeWidth={1.75} />, () => run().redo().run(), false, !on.redo)}
       {onExpand ? (
         <>
           {line}
-          {one(t('canvas.words.expand'), <Maximize2 size={size - 1} strokeWidth={1.75} />, onExpand)}
+          {one(t('plugin.canvas.canvas.words.expand'), <Maximize2 size={size - 1} strokeWidth={1.75} />, onExpand)}
         </>
       ) : null}
     </div>
@@ -234,7 +234,7 @@ export function DocSheet({ name, text, onChange, onRename, onClose }: {
   name: string; text: string; onChange?: (text: string) => void; onRename?: (name: string) => void; onClose: () => void;
 }) {
   const t = useT();
-  const editor = useDoc({ text, editable: Boolean(onChange), placeholder: t('canvas.words.placeholder'), onChange: onChange ?? (() => {}) });
+  const editor = useDoc({ text, editable: Boolean(onChange), placeholder: t('plugin.canvas.canvas.words.placeholder'), onChange: onChange ?? (() => {}) });
   const [draft, setDraft] = React.useState<string | null>(null);
   const cancel = React.useRef(false);
   React.useEffect(() => { if (onChange) editor?.commands.focus('end'); }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -260,7 +260,7 @@ export function DocSheet({ name, text, onChange, onRename, onClose }: {
         style={{ paddingLeft: 'calc(var(--titlebar-logo-x) + 8px)', paddingRight: 'max(var(--titlebar-right-x, 0px), 8px)' }}>
         <FileText size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
         {draft !== null ? (
-          <input data-sheet-name="" autoFocus maxLength={120} aria-label={t('canvas.video.rename')} value={draft}
+          <input data-sheet-name="" autoFocus maxLength={120} aria-label={t('plugin.canvas.canvas.video.rename')} value={draft}
             onChange={(event) => setDraft(event.currentTarget.value)} onFocus={(event) => event.currentTarget.select()} onBlur={done}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -270,7 +270,7 @@ export function DocSheet({ name, text, onChange, onRename, onClose }: {
             size={Math.max(2, draft.length)}
             className="h-6 min-w-[3ch] max-w-[320px] rounded-[6px] bg-[var(--cv-chip)] px-1.5 text-[13px] font-medium text-[var(--cv-ink)] outline outline-1 outline-[var(--cv-ring)] [field-sizing:content]" />
         ) : (
-          <span role={onRename ? 'button' : undefined} tabIndex={onRename ? 0 : undefined} title={onRename ? t('canvas.video.renameHint') : undefined}
+          <span role={onRename ? 'button' : undefined} tabIndex={onRename ? 0 : undefined} title={onRename ? t('plugin.canvas.canvas.video.renameHint') : undefined}
             onDoubleClick={() => { if (onRename) { cancel.current = false; setDraft(name); } }}
             onKeyDown={(event) => { if (onRename && (event.key === 'Enter' || event.key === 'F2')) { event.preventDefault(); cancel.current = false; setDraft(name); } }}
             className="min-w-0 max-w-[320px] truncate rounded-[4px] px-0.5 text-[13px] font-medium">{file}</span>
@@ -278,9 +278,9 @@ export function DocSheet({ name, text, onChange, onRename, onClose }: {
         <span className="flex-1" />
         <button type="button" onClick={() => saveText(file.replace(/\.(md|markdown)$/i, ''), editor ? textOf(editor) : text)}
           className="cv-tool flex h-6 items-center gap-1 rounded-[7px] bg-[var(--cv-chip)] px-2.5 text-[12.5px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
-          <Download size={13} />{t('canvas.actions.download')}
+          <Download size={13} />{t('plugin.canvas.canvas.actions.download')}
         </button>
-        <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose}
+        <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose}
           className="cv-tool flex h-6 w-7 items-center justify-center rounded-[7px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={16} /></button>
       </header>
       <div className="cv-grow mx-3 mb-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] bg-[var(--cv-sheet)] shadow-[var(--cv-float-shadow)]">

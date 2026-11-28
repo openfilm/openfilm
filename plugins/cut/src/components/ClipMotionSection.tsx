@@ -8,7 +8,7 @@ import * as React from 'react';
 import { Ban, Plus } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { inLibrary, nameOf, setAdded, type LibraryItem } from 'openfilm/studio';
-import { cardBody, clipMotions, packToAdd, PRESET_SLOTS, type Preset, type PresetSlot } from 'openfilm/film';
+import { cardBody, clipMotions, packToAdd, PRESET_SLOTS, type Preset, type PresetSlot } from '@openfilm/film/page';
 import { Section, Segmented, SliderField } from './inspector-fields';
 
 export interface ClipMotionHost {
@@ -59,15 +59,15 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
     return `@keyframes card-${p.name} { ${cardBody(p.body, CARD_BLUR)} }`;
   }).join('\n');
   return (
-    <Section id="motion" title={t('clipMotion.title')}>
+    <Section id="motion" title={t('plugin.cut.clipMotion.title')}>
       <Segmented
-        label={t('clipMotion.title')}
+        label={t('plugin.cut.clipMotion.title')}
         value={slot}
         options={PRESET_SLOTS.map((s) => ({
           value: s,
           label: (
             <span data-motion-slot={s} className="inline-flex items-center gap-1">
-              {t(`clipMotion.${s}`)}
+              {t(`plugin.cut.clipMotion.${s}`)}
               {host.on[s] ? <span className="h-1 w-1 rounded-full bg-[var(--accent)]" /> : null}
             </span>
           ),
@@ -78,7 +78,7 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
       <div className="grid grid-cols-4 gap-x-1.5 gap-y-2">
         <button type="button" data-motion-card="" onClick={() => pick(null)} className="min-w-0 text-left">
           <span className={`grid aspect-square place-items-center rounded-[6px] bg-[var(--bg-field)] text-[var(--text-faint)] ${ring(!now)}`}><Ban size={16} /></span>
-          <span className={label(!now)}>{t('clipMotion.none')}</span>
+          <span className={label(!now)}>{t('plugin.cut.clipMotion.none')}</span>
         </button>
         {items.map((item) => (
           <Card key={item.id} item={item} preset={item.motion![slot]!} slot={slot} host={host} lit={nowItem?.id === item.id}
@@ -88,12 +88,12 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
       {morePack ? (
         <button type="button" data-add-motions="clip" onClick={() => setAdded(morePack, true)}
           className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
-          <Plus size={13} aria-hidden />{t('clipMotion.addMotions')}
+          <Plus size={13} aria-hidden />{t('plugin.cut.clipMotion.addMotions')}
         </button>
       ) : null}
       {now && nowItem ? (
         <SliderField
-          label={t('clipMotion.time')}
+          label={t('plugin.cut.clipMotion.time')}
           value={round1(now.secs)}
           min={0.1}
           max={Math.max(room, round1(now.secs))}

@@ -97,7 +97,7 @@ export function TransportSeekBar({
     <div
       ref={ref}
       role="slider"
-      aria-label={t('player.seek')}
+      aria-label={t('plugin.film.player.seek')}
       aria-valuemin={0}
       aria-valuemax={totalMs}
       aria-valuenow={Math.max(0, Math.min(totalMs, timeMs))}

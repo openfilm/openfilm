@@ -22,7 +22,8 @@
  * is on; adding one with the same plugin and id again replaces it. `add` returns the way to take it away.
  */
 import * as React from 'react';
-import { isName, isUid, type FilmValue } from 'openfilm/studio';
+import { isName, isUid } from 'openfilm/studio';
+import { type FilmValue } from '@openfilm/film/page';
 
 /** A clip in hand, as a plugin sees it. */
 export interface CutClip {

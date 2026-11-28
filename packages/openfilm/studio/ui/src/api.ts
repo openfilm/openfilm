@@ -2,8 +2,7 @@
  * Studio's API, as the editor calls it (studio/server/server.mjs). Same origin, so the launch key travels as the
  * cookie `/open` set; writes are refused from any other origin.
  */
-import type { ExportJob } from 'openfilm/film';
-import type { SubtitleStyle } from 'openfilm/film';
+import { partsAll } from './studio/parts.ts';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { watchStudioVersion } from '@/lib/studio-version';
 
@@ -17,29 +16,14 @@ export interface StudioVersion { version: string; latest: string | null; newer: 
 export type Project = { id: string; path: string; name: string; openedAt: number; missing: boolean; missingReason?: 'folder'; working?: boolean; cover?: number;
   /** taken off the desktop sidebar's list (still on the projects list) */
   offSidebar?: boolean };
-export type Clip = { src: string; id: string; at?: number; time?: [number] | [number, number]; disabled?: true; reverse?: true;
-  box?: { x: number; y: number; w?: number; h?: number; r?: number }; volume?: number; speed?: number; overrides?: unknown[];
-  /** a page that sets no size of its own: the px it is laid out at (the stage's without it) */
-  size?: { w: number; h: number };
-  /** a video's sound alone (an <audio> of its file) */
-  sound?: true;
-  /** a sound: which of its file's sounds it plays, from 1 (film.html's #track=); the first without one */
-  stream?: number;
-  /** its look: class names for the film's styles, and its own CSS */
-  class?: string; style?: string; attrs?: Record<string, string> };
-/** A caption track's `<track>` (SPEC §1 Captions): its WebVTT file on the film's time, its language and name. */
-export type TrackCaptions = { src: string; kind: 'captions' | 'subtitles'; srclang?: string; label?: string };
-export type Track = { clips: Clip[]; locked?: boolean; hidden?: boolean; muted?: boolean; attrs?: Record<string, string>; captions?: TrackCaptions };
-/** `keyframes`: the film's @keyframes by name (its clips' own, Studio's: plugins/film/lib/clip-motion.mjs). */
-export type Film = { stage?: { w: number; h: number }; tracks: Track[]; keyframes?: Record<string, string> };
-/** `value`: film.html as read, every clip named (a clip with no id takes its file's name, as the server and preview do). */
-/** `filmMissing`: the folder is there but film.html is not (read as an empty film; see FolderEvent `film-missing`). */
-/** `outer`: a compound clip's film or a cover is in that project (plugins/film/server/parts.mjs, covers.mjs), `folder` its own folder's name, `kind` which. */
-export type ProjectFilm = { project: Project; folder: string; text: string; rev: string; value: Film | null; doc: Film | null; problems: string[]; filmMissing?: boolean; outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' } };
+/**
+ * A project as Studio reads it for its page: the project, where its files are served for its pages (`folder`, on the
+ * projects' origin), the project it is a part of (`outer`: a part's folder's name and which kind of part it is), and
+ * what the plugins on add as they open it (their `opened` hooks: the film library's film as it reads now, its
+ * revision, whether film.html is missing), by their names.
+ */
+export type ProjectRead = { project: Project; folder: string; outer?: { id: string; name: string; folder: string; kind?: string }; [added: string]: unknown };
 export type MediaFile = { path: string; kind: 'video' | 'image' | 'audio' | 'page' | 'other'; size: number; mtime: number; added?: number };
-/** A project's editor settings (plugins/film/server/project-settings.mjs). */
-export type MotionBlur = { enabled: boolean; samples: number; shutter: number };
-export type ProjectSettings = { fps?: number; trackNames?: { name: string; index: number; clips: string[] }[]; trackHeights?: { height: number; index: number; clips: string[] }[]; motionBlur?: MotionBlur };
 export type Listing = { files: MediaFile[]; folders: string[]; pages: { path: string; size: number; mtime: number }[]; links?: Record<string, { to: string; missing?: boolean }> };
 /** Media a project is missing (studio/server/media-reconnect.mjs): a link that leads nowhere (`linked`), or a file its clips name that is gone; `was`: where it was. */
 /** What the listed projects take on disk, the biggest first, in bytes: `clearable` is the cache that is made again when needed. */
@@ -62,30 +46,6 @@ export interface MediaMade {
   refs?: { as: string; path: string | null; name: string }[]; versions?: string[]; credit?: string; page?: string;
   again?: { verb: string; args: Record<string, string | true | string[]>; via: string; model?: string };
 }
-export type Op =
-  | { op: 'set'; clip: string; field: string; value?: unknown }
-  | { op: 'move'; clip: string; at: number; track?: number; newTrack?: number; newTrackAttrs?: Track['attrs'] }
-  | { op: 'insert'; clip?: Partial<Clip> & { src: string }; from?: string; at?: number; after?: string; track?: number | { insert: number }; newTrack?: number; newTrackAttrs?: Track['attrs']; link?: string | null }
-  | { op: 'remove'; clip: string }
-  | { op: 'split'; clip: string; at: number; time: [number, number]; restTime: [number, number] }
-  | { op: 'split'; clip: string; left: Record<string, PropValue>; right: Record<string, PropValue>; rightId?: string }
-  | { op: 'track'; track: number; field: 'locked' | 'hidden' | 'muted'; value: boolean }
-  | { op: 'track-layout'; at: number; from: string[][]; to: string[][] }
-  | { op: 'reorder'; from: number; to: number; clip?: string; below?: string; above?: string }
-  /** a caption track put in at track `at`, known by its WebVTT file (SPEC §1 Captions); `uncaptions` takes one out */
-  | { op: 'captions'; at: number; captions: { src: string; kind?: 'captions' | 'subtitles'; srclang?: string; label?: string } }
-  | { op: 'uncaptions'; src: string }
-  | { op: 'props'; edits: PropEdit[] }
-  | { op: 'stage'; w: number; h: number }
-  | { op: 'fields'; clip: string; fields: Record<string, unknown> }
-  | { op: 'keyframes'; set: Record<string, string | null> };
-
-/** A value a clip's property takes (null removes it). */
-export type PropValue = number | string | boolean | readonly number[] | Record<string, unknown> | null;
-/** One property of one clip, by the clip's id (see plugins/film/server/ops.mjs). */
-export type PropEdit = { clip: string; prop: string; value: PropValue };
-
-
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly body: Record<string, unknown>) {
     super(message);
@@ -116,8 +76,6 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
 }
 
 const p = (id: string) => `projects/${encodeURIComponent(id)}`;
-/** A project's routes the film library answers (plugins/film/server.mjs). */
-const f = (id: string) => `plugins/film/projects/${encodeURIComponent(id)}`;
 
 /** Studio's own preferences, the same for every project (studio/server/prefs.mjs). */
 export interface StudioPrefs {
@@ -195,7 +153,8 @@ export const api = {
   /** the system's folder dialog, opened by Studio (a page in a browser cannot learn a path): the folder, or null when
       cancelled; throws (501) where this system has none */
   pickFolder: (title: string, at?: string) => call<{ path: string | null }>('pick-folder', { method: 'POST', json: { title, ...(at ? { at } : {}) } }).then((r) => r.path),
-  newProject: (name?: string, subtitleStyle?: SubtitleStyle) => call<{ project: Project }>('projects', { method: 'POST', json: { name, subtitleStyle } }).then((r) => r.project),
+  /** a new project: named, and made with what the plugins on add (studio/parts `project.create`, Studio's `created` hooks read it) */
+  newProject: (name?: string) => call<{ project: Project }>('projects', { method: 'POST', json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name } }).then((r) => r.project),
   duplicateProject: (id: string, name: string) => call<{ project: Project }>(`${p(id)}/duplicate`, { method: 'POST', json: { name } }).then((r) => r.project),
   /** open a folder (its full path) as a project: made one when it is not yet */
   openFolder: (path: string) => call<{ project: Project }>('projects', { method: 'POST', json: { path } }).then((r) => r.project),
@@ -207,10 +166,11 @@ export const api = {
   unlistProject: (id: string) => call<object>(`${p(id)}/listing`, { method: 'DELETE' }),
   /** off the desktop sidebar's list only: the projects list keeps it, and opening it puts it back there */
   offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }),
-  film: async (id: string, signal?: AbortSignal) => {
-    const film = await call<ProjectFilm>(p(id), { signal });
-    if (typeof film?.rev !== 'string' || !film.project) throw new Error('Studio did not return the project film.');
-    return film;
+  /** the project as Studio reads it, with what its plugins add (the film library: its film) */
+  read: async (id: string, signal?: AbortSignal) => {
+    const read = await call<ProjectRead>(p(id), { signal });
+    if (typeof read?.rev !== 'string' || !read.project) throw new Error('Studio did not return the project.');
+    return read;
   },
   /** the person opened it here: the one `openfilm open` alone comes back to */
   opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }),
@@ -261,15 +221,11 @@ export const api = {
   loudness: (id: string, path: string, from: number, to: number, stream?: number) => call<{ lufs: number | null; peak: number | null }>(
     `${p(id)}/media?what=loudness&path=${encodeURIComponent(path)}&from=${from}&to=${to}${stream && stream > 1 ? `&track=${stream}` : ''}`,
   ),
-  /** how loud the film's sound is as mixed, before any loudness target or limiter: integrated LUFS (null: silent) and true peak */
-  mixLoudness: (id: string, sounds: readonly unknown[], duration: number) => call<{ lufs: number | null; peak: number | null }>(
-    `${f(id)}/mix-loudness`, { method: 'POST', json: { sounds, duration } },
-  ),
   /** a video's frame (`ms` of its own time) made a still beside it; answers its path */
   freezeFrame: (id: string, path: string, ms: number) => call<{ path: string }>(`${p(id)}/files/still`, { method: 'POST', json: { path, ms } }).then((r) => r.path),
-  /** The project's own cover for its card (studio/server/cover.mjs): a picture from this computer, a picture of the project,
-      the film at `ms`, or none (null: its film's poster again). Each answers when it was set. */
-  setCover: (id: string, from: { file: Blob } | { path: string } | { ms: number }) => call<{ cover: number | null }>('ms' in from ? `${f(id)}/cover/frame` : `${p(id)}/cover`,
+  /** The project's own cover for its card (studio/server/cover.mjs): a picture from this computer, or a picture of the
+      project (a plugin sets one of its own: the film library a frame of the film). Each answers when it was set. */
+  setCover: (id: string, from: { file: Blob } | { path: string }) => call<{ cover: number | null }>(`${p(id)}/cover`,
     'file' in from ? { method: 'PUT', body: from.file, headers: { 'content-type': 'application/octet-stream' } } : { method: 'POST', json: from }).then((r) => r.cover),
   /** a file of the project into the trash */
   removeFile: (id: string, path: string) => call<object>(`${p(id)}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
@@ -310,10 +266,6 @@ export const api = {
   writePage: (id: string, path: string, text: string | null, expect: string | null, undo = false) => (
     call<{ rev: string | null }>(`${p(id)}/page`, { method: 'PUT', json: { path, text, expect, ...(undo ? { undo: true } : {}) } }).then((r) => r.rev)
   ),
-  /** a clip of project `from` brought into this one with the files it needs (layers pasted from there): its src here */
-  bringClip: (id: string, from: string, clip: Record<string, unknown> & { src: string }) => (
-    call<{ clip: Record<string, unknown> & { src: string } }>(`${f(id)}/bring`, { method: 'POST', json: { from, clip } }).then((r) => r.clip)
-  ),
 };
 
 /** A clip of a saved group: its track counted from the group's top one, its time in seconds from the group's start. */
@@ -330,14 +282,13 @@ export type SpendAsk = {
 /** What the person is told without a question (studio/server/get.mjs): a provider with no balance left for a run. */
 export type StudioNotice = { id: string; kind: 'balance'; provider: string; providerId: string };
 
-export type FolderEvent = { type: 'film'; rev: string } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'export'; job: ExportJob } | { type: 'open'; to: string }
+export type FolderEvent = { type: 'followed'; file: string | null; rev?: string; missing?: true } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'open'; to: string }
   | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
   | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project }
   /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */
   | { type: 'restored'; paths: string[] }
   /* its folder is there but film.html is not (an agent writing it again, or it lost): the project stays open and
      says so, until a `film` event says it is back */
-  | { type: 'film-missing' }
   /* the project was deleted, or its folder is missing: its pages leave it */
   | { type: 'gone' }
   /* what one of OpenFilm's own plugins told the pages, from its server code (lib/plugin-api `events`) */
@@ -453,7 +404,7 @@ export function projectEvents(id: string, on: (event: FolderEvent) => void): () 
     };
     /* back after Studio was away: the film, the files and the history may all have changed meanwhile */
     const stop = listen(`${p(id)}/events`, tell, {
-      onBack: () => { tell({ type: 'film', rev: '' }); tell({ type: 'files' }); tell({ type: 'history' }); },
+      onBack: () => { tell({ type: 'followed', file: null, rev: '' }); tell({ type: 'files' }); tell({ type: 'history' }); },
       /* off the list, or missing its folder: gone (an unreadable list says nothing). Without film.html it is a project
          with no film, not a gone one */
       /* every project Studio knows: one taken off the projects list is not gone */

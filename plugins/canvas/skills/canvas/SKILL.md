@@ -7,7 +7,7 @@ description: The project's canvas in OpenFilm, the board beside the edit. Read i
 
 The canvas is a board beside the edit: notes, the project's files, and nodes that make a picture, a clip or a sound,
 wired into each other. Nothing on it is in the film until it is put on the timeline. A node is pointed at, by the
-person and by you, with a link to its board's file and its id: `.film/canvas.json#n7`. A project can have several
+person and by you, with a link to its board's file and its id: `.openfilm/canvas.json#n7`. A project can have several
 canvases; your steps go to the one the person has open.
 
 `openfilm canvas` prints the board. `openfilm canvas apply '<steps>'` adds, changes, wires and removes nodes, all at

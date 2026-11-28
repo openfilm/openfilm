@@ -4,7 +4,7 @@
  * the dialogs work out from their answers (studio/server/browse.mjs, fetch-repo.mjs, examples.mjs).
  *
  *   GET  /api/browse?path=          → a folder's folders (only under the home folder), and places to start
- *   POST /api/projects { path, create: false } → { project }, or 409 code 'no-film' (ask before starting one there)
+ *   POST /api/projects { path, create: false } → { project }, or 409 code 'not-a-project' (ask before starting one there)
  *   POST /api/projects/fetch { url } → { job }; GET / DELETE /api/projects/fetch/:id
  *   GET  /api/examples              → { examples } (none when the index cannot be read)
  *   GET  /api/community/featured    → { featured } (the shelves the Community opens on; none when it has none)
@@ -14,6 +14,9 @@
 import { refreshPlugins, type PluginTab, type Profile } from './plugins.ts';
 import type { Featured } from './community-featured.ts';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
+
+/** A file a plugin keeps of an example (its board…): the plugin, its workbench, its path in the example, what it holds. */
+export interface ExampleKept { plugin: string; workbench: string; path: string; content: unknown }
 
 /** A folder under the home folder, and whether it is a project (one Studio has, or one holding a film: src/project-folder.mjs). */
 export type BrowseFolder = { name: string; path: string; project: boolean };
@@ -209,7 +212,7 @@ export interface SelfUpdate { uid: string; version: string; notes?: string; at: 
 
 export const sourcesApi = {
   browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
-  /** opens the folder only when it holds a film: else a SourceError with code 'no-film' (or 'not-found') */
+  /** opens the folder only when it holds a film: else a SourceError with code 'not-a-project' (or 'not-found') */
   openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }).then((r) => r.project),
   startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }).then((r) => r.job),
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
@@ -221,7 +224,8 @@ export const sourcesApi = {
   /** an example's folder on this computer, fetched when needed (for an agent to read how it is made) */
   exampleFolder: (id: string) => call<{ folder: string }>(`examples/${encodeURIComponent(id)}/folder`, 'POST').then((r) => r.folder),
   /** an example's canvas, the steps it was made with (null: it has none), fetched with its folder */
-  exampleCanvas: (id: string) => call<{ canvas: unknown }>(`examples/${encodeURIComponent(id)}/canvas`).then((r) => r.canvas),
+  /** what plugins keep of an example beside its pages (a board…): each plugin's file of it, as the file holds it */
+  exampleKept: (id: string) => call<{ kept: ExampleKept[] }>(`examples/${encodeURIComponent(id)}/kept`).then((r) => r.kept),
   /** the film an example renders to, to play on its page: its address here, or null when it has none (fetched with its folder) */
   exampleVideo: (id: string) => call<{ path: string | null }>(`examples/${encodeURIComponent(id)}/video`)
     .then((r) => (r.path ? `/api/examples/${encodeURIComponent(id)}/files/${r.path.split('/').map(encodeURIComponent).join('/')}` : null)),
@@ -402,11 +406,11 @@ export function fetchErrorKey(code: string | null | undefined): string | null {
     case 'network':
     case 'ref':
     case 'no-folder':
-    case 'no-film':
+    case 'not-a-project':
     case 'too-big':
     case 'timeout':
     case 'git':
-      return `projects.fetch.error.${code === 'no-folder' ? 'noFolder' : code === 'no-film' ? 'noFilm' : code === 'too-big' ? 'tooBig' : code}`;
+      return `projects.fetch.error.${code === 'no-folder' ? 'noFolder' : code === 'not-a-project' ? 'notAProject' : code === 'too-big' ? 'tooBig' : code}`;
     default:
       return null;
   }

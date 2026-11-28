@@ -79,14 +79,14 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
   };
   const toggle = (path: string) => setExtras((list) => (list.includes(path) ? list.filter((p) => p !== path)
     : tool.audio ? [path] : list.length < most ? [...list, path] : list));
-  const title = t(`canvas.clipTools.${tool.key}`);
+  const title = t(`plugin.canvas.canvas.clipTools.${tool.key}`);
   const section = 'mb-2 text-[12px] text-[var(--cv-ink-3)]';
 
   return (
     <CanvasModal label={title} onClose={onClose}>
       <div className="flex items-center gap-3 px-5 pr-16 pt-4">
         <span className="text-[14px] font-semibold">{title}</span>
-        <span className="truncate text-[12px] text-[var(--cv-ink-3)]">{t(`canvas.clipTools.about.${tool.key}`)}</span>
+        <span className="truncate text-[12px] text-[var(--cv-ink-3)]">{t(`plugin.canvas.canvas.clipTools.about.${tool.key}`)}</span>
       </div>
       <div className="flex min-h-0 flex-1 gap-5 p-5">
         <div className="flex min-w-0 flex-1 items-center justify-center rounded-[14px] bg-black/40">
@@ -99,7 +99,7 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
           {long ? (
             /* the part sent: as long as a model takes, moved along the clip */
             <div>
-              <div className={section}>{t('canvas.clipTools.partOf').replace('{max}', String(CLIP_REFERENCE_MAX)).replace('{s}', length.toFixed(1))}</div>
+              <div className={section}>{t('plugin.canvas.canvas.clipTools.partOf').replace('{max}', String(CLIP_REFERENCE_MAX)).replace('{s}', length.toFixed(1))}</div>
               <div ref={strip} className="nodrag relative h-11 touch-none select-none rounded-[9px] bg-[var(--cv-chip)]"
                 onPointerMove={(event) => drag(event.clientX)} onPointerUp={() => { grab.current = null; }}>
                 <Filmstrip length={length} frameAt={frameAt} />
@@ -121,18 +121,18 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
           ) : null}
           {tool.length && range ? (
             <div>
-              <div className="px-2"><LengthPicker label={t('canvas.clipTools.extendBy').replace('{s}', length.toFixed(1))} value={sec} range={range} only={picked?.spec?.only} onChange={setSec} /></div>
+              <div className="px-2"><LengthPicker label={t('plugin.canvas.canvas.clipTools.extendBy').replace('{s}', length.toFixed(1))} value={sec} range={range} only={picked?.spec?.only} onChange={setSec} /></div>
             </div>
           ) : null}
           {tool.style ? (
             <div>
-              <div className={section}>{t('canvas.clipTools.pickStyle')}</div>
+              <div className={section}>{t('plugin.canvas.canvas.clipTools.pickStyle')}</div>
               <div className="grid grid-cols-3 gap-2">
                 {STYLES.map((s) => (
                   <button key={s.id} type="button" onClick={() => setStyle(style === s.id ? null : s.id)}
                     className={`relative aspect-[4/5] overflow-hidden rounded-[10px] ring-2 transition ${style === s.id ? 'ring-[#4aa3ff]' : 'ring-transparent hover:ring-[var(--cv-line)]'}`}>
                     {stylePicture(s.id) ? <img src={stylePicture(s.id)} alt="" draggable={false} loading="lazy" className="absolute inset-0 h-full w-full object-cover" /> : null}
-                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-3 text-left text-[11px] text-white">{t(`canvas.styles.names.${s.id}`)}</span>
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-3 text-left text-[11px] text-white">{t(`plugin.canvas.canvas.styles.names.${s.id}`)}</span>
                   </button>
                 ))}
               </div>
@@ -141,7 +141,7 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
           {tool.pictures || tool.audio ? (
             <div>
               <div className={section}>
-                {t(tool.audio ? 'canvas.clipTools.pickAudio' : tool.key === 'recast' ? 'canvas.clipTools.pickPeople' : tool.key === 'motion' ? 'canvas.clipTools.pickLook' : 'canvas.clipTools.pickPictures')}
+                {t(tool.audio ? 'plugin.canvas.canvas.clipTools.pickAudio' : tool.key === 'recast' ? 'plugin.canvas.canvas.clipTools.pickPeople' : tool.key === 'motion' ? 'plugin.canvas.canvas.clipTools.pickLook' : 'plugin.canvas.canvas.clipTools.pickPictures')}
                 {tool.pictures ? <span className="ml-1 tabular-nums">{extras.length}/{most}</span> : null}
               </div>
               {wanted.length ? (
@@ -168,17 +168,17 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
                     })}
                   </div>
                 )
-              ) : <p className="rounded-[10px] bg-[var(--cv-chip)] px-3 py-3 text-[12.5px] leading-relaxed text-[var(--cv-ink-3)]">{t(tool.audio ? 'canvas.clipTools.noAudioFiles' : 'canvas.clipTools.noPictures')}</p>}
+              ) : <p className="rounded-[10px] bg-[var(--cv-chip)] px-3 py-3 text-[12.5px] leading-relaxed text-[var(--cv-ink-3)]">{t(tool.audio ? 'plugin.canvas.canvas.clipTools.noAudioFiles' : 'plugin.canvas.canvas.clipTools.noPictures')}</p>}
             </div>
           ) : null}
-          {picked && !isOwn(tool, picked) ? <p className="text-[11.5px] leading-relaxed text-[var(--cv-ink-3)]">{t('canvas.clipTools.byReference').replace('{model}', picked.name)}</p> : null}
+          {picked && !isOwn(tool, picked) ? <p className="text-[11.5px] leading-relaxed text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.clipTools.byReference').replace('{model}', picked.name)}</p> : null}
         </aside>
       </div>
       <div className="px-4 pb-4">
         <div className="flex items-end gap-3 rounded-[20px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] py-3 pl-4 pr-3 shadow-[var(--cv-float-shadow)] transition focus-within:!border-[var(--cv-ring)]">
           <textarea value={words} rows={2} autoFocus={tool.words === 'required'} onChange={(event) => setWords(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void make(); } }}
-            placeholder={t(`canvas.clipTools.hint.${tool.key}`)}
+            placeholder={t(`plugin.canvas.canvas.clipTools.hint.${tool.key}`)}
             className="min-h-[44px] min-w-0 flex-1 resize-none bg-transparent py-1 text-[14px] leading-relaxed text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-ink-3)]" />
           {picked ? (
             <div className="relative shrink-0 self-end">
@@ -195,7 +195,7 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
                       <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{m.name}</span>
-                        {isOwn(tool, m) ? <span className="of-menu-sub truncate">{t('canvas.clipTools.madeFor')}</span> : null}
+                        {isOwn(tool, m) ? <span className="of-menu-sub truncate">{t('plugin.canvas.canvas.clipTools.madeFor')}</span> : null}
                       </span>
                       {key(m) === key(picked) ? <Check aria-hidden /> : null}
                     </button>
@@ -204,7 +204,7 @@ export function ClipToolEditor({ tool, file, sources, frameAt, models, first, fi
               ) : null}
             </div>
           ) : null}
-          <button type="button" aria-label={t('canvas.clipTools.make')} title={missing ? t(`canvas.clipTools.needs.${tool.key}`) : undefined} disabled={busy || Boolean(missing) || !picked} onClick={() => { void make(); }}
+          <button type="button" aria-label={t('plugin.canvas.canvas.clipTools.make')} title={missing ? t(`plugin.canvas.canvas.clipTools.needs.${tool.key}`) : undefined} disabled={busy || Boolean(missing) || !picked} onClick={() => { void make(); }}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--cv-invert)] text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:bg-[var(--cv-chip)] disabled:text-[var(--cv-ink-3)]">
             {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <ArrowUp size={17} />}
           </button>

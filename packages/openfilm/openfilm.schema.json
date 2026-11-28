@@ -193,7 +193,7 @@
       "const": true
     },
     "opens": {
-      "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .film/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
+      "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .openfilm/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
@@ -212,6 +212,16 @@
       "items": {
         "type": "string",
         "pattern": "^[^/\\\\*?\\[\\]{}.][^/\\\\*?\\[\\]{}]*/\\*$"
+      }
+    },
+    "shares": {
+      "description": "The files the plugin keeps in Studio's folder of a project (.openfilm/) that go with the project when it is shared to the Community or fetched from it, as paths or patterns of paths starting with .openfilm/ (the film library's settings and subtitles' look, the canvas's boards). The rest of that folder never goes. src/project-folder.mjs reads it.",
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^\\.openfilm/[^\\\\]+$"
       }
     },
     "category": {

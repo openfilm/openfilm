@@ -17,8 +17,8 @@
  */
 import * as React from 'react';
 
-import { applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from 'openfilm/film';
-import { type Op } from 'openfilm/studio';
+import { applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
+import { type Op } from '@openfilm/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
 import { trackDropBand, type ClipDropTarget } from './replace-drop';
@@ -157,9 +157,9 @@ function opensOf(
 
 /** The history label of a gesture, naming the clip (see OperationHistory's stepText). */
 function stepOf(mode: GestureMode, ripple: boolean, clipId: string): string {
-  const key = mode === 'move' ? 'history.stepMoved'
-    : mode === 'speed-start' || mode === 'speed-end' ? 'history.stepSpeed'
-      : ripple ? 'history.stepRippleTrimmed' : 'history.stepTrimmed';
+  const key = mode === 'move' ? 'plugin.cut.history.stepMoved'
+    : mode === 'speed-start' || mode === 'speed-end' ? 'plugin.cut.history.stepSpeed'
+      : ripple ? 'plugin.cut.history.stepRippleTrimmed' : 'plugin.cut.history.stepTrimmed';
   return `${key}|${clipId}`;
 }
 

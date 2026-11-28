@@ -23,7 +23,7 @@ function folders() {
 test('a transcript is read and written only inside the project, never at a `../` source', async () => {
   const { root, away } = folders();
   assert.equal((await readTranscript(root, 'assets/vo.mp3'))?.lines[0].text, 'Hello there.');
-  for (const src of ['../away/vo.mp3', '../../x.mp3', '.film/vo.mp3']) {
+  for (const src of ['../away/vo.mp3', '../../x.mp3', '.openfilm/vo.mp3']) {
     assert.equal(await readTranscript(root, src), null, src);
     assert.equal(await readTranscript(root, src, 'fr'), null, src);
     assert.equal(await transcriptIsCurrent(root, src), false, src);

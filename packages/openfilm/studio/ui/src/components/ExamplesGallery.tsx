@@ -7,8 +7,8 @@
 import React from 'react';
 import { AtSign, BadgeCheck, Clapperboard, CopyPlus, ExternalLink, Flag, Heart, LayoutGrid, MessageCircleQuestion, Scale, ShieldCheck, Timer, Workflow } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { sourcesApi, type Example } from '@/lib/project-sources';
-import { CANVAS_FILES } from '@/lib/links';
+import { sourcesApi, type Example, type ExampleKept } from '@/lib/project-sources';
+import { usePlugins } from '@/lib/plugins';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { exampleEntry, useSocial } from '@/lib/community-social';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -20,7 +20,7 @@ import { MakerMark } from './library/CommunityHome';
 import type { ContextMenuEntry } from './ContextMenu';
 import { workUrl } from '@/lib/work-links';
 import { useMyName } from '@/lib/community-profiles';
-import { FilePreview, previewTag, usePreviewerOf } from './surfaces';
+import { FilePreview, previewTag, previewerOf } from './surfaces';
 
 /** A part of an example picked to point at: none for the whole film. */
 export type ExamplePart = { from: number; to: number; segment?: string } | null;
@@ -43,38 +43,45 @@ function Picture({ example, playing, fit = 'cover' }: { example: Example; playin
 /**
  * An example on its own, laid out as every work's page is (library/WorkPage, Figma's resource page): at the left its
  * name, its kind and length, whose (their page) and what to do with it (copy it into a new project; over a film, ask
- * how it was made, point at it in its chat, lay its canvas down; like and save it, or manage one's own); at the right
- * the film with its sound (or its canvas, the steps it was made with), its parts on a strip under it (one picked by a
+ * how it was made, point at it in its chat, take what a plugin kept of it into the project; like and save it, or
+ * manage one's own); at the right the film with its sound (or what a plugin kept of it: a board it was made on, drawn
+ * by that plugin), its parts on a strip under it (one picked by a
  * click, a stretch by dragging across them; none: the whole film); then its description (its 简介, then its 说明,
  * `description`: the README.md it was shared with) and what people said, as tabs, beside its details.
  */
-export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onExplain, categoryLabel, description, onBack }: {
+export function ExampleDetail({ example, onStart, onReference, onUseKept, onExplain, categoryLabel, description, onBack }: {
   example: Example; onStart: (example: Example) => void;
   /** its 说明, under its 简介 on the description tab: the README.md it was shared with (or, from before, its notes) */
   description?: React.ReactNode;
   onReference?: (example: Example, part: ExamplePart) => void; categoryLabel: (c: string) => string;
-  onUseCanvas?: (example: Example) => void; onExplain?: (example: Example, canvas: boolean) => void;
+  onUseKept?: (example: Example, kept: ExampleKept) => void; onExplain?: (example: Example, kept: readonly ExampleKept[]) => void;
   /** a way back, outside the desktop's Community page */
   onBack?: (() => void) | undefined;
 }) {
   const t = useT();
   const language = useLanguage();
-  /* its canvas, the steps it was made with: read with its folder (undefined: not yet; null: it has none), drawn by the
-     plugin on whose workbench shows a project's board (`FilePreview`), whose code is loaded as one is found */
-  const [board, setBoard] = React.useState<unknown>(undefined);
-  const boardPreviewer = usePreviewerOf(CANVAS_FILES[0]);
-  const [view, setView] = React.useState<'film' | 'canvas'>('film');
+  /* what plugins kept of it beside its pages (a board it was made on): read with its folder (undefined: not yet), each
+     drawn by the plugin on whose workbench shows that file (`FilePreview`), whose code is loaded as one is found */
+  const [kept, setKept] = React.useState<readonly ExampleKept[] | undefined>(undefined);
+  const plugins = usePlugins();
+  const views = React.useMemo(() => (kept ?? []).flatMap((k) => {
+    const element = previewerOf(plugins, k.path);
+    const plugin = plugins.find((p) => p.id === k.plugin);
+    return element ? [{ ...k, element, title: plugin?.title?.[language] ?? plugin?.title?.en ?? k.plugin }] : [];
+  }), [kept, plugins, language]);
+  /* 'film', or the plugin whose kept file is shown */
+  const [view, setView] = React.useState<string>('film');
   const [tab, setTab] = React.useState<'about' | 'comments'>('about');
   const [reporting, setReporting] = React.useState(false);
   React.useEffect(() => {
     let live = true;
-    setBoard(undefined);
+    setKept(undefined);
     setView('film');
     setTab('about');
-    sourcesApi.exampleCanvas(example.id).then((raw) => { if (live) setBoard(raw ?? null); }, () => { if (live) setBoard(null); });
+    sourcesApi.exampleKept(example.id).then((list) => { if (live) setKept(list); }, () => { if (live) setKept([]); });
     return () => { live = false; };
   }, [example.id]);
-  React.useEffect(() => { if (board && boardPreviewer) void previewTag(boardPreviewer).catch(() => {}); }, [board, boardPreviewer]);
+  React.useEffect(() => { for (const v of views) void previewTag(v.element).catch(() => {}); }, [views]);
   const fileUrl = React.useCallback((path: string) => `/api/examples/${encodeURIComponent(example.id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, [example.id]);
   /* a film shared from OpenFilm has no preview of its own in the index: the film it renders to, kept in its folder, plays instead */
   const [rendered, setRendered] = React.useState<string | null>(null);
@@ -85,7 +92,7 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
     return () => { live = false; };
   }, [example.id, example.video, example.shared]);
   const playable = example.video ?? rendered;
-  const showCanvas = view === 'canvas' && board && boardPreviewer;
+  const shownKept = views.find((v) => v.plugin === view) ?? null;
   const video = React.useRef<HTMLVideoElement>(null);
   const [part, setPart] = React.useState<ExamplePart>(null);
   const duration = example.duration ?? example.segments.at(-1)?.to ?? 0;
@@ -113,10 +120,10 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
       <CopyPlus size={15} aria-hidden />{t('gallery.start')}
     </WorkButton>
   );
-  const explain = onExplain ? <WorkButton kind="secondary" disabled={board === undefined} onClick={() => onExplain(example, Boolean(board))}><MessageCircleQuestion size={15} aria-hidden />{t('gallery.explain')}</WorkButton> : null;
+  const explain = onExplain ? <WorkButton kind="secondary" disabled={kept === undefined} onClick={() => onExplain(example, kept ?? [])}><MessageCircleQuestion size={15} aria-hidden />{t('gallery.explain')}</WorkButton> : null;
   const more: ContextMenuEntry[] = [
     ...(onReference ? [{ id: 'refer', label: part ? t('gallery.referencePart') : t('gallery.reference'), note: t('gallery.referenceHow'), icon: <AtSign size={15} />, onSelect: () => onReference(example, part) }] : []),
-    ...(board && onUseCanvas ? [{ id: 'canvas', label: t('gallery.useCanvas'), icon: <Workflow size={15} />, onSelect: () => onUseCanvas(example) }] : []),
+    ...(onUseKept ? views.map((v) => ({ id: `kept-${v.plugin}`, label: t('gallery.useKept').replace('{name}', v.title), icon: <Workflow size={15} />, onSelect: () => onUseKept(example, v) })) : []),
     ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <LayoutGrid size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
     ...(!example.shared ? [{ id: 'source', label: t('gallery.viewSource'), icon: <ExternalLink size={15} />, onSelect: () => { window.open(example.url, '_blank', 'noreferrer'); } }] : []),
     ...(reportable ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
@@ -124,24 +131,23 @@ export function ExampleDetail({ example, onStart, onReference, onUseCanvas, onEx
   const media = (
     <div data-film-player="">
       <MediaStage ratio="16 / 9">
-        {showCanvas ? <FilePreview path={CANVAS_FILES[0]} content={board} fileUrl={fileUrl} />
+        {shownKept ? <FilePreview path={shownKept.path} content={shownKept.content} fileUrl={fileUrl} />
           : playable ? <video ref={video} src={playable} poster={example.poster ?? undefined} controls playsInline className="absolute inset-0 h-full w-full bg-black object-contain" />
           : <Picture example={example} playing={false} fit="contain" />}
       </MediaStage>
       <div className="mt-3 flex min-h-[28px] flex-wrap items-center gap-x-3 gap-y-2">
-        {board && boardPreviewer ? (
+        {views.length ? (
           <div className="flex gap-1" role="tablist">
-            {(['film', 'canvas'] as const).map((which) => (
-              <button key={which} type="button" role="tab" aria-selected={view === which} onClick={() => setView(which)}
-                className={`flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition ${view === which ? 'bg-[var(--text)] text-[var(--bg-panel)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
-                {which === 'film' ? <Clapperboard size={13} /> : <Workflow size={13} />}{t(`gallery.${which}`)}
+            {[{ id: 'film', title: t('gallery.film') }, ...views.map((v) => ({ id: v.plugin, title: v.title }))].map((which) => (
+              <button key={which.id} type="button" role="tab" aria-selected={view === which.id} onClick={() => setView(which.id)}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition ${view === which.id ? 'bg-[var(--text)] text-[var(--bg-panel)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
+                {which.id === 'film' ? <Clapperboard size={13} /> : <Workflow size={13} />}{which.title}
               </button>
             ))}
           </div>
         ) : null}
-        {showCanvas ? <span className="text-[11.5px] text-[var(--text-faint)]">{t('gallery.canvasHint')}</span> : null}
       </div>
-      {duration && !showCanvas && example.segments.length ? (
+      {duration && !shownKept && example.segments.length ? (
         <div className="mt-2">
           <div className="mb-1.5 flex items-center justify-between text-[11.5px] text-[var(--text-faint)]">
             <span>{t('gallery.parts')} · {t('gallery.partsHint')}</span>

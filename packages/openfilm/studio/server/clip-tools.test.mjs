@@ -11,7 +11,7 @@ import { probe } from './derived.mjs';
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'clip-tools-'));
   mkdirSync(join(root, 'assets'));
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:d=2:r=24', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:d=2:r=24',
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-filter_complex', '[0:v][1:v]concat=n=2:v=1[v]', '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'assets/clip.mp4')]);
   return root;

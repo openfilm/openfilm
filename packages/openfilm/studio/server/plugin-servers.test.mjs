@@ -92,10 +92,10 @@ test('an own plugin\'s routes: the key needed, a project\'s file read and writte
   assert.deepEqual(await (await api(note)).json(), { text: 'hello', plugin: 'example-api' });
   assert.deepEqual((await told).find((e) => e.type === 'plugin'), { type: 'plugin', plugin: 'example-api', data: { note: 'hello' } });
 
-  /* a file outside the project, or in its .film/, is refused; an HttpError is answered with its status */
+  /* a file outside the project, or in its .openfilm/, is refused; an HttpError is answered with its status */
   assert.equal((await api(note, { method: 'POST', body: { text: 'x', file: '../outside.txt' } })).status, 400);
   assert.equal(existsSync(join(project.path, '..', 'outside.txt')), false);
-  assert.equal((await api(note, { method: 'POST', body: { text: 'x', file: '.film/x.txt' } })).status, 400);
+  assert.equal((await api(note, { method: 'POST', body: { text: 'x', file: '.openfilm/x.txt' } })).status, 400);
   assert.equal((await api(note, { method: 'POST', body: { text: 1 } })).status, 400);
   /* a handler may answer itself; a route not there, a project not there, are 404 */
   assert.equal((await api('/api/plugins/example-api/answers-itself')).status, 204);

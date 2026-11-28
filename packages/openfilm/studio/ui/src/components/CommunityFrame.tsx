@@ -18,6 +18,7 @@ import { byOpenFilm } from '@/lib/library';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
+import { usePart } from '@/studio/parts';
 
 /** The search's key (components/PluginsWindow), as the system writes it. */
 const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
@@ -104,8 +105,10 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
   const t = useT();
   const me = useMyName();
   const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
+  /* a film is offered while a plugin makes one of a project (the film library: studio/parts `community.film`) */
+  const filmShare = usePart('community.film');
   return [
-    { id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') },
+    ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), note: t('works.choose_filmNote'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') }] : []),
     { id: 'code', label: t('works.choose_code'), note: t('works.choose_codeNote'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code') },
     { id: 'pack', label: t('works.choose_pack'), note: t('works.choose_packNote'), icon: <Boxes {...mark} />, onPick: () => askPublishKind('pack') },
     ...(me && byOpenFilm(me) ? [{ id: 'tutorial', label: t('works.choose_lesson'), note: t('works.choose_lessonNote'), icon: <BookOpen {...mark} />, onPick: () => askPublishKind('tutorial') }] : []),

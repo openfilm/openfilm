@@ -36,7 +36,7 @@ import {
 import { Card, CardActions, CardButton } from './Card';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE } from './dialog-chrome';
 import { Tooltip } from './Tooltip';
-import { VersionVideoPreview } from './VersionVideoPreview';
+import { usePart } from '@/studio/parts';
 import type { ProjectHistory } from './use-project-history';
 import { recycleRefusalOf, recycleWhyWords } from '@/lib/recycle';
 import type { Kept } from '@/lib/project-history';
@@ -95,6 +95,8 @@ export function ProjectHistoryControls({
   onClose: () => void;
   onOpenProject: (id: string) => void;
 }) {
+  /* a version shown as it plays, as the plugin that plays the project's work draws it (studio/parts `history.preview`) */
+  const VersionPreview = usePart('history.preview');
   const t = useT();
   const language = useLanguage();
   const { state, busy, progress, refresh } = history;
@@ -322,9 +324,9 @@ export function ProjectHistoryControls({
     /* film.html missing: there is nothing to save (a version without it would be empty), and only film.html comes
        back from the version: the other files, an agent's work among them, stay as they are. Back meanwhile
        ('dirty'): asked again, as a whole version */
-    if (status?.filmMissing) {
-      const result = await history.restoreFilm(v.commit);
-      if (result.ok) { setSelected(v.commit); setNotice(t('versions.filmRestored')); }
+    if (status?.lost?.length) {
+      const result = await history.restoreLost(v.commit);
+      if (result.ok) { setSelected(v.commit); setNotice(t('versions.lostRestored').replace('{files}', status.lost.join(', '))); }
       else if (result.code === 'dirty') setDialog({ kind: 'restore', version: v });
       return;
     }
@@ -389,7 +391,8 @@ export function ProjectHistoryControls({
     ? t('versions.discardBody')
     : dialog.kind === 'delete'
     ? t('versions.deleteBody')
-    : t(status?.filmMissing ? 'versions.restoreMissingFilmBody' : changes ? 'versions.saveRestoreBody' : 'versions.restoreBody');
+    : status?.lost?.length ? t('versions.restoreLostBody').replace('{files}', status.lost.join(', '))
+    : t(changes ? 'versions.saveRestoreBody' : 'versions.restoreBody');
   let previousDay = '';
   return (
     <>
@@ -710,11 +713,13 @@ export function ProjectHistoryControls({
                   className="grid min-h-0 flex-1"
                   style={{ gridTemplateRows: `minmax(0, 1fr) ${filesExpanded ? 'clamp(128px, 22dvh, 216px)' : '40px'}` }}
                 >
-                  <VersionVideoPreview
-                    key={`${projectId}:${commit ?? 'working'}`}
-                    projectId={projectId}
-                    commit={commit}
-                  />
+                  {VersionPreview ? (
+                    <VersionPreview
+                      key={`${projectId}:${commit ?? 'working'}`}
+                      projectId={projectId}
+                      commit={commit}
+                    />
+                  ) : <div />}
                   <section className="flex min-h-0 flex-col border-t border-[var(--border)]" aria-label={t('versions.fileChanges')}>
                     <div className="flex h-10 shrink-0 items-center gap-2 px-5">
                       <h4 className="min-w-0 text-[12px] font-medium">
@@ -851,8 +856,8 @@ export function ProjectHistoryControls({
                   ? 'versions.discardConfirm'
                   : dialog.kind === 'delete'
                   ? 'versions.deleteConfirm'
-                  : status?.filmMissing
-                  ? 'versions.restoreFilmOnly'
+                  : status?.lost?.length
+                  ? 'versions.restoreLostOnly'
                   : changes
                   ? 'versions.saveAndRestore'
                   : 'versions.restore'

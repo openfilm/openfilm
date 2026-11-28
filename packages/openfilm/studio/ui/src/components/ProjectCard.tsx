@@ -12,7 +12,6 @@ import React from 'react';
 import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Image as ImageIcon, LayoutGrid, Pencil, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
-import { formatDuration } from 'openfilm/film';
 import { useClickOpen } from '@/lib/click-open';
 import { posterRetryDelay, posterTry } from '@/lib/projects-page';
 import { studioHost, type HostTab } from '@/lib/host';
@@ -48,9 +47,15 @@ function Light({ tab }: { tab: HostTab }) {
 /** What the card says about the project in front. */
 export interface ProjectFacts {
   project: Project;
-  /** what the workbench shown knows of the film (none shown: the project alone is said) */
-  film?: { durationMs: number; stage: { w: number; h: number }; fps: number; clips: number };
+  /** what the workbench shown knows of the project (none shown: the project alone is said) */
+  about?: ProjectAbout;
 }
+
+/**
+ * What a workbench knows of its project, said on the project's card: the shape of its picture (the cover's box), a few
+ * facts in the person's words (`0:32`, `1920 × 1080`), and whether it has a picture to stand for it (its cover).
+ */
+export interface ProjectAbout { shape?: { w: number; h: number }; facts: readonly string[]; picture?: boolean }
 
 export interface ProjectActions {
   onRename?: () => void;
@@ -81,10 +86,10 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
     const timer = setTimeout(() => setCoverAttempt({ url: tried.url, n: tried.n + 1, failed: false }), again);
     return () => clearTimeout(timer);
   }, [popup.open, again, tried.url, tried.n]);
-  const film = facts?.film;
-  const hasCover = facts && (facts.project.cover != null || Boolean(film && film.clips > 0 && film.durationMs > 0));
-  /* the cover's box, in the film's shape (not known: wide) */
-  const shape = film?.stage ?? { w: 16, h: 9 };
+  const about = facts?.about;
+  const hasCover = facts && (facts.project.cover != null || Boolean(about?.picture));
+  /* the cover's box, in the picture's shape (not known: wide) */
+  const shape = about?.shape ?? { w: 16, h: 9 };
   const [projects, setProjects] = React.useState<Project[] | null>(null);
   React.useEffect(() => {
     if (!popup.open) return;
@@ -136,11 +141,8 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
               </div>
               <div className={menu.summaryText}>
                 <div className={menu.title} title={facts.project.name}>{facts.project.name || t('project.untitled')}</div>
-                {film ? <div className={menu.metadata}>
-                  <span>{formatDuration(film.durationMs)}</span><span aria-hidden className={menu.separator}>·</span>
-                  <span>{film.stage.w} × {film.stage.h}</span><span aria-hidden className={menu.separator}>·</span>
-                  <span>{Math.round(film.fps * 100) / 100} fps</span><span aria-hidden className={menu.separator}>·</span>
-                  <span>{film.clips === 1 ? t('switcher.oneClip') : t('switcher.clips').replace('{n}', String(film.clips))}</span>
+                {about?.facts.length ? <div className={menu.metadata}>
+                  {about.facts.map((fact, i) => <React.Fragment key={i}>{i ? <span aria-hidden className={menu.separator}>·</span> : null}<span>{fact}</span></React.Fragment>)}
                 </div> : null}
                 <div className={menu.path} title={facts.project.path}><bdi dir="ltr">{facts.project.path}</bdi></div>
               </div>

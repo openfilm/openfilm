@@ -94,7 +94,7 @@ export function StageMaskOverlay({ frame, session }: {
     setLive(next);
     const text = d.kind.kind === 'move' ? `X ${fmt(next.x)}%  Y ${fmt(next.y)}%`
       : d.kind.kind === 'turn' ? `${fmt(next.rotate)}°`
-        : d.kind.kind === 'feather' ? `${t('inspector.maskFeather')} ${fmt(next.feather)}%`
+        : d.kind.kind === 'feather' ? `${t('plugin.cut.inspector.maskFeather')} ${fmt(next.feather)}%`
           : next.shape === 'mirror' ? `${fmt(next.h)}%` : `${fmt(next.w)}% × ${fmt(next.h)}%`;
     setHint({ x: p.x, y: p.y, text });
     if (!previewRaf.current) {
@@ -177,7 +177,7 @@ export function StageMaskOverlay({ frame, session }: {
         {/* moved from inside the shape; a line or a band from anywhere in the box */}
         <div
           data-mask-kind="move"
-          aria-label={t('stageMask.move')}
+          aria-label={t('plugin.cut.stageMask.move')}
           className={`pointer-events-auto absolute ${drag.current?.kind.kind === 'move' ? 'cursor-grabbing' : 'cursor-move'}`}
           style={line ? { inset: 0 } : {
             left: f.cx - Math.max(f.w, 12) / 2,
@@ -223,13 +223,13 @@ export function StageMaskOverlay({ frame, session }: {
           {handles.turn && line ? <Stroke d={`M${f.cx} ${f.cy}L${handles.turn.x} ${handles.turn.y}`} thin /> : null}
         </svg>
         {/* the point a line or a band goes through */}
-        {line ? <Dot at={{ x: f.cx, y: f.cy }} size={8} kind="move" label={t('stageMask.move')} cursor="move" /> : null}
+        {line ? <Dot at={{ x: f.cx, y: f.cy }} size={8} kind="move" label={t('plugin.cut.stageMask.move')} cursor="move" /> : null}
         {handles.resize.map((h) => (
           <div
             key={h.id}
             data-mask-kind="resize"
             data-mask-handle={h.id}
-            aria-label={t('stageMask.resize')}
+            aria-label={t('plugin.cut.stageMask.resize')}
             className="pointer-events-auto absolute flex items-center justify-center"
             style={{
               left: h.at.x - 7,
@@ -243,9 +243,9 @@ export function StageMaskOverlay({ frame, session }: {
             <span className="block h-[8px] w-[8px] bg-white" style={{ border: `1px solid ${FRAME_COLOR}` }} />
           </div>
         ))}
-        {handles.turn ? <Dot at={handles.turn} size={10} kind="turn" label={t('stageMask.turn')} cursor="grab" /> : null}
+        {handles.turn ? <Dot at={handles.turn} size={10} kind="turn" label={t('plugin.cut.stageMask.turn')} cursor="grab" /> : null}
         {handles.feather ? (
-          <Dot at={handles.feather.at} size={10} kind="feather" label={t('stageMask.feather')} cursor={resizeCursor(90 + f.r + frame.r)} filled />
+          <Dot at={handles.feather.at} size={10} kind="feather" label={t('plugin.cut.stageMask.feather')} cursor={resizeCursor(90 + f.r + frame.r)} filled />
         ) : null}
       </div>
       {hint ? <GestureHint x={hint.x} y={hint.y} text={hint.text} /> : null}

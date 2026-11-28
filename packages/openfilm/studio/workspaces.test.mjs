@@ -20,11 +20,11 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null}={}) {
   let studio, browser;
   try {
     const root = join(process.env.OPENFILM_LIBRARY, 'Workspace');
-    await mkdir(join(root, '.film'), { recursive: true });
+    await mkdir(join(root, '.openfilm'), { recursive: true });
     await mkdir(join(root, 'assets'), { recursive: true });
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: clips.length ? [{ clips }] : [] }));
     await writeFile(join(root, 'assets', 'sample.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#13b9b2"/></svg>');
-    await writeFile(join(root, '.film', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'note', x: 0, y: 0, w: 350, h: 200, text: 'Keep this canvas' }], edges: [] }));
+    await writeFile(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'note', x: 0, y: 0, w: 350, h: 200, text: 'Keep this canvas' }], edges: [] }));
     await mkdir(process.env.OPENFILM_SAVED, { recursive: true });
     await writeFile(join(process.env.OPENFILM_SAVED, 'saved.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>');
     if (plugins) { await mkdir(process.env.OPENFILM_SHARED_HOME, { recursive: true }); await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ plugins })); }
@@ -188,7 +188,7 @@ test('the layout menu places the workbench\'s own panels: presets stay in the cu
     assert.equal(await editor(page).count(),0);
     const chat=await rect(page.locator('#test-chat'));
     const layout=await openLayout(page);
-    await layout.getByText('Edit layouts',{exact:true}).waitFor();
+    await layout.getByText('Cut layouts',{exact:true}).waitFor();
     assert.equal(await layout.getByRole('button',{name:'Canvas',exact:true}).count(),0);
     assert.equal(await layout.getByRole('switch').count(),0);
     for(const gone of ['Library','Focus'])assert.equal(await layout.getByRole('button',{name:gone,exact:true}).count(),0,`${gone} is the chat's to place`);
@@ -433,7 +433,7 @@ test('preset thumbnail panel bounds match actual panels at the current window si
         }
         await waitForEditDock(page);
         const layout = await openLayout(page);
-        await layout.getByText('Edit layouts', { exact: true }).waitFor();
+        await layout.getByText('Cut layouts', { exact: true }).waitFor();
         for (const preset of ['Default', 'Detail']) {
           await layout.getByRole('button', { name: preset, exact: true }).click();
           const button = layout.getByRole('button', { name: preset, exact: true, pressed: true });

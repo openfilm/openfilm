@@ -56,7 +56,7 @@ test('a turn is undone after the app starts again: removed and changed back, foo
     assert.deepEqual(found.files.map((f) => [f.path, f.change]), [['end.html', 'added'], ['film.html', 'removed'], ['media/shot.mp4', 'removed'], ['title.html', 'changed']]);
     await invoke('desktop:chat:turn', { project: dir, turn: { id: 'local:t1', createdAt: '2026-11-26T10:00:00.000Z' }, items: [] });
     /* the app starts again: its snapshots and links are gone, the record is in the project's history */
-    rmSync(join(dir, '.film', 'cache', 'turn-files'), { recursive: true, force: true });
+    rmSync(join(dir, '.openfilm', 'cache', 'turn-files'), { recursive: true, force: true });
     const again = chatIpc(dir);
     assert.equal((await again('desktop:chat:load', { project: dir })).turns[0].turn.undoable, true, 'it says it can be undone');
     assert.deepEqual(await again('desktop:chat:undo', { project: dir, turnId: 'local:t1' }), { ok: true, restored: 4, missed: [], kept: [] });
@@ -87,11 +87,11 @@ test('a turn that changed nothing keeps nothing; one Studio could not keep is no
   const dir = filled();
   try {
     /* left by a launch that closed on a turn */
-    mkdirSync(join(dir, '.film', 'cache', 'turn-files', 'old'), { recursive: true });
+    mkdirSync(join(dir, '.openfilm', 'cache', 'turn-files', 'old'), { recursive: true });
     let failing = true;
     const invoke = chatIpc(dir, { ...studio, keep: async (...a) => { if (failing) throw new Error('Studio is restarting'); return studio.keep(...a); } });
     await invoke('desktop:chat:snapshot', { project: dir, turnId: 't1' });
-    assert.deepEqual(readdirSync(join(dir, '.film', 'cache', 'turn-files')), ['t1']);
+    assert.deepEqual(readdirSync(join(dir, '.openfilm', 'cache', 'turn-files')), ['t1']);
     const quiet = await invoke('desktop:chat:changes', { project: dir, turnId: 't1' });
     assert.deepEqual([quiet.files, quiet.undoable], [[], undefined], 'nothing changed: nothing to undo');
     await pause(50);
@@ -109,32 +109,32 @@ test('a turn that changed nothing keeps nothing; one Studio could not keep is no
 
 test('an id that names no folder holds nothing', () => {
   assert.equal(holdDir('/p', '../x'), null);
-  assert.equal(holdDir('/p', 'local:t1'), join('/p', '.film', 'cache', 'turn-files', 'local-t1'));
+  assert.equal(holdDir('/p', 'local:t1'), join('/p', '.openfilm', 'cache', 'turn-files', 'local-t1'));
 });
 
 test('a canvas-only chat turn is undone: all boards return, with unrelated Studio state left alone', async () => {
   const dir = filled();
   try {
-    const boards = join(dir, '.film', 'canvases');
+    const boards = join(dir, '.openfilm', 'canvases');
     mkdirSync(boards, { recursive: true });
     const original = JSON.stringify({ nodes: [{ id: 'old', x: 1, y: 2, text: 'Before' }], edges: [] });
-    writeFileSync(join(dir, '.film', 'canvas.json'), original);
+    writeFileSync(join(dir, '.openfilm', 'canvas.json'), original);
     writeFileSync(join(boards, 'oldboard.json'), original);
-    writeFileSync(join(dir, '.film', 'canvas-made.json'), 'generation history');
+    writeFileSync(join(dir, '.openfilm', 'canvas-made.json'), 'generation history');
     const invoke = chatIpc(dir);
     await invoke('desktop:chat:snapshot', { project: dir, turnId: 'canvas' });
-    writeFileSync(join(dir, '.film', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'new', x: 20, y: 30, text: 'After' }], edges: [] }));
+    writeFileSync(join(dir, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [{ id: 'new', x: 20, y: 30, text: 'After' }], edges: [] }));
     rmSync(join(boards, 'oldboard.json'));
     writeFileSync(join(boards, 'newboard.json'), original);
-    writeFileSync(join(dir, '.film', 'settings.json'), 'later settings');
+    writeFileSync(join(dir, '.openfilm', 'settings.json'), 'later settings');
     const changed = await invoke('desktop:chat:changes', { project: dir, turnId: 'canvas' });
     assert.equal(changed.undoable, true);
-    assert.deepEqual(changed.files.map((f) => f.path), ['.film/canvas.json', '.film/canvases/newboard.json', '.film/canvases/oldboard.json']);
+    assert.deepEqual(changed.files.map((f) => f.path), ['.openfilm/canvas.json', '.openfilm/canvases/newboard.json', '.openfilm/canvases/oldboard.json']);
     assert.deepEqual(await invoke('desktop:chat:undo', { project: dir, turnId: 'canvas' }), { ok: true, restored: 3, missed: [], kept: [] });
-    assert.equal(readFileSync(join(dir, '.film', 'canvas.json'), 'utf8'), original);
+    assert.equal(readFileSync(join(dir, '.openfilm', 'canvas.json'), 'utf8'), original);
     assert.equal(readFileSync(join(boards, 'oldboard.json'), 'utf8'), original);
     assert.equal(existsSync(join(boards, 'newboard.json')), false);
-    assert.equal(readFileSync(join(dir, '.film', 'canvas-made.json'), 'utf8'), 'generation history');
-    assert.equal(readFileSync(join(dir, '.film', 'settings.json'), 'utf8'), 'later settings');
+    assert.equal(readFileSync(join(dir, '.openfilm', 'canvas-made.json'), 'utf8'), 'generation history');
+    assert.equal(readFileSync(join(dir, '.openfilm', 'settings.json'), 'utf8'), 'later settings');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

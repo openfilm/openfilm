@@ -101,10 +101,10 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
   const grip = 'absolute top-0 z-10 flex h-full w-3 -translate-x-1/2 cursor-ew-resize items-center justify-center';
 
   return (
-    <CanvasModal label={t('canvas.clipTools.trim')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.clipTools.trim')} onClose={onClose}>
       <div className="flex items-center gap-3 px-5 pr-16 pt-4">
-        <span className="text-[14px] font-semibold">{t('canvas.clipTools.trim')}</span>
-        <span className="text-[12px] text-[var(--cv-ink-3)]">{t('canvas.clipTools.trimHint')}</span>
+        <span className="text-[14px] font-semibold">{t('plugin.canvas.canvas.clipTools.trim')}</span>
+        <span className="text-[12px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.clipTools.trimHint')}</span>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         <video ref={video} src={playback.src} onError={playback.onError} hidden={Boolean(status)} playsInline preload="auto" className="max-h-full max-w-full rounded-[10px] bg-black"
@@ -135,18 +135,18 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
         </div>
       </div>
       <div className="flex items-center gap-3 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
-        <button type="button" aria-label={t(playing ? 'canvas.clipTools.pause' : 'canvas.clipTools.play')} onClick={play}
+        <button type="button" aria-label={t(playing ? 'plugin.canvas.canvas.clipTools.pause' : 'plugin.canvas.canvas.clipTools.play')} onClick={play}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--cv-chip)] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">
           {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" className="translate-x-px" />}
         </button>
         <span className="text-[12.5px] tabular-nums text-[var(--cv-ink-2)]">{time(part[0])} – {time(part[1])}</span>
-        <span className="text-[12.5px] tabular-nums text-[var(--cv-ink-3)]">{t('canvas.clipTools.kept').replace('{s}', (part[1] - part[0]).toFixed(1))}</span>
+        <span className="text-[12.5px] tabular-nums text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.clipTools.kept').replace('{s}', (part[1] - part[0]).toFixed(1))}</span>
         <span className="flex-1" />
         <button type="button" disabled={!length} onClick={() => setPart([0, length])}
-          className="flex h-8 items-center rounded-[8px] px-2.5 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] disabled:opacity-35">{t('canvas.crop.reset')}</button>
+          className="flex h-8 items-center rounded-[8px] px-2.5 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] disabled:opacity-35">{t('plugin.canvas.canvas.crop.reset')}</button>
         <button type="button" title="Enter" aria-busy={busy} disabled={busy || !length || part[1] - part[0] < MIN_PART} onClick={() => { void done(); }}
           className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-60">
-          {busy ? <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" /> : <Check size={13} />}{t('canvas.clipTools.trimApply')}
+          {busy ? <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" /> : <Check size={13} />}{t('plugin.canvas.canvas.clipTools.trimApply')}
         </button>
       </div>
     </CanvasModal>

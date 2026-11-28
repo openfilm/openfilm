@@ -81,7 +81,7 @@ test('a small file is known by what is in it, a large one by its size and time; 
 
 test('a stopped render keeps its whole chunks; the next with the same settings and files uses them, any other starts clean', async () => {
   const dir = scratch();
-  const renderDir = join(dir, '.film', 'cache', 'render');
+  const renderDir = join(dir, '.openfilm', 'cache', 'render');
   const out = join(dir, 'film.mp4');
   const asset = join(dir, 'a.png');
   const settings = settingsOf({ fps: '30', size: { w: 320, h: 180 } });

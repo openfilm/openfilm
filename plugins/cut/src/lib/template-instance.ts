@@ -7,8 +7,8 @@
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import { framingOf, type FilmOverride } from 'openfilm/film';
-import { type Clip } from 'openfilm/studio';
+import { framingOf, type FilmOverride } from '@openfilm/film/page';
+import { type Clip } from '@openfilm/film/page';
 import { replaceClip, type ReplaceFile } from './clip-replace.ts';
 import { propsOf, propValue, type ComponentProp } from './component-props.ts';
 

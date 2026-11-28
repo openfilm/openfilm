@@ -14,7 +14,7 @@ import { Bus, RATE, clipChain } from './sound-engine.mjs';
 import { renderSound } from './sound-render.mjs';
 
 export function outDir(root, sub) {
-  const dir = join(root, '.film', 'cache', sub);
+  const dir = join(root, '.openfilm', 'cache', sub);
   mkdirSync(dir, { recursive: true });
   return dir;
 }

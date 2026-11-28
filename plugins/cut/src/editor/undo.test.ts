@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../film/server/ops.mjs';
-import type { Film, Op } from '../../../../packages/openfilm/studio/ui/src/api';
+import { applyOps } from '@openfilm/film';
+import type { Film, Op } from '@openfilm/film/page';
 import { inverse } from './undo.ts';
 
 /* Undo is worked out from the films before and after an edit, by clip id: every edit the timeline, the inspector and

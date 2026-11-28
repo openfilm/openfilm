@@ -60,7 +60,7 @@ function Composer({ id, shown, expanded, setExpanded, corner, above, aboveOpen =
 }) {
   const t = useT();
   const board = useBoard();
-  const label = t(expanded ? 'canvas.panel.collapse' : 'canvas.panel.expand');
+  const label = t(expanded ? 'plugin.canvas.canvas.panel.collapse' : 'plugin.canvas.canvas.panel.expand');
   return (
     <NodeToolbar nodeId={id} isVisible={shown} position={Position.Bottom} offset={14}>
       {/* its words keep the panel's color whether the tools are open or not; open, a deeper band above holds the tools */}
@@ -123,7 +123,7 @@ function ToolTile({ label, tone, icon: Icon, picture, on, value, preview, onClea
         document.body,
       ) : null}
       {value && onClear ? (
-        <button type="button" aria-label={t('canvas.panel.clearTool')} onClick={onClear}
+        <button type="button" aria-label={t('plugin.canvas.canvas.panel.clearTool')} onClick={onClear}
           className="absolute -right-1 -top-1 z-10 hidden h-[15px] w-[15px] items-center justify-center rounded-full bg-black text-white shadow-[0_0_0_1px_rgba(255,255,255,0.22)] group-hover/tile:flex"><X size={9} strokeWidth={2.75} /></button>
       ) : null}
     </div>
@@ -168,13 +168,13 @@ export function SelectionToolbar({ ids, onGroup, onUngroup, onDuplicate, onRemov
   return (
     <NodeToolbar nodeId={ids} isVisible position={Position.Top} offset={Math.min(32, top - 48)} style={{ zIndex: 4 }}>
       <div data-canvas-selection-toolbar="" role="group" className={`nodrag nopan flex w-max items-center gap-0.5 p-1 ${CARD} cv-bar-top`}>
-        {onGroup ? <Tooltip label={t('canvas.groupThem')} shortcut={`${MOD}G`}><button type="button" className={action} onClick={onGroup}><Group size={15} />{t('canvas.groupThem')}</button></Tooltip> : null}
-        {onUngroup ? <Tooltip label={t('canvas.ungroup')} shortcut={`${MOD}⇧G`}><button type="button" className={action} onClick={onUngroup}><Ungroup size={15} />{t('canvas.ungroup')}</button></Tooltip> : null}
-        <Tooltip label={t('canvas.duplicate')} shortcut={`${MOD}D`}>
-          <button type="button" aria-label={t('canvas.duplicate')} className={action} onClick={onDuplicate}><CopyPlus size={15} /></button>
+        {onGroup ? <Tooltip label={t('plugin.canvas.canvas.groupThem')} shortcut={`${MOD}G`}><button type="button" className={action} onClick={onGroup}><Group size={15} />{t('plugin.canvas.canvas.groupThem')}</button></Tooltip> : null}
+        {onUngroup ? <Tooltip label={t('plugin.canvas.canvas.ungroup')} shortcut={`${MOD}⇧G`}><button type="button" className={action} onClick={onUngroup}><Ungroup size={15} />{t('plugin.canvas.canvas.ungroup')}</button></Tooltip> : null}
+        <Tooltip label={t('plugin.canvas.canvas.duplicate')} shortcut={`${MOD}D`}>
+          <button type="button" aria-label={t('plugin.canvas.canvas.duplicate')} className={action} onClick={onDuplicate}><CopyPlus size={15} /></button>
         </Tooltip>
-        <Tooltip label={t('canvas.remove')} shortcut="⌫">
-          <button type="button" aria-label={t('canvas.remove')} className={action} onClick={onRemove}><Trash2 size={15} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.remove')} shortcut="⌫">
+          <button type="button" aria-label={t('plugin.canvas.canvas.remove')} className={action} onClick={onRemove}><Trash2 size={15} /></button>
         </Tooltip>
       </div>
     </NodeToolbar>
@@ -196,8 +196,8 @@ export function ActionBar({ id, file, empty }: { id: string; file: WorkspaceReso
   /* first, the agent: what it shows (or is to make) made a reference in the chat, to change or make from */
   const refer = board.refer ? (
     <>
-      <Tooltip label={`${t('canvas.noteBar.toChat')} · ${MOD}L`}>
-        <button type="button" aria-label={t('canvas.noteBar.toChat')} className={icon} onClick={() => board.refer?.(id)}><MessageSquareQuote size={17} /></button>
+      <Tooltip label={`${t('plugin.canvas.canvas.noteBar.toChat')} · ${MOD}L`}>
+        <button type="button" aria-label={t('plugin.canvas.canvas.noteBar.toChat')} className={icon} onClick={() => board.refer?.(id)}><MessageSquareQuote size={17} /></button>
       </Tooltip>
       {line}
     </>
@@ -208,7 +208,7 @@ export function ActionBar({ id, file, empty }: { id: string; file: WorkspaceReso
       <NodeToolbar nodeId={id} isVisible position={Position.Top} offset={32}>
         <div className={`${bar} nodrag`}>
           {refer}
-          <button type="button" className={btn} onClick={() => board.upload(id, 'version')}><Upload size={16} />{t('canvas.panel.upload')}</button>
+          <button type="button" className={btn} onClick={() => board.upload(id, 'version')}><Upload size={16} />{t('plugin.canvas.canvas.panel.upload')}</button>
         </div>
       </NodeToolbar>
     );
@@ -255,52 +255,52 @@ export function ActionBar({ id, file, empty }: { id: string; file: WorkspaceReso
     const at = mode === 'first' ? 0 : mode === 'last' ? Math.max(0, length - 0.04) : player?.currentTime ?? 0;
     const address = player?.currentSrc || board.sources.file(file);
     try { board.bring(id, [await frameOf(address, at, `${file.name.replace(/\.[^.]+$/, '')}-${mode}-frame.png`, board.sources.videoCopy?.(file))]); }
-    catch { board.reportError?.(t('canvas.video.captureFailed')); }
+    catch { board.reportError?.(t('plugin.canvas.canvas.video.captureFailed')); }
   };
   /* ── the tools, each a key: those kept on the bar in the person's order (BarSettings), the rest under More ── */
   const tool = (key: string, label: string, icon: BarTool['icon'], run: () => void): BarTool => ({ key, label, icon, run });
   const menu = (key: string, label: string, icon: BarTool['icon'], caption: string, tone: Tone, items: MenuItem[]): BarTool => ({ key, label, icon, menu: { caption, tone, items } });
   const all: BarTool[] = file.kind === 'image' ? [
-    ...(can.mask || can.markup ? [tool('redraw', t('canvas.actions.redraw'), Wand2, () => board.redraw(id, file.path))] : []),
-    ...(can.mask ? [tool('expand', t('canvas.expand.title'), Expand, () => board.openTool(id, file.path, 'expand'))] : []),
-    tool('cutout', t('canvas.actions.cutout'), Scissors, () => board.cutout(id, file.path)),
-    tool('light', t('canvas.actions.light'), SunMedium, () => board.openTool(id, file.path, 'light')),
-    { key: 'create', label: t('canvas.create.title'), icon: LayoutDashboard, picker: <PresetPicker hasPicture onPick={(p) => from(p)} tools={tools} /> },
-    menu('edit', t('canvas.create.edit'), SlidersHorizontal, t('canvas.create.captions.edit'), 'blue', [
-      { key: 'crop', icon: Crop, label: t('canvas.tools.crop'), about: t('canvas.create.about.crop'), run: () => board.openTool(id, file.path, 'crop') },
-      { key: 'adjust', icon: Palette, label: t('canvas.tools.adjust'), about: t('canvas.create.about.adjust'), run: () => board.openTool(id, file.path, 'adjust') },
-      { key: 'split', icon: Grid2x2, label: t('canvas.actions.split'), about: t('canvas.create.about.split'), more: <GridPicker onPick={(rows, cols) => { setOpen(null); board.split(id, file.path, rows, cols); }} /> },
-      ...(can.mask ? [{ key: 'layers', icon: Layers, label: t('canvas.marketing.layers'), about: t('canvas.marketing.layersAbout'), run: () => board.layers(id, file.path) }] : []),
+    ...(can.mask || can.markup ? [tool('redraw', t('plugin.canvas.canvas.actions.redraw'), Wand2, () => board.redraw(id, file.path))] : []),
+    ...(can.mask ? [tool('expand', t('plugin.canvas.canvas.expand.title'), Expand, () => board.openTool(id, file.path, 'expand'))] : []),
+    tool('cutout', t('plugin.canvas.canvas.actions.cutout'), Scissors, () => board.cutout(id, file.path)),
+    tool('light', t('plugin.canvas.canvas.actions.light'), SunMedium, () => board.openTool(id, file.path, 'light')),
+    { key: 'create', label: t('plugin.canvas.canvas.create.title'), icon: LayoutDashboard, picker: <PresetPicker hasPicture onPick={(p) => from(p)} tools={tools} /> },
+    menu('edit', t('plugin.canvas.canvas.create.edit'), SlidersHorizontal, t('plugin.canvas.canvas.create.captions.edit'), 'blue', [
+      { key: 'crop', icon: Crop, label: t('plugin.canvas.canvas.tools.crop'), about: t('plugin.canvas.canvas.create.about.crop'), run: () => board.openTool(id, file.path, 'crop') },
+      { key: 'adjust', icon: Palette, label: t('plugin.canvas.canvas.tools.adjust'), about: t('plugin.canvas.canvas.create.about.adjust'), run: () => board.openTool(id, file.path, 'adjust') },
+      { key: 'split', icon: Grid2x2, label: t('plugin.canvas.canvas.actions.split'), about: t('plugin.canvas.canvas.create.about.split'), more: <GridPicker onPick={(rows, cols) => { setOpen(null); board.split(id, file.path, rows, cols); }} /> },
+      ...(can.mask ? [{ key: 'layers', icon: Layers, label: t('plugin.canvas.canvas.marketing.layers'), about: t('plugin.canvas.canvas.marketing.layersAbout'), run: () => board.layers(id, file.path) }] : []),
     ]),
-    ...(can.video ? [menu('video', t('canvas.create.video'), Clapperboard, t('canvas.create.captions.video'), 'violet', [
-      { key: 'motion', icon: Sparkles, label: t('canvas.marketing.motion'), about: t('canvas.marketing.motionAbout'), run: () => clip({ prompt: MOTION_WORDS }) },
-      { key: 'first', icon: Film, label: t('canvas.create.first'), about: t('canvas.create.about.first'), run: () => clip({}) },
-      { key: 'firstLast', icon: Repeat, label: t('canvas.create.firstLast'), about: t('canvas.create.about.firstLast'), run: () => board.pick(clip({ opts: { mode: 'firstLast' } })) },
-      { key: 'effect', icon: Orbit, label: t('canvas.create.effect'), about: t('canvas.create.about.effect'), run: () => board.openLibrary('effects', clip({})) },
+    ...(can.video ? [menu('video', t('plugin.canvas.canvas.create.video'), Clapperboard, t('plugin.canvas.canvas.create.captions.video'), 'violet', [
+      { key: 'motion', icon: Sparkles, label: t('plugin.canvas.canvas.marketing.motion'), about: t('plugin.canvas.canvas.marketing.motionAbout'), run: () => clip({ prompt: MOTION_WORDS }) },
+      { key: 'first', icon: Film, label: t('plugin.canvas.canvas.create.first'), about: t('plugin.canvas.canvas.create.about.first'), run: () => clip({}) },
+      { key: 'firstLast', icon: Repeat, label: t('plugin.canvas.canvas.create.firstLast'), about: t('plugin.canvas.canvas.create.about.firstLast'), run: () => board.pick(clip({ opts: { mode: 'firstLast' } })) },
+      { key: 'effect', icon: Orbit, label: t('plugin.canvas.canvas.create.effect'), about: t('plugin.canvas.canvas.create.about.effect'), run: () => board.openLibrary('effects', clip({})) },
     ])] : []),
-    ...(can.agent ? [menu('agent', t('canvas.assist.title'), MessageSquareText, t('canvas.create.captions.agent'), 'amber', [
-      { key: 'shots', icon: Clapperboard, label: t('canvas.assist.shots'), about: t('canvas.assist.shotsAbout'), run: () => board.assist(id, file.path, 'shots') },
-      { key: 'prompt', icon: FileText, label: t('canvas.assist.prompt'), about: t('canvas.assist.promptAbout'), run: () => board.assist(id, file.path, 'prompt') },
-      { key: 'ideas', icon: Lightbulb, label: t('canvas.assist.ideas'), about: t('canvas.assist.ideasAbout'), run: () => board.assist(id, file.path, 'ideas') },
-      { key: 'text', icon: TypeIcon, label: t('canvas.marketing.editText'), about: t('canvas.marketing.editTextAbout'), run: () => board.assist(id, file.path, 'text') },
+    ...(can.agent ? [menu('agent', t('plugin.canvas.canvas.assist.title'), MessageSquareText, t('plugin.canvas.canvas.create.captions.agent'), 'amber', [
+      { key: 'shots', icon: Clapperboard, label: t('plugin.canvas.canvas.assist.shots'), about: t('plugin.canvas.canvas.assist.shotsAbout'), run: () => board.assist(id, file.path, 'shots') },
+      { key: 'prompt', icon: FileText, label: t('plugin.canvas.canvas.assist.prompt'), about: t('plugin.canvas.canvas.assist.promptAbout'), run: () => board.assist(id, file.path, 'prompt') },
+      { key: 'ideas', icon: Lightbulb, label: t('plugin.canvas.canvas.assist.ideas'), about: t('plugin.canvas.canvas.assist.ideasAbout'), run: () => board.assist(id, file.path, 'ideas') },
+      { key: 'text', icon: TypeIcon, label: t('plugin.canvas.canvas.marketing.editText'), about: t('plugin.canvas.canvas.marketing.editTextAbout'), run: () => board.assist(id, file.path, 'text') },
     ])] : []),
-    tool('addToFilm', t('canvas.addToFilm'), Clapperboard, () => board.addToFilm(file)),
+    tool('addToFilm', t('plugin.canvas.canvas.addToFilm'), Clapperboard, () => board.addToFilm(file)),
   ] : video ? [
     /* made from the clip by a model that does it: its own (Kling, Gemini, Luma, MiniMax, sync), else one that takes a clip as a reference */
-    ...clipTools.map((c) => tool(c.key, t(`canvas.clipTools.${c.key}`), c.icon, c.run)),
-    menu('frames', t('canvas.clipTools.frames'), Camera, t('canvas.clipTools.framesAbout'), 'green', (['current', 'first', 'last'] as const).map((mode) => (
-      { key: mode, icon: mode === 'current' ? Camera : mode === 'first' ? SkipBack : SkipForward, label: t(`canvas.video.${mode}`), about: t(`canvas.clipTools.frameAbout.${mode}`), run: () => { void grabFrame(mode); } }))),
-    tool('trim', t('canvas.clipTools.trim'), ScissorsLineDashed, () => board.clipTool(id, file.path, 'trim')),
-    menu('crop', t('canvas.clipTools.crop'), Crop, t('canvas.clipTools.cropAbout'), 'blue', ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].map((r) => (
-      { key: r, icon: RectangleHorizontal, label: r, about: t('canvas.clipTools.cropTo').replace('{r}', r), run: () => board.clipTool(id, file.path, 'crop', r) }))),
-    tool('audio', t('canvas.clipTools.audio'), AudioLines, () => board.clipTool(id, file.path, 'audio')),
-    tool('shots', t('canvas.clipTools.shots'), LayoutGrid, () => board.shots(id, file.path)),
-    ...(can.agent ? [menu('agent', t('canvas.assist.title'), MessageSquareText, t('canvas.create.captions.agent'), 'amber', [
-      { key: 'shotList', icon: Clapperboard, label: t('canvas.clipTools.shotList'), about: t('canvas.clipTools.shotListAbout'), run: () => board.clipAssist(id, file.path, 'shots') },
-      { key: 'prompt', icon: FileText, label: t('canvas.clipTools.prompt'), about: t('canvas.clipTools.promptAbout'), run: () => board.clipAssist(id, file.path, 'prompt') },
+    ...clipTools.map((c) => tool(c.key, t(`plugin.canvas.canvas.clipTools.${c.key}`), c.icon, c.run)),
+    menu('frames', t('plugin.canvas.canvas.clipTools.frames'), Camera, t('plugin.canvas.canvas.clipTools.framesAbout'), 'green', (['current', 'first', 'last'] as const).map((mode) => (
+      { key: mode, icon: mode === 'current' ? Camera : mode === 'first' ? SkipBack : SkipForward, label: t(`plugin.canvas.canvas.video.${mode}`), about: t(`plugin.canvas.canvas.clipTools.frameAbout.${mode}`), run: () => { void grabFrame(mode); } }))),
+    tool('trim', t('plugin.canvas.canvas.clipTools.trim'), ScissorsLineDashed, () => board.clipTool(id, file.path, 'trim')),
+    menu('crop', t('plugin.canvas.canvas.clipTools.crop'), Crop, t('plugin.canvas.canvas.clipTools.cropAbout'), 'blue', ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].map((r) => (
+      { key: r, icon: RectangleHorizontal, label: r, about: t('plugin.canvas.canvas.clipTools.cropTo').replace('{r}', r), run: () => board.clipTool(id, file.path, 'crop', r) }))),
+    tool('audio', t('plugin.canvas.canvas.clipTools.audio'), AudioLines, () => board.clipTool(id, file.path, 'audio')),
+    tool('shots', t('plugin.canvas.canvas.clipTools.shots'), LayoutGrid, () => board.shots(id, file.path)),
+    ...(can.agent ? [menu('agent', t('plugin.canvas.canvas.assist.title'), MessageSquareText, t('plugin.canvas.canvas.create.captions.agent'), 'amber', [
+      { key: 'shotList', icon: Clapperboard, label: t('plugin.canvas.canvas.clipTools.shotList'), about: t('plugin.canvas.canvas.clipTools.shotListAbout'), run: () => board.clipAssist(id, file.path, 'shots') },
+      { key: 'prompt', icon: FileText, label: t('plugin.canvas.canvas.clipTools.prompt'), about: t('plugin.canvas.canvas.clipTools.promptAbout'), run: () => board.clipAssist(id, file.path, 'prompt') },
     ])] : []),
-    tool('addToFilm', t('canvas.addToFilm'), Clapperboard, () => board.addToFilm(file)),
-  ] : file.kind !== 'other' ? [tool('addToFilm', t('canvas.addToFilm'), Clapperboard, () => board.addToFilm(file))] : [];
+    tool('addToFilm', t('plugin.canvas.canvas.addToFilm'), Clapperboard, () => board.addToFilm(file)),
+  ] : file.kind !== 'other' ? [tool('addToFilm', t('plugin.canvas.canvas.addToFilm'), Clapperboard, () => board.addToFilm(file))] : [];
   const kind: BarKind | null = file.kind === 'image' ? 'image' : video ? 'video' : null;
   const keys = kind ? barLayout(kind) : all.map((x) => x.key);
   const shownTools = keys.map((k) => all.find((x) => x.key === k)).filter((x): x is BarTool => Boolean(x));
@@ -322,19 +322,19 @@ export function ActionBar({ id, file, empty }: { id: string; file: WorkspaceReso
         {moreTools.length ? <MoreTools tools={moreTools} open={open === 'more'} onOpen={(v) => setOpen(v ? 'more' : null)} /> : null}
         {line}
         {board.reveal ? (
-          <Tooltip label={t('canvas.actions.reveal')}>
-            <button type="button" aria-label={t('canvas.actions.reveal')} className={icon} onClick={() => board.reveal!(file.path)}><FolderSearch size={17} /></button>
+          <Tooltip label={t('plugin.canvas.canvas.actions.reveal')}>
+            <button type="button" aria-label={t('plugin.canvas.canvas.actions.reveal')} className={icon} onClick={() => board.reveal!(file.path)}><FolderSearch size={17} /></button>
           </Tooltip>
         ) : null}
-        <Tooltip label={t('canvas.actions.download')}>
-          <a href={board.sources.file(file)} download={file.name} aria-label={t('canvas.actions.download')} className={icon}><Download size={17} /></a>
+        <Tooltip label={t('plugin.canvas.canvas.actions.download')}>
+          <a href={board.sources.file(file)} download={file.name} aria-label={t('plugin.canvas.canvas.actions.download')} className={icon}><Download size={17} /></a>
         </Tooltip>
-        <Tooltip label={t('canvas.actions.view')}>
-          <button type="button" aria-label={t('canvas.actions.view')} className={icon} onClick={() => board.view(file.path)}><Maximize2 size={17} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.actions.view')}>
+          <button type="button" aria-label={t('plugin.canvas.canvas.actions.view')} className={icon} onClick={() => board.view(file.path)}><Maximize2 size={17} /></button>
         </Tooltip>
         {kind ? (
-          <Tooltip label={t('canvas.bar.customize')}>
-            <button type="button" aria-label={t('canvas.bar.customize')} className={icon} onClick={() => { setOpen(null); setCustomizing(true); }}><Settings2 size={17} /></button>
+          <Tooltip label={t('plugin.canvas.canvas.bar.customize')}>
+            <button type="button" aria-label={t('plugin.canvas.canvas.bar.customize')} className={icon} onClick={() => { setOpen(null); setCustomizing(true); }}><Settings2 size={17} /></button>
           </Tooltip>
         ) : null}
         {customizing && kind ? <BarSettings kind={kind} tools={all} onClose={() => setCustomizing(false)} /> : null}
@@ -428,19 +428,19 @@ export function LengthPicker({ value, range, only, label, onChange }: { value: n
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <span className="text-[11.5px] text-[var(--cv-ink-3)]">{label ?? t('canvas.make.length')}</span>
+        <span className="text-[11.5px] text-[var(--cv-ink-3)]">{label ?? t('plugin.canvas.canvas.make.length')}</span>
         <label className="flex h-8 items-baseline gap-1 rounded-[9px] bg-[var(--cv-chip)] px-2.5 pt-[5px] focus-within:ring-1 focus-within:ring-[var(--cv-ring)]">
-          <input value={typed ?? String(value)} inputMode="numeric" aria-label={t('canvas.make.length')}
+          <input value={typed ?? String(value)} inputMode="numeric" aria-label={t('plugin.canvas.canvas.make.length')}
             onChange={(event) => setTyped(event.target.value.replace(/\D/g, '').slice(0, 3))} onBlur={commit}
             onKeyDown={(event) => {
               if (event.key === 'Enter') { event.preventDefault(); commit(); }
               else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); setTyped(null); step(event.key === 'ArrowUp' ? 1 : -1); }
             }}
             className="w-8 bg-transparent text-right text-[15px] font-semibold tabular-nums text-[var(--cv-ink)] outline-none" />
-          <span className="text-[12px] text-[var(--cv-ink-3)]">{t('canvas.make.secondsUnit')}</span>
+          <span className="text-[12px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.make.secondsUnit')}</span>
         </label>
       </div>
-      <div ref={track} role="slider" tabIndex={0} aria-label={t('canvas.make.length')} aria-valuemin={range[0]} aria-valuemax={range[1]} aria-valuenow={value}
+      <div ref={track} role="slider" tabIndex={0} aria-label={t('plugin.canvas.canvas.make.length')} aria-valuemin={range[0]} aria-valuemax={range[1]} aria-valuenow={value}
         className="nodrag relative h-12 cursor-pointer touch-none select-none outline-none"
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); onChange(at(event.clientX)); }}
         onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onChange(at(event.clientX)); }}
@@ -503,7 +503,7 @@ function ModelPicker({ choices, picked, fallback, onPick, onConnect }: {
         <span className="of-menu-icon"><ProviderMark id={c.via} size={15} /></span>
         <span className="min-w-0 flex-1 truncate">{c.name}</span>
         {on ? <Check aria-hidden />
-          : !c.connected ? <span className="of-menu-hint">{t('canvas.panel.models.connect')}</span> : null}
+          : !c.connected ? <span className="of-menu-hint">{t('plugin.canvas.canvas.panel.models.connect')}</span> : null}
       </button>
     );
   };
@@ -514,24 +514,24 @@ function ModelPicker({ choices, picked, fallback, onPick, onConnect }: {
     <div className={`${MENU} flex max-h-[420px] w-[320px] flex-col p-0`}>
       <label className={MENU_SEARCH}>
         <Search size={14} />
-        <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('canvas.panel.models.search')}
+        <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('plugin.canvas.canvas.panel.models.search')}
           className={MENU_SEARCH_INPUT} />
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]">
         {!q ? (
           <button type="button" onClick={() => onPick(null)} data-two-line={fallback ? '' : undefined} className="of-menu-item">
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{t('canvas.panel.followSettings')}</span>
+              <span className="block truncate">{t('plugin.canvas.canvas.panel.followSettings')}</span>
               {fallback ? <span className="of-menu-sub truncate">{fallback.name} · {fallback.provider}</span> : null}
             </span>
             {!picked ? <Check aria-hidden /> : null}
           </button>
         ) : null}
-        {mine.length ? <div className="of-menu-header">{t('canvas.panel.models.mine')}</div> : null}
+        {mine.length ? <div className="of-menu-header">{t('plugin.canvas.canvas.panel.models.mine')}</div> : null}
         {mine.map(row)}
-        {others.length ? <div className="of-menu-header">{t('canvas.panel.models.others')}</div> : null}
+        {others.length ? <div className="of-menu-header">{t('plugin.canvas.canvas.panel.models.others')}</div> : null}
         {others.map(row)}
-        {!shown.length ? <div className={EMPTY}>{t('canvas.panel.models.none')}</div> : null}
+        {!shown.length ? <div className={EMPTY}>{t('plugin.canvas.canvas.panel.models.none')}</div> : null}
       </div>
     </div>
   );
@@ -550,9 +550,9 @@ export interface CardTools {
 const TOOL_CARDS: Partial<Record<PresetGroup, Array<keyof CardTools>>> = { role: ['expression'], product: ['swap', 'set'], design: ['sizes'], edit: ['upscale', 'blend'] };
 /** a tool card's picture and name */
 const TOOL_CARD: Record<keyof CardTools, { picture: string; name: string }> = {
-  expression: { picture: 'expression', name: 'canvas.presets.names.expression' }, sizes: { picture: 'multiSize', name: 'canvas.marketing.sizes' },
-  set: { picture: 'productSet', name: 'canvas.marketing.set' }, swap: { picture: 'productSwap', name: 'canvas.presets.names.productSwap' },
-  blend: { picture: 'blend', name: 'canvas.presets.names.blend' }, upscale: { picture: 'upscale', name: 'canvas.presets.names.upscale' },
+  expression: { picture: 'expression', name: 'plugin.canvas.canvas.presets.names.expression' }, sizes: { picture: 'multiSize', name: 'plugin.canvas.canvas.marketing.sizes' },
+  set: { picture: 'productSet', name: 'plugin.canvas.canvas.marketing.set' }, swap: { picture: 'productSwap', name: 'plugin.canvas.canvas.presets.names.productSwap' },
+  blend: { picture: 'blend', name: 'plugin.canvas.canvas.presets.names.blend' }, upscale: { picture: 'upscale', name: 'plugin.canvas.canvas.presets.names.upscale' },
 };
 /** the cards that ask something first: their choices open under the cards */
 const ASKS_FIRST = new Set<keyof CardTools>(['expression', 'sizes', 'set']);
@@ -573,7 +573,7 @@ function PresetPicker({ picked, hasPicture, onPick, tools }: { picked?: string; 
   });
   const [asking, setAsking] = React.useState<keyof CardTools | null>(null);
   const cards: Card[] = [
-    ...PRESETS.filter((p) => p.group === tab).map((p) => ({ id: p.id, picture: p.id, name: t(`canvas.presets.names.${p.id}`), needsPicture: p.fromPicture })),
+    ...PRESETS.filter((p) => p.group === tab).map((p) => ({ id: p.id, picture: p.id, name: t(`plugin.canvas.canvas.presets.names.${p.id}`), needsPicture: p.fromPicture })),
     ...(tools ? TOOL_CARDS[tab] ?? [] : []).map((k) => ({ id: `tool:${k}`, picture: TOOL_CARD[k].picture, name: t(TOOL_CARD[k].name), needsPicture: true })),
   ];
   const pick = (id: string) => {
@@ -590,11 +590,11 @@ function PresetPicker({ picked, hasPicture, onPick, tools }: { picked?: string; 
           {PRESET_GROUPS.map((group) => (
             <button key={group} type="button" onClick={() => { setTab(group); setAsking(null); }}
               className={`h-7 rounded-[8px] px-2.5 text-[12.5px] transition ${group === tab ? 'bg-[var(--cv-modal)] text-[var(--cv-ink)] shadow-[0_1px_3px_rgba(0,0,0,0.25)]' : 'text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]'}`}>
-              {t(`canvas.presets.groups.${group}`)}
+              {t(`plugin.canvas.canvas.presets.groups.${group}`)}
             </button>
           ))}
         </div>
-        <span className="shrink-0 pr-1 text-[11.5px] tabular-nums text-[var(--cv-ink-3)]">{t('canvas.create.count').replace('{n}', String(cards.length))}</span>
+        <span className="shrink-0 pr-1 text-[11.5px] tabular-nums text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.create.count').replace('{n}', String(cards.length))}</span>
       </div>
       <PictureCards cards={cards} picked={asking ? `tool:${asking}` : picked} hasPicture={hasPicture} onPick={pick} />
       {asking && tools ? <Asking which={asking} tools={tools} onBack={() => setAsking(null)} /> : null}
@@ -613,13 +613,13 @@ function Asking({ which, tools, onBack }: { which: keyof CardTools; tools: CardT
     <div className="cv-fade mt-3 rounded-[12px] bg-[color-mix(in_srgb,var(--cv-ink)_3.5%,transparent)] p-3 ring-1 ring-inset ring-[var(--cv-float-line)]">
       <div className="mb-2.5 flex items-center gap-2">
         <span className="text-[13px] font-medium text-[var(--cv-ink)]">{t(TOOL_CARD[which].name)}</span>
-        <span className="text-[12px] text-[var(--cv-ink-3)]">{t(`canvas.create.ask.${which}`)}</span>
-        <button type="button" aria-label={t('canvas.panel.collapse')} onClick={onBack} className="ml-auto flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--cv-ink-3)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={13} /></button>
+        <span className="text-[12px] text-[var(--cv-ink-3)]">{t(`plugin.canvas.canvas.create.ask.${which}`)}</span>
+        <button type="button" aria-label={t('plugin.canvas.canvas.panel.collapse')} onClick={onBack} className="ml-auto flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--cv-ink-3)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={13} /></button>
       </div>
       {which === 'expression' ? (
         <div className="grid grid-cols-5 gap-1.5">
           {EXPRESSIONS.map(([key, mark, words]) => (
-            <button key={key} type="button" onClick={() => tools.expression(words)} className={`${chip(false)} justify-center`}><span className="text-[15px] leading-none">{mark}</span>{t(`canvas.expressions.${key}`)}</button>
+            <button key={key} type="button" onClick={() => tools.expression(words)} className={`${chip(false)} justify-center`}><span className="text-[15px] leading-none">{mark}</span>{t(`plugin.canvas.canvas.expressions.${key}`)}</button>
           ))}
         </div>
       ) : which === 'sizes' ? (
@@ -627,23 +627,23 @@ function Asking({ which, tools, onBack }: { which: keyof CardTools; tools: CardT
           {SIZES.map(([ratio, use]) => {
             const on = sizes.includes(ratio);
             return (
-              <button key={ratio} type="button" title={t(`canvas.marketing.shapes.${use}`)} onClick={() => setSizes((list) => (on ? list.filter((r) => r !== ratio) : [...list, ratio]))} className={chip(on)}>
-                <RatioIcon ratio={ratio} size={14} /><span className="tabular-nums">{ratio}</span><span className="text-[11.5px] text-[var(--cv-ink-3)]">{t(`canvas.marketing.shapes.${use}`)}</span>
+              <button key={ratio} type="button" title={t(`plugin.canvas.canvas.marketing.shapes.${use}`)} onClick={() => setSizes((list) => (on ? list.filter((r) => r !== ratio) : [...list, ratio]))} className={chip(on)}>
+                <RatioIcon ratio={ratio} size={14} /><span className="tabular-nums">{ratio}</span><span className="text-[11.5px] text-[var(--cv-ink-3)]">{t(`plugin.canvas.canvas.marketing.shapes.${use}`)}</span>
               </button>
             );
           })}
           <button type="button" disabled={!sizes.length} onClick={() => tools.sizes(SIZES.map(([r]) => r).filter((r) => sizes.includes(r)))} className={go}>
-            <Sparkles size={14} />{t('canvas.marketing.makeSizes').replace('{n}', String(sizes.length))}
+            <Sparkles size={14} />{t('plugin.canvas.canvas.marketing.makeSizes').replace('{n}', String(sizes.length))}
           </button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">
           {SET_PARTS.map(([id, part]) => {
             const on = parts.includes(id);
-            return <button key={id} type="button" onClick={() => setParts((list) => (on ? list.filter((x) => x !== id) : [...list, id]))} className={chip(on)}>{on ? <Check size={13} /> : null}{t(`canvas.create.set.${part}`)}</button>;
+            return <button key={id} type="button" onClick={() => setParts((list) => (on ? list.filter((x) => x !== id) : [...list, id]))} className={chip(on)}>{on ? <Check size={13} /> : null}{t(`plugin.canvas.canvas.create.set.${part}`)}</button>;
           })}
           <button type="button" disabled={!parts.length} onClick={() => tools.set(SET_PARTS.map(([id]) => id).filter((id) => parts.includes(id)))} className={go}>
-            <Sparkles size={14} />{t('canvas.create.makeN').replace('{n}', String(parts.length))}
+            <Sparkles size={14} />{t('plugin.canvas.canvas.create.makeN').replace('{n}', String(parts.length))}
           </button>
         </div>
       )}
@@ -660,7 +660,7 @@ function PictureCards({ cards, picked, hasPicture, onPick }: { cards: Card[]; pi
       {cards.map((c) => {
         const off = c.needsPicture && !hasPicture;
         return (
-          <button key={c.id} type="button" disabled={off} onClick={() => onPick(c.id)} title={off ? t('canvas.presets.needsPicture') : undefined}
+          <button key={c.id} type="button" disabled={off} onClick={() => onPick(c.id)} title={off ? t('plugin.canvas.canvas.presets.needsPicture') : undefined}
             className="group/preset min-w-0 rounded-[13px] p-1 text-left transition duration-150 hover:bg-[var(--cv-float-hover)] disabled:cursor-not-allowed disabled:hover:bg-transparent">
             <span className={`relative block aspect-[3/2] overflow-hidden rounded-[10px] bg-[var(--cv-chip)] transition duration-200 ${picked === c.id ? 'ring-2 ring-[var(--cv-ring)]' : 'ring-1 ring-inset ring-[var(--cv-float-line)] group-hover/preset:shadow-[0_6px_18px_rgba(0,0,0,0.28)]'}`}>
               {PRESET_PICTURES[c.picture] ? <img src={PRESET_PICTURES[c.picture]} alt="" draggable={false} loading="lazy"
@@ -669,7 +669,7 @@ function PictureCards({ cards, picked, hasPicture, onPick }: { cards: Card[]; pi
               <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/25 to-transparent opacity-60 transition group-hover/preset:opacity-0" />
               {off ? (
                 <span className="absolute left-1.5 top-1.5 flex h-5 items-center gap-1 rounded-[6px] bg-black/60 px-1.5 text-[10.5px] text-white backdrop-blur-sm">
-                  <ImageIcon size={11} />{t('canvas.presets.fromPicture')}
+                  <ImageIcon size={11} />{t('plugin.canvas.canvas.presets.fromPicture')}
                 </span>
               ) : null}
             </span>
@@ -810,13 +810,13 @@ function MoreTools({ tools, open, onOpen }: { tools: BarTool[]; open: boolean; o
   const btn = 'cv-tool nodrag flex h-9 items-center gap-1.5 rounded-[8px] px-2.5 text-[14px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]';
   return (
     <Popover open={open} onOpenChange={onOpen} placement="bottom" align="end"
-      trigger={<button type="button" className={`${btn} ${open ? 'bg-[var(--cv-float-hover)]' : ''}`} onClick={() => onOpen(!open)}>{t('canvas.bar.more')}<ChevronDown size={13} className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`} /></button>}>
+      trigger={<button type="button" className={`${btn} ${open ? 'bg-[var(--cv-float-hover)]' : ''}`} onClick={() => onOpen(!open)}>{t('plugin.canvas.canvas.bar.more')}<ChevronDown size={13} className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`} /></button>}>
       {opened?.picker ? opened.picker : (
         /* the popup menu (globals.css .of-menu); a tool's own tiles open in its place */
         <div className={`${MENU} ${opened?.menu ? 'w-[372px]' : 'w-[220px]'}`}>
           {opened?.menu ? (
             <>
-              <button type="button" onClick={() => setInside(null)} className="mb-1 flex h-7 items-center gap-1 rounded-[var(--menu-row-radius)] px-1.5 text-[length:var(--menu-font-small)] text-[var(--menu-muted)] transition hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"><ChevronLeft size={13} />{t('canvas.bar.more')}</button>
+              <button type="button" onClick={() => setInside(null)} className="mb-1 flex h-7 items-center gap-1 rounded-[var(--menu-row-radius)] px-1.5 text-[length:var(--menu-font-small)] text-[var(--menu-muted)] transition hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"><ChevronLeft size={13} />{t('plugin.canvas.canvas.bar.more')}</button>
               <ToolTiles label={opened.label} caption={opened.menu.caption} tone={opened.menu.tone} icon={opened.icon} items={opened.menu.items} onDone={() => onOpen(false)} />
             </>
           ) : tools.map((x) => (
@@ -851,12 +851,12 @@ function BarSettings({ kind, tools, onClose }: { kind: BarKind; tools: BarTool[]
   }, [onClose]);
   return createPortal(
     <div className="cv-fade nodrag nopan nowheel fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('canvas.bar.customize')}
+      <div role="dialog" aria-label={t('plugin.canvas.canvas.bar.customize')}
         className="cv-grow relative w-[min(760px,100%)] rounded-[22px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-modal)] p-6 text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]">
-        <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose}
+        <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose}
           className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={16} /></button>
-        <h2 className="text-[17px] font-semibold">{t('canvas.bar.customize')} · {t(`canvas.bar.kinds.${kind}`)}</h2>
-        <p className="mt-1.5 text-[13px] text-[var(--cv-ink-3)]">{t('canvas.bar.customizeAbout')}</p>
+        <h2 className="text-[17px] font-semibold">{t('plugin.canvas.canvas.bar.customize')} · {t(`plugin.canvas.canvas.bar.kinds.${kind}`)}</h2>
+        <p className="mt-1.5 text-[13px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.bar.customizeAbout')}</p>
         {/* the bar as it will be, on a backdrop like the board's */}
         <div className="mt-5 rounded-[16px] bg-[radial-gradient(circle,color-mix(in_srgb,var(--cv-ink)_14%,transparent)_1px,transparent_1.5px)] bg-[length:16px_16px] p-6">
           <div className="flex min-h-[56px] flex-wrap items-center gap-1 rounded-[14px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] p-1.5 shadow-[var(--cv-float-shadow)]"
@@ -873,15 +873,15 @@ function BarSettings({ kind, tools, onClose }: { kind: BarKind; tools: BarTool[]
                   className={`group/chip ${chip} cursor-grab bg-[color-mix(in_srgb,var(--cv-ink)_5%,transparent)] transition hover:bg-[var(--cv-float-hover)] ${dragged === key ? 'opacity-40' : ''}`}>
                   <GripVertical size={13} className="-ml-1 text-[var(--cv-ink-3)]" />
                   {React.createElement(x.icon, { size: 15 })}{x.label}
-                  <button type="button" aria-label={t('canvas.bar.takeOff')} onClick={() => setOn((list) => list.filter((k) => k !== key))}
+                  <button type="button" aria-label={t('plugin.canvas.canvas.bar.takeOff')} onClick={() => setOn((list) => list.filter((k) => k !== key))}
                     className="-mr-1 flex h-5 w-5 items-center justify-center rounded-full text-[var(--cv-ink-3)] opacity-0 transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] group-hover/chip:opacity-100"><X size={12} /></button>
                 </div>
               );
             })}
-            {!on.length ? <span className="px-3 text-[12.5px] text-[var(--cv-ink-3)]">{t('canvas.bar.empty')}</span> : null}
+            {!on.length ? <span className="px-3 text-[12.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.bar.empty')}</span> : null}
           </div>
         </div>
-        <div className="mt-5 text-[12px] text-[var(--cv-ink-3)]">{t('canvas.bar.inMore')}</div>
+        <div className="mt-5 text-[12px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.bar.inMore')}</div>
         <div className="mt-2 flex min-h-[44px] flex-wrap gap-1.5">
           {off.map((x) => (
             <button key={x.key} type="button" onClick={() => setOn((list) => [...list, x.key])}
@@ -889,15 +889,15 @@ function BarSettings({ kind, tools, onClose }: { kind: BarKind; tools: BarTool[]
               <Plus size={14} />{React.createElement(x.icon, { size: 15 })}{x.label}
             </button>
           ))}
-          {!off.length ? <span className="py-3 text-[12.5px] text-[var(--cv-ink-3)]">{t('canvas.bar.allOn')}</span> : null}
+          {!off.length ? <span className="py-3 text-[12.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.bar.allOn')}</span> : null}
         </div>
         <div className="mt-6 flex items-center gap-2">
           <button type="button" onClick={() => setOn(known(BAR_DEFAULT[kind]))}
-            className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><RotateCcw size={14} />{t('canvas.bar.restore')}</button>
+            className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><RotateCcw size={14} />{t('plugin.canvas.canvas.bar.restore')}</button>
           <span className="flex-1" />
-          <button type="button" onClick={onClose} className="h-9 rounded-full bg-[var(--cv-chip)] px-4 text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">{t('canvas.bar.cancel')}</button>
+          <button type="button" onClick={onClose} className="h-9 rounded-full bg-[var(--cv-chip)] px-4 text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]">{t('plugin.canvas.canvas.bar.cancel')}</button>
           <button type="button" onClick={() => { keepBar(kind, on); onClose(); }}
-            className="h-9 rounded-full bg-[var(--cv-invert)] px-5 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90">{t('canvas.bar.save')}</button>
+            className="h-9 rounded-full bg-[var(--cv-invert)] px-5 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90">{t('plugin.canvas.canvas.bar.save')}</button>
         </div>
       </div>
     </div>,
@@ -932,8 +932,8 @@ function GridPicker({ onPick }: { onPick: (rows: number, cols: number) => void }
         className="flex w-full items-center gap-2.5 rounded-[10px] bg-[linear-gradient(120deg,color-mix(in_srgb,#5b8cff_20%,transparent),color-mix(in_srgb,#5b8cff_6%,transparent))] px-3 py-2.5 text-left transition hover:brightness-110">
         <Sparkles size={15} className="shrink-0 text-[color-mix(in_srgb,#5b8cff_75%,var(--cv-ink))]" />
         <span className="min-w-0">
-          <span className="block text-[13px] font-medium text-[var(--cv-ink)]">{t('canvas.actions.splitAuto')}</span>
-          <span className="block truncate text-[11.5px] text-[var(--cv-ink-3)]">{t('canvas.actions.splitAutoAbout')}</span>
+          <span className="block text-[13px] font-medium text-[var(--cv-ink)]">{t('plugin.canvas.canvas.actions.splitAuto')}</span>
+          <span className="block truncate text-[11.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.actions.splitAutoAbout')}</span>
         </span>
       </button>
       <div className="mt-2 grid grid-cols-4 gap-1.5">
@@ -942,8 +942,8 @@ function GridPicker({ onPick }: { onPick: (rows: number, cols: number) => void }
         ))}
       </div>
       <div className="mb-2 mt-3 flex items-center justify-between px-0.5 text-[11.5px] text-[var(--cv-ink-3)]">
-        <span>{t('canvas.actions.splitCustom')}</span>
-        <span className="tabular-nums text-[var(--cv-ink)]">{over ? `${over.c} × ${over.r} · ${t('canvas.actions.splitPieces').replace('{n}', String(over.r * over.c))}` : ''}</span>
+        <span>{t('plugin.canvas.canvas.actions.splitCustom')}</span>
+        <span className="tabular-nums text-[var(--cv-ink)]">{over ? `${over.c} × ${over.r} · ${t('plugin.canvas.canvas.actions.splitPieces').replace('{n}', String(over.r * over.c))}` : ''}</span>
       </div>
       <div className="flex justify-center" onMouseLeave={() => setOver(null)}>
         <div className="grid w-max grid-cols-8 gap-[3px] rounded-[10px] bg-[var(--cv-chip)] p-[6px]">
@@ -1011,7 +1011,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const shownMode = mode === 'text' && references ? references : mode;
   const takes = ([
     ['image', model?.refs], ['video', modes.includes('omni') ? model?.clip : 0], ['audio', modes.includes('omni') ? model?.voice : 0],
-  ] as const).filter(([, max]) => Boolean(max)).map(([kind, max]) => `${t(`canvas.history.kinds.${kind}`)} ×${Number(max)}`).join(' · ');
+  ] as const).filter(([, max]) => Boolean(max)).map(([kind, max]) => `${t(`plugin.canvas.canvas.history.kinds.${kind}`)} ×${Number(max)}`).join(' · ');
   const range = lengthRange(data.make, model, mode ?? undefined);
   const lengths = model?.only?.length ? model.only
     : range ? [...new Set([range[0], ...(MAKE_LENGTHS[data.make] ?? []).filter((n) => n > range[0] && n < range[1]), range[1]])] : null;
@@ -1036,9 +1036,9 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const sizes = model?.sizes?.length ? model.sizes : null;
   const size = sizes ? (data.opts?.size && sizes.includes(data.opts.size) ? data.opts.size : sizes.find((z) => z === '1k' || z === '720p') ?? sizes.find((z) => z === '768p') ?? sizes[0]!) : null;
   const count = data.opts?.count ?? 1;
-  const spec = [data.opts?.format && model?.formats?.includes(data.opts.format) ? data.opts.format.toUpperCase() : null, ratios ? ratio : null, quality ? t(`canvas.make.qualities.${quality}`) : null, size ? size.toUpperCase() : null,
-    lengths && sec !== null ? t('canvas.make.seconds').replace('{n}', String(sec)) : null,
-    t(data.make === 'image' ? 'canvas.make.countPictures' : 'canvas.make.countOthers').replace('{n}', String(count))].filter(Boolean).join(' · ');
+  const spec = [data.opts?.format && model?.formats?.includes(data.opts.format) ? data.opts.format.toUpperCase() : null, ratios ? ratio : null, quality ? t(`plugin.canvas.canvas.make.qualities.${quality}`) : null, size ? size.toUpperCase() : null,
+    lengths && sec !== null ? t('plugin.canvas.canvas.make.seconds').replace('{n}', String(sec)) : null,
+    t(data.make === 'image' ? 'plugin.canvas.canvas.make.countPictures' : 'plugin.canvas.canvas.make.countOthers').replace('{n}', String(count))].filter(Boolean).join(' · ');
   const acceptsAudio = data.make === 'video' && (model?.voice || model?.needs === 'audio');
   const assetRows = board.files.filter((f) => (f.kind === 'image' || (data.make === 'video' && f.kind === 'video') || (acceptsAudio && f.kind === 'audio'))
     && !inputs.some((i) => i.path === f.path))
@@ -1052,28 +1052,28 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const picks: Partial<Record<keyof typeof TONES, { value: string; preview?: React.ReactNode; clear: () => void }>> = {
     ...(camera && picksAnything(camera) ? { camera: {
       value: ([['body', camera.body], ['lens', camera.lens], ['focal', camera.focal], ['aperture', camera.aperture]] as const).filter(([, v]) => v !== 'auto')
-        .map(([k, v]) => (k === 'focal' ? `${v}mm` : t(`canvas.camera.${GROUP[k]}.${v}`))).join(', '),
+        .map(([k, v]) => (k === 'focal' ? `${v}mm` : t(`plugin.canvas.canvas.camera.${GROUP[k]}.${v}`))).join(', '),
       preview: <img src={cameraLook(camera)} alt="" className="block aspect-[16/9] w-full object-cover" />,
       clear: () => setOpts({ camera: undefined }),
     } } : {}),
-    ...(data.opts?.style ? { styles: { value: t(`canvas.styles.names.${data.opts.style}`), preview: stylePicture(data.opts.style) ? <img src={stylePicture(data.opts.style)} alt="" className="block aspect-[4/5] w-full object-cover" /> : undefined, clear: () => setOpts({ style: undefined }) } } : {}),
-    ...(data.opts?.effect ? { effects: { value: t(`canvas.effects.names.${data.opts.effect}`), preview: <span className="block aspect-[4/5] w-full"><MoveClip id={data.opts.effect} playing /></span>, clear: () => setOpts({ effect: undefined }) } } : {}),
-    ...(preset ? { presets: { value: t(`canvas.presets.names.${preset.id}`), preview: PRESET_PICTURES[preset.id] ? <img src={PRESET_PICTURES[preset.id]} alt="" className="block aspect-[3/2] w-full object-cover" /> : undefined, clear: () => set({ preset: undefined }) } } : {}),
+    ...(data.opts?.style ? { styles: { value: t(`plugin.canvas.canvas.styles.names.${data.opts.style}`), preview: stylePicture(data.opts.style) ? <img src={stylePicture(data.opts.style)} alt="" className="block aspect-[4/5] w-full object-cover" /> : undefined, clear: () => setOpts({ style: undefined }) } } : {}),
+    ...(data.opts?.effect ? { effects: { value: t(`plugin.canvas.canvas.effects.names.${data.opts.effect}`), preview: <span className="block aspect-[4/5] w-full"><MoveClip id={data.opts.effect} playing /></span>, clear: () => setOpts({ effect: undefined }) } } : {}),
+    ...(preset ? { presets: { value: t(`plugin.canvas.canvas.presets.names.${preset.id}`), preview: PRESET_PICTURES[preset.id] ? <img src={PRESET_PICTURES[preset.id]} alt="" className="block aspect-[3/2] w-full object-cover" /> : undefined, clear: () => set({ preset: undefined }) } } : {}),
   };
   const tools: Array<{ key: keyof typeof TONES; label: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; pick?: () => void }> = data.make === 'image' ? [
-    { key: 'camera', label: t('canvas.camera.title'), icon: Camera, pick: () => board.openCamera(id) },
-    { key: 'styles', label: t('canvas.library.styleChip'), icon: Palette, pick: () => board.openLibrary('styles', id) },
-    { key: 'presets', label: t('canvas.presets.title'), icon: LayoutDashboard },
+    { key: 'camera', label: t('plugin.canvas.canvas.camera.title'), icon: Camera, pick: () => board.openCamera(id) },
+    { key: 'styles', label: t('plugin.canvas.canvas.library.styleChip'), icon: Palette, pick: () => board.openLibrary('styles', id) },
+    { key: 'presets', label: t('plugin.canvas.canvas.presets.title'), icon: LayoutDashboard },
   ] : data.make === 'video' ? [
-    { key: 'styles', label: t('canvas.library.styleChip'), icon: Palette, pick: () => board.openLibrary('styles', id) },
-    { key: 'effects', label: t('canvas.library.effectChip'), icon: Clapperboard, pick: () => board.openLibrary('effects', id) },
+    { key: 'styles', label: t('plugin.canvas.canvas.library.styleChip'), icon: Palette, pick: () => board.openLibrary('styles', id) },
+    { key: 'effects', label: t('plugin.canvas.canvas.library.effectChip'), icon: Clapperboard, pick: () => board.openLibrary('effects', id) },
   ] : [];
   const addMenu = (
     /* the popup menu (globals.css .of-menu) */
     <div className={`${MENU} w-[176px]`}>
-      <button type="button" className="of-menu-item" onClick={() => { setOpen(null); board.upload(id, 'input'); }}><span className="of-menu-icon"><Plus /></span>{t('canvas.panel.upload')}</button>
-      <button type="button" className="of-menu-item" onClick={() => { setOpen(null); board.pick(id); }}><span className="of-menu-icon"><LayoutGrid /></span>{t('canvas.panel.fromBoard')}</button>
-      <button type="button" className="of-menu-item" onClick={() => setOpen('assets')}><span className="of-menu-icon"><Images /></span>{t('canvas.panel.fromAssets')}</button>
+      <button type="button" className="of-menu-item" onClick={() => { setOpen(null); board.upload(id, 'input'); }}><span className="of-menu-icon"><Plus /></span>{t('plugin.canvas.canvas.panel.upload')}</button>
+      <button type="button" className="of-menu-item" onClick={() => { setOpen(null); board.pick(id); }}><span className="of-menu-icon"><LayoutGrid /></span>{t('plugin.canvas.canvas.panel.fromBoard')}</button>
+      <button type="button" className="of-menu-item" onClick={() => setOpen('assets')}><span className="of-menu-icon"><Images /></span>{t('plugin.canvas.canvas.panel.fromAssets')}</button>
     </div>
   );
   const presetMenu = <PresetPicker picked={preset?.id} hasPicture={hasPicture} onPick={usePreset} />;
@@ -1100,7 +1100,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   /* what @ offers: what is in it already (a picture, a clip, a sound wired in), then more to bring: a subject, a picture */
   type Offer = { key: string; label: string; thumb?: string; icon?: React.ReactNode; note?: string; more?: boolean; run: () => void };
   const offers: Offer[] = mention?.view === 'subjects'
-    ? matches.map((c) => ({ key: c.id, label: c.name, thumb: coverOf(c) ?? undefined, note: t(`canvas.subjects.kinds.${c.kind}`), run: () => pickSubject(c) }))
+    ? matches.map((c) => ({ key: c.id, label: c.name, thumb: coverOf(c) ?? undefined, note: t(`plugin.canvas.canvas.subjects.kinds.${c.kind}`), run: () => pickSubject(c) }))
     : mention?.view === 'pictures'
       ? assetRows.filter((r) => !q || r.label.toLowerCase().includes(q)).slice(0, 30).map((r) => ({ key: r.key, label: r.label, icon: r.icon, run: () => {
         board.wireIn(id, { path: r.value });
@@ -1110,8 +1110,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
         ...inputs.filter((i) => i.path).map((i) => ({ key: i.edge, name: board.nameOf(i.from), file: board.fileOf(i.path!) }))
           .filter((x) => x.name && (!q || x.name.toLowerCase().includes(q)))
           .map((x) => ({ key: x.key, label: x.name, thumb: thumb(x.file), run: () => putName(x.name) })),
-        { key: '+subjects', label: t('canvas.subjects.title'), icon: <UserRound size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'subjects', index: 0 } : null) },
-        { key: '+pictures', label: t('canvas.panel.mentionPictures'), icon: <ImageIcon size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'pictures', index: 0 } : null) },
+        { key: '+subjects', label: t('plugin.canvas.canvas.subjects.title'), icon: <UserRound size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'subjects', index: 0 } : null) },
+        { key: '+pictures', label: t('plugin.canvas.canvas.panel.mentionPictures'), icon: <ImageIcon size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'pictures', index: 0 } : null) },
       ];
   /* an input dropped on another: put before it, the order of what goes in as the references are numbered */
   const dropOn = (target: string) => {
@@ -1142,8 +1142,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   return (
     <Composer id={id} shown={shown} expanded={expanded} setExpanded={setExpanded}
       corner={tools.length ? (
-        <Tooltip label={t('canvas.panel.tools.title')}>
-          <button type="button" aria-label={t('canvas.panel.tools.title')} aria-pressed={showTools} onClick={() => toggleTools(!showTools)}
+        <Tooltip label={t('plugin.canvas.canvas.panel.tools.title')}>
+          <button type="button" aria-label={t('plugin.canvas.canvas.panel.tools.title')} aria-pressed={showTools} onClick={() => toggleTools(!showTools)}
             className={`${CORNER} ${showTools ? 'bg-[var(--cv-float-hover)] !text-[var(--cv-ink)]' : ''}`}><Shapes size={16} /></button>
         </Tooltip>
       ) : null}
@@ -1163,8 +1163,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 value={picks[tool.key]?.value} preview={picks[tool.key]?.preview} onClear={picks[tool.key]?.clear} onClick={tool.pick} />}
             </div>
           ))}
-          <Tooltip label={t('canvas.panel.collapse')}>
-            <button type="button" aria-label={t('canvas.panel.collapse')} onClick={() => toggleTools(false)}
+          <Tooltip label={t('plugin.canvas.canvas.panel.collapse')}>
+            <button type="button" aria-label={t('plugin.canvas.canvas.panel.collapse')} onClick={() => toggleTools(false)}
               className="flex h-12 w-10 shrink-0 items-center justify-center rounded-[14px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><ChevronUp size={16} /></button>
           </Tooltip>
         </div>
@@ -1176,7 +1176,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               {(['tts', 'music', 'sfx'] as const).map((k) => (
                 <button key={k} type="button" onClick={() => { if (k !== data.make) set({ make: k, via: undefined, model: undefined }); }}
                   className={`flex h-6 items-center gap-1 rounded-[8px] px-2.5 text-[12px] transition ${k === data.make ? 'bg-[var(--cv-float-hover)] text-[var(--cv-ink)] shadow-sm' : 'text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]'}`}>
-                  {k === 'tts' ? <Mic size={12} /> : k === 'music' ? <Music size={12} /> : <AudioLines size={12} />}{t(`canvas.make.${k}`)}
+                  {k === 'tts' ? <Mic size={12} /> : k === 'music' ? <Music size={12} /> : <AudioLines size={12} />}{t(`plugin.canvas.canvas.make.${k}`)}
                 </button>
               ))}
             </div>
@@ -1189,17 +1189,17 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               const file = input?.path ? board.fileOf(input.path) : null;
               const src = thumb(file);
               return input ? (
-                <span key={input.edge} {...dragProps(input.edge)}><Tile label={`${t(`canvas.slots.${slot.label}`)} · ${file?.name ?? input.path ?? ''}`} onOpen={input.path ? () => board.view(input.path!) : undefined}
-                  onRemove={() => board.unwire(input.edge)} removeLabel={t('canvas.removeWire')}>
+                <span key={input.edge} {...dragProps(input.edge)}><Tile label={`${t(`plugin.canvas.canvas.slots.${slot.label}`)} · ${file?.name ?? input.path ?? ''}`} onOpen={input.path ? () => board.view(input.path!) : undefined}
+                  onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
                   {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-label)]"><Images size={17} /></span>}
-                  <span className="absolute inset-x-0 bottom-0 bg-black/60 py-px text-center text-[10px] font-medium text-white">{t(`canvas.slots.${slot.label}`)}</span>
+                  <span className="absolute inset-x-0 bottom-0 bg-black/60 py-px text-center text-[10px] font-medium text-white">{t(`plugin.canvas.canvas.slots.${slot.label}`)}</span>
                 </Tile></span>
               ) : (
                 <Popover key={`slot-${i}`} open={open === `slot-${i}`} onOpenChange={(v) => setOpen(v ? `slot-${i}` : null)} placement="top"
                   trigger={(
                     <button type="button" onClick={() => setOpen(open === `slot-${i}` ? null : `slot-${i}`)}
                       className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-[10px] border border-dashed !border-[var(--cv-line)] text-[var(--cv-ink-2)] transition hover:!border-[var(--cv-ring)] hover:text-[var(--cv-ink)]">
-                      <Plus size={14} /><span className="text-[10px] leading-none">{t(`canvas.slots.${slot.label}`)}</span>
+                      <Plus size={14} /><span className="text-[10px] leading-none">{t(`plugin.canvas.canvas.slots.${slot.label}`)}</span>
                     </button>
                   )}>
                   {addMenu}
@@ -1209,11 +1209,11 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
             {inputs.filter((input) => !slots.some((s) => s.input?.edge === input.edge)).map((input) => {
               const file = input.path ? board.fileOf(input.path) : null;
               const src = thumb(file);
-              const name = input.text != null ? (input.text || t('canvas.kinds.note')).slice(0, 80) : file?.name ?? input.path ?? '';
+              const name = input.text != null ? (input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80) : file?.name ?? input.path ?? '';
               return (
-                <span key={input.edge} {...dragProps(input.edge)}><Tile label={input.text != null ? `${t('canvas.write.locate')} · ${name}` : `${t('canvas.write.preview')} · ${name}`}
+                <span key={input.edge} {...dragProps(input.edge)}><Tile label={input.text != null ? `${t('plugin.canvas.canvas.write.locate')} · ${name}` : `${t('plugin.canvas.canvas.write.preview')} · ${name}`}
                   onOpen={input.text != null ? (board.locate ? () => board.locate?.(input.from) : undefined) : input.path ? () => board.view(input.path!) : undefined}
-                  onRemove={() => board.unwire(input.edge)} removeLabel={t('canvas.removeWire')}>
+                  onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
                   {src ? <img src={src} alt="" className="h-full w-full object-cover" />
                     : <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-ink)]">
                       {input.text != null ? <TypeIcon size={20} strokeWidth={1.75} /> : file?.kind === 'audio' ? <Music size={18} /> : <Video size={18} />}
@@ -1224,14 +1224,14 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
             {/* + : a picture from the computer, a node on the board, one from the Assets */}
             <Popover open={open === 'add' || open === 'assets'} onOpenChange={(v) => setOpen(v ? 'add' : null)} placement="top"
               trigger={(
-                <Tooltip label={t('canvas.panel.add')}>
-                  <button type="button" aria-label={t('canvas.panel.add')} onClick={() => setOpen(open === 'add' || open === 'assets' ? null : 'add')}
+                <Tooltip label={t('plugin.canvas.canvas.panel.add')}>
+                  <button type="button" aria-label={t('plugin.canvas.canvas.panel.add')} onClick={() => setOpen(open === 'add' || open === 'assets' ? null : 'add')}
                     className="cv-tool flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-chip)] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">
                     <Plus size={20} strokeWidth={1.75} />
                   </button>
                 </Tooltip>
               )}>
-              {open === 'assets' ? <Listing rows={assetRows} empty={t('canvas.panel.nothingInAssets')} onPick={(path) => { board.wireIn(id, { path }); setOpen(null); }} /> : addMenu}
+              {open === 'assets' ? <Listing rows={assetRows} empty={t('plugin.canvas.canvas.panel.nothingInAssets')} onPick={(path) => { board.wireIn(id, { path }); setOpen(null); }} /> : addMenu}
             </Popover>
           </div>
         )}
@@ -1239,9 +1239,9 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           <div className="mt-2.5 flex items-center gap-1">
             {/* what of the first picture is redrawn: a mask or the changes drawn on it, kept with the node */}
             <span className="group/redraw flex h-6 items-center gap-1 rounded-[8px] bg-[color-mix(in_srgb,var(--cv-edge-lit)_18%,transparent)] px-2 text-[12.5px] text-[var(--cv-ink)]">
-              <button type="button" aria-label={t('canvas.redraw.remove')} onClick={() => setOpts({ mask: undefined, markup: undefined })}
+              <button type="button" aria-label={t('plugin.canvas.canvas.redraw.remove')} onClick={() => setOpts({ mask: undefined, markup: undefined })}
                 className="-ml-0.5 hidden h-4 w-4 items-center justify-center rounded text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)] group-hover/redraw:flex"><X size={12} /></button>
-              <Brush size={13} className="group-hover/redraw:hidden" />{t(data.opts?.mask ? 'canvas.redraw.withMask' : 'canvas.redraw.withMarkup')}
+              <Brush size={13} className="group-hover/redraw:hidden" />{t(data.opts?.mask ? 'plugin.canvas.canvas.redraw.withMask' : 'plugin.canvas.canvas.redraw.withMarkup')}
             </span>
           </div>
         ) : null}
@@ -1271,7 +1271,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); board.make(id); }
             }}
             onBlur={() => window.setTimeout(() => setMention(null), 150)}
-            placeholder={preset ? t('canvas.presets.hint') : t(`canvas.panel.placeholder.${data.make}`)}
+            placeholder={preset ? t('plugin.canvas.canvas.presets.hint') : t(`plugin.canvas.canvas.panel.placeholder.${data.make}`)}
             className={PROMPT}
           />
           {mention && takesSubjects ? (
@@ -1281,13 +1281,13 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 {mention.view ? (
                   <button type="button" onClick={() => setMention({ ...mention, view: undefined, index: 0 })} className="-ml-1 flex h-6 w-6 items-center justify-center rounded-[var(--menu-row-radius)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"><ChevronLeft size={14} /></button>
                 ) : null}
-                {mention.view === 'subjects' ? t('canvas.subjects.title') : mention.view === 'pictures' ? t('canvas.panel.mentionPictures') : t('canvas.panel.mentionTitle')}
+                {mention.view === 'subjects' ? t('plugin.canvas.canvas.subjects.title') : mention.view === 'pictures' ? t('plugin.canvas.canvas.panel.mentionPictures') : t('plugin.canvas.canvas.panel.mentionTitle')}
               </div>
               <div className="max-h-[300px] overflow-y-auto">
                 {offers.map((o, i) => (
                   <React.Fragment key={o.key}>
                     {!mention.view && o.key === '+subjects' ? (
-                      <>{i > 0 ? <div aria-hidden className="of-menu-sep" /> : null}<div className="of-menu-header">{t('canvas.panel.mentionAdd')}</div></>
+                      <>{i > 0 ? <div aria-hidden className="of-menu-sep" /> : null}<div className="of-menu-header">{t('plugin.canvas.canvas.panel.mentionAdd')}</div></>
                     ) : null}
                     {/* a line as the menu's, as tall as the 32 px picture of what it names */}
                     <button type="button" onMouseEnter={() => setMention({ ...mention, index: i })} onClick={o.run}
@@ -1300,13 +1300,13 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                     </button>
                   </React.Fragment>
                 ))}
-                {!offers.length ? <div className={`${EMPTY} py-1 leading-snug`}>{t(mention.view === 'subjects' ? (subjectList?.length ? 'canvas.subjects.noMatch' : 'canvas.subjects.empty') : 'canvas.panel.nothingInAssets')}</div> : null}
+                {!offers.length ? <div className={`${EMPTY} py-1 leading-snug`}>{t(mention.view === 'subjects' ? (subjectList?.length ? 'plugin.canvas.canvas.subjects.noMatch' : 'plugin.canvas.canvas.subjects.empty') : 'plugin.canvas.canvas.panel.nothingInAssets')}</div> : null}
               </div>
               {mention.view === 'subjects' ? (
                 <>
                   <div aria-hidden className="of-menu-sep" />
                   <button type="button" onClick={() => { setMention(null); board.openLibrary('characters', id); }}
-                    className="of-menu-item"><span className="of-menu-icon"><Plus /></span>{t('canvas.subjects.manage')}</button>
+                    className="of-menu-item"><span className="of-menu-icon"><Plus /></span>{t('plugin.canvas.canvas.subjects.manage')}</button>
                 </>
               ) : null}
             </div>
@@ -1318,7 +1318,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               trigger={(
                 <button type="button" className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
                   {picked ?? fallback ? <ProviderMark id={(picked ?? fallback)!.via} size={16} /> : <Sparkles size={15} />}
-                  <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('canvas.panel.connect')}</span><ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
+                  <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('plugin.canvas.canvas.panel.connect')}</span><ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
                 </button>
               )}>
               <ModelPicker choices={every} picked={picked} fallback={fallback}
@@ -1326,8 +1326,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 onConnect={() => { setOpen(null); board.openSettings(); }} />
             </Popover>
           ) : (
-            <Tooltip label={t('canvas.make.noService')}>
-              <button type="button" onClick={board.openSettings} className={`${PICK} whitespace-nowrap text-amber-500 hover:text-amber-400`}>{t('canvas.panel.connect')}</button>
+            <Tooltip label={t('plugin.canvas.canvas.make.noService')}>
+              <button type="button" onClick={board.openSettings} className={`${PICK} whitespace-nowrap text-amber-500 hover:text-amber-400`}>{t('plugin.canvas.canvas.panel.connect')}</button>
             </Tooltip>
           )}
           {data.make === 'tts' && every.length ? (
@@ -1335,7 +1335,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               trigger={(
                 <button type="button" className={PICK} onClick={() => setOpen(open === 'voice' ? null : 'voice')}>
                   {voice ? <span className="h-4 w-4 shrink-0 rounded-full" style={voiceLook(voice)} /> : <Mic size={14} />}
-                  <span className="max-w-[160px] truncate">{voice?.name ?? data.opts?.voice ?? t('canvas.voice.pick')}</span><ChevronDown size={13} />
+                  <span className="max-w-[160px] truncate">{voice?.name ?? data.opts?.voice ?? t('plugin.canvas.canvas.voice.pick')}</span><ChevronDown size={13} />
                 </button>
               )}>
               {voices.length ? <VoicePicker voices={voices} picked={voice?.id} onPick={(v) => { setOpts({ voice: v }); setOpen(null); }} />
@@ -1346,12 +1346,12 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
             <Popover open={open === 'mode'} onOpenChange={(v) => setOpen(v ? 'mode' : null)} placement="top"
               trigger={(
                 <button type="button" className={PICK} onClick={() => setOpen(open === 'mode' ? null : 'mode')}>
-                  {React.createElement(MODE_ICONS[shownMode!], { size: 14 })}<span className="truncate">{t(`canvas.modes.${shownMode}`)}</span><ChevronDown size={13} />
+                  {React.createElement(MODE_ICONS[shownMode!], { size: 14 })}<span className="truncate">{t(`plugin.canvas.canvas.modes.${shownMode}`)}</span><ChevronDown size={13} />
                 </button>
               )}>
               {/* the popup menu (globals.css .of-menu) */}
               <div className={`${MENU} w-[232px]`}>
-                <div className="of-menu-header">{t('canvas.modes.title')}</div>
+                <div className="of-menu-header">{t('plugin.canvas.canvas.modes.title')}</div>
                 {/* only the ways this model makes a clip; its references as one, saying what it takes */}
                 {ways.map((m) => {
                   const on = m === shownMode || (m === 'omni' && shownMode === 'refs') || (m === 'refs' && shownMode === 'omni');
@@ -1360,8 +1360,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                       data-two-line="" className="of-menu-item">
                       <span className="of-menu-icon">{React.createElement(MODE_ICONS[m], { size: 15 })}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block">{t(`canvas.modes.${m}`)}</span>
-                        <span className="of-menu-sub truncate">{m === 'omni' || m === 'refs' ? takes : t(`canvas.modes.about.${m}`)}</span>
+                        <span className="block">{t(`plugin.canvas.canvas.modes.${m}`)}</span>
+                        <span className="of-menu-sub truncate">{m === 'omni' || m === 'refs' ? takes : t(`plugin.canvas.canvas.modes.about.${m}`)}</span>
                       </span>
                       {on ? <Check aria-hidden /> : null}
                     </button>
@@ -1385,7 +1385,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 <div className={`w-[340px] space-y-3.5 p-3.5 ${CARD}`}>
                   {ratios && data.make === 'video' ? (
                     <div>
-                      <div className={OPTION_TITLE}>{t('canvas.make.ratio')}</div>
+                      <div className={OPTION_TITLE}>{t('plugin.canvas.canvas.make.ratio')}</div>
                       <div className="grid grid-cols-5 gap-1">
                         {ratios.map((r) => (
                           <button key={r} type="button" onClick={() => setOpts({ ratio: r })}
@@ -1397,28 +1397,28 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                     </div>
                   ) : null}
                   {qualities ? (
-                    <Choices title={t('canvas.make.quality')} columns={3} items={qualities.map((q) => ({ key: q, label: t(`canvas.make.qualities.${q}`), on: q === quality, pick: () => setOpts({ quality: q }) }))} />
+                    <Choices title={t('plugin.canvas.canvas.make.quality')} columns={3} items={qualities.map((q) => ({ key: q, label: t(`plugin.canvas.canvas.make.qualities.${q}`), on: q === quality, pick: () => setOpts({ quality: q }) }))} />
                   ) : null}
                   {sizes ? (
-                    <Choices title={t('canvas.make.size')} columns={Math.min(4, sizes.length)} items={sizes.map((z) => ({ key: z, label: z.toUpperCase(), on: z === size, pick: () => setOpts({ size: z }) }))} />
+                    <Choices title={t('plugin.canvas.canvas.make.size')} columns={Math.min(4, sizes.length)} items={sizes.map((z) => ({ key: z, label: z.toUpperCase(), on: z === size, pick: () => setOpts({ size: z }) }))} />
                   ) : null}
                   {model?.transparent ? (
-                    <Choices title={t('canvas.make.background')} columns={2} items={[
-                      { key: 'auto', label: t('canvas.make.backgroundAuto'), on: !data.opts?.transparent, pick: () => setOpts({ transparent: undefined }) },
-                      { key: 'none', label: t('canvas.make.backgroundNone'), on: Boolean(data.opts?.transparent), pick: () => setOpts({ transparent: true }) },
+                    <Choices title={t('plugin.canvas.canvas.make.background')} columns={2} items={[
+                      { key: 'auto', label: t('plugin.canvas.canvas.make.backgroundAuto'), on: !data.opts?.transparent, pick: () => setOpts({ transparent: undefined }) },
+                      { key: 'none', label: t('plugin.canvas.canvas.make.backgroundNone'), on: Boolean(data.opts?.transparent), pick: () => setOpts({ transparent: true }) },
                     ]} />
                   ) : null}
                   {data.make === 'image' && model?.formats?.length ? (
                     <>
-                      <Choices title={t('canvas.make.format')} columns={3} items={(['png', 'gif', 'svg'] as const).filter((f) => f === 'png' || model.formats!.includes(f)).map((f) => ({
-                        key: f, label: t(`canvas.make.formats.${f}`), on: (data.opts?.format ?? 'png') === f, pick: () => setOpts({ format: f === 'png' ? undefined : f }),
+                      <Choices title={t('plugin.canvas.canvas.make.format')} columns={3} items={(['png', 'gif', 'svg'] as const).filter((f) => f === 'png' || model.formats!.includes(f)).map((f) => ({
+                        key: f, label: t(`plugin.canvas.canvas.make.formats.${f}`), on: (data.opts?.format ?? 'png') === f, pick: () => setOpts({ format: f === 'png' ? undefined : f }),
                       }))} />
                       {data.opts?.format === 'gif' ? (
                         <div className="space-y-2.5">
-                          <Slider label={t('canvas.make.gifFrames')} value={data.opts.gifFrames ?? GIF_FRAMES} min={2} max={16} step={1}
-                            shown={t('canvas.make.gifFramesN').replace('{n}', String(data.opts.gifFrames ?? GIF_FRAMES))} onChange={(n) => setOpts({ gifFrames: n })} />
-                          <Slider label={t('canvas.make.frameMs')} value={data.opts.frameMs ?? GIF_FRAME_MS} min={60} max={1000} step={20}
-                            shown={t('canvas.make.gifLoop').replace('{ms}', String(data.opts.frameMs ?? GIF_FRAME_MS)).replace('{s}', (((data.opts.gifFrames ?? GIF_FRAMES) * (data.opts.frameMs ?? GIF_FRAME_MS)) / 1000).toFixed(1))}
+                          <Slider label={t('plugin.canvas.canvas.make.gifFrames')} value={data.opts.gifFrames ?? GIF_FRAMES} min={2} max={16} step={1}
+                            shown={t('plugin.canvas.canvas.make.gifFramesN').replace('{n}', String(data.opts.gifFrames ?? GIF_FRAMES))} onChange={(n) => setOpts({ gifFrames: n })} />
+                          <Slider label={t('plugin.canvas.canvas.make.frameMs')} value={data.opts.frameMs ?? GIF_FRAME_MS} min={60} max={1000} step={20}
+                            shown={t('plugin.canvas.canvas.make.gifLoop').replace('{ms}', String(data.opts.frameMs ?? GIF_FRAME_MS)).replace('{s}', (((data.opts.gifFrames ?? GIF_FRAMES) * (data.opts.frameMs ?? GIF_FRAME_MS)) / 1000).toFixed(1))}
                             onChange={(n) => setOpts({ frameMs: n })} />
                         </div>
                       ) : null}
@@ -1426,7 +1426,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                   ) : null}
                   {ratios && data.make !== 'video' ? (
                     <div>
-                      <div className={OPTION_TITLE}>{t('canvas.make.ratio')}</div>
+                      <div className={OPTION_TITLE}>{t('plugin.canvas.canvas.make.ratio')}</div>
                       <div className="grid grid-cols-5 gap-1">
                         {ratios.map((r) => (
                           <button key={r} type="button" onClick={() => setOpts({ ratio: r })}
@@ -1438,30 +1438,30 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                     </div>
                   ) : null}
                   {lengths && sec !== null && data.make !== 'video' ? (
-                    <Choices title={t('canvas.make.length')} columns={Math.min(6, lengths.length)} items={lengths.map((n) => ({ key: String(n), label: t('canvas.make.seconds').replace('{n}', String(n)), on: n === sec, pick: () => setOpts({ sec: n }) }))} />
+                    <Choices title={t('plugin.canvas.canvas.make.length')} columns={Math.min(6, lengths.length)} items={lengths.map((n) => ({ key: String(n), label: t('plugin.canvas.canvas.make.seconds').replace('{n}', String(n)), on: n === sec, pick: () => setOpts({ sec: n }) }))} />
                   ) : null}
                   {data.make === 'video' && range && sec !== null ? <LengthPicker value={sec} range={range} only={model?.only} onChange={(n) => setOpts({ sec: n })} /> : null}
-                  <Choices title={t('canvas.make.count')} columns={3} items={MAKE_COUNTS.map((c) => ({ key: String(c), label: t(data.make === 'image' ? 'canvas.make.countPictures' : 'canvas.make.countOthers').replace('{n}', String(c)), on: c === count, pick: () => setOpts({ count: c > 1 ? c : undefined }) }))} />
+                  <Choices title={t('plugin.canvas.canvas.make.count')} columns={3} items={MAKE_COUNTS.map((c) => ({ key: String(c), label: t(data.make === 'image' ? 'plugin.canvas.canvas.make.countPictures' : 'plugin.canvas.canvas.make.countOthers').replace('{n}', String(c)), on: c === count, pick: () => setOpts({ count: c > 1 ? c : undefined }) }))} />
                 </div>
               </Popover>
             </>
           ) : null}
           {takesSubjects ? (
-            <Tooltip label={t('canvas.subjects.mention')}>
-              <button type="button" aria-label={t('canvas.subjects.mention')} onClick={startMention}
+            <Tooltip label={t('plugin.canvas.canvas.subjects.mention')}>
+              <button type="button" aria-label={t('plugin.canvas.canvas.subjects.mention')} onClick={startMention}
                 className="flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)]"><AtSign size={17} /></button>
             </Tooltip>
           ) : null}
           <span className="flex-1" />
-          {unused ? <span className="mr-1 truncate text-[11.5px] text-[var(--cv-label)]">{t('canvas.make.unused').replace('{n}', String(unused))}</span> : null}
+          {unused ? <span className="mr-1 truncate text-[11.5px] text-[var(--cv-label)]">{t('plugin.canvas.canvas.make.unused').replace('{n}', String(unused))}</span> : null}
           {run ? (
-            <Tooltip label={t('canvas.make.stopTip')} wrap>
-              <button type="button" aria-label={t('canvas.make.stop')} onClick={() => board.stop(id)}
+            <Tooltip label={t('plugin.canvas.canvas.make.stopTip')} wrap>
+              <button type="button" aria-label={t('plugin.canvas.canvas.make.stop')} onClick={() => board.stop(id)}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--cv-invert)] text-[var(--cv-on-invert)]"><Square size={11} fill="currentColor" /></button>
             </Tooltip>
           ) : (
-            <Tooltip label={data.versions?.length ? t('canvas.make.again') : t('canvas.make.run')} shortcut={`${MOD}↵`}>
-              <button type="button" aria-label={t('canvas.make.run')} disabled={!choices.length} onClick={() => board.make(id)}
+            <Tooltip label={data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run')} shortcut={`${MOD}↵`}>
+              <button type="button" aria-label={t('plugin.canvas.canvas.make.run')} disabled={!choices.length} onClick={() => board.make(id)}
                 className={SEND}><ArrowUp size={17} /></button>
             </Tooltip>
           )}
@@ -1523,12 +1523,12 @@ export function NotePanel({ id }: { id: string }) {
       const res = await fetch(board.sources.file(board.fileOf(path) ?? { path, mtimeMs: 0 } as WorkspaceResource));
       if (!res.ok) throw new Error(String(res.status));
       setReading({ name, text: await res.text() });
-    } catch { setError(t('canvas.write.unreadable')); }
+    } catch { setError(t('plugin.canvas.canvas.write.unreadable')); }
   };
   const attach = async (files: File[]) => {
     if (!upload || !files.length || uploading || busy) return;
     if (files.length + attachments.length > WRITING_ATTACHMENT_LIMIT || files.some((file) => !writingAttachmentKind(file.name))) {
-      setError(t('canvas.write.attachTypes').replace('{n}', String(WRITING_ATTACHMENT_LIMIT)));
+      setError(t('plugin.canvas.canvas.write.attachTypes').replace('{n}', String(WRITING_ATTACHMENT_LIMIT)));
       return;
     }
     setUploading(true);
@@ -1539,7 +1539,7 @@ export function NotePanel({ id }: { id: string }) {
       });
       setAttachments((current) => [...new Set([...current, ...kept])]);
     } catch (error) {
-      setError(error instanceof Error ? error.message : t('assets.uploadFailed'));
+      setError(error instanceof Error ? error.message : t('plugin.canvas.assets.uploadFailed'));
     } finally {
       setUploading(false);
     }
@@ -1560,8 +1560,8 @@ export function NotePanel({ id }: { id: string }) {
         <div className="flex min-h-12 flex-wrap items-center gap-2 pr-9">
           {/* a note wired in: its kind's mark; pressed, the note found on the board */}
           {texts.map((input) => (
-            <Tile key={input.edge} label={`${t('canvas.write.locate')} · ${(input.text || t('canvas.kinds.note')).slice(0, 80)}`} onOpen={board.locate ? () => board.locate?.(input.from) : undefined}
-              onRemove={() => board.unwire(input.edge)} removeLabel={t('canvas.removeWire')}>
+            <Tile key={input.edge} label={`${t('plugin.canvas.canvas.write.locate')} · ${(input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80)}`} onOpen={board.locate ? () => board.locate?.(input.from) : undefined}
+              onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
               <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-ink)]"><TypeIcon size={20} strokeWidth={1.75} /></span>
             </Tile>
           ))}
@@ -1574,8 +1574,8 @@ export function NotePanel({ id }: { id: string }) {
             const words = writingAttachmentKind(name) === 'text';
             const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toUpperCase().slice(0, 4) : '';
             return (
-              <Tile key={path} label={viewable || words ? `${t('canvas.write.preview')} · ${name}` : name} onOpen={viewable ? () => board.view(path) : words ? () => void readWords(path, name) : undefined}
-                disabled={busy || uploading} removeLabel={`${t('canvas.remove')} ${name}`}
+              <Tile key={path} label={viewable || words ? `${t('plugin.canvas.canvas.write.preview')} · ${name}` : name} onOpen={viewable ? () => board.view(path) : words ? () => void readWords(path, name) : undefined}
+                disabled={busy || uploading} removeLabel={`${t('plugin.canvas.canvas.remove')} ${name}`}
                 onRemove={() => setAttachments((current) => current.filter((item) => item !== path))}>
                 {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : (
                   <span className="flex h-full w-full flex-col items-center justify-center gap-0.5 bg-[var(--cv-chip)] text-[var(--cv-ink-2)]">
@@ -1585,8 +1585,8 @@ export function NotePanel({ id }: { id: string }) {
               </Tile>
             );
           })}
-          {upload ? <label className={`cv-tool relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-chip)] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] focus-within:outline ${busy || uploading ? 'opacity-60' : 'cursor-pointer'}`} title={t('canvas.write.add')}>
-            <input type="file" multiple accept={WRITING_ATTACHMENT_ACCEPT} disabled={busy || uploading} aria-label={t('canvas.write.attach')}
+          {upload ? <label className={`cv-tool relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-chip)] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] focus-within:outline ${busy || uploading ? 'opacity-60' : 'cursor-pointer'}`} title={t('plugin.canvas.canvas.write.add')}>
+            <input type="file" multiple accept={WRITING_ATTACHMENT_ACCEPT} disabled={busy || uploading} aria-label={t('plugin.canvas.canvas.write.attach')}
               className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default" onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = '';
@@ -1605,17 +1605,17 @@ export function NotePanel({ id }: { id: string }) {
             if (event.key === 'Escape') event.currentTarget.blur();
             else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send(); }
           }}
-          placeholder={t(said ? 'canvas.write.rework' : 'canvas.write.placeholder')}
+          placeholder={t(said ? 'plugin.canvas.canvas.write.rework' : 'plugin.canvas.canvas.write.placeholder')}
           className={`${PROMPT} disabled:opacity-60`}
         />
         <div className={COMPOSER_FOOTER}>
           {Picker ? <Picker triggerClassName={PICK} /> : <span className={PICK}>
-            <Sparkles size={14} className="shrink-0" /><span className="truncate">{t('canvas.write.by')}</span>
+            <Sparkles size={14} className="shrink-0" /><span className="truncate">{t('plugin.canvas.canvas.write.by')}</span>
           </span>}
           <span className="flex-1" />
-          {wired ? <span className="mr-1 truncate text-[11.5px] text-[var(--cv-label)]">{t('canvas.write.wired').replace('{n}', String(wired))}</span> : null}
-          <Tooltip label={t('canvas.write.run')} shortcut={`${MOD}↵`}>
-            <button type="button" aria-label={t('canvas.write.run')} disabled={!canSend} onClick={send}
+          {wired ? <span className="mr-1 truncate text-[11.5px] text-[var(--cv-label)]">{t('plugin.canvas.canvas.write.wired').replace('{n}', String(wired))}</span> : null}
+          <Tooltip label={t('plugin.canvas.canvas.write.run')} shortcut={`${MOD}↵`}>
+            <button type="button" aria-label={t('plugin.canvas.canvas.write.run')} disabled={!canSend} onClick={send}
               className={SEND}>
               {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <ArrowUp size={17} />}
             </button>
@@ -1634,10 +1634,10 @@ export function CutPanel({ id, count }: { id: string; count: number }) {
   return (
     <NodeToolbar nodeId={id} isVisible={board.single === id && !board.readOnly} position={Position.Bottom} offset={14}>
       <div className={`nodrag nopan flex w-[min(420px,80vw)] items-center gap-3 p-3 ${CARD} cv-bar-bottom`}>
-        <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-[var(--cv-label)]">{count ? t('canvas.cut.how') : t('canvas.cut.waiting')}</span>
+        <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-[var(--cv-label)]">{count ? t('plugin.canvas.canvas.cut.how') : t('plugin.canvas.canvas.cut.waiting')}</span>
         <button type="button" disabled={!count} onClick={() => board.sendToFilm(id)}
           className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--primary)] px-4 text-[13px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:opacity-30">
-          <Clapperboard size={14} />{t('canvas.cut.send')}
+          <Clapperboard size={14} />{t('plugin.canvas.canvas.cut.send')}
         </button>
       </div>
     </NodeToolbar>

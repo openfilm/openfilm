@@ -10,7 +10,10 @@
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ProjectView } from './components/ProjectView';
-import { openProject } from 'openfilm/studio';
+import { addPluginWords, openProject } from 'openfilm/studio';
+
+/* Cut's own words (i18n/), said as `plugin.cut.…` */
+addPluginWords('cut', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 
 export { cut, useCut, type CutChange, type CutClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
 

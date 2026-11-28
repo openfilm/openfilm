@@ -207,14 +207,14 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   assert.equal(await module.text(), 'export default class extends HTMLElement {}');
   assert.equal(module.headers.get('access-control-allow-origin'), studio.origin);
   /* no other site is answered so */
-  assert.equal((await fetch(let_.element, { headers: { origin: studio.filmOrigin } })).headers.get('access-control-allow-origin'), null);
+  assert.equal((await fetch(let_.element, { headers: { origin: studio.pagesOrigin } })).headers.get('access-control-allow-origin'), null);
   const fromEditor = await fetch(new URL('film.html', let_.files), { headers: { origin: studio.origin } });
   assert.deepEqual([fromEditor.status, fromEditor.headers.get('access-control-allow-origin'), fromEditor.headers.get('access-control-expose-headers')], [200, studio.origin, 'etag']);
   const asked = await fetch(new URL('own.md', let_.files), { method: 'OPTIONS', headers: { origin: studio.origin, 'access-control-request-method': 'PUT' } });
   assert.deepEqual([asked.status, asked.headers.get('access-control-allow-methods')], [204, 'GET, HEAD, PUT']);
   assert.equal((await fetch(new URL('own.md', let_.files), { method: 'PUT', body: 'from the app', headers: { origin: studio.origin } })).status, 201);
   assert.equal(readFileSync(join(project.path, 'own.md'), 'utf8'), 'from the app');
-  assert.equal((await fetch(new URL('own.md', let_.files), { method: 'PUT', body: 'x', headers: { origin: studio.filmOrigin } })).status, 403);
+  assert.equal((await fetch(new URL('own.md', let_.files), { method: 'PUT', body: 'x', headers: { origin: studio.pagesOrigin } })).status, 403);
   /* OpenFilm's own plugins bring their workbench the same way: the cut's element is a module in its folder, on the
      plugins' origin, read by the editor's page; it names what was built with the editor, which the page's map finds */
   const ours = (await (await api('/api/plugins')).json()).plugins;
@@ -234,7 +234,7 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   assert.ok((await listed()).filter((k) => k.core).every((k) => k.surface === undefined && k.commands === undefined));
 
   /* its page: on the plugins' origin (another than the editor's and the film's), as its author wrote it, nothing hidden */
-  assert.ok(studio.pluginOrigin !== studio.origin && studio.pluginOrigin !== studio.filmOrigin);
+  assert.ok(studio.pluginOrigin !== studio.origin && studio.pluginOrigin !== studio.pagesOrigin);
   assert.ok(board.surface.startsWith(`${studio.pluginOrigin}/s/`) && board.surface.endsWith('/index.html'), board.surface);
   assert.equal(await (await fetch(board.surface)).text(), PAGE);
   assert.equal(await (await fetch(new URL('app.js', board.surface))).text(), 'window.board = 1;');
@@ -251,7 +251,7 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   const tag = read.headers.get('etag');
   assert.ok(tag);
   assert.equal((await fetch(new URL('film.html', board.files), { headers: { 'if-none-match': tag } })).status, 304);
-  assert.equal((await fetch(new URL('.film/id', board.files))).status, 404);
+  assert.equal((await fetch(new URL('.openfilm/id', board.files))).status, 404);
 
   /* a write: only from a page of the plugins' origin, and only once the person lets this plugin */
   const put = (path, body, headers = {}) => fetch(new URL(path, board.files), { method: 'PUT', body, headers: { origin: studio.pluginOrigin, ...headers } });
@@ -261,7 +261,7 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   assert.equal((await api('/api/skills/local%2Fplain/writes', { method: 'PUT', body: { on: true } })).status, 404);
   assert.equal((await listed()).find((k) => k.uid === 'local/board').writes, true);
   /* a film's page (the film's origin), any other site, or a request that says no origin: refused */
-  assert.equal((await put('notes.md', 'hello', { origin: studio.filmOrigin })).status, 403);
+  assert.equal((await put('notes.md', 'hello', { origin: studio.pagesOrigin })).status, 403);
   assert.equal((await put('notes.md', 'hello', { origin: 'https://example.com' })).status, 403);
   assert.equal((await fetch(new URL('notes.md', board.files), { method: 'PUT', body: 'hello' })).status, 403);
   assert.equal(existsSync(join(project.path, 'notes.md')), false);
@@ -279,7 +279,7 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   assert.equal((await put('film.html', next, { 'if-match': tag })).status, 204);
   assert.equal(readFileSync(join(project.path, 'film.html'), 'utf8'), next);
   /* never Studio's own folder, a hidden file, a folder, or a way out of the project */
-  for (const path of ['.film/settings.json', '.env', 'notes/', 'notes', '..%2Foutside.txt', 'a/..%2F..%2Foutside.txt']) {
+  for (const path of ['.openfilm/settings.json', '.env', 'notes/', 'notes', '..%2Foutside.txt', 'a/..%2F..%2Foutside.txt']) {
     const status = (await put(path, 'x')).status;
     assert.ok([403, 404, 409].includes(status), `${path}: ${status}`);
   }

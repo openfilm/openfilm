@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyRangeDelivery, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
-import type { ExportRequest } from '../../../film/src/lib/export-jobs.ts';
-import { formatTimecode } from '../../../film/src/lib/timecode.ts';
+import type { ExportRequest } from '@openfilm/film/page';
+import { formatTimecode } from '@openfilm/film/page';
 
 test('export points accept precise seconds and clock positions independent of scene boundaries', () => {
   assert.equal(parseExportTime(' 2.525 '), 2525);

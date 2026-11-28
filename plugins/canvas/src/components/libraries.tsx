@@ -29,7 +29,7 @@ export function CanvasModal({ onClose, side, children, label }: {
         className="cv-grow relative flex h-[min(960px,calc(100vh-48px))] w-[min(1480px,calc(100vw-48px))] overflow-hidden rounded-[24px] bg-[var(--cv-modal)] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]">
         {side ? <aside className="flex w-[180px] shrink-0 flex-col border-r !border-[var(--cv-float-line)] px-2 py-4">{side}</aside> : null}
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-        <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose}
+        <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose}
           className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={16} /></button>
       </div>
     </div>,
@@ -113,19 +113,19 @@ export function HistoryModal({ projectId, uploads, onAdd, onClose }: {
     try { onAdd(await canvasApi.bringMade(projectId, item.made)); onClose(); } catch { setBusy(null); }
   };
   return (
-    <CanvasModal label={t('canvas.history.title')} onClose={onClose}
+    <CanvasModal label={t('plugin.canvas.canvas.history.title')} onClose={onClose}
       side={(
         <>
-          <div className="mb-3 px-3 text-[13px] font-medium text-[var(--cv-ink-2)]">{t('canvas.history.title')}</div>
-          <SideItem icon={<Clock size={15} />} label={t('canvas.history.made')} on={part === 'made'} onClick={() => setPart('made')} />
-          <SideItem icon={<Upload size={15} />} label={t('canvas.history.uploaded')} on={part === 'uploaded'} onClick={() => setPart('uploaded')} />
+          <div className="mb-3 px-3 text-[13px] font-medium text-[var(--cv-ink-2)]">{t('plugin.canvas.canvas.history.title')}</div>
+          <SideItem icon={<Clock size={15} />} label={t('plugin.canvas.canvas.history.made')} on={part === 'made'} onClick={() => setPart('made')} />
+          <SideItem icon={<Upload size={15} />} label={t('plugin.canvas.canvas.history.uploaded')} on={part === 'uploaded'} onClick={() => setPart('uploaded')} />
         </>
       )}>
       <div className="flex items-center gap-4 px-5 pt-5">
-        {part === 'made' ? <TopTabs tabs={[['project', t('canvas.history.thisProject')], ['all', t('canvas.history.allProjects')]]} on={scope} onPick={setScope} /> : <span className="text-[14px] font-medium">{t('canvas.history.uploaded')}</span>}
+        {part === 'made' ? <TopTabs tabs={[['project', t('plugin.canvas.canvas.history.thisProject')], ['all', t('plugin.canvas.canvas.history.allProjects')]]} on={scope} onPick={setScope} /> : <span className="text-[14px] font-medium">{t('plugin.canvas.canvas.history.uploaded')}</span>}
       </div>
       <div className="flex items-center gap-1 px-4 pt-3">
-        {(['all', 'image', 'audio', 'video'] as const).map((f) => <Chip key={f} label={t(`canvas.history.kinds.${f}`)} count={counts[f]} on={filter === f} onClick={() => setFilter(f)} />)}
+        {(['all', 'image', 'audio', 'video'] as const).map((f) => <Chip key={f} label={t(`plugin.canvas.canvas.history.kinds.${f}`)} count={counts[f]} on={filter === f} onClick={() => setFilter(f)} />)}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
         {part === 'made' && made === null ? null : shown.length ? (
@@ -149,7 +149,7 @@ export function HistoryModal({ projectId, uploads, onAdd, onClose }: {
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-[var(--cv-ink)]">
-            <FileX2 size={22} className="text-[var(--cv-ink-2)]" />{t('canvas.history.none')}
+            <FileX2 size={22} className="text-[var(--cv-ink-2)]" />{t('plugin.canvas.canvas.history.none')}
           </div>
         )}
       </div>
@@ -217,25 +217,25 @@ export function MaterialLibrary({ kind, onPick, onClose }: {
     : tab === 'recent' ? kept.recent.flatMap((id) => items.filter((i) => i.id === id)) : items)
     .filter((i) => (group === 'all' || i.group === group) && (!q || `${nameOf(i)} ${i.words}`.toLowerCase().includes(q)));
   return (
-    <CanvasModal label={t(`canvas.library.${kind}`)} onClose={onClose}>
+    <CanvasModal label={t(`plugin.canvas.canvas.library.${kind}`)} onClose={onClose}>
       <div className="flex items-center gap-3 px-5 pr-16 pt-4">
         <div className="flex items-center gap-0.5 rounded-[10px] bg-[var(--cv-chip)] p-0.5">
           {(['all', 'fav', 'recent'] as const).map((key) => (
             <button key={key} type="button" onClick={() => setTab(key)}
               className={`h-8 rounded-[8px] px-3 text-[13px] transition ${tab === key ? 'bg-[var(--cv-float-hover)] text-[var(--cv-ink)]' : 'text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]'}`}>
-              {t(`canvas.library.tabs.${key}`).replace('{kind}', t(`canvas.library.short.${kind}`))}
+              {t(`plugin.canvas.canvas.library.tabs.${key}`).replace('{kind}', t(`plugin.canvas.canvas.library.short.${kind}`))}
             </button>
           ))}
         </div>
         <label className="flex h-9 w-[min(320px,40%)] items-center gap-2 rounded-[10px] bg-[var(--cv-chip)] px-3 text-[var(--cv-ink-3)]">
-          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t(`canvas.library.search.${kind}`)}
+          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t(`plugin.canvas.canvas.library.search.${kind}`)}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-ink-3)]" />
           <Search size={14} />
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-1 border-b !border-[var(--cv-float-line)] px-4 py-3">
-        <Chip label={t('canvas.library.groups.all')} on={group === 'all'} onClick={() => setGroup('all')} />
-        {groups.map((g) => <Chip key={g} label={t(`canvas.library.groups.${g}`)} on={group === g} onClick={() => setGroup(g)} />)}
+        <Chip label={t('plugin.canvas.canvas.library.groups.all')} on={group === 'all'} onClick={() => setGroup('all')} />
+        {groups.map((g) => <Chip key={g} label={t(`plugin.canvas.canvas.library.groups.${g}`)} on={group === g} onClick={() => setGroup(g)} />)}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
         {listed.length ? (
@@ -254,20 +254,20 @@ export function MaterialLibrary({ kind, onPick, onClose }: {
                       </span>
                     )}
                   </button>
-                  <button type="button" aria-label={t(liked ? 'canvas.library.unlike' : 'canvas.library.like')} aria-pressed={liked}
+                  <button type="button" aria-label={t(liked ? 'plugin.canvas.canvas.library.unlike' : 'plugin.canvas.canvas.library.like')} aria-pressed={liked}
                     onClick={() => { toggleFavorite(kind, item.id); setTick((n) => n + 1); }}
                     className={`absolute right-2 top-2 h-7 w-7 items-center justify-center rounded-[8px] backdrop-blur-sm transition ${liked ? 'flex bg-white/90 text-[#ff3b5c] hover:bg-white' : 'hidden bg-black/55 text-white hover:bg-black/75 group-hover/card:flex'}`}>
                     <Heart size={14} fill={liked ? 'currentColor' : 'none'} />
                   </button>
                   <span className="truncate px-0.5 text-[13px] text-[var(--cv-ink)]">{nameOf(item)}</span>
-                  <span className="-mt-1 truncate px-0.5 text-[11.5px] text-[var(--cv-ink-3)]">{t(`canvas.library.groups.${item.group}`)}</span>
+                  <span className="-mt-1 truncate px-0.5 text-[11.5px] text-[var(--cv-ink-3)]">{t(`plugin.canvas.canvas.library.groups.${item.group}`)}</span>
                 </div>
               );
             })}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-[var(--cv-ink-2)]">
-            <FileX2 size={22} />{t(tab === 'fav' ? 'canvas.library.noneLiked' : tab === 'recent' ? 'canvas.library.noneUsed' : 'canvas.nothing')}
+            <FileX2 size={22} />{t(tab === 'fav' ? 'plugin.canvas.canvas.library.noneLiked' : tab === 'recent' ? 'plugin.canvas.canvas.library.noneUsed' : 'plugin.canvas.canvas.nothing')}
           </div>
         )}
       </div>
@@ -351,12 +351,12 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
   if (step === 'generate' || step === 'name' || step === 'edit') {
     const editing = step === 'edit' && current;
     return (
-      <CanvasModal label={t('canvas.characters.title')} onClose={onClose}>
+      <CanvasModal label={t('plugin.canvas.canvas.characters.title')} onClose={onClose}>
         <div className="flex items-center gap-2 px-5 pt-4">
-          <button type="button" aria-label={t('canvas.menu.back')} onClick={() => { setStep(null); setError(null); }} className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><ChevronLeft size={16} /></button>
+          <button type="button" aria-label={t('plugin.canvas.canvas.menu.back')} onClick={() => { setStep(null); setError(null); }} className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><ChevronLeft size={16} /></button>
         </div>
         <div className="mx-auto flex w-[min(560px,90%)] flex-1 flex-col justify-center gap-4 pb-16">
-          <div className="text-[22px] font-semibold">{t(step === 'generate' ? 'canvas.characters.newTitle' : step === 'edit' ? 'canvas.characters.edit' : 'canvas.characters.nameTitle')}</div>
+          <div className="text-[22px] font-semibold">{t(step === 'generate' ? 'plugin.canvas.canvas.characters.newTitle' : step === 'edit' ? 'plugin.canvas.canvas.characters.edit' : 'plugin.canvas.canvas.characters.nameTitle')}</div>
           {step === 'name' ? (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {chosen.map((path) => { const a = assets.find((x) => x.path === path); return a ? <img key={path} src={a.url} alt="" className="h-24 w-24 shrink-0 rounded-[10px] object-cover" /> : null; })}
@@ -369,33 +369,33 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
               return (
                 <button key={k} type="button" onClick={() => setKind(k)}
                   className={`flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] transition ${k === kind ? 'bg-[var(--cv-float-hover)] text-[var(--cv-ink)] shadow-sm' : 'text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]'}`}>
-                  <Icon size={14} />{t(`canvas.subjects.kinds.${k}`)}
+                  <Icon size={14} />{t(`plugin.canvas.canvas.subjects.kinds.${k}`)}
                 </button>
               );
             })}
           </div>
-          <input autoFocus value={editing ? name || current!.name : name} onChange={(event) => setName(event.target.value)} placeholder={t('canvas.characters.name')} className={field} />
+          <input autoFocus value={editing ? name || current!.name : name} onChange={(event) => setName(event.target.value)} placeholder={t('plugin.canvas.canvas.characters.name')} className={field} />
           <textarea value={editing && !about ? current!.about ?? '' : about} onChange={(event) => setAbout(event.target.value)} rows={5}
-            placeholder={t(step === 'generate' ? `canvas.subjects.describe.${kind}` : 'canvas.characters.aboutHint')} className={`${field} resize-none leading-relaxed`} />
+            placeholder={t(step === 'generate' ? `plugin.canvas.canvas.subjects.describe.${kind}` : 'plugin.canvas.canvas.characters.aboutHint')} className={`${field} resize-none leading-relaxed`} />
           {error ? <div className="text-[12px] text-red-500">{error}</div> : null}
           <div className="flex items-center gap-2">
             {editing ? (
               <button type="button" className={`${secondary} !text-red-500`} onClick={() => { void canvasApi.removeCanvasCharacter(current!.id).then(() => { setPicked(null); setStep(null); load(); }); }}>
-                <Trash2 size={14} />{t('canvas.characters.remove')}
+                <Trash2 size={14} />{t('plugin.canvas.canvas.characters.remove')}
               </button>
             ) : null}
             <span className="flex-1" />
             {step === 'generate' ? (
               <button type="button" className={primary} disabled={!name.trim() || !about.trim()} onClick={() => { onGenerate(name.trim(), about.trim(), kind); onClose(); }}>
-                <Sparkles size={14} />{t('canvas.characters.generate')}
+                <Sparkles size={14} />{t('plugin.canvas.canvas.characters.generate')}
               </button>
             ) : step === 'edit' ? (
               <button type="button" className={primary} onClick={() => {
                 void canvasApi.updateCanvasCharacter(current!.id, { ...(name.trim() ? { name: name.trim() } : {}), kind, about: about || current!.about || '' })
                   .then(() => { setStep(null); setName(''); setAbout(''); load(); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-              }}>{t('canvas.characters.save')}</button>
+              }}>{t('plugin.canvas.canvas.characters.save')}</button>
             ) : (
-              <button type="button" className={primary} disabled={!name.trim() || !chosen.length} onClick={() => { void keep(); }}>{t('canvas.characters.save')}</button>
+              <button type="button" className={primary} disabled={!name.trim() || !chosen.length} onClick={() => { void keep(); }}>{t('plugin.canvas.canvas.characters.save')}</button>
             )}
           </div>
         </div>
@@ -403,19 +403,19 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
     );
   }
   return (
-    <CanvasModal label={t('canvas.characters.title')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.characters.title')} onClose={onClose}>
       <div className="flex items-center gap-4 px-5 pr-16 pt-5">
-        <TopTabs tabs={[['all', t('canvas.subjects.kinds.all')], ...SUBJECT_KINDS.map((k) => [k, t(`canvas.subjects.kinds.${k}`)] as [SubjectKind, string])]} on={tab} onPick={setTab} />
+        <TopTabs tabs={[['all', t('plugin.canvas.canvas.subjects.kinds.all')], ...SUBJECT_KINDS.map((k) => [k, t(`plugin.canvas.canvas.subjects.kinds.${k}`)] as [SubjectKind, string])]} on={tab} onPick={setTab} />
         <label className="ml-auto flex h-8 w-[220px] items-center gap-2 rounded-[10px] bg-[var(--cv-chip)] px-3 text-[var(--cv-ink-3)]">
           <Search size={14} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('canvas.characters.search')}
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('plugin.canvas.canvas.characters.search')}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-ink-3)]" />
         </label>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-5">
         {step === 'import' ? (
           <>
-            <div className="mb-3 text-[13px] text-[var(--cv-ink-2)]">{t('canvas.characters.pickAssets')}</div>
+            <div className="mb-3 text-[13px] text-[var(--cv-ink-2)]">{t('plugin.canvas.canvas.characters.pickAssets')}</div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
               {assets.map((a) => {
                 const on = chosen.includes(a.path);
@@ -428,7 +428,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
                 );
               })}
             </div>
-            {!assets.length ? <div className="py-10 text-center text-[13px] text-[var(--cv-ink-2)]">{t('canvas.panel.nothingInAssets')}</div> : null}
+            {!assets.length ? <div className="py-10 text-center text-[13px] text-[var(--cv-ink-2)]">{t('plugin.canvas.canvas.panel.nothingInAssets')}</div> : null}
           </>
         ) : list === null ? null : shown.length ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4">
@@ -437,7 +437,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
                 className="group/char flex flex-col items-center gap-2 text-left">
                 <span className={`relative block aspect-[3/4] w-full overflow-hidden rounded-[14px] bg-[var(--cv-card)] ring-2 transition ${picked === c.id ? 'ring-[var(--cv-ink)]' : 'ring-transparent group-hover/char:ring-[var(--cv-ring)]'}`}>
                   {cover(c) ? <img src={cover(c)} alt="" className="h-full w-full object-cover" /> : null}
-                  {(() => { const Icon = KIND_ICON[c.kind]; return <span className="absolute left-1.5 top-1.5 flex h-6 items-center gap-1 rounded-[7px] bg-black/60 px-1.5 text-[11px] text-white backdrop-blur-sm"><Icon size={12} />{t(`canvas.subjects.kinds.${c.kind}`)}</span>; })()}
+                  {(() => { const Icon = KIND_ICON[c.kind]; return <span className="absolute left-1.5 top-1.5 flex h-6 items-center gap-1 rounded-[7px] bg-black/60 px-1.5 text-[11px] text-white backdrop-blur-sm"><Icon size={12} />{t(`plugin.canvas.canvas.subjects.kinds.${c.kind}`)}</span>; })()}
                   <span className="absolute bottom-1.5 right-1.5 rounded-[6px] bg-black/60 px-1.5 text-[11px] text-white">{c.pictures.length}</span>
                 </span>
                 <span className="w-full truncate text-center text-[13px]">{c.name}</span>
@@ -447,37 +447,37 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-[13px] text-[var(--cv-ink-2)]">
             <Box size={30} className="text-[var(--cv-ink-3)]" />
-            <span className="max-w-[360px] leading-relaxed">{t('canvas.characters.none')}</span>
+            <span className="max-w-[360px] leading-relaxed">{t('plugin.canvas.canvas.characters.none')}</span>
           </div>
         )}
       </div>
       <div className="relative flex items-center gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3">
         {step === 'import' ? (
           <>
-            <button type="button" className={secondary} onClick={() => { setStep(null); setChosen([]); }}>{t('canvas.characters.cancel')}</button>
+            <button type="button" className={secondary} onClick={() => { setStep(null); setChosen([]); }}>{t('plugin.canvas.canvas.characters.cancel')}</button>
             <span className="flex-1" />
-            <button type="button" className={primary} disabled={!chosen.length} onClick={() => setStep('name')}>{t('canvas.characters.next')}</button>
+            <button type="button" className={primary} disabled={!chosen.length} onClick={() => setStep('name')}>{t('plugin.canvas.canvas.characters.next')}</button>
           </>
         ) : (
           <>
             {/* none picked: making one is what the window offers, in its middle */}
             {current ? null : <span className="flex-1" />}
             <div className="relative">
-              <button type="button" className={current ? secondary : primary} onClick={() => { setKind(tab === 'all' ? 'person' : tab); setStep(step === 'menu' ? null : 'menu'); }}><Plus size={14} />{t('canvas.characters.create')}</button>
+              <button type="button" className={current ? secondary : primary} onClick={() => { setKind(tab === 'all' ? 'person' : tab); setStep(step === 'menu' ? null : 'menu'); }}><Plus size={14} />{t('plugin.canvas.canvas.characters.create')}</button>
               {step === 'menu' ? (
                 /* the popup menu (globals.css .of-menu) */
                 <div className={`of-menu absolute bottom-11 w-[200px] ${current ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}>
-                  <button type="button" className="of-menu-item" onClick={() => { setName(''); setAbout(''); setStep('generate'); }}><span className="of-menu-icon"><Sparkles /></span>{t('canvas.characters.generateNew')}</button>
-                  <button type="button" className="of-menu-item" onClick={() => { void onImport().then((paths) => { if (paths.length) { setChosen(paths); setName(''); setAbout(''); setStep('name'); } else setStep(null); }); }}><span className="of-menu-icon"><Upload /></span>{t('canvas.characters.fromComputer')}</button>
-                  <button type="button" className="of-menu-item" onClick={() => { setChosen([]); setStep('import'); }}><span className="of-menu-icon"><ImageIcon /></span>{t('canvas.characters.fromAssets')}</button>
+                  <button type="button" className="of-menu-item" onClick={() => { setName(''); setAbout(''); setStep('generate'); }}><span className="of-menu-icon"><Sparkles /></span>{t('plugin.canvas.canvas.characters.generateNew')}</button>
+                  <button type="button" className="of-menu-item" onClick={() => { void onImport().then((paths) => { if (paths.length) { setChosen(paths); setName(''); setAbout(''); setStep('name'); } else setStep(null); }); }}><span className="of-menu-icon"><Upload /></span>{t('plugin.canvas.canvas.characters.fromComputer')}</button>
+                  <button type="button" className="of-menu-item" onClick={() => { setChosen([]); setStep('import'); }}><span className="of-menu-icon"><ImageIcon /></span>{t('plugin.canvas.canvas.characters.fromAssets')}</button>
                 </div>
               ) : null}
             </div>
             <span className="flex-1" />
             {current ? (
               <>
-                <button type="button" className={secondary} onClick={() => { setName(''); setAbout(''); setKind(current.kind); setStep('edit'); }}><PenLine size={14} />{t('canvas.characters.edit')}</button>
-                <button type="button" className={primary} onClick={() => { onUse(current); onClose(); }}>{t(forNode ? 'canvas.characters.useHere' : 'canvas.characters.add')}</button>
+                <button type="button" className={secondary} onClick={() => { setName(''); setAbout(''); setKind(current.kind); setStep('edit'); }}><PenLine size={14} />{t('plugin.canvas.canvas.characters.edit')}</button>
+                <button type="button" className={primary} onClick={() => { onUse(current); onClose(); }}>{t(forNode ? 'plugin.canvas.canvas.characters.useHere' : 'plugin.canvas.canvas.characters.add')}</button>
               </>
             ) : null}
           </>

@@ -29,7 +29,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { filmSubtitleLanguageOf } from 'openfilm/kernel/server/film-subtitle';
+import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { ownLook } from './nle.mjs';
 import { captionPosition, jianyingCaptionStyle } from './jianying-captions.mjs';
 

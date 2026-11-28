@@ -12,7 +12,7 @@
  * Pure: no React, no DOM, so `node --test` runs it.
  */
 
-import type { FilmOverride } from 'openfilm/film';
+import type { FilmOverride } from '@openfilm/film/page';
 import { nextOverrides, overrideOf } from './film-overrides.ts';
 import { changedImage, changedText, changedVar, withImage, withText, withVar } from './template-controls.ts';
 

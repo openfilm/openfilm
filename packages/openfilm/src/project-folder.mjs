@@ -1,11 +1,11 @@
 // @ts-check
 /**
- * What makes a folder a project: Studio has it (the id it gave it, `.film/id`, beside the project's history,
+ * What makes a folder a project: Studio has it (the id it gave it, `.openfilm/id`, beside the project's history,
  * conversations and what plugins keep), or it holds a file one of the installed plugins opens (its manifest's `opens`:
  * film.html for the edit, a board for the canvas; one cloned or copied, which Studio has not shown yet). With no
  * plugin, Studio's id alone makes one. A project need not have a film: the edit starts one when the person or an agent
  * first writes it, and a project of boards or notes alone never does. Every finder of "the project around here" (the
- * CLI's commands, Studio's) asks this. A `.film/` folder alone is no mark: a look at a page outside any project keeps
+ * CLI's commands, Studio's) asks this. A `.openfilm/` folder alone is no mark: a look at a page outside any project keeps
  * its pictures in one beside the page.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -14,12 +14,14 @@ import { readManifest } from './plugin-manifest.mjs';
 import { pluginsDir } from './plugins-dir.mjs';
 
 /** The folder in a project that is Studio's (its id, history, conversations, caches). */
-export const PROJECT_DIR = '.film';
+export const PROJECT_DIR = '.openfilm';
 /** The project's id as Studio gave it, in its folder: Studio's mark of a project. */
 export const PROJECT_ID_FILE = join(PROJECT_DIR, 'id');
 
 /** @type {Map<string, string[]>} by plugins' folder, the files that make a folder a project */
 const marksIn = new Map();
+/** @type {Map<string, string[]>} by plugins' folder, the files of Studio's folder a project is shared with */
+const sharesIn = new Map();
 /** @type {Map<string, string[]>} by plugins' folder, the folders of a project that are parts of it */
 const partsIn = new Map();
 
@@ -49,7 +51,23 @@ export function projectMarks(dir = pluginsDir()) {
   return marks;
 }
 
-/** Whether `dir` is a project: Studio gave it an id (`.film/id`), or a file a plugin opens is in it. @param {string} dir */
+/**
+ * The files a plugin keeps in Studio's folder of a project (PROJECT_DIR) that go with it when it is shared or fetched
+ * (its manifest's `shares`, patterns of paths: the film's settings and subtitles' look, the canvas's boards); the rest
+ * of that folder (the project's id, history, conversations, caches) never does. Read once for each plugins' folder.
+ * @param {string} [dir] the plugins' folder
+ */
+export function projectShares(dir = pluginsDir()) {
+  let shares = sharesIn.get(dir);
+  if (!shares) {
+    shares = [...new Set(declared(dir, 'shares').filter((path) => typeof path === 'string' && path.startsWith(`${PROJECT_DIR}/`)
+      && !path.split('/').includes('..')))].sort();
+    sharesIn.set(dir, shares);
+  }
+  return shares;
+}
+
+/** Whether `dir` is a project: Studio gave it an id (`.openfilm/id`), or a file a plugin opens is in it. @param {string} dir */
 export function isProjectFolder(dir) {
   return Boolean(statSync(join(dir, PROJECT_ID_FILE), { throwIfNoEntry: false })?.isFile())
     || projectMarks().some((mark) => existsSync(join(dir, mark)));

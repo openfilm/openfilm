@@ -46,7 +46,7 @@ test('a picture from this computer becomes the card, even of an empty film; take
   assert.equal(shown.type, 'image/png');
   assert.ok(shown.body.equals(PNG), 'the picture as it was given');
   assert.equal((await listed(project.id)).cover, set.cover, 'the list says when, for the card to ask again');
-  assert.deepEqual(readdirSync(join(project.path, '.film')).filter((n) => n.startsWith('cover')), ['cover.png'], 'one copy, in .film');
+  assert.deepEqual(readdirSync(join(project.path, '.openfilm')).filter((n) => n.startsWith('cover')), ['cover.png'], 'one copy, in .openfilm');
 
   assert.deepEqual(await (await api(`/api/projects/${project.id}/cover`, { method: 'DELETE' })).json(), { cover: null });
   assert.equal((await poster(project.id)).status, 404, 'the film\'s own poster again');
@@ -87,7 +87,7 @@ test('the film at a moment becomes the cover, a JPEG, in place of a picture set 
   const shown = await poster(project.id);
   assert.equal(shown.type, 'image/jpeg');
   assert.equal(pictureType(shown.body), 'jpg');
-  assert.ok(existsSync(join(project.path, '.film', 'cover.jpg')));
-  assert.ok(!existsSync(join(project.path, '.film', 'cover.png')), 'the picture before is gone');
+  assert.ok(existsSync(join(project.path, '.openfilm', 'cover.jpg')));
+  assert.ok(!existsSync(join(project.path, '.openfilm', 'cover.png')), 'the picture before is gone');
   assert.equal((await api(`/api/plugins/film/projects/${project.id}/cover/frame`, { method: 'POST', body: { ms: -1 } })).status, 400);
 });

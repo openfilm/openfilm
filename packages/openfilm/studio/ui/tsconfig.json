@@ -33,9 +33,6 @@
       "openfilm/studio/react": [
         "src/studio/react.ts"
       ],
-      "openfilm/film": [
-        "../../../../plugins/film/src/index.ts"
-      ],
       "openfilm/color": [
         "../../src/color/index.mjs"
       ],
@@ -50,11 +47,9 @@
   "include": [
     "src",
     "vite.config.ts",
-    "workbenches.ts",
-    "../../../../plugins/*/src"
+    "workbenches.ts"
   ],
   "exclude": [
-    "src/**/*.test.ts",
-    "../../../../plugins/*/src/**/*.test.ts"
+    "src/**/*.test.ts"
   ]
 }

@@ -202,12 +202,12 @@ export function CropEditor({ src, name, onClose, onDone }: {
     return () => { img.onload = null; img.onerror = null; };
   }, [src]);
   return (
-    <CanvasModal label={t('canvas.crop.title')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.crop.title')} onClose={onClose}>
       {picture && picture !== 'failed' ? <CropBody picture={picture} name={name} onDone={onDone} /> : (
         <>
-          <div className="flex items-center px-5 pr-16 pt-4"><span className="text-[14px] font-semibold">{t('canvas.crop.title')}</span></div>
+          <div className="flex items-center px-5 pr-16 pt-4"><span className="text-[14px] font-semibold">{t('plugin.canvas.canvas.crop.title')}</span></div>
           <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--cv-ink-3)]">
-            {picture === 'failed' ? t('canvas.crop.failed') : <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" />}
+            {picture === 'failed' ? t('plugin.canvas.canvas.crop.failed') : <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" />}
           </div>
         </>
       )}
@@ -339,11 +339,11 @@ function CropBody({ picture, name, onDone }: { picture: HTMLImageElement; name: 
   return (
     <>
       <div className="flex items-center gap-2 px-5 pr-16 pt-4">
-        <span className="mr-2 text-[14px] font-semibold">{t('canvas.crop.title')}</span>
+        <span className="mr-2 text-[14px] font-semibold">{t('plugin.canvas.canvas.crop.title')}</span>
         <div className="flex items-center gap-0.5 rounded-[11px] bg-[var(--cv-chip)] p-[3px]">
           {ASPECTS.map((a) => (
             <button key={a} type="button" aria-pressed={crop.aspect === a} className={seg(crop.aspect === a)} onClick={() => pick(a)}>
-              {a === 'free' ? t('canvas.crop.free') : a === 'original' ? t('canvas.crop.original') : a}
+              {a === 'free' ? t('plugin.canvas.canvas.crop.free') : a === 'original' ? t('plugin.canvas.canvas.crop.original') : a}
             </button>
           ))}
         </div>
@@ -381,14 +381,14 @@ function CropBody({ picture, name, onDone }: { picture: HTMLImageElement; name: 
         ) : null}
       </div>
       <div className="flex items-center gap-1 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
-        <button type="button" className={icon} aria-label={t('canvas.crop.rotateLeft')} title={`${t('canvas.crop.rotateLeft')}  ⇧R`} onClick={() => rotate(-1)}><RotateCcw size={16} /></button>
-        <button type="button" className={icon} aria-label={t('canvas.crop.rotateRight')} title={`${t('canvas.crop.rotateRight')}  R`} onClick={() => rotate(1)}><RotateCw size={16} /></button>
-        <button type="button" className={icon} aria-label={t('canvas.crop.flipH')} title={`${t('canvas.crop.flipH')}  H`} onClick={() => flip(true)}><FlipHorizontal2 size={16} /></button>
-        <button type="button" className={icon} aria-label={t('canvas.crop.flipV')} title={t('canvas.crop.flipV')} onClick={() => flip(false)}><FlipVertical2 size={16} /></button>
+        <button type="button" className={icon} aria-label={t('plugin.canvas.canvas.crop.rotateLeft')} title={`${t('plugin.canvas.canvas.crop.rotateLeft')}  ⇧R`} onClick={() => rotate(-1)}><RotateCcw size={16} /></button>
+        <button type="button" className={icon} aria-label={t('plugin.canvas.canvas.crop.rotateRight')} title={`${t('plugin.canvas.canvas.crop.rotateRight')}  R`} onClick={() => rotate(1)}><RotateCw size={16} /></button>
+        <button type="button" className={icon} aria-label={t('plugin.canvas.canvas.crop.flipH')} title={`${t('plugin.canvas.canvas.crop.flipH')}  H`} onClick={() => flip(true)}><FlipHorizontal2 size={16} /></button>
+        <button type="button" className={icon} aria-label={t('plugin.canvas.canvas.crop.flipV')} title={t('plugin.canvas.canvas.crop.flipV')} onClick={() => flip(false)}><FlipVertical2 size={16} /></button>
         <span className="mx-3 h-4 w-px bg-[var(--cv-float-line)]" />
         <label className="flex items-center gap-2.5 text-[12px] text-[var(--cv-ink-3)]">
-          {t('canvas.crop.straighten')}
-          <input type="range" min={-45} max={45} step={0.5} value={crop.angle} title={t('canvas.crop.straightenHint')}
+          {t('plugin.canvas.canvas.crop.straighten')}
+          <input type="range" min={-45} max={45} step={0.5} value={crop.angle} title={t('plugin.canvas.canvas.crop.straightenHint')}
             onChange={(event) => straighten(Number(event.target.value))} onDoubleClick={() => straighten(0)}
             onPointerDown={() => { setGrid('fine'); window.addEventListener('pointerup', () => setGrid(null), { once: true }); }}
             className="h-1 w-40 cursor-pointer accent-[var(--cv-ink)]" />
@@ -398,11 +398,11 @@ function CropBody({ picture, name, onDone }: { picture: HTMLImageElement; name: 
         <span className="mr-2 text-[12px] tabular-nums text-[var(--cv-ink-3)]">{out.w} × {out.h}</span>
         <button type="button" disabled={pristine} onClick={() => setCrop(untouched(pw, ph))}
           className="flex h-8 items-center rounded-[8px] px-2.5 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)] disabled:pointer-events-none disabled:opacity-35">
-          {t('canvas.crop.reset')}
+          {t('plugin.canvas.canvas.crop.reset')}
         </button>
         <button type="button" title="Enter" aria-busy={busy} disabled={busy} onClick={() => { void done(); }}
           className="ml-1 flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-60">
-          {busy ? <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" /> : <Check size={13} />}{t('canvas.crop.apply')}
+          {busy ? <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" /> : <Check size={13} />}{t('plugin.canvas.canvas.crop.apply')}
         </button>
       </div>
     </>

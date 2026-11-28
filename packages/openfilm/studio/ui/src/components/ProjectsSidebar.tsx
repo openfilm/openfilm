@@ -5,12 +5,14 @@
  * has its own sidebar, components/DesktopNavigation.)
  */
 import React from 'react';
-import { House, MonitorDown, Scissors, Shapes, User, X } from 'lucide-react';
+import { House, MonitorDown, Shapes, User, X } from 'lucide-react';
 import { api, type StudioVersion } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { accountState } from '@/lib/account';
 import { studioHost, useHostUpdate } from '@/lib/host';
 import { openPlugins } from '@/lib/plugins-window';
+import { usePlugins } from '@/lib/plugins';
+import { markOf } from '@/lib/marks';
 import { sourcesApi, type News } from '@/lib/project-sources';
 import { useOpenFilmAccount } from '@/lib/providers';
 import { showWhatsNew } from '@/lib/whats-new';
@@ -23,17 +25,20 @@ const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true }: {
   onPlace: () => void;
   /** a new project, opened on this workbench */
-  onStart: (workbench: 'cut' | 'canvas') => void;
+  onStart: (workbench: string) => void;
   starting: boolean;
   showAccount?: boolean;
 }) {
   const t = useT();
+  const language = useLanguage();
+  /* the workbenches a project is shown in (the one it opens on, those kept beside it), each a way to start one */
+  const starts = usePlugins().filter((p) => p.on && p.workbench && (p.start || p.kept));
   const row = (icon: React.ReactNode, label: string) => (
     <button type="button" className={styles.row} aria-current="page" data-projects-place="projects" onClick={onPlace}>
       {icon}<span>{label}</span>
     </button>
   );
-  const start = (workbench: 'cut' | 'canvas', icon: React.ReactNode, label: string, note: string) => (
+  const start = (workbench: string, icon: React.ReactNode, label: string, note: string) => (
     <button type="button" className={styles.row} title={note} disabled={starting} data-projects-start={workbench} onClick={() => onStart(workbench)}>
       {icon}<span>{label}</span>
     </button>
@@ -46,8 +51,11 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
       </div>
       <div className={styles.heading}>{t('projects.sideStart')}</div>
       <div className={styles.group}>
-        {start('cut', <Scissors {...ICON} />, t('projects.sideEdit'), t('projects.sideEditNote'))}
-        {start('canvas', <Shapes {...ICON} />, t('projects.sideCanvas'), t('projects.sideCanvasNote'))}
+        {starts.map((p) => {
+          const Mark = markOf(p.icon) ?? Shapes;
+          const title = p.title?.[language] ?? p.title?.en ?? p.id;
+          return <React.Fragment key={p.id}>{start(p.workbench!, <Mark {...ICON} />, title, t('projects.sideStartOn').replace('{name}', title))}</React.Fragment>;
+        })}
       </div>
       <div className={styles.foot}>
         {studioHost ? null : <DesktopCard />}

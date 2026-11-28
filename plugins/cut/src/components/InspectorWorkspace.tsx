@@ -72,7 +72,7 @@ export function InspectorWorkspace({ kind, children, label }: {
   /* the inspector's own, then those plugins added */
   const tabs: string[] = [...own, ...added.map((a) => a.key)];
   const active = tabs.includes(preferred) ? preferred : own.length ? inspectorActiveTab(preferred as InspectorTab, own) : tabs[0] ?? 'properties';
-  const labelOf = (tab: string) => added.find((a) => a.key === tab)?.label ?? t(`inspector.workspace.tabs.${tab}`);
+  const labelOf = (tab: string) => added.find((a) => a.key === tab)?.label ?? t(`plugin.cut.inspector.workspace.tabs.${tab}`);
   const choose = (tab: string) => {
     setPreferred(tab);
     rememberedTabs.set(kind, tab);
@@ -99,7 +99,7 @@ export function InspectorWorkspace({ kind, children, label }: {
   return (
     <InspectorWorkspaceContext.Provider value={context}>
       <div className={styles.workspace} data-inspector-workspace role={label ? 'region' : undefined} aria-label={label}>
-        <div className={styles.tabs} ref={nav} role="tablist" aria-label={t('inspector.workspace.categories')} onKeyDown={(event) => {
+        <div className={styles.tabs} ref={nav} role="tablist" aria-label={t('plugin.cut.inspector.workspace.categories')} onKeyDown={(event) => {
           if (!tabs.length) return;
           const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
           if (!delta && event.key !== 'Home' && event.key !== 'End') return;
@@ -118,7 +118,7 @@ export function InspectorWorkspace({ kind, children, label }: {
             </button>
           ))}
         </div>
-        {locked ? <div role="status" data-inspector-locked className={styles.locked}><Lock size={12} aria-hidden />{t('inspector.trackLocked')}</div> : null}
+        {locked ? <div role="status" data-inspector-locked className={styles.locked}><Lock size={12} aria-hidden />{t('plugin.cut.inspector.trackLocked')}</div> : null}
         <div className={styles.scroll} ref={scroll} id={`${id}-content`}
           role={tabs.length ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length ? `${id}-${active}` : undefined}>

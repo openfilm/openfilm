@@ -17,9 +17,10 @@ import { Ban, Plus, Type } from 'lucide-react';
 import workspace from '../InspectorWorkspace.module.css';
 import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { useFilm } from '../../editor/use-film';
-import { compactScale, COVER_SHAPES, coversApi, filmApi, filmDocLoc, filmShots, filmSrcIsPage, frameMoment, isCoverLook, isCoverPicture, libraryLookPage, parseFilmDocLoc, Preview, shapeOf, withWords, type CoverList, type CoverLook, type CoverShape, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement } from 'openfilm/film';
-import { CoversPane, TextStyleSample, type CoversActions } from 'openfilm/studio/ui';
-import { isLibrarySticker, libraryBox, withRootVars, type Film, type Op, type ProjectFilm } from 'openfilm/studio';
+import { compactScale, COVER_SHAPES, coversApi, filmApi, filmDocLoc, filmShots, filmSrcIsPage, frameMoment, isCoverLook, isCoverPicture, libraryLookPage, parseFilmDocLoc, Preview, shapeOf, withWords, type CoverList, type CoverLook, type CoverShape, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement } from '@openfilm/film/page';
+import { CoversPane, TextStyleSample, type CoversActions } from '@openfilm/film/page';
+import { isLibrarySticker, withRootVars, type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
+import { libraryBox } from 'openfilm/studio';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
 import { ConfirmDialog, LargeDialog } from 'openfilm/studio/ui';
 import { CoverFeed, CoverFooter, CoverFrameBar, CoverHeader, CoverSafeArea, type CoverScrub } from './CoverChrome';
@@ -65,7 +66,7 @@ export function CoverDesigner({ projectId, filmTitle, filmMs, atMs, filmStage, t
   const [feed, setFeed] = React.useState(true);
   /* each cover the design reached as it was when it got there (null: made here), for Cancel */
   const design = React.useRef(new Map<string, string | null>());
-  const failed = React.useCallback((e: unknown) => toast.showError(t('covers.failed').replace('{error}', e instanceof Error ? e.message : String(e))), [t, toast]);
+  const failed = React.useCallback((e: unknown) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e))), [t, toast]);
   const reload = React.useCallback(() => coversApi.list(projectId).then(setList, () => {}), [projectId]);
   const job = React.useCallback((what: string, run: () => Promise<unknown>) => {
     setBusy((cur) => {
@@ -131,12 +132,12 @@ export function CoverDesigner({ projectId, filmTitle, filmMs, atMs, filmStage, t
     const all = (await coversApi.list(projectId)).covers;
     for (const c of all) await coversApi.discard(projectId, c.folder).catch(() => {}); // eslint-disable-line no-await-in-loop
     design.current.clear();
-    toast.show(t('covers.removed'));
+    toast.show(t('plugin.cut.covers.removed'));
     onClose();
   });
 
   return (
-    <LargeDialog label={t('covers.designTitle')} onClose={cancel} closeLabel={t('covers.cancel')}>
+    <LargeDialog label={t('plugin.cut.covers.designTitle')} onClose={cancel} closeLabel={t('plugin.cut.covers.cancel')}>
       <div data-cover-design="" className="flex min-h-0 flex-1 flex-col">
         <CoverHeader covers={list?.covers ?? []} current={open?.folder ?? ''} main={list?.main ?? null}
           safe={safe} feed={feed} onSafe={setSafe} onFeed={setFeed} onShape={pickShape} />
@@ -144,11 +145,11 @@ export function CoverDesigner({ projectId, filmTitle, filmMs, atMs, filmStage, t
           <CoverEditor key={open.id} toast={toast} projectId={projectId} filmStage={filmStage} open={open} list={list} filmTitle={filmTitle} busy={busy} job={job} safe={safe} feed={feed}
             design={design.current} reload={reload} failed={failed} onCancel={cancel} onDone={done} onRemove={() => setRemoving(true)} />
         ) : (
-          <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--text-faint)]">{t('covers.making')}</div>
+          <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--text-faint)]">{t('plugin.cut.covers.making')}</div>
         )}
       </div>
-      <ConfirmDialog open={removing} danger title={t('covers.removeTitle')} description={t('covers.removeBody')}
-        confirmLabel={t('covers.remove')} cancelLabel={t('covers.cancel')}
+      <ConfirmDialog open={removing} danger title={t('plugin.cut.covers.removeTitle')} description={t('covers.removeBody')}
+        confirmLabel={t('plugin.cut.covers.remove')} cancelLabel={t('plugin.cut.covers.cancel')}
         onCancel={() => setRemoving(false)} onConfirm={() => { setRemoving(false); removeAll(); }} />
     </LargeDialog>
   );
@@ -247,15 +248,15 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
       const at = parseFilmDocLoc(e.loc);
       return { clip: at ? now?.tracks[at.track]?.clips[at.clip]?.id ?? null : null, prop: e.prop, value: e.value };
     });
-    if (mapped.some((e) => !e.clip)) return Promise.resolve(t('timeline.editFail'));
-    return edit([{ op: 'props', edits: mapped as never }], 'covers.stepLayer');
+    if (mapped.some((e) => !e.clip)) return Promise.resolve(t('plugin.cut.timeline.editFail'));
+    return edit([{ op: 'props', edits: mapped as never }], 'plugin.cut.covers.stepLayer');
   }, [edit, t]);
   const editOverride = React.useCallback(async (element: StageElement, patch: OverrideGeometry | null): Promise<string | null> => {
     const riders = await stageControl.current?.riders(element, patch) ?? [];
     const doc = filmRef.current as unknown as FilmDoc | null;
     const found = doc ? pageClipOf(doc, element) : null;
     const target = layerTarget(element);
-    if (!found || !target) return t('timeline.editFail');
+    if (!found || !target) return t('plugin.cut.timeline.editFail');
     let next = nextOverrides(found.clip.overrides, target, patch);
     for (const r of riders) next = nextOverrides(next ?? undefined, { at: r.at, ...(r.n != null ? { n: r.n } : {}) }, r.patch);
     const why = await editBlocks([{ loc: found.loc, prop: 'overrides', value: next as never }]);
@@ -267,7 +268,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     void (async () => { for (const { element, g } of all) await transformLayer(element, g); })(); // eslint-disable-line no-await-in-loop
   }, [transformLayer]);
   const editTextInline = React.useCallback(async (element: StageElement, value: string, typed?: Record<string, string | null>) => {
-    if (!element.text) return t('timeline.editFail');
+    if (!element.text) return t('plugin.cut.timeline.editFail');
     const hold = typed ?? await stageControl.current?.holdStyle(element, {}, value) ?? {};
     stageControl.current?.previewText(element, value);
     const why = await editOverride(element, { text: value, ...(Object.keys(hold).length ? { style: hold } : {}) } as OverrideGeometry);
@@ -281,7 +282,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     if (loc) {
       const at = parseFilmDocLoc(loc);
       const id = at ? filmRef.current?.tracks[at.track]?.clips[at.clip]?.id : null;
-      if (id) void edit([{ op: 'remove', clip: id } as never], 'covers.stepRemove');
+      if (id) void edit([{ op: 'remove', clip: id } as never], 'plugin.cut.covers.stepRemove');
     } else if (picked) {
       void editOverride(picked, { style: { display: 'none' } } as OverrideGeometry);
     } else return;
@@ -312,7 +313,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
   const applyLook = (look: CoverLook) => job(look.id, async () => {
     const { clip } = await coversApi.look(projectId, here, look.id);
     const had = lookNow?.clip;
-    if (!had) { await edit([{ op: 'insert', clip, track: { insert: 0 } } as never], 'covers.stepLook'); return; }
+    if (!had) { await edit([{ op: 'insert', clip, track: { insert: 0 } } as never], 'plugin.cut.covers.stepLook'); return; }
     const before = propsOf(had), after = propsOf({ attrs: clip.attrs });
     let overrides: FilmOverride[] = [];
     for (const p of after) {
@@ -324,9 +325,9 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     await edit([
       { op: 'set', clip: had.id, field: 'src', value: clip.src },
       { op: 'fields', clip: had.id, fields: { attrs: clip.attrs ?? null, overrides: overrides.length ? overrides : null } },
-    ] as never, 'covers.stepLook');
+    ] as never, 'plugin.cut.covers.stepLook');
   });
-  const noLook = () => { const had = lookNow?.clip; if (had) void edit([{ op: 'remove', clip: had.id } as never], 'covers.stepLook'); };
+  const noLook = () => { const had = lookNow?.clip; if (had) void edit([{ op: 'remove', clip: had.id } as never], 'plugin.cut.covers.stepLook'); };
   const putPicture = async (clip: { src: string; box?: { x: number; y: number; w: number; h: number }; style?: string }, label: string) => {
     const had = pictureNow?.clip;
     await edit((had
@@ -337,7 +338,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     setTaking(seconds);
     try {
       const { clip } = await coversApi.frame(projectId, here, seconds);
-      await putPicture(clip, 'covers.stepFrame');
+      await putPicture(clip, 'plugin.cut.covers.stepFrame');
       /* the film there stays over the cover until the cover has its new picture to show */
       if (loaded) await loadedImage(new URL(clip.src.split('#')[0]!, loaded.folder.endsWith('/') ? loaded.folder : `${loaded.folder}/`).href);
     } finally { setTaking(null); }
@@ -345,11 +346,11 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
   const local = (file: File) => job('picture', async () => {
     const picture = await coversApi.upload(projectId, file);
     const { clip } = await coversApi.picture(projectId, here, { picture });
-    await putPicture(clip, 'covers.stepPicture');
+    await putPicture(clip, 'plugin.cut.covers.stepPicture');
   });
   const color = (css: string) => job('picture', async () => {
     const { clip } = await coversApi.picture(projectId, here, { color: css });
-    await putPicture(clip, 'covers.stepPicture');
+    await putPicture(clip, 'plugin.cut.covers.stepPicture');
   });
   /** the cover's picture as the film's folder names it (what a service is given to work from); null for a color */
   const pictureFile = () => {
@@ -364,7 +365,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     const had = pictureNow;
     if (!file || !had || !root) return;
     const text = await makeMedia(root, 'cutout', { src: file, out: `cover-${name}-subject-${Date.now().toString(36)}` }, {});
-    await edit([{ op: 'insert', clip: { src: `../../${madePath(text)}`, time: [0, 1], ...(had.clip.box ? { box: had.clip.box } : {}), ...(had.clip.style ? { style: had.clip.style } : {}) }, track: { insert: had.track } } as never], 'covers.stepCutout');
+    await edit([{ op: 'insert', clip: { src: `../../${madePath(text)}`, time: [0, 1], ...(had.clip.box ? { box: had.clip.box } : {}), ...(had.clip.style ? { style: had.clip.style } : {}) }, track: { insert: had.track } } as never], 'plugin.cut.covers.stepCutout');
   };
   const make = (ask: CoverMakeAsk) => job('picture', async () => {
     if (!root) return;
@@ -376,17 +377,17 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
       /* a name of its own each time: every picture made is kept to go back to */
       out: `cover-${name}-picture-${Date.now().toString(36)}`, prompt: `${lead}${ask.words}`, ratio: shapeOf(stage).ratio, quality: 'high', ...(ref ? { ref: [ref] } : {}),
     }, {});
-    await putPicture({ src: `../../${madePath(text)}`, style: 'object-fit: cover' }, 'covers.stepPicture');
+    await putPicture({ src: `../../${madePath(text)}`, style: 'object-fit: cover' }, 'plugin.cut.covers.stepPicture');
     void reload();
   });
   const use = (path: string) => job('picture', async () => {
     setAi(false);
     const { clip } = await coversApi.picture(projectId, here, { picture: path });
-    await putPicture(clip, 'covers.stepPicture');
+    await putPicture(clip, 'plugin.cut.covers.stepPicture');
   });
   const agent = (words: string) => {
     setAi(false);
-    studioHost?.ask?.({ text: t('covers.agentAsk').replace('{file}', `${here}/film.html`).replace('{words}', words), refs: [] });
+    studioHost?.ask?.({ text: t('plugin.cut.covers.agentAsk').replace('{file}', `${here}/film.html`).replace('{words}', words), refs: [] });
   };
   const BLUR = /\s*filter:\s*blur\([^)]*\)[^;]*;?/;
   const blurred = BLUR.test(pictureNow?.clip.style ?? '');
@@ -395,18 +396,18 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     if (!had) return;
     const style = (had.style ?? '').replace(BLUR, '').trim();
     const next = on ? `${style}${style && !style.endsWith(';') ? ';' : ''} filter: blur(14px) brightness(0.9);`.trim() : style;
-    void edit([{ op: 'fields', clip: had.id, fields: { style: next || null } } as never], 'covers.stepBlur');
+    void edit([{ op: 'fields', clip: had.id, fields: { style: next || null } } as never], 'plugin.cut.covers.stepBlur');
   };
   const fill = () => {
     const had = pictureNow?.clip;
     if (!had) return;
     const style = (had.style ?? '').replace(/\s*object-fit:[^;]*;?/, '').trim();
-    void edit([{ op: 'fields', clip: had.id, fields: { box: null, style: `object-fit: cover;${style ? ` ${style}` : ''}` } } as never], 'covers.stepFill');
+    void edit([{ op: 'fields', clip: had.id, fields: { box: null, style: `object-fit: cover;${style ? ` ${style}` : ''}` } } as never], 'plugin.cut.covers.stepFill');
   };
   const layers: CoverLayer[] = clips.map(({ clip, loc }) => {
     const look = lookIdOf(clip.src);
     const name = look ? nameOf(list?.looks.items.find((l) => l.id === look)?.name ?? { en: look }, language)
-      : isCoverPicture(clip) ? t('covers.picture') : /-subject/.test(clip.src) ? t('covers.subject')
+      : isCoverPicture(clip) ? t('plugin.cut.covers.picture') : /-subject/.test(clip.src) ? t('plugin.cut.covers.subject')
         : (clip.overrides as FilmOverride[] | undefined)?.map((o) => (o as { text?: unknown }).text).find((w): w is string => typeof w === 'string')
           ?? clip.src.split('/').pop()!.replace(/\.[^.]+$/, '');
     const kind: CoverLayer['kind'] = look ? 'look' : isCoverPicture(clip) ? 'picture' : /-subject/.test(clip.src) ? 'subject' : isLibrarySticker(clip.src) ? 'other' : filmSrcIsPage(clip.src) ? 'words' : 'other';
@@ -414,14 +415,14 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
   });
   const moveLayer = (index: number, by: -1 | 1) => {
     const from = clips[index]?.track, to = clips[index + by]?.track;
-    if (from != null && to != null) void edit([{ op: 'reorder', from, to } as never], 'covers.stepLayer');
+    if (from != null && to != null) void edit([{ op: 'reorder', from, to } as never], 'plugin.cut.covers.stepLayer');
   };
   const pictureSaid = (() => {
     const src = pictureNow?.clip.src;
     if (!src) return null;
     const at = frameMoment(src);
-    if (at != null) return { kind: 'frame' as const, said: `${t('covers.ofFilm')} ${at.toFixed(2)} s` };
-    if (/^color-/.test(src)) return { kind: 'color' as const, said: t('covers.colorSaid') };
+    if (at != null) return { kind: 'frame' as const, said: `${t('plugin.cut.covers.ofFilm')} ${at.toFixed(2)} s` };
+    if (/^color-/.test(src)) return { kind: 'color' as const, said: t('plugin.cut.covers.colorSaid') };
     return { kind: 'picture' as const, said: src.split('/').pop() ?? src };
   })();
   const pictureView = (() => {
@@ -449,7 +450,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     const had = (taken.clip as { overrides?: unknown[] }).overrides;
     const overrides = words != null ? withWords(vars ? withRootVars(had, vars) : had, words) : undefined;
     await edit([{ op: 'insert', clip: { ...taken.clip, time: [0, 1], ...(box ? { box, size: { w: box.w, h: box.h } } : {}), ...(overrides ? { overrides } : {}) }, track: { insert: 0 } } as never],
-      style || !item ? 'covers.stepText' : 'covers.stepSticker');
+      style || !item ? 'plugin.cut.covers.stepText' : 'plugin.cut.covers.stepSticker');
   });
   /* the template's own words, by their names (Title, Subtitle…) */
   const lookWords = lookNow ? propsOf(lookNow.clip).filter((p) => p.type === 'text') : [];
@@ -458,7 +459,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
     const prop = lookWords.find((p) => p.name === name);
     if (!had || !prop) return;
     const next = withPropValue(had.overrides as FilmOverride[] | undefined, prop, value);
-    void edit([{ op: 'fields', clip: had.id, fields: { overrides: next?.length ? next : null } } as never], 'covers.stepWords');
+    void edit([{ op: 'fields', clip: had.id, fields: { overrides: next?.length ? next : null } } as never], 'plugin.cut.covers.stepWords');
   };
 
   const actions: CoversActions = {
@@ -469,8 +470,8 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
   };
   const coverInfo = list?.covers.find((c) => c.folder === here) ?? null;
   const rail = tab === 'look'
-    ? [{ id: '', name: t('covers.all') }, ...(list?.looks.categories ?? []).map((c) => ({ id: c.id, name: nameOf(c.name, language) }))]
-    : tab === 'picture' ? PICTURE_LINES.map((id) => ({ id, name: t(`covers.line_${id}`) })) : [];
+    ? [{ id: '', name: t('plugin.cut.covers.all') }, ...(list?.looks.categories ?? []).map((c) => ({ id: c.id, name: nameOf(c.name, language) }))]
+    : tab === 'picture' ? PICTURE_LINES.map((id) => ({ id, name: t(`plugin.cut.covers.line_${id}`) })) : [];
   const pickTab = (next: Tab) => { setTab(next); setLine(next === 'picture' ? 'film' : ''); };
 
   /* the film over the cover while the strip's frame is dragged, and at the moment let go until its picture is in */
@@ -480,17 +481,17 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
       <div className="flex min-h-0 flex-1">
         {/* what a cover is made of: the picture first */}
         <div className="flex w-[340px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--dialog-side)]">
-          <div className={workspace.tabs} role="tablist" aria-label={t('covers.designTitle')}>
+          <div className={workspace.tabs} role="tablist" aria-label={t('plugin.cut.covers.designTitle')}>
             {TABS.map((id) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} data-cover-tab-left={id} onClick={() => pickTab(id)}
                 className={tab === id ? workspace.selectedTab : undefined}>
-                {t(`covers.tab_${id}`)}
+                {t(`plugin.cut.covers.tab_${id}`)}
               </button>
             ))}
           </div>
           {rail.length ? (
             /* what the tab holds, by kind: a row of chips, scrolled sideways when they are many */
-            <nav className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-1 pt-2.5 [scrollbar-width:none]" aria-label={t(`covers.tab_${tab}`)}>
+            <nav className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-1 pt-2.5 [scrollbar-width:none]" aria-label={t(`plugin.cut.covers.tab_${tab}`)}>
               {rail.map((r) => (
                 <button key={r.id} type="button" aria-current={line === r.id ? 'true' : undefined} onClick={() => setLine(r.id)} data-cover-rail={r.id}
                   className={`h-7 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12px] transition ${line === r.id ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
@@ -506,7 +507,7 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
                   <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-2">
                     {lookWords.length ? (
                       <section className="mb-4" data-cover-look-words="">
-                        <p className="mb-2 text-[11.5px] font-medium text-[var(--text-muted)]">{t('covers.lookWords')}</p>
+                        <p className="mb-2 text-[11.5px] font-medium text-[var(--text-muted)]">{t('plugin.cut.covers.lookWords')}</p>
                         <div className="flex flex-col gap-1.5">
                           {lookWords.map((p) => (
                             <LookWord key={`${lookNow!.clip.id}-${p.name}`} name={p.name} value={String(propValue(lookNow!.clip.overrides as FilmOverride[] | undefined, p) ?? '')}
@@ -517,9 +518,9 @@ function CoverEditor({ toast, projectId, filmStage, open, list, filmTitle, busy,
                     ) : null}
                     <button type="button" data-cover-add-text="" disabled={busy != null} onClick={() => addThing(null)}
                       className="mb-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-[var(--bg-field)] text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
-                      <Type size={14} />{t('covers.addText')}
+                      <Type size={14} />{t('plugin.cut.covers.addText')}
                     </button>
-                    <p className="mb-2 text-[11.5px] font-medium text-[var(--text-muted)]">{t('covers.textStyles')}</p>
+                    <p className="mb-2 text-[11.5px] font-medium text-[var(--text-muted)]">{t('plugin.cut.covers.textStyles')}</p>
                     <Things items={textStyles} busy={busy != null} onAdd={addThing} language={language} />
                   </div>
                 ) : (
@@ -681,7 +682,7 @@ function Things({ items, busy, onAdd, language, contain = false }: {
   items: readonly LibraryItem[]; busy: boolean; onAdd: (item: LibraryItem) => void; language: ReturnType<typeof useLanguage>; contain?: boolean;
 }) {
   const t = useT();
-  if (!items.length) return <p className="py-6 text-center text-[12px] text-[var(--text-faint)]"><Ban size={16} className="mx-auto mb-1.5" />{t('covers.nothing')}</p>;
+  if (!items.length) return <p className="py-6 text-center text-[12px] text-[var(--text-faint)]"><Ban size={16} className="mx-auto mb-1.5" />{t('plugin.cut.covers.nothing')}</p>;
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
       {items.map((item) => (

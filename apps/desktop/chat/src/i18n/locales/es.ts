@@ -296,7 +296,7 @@ export const es: Words = {
     deleteBusy: 'No se puede eliminar mientras trabaja',
     deleteTitle: '¿Eliminar este chat?',
     deleteBody: `Sale de la lista, y sus mensajes y registros se mueven a ${TRASH}.`,
-    deleteKept: `El chat se eliminó, pero no todos sus archivos se pudieron mover a ${TRASH}: el resto sigue en la carpeta .film del proyecto.`,
+    deleteKept: `El chat se eliminó, pero no todos sus archivos se pudieron mover a ${TRASH}: el resto sigue en la carpeta .openfilm del proyecto.`,
     more: 'Más',
     manageSessions: 'Gestionar chats',
     archive: 'Archivar',

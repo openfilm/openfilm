@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { encoders } from '../../../packages/openfilm/src/encoders.mjs';
+import { encoders } from 'openfilm/kernel/encoders';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { createExports } from './exports.mjs';
 

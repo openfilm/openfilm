@@ -16,8 +16,8 @@
  * (`Frame`, `Wiring`, below) are given as they are, the wiring still naming the edit's library panes (the film plugin's
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
-import { api, projectEvents, type Film, type MediaMade, type Op } from '@/api';
-import { studioHost, type StudioCommand, type StudioRef, type StudioSelection } from '@/lib/host';
+import { api, type MediaMade } from '@/api';
+import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
@@ -25,6 +25,7 @@ import type { ImportProgress } from '@/components/MediaPool';
 import type { SettingsSection } from '@/components/settings/SettingsModal';
 import { pluginApi, type PluginApi } from '@/lib/plugin-api';
 import { frameStore } from '@/shell/frame';
+import { historyApi } from '@/lib/project-history';
 import { addTo, editorHelps, onCommand, open, provide, topBarTools, type EditorHelp, type TopBarTool, type Workbench, type WorkbenchCommand } from './hub';
 import { blockKey, drawing, mountOf, shownBlocks } from './blocks';
 import { boxOf, parseLink, timeOf } from '@/lib/links';
@@ -47,17 +48,11 @@ export type { ImportProgress, MediaSources, PluginApi, SettingsSection, TopBarTo
 export type ProjectFile = WorkspaceResource;
 /** How a file of the project was made by a service (`openfilm get`): the words it was asked with, who made it. */
 export type FileMade = MediaMade;
-/** film.html as a value: its stage and its tracks of clips (SPEC.md). */
-export type FilmValue = Film;
-/** An edit of film.html, by clip id, as the edit writes them (plugins/film/server/ops.mjs). */
-export type FilmOp = Op;
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection };
 /** A part of the picture, in the stage's pixels (x, y, width, height). */
 export type { StageBox } from '@/lib/host';
-/** OpenFilm's own things as its own code names them (lib/host.ts StudioRef); `chat` takes them too. */
+/** Studio's own things as its own code names them (lib/host.ts StudioRef: a file, an example, a voice); `chat` takes them too. */
 export type Ref = StudioRef;
-/** What is selected and where the playhead is, as the edit tells it (lib/host.ts StudioSelection); `chat.select` takes it too. */
-export type Selection = StudioSelection;
 /** What the app asks Studio to show. */
 export type Command = StudioCommand;
 
@@ -81,9 +76,6 @@ export interface ProjectState {
   chat: { open: boolean; toggle: () => void } | null;
 }
 
-/** film.html as read: its text, its revision, its value (null: it does not read; `problems` say why). */
-export interface FilmRead { text: string; rev: string; value: FilmValue | null; problems: readonly string[]; missing: boolean }
-
 /** A project, read and written. */
 export interface Project {
   readonly id: string;
@@ -91,18 +83,6 @@ export interface Project {
   get(): ProjectState | null;
   /** Be told each time `get()` changes; returns the way to stop. */
   subscribe(listener: () => void): () => void;
-  /** Its film.html. */
-  film: {
-    read(): Promise<FilmRead>;
-    /**
-     * Write `ops`, made against revision `rev` (null: whichever is there). They are applied by clip id to the film as
-     * it is, as the edit's are: a film that moved on meanwhile keeps what was written to it (`rebased`), and an op
-     * whose clip is gone is refused (the promise rejects with why). The edit shows the result.
-     */
-    write(ops: readonly FilmOp[], rev: string | null): Promise<{ rev: string; value: FilmValue; rebased: boolean }>;
-    /** Be told each time film.html changed, whoever wrote it (the person, an agent, a plugin); returns the way to stop. */
-    subscribe(listener: () => void): () => void;
-  };
   /** Bring files from this computer into the project, under `into` (`assets`); resolves with where each landed. */
   importFiles(files: readonly File[], options?: { into?: string; onProgress?: ImportProgress }): Promise<string[]>;
   /** Open the library on a file of the project, the file pointed out there. */
@@ -168,18 +148,6 @@ export function project(id: string): Project {
       let was = get();
       return frameStore.subscribe(() => { const now = get(); if (now !== was) { was = now; listener(); } });
     },
-    film: {
-      read: async () => {
-        const read = await api.film(id);
-        return { text: read.text, rev: read.rev, value: read.value, problems: read.problems, missing: Boolean(read.filmMissing) };
-      },
-      /* the film library's (plugins/film/server.mjs): the film changed by ops from the revision read */
-      write: async (ops, rev) => {
-        const done = await pluginApi('film').post<{ rev: string; value: Film; rebased: boolean }>(`projects/${encodeURIComponent(id)}/edit`, { base: rev, ops: [...ops] });
-        return { rev: done.rev, value: done.value, rebased: done.rebased };
-      },
-      subscribe: (listener) => projectEvents(id, (event) => { if (event.type === 'film') listener(); }),
-    },
     importFiles: async (files, options = {}) => {
       const frame = frameOf(id);
       if (!frame) throw new Error(`Project ${id} is not the one shown.`);
@@ -206,33 +174,22 @@ export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
 
-/* OpenFilm's own things, as its own code names them: made into references here, as anyone's are given */
+/* Studio's own things, as its own code names them: made into references here, as anyone's are given */
 const ownKind = (value: unknown): value is StudioRef =>
   !!value && typeof value === 'object' && !('facts' in value) && (value as { kind?: unknown }).kind as string in OWN_KIND_OWNER;
 
 /** A reference as a plugin gave it, or one of OpenFilm's own things made into one; null (and a warning) when it is not one. */
-function asReference(value: Reference | StudioRef | null | undefined, stage?: { w: number; h: number } | null): Reference | null {
+function asReference(value: Reference | StudioRef | null | undefined): Reference | null {
   if (!value) return null;
-  if (ownKind(value)) return referenceOf(value, stage);
+  if (ownKind(value)) return referenceOf(value);
   const owner = typeof (value as Reference).owner === 'string' && (value as Reference).owner ? (value as Reference).owner : 'plugin';
   const read = readReference(value, owner);
   if ('error' in read) { console.warn(`openfilm/studio chat: ${read.error}`); return null; }
   return read.reference;
 }
 
-/** A selection as a plugin gives it, or as the edit tells it (its clips, its range, its playhead and the stage). */
-function asSelection(selection: ReferenceSelection | StudioSelection): ReferenceSelection {
-  if ('time' in selection && typeof selection.time === 'number') {
-    const own = selection as StudioSelection;
-    const stage = own.stage ?? null;
-    return {
-      projectId: own.projectId,
-      refs: own.refs.flatMap((ref) => asReference(ref, stage) ?? []),
-      range: own.range ? referenceOf({ kind: 'range', start: own.range.start, end: own.range.end, clipIds: [] }, stage) : null,
-      moment: referenceOf({ kind: 'time', time: own.time, image: { viewer: true } }, stage),
-    };
-  }
-  const given = selection as ReferenceSelection;
+/** A selection as a plugin gives it (its things selected, the stretch marked, where the person is). */
+function asSelection(given: ReferenceSelection): ReferenceSelection {
   return {
     projectId: given.projectId,
     refs: (given.refs ?? []).flatMap((ref) => asReference(ref) ?? []),
@@ -252,7 +209,7 @@ function asSelection(selection: ReferenceSelection | StudioSelection): Reference
 export const chat: {
   readonly refer: ((reference: Reference | Ref) => void) | undefined;
   readonly unrefer: ((reference: Reference | Ref) => void) | undefined;
-  readonly select: ((selection: ReferenceSelection | Selection) => void) | undefined;
+  readonly select: ((selection: ReferenceSelection) => void) | undefined;
   readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
   readonly ask: ((request: { text: string; refs: ReadonlyArray<Reference | Ref> }) => void) | undefined;
 } = {
@@ -266,7 +223,7 @@ export const chat: {
   },
   get select() {
     const select = studioHost?.onSelection;
-    return select && ((selection: ReferenceSelection | Selection) => select(asSelection(selection)));
+    return select && ((selection: ReferenceSelection) => select(asSelection(selection)));
   },
   get hover() {
     const hover = studioHost?.onHover;
@@ -332,7 +289,9 @@ export { actions, type ActionAnswer, type ActionInfo } from '@/lib/actions';
  * gives them, `import.meta.glob('../i18n/*.json', { eager: true, import: 'default' })`), said then as
  * `plugin.<id>.<key>` in the person's language (`useT` in `openfilm/studio/react`), English where one lacks a word.
  */
-export { addPluginWords } from '@/i18n';
+export { addPluginWords, lookup } from '@/i18n';
+/** What a reference's words are made of, as the chat says them: a moment as a clock (`0:15.4`), a link as a reference's id. */
+export { references } from '@/lib/references';
 
 /** The one rule for names and uids (src/plugin-rules.mjs): a plugin's, a skill's, a workbench's, an action's. */
 export { isName, isUid } from '../../../../src/plugin-rules.mjs';
@@ -454,26 +413,27 @@ export {
 } from '@/lib/library';
 export type { LibraryActions } from '@/components/library/LibraryDrawer';
 export {
-  GENERATION_VERBS, generationDesign, generationFile, generationPlaceholder, generationPrompt, generationSlot, type GenerationActions,
-  type GenerationInput, type GenerationSlot, type GenerationStatus,
+  GENERATION_VERBS, generationDesign, generationFile, generationPrompt, type GenerationActions, type GenerationInput, type GenerationStatus,
 } from '@/lib/asset-generation';
 
 /*
- * What a plugin that shows or edits a film takes of the editor, beside the film's own (`openfilm/film`, the film
- * library's page side, which reaches the editor only through these): the film's records as Studio answers them,
- * Studio's calls a film asks (`projectCalls`; the film library's `filmApi` gives them with its own routes), the
- * library's things on the timeline (lib/library), the timeline's keys, what the chat names of a film's things
- * (lib/studio-refs, own-references) and the film's links.
+ * What the editor's places take (studio/parts: what a plugin's page module fills as it is activated), and what such a
+ * plugin's page side builds on beside the rest of this module: Studio's calls a project's work asks (`projectCalls`),
+ * which browser the page runs in, the shape of a thing of the library on the picture (`libraryBox`), the timeline's
+ * keys, a file of the project as the chat names it, the person's saved text looks, the picture with none of their own,
+ * a version of the project as its history keeps it, a length as a clock says it, and the Library's look grades.
  */
-export type {
-  Clip, Film, MotionBlur, Op, ProjectFilm, ProjectSettings, PropEdit, PropValue, SavedGroupClip, Project as ProjectRecord,
-} from '@/api';
+export { partNow, partsAll, provideParts, usePart, onParts, type PartName, type Parts } from './parts';
 export { projectCalls, chromiumBased } from './base';
-export {
-  type LibraryNames, cutTrack, cutsOf, fromLibrary, isFilterLayer, isLibraryClip, isLibraryEffect, isLibrarySticker, isTextClip,
-  libraryBox, onCut, placedGroup, withLook as withLibraryLook, withRootVars,
-} from '@/lib/library';
+export { libraryBox, isClipMotion, fromLibrary, type Grade, type LibraryNames } from '@/lib/library';
 export * from '@/lib/timeline-keys';
-export * from '@/lib/studio-refs';
-export { filmRefOfLink, referenceOf } from '@/lib/own-references';
-export { FILM, filmCommandOf } from '@/lib/links';
+export { fileRef, stillUrl } from '@/lib/file-refs';
+export { referenceOf } from '@/lib/own-references';
+export { useSavedLooks, type SavedLook } from '@/lib/saved-looks';
+export { PLAIN } from '@/lib/plain-picture';
+export { formatDuration } from '@/lib/duration';
+export type { VersionPreview } from '@/lib/project-history';
+/** A version of the project as its history shows it: its read-only folder and what the plugins show of it. */
+export const historyPreview = (id: string, commit: string) => historyApi.preview(id, commit);
+export type { ProjectRead, SavedGroupClip, Project as ProjectRecord } from '@/api';
+export type { Language } from '@/i18n';

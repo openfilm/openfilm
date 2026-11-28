@@ -38,7 +38,7 @@ test('the CLI starts one Studio in the background, reuses it, and it cleans up w
     assert.equal(opened.project.name, 'Film');
     assert.ok(opened.url.startsWith(`${first.origin}/open?key=`));
     /* made a project (Studio's id in it), with no film yet: src/project-folder.mjs */
-    assert.ok(existsSync(join(scratch, 'Film', '.film', 'id')));
+    assert.ok(existsSync(join(scratch, 'Film', '.openfilm', 'id')));
     /* `open` uses the one running: the pages open on it stay */
     assert.equal(said.length, 1);
     assert.equal((JSON.parse(readFileSync(join(scratch, 'home', 'run.json'), 'utf8'))).pid, first.pid);
@@ -66,7 +66,7 @@ test('an older Studio is replaced, and one whose run.json was lost is still foun
   });
   await new Promise((done) => old.listen(port, '127.0.0.1', done));
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, 'run.json'), JSON.stringify({ pid: 1, origin: `http://127.0.0.1:${port}`, filmOrigin: '', key: 'old' }));
+  writeFileSync(join(home, 'run.json'), JSON.stringify({ pid: 1, origin: `http://127.0.0.1:${port}`, pagesOrigin: '', key: 'old' }));
   const said = [];
   const studio = await ensureStudio((line) => said.push(line));
   try {
@@ -113,7 +113,7 @@ test('`openfilm open` never makes the current folder a project unasked, nor a co
     assert.equal(cli(scratch, media).status, 0, 'a folder of media kept in git is fine');
     const made = cli(repo, 'launch-video');
     assert.equal(made.status, 0, made.stderr);
-    assert.ok(existsSync(join(repo, 'launch-video', '.film', 'id')), 'the project gets its own folder');
+    assert.ok(existsSync(join(repo, 'launch-video', '.openfilm', 'id')), 'the project gets its own folder');
     const again = cli(scratch);
     assert.match(again.stdout, new RegExp(`project {2}.*launch-video`), 'alone: the project opened last');
   } finally {

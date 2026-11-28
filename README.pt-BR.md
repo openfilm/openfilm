@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Suas mudanças continuam suas.** Quando você muda algo à mão dentro de um plano, como texto, cor, posição ou tamanho, o OpenFilm salva isso nos `overrides` do clipe, e não no código da página. O agente pode reescrever a página e suas mudanças continuam valendo. O formato completo está em [SPEC.md](packages/openfilm/SPEC.md).
+**Suas mudanças continuam suas.** Quando você muda algo à mão dentro de um plano, como texto, cor, posição ou tamanho, o OpenFilm salva isso nos `overrides` do clipe, e não no código da página. O agente pode reescrever a página e suas mudanças continuam valendo. O formato completo está em [SPEC.md](plugins/film/SPEC.md).
 
 ### Como contribuir
 

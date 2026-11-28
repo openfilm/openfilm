@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Vos modifications restent les vôtres.** Quand vous modifiez quelque chose à la main dans un plan, comme son texte, sa couleur, sa position ou sa taille, OpenFilm l'enregistre dans les `overrides` du clip plutôt que dans le code de la page. L'agent peut réécrire la page, vos modifications s'appliquent toujours. Le format complet est décrit dans [SPEC.md](packages/openfilm/SPEC.md).
+**Vos modifications restent les vôtres.** Quand vous modifiez quelque chose à la main dans un plan, comme son texte, sa couleur, sa position ou sa taille, OpenFilm l'enregistre dans les `overrides` du clip plutôt que dans le code de la page. L'agent peut réécrire la page, vos modifications s'appliquent toujours. Le format complet est décrit dans [SPEC.md](plugins/film/SPEC.md).
 
 ### Contribuer
 

@@ -6,7 +6,7 @@
  * last few seconds), once a second, so a closed panel costs nothing.
  */
 import React from 'react';
-import type { PreviewHandle } from 'openfilm/film';
+import type { PreviewHandle } from '@openfilm/film/page';
 import { lostByClip, pageChangesAt, type FilmParts } from '../lib/page-changes';
 import type { PageChanges } from './FilmInspector';
 

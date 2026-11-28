@@ -84,8 +84,8 @@ export async function listCovers(root) {
   return covers.sort((a, b) => a.made - b.made);
 }
 
-/** Studio's note of the cover the film is shown by (its card, its start): `.film/covers.json`, `{ main: <folder> }`. */
-const mainNote = (/** @type {string} */ root) => join(root, '.film', 'covers.json');
+/** Studio's note of the cover the film is shown by (its card, its start): `.openfilm/covers.json`, `{ main: <folder> }`. */
+const mainNote = (/** @type {string} */ root) => join(root, '.openfilm', 'covers.json');
 
 /**
  * The cover the film is shown by: the one named, else the first made; null when there is none.
@@ -100,7 +100,7 @@ export async function mainCover(root, covers) {
 export async function setMainCover(root, folder) {
   const { rel, abs } = coverFolder(root, folder);
   if (!existsSync(join(abs, FILM_FILE))) throw new CoverFilmError('no such cover', 404);
-  await mkdir(join(root, '.film'), { recursive: true });
+  await mkdir(join(root, '.openfilm'), { recursive: true });
   await writeFile(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
   return rel;
 }

@@ -9,7 +9,7 @@ import type { OutsideStep } from '../editor/use-film';
 import inRec709 from 'openfilm/color/transforms/in-rec709.ctf?raw';
 import outRec709 from 'openfilm/color/transforms/out-rec709.ctf?raw';
 import type { ColorText } from './clip-color.ts';
-import { filmApi } from 'openfilm/film';
+import { filmApi } from '@openfilm/film/page';
 import { ApiError } from 'openfilm/studio';
 
 /** OpenFilm's own files for ordinary video, written into a project when a clip's chain first names them. */

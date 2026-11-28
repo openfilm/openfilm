@@ -7,7 +7,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { cueRule, setCueBlock, setCueRule, type Vtt } from 'openfilm/film';
+import { cueRule, setCueBlock, setCueRule, type Vtt } from '@openfilm/film/page';
 
 export interface WordEffect {
   id: string;

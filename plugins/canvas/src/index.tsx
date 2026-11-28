@@ -12,19 +12,23 @@ import * as React from 'react';
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useProject, useProvide, useT } from 'openfilm/studio/react';
-import { addTo, chat, open, openSettings, parseLink, project, toast } from 'openfilm/studio';
+import { addPluginWords, addTo, chat, open, openSettings, parseLink, project, toast } from 'openfilm/studio';
 import { readCanvasDoc, type CanvasDoc } from './lib/canvas';
+import { nodeReference } from './lib/node-reference';
 import { canvasApi } from './lib/canvas-api';
 import CanvasView, { CanvasPreview } from './components/CanvasView';
 import { CanvasLoading } from './components/CanvasLoading';
 import { LoadBoundary } from './components/LoadBoundary';
 
+/* the canvas's own words (i18n/), said as `plugin.canvas.…` */
+addPluginWords('canvas', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
+
 /** The files of the project its boards are kept in, as its manifest's `opens` says: the first board, then the others. */
-const BOARD_FILES = ['.film/canvas.json', '.film/canvases/*.json'] as const;
-/** The board a file of the project holds: `.film/canvas.json` the first, `.film/canvases/<id>.json` another; null: none. */
-const boardOfFile = (path: string) => (path === BOARD_FILES[0] ? 'main' : /^\.film\/canvases\/([^/]+)\.json$/.exec(path)?.[1] ?? null);
+const BOARD_FILES = ['.openfilm/canvas.json', '.openfilm/canvases/*.json'] as const;
+/** The board a file of the project holds: `.openfilm/canvas.json` the first, `.openfilm/canvases/<id>.json` another; null: none. */
+const boardOfFile = (path: string) => (path === BOARD_FILES[0] ? 'main' : /^\.openfilm\/canvases\/([^/]+)\.json$/.exec(path)?.[1] ?? null);
 /** The file that holds a board. */
-const fileOfBoard = (board: string) => (board === 'main' ? BOARD_FILES[0]! : `.film/canvases/${board}.json`);
+const fileOfBoard = (board: string) => (board === 'main' ? BOARD_FILES[0]! : `.openfilm/canvases/${board}.json`);
 
 /** Said in the toast: an error, or a notice. */
 const showError = (message: string) => toast(message, { error: true });
@@ -35,7 +39,7 @@ function Canvas({ projectId }: { projectId: string }) {
   const t = useT();
   const state = useProject(projectId);
   /* what is asked of the canvas, each time anew (`n`): files put on it, a node to show (a link to its board,
-     `.film/canvas.json#<node>`), a board to lay down */
+     `.openfilm/canvas.json#<node>`), a board to lay down */
   const [addFiles, setAddFiles] = React.useState<{ paths: string[]; n: number } | null>(null);
   const [focus, setFocus] = React.useState<{ id: string | null; board: string; n: number } | null>(null);
   const [insert, setInsert] = React.useState<{ doc: CanvasDoc; n: number } | null>(null);
@@ -47,17 +51,15 @@ function Canvas({ projectId }: { projectId: string }) {
   useProvide('canvas', {
     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
     command: (command) => {
-      if (command.type !== 'lay-board') return;
-      /* a board laid below what the board shown has, shown: an example's (from its page in the Community), copied into
-         the project first by the canvas's own route, or one given whole */
+      if (command.type !== 'take-example') return;
+      /* an example's board (from its page in the Community) laid below what the board shown has, shown: copied into
+         the project first by the canvas's own route */
       const lay = (board: unknown) => { showSelf(); setInsert({ doc: readCanvasDoc(board), n: Date.now() }); };
-      if (command.example) {
-        const example = command.example;
-        void canvasApi.exampleCanvasInto(projectId, example).then((board) => {
-          lay(board);
-          notice(t('canvas.exampleCopied').replace('{folder}', `assets/examples/${example}/`));
-        }, (e: unknown) => showError(e instanceof Error ? e.message : String(e)));
-      } else if (command.board !== undefined) lay(command.board);
+      const example = command.example;
+      void canvasApi.exampleCanvasInto(projectId, example).then((board) => {
+        lay(board);
+        notice(t('plugin.canvas.canvas.exampleCopied').replace('{folder}', `assets/examples/${example}/`));
+      }, (e: unknown) => showError(e instanceof Error ? e.message : String(e)));
     },
     opens: BOARD_FILES,
     restored: () => setRestored((n) => n + 1),
@@ -70,11 +72,11 @@ function Canvas({ projectId }: { projectId: string }) {
   if (!state) return <CanvasLoading />;
   const refer = chat.refer;
   return (
-    <LoadBoundary title={t('canvas.loadFailed')} action={t('canvas.reload')}>
+    <LoadBoundary title={t('plugin.canvas.canvas.loadFailed')} action={t('plugin.canvas.canvas.reload')}>
       <React.Suspense fallback={<CanvasLoading />}>
         <CanvasView shown={state.shown === 'canvas'} projectId={projectId} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
           onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('models')}
-          focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(ref); } : undefined}
+          focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
           onSendToFilm={(list) => { addTo('cut', list.map((file) => file.path), { show: true }); }} onReveal={(path) => project(projectId).showFile(path)}
           {...(state.chat ? { chat: state.chat } : {})}
           onBoard={(id) => { board.current = id; }} onAgentChange={showSelf} restored={restored}

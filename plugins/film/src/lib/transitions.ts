@@ -33,7 +33,7 @@
  *
  * Pure: every plan is film.html's operations, one write and one undo step.
  */
-import type { Op, PropValue } from 'openfilm/studio';
+import type { Op, PropValue } from './records.ts';
 import { filmTrackBadges } from './film.ts';
 import {
   TOUCH_MS, draftOf, findInDraft, follow, linkedIds, planOf, rippleAt, setStart, trackAt,

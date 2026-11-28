@@ -3,7 +3,7 @@
  * element the page no longer has. Only the film's page can tell which those are (plugins/film/server/stage.js
  * `lostOverrides`); the editor keeps its last answer per clip.
  */
-import type { FilmOverride } from 'openfilm/film';
+import type { FilmOverride } from '@openfilm/film/page';
 
 /** What of film.html this reads: each clip's id and changes. */
 export type FilmParts = { tracks: readonly { clips: readonly { id?: string; overrides?: readonly unknown[] }[] }[] };

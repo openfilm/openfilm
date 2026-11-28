@@ -14,7 +14,7 @@ import * as React from 'react';
 import {
   cueRule, DRAG_THRESHOLD_PX, lookDecls, placeCues, resizeCues, setCueRule, sizeOf, type CueBox, type PreviewHandle,
   type Vtt,
-} from 'openfilm/film';
+} from '@openfilm/film/page';
 import {
   captionApplyAllNow, captionSelectionNow, captionTrackNow, setCaptionSelection, useCaptionSelection, useCaptionTracksVersion, writeCaptionTrack,
 } from '../lib/caption-tracks';
@@ -172,7 +172,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
       if (gesture === 'move') next = placeCues(vtt, all ? null : ids, (change.dx / stage.w) * 100, (change.dy / stage.h) * 100, drawn);
       else if (gesture === 'scale') next = scaled(vtt, all ? null : ids, change.k);
       else next = resizeCues(vtt, all ? null : ids, ((change.w ?? cue.box.w) / stage.w) * 100, drawn);
-      void writeCaptionTrack(projectId, cue.src, next, gesture === 'move' ? 'captionTrack.stepPlace' : 'captionTrack.stepLook').finally(done);
+      void writeCaptionTrack(projectId, cue.src, next, gesture === 'move' ? 'plugin.cut.captionTrack.stepPlace' : 'plugin.cut.captionTrack.stepLook').finally(done);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

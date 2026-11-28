@@ -19,7 +19,7 @@
 import React from 'react';
 import { useT } from '@/i18n';
 import { claimantOf } from '@/lib/links';
-import { usePlugins } from '@/lib/plugins';
+import { usePlugins, type Plugin } from '@/lib/plugins';
 import { sourcesApi, SourceError } from '@/lib/project-sources';
 
 export interface SurfaceProps {
@@ -143,12 +143,14 @@ export function previewTag(url: string): Promise<string | null> {
 }
 
 /** The module of the plugin on whose workbench opens `path` (its manifest's `opens`), when it brings an element; null: none. */
+export function previewerOf(plugins: readonly Plugin[], path: string): string | null {
+  const claims = plugins.flatMap((p) => (p.on && p.workbench && p.element && p.opens?.length ? [[p.element, p.opens] as const] : []));
+  return claimantOf(path, claims, claims.map(([element]) => element));
+}
+/** `previewerOf` with the plugins as they are now. */
 export function usePreviewerOf(path: string): string | null {
   const plugins = usePlugins();
-  return React.useMemo(() => {
-    const claims = plugins.flatMap((p) => (p.on && p.workbench && p.element && p.opens?.length ? [[p.element, p.opens] as const] : []));
-    return claimantOf(path, claims, claims.map(([element]) => element));
-  }, [plugins, path]);
+  return React.useMemo(() => previewerOf(plugins, path), [plugins, path]);
 }
 
 /** A preview element, as it is told what to draw. */

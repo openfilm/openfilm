@@ -9,8 +9,8 @@ import { Ban, Plus } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { joinFontFamily, splitFontFamily } from '../lib/font-styles';
 import { inLibrary, nameOf, posterUrl, setAdded, type LibraryItem } from 'openfilm/studio';
-import { currentOf, LOOK_VARS, MOTION_VARS, packToAdd, TEXT_DEFAULTS, textVars, textWords, withLook, withMotion, withVars, withWords, type MotionSlot } from 'openfilm/film';
-import { SavedLookTiles, TextStyleSample, useSavedLooks } from 'openfilm/studio/ui';
+import { currentOf, LOOK_VARS, MOTION_VARS, packToAdd, TEXT_DEFAULTS, textVars, textWords, withLook, withMotion, withVars, withWords, type MotionSlot } from '@openfilm/film/page';
+import { SavedLookTiles, TextStyleSample, useSavedLooks } from '@openfilm/film/page';
 import { ColorField, FIELD, NumField, Row, Section, Segmented, SelectField } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { Tooltip } from 'openfilm/studio/ui';
@@ -75,7 +75,7 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
       .catch((e: unknown) => e as Error);
     const body = answer instanceof Response ? await answer.json().catch(() => ({})) as { family?: string; error?: string } : {};
     if (!(answer instanceof Response) || !answer.ok || !body.family) {
-      setFontProblem(t('textInspector.addFontFailed').replace('{why}', body.error ?? (answer instanceof Error ? answer.message : String(answer.status))));
+      setFontProblem(t('plugin.cut.textInspector.addFontFailed').replace('{why}', body.error ?? (answer instanceof Error ? answer.message : String(answer.status))));
       return;
     }
     await setVar('--font', withFont(body.family));
@@ -84,20 +84,20 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
   return (
     <>
       {/* each its own category, which names it: no title of its own (Section bare) */}
-      <Section id="text" title={t('textInspector.text')} bare>
+      <Section id="text" title={t('plugin.cut.textInspector.text')} bare>
         <textarea
           key={words}
           defaultValue={words}
-          placeholder={t('textInspector.wordsHint')}
+          placeholder={t('plugin.cut.textInspector.wordsHint')}
           rows={2}
           onBlur={(e) => { if (e.target.value !== words) write(withWords(overrides, e.target.value)); }}
           className="w-full resize-none rounded-[5px] bg-[var(--bg-field)] px-2 py-1.5 text-[12px] leading-[1.5] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent focus:ring-[var(--accent)]"
         />
-        <Line label={t('textInspector.font')}>
+        <Line label={t('plugin.cut.textInspector.font')}>
           <div className="flex gap-1">
             <div className="min-w-0 flex-1">
               <FontFamilyPicker
-                label={t('textInspector.font')}
+                label={t('plugin.cut.textInspector.font')}
                 value={family}
                 sample={words || 'Aa'}
                 onPreview={(f) => paint('--font', withFont(f))}
@@ -107,8 +107,8 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
               />
             </div>
             {scope ? (
-              <Tooltip label={t('textInspector.addFont')}>
-                <button type="button" aria-label={t('textInspector.addFont')} data-text-add-font="" onClick={() => fontFile.current?.click()}
+              <Tooltip label={t('plugin.cut.textInspector.addFont')}>
+                <button type="button" aria-label={t('plugin.cut.textInspector.addFont')} data-text-add-font="" onClick={() => fontFile.current?.click()}
                   className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[5px] bg-[var(--bg-field)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
                   <Plus size={13} />
                 </button>
@@ -119,56 +119,56 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
           </div>
         </Line>
         {fontProblem ? <div role="alert" className="text-[11px] leading-[1.4] text-[var(--danger,#e5484d)]">{fontProblem}</div> : null}
-        <Line label={t('textInspector.size')}>
+        <Line label={t('plugin.cut.textInspector.size')}>
           <Row>
             {/* the words' size in the film's pixels (the page keeps it as a share of its box's height, `--size` in vh,
                 and the box follows the words); a share where the box is not known */}
             {boxH ? (
-              <NumField label={t('textInspector.size')} value={Math.round(((num(vars['--size']) ?? 62) * boxH) / 100)} unit="px" step={1} min={4} max={2000}
+              <NumField label={t('plugin.cut.textInspector.size')} value={Math.round(((num(vars['--size']) ?? 62) * boxH) / 100)} unit="px" step={1} min={4} max={2000}
                 onPreview={(n) => paint('--size', `${(n * 100) / boxH}vh`)} onRevert={revert} onCommit={(n) => setVar('--size', `${Math.round(((n * 100) / boxH) * 100) / 100}vh`)} />
             ) : (
-              <NumField label={t('textInspector.size')} value={num(vars['--size'])} unit="%" step={1} min={5} max={100}
+              <NumField label={t('plugin.cut.textInspector.size')} value={num(vars['--size'])} unit="%" step={1} min={5} max={100}
                 onPreview={(n) => paint('--size', `${n}vh`)} onRevert={revert} onCommit={(n) => setVar('--size', `${n}vh`)} />
             )}
-            <SelectField label={t('textInspector.weight')} value={vars['--weight'] ?? '800'}
+            <SelectField label={t('plugin.cut.textInspector.weight')} value={vars['--weight'] ?? '800'}
               options={['200', '300', '400', '500', '600', '700', '800', '900'].map((w) => ({ value: w, label: w }))}
               onPreview={(w) => paint('--weight', w)} onRevert={revert} onCommit={(w) => setVar('--weight', w)} />
           </Row>
         </Line>
-        <Line label={t('textInspector.color')}>
-          <ColorField label={t('textInspector.color')} value={vars['--fill'] && vars['--fill'] !== 'none' ? 'transparent' : vars['--color']!}
+        <Line label={t('plugin.cut.textInspector.color')}>
+          <ColorField label={t('plugin.cut.textInspector.color')} value={vars['--fill'] && vars['--fill'] !== 'none' ? 'transparent' : vars['--color']!}
             onPreview={(c) => paint('--color', c)} onCommit={(c) => write(withVars(overrides, { '--color': c }, ['--fill']))} />
         </Line>
-        <Line label={t('textInspector.edge')}>
+        <Line label={t('plugin.cut.textInspector.edge')}>
           <Row>
-            <NumField label={t('textInspector.edge')} value={num(vars['--stroke'])} unit="em" step={0.01} min={0} max={0.4}
+            <NumField label={t('plugin.cut.textInspector.edge')} value={num(vars['--stroke'])} unit="em" step={0.01} min={0} max={0.4}
               onPreview={(n) => paint('--stroke', `${n}em`)} onRevert={revert} onCommit={(n) => setVar('--stroke', `${n}em`)} />
-            <ColorField label={t('textInspector.edgeColor')} value={vars['--stroke-color']!}
+            <ColorField label={t('plugin.cut.textInspector.edgeColor')} value={vars['--stroke-color']!}
               onPreview={(c) => paint('--stroke-color', c)} onCommit={(c) => setVar('--stroke-color', c)} />
           </Row>
         </Line>
-        <Line label={t('textInspector.box')}>
-          <ColorField label={t('textInspector.box')} value={vars['--box']!}
+        <Line label={t('plugin.cut.textInspector.box')}>
+          <ColorField label={t('plugin.cut.textInspector.box')} value={vars['--box']!}
             onPreview={(c) => paint('--box', c)}
             onCommit={(c) => write(withVars(overrides, { '--box': c, ...(num(vars['--box-pad']) ? {} : { '--box-pad': '0.25em 0.55em', '--box-radius': '0.18em' }) }))} />
         </Line>
-        <Line label={t('textInspector.align')}>
-          <Segmented label={t('textInspector.align')} value={vars['--align']!} small
-            options={[{ value: 'left', label: t('textInspector.left') }, { value: 'center', label: t('textInspector.center') }, { value: 'right', label: t('textInspector.right') }]}
+        <Line label={t('plugin.cut.textInspector.align')}>
+          <Segmented label={t('plugin.cut.textInspector.align')} value={vars['--align']!} small
+            options={[{ value: 'left', label: t('plugin.cut.textInspector.left') }, { value: 'center', label: t('plugin.cut.textInspector.center') }, { value: 'right', label: t('plugin.cut.textInspector.right') }]}
             onChange={(a) => setVar('--align', a)} />
         </Line>
-        <Line label={t('textInspector.spacing')}>
-          <NumField label={t('textInspector.spacing')} value={num(vars['--spacing'])} unit="em" step={0.01} min={-0.1} max={1}
+        <Line label={t('plugin.cut.textInspector.spacing')}>
+          <NumField label={t('plugin.cut.textInspector.spacing')} value={num(vars['--spacing'])} unit="em" step={0.01} min={-0.1} max={1}
             onPreview={(n) => paint('--spacing', `${n}em`)} onRevert={revert} onCommit={(n) => setVar('--spacing', `${n}em`)} />
         </Line>
       </Section>
 
-      <Section id="wordart" title={t('textInspector.wordart')} bare>
+      <Section id="wordart" title={t('plugin.cut.textInspector.wordart')} bare>
         {/* the person's own first (and saving its look as one), then the library's */}
         <div className="flex h-6 items-center justify-between gap-2">
-          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('captionTrack.savedLook')}</span>
+          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.savedLook')}</span>
           <button type="button" data-text-save-look="" onClick={() => saveLook(ownLook)}
-            className="h-6 shrink-0 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('captionTrack.saveLook')}</button>
+            className="h-6 shrink-0 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('plugin.cut.captionTrack.saveLook')}</button>
         </div>
         {saved.length ? (
           <div data-text-presets="" className="mb-2 grid grid-cols-[repeat(auto-fill,minmax(38px,1fr))] gap-1.5">
@@ -180,17 +180,17 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
           drawn
           items={looks}
           on={look?.id ?? (LOOK_VARS.every((k) => vars[k] === TEXT_DEFAULTS[k]) ? '' : null)}
-          none={t('textInspector.none')}
+          none={t('plugin.cut.textInspector.none')}
           lang={lang}
           onPick={(item) => write(withLook(overrides, item?.vars ?? {}))}
         />
       </Section>
 
-      <Section id="motion" title={t('textInspector.motion')} bare>
+      <Section id="motion" title={t('plugin.cut.textInspector.motion')} bare>
         {motionPack ? (
           <button type="button" data-add-motions="text" onClick={() => setAdded(motionPack, true)}
             className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
-            <Plus size={13} aria-hidden />{t('textInspector.addMotions')}
+            <Plus size={13} aria-hidden />{t('plugin.cut.textInspector.addMotions')}
           </button>
         ) : null}
         {MOTION_SLOTS.map((slot) => {
@@ -200,11 +200,11 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
           return (
             <div key={slot} className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">{t(`textInspector.${slot}`)}</span>
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">{t(`plugin.cut.textInspector.${slot}`)}</span>
                 {now !== 'none' ? (
                   <div className="w-[96px]">
                     {/* how long it takes (a loop: one round of it) */}
-                    <NumField label={t('textInspector.time')} value={num(vars[timeKey])} unit="s" step={0.1} min={0.1} max={5}
+                    <NumField label={t('plugin.cut.textInspector.time')} value={num(vars[timeKey])} unit="s" step={0.1} min={0.1} max={5}
                       onCommit={(n) => writeMotion(withVars(overrides, { [timeKey]: `${n}s` }), slot)} />
                   </div>
                 ) : null}
@@ -213,7 +213,7 @@ export function TextInspector({ host, boxH, commit }: { host: PropsHost; boxH?: 
                 moving
                 items={items}
                 on={now === 'none' ? '' : items.find((i) => i.vars?.[nameKey] === now)?.id ?? null}
-                none={t('textInspector.none')}
+                none={t('plugin.cut.textInspector.none')}
                 lang={lang}
                 onPick={(item) => (item ? writeMotion(withMotion(overrides, slot, item.vars ?? {}), slot) : void write(withMotion(overrides, slot, { [nameKey]: 'none' })))}
               />

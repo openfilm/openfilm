@@ -18,15 +18,15 @@ import {
 /** @typedef {import('openfilm/kernel/server/community-share').Submission} Submission @typedef {import('openfilm/kernel/server/community-share').ShareJob} ShareJob @typedef {import('openfilm/kernel/server/community-share').Options} Options */
 
 /** Where a project keeps the name it was shared under (in Studio's own folder of it, never shared itself). */
-const FILM_SHARED_AS = '.film/community.json';
+const FILM_SHARED_AS = '.openfilm/community.json';
 
 /** What of a project a shared film can hold. */
 export const FILM_PARTS = /** @type {const} */ (['edit', 'canvas', 'media']);
 /** What the Community takes as a film (its scripts/check.mjs): how many files, how much in all and each. */
 export const FILM_LIMITS = { files: 1500, bytes: 500 * MIB, fileBytes: 200 * MIB };
 /* Studio's own files that go with a film's edit; its boards go with its canvas */
-const EDIT_STATE = new Set(['.film/subtitles.json', '.film/settings.json']);
-const BOARD = /^\.film\/(?:canvas\.json|canvases\/[\w-]{1,64}\.json)$/;
+const EDIT_STATE = new Set(['.openfilm/subtitles.json', '.openfilm/settings.json']);
+const BOARD = /^\.openfilm\/(?:canvas\.json|canvases\/[\w-]{1,64}\.json)$/;
 /* text a person may have left a key in: read before it is sent anywhere */
 const TEXT = /\.(?:html?|m?js|cjs|css|json|svg|md|txt|vtt|srt|csv)$/i;
 const SECRETS = [/\bofk_[A-Za-z0-9_-]{16,}/, /\bsk-[A-Za-z0-9_-]{20,}/, /\bAKIA[0-9A-Z]{16}\b/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bgh[pousr]_[A-Za-z0-9]{36,}/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bAIza[0-9A-Za-z_-]{35}\b/];
@@ -37,7 +37,7 @@ function filmPath(/** @type {string} */ path) {
   const parts = path.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || /[\\:*?"<>|\u0000-\u001f]/.test(part) || /[. ]$/.test(part))) return false;
   if (parts[0] === '.git' || parts.includes('node_modules')) return false;
-  return parts[0] === '.film' ? EDIT_STATE.has(path) || BOARD.test(path) : true;
+  return parts[0] === '.openfilm' ? EDIT_STATE.has(path) || BOARD.test(path) : true;
 }
 
 /** @typedef {{ name: string, file: string, size: number }} FilmFile a file by its path in the film, where it is on disk, and its size */
@@ -71,10 +71,10 @@ export function readmePictures(text) {
 export async function filmParts(root) {
   /* everything an exported project takes (links followed to the media itself), without its history or conversations */
   const all = new Map((await projectFiles(root, [])).map((file) => [file.name, file]));
-  for (const name of await readdir(join(root, '.film', 'canvases')).catch(() => [])) {
-    const path = `.film/canvases/${name}`;
-    const info = BOARD.test(path) ? await stat(join(root, '.film', 'canvases', name)).catch(() => null) : null;
-    if (info?.isFile()) all.set(path, { name: path, file: join(root, '.film', 'canvases', name), size: info.size });
+  for (const name of await readdir(join(root, '.openfilm', 'canvases')).catch(() => [])) {
+    const path = `.openfilm/canvases/${name}`;
+    const info = BOARD.test(path) ? await stat(join(root, '.openfilm', 'canvases', name)).catch(() => null) : null;
+    if (info?.isFile()) all.set(path, { name: path, file: join(root, '.openfilm', 'canvases', name), size: info.size });
   }
   const played = await filmClosure(folderView(root));
   /* its description and the pictures it shows go with its edit, always: its page in the Community reads them there */
@@ -98,7 +98,7 @@ export async function filmParts(root) {
   for (const file of [...all.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const part = file.name === 'film.html' || played.has(file.name) || described.has(file.name) || EDIT_STATE.has(file.name) || isRender(file.name) ? 'edit'
       : BOARD.test(file.name) || shown.has(file.name) ? 'canvas'
-        : file.name.startsWith('.film/') ? null : 'media';
+        : file.name.startsWith('.openfilm/') ? null : 'media';
     if (!part) continue;
     if (!filmPath(file.name)) out.left.push({ path: file.name, why: 'name', part });
     else if (!file.size) out.left.push({ path: file.name, why: 'empty', part });
@@ -135,7 +135,7 @@ export async function filmShareable(root) {
   const own = basename(root);
   const made = parts.edit.find((f) => !f.name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(f.name) && f.name.replace(/\.[^.]+$/, '') === own);
   const at = made ? (await stat(made.file).catch(() => null))?.mtimeMs ?? 0 : 0;
-  const newest = Math.max(0, ...(await Promise.all(parts.edit.filter((f) => f !== made && !f.name.startsWith('.film/') && !README.test(f.name)).map((f) => stat(f.file).then((s) => s.mtimeMs, () => 0)))));
+  const newest = Math.max(0, ...(await Promise.all(parts.edit.filter((f) => f !== made && !f.name.startsWith('.openfilm/') && !README.test(f.name)).map((f) => stat(f.file).then((s) => s.mtimeMs, () => 0)))));
   const render = made ? { name: made.name, bytes: made.size, at: new Date(at).toISOString(), stale: newest > at + 1000 } : null;
   /* the name it was shared under before, kept in the project (FILM_SHARED_AS): shared again, its next version */
   const before = await readFile(join(root, FILM_SHARED_AS), 'utf8').then((text) => JSON.parse(text)?.name, () => null);
@@ -143,7 +143,7 @@ export async function filmShareable(root) {
   /** @type {{ parts: { edit: { files: number, bytes: number }, canvas: { files: number, bytes: number } | null, media: { files: number, bytes: number } | null }, limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string } | null, problem?: string, file?: string }} */
   const out = { parts: { edit, canvas: canvas.files ? canvas : null, media: media.files ? media : null }, limits: FILM_LIMITS, left: parts.left, render, shared };
   /* a film.html alone plays nothing: what it plays is what is shared */
-  if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.film/')).length < 2) return { ...out, problem: 'no-film' };
+  if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.openfilm/')).length < 2) return { ...out, problem: 'no-film' };
   /* a file the film plays that cannot go (empty, a name the Community does not take, too large): shared without it,
      the film would not play, so it is said before anything is sent, with the file */
   const played = parts.left.find((file) => file.part === 'edit');
@@ -234,7 +234,7 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     job.state = 'handing';
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 180_000 })).submission;
     /* the name it went out under, kept in the project (its next share, from any computer, is its next version) */
-    await mkdir(join(root, '.film'), { recursive: true }).then(() => writeFile(join(root, FILM_SHARED_AS), `${JSON.stringify({ name: asked.name }, null, 2)}\n`)).catch(() => {});
+    await mkdir(join(root, '.openfilm'), { recursive: true }).then(() => writeFile(join(root, FILM_SHARED_AS), `${JSON.stringify({ name: asked.name }, null, 2)}\n`)).catch(() => {});
     job.state = 'done';
   })().catch((e) => {
     job.state = 'failed';

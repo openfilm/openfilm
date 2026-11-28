@@ -52,7 +52,7 @@ test('file-backed references upload as streams, while a restarted client recover
   assert.equal(generations,1);assert.equal(uploads,1,'recovery uses the original task instead of re-uploading consumed inputs');
   await mkdir(join(root,'assets'));await second.files[0].commit(join(root,second.files[0].path));await second.complete();await second.cleanup();
   assert.equal(await readFile(join(root,'assets/out.mp3'),'utf8'),'audio');
-  assert.deepEqual(await readdir(join(root,'.film/media-runs')),[],'only a confirmed local save clears the request and staging journal');
+  assert.deepEqual(await readdir(join(root,'.openfilm/media-runs')),[],'only a confirmed local save clears the request and staging journal');
 });
 
 const ctx = (files = {}, model) => ({

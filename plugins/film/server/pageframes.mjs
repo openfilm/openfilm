@@ -5,7 +5,7 @@
  * drawn the way an export draws it: in the headless browser, one frame. One browser for Studio, started on the first
  * request and closed after a minute without any; a few pages kept open (opening one is the slow part); a few pages
  * drawn at a time (PICTURE_LANES), one frame of each, so thumbnails never compete with the person's own preview for
- * long. Cached in .film/cache by the page file's
+ * long. Cached in .openfilm/cache by the page file's
  * version, the moment and the width. Drawn on black, as the film shows a page with nothing below it; a page's poster
  * in the media pane may be drawn clear instead (a WebP with what the page leaves unpainted transparent).
  */
@@ -111,7 +111,7 @@ async function unchangedSince(/** @type {string} */ root, /** @type {string[]} *
   return infos.every((info) => info != null && Math.floor(Math.max(info.mtimeMs, info.ctimeMs)) <= since);
 }
 
-/** The whole film, as the timeline page plays it (served on the film origin beside the project's files). */
+/** The whole film, as the timeline page plays it (served on the projects' origin beside the project's files). */
 export const FILM_PAGE = FILM_FILE;
 
 /**
@@ -230,7 +230,7 @@ async function filmCopies(root, base, info) {
   copied.set(root, version);
 }
 
-/** The film's last poster, in `.film/cache/`: what its card shows at once while the poster of a changed film is drawn. */
+/** The film's last poster, in `.openfilm/cache/`: what its card shows at once while the poster of a changed film is drawn. */
 const FILM_POSTER = 'film-poster.jpg';
 /** How long a card waits for the film's current poster before it is given the last one: one drawn already is read
  * from the cache in far less, and drawing one takes seconds. */
@@ -288,7 +288,7 @@ export function warmFilmPoster(root, base) {
   }, WARM_MS).unref());
 }
 
-/** Where the whole film's length is kept, in `.film/cache/`: `{ film: '<film.html mtime>:<size>', duration }`. */
+/** Where the whole film's length is kept, in `.openfilm/cache/`: `{ film: '<film.html mtime>:<size>', duration }`. */
 
 /** The page `rel` of the folder served at `base`, on the film's origin. */
 const pageUrl = (/** @type {string} */ base, /** @type {string} */ rel) => `${base.replace(/\/$/, '')}/${rel.split('/').map(encodeURIComponent).join('/')}`;

@@ -93,7 +93,7 @@ export function chooseFolder(key, value) {
 export const libraryRoot = () => chosenFolder('projectsFolder') ?? libraryDefault();
 
 /**
- * The projects in a library, by full path: its folders that are projects (src/project-folder.mjs: Studio's `.film/id`,
+ * The projects in a library, by full path: its folders that are projects (src/project-folder.mjs: Studio's `.openfilm/id`,
  * or a film.html), not hidden ones. Nothing deeper: a project is a folder of the library.
  */
 export function libraryProjects(root = libraryRoot(), saved = savedRoot()) {

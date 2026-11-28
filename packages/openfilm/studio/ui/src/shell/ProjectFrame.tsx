@@ -20,7 +20,7 @@ import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
 import { studioHost, type StudioCommand } from '@/lib/host';
 import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
-import { commandOfOwn, exampleFolder, ownFrame, referenceOf, studioRefOf } from '@/lib/own-references';
+import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
@@ -152,11 +152,11 @@ export function useProjectFrame(projectId: string) {
     };
     askProxies.current = () => { window.clearTimeout(timer); void ask(); };
     void ask();
-    /* the film changed: a long video's proxy is of the parts the film plays (studio/server/proxies.mjs), asked for
-       again a moment after the changes stop, so the parts it plays now get theirs */
+    /* a file a plugin follows changed (the film): a long video's proxy is of the parts the project plays
+       (studio/server/proxies.mjs), asked for again a moment after the changes stop, so the parts it plays now get theirs */
     let filmTimer = 0;
     const stopFilm = projectEvents(projectId, (event) => {
-      if (event.type !== 'film') return;
+      if (event.type !== 'followed' || event.missing) return;
       window.clearTimeout(filmTimer);
       filmTimer = window.setTimeout(() => { if (alive) askProxies.current?.(); }, 1500);
     });
@@ -372,8 +372,8 @@ export function useProjectFrame(projectId: string) {
       return;
     }
     if (command.type === 'open') { if (typeof command.link === 'string') openLink.current(command.link); return; }
-    /* the app's chat, of a reference: OpenFilm's own things as their code knows them (the edit lights and marks them,
-       each shown as before); anyone's by the workbench it is a thing of (studio/hub) */
+    /* the app's chat, of a reference: Studio's own things as its code knows them (a file lit by every workbench that
+       shows one, `highlight`); a plugin's by the workbenches it is a thing of (studio/hub) */
     if (command.type === 'show-reference') {
       const own = studioRefOf(command.reference);
       if (own) appCommand.current(commandOfOwn(own)); else revealReference(command.reference);
@@ -385,11 +385,7 @@ export function useProjectFrame(projectId: string) {
       hoverReference(own ? null : command.reference);
       return;
     }
-    if (command.type === 'draft-references') {
-      tellCommand({ type: 'draft-refs', refs: command.references.flatMap((reference) => studioRefOf(reference) ?? []) });
-      draftReferences(command.references.filter((reference) => !studioRefOf(reference)));
-      return;
-    }
+    if (command.type === 'draft-references') { draftReferences(command.references); return; }
     const link = linkOfCommand(command);
     if (link) { openLink.current(link); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
@@ -424,11 +420,8 @@ export function useProjectFrame(projectId: string) {
           return read && !read.fragment ? fileReference.current(read.path) ?? reference : reference;
         });
       },
-      frame: (reference) => {
-        const own = studioRefOf(reference);
-        return own ? ownFrame({ ...own, ...(reference.image ? { image: reference.image } : {}) }) : frameOf(reference);
-      },
-      /* an example film's folder is fetched as its message is sent (where its film.html and canvas are read) */
+      frame: (reference) => (studioRefOf(reference) ? null : frameOf(reference)),
+      /* an example's folder is fetched as its message is sent (where its files are read) */
       complete: (references) => Promise.all(references.map(async (reference) => {
         const own = studioRefOf(reference);
         if (own?.kind !== 'example') return own ? reference : completeReference(reference);

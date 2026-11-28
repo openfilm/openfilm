@@ -123,7 +123,7 @@ export function PlayerControlsBar({
         onCommit={onCommit}
       />
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, color: '#fff', fontSize: 12 }}>
-        <TransportIconBtn onClick={onToggle} title={playing ? t('viewer.pause') : t('viewer.play')} action="play-pause">
+        <TransportIconBtn onClick={onToggle} title={playing ? t('plugin.film.viewer.pause') : t('plugin.film.viewer.play')} action="play-pause">
           <Icon d={playing ? PATH_PAUSE : PATH_PLAY} />
         </TransportIconBtn>
         <VolumeControl
@@ -137,7 +137,7 @@ export function PlayerControlsBar({
         </span>
         <span style={{ flex: 1 }} />
         {captions ? (
-          <TransportIconBtn onClick={captions.onToggle} title={t('player.captionsTitle')}>
+          <TransportIconBtn onClick={captions.onToggle} title={t('plugin.film.player.captionsTitle')}>
             <span style={{ position: 'relative', display: 'block' }}>
               <CaptionsIcon />
               {captions.on && (
@@ -152,7 +152,7 @@ export function PlayerControlsBar({
           rate={rate}
           onRateChange={onRateChange}
         />
-        <TransportIconBtn onClick={onExitFullscreen} title={t('player.exitFullscreenTitle').replace(/[（(][^）)]*[）)]/g, '').trim()} action="preview-fullscreen">
+        <TransportIconBtn onClick={onExitFullscreen} title={t('plugin.film.player.exitFullscreenTitle').replace(/[（(][^）)]*[）)]/g, '').trim()} action="preview-fullscreen">
           <Icon d={PATH_FULLSCREEN_EXIT} />
         </TransportIconBtn>
       </div>
@@ -202,7 +202,7 @@ export function VolumeControl({
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <TransportIconBtn onClick={onToggleMute} title={effective === 0 ? titles?.unmute ?? t('player.unmuteTitle') : titles?.mute ?? t('player.muteTitle')}>
+      <TransportIconBtn onClick={onToggleMute} title={effective === 0 ? titles?.unmute ?? t('plugin.film.player.unmuteTitle') : titles?.mute ?? t('plugin.film.player.muteTitle')}>
         <Icon d={iconPath} />
       </TransportIconBtn>
       <div
@@ -218,7 +218,7 @@ export function VolumeControl({
       >
         <div
           role="slider"
-          aria-label={t('player.volume')}
+          aria-label={t('plugin.film.player.volume')}
           aria-valuemin={0}
           aria-valuemax={1}
           aria-valuenow={effective}
@@ -295,11 +295,11 @@ function SettingsMenu({
     return () => document.removeEventListener('pointerdown', onDocDown, true);
   }, [open, onOpenChange]);
 
-  const rateText = (r: number) => (r === 1 ? t('player.speedNormal') : `${r}×`);
+  const rateText = (r: number) => (r === 1 ? t('plugin.film.player.speedNormal') : `${r}×`);
 
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
-      <TransportIconBtn onClick={() => onOpenChange(!open)} title={t('player.settings')} active={open}>
+      <TransportIconBtn onClick={() => onOpenChange(!open)} title={t('plugin.film.player.settings')} active={open}>
         <span style={{ display: 'block', transform: open ? 'rotate(30deg)' : 'none', transition: 'transform .15s' }}>
           <Icon d={PATH_SETTINGS} />
         </span>
@@ -309,7 +309,7 @@ function SettingsMenu({
           {view === 'root' ? (
             <button type="button" className="of-menu-item" onClick={() => setView('speed')}>
               <span className="of-menu-icon"><Icon d={PATH_SPEED} /></span>
-              <span className="flex-1">{t('player.speed')}</span>
+              <span className="flex-1">{t('plugin.film.player.speed')}</span>
               <span className="of-menu-hint">{rateText(rate)}</span>
               <ChevronRight aria-hidden />
             </button>
@@ -317,7 +317,7 @@ function SettingsMenu({
             <>
               <button type="button" className="of-menu-item" onClick={() => setView('root')}>
                 <span className="of-menu-icon"><ChevronLeft aria-hidden /></span>
-                <span className="flex-1">{t('player.speed')}</span>
+                <span className="flex-1">{t('plugin.film.player.speed')}</span>
               </button>
               <div aria-hidden className="of-menu-sep" />
               {PLAYBACK_SPEEDS.map((s) => (

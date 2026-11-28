@@ -15,7 +15,7 @@
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { stripAudioTagParts, voiceTranscriptText } from '../../src/captions.mjs';
+import { stripAudioTagParts, voiceTranscriptText } from '../../src/webvtt.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { inProject, inside, trashFile } from './files.mjs';
 import { alignTranslation, replacePiece, segmentLine } from './subtitle-segments.mjs';

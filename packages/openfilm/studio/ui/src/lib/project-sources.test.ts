@@ -148,7 +148,7 @@ test('breadcrumbs from the home folder, on macOS, Linux and Windows paths', () =
 });
 
 test('each failure code has its own words; others say the server\'s message', () => {
-  assert.equal(fetchErrorKey('no-film'), 'projects.fetch.error.noFilm');
+  assert.equal(fetchErrorKey('not-a-project'), 'projects.fetch.error.notAProject');
   assert.equal(fetchErrorKey('access'), 'projects.fetch.error.access');
   assert.equal(fetchErrorKey('too-big'), 'projects.fetch.error.tooBig');
   assert.equal(fetchErrorKey('failed'), null);
@@ -168,8 +168,8 @@ test('a fetch is followed until it is done, each state told', async () => {
 
 test('a job Studio no longer knows has ended; a few missed answers are waited out', async () => {
   let calls = 0;
-  const flaky = async () => { calls += 1; if (calls < 3) throw new Error('down'); return job({ state: 'failed', code: 'no-film' }); };
-  assert.equal((await followFetch(job(), () => {}, { get: flaky, wait: now }).done)?.code, 'no-film');
+  const flaky = async () => { calls += 1; if (calls < 3) throw new Error('down'); return job({ state: 'failed', code: 'not-a-project' }); };
+  assert.equal((await followFetch(job(), () => {}, { get: flaky, wait: now }).done)?.code, 'not-a-project');
   const gone = async (): Promise<FetchJob> => { throw new SourceError('No such fetch.', 404, 'none'); };
   assert.equal((await followFetch(job(), () => {}, { get: gone, wait: now }).done)?.code, 'lost');
 });

@@ -5,7 +5,7 @@
  * link in assets/ to where they are kept (a NAS, another disk: src/media-links.mjs).
  *
  * Paths in and out are relative to the project folder, with forward slashes. Nothing outside the folder, and nothing
- * in Studio's own `.film/`, can be written through here, by its name or through a link in the folder; outside it, only
+ * in Studio's own `.openfilm/`, can be written through here, by its name or through a link in the folder; outside it, only
  * what the person linked can be read.
  */
 import { execFile } from 'node:child_process';
@@ -42,7 +42,7 @@ export class FileError extends Error {
 }
 
 /**
- * The absolute path of a project-relative one, refused when it leaves the folder or reaches into `.film/`: as written,
+ * The absolute path of a project-relative one, refused when it leaves the folder or reaches into `.openfilm/`: as written,
  * and as it is on disk (a folder in a downloaded project can be a link to anywhere). `read`: a link in assets/ to a
  * place the person linked is followed too (it is read, never written).
  * @param {string} root @param {string} rel @param {{ read?: boolean }} [how]
@@ -56,7 +56,7 @@ export function inside(root, rel, how = {}) {
   const back = relative(base, abs);
   const parts = back.split(sep);
   const own = relative(root, abs).split(sep);
-  /* on Windows a `:` in a name is a stream of it (`.film::$INDEX_ALLOCATION` is the folder itself) */
+  /* on Windows a `:` in a name is a stream of it (`.openfilm::$INDEX_ALLOCATION` is the folder itself) */
   const streams = process.platform === 'win32' && parts.some((p) => p.includes(':'));
   if (!back || !own[0] || parts[0] === '..' || isToolDir(parts[0]) || (own[0] !== '..' && isToolDir(own[0])) || streams
     || /^[a-zA-Z]:/.test(clean) || clean.startsWith(sep)
@@ -113,12 +113,12 @@ function isToolDir(/** @type {string | undefined} */ name) {
   let plain = String(name ?? '').split(':')[0].toLowerCase();
   /* Windows drops a name's trailing dots and spaces */
   while (plain.endsWith('.') || plain.endsWith(' ')) plain = plain.slice(0, -1);
-  return plain === TOOL_DIR.toLowerCase() || (process.platform === 'win32' && /^film~\d+$/.test(plain));
+  return plain === TOOL_DIR.toLowerCase() || (process.platform === 'win32' && /^openfi~\d+$/.test(plain));
 }
 
 /**
  * Whether `abs` is inside `root` on disk: the nearest part of it that exists, its links followed, is the project
- * folder or under it, and not in `.film/`. A link that leads nowhere is not followed either (a write would go where
+ * folder or under it, and not in `.openfilm/`. A link that leads nowhere is not followed either (a write would go where
  * it points).
  */
 function onDiskInside(/** @type {string} */ root, /** @type {string} */ abs) {
@@ -170,7 +170,7 @@ export function cleanName(name) {
 
 /**
  * A path as a person asked for it, before its name is cleaned: refused when it leaves the project or reaches into
- * `.film/`. The name is checked up to a `:`, which cleaning takes out (on Windows it would name a stream of a file).
+ * `.openfilm/`. The name is checked up to a `:`, which cleaning takes out (on Windows it would name a stream of a file).
  * @param {string} root @param {string} rel
  */
 function askedInside(root, rel) {

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What Studio works out from media files, with ffmpeg and ffprobe: a video's poster, a frame at a moment (timeline
- * thumbnails), a sound's waveform, the loudness of a part of it, and any media's length and size. Each is cached in `.film/cache/`, keyed by the
+ * thumbnails), a sound's waveform, the loudness of a part of it, and any media's length and size. Each is cached in `.openfilm/cache/`, keyed by the
  * file's path, size and modification time, so a changed file is worked out again and an unchanged one never is.
  *
  * ffmpeg runs a few at a time: a project opened with fifty clips must not start fifty decoders. The editor's sound of
@@ -80,7 +80,7 @@ async function source(/** @type {string} */ root, /** @type {string} */ rel) {
   return { abs, key: keyOf(rel, info.size, info.mtimeMs) };
 }
 
-/** A cached result: the file in `.film/cache/<kind>/`, made by `make` (written whole, through a temporary name). */
+/** A cached result: the file in `.openfilm/cache/<kind>/`, made by `make` (written whole, through a temporary name). */
 async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
   const dir = join(root, TOOL_DIR, 'cache', kind);
   const file = join(dir, name);
@@ -581,7 +581,7 @@ const makingSound = new Map();
 
 /**
  * The sound of a media file as the editor plays it, small: a compressed sound file of up to COMPACT_BYTES is its
- * own; any other (a video, a WAV, a long recording) gets a copy of its sound in `.film/cache/audio/`, AAC in .m4a:
+ * own; any other (a video, a WAV, a long recording) gets a copy of its sound in `.openfilm/cache/audio/`, AAC in .m4a:
  * the file's own AAC as it is, any other sound encoded at 128 kb/s, stereo at most. Made once per version of the
  * file; returns the path to play, or null when there is no sound in it. Exports mix from the files themselves.
  * `stream`: which of the file's sounds, from 1 (film.html's #track=): another than the first always gets a copy of

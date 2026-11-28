@@ -4,8 +4,8 @@
  *
  * Kept free of React and of `@/` imports so the editor's tests can import it as it is.
  */
-import { parseFilmSubtitleStyle } from 'openfilm/kernel/server/film-subtitle';
-import type { FilmSubtitleCue, FilmSubtitleStyle } from 'openfilm/kernel/server/film-subtitle';
+import { parseFilmSubtitleStyle } from '../../server/film-subtitle.mjs';
+import type { FilmSubtitleCue, FilmSubtitleStyle } from '../../server/film-subtitle.mjs';
 
 export type SubtitleCue = FilmSubtitleCue;
 export type SubtitleStyle = FilmSubtitleStyle;
@@ -13,7 +13,7 @@ export type SubtitleStyle = FilmSubtitleStyle;
 /* ── the look this person used last ──────────────────────────────────────── */
 
 /**
- * The style was kept per project (in the project folder, `.film/subtitles.json`); this browser also remembers the look
+ * The style was kept per project (in the project folder, `.openfilm/subtitles.json`); this browser also remembers the look
  * last used, the look a new project starts in (written to it as it is made, see api.newProject): someone who set up
  * large yellow subtitles wants them in the next film too.
  */

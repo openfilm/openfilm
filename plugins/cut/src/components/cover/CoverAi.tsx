@@ -55,45 +55,45 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose]);
-  const styled = [words.trim(), ...styles.map((s) => t(`covers.style_${s}`))].filter(Boolean).join(t('covers.listJoin'));
+  const styled = [words.trim(), ...styles.map((s) => t(`plugin.cut.covers.style_${s}`))].filter(Boolean).join(t('plugin.cut.covers.listJoin'));
   const chip = (on: boolean, label: string, onClick: () => void, disabled = false) => (
     <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick}
       className={`h-7 rounded-md px-2.5 text-[12px] transition disabled:opacity-45 ${on ? 'bg-[var(--bg-selected)] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{label}</button>
   );
   return createPortal(
     <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/40 p-6" data-cover-ai="" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('covers.aiTitle')} className="flex max-h-full w-[580px] max-w-full flex-col overflow-hidden rounded-[14px] bg-[var(--bg-raised)] text-[13px] text-[var(--text)] shadow-[0_24px_80px_rgba(0,0,0,.55),0_0_0_1px_var(--border)]">
+      <div role="dialog" aria-label={t('plugin.cut.covers.aiTitle')} className="flex max-h-full w-[580px] max-w-full flex-col overflow-hidden rounded-[14px] bg-[var(--bg-raised)] text-[13px] text-[var(--text)] shadow-[0_24px_80px_rgba(0,0,0,.55),0_0_0_1px_var(--border)]">
         <div className="flex h-12 shrink-0 items-center gap-1 px-4">
           {(['make', 'agent'] as const).map((k) => (
             <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}
               className={`flex h-8 items-center gap-1.5 rounded-md px-3 transition ${tab === k ? 'bg-[var(--bg-pressed)] font-medium text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
-              {k === 'make' ? <Sparkles size={14} /> : <Bot size={14} />}{t(k === 'make' ? 'covers.aiMake' : 'covers.aiAgent')}
+              {k === 'make' ? <Sparkles size={14} /> : <Bot size={14} />}{t(k === 'make' ? 'plugin.cut.covers.aiMake' : 'plugin.cut.covers.aiAgent')}
             </button>
           ))}
-          <button type="button" onClick={onClose} aria-label={t('covers.close')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
+          <button type="button" onClick={onClose} aria-label={t('plugin.cut.covers.close')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
         </div>
         {tab === 'make' ? (
           <form className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (styled) onMake({ words: styled, fromPicture: fromPicture && hasPicture && !keepSubject, keepSubject: keepSubject && hasPicture }); }}>
             <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={3}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
-              placeholder={t('covers.aiMakePlaceholder')}
+              placeholder={t('plugin.cut.covers.aiMakePlaceholder')}
               className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
             <div className="flex flex-wrap gap-1.5">
-              {chip(fromPicture && hasPicture && !keepSubject, t('covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
-              {chip(keepSubject && hasPicture, t('covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
+              {chip(fromPicture && hasPicture && !keepSubject, t('plugin.cut.covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
+              {chip(keepSubject && hasPicture, t('plugin.cut.covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
               <span className="mx-1 w-px self-stretch bg-[var(--border)]" aria-hidden />
-              {STYLES.map((s) => chip(styles.includes(s), t(`covers.style_${s}`), () => setStyles((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s]))))}
+              {STYLES.map((s) => chip(styles.includes(s), t(`plugin.cut.covers.style_${s}`), () => setStyles((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s]))))}
             </div>
             <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{t('covers.aiMakeNote').replace('{ratio}', ratio)}</span>
+              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{t('plugin.cut.covers.aiMakeNote').replace('{ratio}', ratio)}</span>
               <button type="submit" disabled={busy || !styled}
                 className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
-                <Sparkles size={14} />{busy ? t('covers.makingPicture') : t('covers.makeGo')}
+                <Sparkles size={14} />{busy ? t('plugin.cut.covers.makingPicture') : t('plugin.cut.covers.makeGo')}
               </button>
             </div>
             {made.length ? (
               <div className="border-t border-[var(--border)] pt-3">
-                <p className="mb-2 text-[11.5px] text-[var(--text-faint)]">{t('covers.aiMade')}</p>
+                <p className="mb-2 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.covers.aiMade')}</p>
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {made.map((p) => (
                     <button key={p} type="button" disabled={busy} onClick={() => onUse(p)} title={p.split('/').pop()}
@@ -109,13 +109,13 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
           <form className="flex flex-col gap-3 px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (words.trim() && agent) onAgent(words.trim()); }}>
             <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={4}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
-              placeholder={t('covers.aiAgentPlaceholder')}
+              placeholder={t('plugin.cut.covers.aiAgentPlaceholder')}
               className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
             <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{agent ? t('covers.aiAgentNote') : t('covers.aiAgentNone')}</span>
+              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{agent ? t('plugin.cut.covers.aiAgentNote') : t('plugin.cut.covers.aiAgentNone')}</span>
               <button type="submit" disabled={!agent || !words.trim()}
                 className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
-                <Bot size={14} />{t('covers.aiAgentGo')}
+                <Bot size={14} />{t('plugin.cut.covers.aiAgentGo')}
               </button>
             </div>
           </form>

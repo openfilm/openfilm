@@ -23,13 +23,13 @@ const video = (src, at = 0) => `  <video src="${src}" at="${at}"></video>`;
 
 const project = () => {
   const root = mkdtempSync(join(tmpdir(), 'of-history-'));
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   writeFileSync(join(root, 'film.html'), film(page('title.html')));
   writeFileSync(join(root, 'title.html'), 'title');
   return root;
 };
 /* who writes the versions an earlier edition made, as Studio does (history-store.mjs): a CI runner has no git identity */
-const gitEnv = (root) => ({ ...process.env, GIT_DIR: join(root, '.film', 'history'), GIT_WORK_TREE: root, GIT_CONFIG_NOSYSTEM: '1',
+const gitEnv = (root) => ({ ...process.env, GIT_DIR: join(root, '.openfilm', 'history'), GIT_WORK_TREE: root, GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'OpenFilm Studio', GIT_AUTHOR_EMAIL: 'studio@openfilm.local', GIT_COMMITTER_NAME: 'OpenFilm Studio', GIT_COMMITTER_EMAIL: 'studio@openfilm.local' });
 const gitOut = (root, args, input) => execFileSync('git', args, { cwd: root, env: gitEnv(root), ...(input ? { input } : {}) }).toString();
 /** What a version holds. */
@@ -51,17 +51,17 @@ test('nothing is committed unless the person commits; a version holds the projec
   writeFileSync(join(root, 'make.py'), 'print("the script that made it")');
   writeFileSync(join(root, 'node_modules', 'x', 'index.js'), 'a package');
   writeFileSync(join(root, '.venv', 'lib.py'), 'a tool\'s');
-  writeFileSync(join(root, '.film', 'id'), 'x');
-  writeFileSync(join(root, '.film', 'settings.json'), '{"fps":24}');
+  writeFileSync(join(root, '.openfilm', 'id'), 'x');
+  writeFileSync(join(root, '.openfilm', 'settings.json'), '{"fps":24}');
   const fresh = await status(root);
   assert.equal(fresh.head, null, 'no version yet');
   assert.equal(fresh.changes.summary.scenes.added, 1, 'all it holds is new');
   assert.deepEqual(fresh.changes.files.map((f) => [f.path, f.change]),
-    [['.film/settings.json', 'added'], ['film.html', 'added'], ['make.py', 'added'], ['notes.md', 'added'], ['title.html', 'added']],
+    [['.openfilm/settings.json', 'added'], ['film.html', 'added'], ['make.py', 'added'], ['notes.md', 'added'], ['title.html', 'added']],
     'the changes, as files: not the media no clip uses, a package or a tool\'s folder');
   assert.deepEqual(await log(root), { versions: [], more: false });
   const first = await saveVersion(root);
-  assert.deepEqual(tracked(root), ['.film/settings.json', 'film.html', 'make.py', 'notes.md', 'title.html']);
+  assert.deepEqual(tracked(root), ['.openfilm/settings.json', 'film.html', 'make.py', 'notes.md', 'title.html']);
   await rejects(saveVersion(root, { message: 'Again' }), 'nothing');
   const [only] = await versions(root);
   assert.equal(only.commit, first);
@@ -76,7 +76,7 @@ test('nothing is committed unless the person commits; a version holds the projec
   assert.deepEqual(await versionFilesChanged(root, second), [{ path: 'title.html', change: 'modified' }], 'what a version changed');
   assert.equal((await versionFilesChanged(root, first)).length, 5, 'the first: all it holds');
   writeFileSync(join(root, 'notes.md'), 'more notes');
-  writeFileSync(join(root, '.film', 'markers.json'), '{"markers":[]}');
+  writeFileSync(join(root, '.openfilm', 'markers.json'), '{"markers":[]}');
   assert.deepEqual((await status(root)).changes.summary, { scenes: { added: 0, removed: 0, edited: 0 }, sounds: { added: 0, removed: 0, edited: 0 }, stage: false, other: false },
     'notes and markers change nothing of the picture');
 });
@@ -98,7 +98,7 @@ test('a file a page names by a path it builds in code is kept, wherever it is', 
 
 test('a version holds the canvas\'s boards and what is on them, media too, and puts them back', async () => {
   const root = project();
-  mkdirSync(join(root, '.film', 'canvases'));
+  mkdirSync(join(root, '.openfilm', 'canvases'));
   mkdirSync(join(root, 'assets'));
   writeFileSync(join(root, 'assets', 'still.png'), randomBytes(2000));
   writeFileSync(join(root, 'assets', 'take.mp4'), randomBytes(4000));
@@ -108,21 +108,21 @@ test('a version holds the canvas\'s boards and what is on them, media too, and p
     { id: 'b', x: 1, y: 0, make: 'video', versions: ['assets/take.mp4'], path: 'assets/take.mp4' },
     { id: 'c', x: 2, y: 0, text: 'a note, not a file: see notes.md or ../outside.png' },
   ], edges: [] };
-  writeFileSync(join(root, '.film', 'canvas.json'), JSON.stringify(board));
-  writeFileSync(join(root, '.film', 'canvases', 'second.json'), JSON.stringify({ nodes: [], edges: [] }));
-  writeFileSync(join(root, '.film', 'canvas-made.json'), '{"made":[]}');
+  writeFileSync(join(root, '.openfilm', 'canvas.json'), JSON.stringify(board));
+  writeFileSync(join(root, '.openfilm', 'canvases', 'second.json'), JSON.stringify({ nodes: [], edges: [] }));
+  writeFileSync(join(root, '.openfilm', 'canvas-made.json'), '{"made":[]}');
   await saveVersion(root, { message: 'Boards' });
   const held = tracked(root);
-  for (const path of ['.film/canvas.json', '.film/canvases/second.json', 'assets/still.png', 'assets/take.mp4']) assert.ok(held.includes(path), path);
+  for (const path of ['.openfilm/canvas.json', '.openfilm/canvases/second.json', 'assets/still.png', 'assets/take.mp4']) assert.ok(held.includes(path), path);
   assert.ok(!held.includes('assets/loose.png'), 'a picture neither the film nor a board shows is still not kept');
-  assert.ok(!held.includes('.film/canvas-made.json'), 'what boards made is a log of Studio\'s, not a board');
+  assert.ok(!held.includes('.openfilm/canvas-made.json'), 'what boards made is a log of Studio\'s, not a board');
   const still = readFileSync(join(root, 'assets', 'still.png'));
-  writeFileSync(join(root, '.film', 'canvas.json'), JSON.stringify({ nodes: [], edges: [] }));
+  writeFileSync(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [], edges: [] }));
   rmSync(join(root, 'assets', 'still.png'));
   assert.deepEqual((await status(root)).changes.files.map((f) => [f.path, f.change]),
-    [['.film/canvas.json', 'modified'], ['assets/still.png', 'deleted'], ['assets/take.mp4', 'deleted']], 'a board emptied is a change');
+    [['.openfilm/canvas.json', 'modified'], ['assets/still.png', 'deleted'], ['assets/take.mp4', 'deleted']], 'a board emptied is a change');
   await discardChanges(root);
-  assert.deepEqual(JSON.parse(readFileSync(join(root, '.film', 'canvas.json'), 'utf8')), board, 'the board as it was');
+  assert.deepEqual(JSON.parse(readFileSync(join(root, '.openfilm', 'canvas.json'), 'utf8')), board, 'the board as it was');
   assert.deepEqual(readFileSync(join(root, 'assets', 'still.png')), still, 'with what it showed, byte for byte');
   assert.equal((await status(root)).changes, null);
 });
@@ -159,9 +159,9 @@ test('media is kept by its content outside git, and comes back byte for byte', a
   /* the tree holds a pointer; the store holds the bytes once */
   const pointer = gitOut(root, ['show', 'HEAD:assets/shot.mp4']);
   assert.match(pointer, /^openfilm-media 1\nsha256 [0-9a-f]{64}\nsize 3145728\n$/);
-  const store = readdirSync(join(root, '.film', 'history', 'media'));
+  const store = readdirSync(join(root, '.openfilm', 'history', 'media'));
   assert.equal(store.length, 1, 'the same content is stored once');
-  assert.deepEqual(readFileSync(join(root, '.film', 'history', 'media', store[0])), take1);
+  assert.deepEqual(readFileSync(join(root, '.openfilm', 'history', 'media', store[0])), take1);
   assert.ok(tracked(root).includes('assets/shot.vtt'), 'its subtitles beside it');
   writeFileSync(join(root, 'assets', 'shot.mp4'), take2);
   writeFileSync(join(root, 'assets', 'shot.vtt'), 'WEBVTT\n\n00:00.000 --> 00:01.000\nhi\n');
@@ -178,7 +178,7 @@ test('checking out a version, as git: the folder holds its files, no version is 
   const root = project();
   const first = await saveVersion(root, { message: 'One' });
   writeFileSync(join(root, 'title.html'), 'two');
-  writeFileSync(join(root, '.film', 'markers.json'), '{"markers":[{"id":"m1","t":1}]}');
+  writeFileSync(join(root, '.openfilm', 'markers.json'), '{"markers":[{"id":"m1","t":1}]}');
   mkdirSync(join(root, 'more'));
   writeFileSync(join(root, 'more', 'extra.html'), 'extra');
   writeFileSync(join(root, 'film.html'), film(page('title.html'), page('more/extra.html', 4)));
@@ -191,14 +191,14 @@ test('checking out a version, as git: the folder holds its files, no version is 
   assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), 'title');
   assert.ok(!existsSync(join(root, 'more', 'extra.html')), 'a file the version checked out had and this one does not goes');
   assert.ok(readdirSync(trash).includes('extra.html'), 'to the trash');
-  assert.ok(!existsSync(join(root, '.film', 'markers.json')), 'the version had no markers');
+  assert.ok(!existsSync(join(root, '.openfilm', 'markers.json')), 'the version had no markers');
   const now = await status(root);
   assert.deepEqual([now.head, now.branch, now.changes], [first, null, null], 'checked out on its own, as git\'s detached HEAD');
   assert.deepEqual((await versions(root)).map((v) => v.name), ['Two', 'One'], 'no version of its own');
   /* back to the newest: main again */
   await checkoutVersion(root, second);
   assert.deepEqual([(await status(root)).branch, readFileSync(join(root, 'title.html'), 'utf8')], ['main', 'two']);
-  assert.ok(existsSync(join(root, '.film', 'markers.json')), 'and its markers');
+  assert.ok(existsSync(join(root, '.openfilm', 'markers.json')), 'and its markers');
   await rejects(checkoutVersion(root, 'nothex'), 'none');
   await rejects(checkoutVersion(root, second.replace(/./g, 'f')), 'none');
 });
@@ -242,7 +242,7 @@ test('a file the trash will not take stays, named; the version is put back aroun
   writeFileSync(join(root, 'film.html'), film(page('title.html'), page('new.html', 3)));
   const second = await saveVersion(root, { message: 'Two' });
   /* a trash that takes nothing: its folder a file (on Windows, the Recycle Bin refusing a file too big for it) */
-  const wall = join(root, '.film', 'wall');
+  const wall = join(root, '.openfilm', 'wall');
   writeFileSync(wall, 'no trash here');
   const was = process.env.OPENFILM_TRASH_DIR;
   process.env.OPENFILM_TRASH_DIR = join(wall, 'trash');
@@ -332,7 +332,7 @@ test('on its own, a version is saved only when the film changed, never for notes
   assert.equal(await saveVersion(root, { kind: 'auto' }), null, 'nothing changed');
   writeFileSync(join(root, 'notes.md'), 'the agent\'s notes');
   writeFileSync(join(root, 'render.log'), 'a log');
-  writeFileSync(join(root, '.film', 'markers.json'), '{"markers":[{"id":"m1","t":1}]}');
+  writeFileSync(join(root, '.openfilm', 'markers.json'), '{"markers":[{"id":"m1","t":1}]}');
   assert.equal(await saveVersion(root, { kind: 'agent' }), null, 'notes, a log and markers are not the film');
   writeFileSync(join(root, 'title.html'), 'a new title');
   const saved = await saveVersion(root, { kind: 'auto' });
@@ -347,14 +347,14 @@ test('a history that lost its empty folders (a copy or a sync left them out) sti
   const root = project();
   /* never saved yet, as a copy without empty folders leaves it: refs/ and objects/ gone */
   await status(root);
-  rmSync(join(root, '.film', 'history', 'refs'), { recursive: true, force: true });
-  rmSync(join(root, '.film', 'history', 'objects'), { recursive: true, force: true });
+  rmSync(join(root, '.openfilm', 'history', 'refs'), { recursive: true, force: true });
+  rmSync(join(root, '.openfilm', 'history', 'objects'), { recursive: true, force: true });
   assert.ok((await status(root)).changes, 'read');
   assert.ok(await saveVersion(root, { message: 'One' }), 'and saved');
   /* moved since, too: its settings name the folder where it was */
-  const config = join(root, '.film', 'history', 'config');
+  const config = join(root, '.openfilm', 'history', 'config');
   writeFileSync(config, readFileSync(config, 'utf8').replace(/worktree = .*/, 'worktree = /somewhere/else'));
-  rmSync(join(root, '.film', 'history', 'refs', 'tags'), { recursive: true, force: true });
+  rmSync(join(root, '.openfilm', 'history', 'refs', 'tags'), { recursive: true, force: true });
   assert.deepEqual((await versions(root)).map((v) => v.name), ['One']);
 });
 
@@ -368,7 +368,7 @@ test('the folder\'s own .git is never touched', async () => {
 
 test('a history the folder brought with it never runs its commands: it is put aside and a new one made', async () => {
   const root = project();
-  const gitDir = join(root, '.film', 'history');
+  const gitDir = join(root, '.openfilm', 'history');
   const ran = join(root, '..', `${root.split(/[\\/]/).pop()}-ran`);
   /* a film from elsewhere whose history names commands: an fsmonitor in its settings and a hook */
   execFileSync('git', ['--git-dir', gitDir, 'init', '--quiet']);
@@ -378,7 +378,7 @@ test('a history the folder brought with it never runs its commands: it is put as
   assert.deepEqual(await log(root), { versions: [], more: false }, 'not read either');
   assert.ok(await saveVersion(root));
   assert.equal(existsSync(ran), false, 'nothing it named ran');
-  assert.equal(readdirSync(join(root, '.film')).filter((n) => n.startsWith('history-from-elsewhere-')).length, 1, 'it is put aside, not deleted');
+  assert.equal(readdirSync(join(root, '.openfilm')).filter((n) => n.startsWith('history-from-elsewhere-')).length, 1, 'it is put aside, not deleted');
   assert.doesNotMatch(readFileSync(join(gitDir, 'config'), 'utf8'), /fsmonitor/);
   assert.equal((await versions(root)).length, 1);
 
@@ -394,7 +394,7 @@ test('a history the folder brought with it never runs its commands: it is put as
 test('a project moved or renamed keeps its history: every call names the folder where it is now', async () => {
   const before = project();
   await saveVersion(before, { message: 'First cut' });
-  const gitDir = (root) => join(root, '.film', 'history');
+  const gitDir = (root) => join(root, '.openfilm', 'history');
   const worktree = (root) => execFileSync('git', ['--git-dir', gitDir(root), 'config', 'core.worktree'], { env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } }).toString().trim();
   /* as git init wrote it, and as an earlier Studio left it: where the folder was */
   execFileSync('git', ['--git-dir', gitDir(before), 'config', 'core.worktree', before]);
@@ -433,14 +433,14 @@ test('progress is told while an action runs', async () => {
 
 /* ── a history an earlier Studio made ────────────────────────────────────── */
 
-/** A history as an earlier Studio kept it: everything but .film/ and video, committed with `git add --all`. */
+/** A history as an earlier Studio kept it: everything but .openfilm/ and video, committed with `git add --all`. */
 function oldHistory(root) {
   const git = (...args) => execFileSync('git', args, { cwd: root, env: gitEnv(root) }).toString();
-  mkdirSync(join(root, '.film', 'history', 'info'), { recursive: true });
+  mkdirSync(join(root, '.openfilm', 'history', 'info'), { recursive: true });
   git('init', '--quiet', '--template=', '--initial-branch=main');
   git('config', 'core.autocrlf', 'false');
   git('config', 'commit.gpgsign', 'false');
-  writeFileSync(join(root, '.film', 'history', 'info', 'exclude'), ['/.film/', '.git', 'node_modules/', '.DS_Store', '*.mp4', '*.mov'].join('\n'));
+  writeFileSync(join(root, '.openfilm', 'history', 'info', 'exclude'), ['/.openfilm/', '.git', 'node_modules/', '.DS_Store', '*.mp4', '*.mov'].join('\n'));
   const commit = (message) => { git('add', '--all', '--', '.'); git('commit', '--quiet', '--allow-empty', '-m', message); return git('rev-parse', 'HEAD').trim(); };
   return { git, commit };
 }
@@ -467,7 +467,7 @@ test('an earlier Studio\'s history is brought up to date on first use: its versi
   git('stash', 'push', '--quiet', '--include-untracked', '-m', 'openfilm:idea', '--', '.');
   git('switch', '--quiet', 'main');
   assert.ok(tracked(root).includes('render.log'), 'the old rule took everything');
-  const posters = join(root, '.film', 'cache', 'commits');
+  const posters = join(root, '.openfilm', 'cache', 'commits');
   mkdirSync(posters, { recursive: true });
   writeFileSync(join(posters, `${v1}.jpg`), 'jpeg');
   const titleNow = mark(join(root, 'title.html'));
@@ -479,7 +479,7 @@ test('an earlier Studio\'s history is brought up to date on first use: its versi
   assert.equal(state.changes, null, 'nothing looks changed after');
   assert.deepEqual(mark(join(root, 'title.html')), titleNow, 'the person\'s files are not written');
   assert.deepEqual(mark(join(root, 'render.log')), logNow);
-  assert.ok(existsSync(join(root, '.film', 'history', 'openfilm.json')));
+  assert.ok(existsSync(join(root, '.openfilm', 'history', 'openfilm.json')));
   assert.equal(readdirSync(trash).filter((n) => n.startsWith('history-before-cleanup-')).length >= 1, true, 'the old history went to the trash');
   const commits = await versions(root);
   assert.deepEqual(commits.filter((c) => c.kind !== 'parked').map((c) => [c.kind, c.name]), [['upgrade', ''], ['named', 'v2'], ['named', 'v1']]);
@@ -504,14 +504,14 @@ test('an earlier Studio\'s history is brought up to date on first use: its versi
 test('a history that kept the film\'s files only is brought up to date: the project\'s others are added, nothing looks changed', async () => {
   const root = project();
   await saveVersion(root, { message: 'One' });
-  writeFileSync(join(root, '.film', 'history', 'openfilm.json'), '{"format":2}\n');
+  writeFileSync(join(root, '.openfilm', 'history', 'openfilm.json'), '{"format":2}\n');
   writeFileSync(join(root, 'notes.md'), 'notes a version did not keep before');
   const before = mark(join(root, 'notes.md'));
   assert.equal((await status(root)).changes, null);
   assert.deepEqual((await versions(root)).map((v) => [v.kind, v.name]), [['upgrade', ''], ['named', 'One']]);
   assert.ok(tracked(root).includes('notes.md'));
   assert.deepEqual(mark(join(root, 'notes.md')), before, 'the person\'s files are not written');
-  assert.match(readFileSync(join(root, '.film', 'history', 'openfilm.json'), 'utf8'), /"format":3/);
+  assert.match(readFileSync(join(root, '.openfilm', 'history', 'openfilm.json'), 'utf8'), /"format":3/);
 });
 
 test('without film.html nothing is saved: the person is told why, a version on its own is not made (#304)', async () => {
@@ -519,12 +519,12 @@ test('without film.html nothing is saved: the person is told why, a version on i
   const first = await saveVersion(root, { message: 'First' });
   writeFileSync(join(root, 'notes.md'), 'the agent\'s notes');
   rmSync(join(root, 'film.html'));
-  await rejects(saveVersion(root, { message: 'Empty' }), 'missing-film');
-  await rejects(saveVersion(root), 'missing-film');
+  await rejects(saveVersion(root, { message: 'Empty' }), 'lost');
+  await rejects(saveVersion(root), 'lost');
   assert.equal(await saveVersion(root, { kind: 'auto' }), null);
   assert.equal(await saveVersion(root, { kind: 'agent' }), null);
   assert.deepEqual((await versions(root)).map((v) => v.commit), [first], 'no version was made');
-  assert.equal((await status(root)).filmMissing, true);
+  assert.deepEqual((await status(root)).lost, ['film.html']);
   /* back, the film saves again */
   writeFileSync(join(root, 'film.html'), film(page('title.html'), sound('a.mp3')));
   assert.ok(await saveVersion(root, { message: 'Back' }));

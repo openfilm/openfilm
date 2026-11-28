@@ -10,8 +10,8 @@ import * as React from 'react';
 import { HardDriveUpload, ImageIcon, Plus, RotateCcw } from 'lucide-react';
 
 import { useT } from 'openfilm/studio/react';
-import { isLibraryClip } from 'openfilm/studio';
-import { type FilmOverride } from 'openfilm/film';
+import { isLibraryClip } from '@openfilm/film/page';
+import { type FilmOverride } from '@openfilm/film/page';
 import {
   ROOT, fieldOf, isFontVar, labelOf, pathIsAt, relativeTo, valueOf, type TemplateControls, type VarField,
 } from '../lib/template-controls';
@@ -107,7 +107,7 @@ export function PropertiesSection({ host, commit }: {
       x: r.left, y: r.bottom + 4,
       items: vars.length
         ? vars.map((v) => ({ id: `var:${v.name}`, label: labelOf(v.name), hint: v.name, onSelect: () => host.setProps(withProp(props, { name: labelOf(v.name), type: 'var', var: v.name })) }))
-        : [{ id: 'no-vars', label: t('inspector.propsNoVars'), disabled: true, onSelect: () => {} }],
+        : [{ id: 'no-vars', label: t('plugin.cut.inspector.propsNoVars'), disabled: true, onSelect: () => {} }],
     });
   };
   const rowMenu = (e: React.MouseEvent, prop: ComponentProp) => {
@@ -115,8 +115,8 @@ export function PropertiesSection({ host, commit }: {
     setMenu({
       x: e.clientX, y: e.clientY,
       items: [
-        { id: 'rename', label: t('inspector.propRename'), onSelect: () => setRenaming(prop.name) },
-        { id: 'remove', label: t('inspector.propRemove'), onSelect: () => host.setProps(withoutProp(props, prop.name)) },
+        { id: 'rename', label: t('plugin.cut.inspector.propRename'), onSelect: () => setRenaming(prop.name) },
+        { id: 'remove', label: t('plugin.cut.inspector.propRemove'), onSelect: () => host.setProps(withoutProp(props, prop.name)) },
       ],
     });
   };
@@ -174,14 +174,14 @@ export function PropertiesSection({ host, commit }: {
   const section = (list: ComponentProp[], isAdvanced: boolean) => (
     <Section
       id={isAdvanced ? 'advanced-properties' : 'properties'}
-      title={t(isAdvanced ? 'inspector.advancedProperties' : 'inspector.props')}
+      title={t(isAdvanced ? 'plugin.cut.inspector.advancedProperties' : 'plugin.cut.inspector.props')}
       aside={(
         <span className="flex items-center">
           {list.some((p) => propValue(overrides, p) != null) ? (
-            <SectionAction label={t('inspector.propsResetAll')} onClick={() => commit(withPropsReset(overrides, list))}><RotateCcw size={11} /></SectionAction>
+            <SectionAction label={t('plugin.cut.inspector.propsResetAll')} onClick={() => commit(withPropsReset(overrides, list))}><RotateCcw size={11} /></SectionAction>
           ) : null}
-          {!isAdvanced ? <Tooltip label={t('inspector.propsAdd')}>
-            <button type="button" aria-label={t('inspector.propsAdd')} onClick={add} className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+          {!isAdvanced ? <Tooltip label={t('plugin.cut.inspector.propsAdd')}>
+            <button type="button" aria-label={t('plugin.cut.inspector.propsAdd')} onClick={add} className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
               <Plus size={12} />
             </button>
           </Tooltip> : null}
@@ -189,7 +189,7 @@ export function PropertiesSection({ host, commit }: {
       )}
     >
       {!list.length ? (
-        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('inspector.propsEmpty')}</p>
+        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.propsEmpty')}</p>
       ) : list.map((prop) => (
         <div key={prop.name} {...pointing(prop)} onContextMenu={(e) => rowMenu(e, prop)}>
           <Line
@@ -200,7 +200,7 @@ export function PropertiesSection({ host, commit }: {
                 onCancel={() => setRenaming(null)}
               />
             ) : prop.name}
-            title={t('inspector.propRenameHint')}
+            title={t('plugin.cut.inspector.propRenameHint')}
             onRename={() => setRenaming(prop.name)}
             changed={propValue(overrides, prop) != null}
             onReset={() => set(prop, null)}
@@ -211,7 +211,7 @@ export function PropertiesSection({ host, commit }: {
         </div>
       ))}
       {!controls && list.length ? (
-        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('inspector.templateOffPicture')}</p>
+        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.templateOffPicture')}</p>
       ) : null}
     </Section>
   );
@@ -268,7 +268,7 @@ export function PictureInput({ src, host, label, onPick, t }: {
       ...list.map((f) => ({ id: `pic:${f.path}`, label: f.name, icon: pictureThumb(f.url), onSelect: () => onPick(f.path) })),
       ...(pick ? [
         ...(list.length ? [{ id: 'pic-sep', separator: true as const }] : []),
-        { id: 'pic-computer', label: t('inspector.templatePictureComputer'), icon: <HardDriveUpload size={14} />, onSelect: () => { void pick().then((path) => { if (path && PICTURE.test(path)) onPick(path); }); } },
+        { id: 'pic-computer', label: t('plugin.cut.inspector.templatePictureComputer'), icon: <HardDriveUpload size={14} />, onSelect: () => { void pick().then((path) => { if (path && PICTURE.test(path)) onPick(path); }); } },
       ] : []),
     ];
   };
@@ -276,8 +276,8 @@ export function PictureInput({ src, host, label, onPick, t }: {
     <>
       <button
         type="button"
-        aria-label={`${label}: ${t('inspector.templatePictureReplace')}`}
-        title={t('inspector.templatePictureReplace')}
+        aria-label={`${label}: ${t('plugin.cut.inspector.templatePictureReplace')}`}
+        title={t('plugin.cut.inspector.templatePictureReplace')}
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}
         onDragOver={(e) => { if (e.dataTransfer.types.includes(RESOURCE_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } }}
         onDragLeave={() => setOver(false)}
@@ -323,7 +323,7 @@ function Line({ label, title, changed, onReset, onRename, t, children }: {
   label: React.ReactNode; title: string; changed: boolean; onReset: () => void; onRename: () => void; t: T; children: React.ReactNode;
 }) {
   const reset = changed ? (
-    <SectionAction label={t('inspector.propReset')} onClick={onReset}><RotateCcw size={11} /></SectionAction>
+    <SectionAction label={t('plugin.cut.inspector.propReset')} onClick={onReset}><RotateCcw size={11} /></SectionAction>
   ) : <span className="w-5" />;
   const name = (
     <span className="min-w-0 truncate text-[11px] text-[var(--text-muted)]" title={title} onDoubleClick={onRename}>

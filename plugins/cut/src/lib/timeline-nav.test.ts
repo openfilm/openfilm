@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps } from '../../../film/server/ops.mjs';
-import type { Film, Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
+import { applyOps } from '@openfilm/film';
+import type { Film, Op } from '@openfilm/film/page';
 import { inverse } from '../editor/undo.ts';
 import { cutPoints, nextCut, planNudge, planOverwriteDown, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from './timeline-nav.ts';
-import type { EditTrack } from '../../../film/src/lib/timeline-edit.ts';
-import type { TimelineBlock, TimelineTrack } from '../../../film/src/lib/timeline-layout';
+import type { EditTrack } from '@openfilm/film/page';
+import type { TimelineBlock, TimelineTrack } from '@openfilm/film/page';
 
 /** A row: [id, start s, end s] clips on film.html track `doc`. */
 function row(doc: number, clips: [string, number, number][], flags: Partial<TimelineTrack> = {}): TimelineTrack {

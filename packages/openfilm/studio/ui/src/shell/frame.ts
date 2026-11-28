@@ -17,8 +17,6 @@
  * Both are written in a layout effect, so the other side is drawn with the new value before the page is painted.
  */
 import * as React from 'react';
-import type { CaptionsActions } from '@/components/library/CaptionsPane';
-import type { CoversActions } from '@/components/library/CoversPane';
 import type { LibraryActions } from '@/components/library/LibraryDrawer';
 import type { SpeakVoice } from '@/lib/library-voices';
 import type { Recorder } from '@/components/RecordPane';
@@ -110,13 +108,13 @@ export interface Wiring {
    * What the workbench has on the page's top bar, which the shell draws (shell/top-bar). `tools`: its own buttons, drawn
    * before the workbench switch. `menu`: a menu of its own that pops up at the pointer, kept in the bar (a right click
    * on it is quiet, as on the bar). Both are drawn in the shell's React root, so nothing in them reads a context of the
-   * workbench's; each is the same one until what it shows changes. `film`: what the workbench knows of the film, said on
-   * the project's card. `coverFromFrame`: make the picture at the playhead the project's cover.
+   * workbench's; each is the same one until what it shows changes. `about`: what the workbench knows of the project,
+   * said on the project's card (ProjectAbout). `coverFromFrame`: make the picture shown the project's cover.
    */
   topBar?: {
     tools: React.ReactNode;
     menu: React.ReactNode;
-    film: { durationMs: number; stage: { w: number; h: number }; fps: number; clips: number };
+    about: import('@/components/ProjectCard').ProjectAbout;
     coverFromFrame: () => void;
   };
   /**
@@ -159,10 +157,11 @@ export interface Wiring {
      * into; and `begin`, called as a try starts.
      */
     preview: { bar: HTMLDivElement | null; picture: HTMLDivElement | null; dismissRef: React.RefObject<() => boolean>; begin: () => void };
-    /** Where a caption track comes from (components/library/CaptionsPane). */
-    captions: CaptionsActions;
-    /** While a cover is open: its looks and its picture (components/library/CoversPane). */
-    covers?: CoversActions;
+    /** Where a caption track comes from, as the plugin that makes captions reads it (studio/parts `drawer.captions`). */
+    captions: unknown;
+    /** While a cover is open: its looks (their categories, the drawer's lines) and what the plugin that makes covers reads
+        (studio/parts `drawer.covers`). */
+    covers?: { looks?: { categories?: readonly { id: string; name: Record<string, string> & { en: string } }[] } | null };
     /** Words spoken in a voice of the library, put on the film at the playhead: null, or why not. */
     speak: SpeakVoice;
     /** Recording from the microphone (the voice-over's Record line), the workbench's own: it goes on while the drawer shows other things. */

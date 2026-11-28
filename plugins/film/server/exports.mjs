@@ -97,7 +97,7 @@ import { subtitlesForExport } from './captions.mjs';
 import { coverAsFirstFrame } from './covers.mjs';
 import { burned, even, frameBox, frameRatio, stageOf } from '../lib/burn.mjs';
 export { frameBox, frameRatio };
-import { filmSubtitleCuesInRange, filmSubtitleCuesInRanges, filmSubtitleShown, filmSubtitleSrt, filmSubtitleTranscript, filmSubtitleVtt } from 'openfilm/kernel/server/film-subtitle';
+import { filmSubtitleCuesInRange, filmSubtitleCuesInRanges, filmSubtitleShown, filmSubtitleSrt, filmSubtitleTranscript, filmSubtitleVtt } from './film-subtitle.mjs';
 import { zipFiles } from 'openfilm/kernel/server/zip';
 import { cloneFile, eachLimited } from 'openfilm/kernel/server/clone';
 import { inProject } from 'openfilm/kernel/server/files';
@@ -133,8 +133,8 @@ export { exportsRoot };
  * @typedef {typeof PROJECT_PARTS[number]} ProjectPart
  * @typedef {VideoAsk | GifAsk | AudioAsk | StillsAsk | PosterAsk | SubtitlesAsk | SlidesAsk | NleAsk | ProjectAsk} ExportSpec
  * @typedef {ExportSpec & { range?: [number, number], ranges?: [number, number][], label?: string, name?: string, workers?: number }} ExportAsk
- * @typedef {import('openfilm/kernel/server/film-subtitle').FilmSubtitleCue & { draftLook?: import('./jianying-captions.mjs').CaptionLook }} Cue
- * @typedef {import('openfilm/kernel/server/film-subtitle').FilmSubtitleStyle} SubtitleStyle
+ * @typedef {import('./film-subtitle.mjs').FilmSubtitleCue & { draftLook?: import('./jianying-captions.mjs').CaptionLook }} Cue
+ * @typedef {import('./film-subtitle.mjs').FilmSubtitleStyle} SubtitleStyle
  * @typedef {'preparing' | 'audio' | 'loudness' | 'rendering' | 'encoding' | 'retrying' | 'muxing' | 'cover' | 'subtitles' | 'copying' | 'packaging' | 'saving' | 'checking' | 'finishing'} ExportPhase
  * @typedef {'audio' | 'loudness'} AudioPhase
  * @typedef {{ id: string, project: string, name: string, label: string, kind: ExportSpec['kind'], ask: ExportAsk,
@@ -475,8 +475,8 @@ const NOT_THE_PROJECT = new Set(['.git', 'node_modules', '.DS_Store']);
 
 /**
  * The files of the project at `root` its export takes, with their names in it ('/' between folders): its work (every
- * file but those of `.film/` and NOT_THE_PROJECT; a link to a file is followed, so the export has the media itself)
- * with the subtitles' style, and the parts of `.film/` asked. A link to a folder (a whole footage library, often) is
+ * file but those of `.openfilm/` and NOT_THE_PROJECT; a link to a file is followed, so the export has the media itself)
+ * with the subtitles' style, and the parts of `.openfilm/` asked. A link to a folder (a whole footage library, often) is
  * not taken whole: only the files in it the film uses (closure.mjs: a clip's file, its subtitles and transcripts, what
  * a page loads), as files at the same places, so the copy plays. Never the project's id (a copy gets its own) nor its
  * cache. `skip`: a folder not to take (where the export is being written, when it is inside).
@@ -580,7 +580,7 @@ async function checkProjectMedia(root, files) {
 }
 
 /**
- * How big the project at `root` is in its export: its work, and each part of `.film/` it has (null: none), in bytes.
+ * How big the project at `root` is in its export: its work, and each part of `.openfilm/` it has (null: none), in bytes.
  * @param {string} root @returns {Promise<{ work: number } & Record<ProjectPart, number | null>>}
  */
 export async function projectSizes(root) {
@@ -654,7 +654,7 @@ function clipPath(root, src) {
 }
 
 /**
- * A film of the project's, made elsewhere in it (`dir`, inside its .film): `value`, its sources pointing back at the
+ * A film of the project's, made elsewhere in it (`dir`, inside its .openfilm): `value`, its sources pointing back at the
  * project's files, written with the project's own head (its styles, fonts), whose addresses point back too.
  * @param {string} root @param {string} dir @param {import('./ops.mjs').FilmValue} value @param {string} [timeline]
  */
@@ -673,7 +673,7 @@ async function filmElsewhere(root, dir, value, timeline = '') {
 /** The original caption tracks over a transparent clock, preserving their CSS, markup and project-relative fonts.
  * @param {string} root @param {import('../lib/film-doc.mjs').FilmDoc} doc @param {number} duration @param {string} [timeline] */
 async function captionFilm(root, doc, duration, timeline) {
-  const dir = join(root, '.film', 'cache', 'export', `clip-${process.pid}-${randomBytes(4).toString('hex')}`);
+  const dir = join(root, '.openfilm', 'cache', 'export', `clip-${process.pid}-${randomBytes(4).toString('hex')}`);
   await mkdir(dir, { recursive: true });
   try {
     const clock = join(dir, 'clock.html');
@@ -687,7 +687,7 @@ async function captionFilm(root, doc, duration, timeline) {
 }
 
 /**
- * The film with one clip only, from its start: a temporary edit inside the project's .film, whose sources point back
+ * The film with one clip only, from its start: a temporary edit inside the project's .openfilm, whose sources point back
  * at the project's own files. `change`: fields of the clip to change (its `time`); `doc`: the edit to take it from
  * (film.html by default). `remove()` when done.
  * @param {string} root @param {string} clipId
@@ -697,7 +697,7 @@ async function clipFilm(root, clipId, { change = {}, timeline, doc = filmDoc(tim
   const track = doc.tracks.find((t) => t.clips.some((c) => c.id === clipId));
   const clip = track?.clips.find((c) => c.id === clipId);
   if (!track || !clip) throw new ExportError(`${FILM_FILE} has no clip "${clipId}"`);
-  const dir = join(root, '.film', 'cache', 'export', `clip-${process.pid}-${randomBytes(4).toString('hex')}`);
+  const dir = join(root, '.openfilm', 'cache', 'export', `clip-${process.pid}-${randomBytes(4).toString('hex')}`);
   await mkdir(dir, { recursive: true });
   await filmElsewhere(root, dir, { stage: doc.stage, tracks: [{ clips: [{ ...clip, ...change, at: 0 }], ...(track.muted ? { muted: true } : {}) }] }, timeline);
   return { dir, stage: doc.stage, remove: () => tidy(dir) };
@@ -725,7 +725,7 @@ async function sourceClipFilm(root, picture, native, doc, timeline) {
     { ...plain, ...timed(from), at: from, time: [from, to], ...(fade ? { overrides: [{ fade: fade.map((v) => v * picture.speed) }, ...tweaks] } : {}) },
     ...(to < native ? [{ ...plain, ...timed(to), id: `${clip.id}-tail`, at: to, time: [to, native] }] : []),
   ];
-  const dir = join(root, '.film', 'cache', 'export', `source-${process.pid}-${randomBytes(4).toString('hex')}`);
+  const dir = join(root, '.openfilm', 'cache', 'export', `source-${process.pid}-${randomBytes(4).toString('hex')}`);
   await mkdir(dir, { recursive: true });
   await filmElsewhere(root, dir, { stage: doc.stage, tracks: [{ clips }] }, timeline);
   return { dir, remove: () => tidy(dir) };
@@ -1579,7 +1579,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const fonts = app ? await jianyingCaptionFonts(cues) : new Map();
     const captionBackup = Boolean(app && cues.some((cue) => captionNeedsRendering(cue.draftLook, fonts)));
     const captionId = `captions-${randomBytes(4).toString('hex')}`;
-    const scratch = join(root, '.film', 'cache', 'export', `nle-${process.pid}-${randomBytes(4).toString('hex')}`);
+    const scratch = join(root, '.openfilm', 'cache', 'export', `nle-${process.pid}-${randomBytes(4).toString('hex')}`);
     const final = freeFile(dir, baseName(job.name, ask), '');
     const staging = join(dir, `.${basename(final)}.partial-${process.pid}-${job.id}`);
     try {
@@ -2154,8 +2154,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       update(job, { status: 'running', phase: 'preparing', startedAt: Date.now() });
       await mkdir(folder, { recursive: true });
       /* what an export Studio could not finish left behind, gone before this one starts */
-      await Promise.all([sweep(folder, LEFT.output), sweep(join(root, '.film', 'cache', 'export'), LEFT.scratch),
-        sweep(join(root, '.film', 'cache', 'render'), LEFT.parts), sweep(join(root, '.film', 'cache', 'seek'), LEFT.copy)]);
+      await Promise.all([sweep(folder, LEFT.output), sweep(join(root, '.openfilm', 'cache', 'export'), LEFT.scratch),
+        sweep(join(root, '.openfilm', 'cache', 'render'), LEFT.parts), sweep(join(root, '.openfilm', 'cache', 'seek'), LEFT.copy)]);
       abort.signal.throwIfAborted();
       const kind = job.ask.kind;
       /* the same export as one made just before it (asked together), but for its name: that one's files, cloned */

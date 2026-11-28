@@ -5,7 +5,7 @@
  * proportions may be its own (the film's CSS fits the picture in it, or crops it to it): what Studio writes is the
  * width, and the height only when it does not follow from the picture.
  */
-import { parseFilmDocLoc, pictureRect, type FilmBox, type FilmDoc, type FilmSrcKind, type MgBox, type MgTransform } from 'openfilm/film';
+import { parseFilmDocLoc, pictureRect, type FilmBox, type FilmDoc, type FilmSrcKind, type MgBox, type MgTransform } from '@openfilm/film/page';
 
 /**
  * The stage's numbers for a clip of kind `kind` whose picture is `own` px, placed by `box`; without one, where it is

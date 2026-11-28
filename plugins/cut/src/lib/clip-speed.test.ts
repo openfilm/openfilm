@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDrag } from '../../../film/src/lib/timeline-drag.ts';
+import { applyDrag } from '@openfilm/film/page';
 import {
   SPEED_STOPS, canChangeSpeed, edgeHeld, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedDragEdge, speedForLength,
   speedPosition, speedRoomMs,

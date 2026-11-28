@@ -331,7 +331,7 @@ function Orbit({ src, light, view, color, bright, soft, fill, fillColor, onLight
   );
 
   return (
-    <div role="group" tabIndex={0} aria-label={t('canvas.light.direction')}
+    <div role="group" tabIndex={0} aria-label={t('plugin.canvas.canvas.light.direction')}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onPointerLeave={() => setOver(false)} onKeyDown={key5}
       className={`relative isolate shrink-0 touch-none select-none outline-none ${over ? 'cursor-move' : 'cursor-grab active:cursor-grabbing'}`}
       style={{ width: W, height: H, perspective: DEPTH, perspectiveOrigin: '50% 50%' }}>
@@ -373,7 +373,7 @@ function Swatches({ value, small, onPick }: { value: string; small?: boolean; on
   return (
     <div className={`flex flex-wrap p-1 ${small ? 'gap-2' : 'gap-2.5'}`}>
       {COLORS.map((c) => (
-        <button key={c.id} type="button" title={t(`canvas.light.colors.${c.id}`)} aria-label={t(`canvas.light.colors.${c.id}`)} onClick={() => onPick(c.hex)}
+        <button key={c.id} type="button" title={t(`plugin.canvas.canvas.light.colors.${c.id}`)} aria-label={t(`plugin.canvas.canvas.light.colors.${c.id}`)} onClick={() => onPick(c.hex)}
           className={`${small ? 'h-5 w-5' : 'h-7 w-7'} rounded-full transition ${c.hex === value ? 'ring-2 ring-[var(--cv-ink)] ring-offset-2 ring-offset-[var(--cv-modal)]' : 'ring-1 ring-inset ring-white/20 hover:scale-110'}`}
           style={{ background: c.hex }} />
       ))}
@@ -440,9 +440,9 @@ export function LightPanel({ src, onClose, onMake }: {
   const make = () => onMake(preset && tab === 'presets' ? { preset, words: extra.trim() } : { words: [words, extra.trim()].filter(Boolean).join('\n\n') });
   const card = 'rounded-[16px] bg-[color-mix(in_srgb,var(--cv-ink)_3.5%,transparent)] p-4';
   return (
-    <CanvasModal label={t('canvas.light.title')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.light.title')} onClose={onClose}>
       <div className="flex items-center gap-3 px-5 pr-16 pt-4">
-        <span className="text-[14px] font-semibold">{t('canvas.light.title')}</span>
+        <span className="text-[14px] font-semibold">{t('plugin.canvas.canvas.light.title')}</span>
       </div>
       <div className="flex min-h-0 flex-1 gap-4 px-4 pb-2 pt-3">
         {/* where the light comes from: the picture in its sphere, as large as there is room */}
@@ -455,17 +455,17 @@ export function LightPanel({ src, onClose, onMake }: {
             </div>
             <div className="absolute left-3 top-3 z-10">
               <Segmented<'perspective' | 'front'> on={seen} onPick={(v) => glide(null, v === 'front' ? FRONT : PERSPECTIVE)}
-                options={[['perspective', <><Box size={13} />{t('canvas.light.views.perspective')}</>], ['front', <><Square size={13} />{t('canvas.light.views.front')}</>]]} />
+                options={[['perspective', <><Box size={13} />{t('plugin.canvas.canvas.light.views.perspective')}</>], ['front', <><Square size={13} />{t('plugin.canvas.canvas.light.views.front')}</>]]} />
             </div>
             <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 text-center text-[12px] tabular-nums text-[var(--cv-ink-2)]">
-              {t('canvas.light.readout').replace('{elevation}', String(elevation)).replace('{azimuth}', String(azimuth))} · {t('canvas.light.hint')}
+              {t('plugin.canvas.canvas.light.readout').replace('{elevation}', String(elevation)).replace('{azimuth}', String(azimuth))} · {t('plugin.canvas.canvas.light.hint')}
             </div>
           </div>
           <div className="flex items-center justify-center gap-1">
             {DIRECTIONS.map(([id, to]) => (
               <button key={id} type="button" onClick={() => { glide(to(light), null); setTab('custom'); setPreset(null); }}
                 className={`h-8 min-w-[56px] rounded-[9px] px-3 text-[12.5px] transition ${pointed === id && tab === 'custom' ? 'bg-[var(--cv-invert)] text-[var(--cv-on-invert)]' : 'bg-[var(--cv-chip)] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]'}`}>
-                {t(`canvas.light.directions.${id}`)}
+                {t(`plugin.canvas.canvas.light.directions.${id}`)}
               </button>
             ))}
           </div>
@@ -473,7 +473,7 @@ export function LightPanel({ src, onClose, onMake }: {
 
         {/* what the light is: a preset as it is, or set by hand */}
         <div className="flex w-[360px] shrink-0 flex-col gap-3">
-          <Segmented<'presets' | 'custom'> on={tab} onPick={setTab} options={[['presets', t('canvas.light.presets')], ['custom', t('canvas.light.customTab')]]} />
+          <Segmented<'presets' | 'custom'> on={tab} onPick={setTab} options={[['presets', t('plugin.canvas.canvas.light.presets')], ['custom', t('plugin.canvas.canvas.light.customTab')]]} />
           {tab === 'presets' ? (
             <div className="grid min-h-0 grid-cols-2 content-start gap-2 overflow-y-auto p-0.5">
               {LIGHT_PRESETS.map((p) => (
@@ -481,39 +481,39 @@ export function LightPanel({ src, onClose, onMake }: {
                   <span className={`relative block aspect-[3/2] overflow-hidden rounded-[10px] bg-[var(--cv-chip)] transition ${preset === p.id ? 'ring-2 ring-[var(--cv-ring)]' : 'ring-1 ring-inset ring-[var(--cv-float-line)]'}`}>
                     {PICTURES[p.id] ? <img src={PICTURES[p.id]} alt="" draggable={false} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover/preset:scale-[1.05]" /> : null}
                   </span>
-                  <span className={`mt-1.5 block truncate px-1 text-[12.5px] ${preset === p.id ? 'text-[var(--cv-ink)]' : 'text-[var(--cv-ink-2)]'}`}>{t(`canvas.presets.names.${p.id}`)}</span>
+                  <span className={`mt-1.5 block truncate px-1 text-[12.5px] ${preset === p.id ? 'text-[var(--cv-ink)]' : 'text-[var(--cv-ink-2)]'}`}>{t(`plugin.canvas.canvas.presets.names.${p.id}`)}</span>
                 </button>
               ))}
             </div>
           ) : (
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
               <section className={card}>
-                <div className={label}>{t('canvas.light.color')}<span className="text-[var(--cv-ink-2)]">{COLORS.find((c) => c.hex === color) ? t(`canvas.light.colors.${COLORS.find((c) => c.hex === color)!.id}`) : null}</span></div>
+                <div className={label}>{t('plugin.canvas.canvas.light.color')}<span className="text-[var(--cv-ink-2)]">{COLORS.find((c) => c.hex === color) ? t(`plugin.canvas.canvas.light.colors.${COLORS.find((c) => c.hex === color)!.id}`) : null}</span></div>
                 <Swatches value={color} onPick={(hex) => { setColor(hex); setTyping(null); }} />
                 <div className="mt-2 flex items-center gap-2 px-1">
-                  <ColorSwatch label={t('canvas.light.custom')} value={color} onCommit={(hex) => { setColor(hex); setTyping(null); }}
+                  <ColorSwatch label={t('plugin.canvas.canvas.light.custom')} value={color} onCommit={(hex) => { setColor(hex); setTyping(null); }}
                     className="h-7 w-7 overflow-hidden rounded-full ring-1 ring-inset ring-white/20" />
-                  <input value={typing ?? color} spellCheck={false} aria-label={t('canvas.light.hex')}
+                  <input value={typing ?? color} spellCheck={false} aria-label={t('plugin.canvas.canvas.light.hex')}
                     onChange={(event) => { setTyping(event.target.value); const hex = hexOf(event.target.value); if (hex) setColor(hex); }}
                     onBlur={() => setTyping(null)}
                     className="h-7 w-24 rounded-[8px] bg-[var(--cv-chip)] px-2 font-mono text-[12px] uppercase text-[var(--cv-ink)] outline-none focus:ring-1 focus:ring-[var(--cv-ring)]" />
                 </div>
               </section>
               <section className={card}>
-                <div className={label}><span>{t('canvas.light.brightness')}</span><span className="tabular-nums text-[var(--cv-ink-2)]">{bright}</span></div>
+                <div className={label}><span>{t('plugin.canvas.canvas.light.brightness')}</span><span className="tabular-nums text-[var(--cv-ink-2)]">{bright}</span></div>
                 <input type="range" min={0} max={100} value={bright} onChange={(event) => setBright(Number(event.target.value))}
-                  aria-label={t('canvas.light.brightness')} className="h-1 w-full cursor-pointer accent-[var(--cv-ink)]" />
-                <div className={`${label} mt-4`}>{t('canvas.light.softness')}</div>
+                  aria-label={t('plugin.canvas.canvas.light.brightness')} className="h-1 w-full cursor-pointer accent-[var(--cv-ink)]" />
+                <div className={`${label} mt-4`}>{t('plugin.canvas.canvas.light.softness')}</div>
                 <Segmented<'hard' | 'soft'> on={soft ? 'soft' : 'hard'} onPick={(v) => setSoft(v === 'soft')}
-                  options={[['hard', t('canvas.light.hard')], ['soft', t('canvas.light.soft')]]} />
+                  options={[['hard', t('plugin.canvas.canvas.light.hard')], ['soft', t('plugin.canvas.canvas.light.soft')]]} />
               </section>
               <section className={card}>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-[12.5px] text-[var(--cv-ink)]">{t('canvas.light.second')}</div>
-                    <div className="mt-0.5 text-[11.5px] leading-snug text-[var(--cv-ink-3)]">{t('canvas.light.secondHint')}</div>
+                    <div className="text-[12.5px] text-[var(--cv-ink)]">{t('plugin.canvas.canvas.light.second')}</div>
+                    <div className="mt-0.5 text-[11.5px] leading-snug text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.light.secondHint')}</div>
                   </div>
-                  <button type="button" role="switch" aria-checked={fill} aria-label={t('canvas.light.second')} onClick={() => setFill((v) => !v)}
+                  <button type="button" role="switch" aria-checked={fill} aria-label={t('plugin.canvas.canvas.light.second')} onClick={() => setFill((v) => !v)}
                     className={`relative h-5 w-9 shrink-0 rounded-full transition ${fill ? 'bg-[var(--cv-invert)]' : 'bg-[var(--cv-chip)] ring-1 ring-inset ring-[var(--cv-float-line)]'}`}>
                     <span className={`absolute top-0.5 h-4 w-4 rounded-full transition-all ${fill ? 'left-[18px] bg-[var(--cv-on-invert)]' : 'left-0.5 bg-[var(--cv-ink-3)]'}`} />
                   </button>
@@ -522,7 +522,7 @@ export function LightPanel({ src, onClose, onMake }: {
               </section>
               <button type="button" onClick={reset}
                 className="flex h-8 items-center justify-center gap-1.5 self-start rounded-full px-3 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">
-                <RotateCcw size={13} />{t('canvas.light.reset')}
+                <RotateCcw size={13} />{t('plugin.canvas.canvas.light.reset')}
               </button>
             </div>
           )}
@@ -532,13 +532,13 @@ export function LightPanel({ src, onClose, onMake }: {
       <div className="px-4 pb-4 pt-2">
         <div className="flex items-end gap-3 rounded-[20px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] py-2.5 pl-4 pr-2.5 shadow-[var(--cv-float-shadow)] transition focus-within:!border-[var(--cv-ring)]">
           <span className="mb-[7px] shrink-0 rounded-full bg-[var(--cv-chip)] px-2.5 py-1 text-[12px] text-[var(--cv-ink-2)]">
-            {tab === 'presets' && preset ? t(`canvas.presets.names.${preset}`) : tab === 'presets' ? t('canvas.light.pickOne') : t('canvas.light.byHand')}
+            {tab === 'presets' && preset ? t(`plugin.canvas.canvas.presets.names.${preset}`) : tab === 'presets' ? t('plugin.canvas.canvas.light.pickOne') : t('plugin.canvas.canvas.light.byHand')}
           </span>
           <textarea value={extra} rows={1} onChange={(event) => setExtra(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (tab === 'custom' || preset) make(); } }}
-            placeholder={t('canvas.light.extra')}
+            placeholder={t('plugin.canvas.canvas.light.extra')}
             className="max-h-[96px] min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-2 text-[14px] leading-relaxed text-[var(--cv-ink)] outline-none [field-sizing:content] placeholder:text-[var(--cv-ink-3)]" />
-          <button type="button" aria-label={t('canvas.light.make')} disabled={tab === 'presets' && !preset} onClick={make}
+          <button type="button" aria-label={t('plugin.canvas.canvas.light.make')} disabled={tab === 'presets' && !preset} onClick={make}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--cv-invert)] text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:bg-[var(--cv-chip)] disabled:text-[var(--cv-ink-3)]">
             <ArrowUp size={17} />
           </button>

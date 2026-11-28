@@ -70,7 +70,7 @@ test('a Windows update or uninstall removes the program and keeps everything els
      the folders the app shares with them */
   const kept = {
     'My project/film.html': 'user work',
-    'My project/.film/history/original': 'version history',
+    'My project/.openfilm/history/original': 'version history',
     'notes.txt': 'personal',
     'resources/footage.mp4': 'footage',
     'resources/runtime/User project/film.html': 'more user work',

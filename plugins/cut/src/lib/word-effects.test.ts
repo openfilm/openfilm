@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt, writeVtt, cueCss } from '../../../../packages/openfilm/src/captions.mjs';
-import { cueRule } from '../../../film/src/lib/caption-edits.ts';
+import { readVtt, writeVtt, cueCss } from '@openfilm/film/page';
+import { cueRule } from '@openfilm/film/page';
 import { WORD_EFFECTS, wordEffectOf, withWordColor, withWordEffect } from './word-effects.ts';
 
 const VTT = readVtt('WEBVTT\n\nSTYLE\n::cue { color: #fff; }\n::cue(:past) { color: #ff0; }\n\nc1\n00:00:00.000 --> 00:00:02.000\n<00:00:00.000>Hi <00:00:01.000>you\n');

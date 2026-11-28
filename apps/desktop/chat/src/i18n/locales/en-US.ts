@@ -297,7 +297,7 @@ export const enUS = {
     deleteBusy: 'Can\u2019t delete while it is working',
     deleteTitle: 'Delete this chat?',
     deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-    deleteKept: `The chat is deleted, but not all of its files could be moved to ${TRASH}: the rest stay in the project\u2019s .film folder.`,
+    deleteKept: `The chat is deleted, but not all of its files could be moved to ${TRASH}: the rest stay in the project\u2019s .openfilm folder.`,
     more: 'More',
     manageSessions: 'Manage chats',
     archive: 'Archive',

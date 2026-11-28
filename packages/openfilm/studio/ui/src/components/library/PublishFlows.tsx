@@ -20,6 +20,7 @@ import { AREA, FIELD, FILM_KINDS, FILM_PROBLEM, PROBLEM, PublishBusy, YouStep, l
 import { MakerMark } from './CommunityHome';
 import { ArticleBody, parseDoc } from './Article';
 import { GuideBrief } from './PublishGuide';
+import { usePart } from '@/studio/parts';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -495,6 +496,8 @@ function FilmNotes({ projectId }: { projectId: string }) {
 }
 
 export function FilmPublish({ projectId, onClose, onDone }: { projectId: string; onClose: () => void; onDone: () => void }) {
+  /* the film library's: what of the project would go, its render made, it shared (studio/parts `community.film`) */
+  const filmShare = usePart('community.film');
   const t = useT();
   const language = useLanguage();
   const plain = useSaid();
@@ -518,32 +521,20 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
     let live = true;
     if (!read) setFilm(null);
     setFilmError(null);
-    void shareApi.film(projectId).then((r) => { if (live) { setFilm(r); setTitle((now) => now || r.title.slice(0, 80)); } }, (e) => { if (live) setFilmError(e instanceof Error ? e.message : String(e)); });
+    if (!filmShare) { setFilmError(t('publish.renderStopped')); return () => {}; }
+    void filmShare.read(projectId).then((r) => { if (live) { setFilm(r); setTitle((now) => now || r.title.slice(0, 80)); } }, (e) => { if (live) setFilmError(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
-  }, [projectId, read]);
+  }, [projectId, read, filmShare, t]);
   /* its render, made here when it has none or the film changed since: its page in the Community plays it */
   const [rendering, setRendering] = React.useState<{ progress: number } | null>(null);
   const [renderError, setRenderError] = React.useState<string | null>(null);
-  /* the film's render and exports are the film library's (plugins/film/server.mjs) */
-  const base = `/api/plugins/film/projects/${encodeURIComponent(projectId)}`;
   const makeRender = async () => {
+    if (!filmShare) return;
     setRenderError(null); setRendering({ progress: 0 });
     try {
-      const res = await fetch(`${base}/community/render`, { method: 'POST' });
-      const body = await res.json().catch(() => ({})) as { export?: { id: string }; error?: string };
-      if (!res.ok || !body.export) throw new Error(body.error ?? `Studio answered ${res.status}`);
-      const id = body.export.id;
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 800));
-        const queue = await fetch(`${base}/exports?view=queue`).then((r) => r.json() as Promise<{ exports: Array<{ id: string; status: string; progress: number; error?: string }> }>);
-        const job = queue.exports.find((x) => x.id === id);
-        if (!job || job.status === 'cancelled') throw new Error(t('publish.renderStopped'));
-        if (job.status === 'failed') throw new Error(job.error ?? t('publish.renderStopped'));
-        if (job.status === 'done') break;
-        setRendering({ progress: Math.max(0, Math.min(1, job.progress ?? 0)) });
-      }
+      await filmShare.render(projectId, (progress) => setRendering({ progress: Math.max(0, Math.min(1, progress)) }));
       setRendering(null); setRead((n) => n + 1);
-    } catch (e) { setRendering(null); setRenderError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setRendering(null); setRenderError((e as { code?: string }).code === 'stopped' ? t('publish.renderStopped') : e instanceof Error ? e.message : String(e)); }
   };
   const parts: FilmPart[] = film ? ['edit', ...(chosen.canvas && film.parts.canvas ? ['canvas' as const] : []), ...(chosen.media && film.parts.media ? ['media' as const] : [])] : ['edit'];
   const total = film ? parts.reduce((n, part) => ({ files: n.files + (film.parts[part]?.files ?? 0), bytes: n.bytes + (film.parts[part]?.bytes ?? 0) }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
@@ -553,7 +544,8 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
   const share = () => {
     if (!film || !you.who?.profile) return;
     const name = sharedName(film) ?? namesFor([{ title, media: 'film' }])[0] ?? '';
-    sharing.start(shareApi.shareFilm(projectId, { language, agreed: true, name, title: title.trim(), about: about.trim(), ...(kind ? { category: kind } : {}), parts, ...(notes.trim() ? { notes: notes.trim() } : {}) }), () => keepFilmName(projectId, name));
+    if (!filmShare) return;
+    sharing.start(filmShare.share(projectId, { language, agreed: true, name, title: title.trim(), about: about.trim(), ...(kind ? { category: kind } : {}), parts, ...(notes.trim() ? { notes: notes.trim() } : {}) }), () => keepFilmName(projectId, name));
   };
   const steps = [t('publish.stepContent'), t('publish.stepDetails'), t('publish.stepPublish')];
   const ready = step === 0 ? ok.content : step === 1 ? ok.title && ok.about : agreed && ok.content && ok.title && ok.about;

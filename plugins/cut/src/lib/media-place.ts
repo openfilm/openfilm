@@ -9,8 +9,8 @@
  * clip dragged there does); anywhere else it is put down, never cutting what is there — a taken spot opens a track
  * beside it.
  */
-import { assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn, newTrackSide, planRoom, snapToFrame, soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type StageSize, type Switches, type TrackDest } from 'openfilm/film';
-import { type Op } from 'openfilm/studio';
+import { assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn, newTrackSide, planRoom, snapToFrame, soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type StageSize, type Switches, type TrackDest } from '@openfilm/film/page';
+import { type Op } from '@openfilm/film/page';
 import type { ResourceDragItem } from 'openfilm/studio';
 
 export type PlaceFile = Pick<ResourceDragItem, 'path' | 'kind' | 'durationMs' | 'endless' | 'reflows' | 'w' | 'h'>;

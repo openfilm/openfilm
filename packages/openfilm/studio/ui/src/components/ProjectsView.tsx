@@ -55,6 +55,7 @@ import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
 import { openExampleFilms } from './ProjectStarts';
+import { usePart } from '@/studio/parts';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -145,6 +146,8 @@ export function ProjectsView({
   onBin?: () => void;
 }) {
   const t = useT();
+  /* a project is shared as a film while a plugin makes one of it (the film library: studio/parts `community.film`) */
+  const filmShare = usePart('community.film');
   const language = useLanguage();
   const cover = React.useContext(ProjectCoverContext);
   /* in the desktop sidebar's page: its bar is the page's (on the window's title bar line), its list the whole page */
@@ -365,7 +368,7 @@ export function ProjectsView({
                 onChangeCover: cover ? () => cover.change(project) : undefined,
                 onCoverFromFrame: coverFromFrame?.projectId === project.id ? coverFromFrame.run : undefined,
                 onRestoreCover: cover && project.cover ? () => cover.restore(project) : undefined,
-                onShare: () => askShareFilm(project.id),
+                onShare: filmShare ? () => askShareFilm(project.id) : undefined,
                 onReveal: () => void api.revealProject(project.id).catch(() => {}),
                 onRemove: () => onRemoveFromList([project.id]),
                 onDelete: () => remove(picked),

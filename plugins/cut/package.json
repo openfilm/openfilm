@@ -14,6 +14,7 @@
     "@types/react-dom": "^19.3.0",
     "lucide-react": "^0.469.0",
     "openfilm": "workspace:*",
+    "playwright-core": "1.64.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   }

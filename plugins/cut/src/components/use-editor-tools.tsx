@@ -18,8 +18,8 @@ import type { ClipEdit } from '../lib/film-clip-edits';
 import { retimeMarkers } from '../lib/clip-retime';
 import { historyMoved, projectEvents, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '../lib/solo';
-import { filmApi, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from 'openfilm/film';
-import { type Clip, type Film, type Op, type ProjectSettings } from 'openfilm/studio';
+import { filmApi, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
+import { type Clip, type Film, type Op, type ProjectSettings } from '@openfilm/film/page';
 import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '../lib/track-heights';
 import type { OutsideStep } from '../editor/use-film';
@@ -103,7 +103,7 @@ export function useEditorTools({
   const saveMarkers = React.useCallback((next: Marker[]) => {
     const was = markersRef.current;
     void writeMarkers(next).then((err) => { if (err) toast.showError(err); });
-    record('history.stepMarker', { undo: () => writeMarkers(was), redo: () => writeMarkers(next) });
+    record('plugin.cut.history.stepMarker', { undo: () => writeMarkers(was), redo: () => writeMarkers(next) });
   }, [writeMarkers, record, toast]);
   /**
    * The film's markers when the whole film is sped up `factor` times (lib/clip-retime): a step to make with that edit,
@@ -130,7 +130,7 @@ export function useEditorTools({
     /* one there already: M again names it */
     if (list.length === markersRef.current.length) { setNaming(added.id); return; }
     saveMarkers(list);
-    if (added.clip && clip) toast.show(t('editorTools.markerAddedOn').replace('{clip}', clip.title));
+    if (added.clip && clip) toast.show(t('plugin.cut.editorTools.markerAddedOn').replace('{clip}', clip.title));
   }, [selectedClipIds, saveMarkers, timeRef, toast, t]);
   const goMarker = React.useCallback((dir: 1 | -1) => {
     const to = nextMarker(placedRef.current, timeRef.current, dir);
@@ -209,17 +209,17 @@ export function useEditorTools({
     return [
       {
         id: 'track-height',
-        label: t('editorTools.trackHeight'),
+        label: t('plugin.cut.editorTools.trackHeight'),
         submenu: sizes.map((s) => ({
-          id: `height:${s}`, label: t(`editorTools.size.${s}`), checked: size === s,
+          id: `height:${s}`, label: t(`plugin.cut.editorTools.size.${s}`), checked: size === s,
           onSelect: () => setHeights([docIndex], heightFor(s, track.kind)),
         })),
       },
       {
         id: 'tracks-height',
-        label: t('editorTools.allTracksHeight'),
+        label: t('plugin.cut.editorTools.allTracksHeight'),
         submenu: sizes.map((s) => ({
-          id: `heights:${s}`, label: t(`editorTools.size.${s}`),
+          id: `heights:${s}`, label: t(`plugin.cut.editorTools.size.${s}`),
           onSelect: () => {
             /* each track its kind's size of it; medium is the timeline's own, nothing to keep */
             if (s === 'medium') { patchSettings({ trackHeights: null }); return; }
@@ -240,10 +240,10 @@ export function useEditorTools({
   const [measuring, setMeasuring] = React.useState(false);
   const normalize = React.useCallback(async (blocks: readonly TimelineBlock[], target: number) => {
     const heardBlocks = blocks.filter(sounding);
-    if (!heardBlocks.length) { toast.show(t('editorTools.normalizeNone')); return; }
-    if (heardBlocks.some((b) => tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === b.id)))) { toast.show(t('timeline.trackLocked')); return; }
+    if (!heardBlocks.length) { toast.show(t('plugin.cut.editorTools.normalizeNone')); return; }
+    if (heardBlocks.some((b) => tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === b.id)))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
     setMeasuring(true);
-    toast.show(t('editorTools.normalizing'));
+    toast.show(t('plugin.cut.editorTools.normalizing'));
     try {
       const measured = await Promise.all(heardBlocks.map(async (b) => {
         const { from, to } = measuredSpan(b);
@@ -253,19 +253,19 @@ export function useEditorTools({
       const edits: ClipEdit[] = [];
       const notes: string[] = [];
       for (const { b, lufs, error } of measured) {
-        if (error) { notes.push(t('editorTools.normalizeFail').replace('{clip}', b.title).replace('{reason}', error)); continue; }
+        if (error) { notes.push(t('plugin.cut.editorTools.normalizeFail').replace('{clip}', b.title).replace('{reason}', error)); continue; }
         const plan = normalizeVolume(lufs, target);
-        if ('silent' in plan) { notes.push(t('editorTools.normalizeSilent').replace('{clip}', b.title)); continue; }
+        if ('silent' in plan) { notes.push(t('plugin.cut.editorTools.normalizeSilent').replace('{clip}', b.title)); continue; }
         edits.push({ loc: b.loc!, prop: 'volume', value: plan.volume === 1 ? null : plan.volume });
-        if (!plan.reached) notes.push(t('editorTools.normalizeShort').replace('{clip}', b.title).replace('{target}', String(target)).replace('{lufs}', String(plan.lufs)));
-        else if (heardBlocks.length === 1) notes.push(t('editorTools.normalizedOne').replace('{clip}', b.title).replace('{from}', String(lufs)).replace('{target}', String(target)).replace('{pct}', String(Math.round(plan.volume * 100))));
+        if (!plan.reached) notes.push(t('plugin.cut.editorTools.normalizeShort').replace('{clip}', b.title).replace('{target}', String(target)).replace('{lufs}', String(plan.lufs)));
+        else if (heardBlocks.length === 1) notes.push(t('plugin.cut.editorTools.normalizedOne').replace('{clip}', b.title).replace('{from}', String(lufs)).replace('{target}', String(target)).replace('{pct}', String(Math.round(plan.volume * 100))));
       }
       if (edits.length) {
         const ops: Op[] = [{ op: 'props', edits: edits.map((e) => ({ clip: heardBlocks.find((b) => b.loc === e.loc)!.clipId!, prop: 'volume', value: e.value as number | null })) }];
         const failed = await edit(ops, `history.stepNormalized|${target}`);
         if (failed) { toast.showError(failed); return; }
       }
-      const done = edits.length > 1 ? [t('editorTools.normalized').replace('{n}', String(edits.length)).replace('{target}', String(target))] : [];
+      const done = edits.length > 1 ? [t('plugin.cut.editorTools.normalized').replace('{n}', String(edits.length)).replace('{target}', String(target))] : [];
       if (done.length || notes.length) toast.show([...done, ...notes].join(' · '));
     } finally {
       setMeasuring(false);
@@ -278,15 +278,15 @@ export function useEditorTools({
     const srcMs = freezeSourceMs(block, at);
     const ti = filmRef.current?.tracks.findIndex((tr) => tr.clips.some((c) => c.id === block.clipId)) ?? -1;
     const clip = ti >= 0 ? filmRef.current!.tracks[ti]!.clips.find((c) => c.id === block.clipId) : undefined;
-    if (srcMs == null || !clip || !block.src) { toast.show(t('editorTools.freezeOutside')); return; }
-    if (filmRef.current!.tracks[ti]!.locked) { toast.show(t('timeline.trackLocked')); return; }
+    if (srcMs == null || !clip || !block.src) { toast.show(t('plugin.cut.editorTools.freezeOutside')); return; }
+    if (filmRef.current!.tracks[ti]!.locked) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
     let still: string;
     try { still = await filmApi.freezeFrame(projectId, block.src, srcMs); }
-    catch (e) { toast.showError(t('editorTools.freezeFail').replace('{reason}', (e as Error).message)); return; }
+    catch (e) { toast.showError(t('plugin.cut.editorTools.freezeFail').replace('{reason}', (e as Error).message)); return; }
     /* the still goes in between at the playhead: what follows on that track moves on (with linkage, what
        rides on the main track along) */
     const ops = planFreeze(editModel(), { clip, track: ti, atMs: at, still, mode: 'insert', ...switchesOf(readTimelinePrefs()) });
-    if (!ops) { toast.show(t('timeline.trackLocked')); return; }
+    if (!ops) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
     const failed = await edit(ops, `history.stepFroze|${clip.id}`);
     if (failed) toast.showError(failed);
   }, [projectId, edit, editModel, timeRef, toast, t]);
@@ -295,12 +295,12 @@ export function useEditorTools({
   const replace = React.useCallback(async (block: TimelineBlock, file: ReplaceFile) => {
     const clip: Clip | undefined = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === block.clipId);
     if (!clip) return;
-    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('timeline.trackLocked')); return; }
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
     const plan = replaceClip(clip, block.endMs - block.startMs, file);
-    if ('error' in plan) { if (plan.error === 'kind') toast.show(t('editorTools.replaceKind')); return; }
+    if ('error' in plan) { if (plan.error === 'kind') toast.show(t('plugin.cut.editorTools.replaceKind')); return; }
     const failed = await edit([{ op: 'props', edits: plan.edits.map((e) => ({ clip: clip.id, ...e })) }], `history.stepReplaced|${clip.id}`);
     if (failed) { toast.showError(failed); return; }
-    if (plan.shortMs > 0) toast.show(t('editorTools.replaceShort').replace('{s}', (plan.shortMs / 1000).toFixed(2)));
+    if (plan.shortMs > 0) toast.show(t('plugin.cut.editorTools.replaceShort').replace('{s}', (plan.shortMs / 1000).toFixed(2)));
   }, [edit, toast, t]);
   const onReplaceDrop = React.useCallback(async (block: TimelineBlock, file: ReplaceFile) => {
     await replace(block, file);
@@ -317,7 +317,7 @@ export function useEditorTools({
     const file = media.find((f) => f.path === wait.path);
     const late = Date.now() - wait.since > REPLACE_PROBE_MS;
     if (!file) {
-      if (Date.now() - wait.since > REPLACE_GIVE_UP_MS) { pendingReplace.current = null; toast.showError(t('assets.uploadFailed')); }
+      if (Date.now() - wait.since > REPLACE_GIVE_UP_MS) { pendingReplace.current = null; toast.showError(t('plugin.cut.assets.uploadFailed')); }
       return;
     }
     const timed = file.kind === 'video' || file.kind === 'audio';
@@ -335,7 +335,7 @@ export function useEditorTools({
     const clip: Clip | undefined = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === block.clipId);
     if (!clip || !pickFile) return;
     let path: string | null;
-    try { path = await pickFile(familyOfClip(clip)); } catch (e) { toast.showError(e instanceof Error && e.message ? e.message : t('assets.uploadFailed')); return; }
+    try { path = await pickFile(familyOfClip(clip)); } catch (e) { toast.showError(e instanceof Error && e.message ? e.message : t('plugin.cut.assets.uploadFailed')); return; }
     if (!path) return;
     pendingReplace.current = { block, path, since: Date.now() };
     setReplaceWait((n) => n + 1);
@@ -350,7 +350,7 @@ export function useEditorTools({
       ...fits.slice(0, 20).map((f) => ({ id: `replace:${f.path}`, label: f.name, onSelect: () => { void replace(block, f); } })),
       ...(pickFile ? [
         ...(fits.length ? [{ id: 'replace-sep', separator: true as const }] : []),
-        { id: 'replace-computer', label: t('editorTools.replaceFromComputer'), icon: <HardDriveUpload size={14} />, onSelect: () => { void replaceFromComputer(block); } },
+        { id: 'replace-computer', label: t('plugin.cut.editorTools.replaceFromComputer'), icon: <HardDriveUpload size={14} />, onSelect: () => { void replaceFromComputer(block); } },
       ] : []),
     ];
   }, [media, replace, replaceFromComputer, pickFile, t]);
@@ -363,32 +363,32 @@ export function useEditorTools({
     const anySound = blocks.some(sounding);
     out.push({
       id: 'normalize',
-      label: t('editorTools.normalize'),
+      label: t('plugin.cut.editorTools.normalize'),
       icon: <AudioLines size={14} />,
       disabled: !anySound || measuring,
-      hint: t('editorTools.normalizeNone'),
+      hint: t('plugin.cut.editorTools.normalizeNone'),
       submenu: LOUDNESS_TARGETS.map((target) => ({
         id: `normalize:${target.id}`,
-        label: t(`editorTools.target.${target.id}`).replace('{lufs}', String(target.lufs)),
+        label: t(`plugin.cut.editorTools.target.${target.id}`).replace('{lufs}', String(target.lufs)),
         onSelect: () => { void normalize(blocks, target.lufs); },
       })),
     });
     if (one?.kind === 'video' && one.clipId && one.src && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(one.src)) {
       const inside = freezeSourceMs(one, atMs) != null;
-      out.push({ id: 'freeze', label: t('editorTools.freeze'), icon: <Snowflake size={14} />, disabled: !inside, hint: t('editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
+      out.push({ id: 'freeze', label: t('plugin.cut.editorTools.freeze'), icon: <Snowflake size={14} />, disabled: !inside, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
     }
     if (one?.clipId) {
       const choices = replaceEntries(one);
       out.push({
         id: 'replace',
-        label: t('editorTools.replace'),
+        label: t('plugin.cut.editorTools.replace'),
         icon: <Replace size={14} />,
         disabled: !choices.length,
-        hint: t('editorTools.replaceNone'),
+        hint: t('plugin.cut.editorTools.replaceNone'),
         submenu: choices,
       });
       const on = atMs >= one.startMs && atMs < one.endMs;
-      out.push({ id: 'clip-marker', label: t('editorTools.markerAddClip'), icon: <MarkerGlyph size={14} />, shortcut: keyHint('add-marker'), disabled: !on, hint: t('editorTools.freezeOutside'), onSelect: () => addMarkerHere(one) });
+      out.push({ id: 'clip-marker', label: t('plugin.cut.editorTools.markerAddClip'), icon: <MarkerGlyph size={14} />, shortcut: keyHint('add-marker'), disabled: !on, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => addMarkerHere(one) });
     }
     return out;
   }, [measuring, media, normalize, freeze, replaceEntries, addMarkerHere, timeRef, t, keyHint]);
@@ -410,7 +410,7 @@ export function useEditorTools({
   const onAddMarker = React.useCallback(() => addMarkerHere(), [addMarkerHere]);
   /* the ruler's own menu: a marker there (on the film), as M puts one at the playhead */
   const rulerMenu = React.useCallback((atMs: number): ContextMenuEntry[] => [
-    { id: 'add-marker', label: t('editorTools.markerAdd'), icon: <MarkerGlyph size={14} />, shortcut: keyHint('add-marker'), onSelect: () => addMarkerHere(null, atMs) },
+    { id: 'add-marker', label: t('plugin.cut.editorTools.markerAdd'), icon: <MarkerGlyph size={14} />, shortcut: keyHint('add-marker'), onSelect: () => addMarkerHere(null, atMs) },
   ], [addMarkerHere, t, keyHint]);
   const trackOverlay = React.useCallback((track: TimelineTrack, pxPerMs: number, seekMarker: (ms: number) => void) => {
     const here = clipMarkersByTrack.get(track.lane);

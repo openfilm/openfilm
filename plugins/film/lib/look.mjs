@@ -431,7 +431,7 @@ export async function watchLines(file, fps, from, to, { decode = [], alpha = fal
 
 /**
  * A media file on its own, to choose what to use from it: frames across the file (or a range, or one frame, as
- * framePicture writes it) and its own sound, from ffmpeg. Output goes to the project's .film/cache/look (see homeFor).
+ * framePicture writes it) and its own sound, from ffmpeg. Output goes to the project's .openfilm/cache/look (see homeFor).
  * `full`: a video's every frame is watched too (watchLines), as a rendered film is checked.
  */
 async function lookMedia(target, at, range, opts, moments = []) {

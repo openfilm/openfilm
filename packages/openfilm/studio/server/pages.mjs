@@ -9,7 +9,7 @@
  * of every project share the origin's storage (localStorage, IndexedDB, caches), and a page can reach another
  * project's pages open at the same time (and learn its address from them).
  *
- * Only the project's own files are served: no dot file or folder (`.film/`, `.git/`, `.env`), no name with a `:` (a
+ * Only the project's own files are served: no dot file or folder (`.openfilm/`, `.git/`, `.env`), no name with a `:` (a
  * Windows stream), nothing a link leads to out of the folder. Only requests addressed to 127.0.0.1, localhost or
  * [::1] at this port are answered (ownHost).
  *
@@ -17,8 +17,8 @@
  * (PageSource): the film library's puts the film's clock and Studio's bridge in its pages, plays heavy footage from its
  * proxies and serves the preview's renders. Without one, a folder's files are served as they are. Everything may be
  * read by the editor's origin (its sound mixer fetches the media), which frames the pages. A media file asked for with
- * `?film-sound` is its sound, small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it
- * has none. `?film-sound=2` is its second sound, and so on; `=1`, its first. A sound a browser does not play (AIFF) is
+ * `?sound` is its sound, small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it
+ * has none. `?sound=2` is its second sound, and so on; `=1`, its first. A sound a browser does not play (AIFF) is
  * played from a WAV of it, made once.
  */
 import { execFile } from 'node:child_process';
@@ -36,17 +36,17 @@ import { onUndecoded, undecodedNow } from './proxies.mjs';
 import { MediaError, probe, soundOf } from './derived.mjs';
 import { FileError } from './files.mjs';
 
-/** The header a file's sound (`?film-sound`) tells its length in (s): the editor's mixer decodes only short ones. */
-export const SOUND_LENGTH = 'x-film-sound-length';
+/** The header a file's sound (`?sound`) tells its length in (s): the editor's mixer decodes only short ones. */
+export const SOUND_LENGTH = 'x-sound-length';
 
 /* sounds a browser cannot play (AIFF, which macOS's `say` writes): the preview gets a WAV of each, made once */
 const UNPLAYABLE = /\.(aif|aiff|aifc)$/i;
-const PLAYABLE_DIR = join('.film', 'cache', 'playable');
+const PLAYABLE_DIR = join('.openfilm', 'cache', 'playable');
 /** @type {Map<string, Promise<string | null>>} copies being made, by where they go */
 const making = new Map();
 
 /**
- * The playable copy of the project file `rel` (a WAV in .film/cache/playable, named by the file's version), or null
+ * The playable copy of the project file `rel` (a WAV in .openfilm/cache/playable, named by the file's version), or null
  * when it is not a file inside `root` or ffmpeg cannot read it.
  * @param {string} root @param {string} rel
  */
@@ -91,8 +91,8 @@ export function ownHost(req, port) {
 }
 
 /**
- * Whether the decoded path `plain` of a project folder may be served: no part of it hidden (`.film`, `.git`, `.env`,
- * `..`) or with a `:` (on Windows `name::$DATA` is the file `name`, and `.film:` the folder), and the file it names,
+ * Whether the decoded path `plain` of a project folder may be served: no part of it hidden (`.openfilm`, `.git`, `.env`,
+ * `..`) or with a `:` (on Windows `name::$DATA` is the file `name`, and `.openfilm:` the folder), and the file it names,
  * when there is one, really in the folder (not through a link out of it, but for media the person linked:
  * src/media-links.mjs) and not hidden by its real name either (on Windows `ENV~1` is the short name of `.env`).
  * @param {string} root @param {string} plain
@@ -180,11 +180,11 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     let plain = path;
     try { plain = decodeURIComponent(path); } catch { /* the folder's server refuses it */ }
     if (!servable(entry.root, plain)) { res.writeHead(404, headers).end('not found'); return; }
-    if (url.searchParams.has('film-sound')) {
+    if (url.searchParams.has('sound')) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
       const source = plain.replace(/^\/+/, '');
-      const stream = Number(url.searchParams.get('film-sound'));
-      const bounds = url.searchParams.get('film-sound-reverse');
+      const stream = Number(url.searchParams.get('sound'));
+      const bounds = url.searchParams.get('sound-reverse');
       /** @type {[number, number] | undefined} */
       let reverse;
       if (bounds !== null) {
@@ -246,7 +246,7 @@ const START_MS = 20_000;
 export async function startPages({ port, editorOrigin, secret, projects, sources = async () => [] }) {
   /** each token's folder, as given out @type {Map<string, string>} */
   const byToken = new Map();
-  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`film origin\0${id}`).digest().subarray(0, 18).toString('base64url');
+  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`pages origin\0${id}`).digest().subarray(0, 18).toString('base64url');
   /** @type {Worker | null} */
   let worker = null;
   let closing = false;

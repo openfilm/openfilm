@@ -10,7 +10,7 @@ import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Lo
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
-import { usePreviewPrefs, writePreviewPref } from 'openfilm/film';
+import { usePart } from '@/studio/parts';
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
 import { api, type StudioPrefs, type StudioVersion } from '@/api';
@@ -216,12 +216,13 @@ function NotificationsGroup() {
 
 /**
  * How the preview plays heavy footage (studio/server/proxies.mjs): from a lighter copy made in the background (a
- * proxy), and how tall that copy is; whether pages draw at the viewer's size, and whether stretches that play late are
- * rendered to play smoothly (lib/preview-prefs). Exports always read the originals and draw at full size.
+ * proxy), and how tall that copy is; then the rows of the plugin that plays a project's work (studio/parts
+ * `settings.playback`: the film's, whether pages draw at the viewer's size and stretches that play late are rendered).
+ * Exports always read the originals and draw at full size.
  */
 function PlaybackGroup() {
   const t = useT();
-  const { fitPages, renders } = usePreviewPrefs();
+  const PluginRows = usePart('settings.playback');
   const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
   React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
   if (!prefs) return null;
@@ -250,16 +251,7 @@ function PlaybackGroup() {
           )}
         />
       ) : null}
-      <SettingsItem
-        title={t('settings.advanced.fitPages')}
-        description={t('settings.advanced.fitPagesHint')}
-        control={<SettingsSwitch checked={fitPages} onChange={(on) => writePreviewPref('fitPages', on)} label={t('settings.advanced.fitPages')} />}
-      />
-      <SettingsItem
-        title={t('settings.advanced.renders')}
-        description={t('settings.advanced.rendersHint')}
-        control={<SettingsSwitch checked={renders} onChange={(on) => writePreviewPref('renders', on)} label={t('settings.advanced.renders')} />}
-      />
+      {PluginRows ? <PluginRows /> : null}
     </SettingsGroup>
   );
 }
@@ -464,17 +456,16 @@ function DeveloperSection() {
     setPrefs((was) => (was ? { ...was, ...next } : was));
     void developer?.set(next);
   };
-  const { stats } = usePreviewPrefs();
+  /* the playback rows of the plugin that plays a project's work (studio/parts `settings.developer`: the film's stats) */
+  const PluginRows = usePart('settings.developer');
   return (
     <SettingsPage note={t('settings.developer.intro')}>
       <DiagnosticsGroup />
-      <SettingsGroup title={t('settings.developer.playbackGroup')}>
-        <SettingsItem
-          title={t('settings.developer.playbackStats')}
-          description={t('settings.developer.playbackStatsHint')}
-          control={<SettingsSwitch checked={stats} onChange={(on) => writePreviewPref('stats', on)} label={t('settings.developer.playbackStats')} />}
-        />
-      </SettingsGroup>
+      {PluginRows ? (
+        <SettingsGroup title={t('settings.developer.playbackGroup')}>
+          <PluginRows />
+        </SettingsGroup>
+      ) : null}
       {developer ? (
         <SettingsGroup title={t('settings.developer.group')} footnote={t('settings.developer.where')}>
           {/* drawn once the app has said whether each is on: drawn off first, a switch slid on each time the page opened */}

@@ -10,8 +10,8 @@ test('a project is a folder Studio has (its id) or one holding a film; the one a
   t.after(() => rmSync(root, { recursive: true, force: true }));
   /* Studio's: an id, and no film yet */
   const made = join(root, 'boards');
-  mkdirSync(join(made, '.film'), { recursive: true });
-  writeFileSync(join(made, '.film', 'id'), 'abc123\n');
+  mkdirSync(join(made, '.openfilm'), { recursive: true });
+  writeFileSync(join(made, '.openfilm', 'id'), 'abc123\n');
   mkdirSync(join(made, 'notes', 'deep'), { recursive: true });
   assert.equal(isProjectFolder(made), true);
   assert.equal(projectAround(join(made, 'notes', 'deep')), made);
@@ -20,9 +20,9 @@ test('a project is a folder Studio has (its id) or one holding a film; the one a
   mkdirSync(join(cloned, 'scenes'), { recursive: true });
   writeFileSync(join(cloned, 'film.html'), '<!doctype html>');
   assert.equal(projectAround(join(cloned, 'scenes')), cloned);
-  /* a .film/ folder alone (a look at a page outside any project keeps its pictures there) is no project */
+  /* a .openfilm/ folder alone (a look at a page outside any project keeps its pictures there) is no project */
   const page = join(root, 'pages');
-  mkdirSync(join(page, '.film', 'cache'), { recursive: true });
+  mkdirSync(join(page, '.openfilm', 'cache'), { recursive: true });
   assert.equal(isProjectFolder(page), false);
   assert.equal(projectAround(page), null);
   /* nor is a plain folder */
@@ -57,7 +57,7 @@ test('what marks a project besides its id is what the installed plugins open: no
   assert.equal(isProjectFolder(cloned), true, 'a file a plugin opens makes it one');
   /* OpenFilm's own: the edit opens film.html, the canvas its board */
   delete process.env.OPENFILM_PLUGINS;
-  assert.deepEqual(projectMarks(), ['.film/canvas.json', 'film.html']);
+  assert.deepEqual(projectMarks(), ['.openfilm/canvas.json', 'film.html']);
 });
 
 test('a project in a folder a plugin says holds parts of the project around it is a part of that one, out to the outermost', (t) => {

@@ -29,7 +29,7 @@ const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
 const PAGE_SCALE = `(()=>{try{if(parent===window)return;const k=Number(new URL(parent.location.href).searchParams.get('film-dpr'));if(k>0)Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>k})}catch{}})();`;
 
 /** The film a project with none yet is previewed as: empty, at the stage's first size. */
-const NO_FILM = filmHtml({ stage: { ...DEFAULT_STAGE }, tracks: [] });
+const NO_ASSETS = filmHtml({ stage: { ...DEFAULT_STAGE }, tracks: [] });
 
 /**
  * What the film serves of the projects (pages.mjs PageSource): each folder's files, with the film's scripts in its
@@ -47,7 +47,7 @@ export function pageSource({ editorOrigin, policy }) {
       staleRevisionPage: `<!doctype html>${scripts("parent.postMessage({ source: 'openfilm-film', type: 'revision-stale' }, __EDITOR__);")}`,
       /* a project with no film yet (src/project-folder.mjs): the preview plays an empty one, which Cut fills as it
          starts the film; nothing is written. Only a project's own folder: a version's snapshot cleared is not found */
-      ...(isProjectFolder(root) ? { noFilm: NO_FILM } : {}),
+      ...(isProjectFolder(root) ? { noFilm: NO_ASSETS } : {}),
       headers: policy(),
       /* heavy footage is played from its proxy once it is made, while proxies are on, and footage the editor's browser
          does not decode whether they are or not (proxies.mjs); else from a copy made for footage a render's browser does

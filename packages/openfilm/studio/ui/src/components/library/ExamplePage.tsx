@@ -8,11 +8,10 @@ import * as React from 'react';
 import { useT } from '@/i18n';
 import { chat } from '@/studio';
 import { commandTo } from '@/studio/hub';
-import { CANVAS_FILES, claimantOf } from '@/lib/links';
 import { usePluginsOf } from '@/lib/project-plugins';
 import { openProject } from '@/lib/navigate';
 import { closePlugins } from '@/lib/plugins-window';
-import { seenExamples, sourcesApi, type Example } from '@/lib/project-sources';
+import { seenExamples, sourcesApi, type Example, type ExampleKept } from '@/lib/project-sources';
 import { ExampleDetail, type ExamplePart } from '../ExamplesGallery';
 import { GitHubDialog } from '../ProjectSources';
 import { useInSidePage } from '../SidePage';
@@ -69,26 +68,26 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
   const [getting, setGetting] = React.useState<Example | null>(null);
   const kindLabel = (c: string) => { const key = `gallery.cat.${c === 'music-video' ? 'music' : c}`; const label = t(key); return label === key ? c : label; };
   const refOf = (e: Example) => ({ kind: 'example' as const, id: e.id, title: e.title, url: e.url, ...(e.description ? { description: e.description } : {}) });
-  /* over a film (a project is open): the example, or a part of it, pointed at in its chat; how it was made asked there;
-     its canvas laid down on the film's */
+  /* over a project (one is open): the example, or a part of it, pointed at in its chat; how it was made asked there;
+     what a plugin kept of it taken into the project */
   const refer = projectId && chat.refer ? (e: Example, part: ExamplePart) => {
     void sourcesApi.exampleFolder(e.id).catch(() => {});
     chat.refer?.({ ...refOf(e), ...(part ? { start: part.from, end: part.to, ...(part.segment ? { segment: part.segment } : {}) } : {}) });
     closePlugins();
   } : undefined;
-  const explain = projectId && chat.ask ? (e: Example, canvas: boolean) => {
+  const explain = projectId && chat.ask ? (e: Example, kept: readonly ExampleKept[]) => {
     void sourcesApi.exampleFolder(e.id).catch(() => {});
-    chat.ask?.({ text: t(canvas ? 'gallery.explainAskCanvas' : 'gallery.explainAsk'), refs: [{ ...refOf(e), ...(canvas ? { canvas: true } : {}) }] });
+    const files = kept.map((k) => ({ path: k.path, plugin: k.plugin }));
+    chat.ask?.({ text: t(files.length ? 'gallery.explainAskKept' : 'gallery.explainAsk'), refs: [{ ...refOf(e), ...(files.length ? { files } : {}) }] });
     closePlugins();
   } : undefined;
-  /* its board laid down on the project's: asked of the workbench on that shows the project's board (its plugin's
-     `opens`), which brings it into the project, lays it below what the board shown has and shows itself */
+  /* what a plugin kept of it (its board) taken into the project: asked of that plugin's workbench, while it is on here,
+     which brings it in and shows itself */
   const plugins = usePluginsOf(projectId);
-  const boards = projectId ? claimantOf(CANVAS_FILES[0], plugins.flatMap((p) => (p.on && p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])),
-    plugins.flatMap((p) => (p.on && p.workbench ? [p.workbench] : []))) : null;
-  const layOnCanvas = projectId && boards ? (e: Example) => {
+  const useKept = projectId ? (e: Example, kept: ExampleKept) => {
+    if (!plugins.some((p) => p.on && p.workbench === kept.workbench)) return;
     closePlugins();
-    commandTo(boards, { type: 'lay-board', example: e.id });
+    commandTo(kept.workbench, { type: 'take-example', example: e.id });
   } : undefined;
 
   return (
@@ -96,7 +95,7 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
       {example ? (
         <ExampleDetail key={example.id} example={example} categoryLabel={kindLabel} {...(inPage ? {} : { onBack })}
           onStart={(e) => setGetting(e)}
-          {...(refer ? { onReference: refer } : {})} {...(layOnCanvas ? { onUseCanvas: layOnCanvas } : {})} {...(explain ? { onExplain: explain } : {})}
+          {...(refer ? { onReference: refer } : {})} {...(useKept ? { onUseKept: useKept } : {})} {...(explain ? { onExplain: explain } : {})}
           description={<FilmDescription id={example.id} title={example.title} />} />
       ) : (
         <p role="status" className="py-14 text-center text-[13px] text-[var(--text-muted)]" data-community-example-page={id}>{examples ? t('gallery.empty') : t('gallery.loading')}</p>

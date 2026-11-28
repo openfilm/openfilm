@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Gauge, Repeat } from 'lucide-react';
 import { useKeyHint, useT } from 'openfilm/studio/react';
-import { mediaButton, PLAYBACK_SPEEDS, SpeedFace, speedStep, speedText } from 'openfilm/film';
+import { mediaButton, PLAYBACK_SPEEDS, SpeedFace, speedStep, speedText } from '@openfilm/film/page';
 import { Tooltip } from 'openfilm/studio/ui';
 
 export type PlaybackSettings = {
@@ -55,13 +55,13 @@ export function PlaybackMenu({ size, disabled, settings }: {
   }, [anchor]);
 
   const { loop, ranged, onLoop, speed, onSpeed } = settings;
-  const loopLabel = t(ranged ? 'viewer.loopRange' : 'viewer.loopFilm');
+  const loopLabel = t(ranged ? 'plugin.cut.viewer.loopRange' : 'plugin.cut.viewer.loopFilm');
   const keep = (e: React.MouseEvent) => e.preventDefault();
   const icon = (Icon: typeof Repeat) => <span className="of-menu-icon"><Icon aria-hidden /></span>;
 
   return <>
-    <Tooltip label={t('viewer.playback')}>
-      <button ref={button} type="button" disabled={disabled} className={mediaButton(Boolean(anchor) || loop || speed !== 1, size)} aria-label={t('viewer.playback')}
+    <Tooltip label={t('plugin.cut.viewer.playback')}>
+      <button ref={button} type="button" disabled={disabled} className={mediaButton(Boolean(anchor) || loop || speed !== 1, size)} aria-label={t('plugin.cut.viewer.playback')}
         aria-haspopup="dialog" aria-expanded={!!anchor} aria-controls={anchor ? id : undefined}
         data-viewer-loop={loop ? '1' : '0'} data-viewer-speed={speed}
         /* no focus on click: the next Space would land on this button instead of playing */
@@ -75,9 +75,9 @@ export function PlaybackMenu({ size, disabled, settings }: {
       </button>
     </Tooltip>
     {/* the popup menu (globals.css .of-menu) */}
-    {anchor && createPortal(<div ref={panel} id={id} role="dialog" aria-label={t('viewer.playback')}
+    {anchor && createPortal(<div ref={panel} id={id} role="dialog" aria-label={t('plugin.cut.viewer.playback')}
       style={anchor} className="of-menu fixed z-[110] w-60">
-      <div className="of-menu-header">{t('viewer.playback')}</div>
+      <div className="of-menu-header">{t('plugin.cut.viewer.playback')}</div>
       <button type="button" role="switch" aria-checked={loop} onClick={onLoop} onMouseDown={keep} data-playback="loop" className="of-menu-item">
         {icon(Repeat)}
         <span className="min-w-0 flex-1 truncate">{loopLabel}</span>
@@ -89,9 +89,9 @@ export function PlaybackMenu({ size, disabled, settings }: {
       </button>
       <div className="flex min-h-[var(--menu-row-h)] items-center gap-[var(--menu-gap)] px-[var(--menu-row-px)]">
         {icon(Gauge)}
-        <span className="flex-1">{t('viewer.speed')}</span>
+        <span className="flex-1">{t('plugin.cut.viewer.speed')}</span>
       </div>
-      <SpeedRow label={t('viewer.speed')} speed={speed} onSpeed={onSpeed} keep={keep} />
+      <SpeedRow label={t('plugin.cut.viewer.speed')} speed={speed} onSpeed={onSpeed} keep={keep} />
     </div>, document.body)}
   </>;
 }

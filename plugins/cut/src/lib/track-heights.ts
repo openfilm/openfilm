@@ -1,10 +1,10 @@
 /**
  * Track heights: how tall each track is drawn on the timeline, set by dragging the bottom edge of its head or picked
- * small / medium / large from its menu. Studio's own, per project (`.film/settings.json` `trackHeights`), each with
+ * small / medium / large from its menu. Studio's own, per project (`.openfilm/settings.json` `trackHeights`), each with
  * the clips its track had then, so it stays with its track when tracks move (see lib/timeline-nav placeSaved).
  */
 import { placeSaved, type ClipsOf } from './timeline-nav.ts';
-import type { TimelineLaneKind } from 'openfilm/film';
+import type { TimelineLaneKind } from '@openfilm/film/page';
 
 export type SavedTrackHeight = { height: number; index: number; clips: string[] };
 

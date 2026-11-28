@@ -488,7 +488,7 @@ export async function addLibraryAsset(
 /** What of the library one film has taken (its project's id): each library file's place, and the film's files it became
  * there (the Library page marks the first "In this film"; the chat's Assets marks the second "Library").
  * @param {unknown} projectId */
-export async function filmAssets(projectId) {
+export async function projectAssets(projectId) {
   const project = (await listProjects()).find((p) => p.id === projectId && !p.missing);
   if (!project) return { items: [] };
   const catalog = await readCatalog();

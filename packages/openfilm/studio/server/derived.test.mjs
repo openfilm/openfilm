@@ -69,12 +69,12 @@ test('poster and frames are JPEG, cached until the file changes', { skip: !hasFf
   const jpeg = await poster(root, 'assets/clip.mp4');
   assert.deepEqual([...jpeg.subarray(0, 2)], [0xff, 0xd8]);
   await frame(root, 'assets/clip.mp4', 1500, 160);
-  assert.equal(readdirSync(join(root, '.film', 'cache', 'frames')).length, 1);
+  assert.equal(readdirSync(join(root, '.openfilm', 'cache', 'frames')).length, 1);
   await frame(root, 'assets/clip.mp4', 1500, 160);
-  assert.equal(readdirSync(join(root, '.film', 'cache', 'frames')).length, 1, 'the second ask is the cache');
+  assert.equal(readdirSync(join(root, '.openfilm', 'cache', 'frames')).length, 1, 'the second ask is the cache');
   utimesSync(join(root, 'assets', 'clip.mp4'), new Date(), new Date(Date.now() + 5000));
   await frame(root, 'assets/clip.mp4', 1500, 160);
-  assert.equal(readdirSync(join(root, '.film', 'cache', 'frames')).length, 2, 'a changed file is worked out again');
+  assert.equal(readdirSync(join(root, '.openfilm', 'cache', 'frames')).length, 2, 'a changed file is worked out again');
 });
 
 test('a frame is cut from a lighter copy of the file when there is one, and from the file itself when that cannot be read', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
@@ -112,7 +112,7 @@ test('a video\'s strip: pictures from all along it in one image, from its key fr
   assert.deepEqual((await strip(root, 'assets/keys.mp4')).index, made.index);
   assert.equal(statSync(made.picture).mtimeMs, before);
   /* its index cut short (a disk that filled): the strip is made again, not refused for ever */
-  const list = join(root, '.film', 'cache', 'strips', readdirSync(join(root, '.film', 'cache', 'strips')).find((name) => name.endsWith('.json')));
+  const list = join(root, '.openfilm', 'cache', 'strips', readdirSync(join(root, '.openfilm', 'cache', 'strips')).find((name) => name.endsWith('.json')));
   writeFileSync(list, '{"cols":12,');
   assert.deepEqual((await strip(root, 'assets/keys.mp4')).index, made.index);
 });
@@ -202,7 +202,7 @@ test('a picture file\'s poster is the picture itself, small: a JPEG\'s too, turn
   /* a file that is no picture has no poster, and none is kept for it */
   writeFileSync(join(root, 'assets', 'broken.jpg'), 'not a picture');
   await assert.rejects(poster(root, 'assets/broken.jpg'));
-  assert.ok(readdirSync(join(root, '.film', 'cache', 'posters')).every((name) => statSync(join(root, '.film', 'cache', 'posters', name)).size > 0));
+  assert.ok(readdirSync(join(root, '.openfilm', 'cache', 'posters')).every((name) => statSync(join(root, '.openfilm', 'cache', 'posters', name)).size > 0));
 });
 
 test('waveform: loud where the tone is, silent after', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
@@ -299,7 +299,7 @@ test('a file\'s sound for the editor is small and in step: a video\'s AAC kept a
   execFileSync('ffmpeg', ['-v', 'error', ...beep, '-t', '3', at('music.mp3')]);
 
   const long = await soundOf(root, 'assets/long.mp4');
-  assert.match(String(long), /\.film[\\/]cache[\\/]audio[\\/]\w+\.m4a$/);
+  assert.match(String(long), /\.openfilm[\\/]cache[\\/]audio[\\/]\w+\.m4a$/);
   assert.ok(statSync(String(long)).size < statSync(at('long.mp4')).size / 10, 'a small part of the video');
   assert.equal(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-of', 'csv=p=0', String(long)], { encoding: 'utf8' }).trim(), 'aac,audio');
   assert.ok(Math.abs(onset(String(long)) - onset(at('long.mp4'))) < 0.003, 'the copy is in step with the video');
@@ -313,10 +313,10 @@ test('a file\'s sound for the editor is small and in step: a video\'s AAC kept a
   assert.equal(await soundOf(root, 'assets/music.mp3'), at('music.mp3'), 'a small compressed sound is played as it is');
   assert.equal(await soundOf(root, 'assets/mute.mp4'), null, 'no sound in it');
 
-  const made = readdirSync(join(root, '.film', 'cache', 'audio')).sort();
+  const made = readdirSync(join(root, '.openfilm', 'cache', 'audio')).sort();
   assert.equal(made.length, 3);
   await soundOf(root, 'assets/long.mp4');
-  assert.deepEqual(readdirSync(join(root, '.film', 'cache', 'audio')).sort(), made, 'asked again: the copy made');
+  assert.deepEqual(readdirSync(join(root, '.openfilm', 'cache', 'audio')).sort(), made, 'asked again: the copy made');
   await assert.rejects(soundOf(root, 'assets/none.mp4'), (e) => e instanceof MediaError && e.status === 404);
 });
 

@@ -15,13 +15,13 @@ beforeEach(() => {
   delete process.env.OPENFILM_SHARED_HOME;
 });
 
-test('opening a new folder makes it a project: .film/ with an id, kept out of git; no film until one is written', async () => {
+test('opening a new folder makes it a project: .openfilm/ with an id, kept out of git; no film until one is written', async () => {
   const p = await openProject(join(scratch, 'Launch'));
   assert.equal(p.name, 'Launch');
   assert.equal(existsSync(join(p.path, 'film.html')), false, 'the edit writes the film as it starts it');
   assert.equal(p.missing, false, 'a project with no film yet is no missing one');
-  assert.equal(readFileSync(join(p.path, '.film', 'id'), 'utf8').trim(), p.id);
-  assert.equal(readFileSync(join(p.path, '.film', '.gitignore'), 'utf8'), '*\n');
+  assert.equal(readFileSync(join(p.path, '.openfilm', 'id'), 'utf8').trim(), p.id);
+  assert.equal(readFileSync(join(p.path, '.openfilm', '.gitignore'), 'utf8'), '*\n');
 });
 
 test('an existing film.html is never touched, and reopening keeps the id and moves it to the top', async () => {
@@ -63,7 +63,7 @@ test('a damaged project index recovers the linked project and preserves the dama
   assert.deepEqual((await listProjects()).map(p => p.id), [project.id, external.id]);
   const oldIndex = readdirSync(process.env.OPENFILM_HOME).find(name => name.endsWith('.damaged'));
   assert.equal(readFileSync(join(process.env.OPENFILM_HOME, oldIndex), 'utf8'), corrupted);
-  assert.ok(existsSync(join(external.path, '.film', 'id')));
+  assert.ok(existsSync(join(external.path, '.openfilm', 'id')));
 
   rmSync(path);
   assert.deepEqual((await listProjects()).map(p => p.id), [project.id, external.id]);
@@ -86,13 +86,13 @@ test('duplicate creates an independent edit in the same project group with a uni
     'film.html': '{"stage":{"w":1920,"h":1080},"tracks":[]}',
     'assets/take.wav': 'original media',
     'parts/shot/film.html': 'compound edit',
-    '.film/settings.json': '{"fps":25}',
-    '.film/subtitles.json': '{}',
-    '.film/markers.json': '[]',
-    '.film/canvases/alt.json': '{}',
-    '.film/cover.png': 'cover',
+    '.openfilm/settings.json': '{"fps":25}',
+    '.openfilm/subtitles.json': '{}',
+    '.openfilm/markers.json': '[]',
+    '.openfilm/canvases/alt.json': '{}',
+    '.openfilm/cover.png': 'cover',
   };
-  const excluded = ['.git/config', '.film/cache/frame.png', '.film/history/index', '.film/chat/session.json', '.film/logs/log', 'parts/shot/.film/id'];
+  const excluded = ['.git/config', '.openfilm/cache/frame.png', '.openfilm/history/index', '.openfilm/chat/session.json', '.openfilm/logs/log', 'parts/shot/.openfilm/id'];
   for (const [name, value] of [...Object.entries(contents), ...excluded.map((name) => [name, 'original only'])]) {
     const path = join(source.path, name);
     mkdirSync(join(path, '..'), { recursive: true });
@@ -102,7 +102,7 @@ test('duplicate creates an independent edit in the same project group with a uni
      the rest where it is not the project's work */
   const footage = Buffer.alloc(3 * 2 ** 20, 0x5a);
   writeFileSync(join(source.path, 'assets/footage.mov'), footage);
-  writeFileSync(join(source.path, '.film/cache/seek-copy.mp4'), footage);
+  writeFileSync(join(source.path, '.openfilm/cache/seek-copy.mp4'), footage);
   writeFileSync(join(source.path, '.git/pack.bin'), footage);
 
   const [a, b] = await Promise.all([duplicateProject(source.id, 'Launch 副本'), duplicateProject(source.id, 'Launch 副本')]);
@@ -112,12 +112,12 @@ test('duplicate creates an independent edit in the same project group with a uni
   for (const copy of [a, b]) {
     assert.equal(copy.folderId, group.id);
     assert.equal(copy.path, join(realpathSync(process.env.OPENFILM_LIBRARY), copy.name));
-    assert.equal(readFileSync(join(copy.path, '.film/id'), 'utf8').trim(), copy.id);
+    assert.equal(readFileSync(join(copy.path, '.openfilm/id'), 'utf8').trim(), copy.id);
     assert.equal(readFileSync(join(copy.path, 'film.html'), 'utf8'), film);
     for (const [name, value] of Object.entries(contents)) assert.equal(readFileSync(join(copy.path, name), 'utf8'), value);
     for (const name of excluded) assert.equal(existsSync(join(copy.path, name)), false, name);
     assert.ok(readFileSync(join(copy.path, 'assets/footage.mov')).equals(footage), 'its footage, whole');
-    for (const name of ['.film/cache/seek-copy.mp4', '.git/pack.bin']) assert.equal(existsSync(join(copy.path, name)), false, name);
+    for (const name of ['.openfilm/cache/seek-copy.mp4', '.git/pack.bin']) assert.equal(existsSync(join(copy.path, name)), false, name);
   }
   writeFileSync(join(a.path, 'film.html'), 'edited copy');
   writeFileSync(join(a.path, 'assets/take.wav'), 'edited media');
@@ -176,7 +176,7 @@ test('a failed duplicate leaves the library and source untouched', { skip: proce
   rmSync(join(source.path, 'film.html'));
   const copy = await duplicateProject(source.id);
   assert.equal(existsSync(join(copy.path, 'film.html')), false);
-  assert.equal(readFileSync(join(copy.path, '.film', 'id'), 'utf8').trim(), copy.id);
+  assert.equal(readFileSync(join(copy.path, '.openfilm', 'id'), 'utf8').trim(), copy.id);
   rmSync(source.path, { recursive: true });
   await assert.rejects(duplicateProject(source.id), (e) => e.status === 410);
 });
@@ -222,7 +222,7 @@ test('renaming a project renames its folder; a taken name is refused', async () 
   await openProject(join(scratch, 'taken'));
   const renamed = await renameProject(p.id, 'Launch / v2');
   assert.equal(renamed.name, 'Launch v2');
-  assert.ok(existsSync(join(scratch, 'Launch v2', '.film', 'id')) && !existsSync(join(scratch, 'draft')));
+  assert.ok(existsSync(join(scratch, 'Launch v2', '.openfilm', 'id')) && !existsSync(join(scratch, 'draft')));
   await assert.rejects(renameProject(p.id, 'taken'), (e) => e instanceof ProjectError && e.status === 409 && /"taken" is taken/.test(e.message));
   /* spaces stay as typed (only what a file system refuses goes), as media names keep them */
   assert.equal((await renameProject(p.id, ' My  Film ✨ 日本 ')).name, 'My  Film ✨ 日本');
@@ -276,7 +276,7 @@ test('forgetting a project leaves its folder; a deleted folder shows as missing'
   const p = await openProject(join(scratch, 'keep'));
   await forgetProject(p.id);
   assert.equal((await listProjects()).length, 0);
-  assert.ok(existsSync(join(p.path, '.film', 'id')));
+  assert.ok(existsSync(join(p.path, '.openfilm', 'id')));
   const q = await openProject(join(scratch, 'gone'));
   (await import('node:fs')).rmSync(q.path, { recursive: true });
   assert.equal((await listProjects()).find((x) => x.id === q.id).missing, true);
@@ -347,7 +347,7 @@ test('opened only when it is a project already (create false): a folder that is 
   const empty = join(scratch, 'plain');
   mkdirSync(empty);
   await assert.rejects(openProject(empty, { create: false }), (e) => e instanceof ProjectError && e.code === 'not-project');
-  assert.ok(!existsSync(join(empty, '.film')) && !existsSync(join(empty, 'film.html')));
+  assert.ok(!existsSync(join(empty, '.openfilm')) && !existsSync(join(empty, 'film.html')));
   await assert.rejects(openProject(join(scratch, 'nowhere'), { create: false }), (e) => e.code === 'not-found');
   assert.ok(!existsSync(join(scratch, 'nowhere')));
   writeFileSync(join(empty, 'film.html'), '<!doctype html>');
@@ -373,13 +373,13 @@ test('a moved project is located: same id and place in the list, its history wit
   assert.equal(found.missing, false);
   assert.equal(found.path, realpathSync(join(scratch, 'moved', 'after')));
   assert.deepEqual((await listProjects()).map((x) => x.id), [other.id, p.id], 'its place in the list stays');
-  /* a folder that lost its .film/id (copied without it) gets the project's */
+  /* a folder that lost its .openfilm/id (copied without it) gets the project's */
   const q = await openProject(join(scratch, 'q'));
   writeFileSync(join(q.path, 'film.html'), '<!doctype html>');
   renameSync(q.path, join(scratch, 'q2'));
-  (await import('node:fs')).rmSync(join(scratch, 'q2', '.film'), { recursive: true });
+  (await import('node:fs')).rmSync(join(scratch, 'q2', '.openfilm'), { recursive: true });
   await locateProject(q.id, join(scratch, 'q2'));
-  assert.equal(readFileSync(join(scratch, 'q2', '.film', 'id'), 'utf8').trim(), q.id);
+  assert.equal(readFileSync(join(scratch, 'q2', '.openfilm', 'id'), 'utf8').trim(), q.id);
   assert.equal((await openProject(join(scratch, 'q2'))).id, q.id, 'opened again, it is the same project');
 });
 
@@ -407,7 +407,7 @@ test('the list shows every project in the library, made in Studio or not; plain 
   const names = (await listProjects()).map((p) => p.name).sort();
   assert.deepEqual(names, ['By agent', 'Made']);
   const found = (await listProjects()).find((p) => p.name === 'By agent');
-  assert.equal(readFileSync(join(found.path, '.film', 'id'), 'utf8').trim(), found.id, 'it has an id, the same at the next listing');
+  assert.equal(readFileSync(join(found.path, '.openfilm', 'id'), 'utf8').trim(), found.id, 'it has an id, the same at the next listing');
   assert.equal((await projectById(made.id)).name, 'Made');
 });
 

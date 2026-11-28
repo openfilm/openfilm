@@ -4,7 +4,7 @@
  */
 import type React from 'react';
 import { useT } from 'openfilm/studio/react';
-import { formatTimecode, FullscreenButton, Icon, mediaButton, PATH_PAUSE, PATH_PLAY, useTimecodeFps } from 'openfilm/film';
+import { formatTimecode, FullscreenButton, Icon, mediaButton, PATH_PAUSE, PATH_PLAY, useTimecodeFps } from '@openfilm/film/page';
 import { LiveText, type PlaybackClock } from './LiveTime';
 import { PlaybackMenu, type PlaybackSettings } from './PlaybackMenu';
 import { Tooltip } from 'openfilm/studio/ui';
@@ -59,7 +59,7 @@ export function ViewerBar({
         </span>
         {meters}
       </div>
-      <Tooltip label={playing ? t('viewer.pause') : t('viewer.play')} action="play-pause">
+      <Tooltip label={playing ? t('plugin.cut.viewer.pause') : t('plugin.cut.viewer.play')} action="play-pause">
         <button
           type="button"
           onClick={() => { if (playable) onPlayPause(); }}
@@ -67,7 +67,7 @@ export function ViewerBar({
           /* no focus on click: the next Space would land on the button and draw a focus ring; Tab focus is kept */
           onMouseDown={(e) => e.preventDefault()}
           className={mediaButton(false, MEDIA_ICON)}
-          aria-label={playing ? t('viewer.pause') : t('viewer.play')}
+          aria-label={playing ? t('plugin.cut.viewer.pause') : t('plugin.cut.viewer.play')}
         >
           <Icon d={playing ? PATH_PAUSE : PATH_PLAY} size={MEDIA_ICON} />
         </button>
@@ -78,7 +78,7 @@ export function ViewerBar({
           <PlaybackMenu settings={playback} disabled={!playable} size={MEDIA_ICON} />
         ) : null}
         {onFullscreen ? (
-          <FullscreenButton label={t('viewer.fullscreen')} action="preview-fullscreen" size={MEDIA_ICON} disabled={!playable} onClick={() => { if (playable) onFullscreen(); }} />
+          <FullscreenButton label={t('plugin.cut.viewer.fullscreen')} action="preview-fullscreen" size={MEDIA_ICON} disabled={!playable} onClick={() => { if (playable) onFullscreen(); }} />
         ) : null}
       </div>
     </div>

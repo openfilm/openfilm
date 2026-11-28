@@ -9,7 +9,7 @@
  * Pure: no React, no DOM, so `node --test` runs it.
  */
 
-import type { FilmOverride } from 'openfilm/film';
+import type { FilmOverride } from '@openfilm/film/page';
 import { nextOverrides, overrideOf } from './film-overrides.ts';
 
 /** What the page said: its custom properties and its words, each as it is now. */

@@ -84,6 +84,22 @@ function workbenches(): Map<string, { src: string; withPage: boolean }> {
 }
 
 /**
+ * The libraries' page sides, as shared modules: a plugin whose manifest says `library` and whose package exports a
+ * `./page` (its page side, as npm names a package's part) is named so in the page (`@openfilm/film/page`), built from
+ * what that export says for a browser. Read from the plugins themselves, as the workbenches are; Node and TypeScript
+ * read the same name from the package.
+ */
+function libraries(): Record<string, [string, string]> {
+  return Object.fromEntries(readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
+    if (openfilmOf(join(PLUGINS, e.name))?.library !== true) return [];
+    const pkg = readJson(join(PLUGINS, e.name, 'package.json'));
+    const page = (pkg?.exports as Record<string, unknown> | undefined)?.['./page'];
+    const browser = typeof page === 'string' ? page : (page as Record<string, unknown> | undefined)?.browser;
+    return typeof pkg?.name === 'string' && typeof browser === 'string' ? [[`${pkg.name}/page`, [`library-${e.name}`, join(PLUGINS, e.name, browser)]]] : [];
+  }));
+}
+
+/**
  * The modules the page names for any plugin's element (plugins/README.md), each an entry of its own:
  * Studio's public interface (`openfilm/studio`, and its React layer), and the page's own React, so an element drawn
  * with React draws with the same one. Name in the import map → [the entry's name, its source].
@@ -93,11 +109,11 @@ const SHARED: Record<string, [string, string]> = {
   'openfilm/studio/react': ['studio-react', at('./src/studio/react.ts')],
   /* Studio's own controls for an element drawn with React (Tooltip…) */
   'openfilm/studio/ui': ['studio-ui', at('./src/studio/ui.ts')],
-  /* the editor's services a library's page side builds on, none of which shows a film (the film library's takes only these) */
+  /* the editor's services a library's page side builds on (what it takes of the editor at run time) */
   'openfilm/studio/base': ['studio-base', at('./src/studio/base.ts')],
-  /* the film library's page side (plugins/film/src), for a workbench that plays or changes a film, and for the editor's
-     own code that shows one: it is reached by this name alone */
-  'openfilm/film': ['film', at('../../../../plugins/film/src/index.ts')],
+  /* each library's page side (a plugin whose manifest says `library`): `<its package>/page`, for the plugins that
+     build on it (the film library's, `@openfilm/film/page`, for a workbench that plays or changes a film) */
+  ...libraries(),
   /* what making media with a model is asked (lib/make): Node loads the same module by this name (the package's ./make) */
   'openfilm/make': ['make', at('./src/lib/make.ts')],
   /* how a film's pictures are graded (src/color): Cut's adjustments, a grading plugin's, a worker, Node alike */
@@ -125,7 +141,7 @@ export function workbenchImportMap(): Plugin {
     enforce: 'pre',
     /* a workbench in its plugin's folder imports Studio by the names the import map has (`openfilm/studio`…): built
        with the page, each is the shared entry itself, so the page and the workbench share one */
-    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : id.startsWith('openfilm/') && SHARED[id] ? SHARED[id][1] : null),
+    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : SHARED[id] && !SHARED[id][1].startsWith(PAGE_COPY) ? SHARED[id][1] : null),
     load: (id) => (id.startsWith(`\0${PAGE_COPY}`) ? pageCopy(id.slice(PAGE_COPY.length + 1)) : null),
     transformIndexHtml: {
       order: 'post',

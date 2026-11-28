@@ -5,7 +5,7 @@
  * marker, one every few seconds) only fill the list; the person adds, moves and removes frames from there. What was
  * picked is kept per project in this browser, so the dialog opens on it next time.
  */
-import { FILM_DOC_FILE, frameAt, frameMs } from 'openfilm/film';
+import { FILM_DOC_FILE, frameAt, frameMs } from '@openfilm/film/page';
 
 export type MomentsKind = 'images' | 'slides' | 'frames';
 

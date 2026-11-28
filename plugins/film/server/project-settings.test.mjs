@@ -22,7 +22,7 @@ test('settings are read field by field: what is not one is left out', () => {
   assert.deepEqual(parseProjectSettings(null), {});
 });
 
-test('a project keeps its settings in .film/settings.json; null takes one away', async () => {
+test('a project keeps its settings in .openfilm/settings.json; null takes one away', async () => {
   const root = folder();
   try {
     assert.deepEqual(await readProjectSettings(root), {}, 'none yet');
@@ -36,7 +36,7 @@ test('a project keeps its settings in .film/settings.json; null takes one away',
     await assert.rejects(patchProjectSettings(root, { motionBlur: { ...motionBlur, samples: 1.5 } }), /motionBlur/);
     assert.deepEqual((await readProjectSettings(root)).motionBlur, motionBlur, 'refusing a bad sample count keeps the prior settings');
     /* a file written wrong reads as no settings */
-    mkdirSync(join(root, '.film'), { recursive: true });
+    mkdirSync(join(root, '.openfilm'), { recursive: true });
     writeFileSync(join(root, PROJECT_SETTINGS_FILE), '{ not json');
     assert.deepEqual(await readProjectSettings(root), {});
   } finally {

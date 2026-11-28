@@ -41,7 +41,7 @@ test('one id for what a link names, however it is written', () => {
   assert.equal(referenceId('./film.html#t=1'), 'film.html#t=1');
   assert.equal(referenceId('assets/a.mp4#'), 'assets/a.mp4');
   assert.ok(sameReference({ id: referenceId('film.html#s3') }, { id: 'film.html#s3' }));
-  assert.ok(referenceLinkOk('.film/canvas.json#n7') && !referenceLinkOk('../out.txt'));
+  assert.ok(referenceLinkOk('.openfilm/canvas.json#n7') && !referenceLinkOk('../out.txt'));
 });
 
 test('a link no plugin describes is a plain reference: its file, its moment or stretch, its part of the picture', () => {
@@ -50,6 +50,6 @@ test('a link no plugin describes is a plain reference: its file, its moment or s
   assert.deepEqual([stretch.kind, stretch.label, stretch.detail, stretch.icon, stretch.facts], ['range', 'a.mp4', '0:03.0–0:06.0', 'brackets', 'assets/a.mp4 · 3.000–6.000 s']);
   const part = plainReference('film.html#t=12.5&xywh=640,200,320,180')!;
   assert.deepEqual([part.kind, part.icon, part.facts], ['region', 'crop', 'film.html · at 12.500 s · part x=640 y=200 w=320 h=180']);
-  assert.deepEqual([plainReference('.film/canvas.json#n7')!.label, plainReference('.film/canvas.json#n7')!.kind], ['n7', 'thing']);
+  assert.deepEqual([plainReference('.openfilm/canvas.json#n7')!.label, plainReference('.openfilm/canvas.json#n7')!.kind], ['n7', 'thing']);
   assert.equal(plainReference('https://example.com'), null);
 });

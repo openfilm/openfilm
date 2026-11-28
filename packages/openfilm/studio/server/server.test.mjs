@@ -203,11 +203,11 @@ test('read, edit by id, and a stale edit on a clip the agent removed comes back 
 
 test('a project\'s event stream reports the agent writing film.html', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Watch') } })).json();
-  const events = collect(`/api/projects/${project.id}/events`, (e) => e.some((x) => x.type === 'film'));
+  const events = collect(`/api/projects/${project.id}/events`, (e) => e.some((x) => x.type === 'followed' && x.rev));
   await new Promise((r) => setTimeout(r, 600));
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [] }));
   const got = await events;
-  assert.ok(got.find((e) => e.type === 'film').rev);
+  assert.ok(got.find((e) => e.type === 'followed' && !e.missing).rev);
 });
 
 test('rename refreshes only its open pages, including writes still waiting to settle', { timeout: 10_000 }, async () => {
@@ -235,7 +235,7 @@ test('rename refreshes only its open pages, including writes still waiting to se
       if (text) writeFileSync(join(current.project.path, 'film.html'), text);
       const previous = current.project.path;
       const renamed = (await (await api(`/api/projects/${project.id}`, { method: 'PATCH', body: { name } })).json()).project;
-      const refreshed = () => pages.every(({ events }) => ['project', 'film', 'files', 'history'].every((type) => events.some((e) => e.type === type)));
+      const refreshed = () => pages.every(({ events }) => ['project', 'followed', 'files', 'history'].every((type) => events.some((e) => e.type === type)));
       for (const end = Date.now() + 4000; !refreshed() && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
       assert.ok(refreshed(), 'both existing sockets refresh without another write or reconnect');
       current = await (await api(`/api/projects/${project.id}`)).json();
@@ -244,7 +244,7 @@ test('rename refreshes only its open pages, including writes still waiting to se
       if (text) assert.deepEqual(current.doc.stage, { w: 800, h: 450 });
       else assert.equal(current.rev, before.rev, 'unchanged films still refresh the project path');
       for (const { events } of pages) {
-        assert.ok(events.some((e) => e.type === 'film' && e.rev === ''), 'a forced refresh bypasses the editor’s unchanged-revision filter');
+        assert.ok(events.some((e) => e.type === 'followed' && e.rev === ''), 'a forced refresh bypasses the editor’s unchanged-revision filter');
         assert.deepEqual(events.find((e) => e.type === 'project').project, renamed);
       }
       assert.deepEqual(unaffected.events, [], 'a different open project never refreshes');
@@ -359,7 +359,7 @@ test('an open project keeps film, file, history and export events after rename w
     events.length = 0;
     writeFileSync(join(renamed.path, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [] }));
     writeFileSync(join(renamed.path, 'scene.html'), '<p>after rename</p>');
-    await waitFor((e) => e.type === 'film' && e.rev, 'the existing socket sees the new film revision');
+    await waitFor((e) => e.type === 'followed' && e.rev, 'the existing socket sees the new film revision');
     await waitFor((e) => e.type === 'files' && e.paths?.includes('scene.html'), 'the existing socket sees new files');
     const saved = await api(`/api/projects/${project.id}/history/save`, { method: 'POST', body: { name: 'After rename' } });
     assert.equal(saved.status, 200);
@@ -488,12 +488,12 @@ test('media linked in the media pane is served to the film; a link a project bri
   assert.deepEqual((await (await api(`/api/projects/${project.id}/files`)).json()).links['assets/take.wav'], undefined);
 });
 
-test('the film origin serves a project\'s files, with ranges, never .film/, and pages get the film clock', async () => {
+test('the film origin serves a project\'s files, with ranges, never .openfilm/, and pages get the film clock', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Pages') } })).json();
   writeFileSync(join(project.path, 'scene.html'), '<!doctype html><html><head><title>x</title><script>window.mine=1</script></head></html>');
   writeFileSync(join(project.path, 'tone.wav'), '0123456789');
   const { folder } = await (await api(`/api/projects/${project.id}`)).json();
-  assert.ok(folder.startsWith(studio.filmOrigin));
+  assert.ok(folder.startsWith(studio.pagesOrigin));
 
   const page = await fetch(`${folder}scene.html`);
   const html = await page.text();
@@ -508,10 +508,10 @@ test('the film origin serves a project\'s files, with ranges, never .film/, and 
   assert.equal(await tail.text(), '789');
   assert.equal((await fetch(`${folder}tone.wav`, { headers: { range: 'bytes=20-' } })).status, 416);
 
-  assert.equal((await fetch(`${folder}.film/id`)).status, 404);
+  assert.equal((await fetch(`${folder}.openfilm/id`)).status, 404);
   assert.equal((await fetch(`${folder}%2efilm/id`)).status, 404, 'an escaped dot is the same folder');
   assert.equal((await fetch(`${folder}.FILM/id`)).status, 404, 'and so is another case, on a disk that ignores it');
-  assert.equal((await fetch(`${folder}.film.%20/id`)).status, 404, 'and the trailing dots and spaces Windows drops');
+  assert.equal((await fetch(`${folder}.openfilm.%20/id`)).status, 404, 'and the trailing dots and spaces Windows drops');
   assert.ok([400, 404].includes((await fetch(`${folder}assets%5C..%5C.film%5Cid`)).status), 'a backslash is never a separator in an address');
   /* a link the project brings that leads out of it (to any of the person's files) is not followed (links need
      Developer Mode on Windows: there the rest of the test stands) */
@@ -526,7 +526,7 @@ test('the film origin serves a project\'s files, with ranges, never .film/, and 
   assert.equal((await fetch(`${folder}%E0%A4%A`)).status, 400);
   assert.equal((await fetch(`${folder}tone.wav`)).status, 200);
   assert.equal((await fetch(`${folder}../Edit/film.html`)).status, 404);
-  assert.equal((await fetch(`${studio.filmOrigin}/p/not-a-token/film.html`)).status, 404);
+  assert.equal((await fetch(`${studio.pagesOrigin}/p/not-a-token/film.html`)).status, 404);
   assert.equal((await fetch(`${folder}film.html`, { method: 'POST' })).status, 405);
   /* the film is played by the timeline, which Studio drives */
   const played = await (await fetch(`${folder}film.html`)).text();
@@ -627,7 +627,7 @@ test('history previews play saved files and media on the film origin without cha
   writeFileSync(join(project.path, 'film.html'), film(800));
   writeFileSync(join(project.path, 'title.html'), '<!-- saved title --><img src="cover.png">');
   writeFileSync(join(project.path, 'cover.png'), 'saved image bytes');
-  writeFileSync(join(project.path, '.film', 'settings.json'), '{"fps":24}');
+  writeFileSync(join(project.path, '.openfilm', 'settings.json'), '{"fps":24}');
   const { commit: first } = await (await history('/save', { message: 'First' })).json();
   writeFileSync(join(project.path, 'film.html'), film(1200));
   writeFileSync(join(project.path, 'cover.png'), 'new image bytes');
@@ -641,7 +641,7 @@ test('history previews play saved files and media on the film origin without cha
   assert.equal(preview.folder, (await two.json()).folder, 'concurrent requests share the complete snapshot');
   assert.deepEqual(preview.doc.stage, { w: 800, h: 450 });
   assert.deepEqual(preview.missing, []);
-  assert.equal(new URL(preview.folder).origin, studio.filmOrigin, 'film code runs apart from the editor');
+  assert.equal(new URL(preview.folder).origin, studio.pagesOrigin, 'film code runs apart from the editor');
   assert.match(await (await fetch(`${preview.folder}title.html`)).text(), /saved title/);
   assert.equal(await (await fetch(`${preview.folder}cover.png`)).text(), 'saved image bytes', 'same-name media comes from the selected version');
   assert.equal((await fetch(`${preview.folder}%2efilm/settings.json`)).status, 404, 'snapshot internals stay private');
@@ -707,8 +707,8 @@ test('a project without film.html is one all the same: it opens and says so, its
   assert.equal(opened.status, 200);
   assert.equal((await opened.json()).filmMissing, true);
   assert.equal((await api(`/api/projects/${project.id}/opened`, { method: 'POST' })).status, 200);
-  const told = await collect(`/api/projects/${project.id}/events`, (events) => events.some((e) => e.type === 'film-missing'));
-  assert.ok(told.some((e) => e.type === 'film-missing') && !told.some((e) => e.type === 'gone'));
+  const told = await collect(`/api/projects/${project.id}/events`, (events) => events.some((e) => e.type === 'followed' && e.missing));
+  assert.ok(told.some((e) => e.type === 'followed' && e.missing) && !told.some((e) => e.type === 'gone'));
   assert.equal((await api(`/api/projects/${project.id}/files`)).status, 200, 'its files are listed');
   const listed = (await (await api('/api/projects')).json()).projects.find((p) => p.id === project.id);
   assert.equal(listed.missing, false, 'a project with no film is not a missing one');
@@ -738,23 +738,23 @@ test('without film.html the history still lists, restores and discards: a versio
   const listed = await history();
   assert.equal(listed.status, 200);
   const { status, versions } = await listed.json();
-  assert.equal(status.filmMissing, true);
+  assert.deepEqual(status.lost, ['film.html']);
   assert.deepEqual(versions.map((v) => v.commit), [commit]);
   assert.equal((await history(`/versions/${commit}`)).status, 200);
   /* nothing to save: an empty version is never made */
   const empty = await history('/save', { message: 'Empty' });
   assert.equal(empty.status, 409);
-  assert.equal((await empty.json()).code, 'missing-film');
+  assert.equal((await empty.json()).code, 'lost');
   assert.deepEqual((await (await history()).json()).versions.map((v) => v.commit), [commit]);
   /* restored: only film.html comes back as the version had it; the agent's other work stays as it is */
   writeFileSync(join(project.path, 'notes.md'), 'the agent\'s notes');
-  const restored = await history('/film', { commit });
+  const restored = await history('/lost', { commit });
   assert.equal(restored.status, 200);
   assert.equal(readFileSync(join(project.path, 'film.html'), 'utf8'), kept);
   assert.equal(readFileSync(join(project.path, 'notes.md'), 'utf8'), 'the agent\'s notes');
-  assert.equal((await (await history()).json()).status.filmMissing, undefined);
+  assert.equal((await (await history()).json()).status.lost, undefined);
   /* back meanwhile: the whole version is the way, not this */
-  assert.equal((await (await history('/film', { commit })).json()).code, 'dirty');
+  assert.equal((await (await history('/lost', { commit })).json()).code, 'dirty');
   /* a whole version checked out, or the changes discarded, bring it back too */
   rmSync(join(project.path, 'film.html'));
   assert.equal((await history('/checkout', { commit, discard: true })).status, 200);
@@ -889,7 +889,7 @@ test('an advertised Studio writes run.json, quits when asked by a key holder, an
     const health = await (await fetch(`${other.origin}/api/health`)).json();
     /* its home only as a digest, and no process id: anyone may ask */
     assert.deepEqual(health, { product: 'openfilm-studio', version: JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
-      home: createHash('sha256').update(process.env.OPENFILM_HOME).digest('hex'), filmOrigin: other.filmOrigin });
+      home: createHash('sha256').update(process.env.OPENFILM_HOME).digest('hex'), pagesOrigin: other.pagesOrigin });
     assert.equal((await fetch(`${other.origin}/api/quit`, { method: 'POST' })).status, 401);
     assert.equal((await fetch(`${other.origin}/api/quit`, { method: 'POST', headers: { 'x-studio-key': other.key } })).status, 200);
     await asked;
@@ -998,17 +998,17 @@ test('a project\'s film address stays the same when Studio starts again with the
     const again = await startStudio({ port: 0, key, openBrowser: () => {}, quietMs: 150 });
     try {
       const path = new URL(folder).pathname;
-      assert.equal((await fetch(`${again.filmOrigin}${path}scene.html`)).status, 200, 'the old address still reaches the folder');
-      assert.equal((await (await call(again, `/api/projects/${project.id}`)).json()).folder, `${again.filmOrigin}${path}`);
+      assert.equal((await fetch(`${again.pagesOrigin}${path}scene.html`)).status, 200, 'the old address still reaches the folder');
+      assert.equal((await (await call(again, `/api/projects/${project.id}`)).json()).folder, `${again.pagesOrigin}${path}`);
       const renamed = (await (await call(again, `/api/projects/${project.id}`, { method: 'PATCH', body: JSON.stringify({ name: 'Restarted again' }) })).json()).project;
-      assert.equal((await fetch(`${again.filmOrigin}${path}scene.html`)).status, 200, 'renamed, its address still reaches it');
-      assert.equal((await (await call(again, `/api/projects/${project.id}`)).json()).folder, `${again.filmOrigin}${path}`);
+      assert.equal((await fetch(`${again.pagesOrigin}${path}scene.html`)).status, 200, 'renamed, its address still reaches it');
+      assert.equal((await (await call(again, `/api/projects/${project.id}`)).json()).folder, `${again.pagesOrigin}${path}`);
       assert.ok(existsSync(join(renamed.path, 'scene.html')));
     } finally { await again.close(); }
 
     /* another key (another machine's Studio, or one not advertised) gives other addresses */
     const stranger = await startStudio({ port: 0, openBrowser: () => {}, quietMs: 150 });
-    try { assert.equal((await fetch(`${stranger.filmOrigin}${new URL(folder).pathname}scene.html`)).status, 404); }
+    try { assert.equal((await fetch(`${stranger.pagesOrigin}${new URL(folder).pathname}scene.html`)).status, 404); }
     finally { await stranger.close(); }
   } finally { await first.close(); }
 });
@@ -1034,7 +1034,7 @@ test('a page\'s stream is a WebSocket: only with the key, and from the editor\'s
   await ended;
 });
 
-test('a sound a browser cannot play (AIFF) reaches the preview as a WAV, made once and kept in .film/cache', async () => {
+test('a sound a browser cannot play (AIFF) reaches the preview as a WAV, made once and kept in .openfilm/cache', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Aiff') } })).json();
   mkdirSync(join(project.path, 'assets'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5', join(project.path, 'assets', 'voice.aiff')]);
@@ -1044,7 +1044,7 @@ test('a sound a browser cannot play (AIFF) reaches the preview as a WAV, made on
   assert.equal(res.headers.get('content-type'), 'audio/wav');
   const bytes = Buffer.from(await res.arrayBuffer());
   assert.equal(bytes.subarray(0, 4).toString(), 'RIFF');
-  assert.equal(readdirSync(join(project.path, '.film', 'cache', 'playable')).filter((f) => f.endsWith('.wav')).length, 1);
+  assert.equal(readdirSync(join(project.path, '.openfilm', 'cache', 'playable')).filter((f) => f.endsWith('.wav')).length, 1);
   /* asked again (a range, as a player seeks): the same copy */
   const part = await fetch(`${folder}assets/voice.aiff`, { headers: { range: 'bytes=0-3' } });
   assert.equal(part.status, 206);
@@ -1052,29 +1052,29 @@ test('a sound a browser cannot play (AIFF) reaches the preview as a WAV, made on
   assert.equal((await fetch(`${folder}assets/missing.aiff`)).status, 404);
 });
 
-test('the preview\'s mixer gets a file\'s sound alone (?film-sound), never the whole video: small, made once, 204 when there is none', async () => {
+test('the preview\'s mixer gets a file\'s sound alone (?sound), never the whole video: small, made once, 204 when there is none', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Sound') } })).json();
   mkdirSync(join(project.path, 'assets'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=20', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=20', '-shortest', '-pix_fmt', 'yuv420p', '-b:v', '4M', join(project.path, 'assets', 'talk.mp4')]);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=2', '-pix_fmt', 'yuv420p', join(project.path, 'assets', 'mute.mp4')]);
   const { folder } = await (await api(`/api/projects/${project.id}`)).json();
-  const res = await fetch(`${folder}assets/talk.mp4?film-sound=1&v=1`);
+  const res = await fetch(`${folder}assets/talk.mp4?sound=1&v=1`);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'audio/mp4');
-  assert.ok(Math.abs(Number(res.headers.get('x-film-sound-length')) - 20) < 0.1, 'its length told, for the mixer to stream a long one');
-  assert.match(String(res.headers.get('access-control-expose-headers')), /x-film-sound-length/, 'and readable by the editor');
+  assert.ok(Math.abs(Number(res.headers.get('x-sound-length')) - 20) < 0.1, 'its length told, for the mixer to stream a long one');
+  assert.match(String(res.headers.get('access-control-expose-headers')), /x-sound-length/, 'and readable by the editor');
   const bytes = Buffer.from(await res.arrayBuffer());
   assert.equal(bytes.subarray(4, 8).toString(), 'ftyp', 'an MP4 (.m4a) of the sound');
   assert.ok(bytes.length < statSync(join(project.path, 'assets', 'talk.mp4')).size / 10, `${bytes.length} bytes: the sound alone`);
-  assert.equal(readdirSync(join(project.path, '.film', 'cache', 'audio')).length, 1);
-  assert.equal((await fetch(`${folder}assets/talk.mp4?film-sound=1`)).status, 200);
-  assert.equal(readdirSync(join(project.path, '.film', 'cache', 'audio')).length, 1, 'made once');
-  assert.equal((await fetch(`${folder}assets/mute.mp4?film-sound=1`)).status, 204);
-  assert.equal((await fetch(`${folder}assets/gone.mp4?film-sound=1`)).status, 404);
-  assert.equal((await fetch(`${folder}.film/cache/audio/x.m4a?film-sound=1`)).status, 404, 'still nothing hidden');
+  assert.equal(readdirSync(join(project.path, '.openfilm', 'cache', 'audio')).length, 1);
+  assert.equal((await fetch(`${folder}assets/talk.mp4?sound=1`)).status, 200);
+  assert.equal(readdirSync(join(project.path, '.openfilm', 'cache', 'audio')).length, 1, 'made once');
+  assert.equal((await fetch(`${folder}assets/mute.mp4?sound=1`)).status, 204);
+  assert.equal((await fetch(`${folder}assets/gone.mp4?sound=1`)).status, 404);
+  assert.equal((await fetch(`${folder}.openfilm/cache/audio/x.m4a?sound=1`)).status, 404, 'still nothing hidden');
 
   writeFileSync(join(project.path, 'assets', 'unreadable.mov'), 'a damaged recording');
-  const unreadable = await fetch(`${folder}assets/unreadable.mov?film-sound=1`);
+  const unreadable = await fetch(`${folder}assets/unreadable.mov?sound=1`);
   assert.equal(unreadable.status, 422);
   assert.equal(unreadable.headers.get('cache-control'), 'no-store');
   assert.match(readFileSync(join(scratch, 'home', 'logs', 'problems.jsonl'), 'utf8'), /"step":"preview sound".*unreadable\.mov/);
@@ -1086,15 +1086,15 @@ test('a sound asked for and given up while its copy is made (a media element tha
   mkdirSync(join(project.path, 'assets'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=30', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=30', '-shortest', '-pix_fmt', 'yuv420p', join(project.path, 'assets', 'talk.mp4')]);
   const { folder } = await (await api(`/api/projects/${project.id}`)).json();
-  const asked = request(`${folder}assets/talk.mp4?film-sound=1`, { headers: { range: 'bytes=0-' } });
+  const asked = request(`${folder}assets/talk.mp4?sound=1`, { headers: { range: 'bytes=0-' } });
   asked.on('error', () => {});
   asked.end();
   await new Promise((r) => setTimeout(r, 20));
   asked.destroy();
-  const audio = join(project.path, '.film', 'cache', 'audio');
+  const audio = join(project.path, '.openfilm', 'cache', 'audio');
   for (let i = 0; i < 200 && !(existsSync(audio) && readdirSync(audio).some((f) => f.endsWith('.m4a'))); i++) await new Promise((r) => setTimeout(r, 50));
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal((await fetch(`${folder}assets/talk.mp4?film-sound=1`)).status, 200, 'the pages still answer');
+  assert.equal((await fetch(`${folder}assets/talk.mp4?sound=1`)).status, 200, 'the pages still answer');
   assert.equal((await api('/api/health', { key: null })).status, 200);
 });
 
@@ -1113,7 +1113,7 @@ test('only requests addressed to this machine by name are answered, on both orig
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Rebound') } })).json();
   writeFileSync(join(project.path, 'scene.html'), '<!doctype html><p>hi');
   const { folder } = await (await api(`/api/projects/${project.id}`)).json();
-  const editorPort = new URL(studio.origin).port, filmPort = new URL(studio.filmOrigin).port;
+  const editorPort = new URL(studio.origin).port, filmPort = new URL(studio.pagesOrigin).port;
   for (const host of [`127.0.0.1:${editorPort}`, `localhost:${editorPort}`, `[::1]:${editorPort}`]) {
     assert.equal(await asHost(`${studio.origin}/api/health`, host), 200, host);
   }
@@ -1156,7 +1156,7 @@ test('the film origin serves the film\'s files only: no dot file or folder (.git
   writeFileSync(join(project.path, 'assets', 'a.png'), 'x');
   const { folder } = await (await api(`/api/projects/${project.id}`)).json();
   assert.equal((await fetch(`${folder}assets/a.png`)).status, 200);
-  for (const path of ['.git/config', '.env', '%2eenv', '.ENV', 'assets/.private/a.png', 'assets/%2Eprivate/a.png', 'assets/a.png::$DATA', 'assets/a.png%3A%3A$DATA', '.film::$INDEX_ALLOCATION/id']) {
+  for (const path of ['.git/config', '.env', '%2eenv', '.ENV', 'assets/.private/a.png', 'assets/%2Eprivate/a.png', 'assets/a.png::$DATA', 'assets/a.png%3A%3A$DATA', '.openfilm::$INDEX_ALLOCATION/id']) {
     assert.equal((await fetch(`${folder}${path}`)).status, 404, path);
   }
   /* a link in the folder whose real name is hidden (as `ENV~1` is `.env` on Windows) is that file */
@@ -1206,13 +1206,13 @@ test('Settings moves the library: how many projects it holds, then the folder an
   assert.equal(done.failed.length, 0);
   assert.equal(done.locations.projects.path, to);
   assert.equal(done.locations.projects.chosen, true);
-  assert.ok(existsSync(join(to, 'To move', '.film', 'id')));
+  assert.ok(existsSync(join(to, 'To move', '.openfilm', 'id')));
   const listed = (await (await api('/api/projects')).json()).projects.find((p) => p.id === project.id);
   assert.equal(listed.path, join(realpathSync(to), 'To move'), 'the same project, at its new folder');
   assert.equal((await api('/api/locations/projects', { method: 'PUT', body: { path: 'relative' } })).status, 400);
   const back = await (await api('/api/locations/projects', { method: 'PUT', body: { path: null, move: true } })).json();
   assert.equal(back.locations.projects.chosen, false);
-  assert.ok(existsSync(join(back.locations.projects.path, 'To move', '.film', 'id')), 'and back to the default');
+  assert.ok(existsSync(join(back.locations.projects.path, 'To move', '.openfilm', 'id')), 'and back to the default');
 });
 
 test('a project deleted: every page showing it is told it is gone; several deleted at once all leave the list', async () => {
@@ -1252,13 +1252,13 @@ test('a byte range past a media file\'s end is answered 416, not left hanging', 
 test('a new project starts in the subtitle look Studio sends with it, written before anything else; an opened one gets none (#286)', async () => {
   const look = { on: true, fill: '#ffd400', align: 'left' };
   const { project } = await (await api('/api/projects', { method: 'POST', body: { name: 'Remembered look', subtitleStyle: look } })).json();
-  const kept = JSON.parse(readFileSync(join(project.path, '.film', 'subtitles.json'), 'utf8'));
+  const kept = JSON.parse(readFileSync(join(project.path, '.openfilm', 'subtitles.json'), 'utf8'));
   assert.equal(kept.fill, '#ffd400');
   assert.equal(kept.align, 'left');
   /* no look sent, or a folder opened as it is: no file, so it is shown and exported in the default look */
   const { project: plain } = await (await api('/api/projects', { method: 'POST', body: { name: 'No look' } })).json();
-  assert.equal(existsSync(join(plain.path, '.film', 'subtitles.json')), false);
+  assert.equal(existsSync(join(plain.path, '.openfilm', 'subtitles.json')), false);
   const folder = join(scratch, 'Opened with a look');
   const { project: opened } = await (await api('/api/projects', { method: 'POST', body: { path: folder, subtitleStyle: look } })).json();
-  assert.equal(existsSync(join(opened.path, '.film', 'subtitles.json')), false);
+  assert.equal(existsSync(join(opened.path, '.openfilm', 'subtitles.json')), false);
 });

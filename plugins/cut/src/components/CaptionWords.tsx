@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { Loader2, Trash2, Wand2 } from 'lucide-react';
-import { cuePlain, timedText, type Vtt } from 'openfilm/film';
+import { cuePlain, timedText, type Vtt } from '@openfilm/film/page';
 import { useT } from 'openfilm/studio/react';
 import { cutOfWords, transcriptWords } from '../lib/transcript-cut';
 import { WORD_COLOR, WORD_EFFECTS, wordEffectOf, withWordColor, withWordEffect, type WordEffect } from '../lib/word-effects';
@@ -62,10 +62,10 @@ export function Transcript({ vtt, timeMs, onSeek, onCut, onDone }: {
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <div className="flex items-start gap-2 rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2">
-        <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-[var(--text-muted)]">{t('captionTrack.transcriptHint')}</p>
-        <button type="button" data-transcript-done="" onClick={onDone} className="shrink-0 text-[11.5px] font-medium text-[var(--accent)] hover:underline">{t('captionTrack.transcriptDone')}</button>
+        <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-[var(--text-muted)]">{t('plugin.cut.captionTrack.transcriptHint')}</p>
+        <button type="button" data-transcript-done="" onClick={onDone} className="shrink-0 text-[11.5px] font-medium text-[var(--accent)] hover:underline">{t('plugin.cut.captionTrack.transcriptDone')}</button>
       </div>
-      <div ref={box} tabIndex={0} data-transcript="" role="listbox" aria-multiselectable="true" aria-label={t('captionTrack.cutMode')}
+      <div ref={box} tabIndex={0} data-transcript="" role="listbox" aria-multiselectable="true" aria-label={t('plugin.cut.captionTrack.cutMode')}
         onKeyDown={(e) => {
           if ((e.key === 'Delete' || e.key === 'Backspace') && picked.size) { e.preventDefault(); e.stopPropagation(); void cut(); }
           if (e.key === 'Escape' && picked.size) { e.stopPropagation(); setPicked(new Set()); }
@@ -105,11 +105,11 @@ export function Transcript({ vtt, timeMs, onSeek, onCut, onDone }: {
       {problem ? <p role="alert" className="text-[11px] text-[var(--err)]">{problem}</p> : null}
       <div className="sticky bottom-0 -mx-3 flex items-center gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2">
         <span data-transcript-picked="" className="min-w-0 flex-1 truncate text-[11px] tabular-nums text-[var(--text-muted)]">
-          {ranges.length ? t('captionTrack.transcriptPicked').replace('{n}', String(ranges.length)).replace('{s}', seconds.toFixed(1)) : t('captionTrack.transcriptNone')}
+          {ranges.length ? t('plugin.cut.captionTrack.transcriptPicked').replace('{n}', String(ranges.length)).replace('{s}', seconds.toFixed(1)) : t('plugin.cut.captionTrack.transcriptNone')}
         </span>
         <button type="button" data-transcript-cut="" disabled={!ranges.length || busy} onClick={() => void cut()}
           className="flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] bg-[var(--primary)] px-2.5 text-[11.5px] font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)]">
-          {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}{t('captionTrack.transcriptCut')}
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}{t('plugin.cut.captionTrack.transcriptCut')}
         </button>
       </div>
     </div>
@@ -130,34 +130,34 @@ export function WordEffects({ vtt, onWrite }: { vtt: Vtt; onWrite: (next: Vtt, s
   const timed = vtt.cues.some((c) => /<\d+:\d{2}/.test(c.text));
   const { id, color } = wordEffectOf(vtt);
   const fx = WORD_EFFECTS.find((e) => e.id === id);
-  const sample = t('captionTrack.wordFxSample');
+  const sample = t('plugin.cut.captionTrack.wordFxSample');
   const units = sample.match(CJK.test(sample) ? /./gu : /\S+\s*/g) ?? [sample];
   return (
     <section data-word-effects="" className="flex flex-col gap-2">
       <style>{DEMO_CSS}</style>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11.5px] font-semibold text-[var(--text)]">{t('captionTrack.wordFx')}</span>
-        <span className="truncate text-[10.5px] text-[var(--text-faint)]">{t('captionTrack.wordFxTrack')}</span>
+        <span className="text-[11.5px] font-semibold text-[var(--text)]">{t('plugin.cut.captionTrack.wordFx')}</span>
+        <span className="truncate text-[10.5px] text-[var(--text-faint)]">{t('plugin.cut.captionTrack.wordFxTrack')}</span>
       </div>
       {!timed ? (
         <div className="flex items-center gap-2 rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2">
-          <p className="min-w-0 flex-1 text-[10.5px] leading-snug text-[var(--text-muted)]">{t('captionTrack.wordsUntimed')}</p>
-          <button type="button" data-word-time="" onClick={() => onWrite({ ...vtt, cues: vtt.cues.map((c) => ({ ...c, text: timedText(cuePlain(c.text), c.start, c.end) })) }, 'captionTrack.stepWordTimes')}
+          <p className="min-w-0 flex-1 text-[10.5px] leading-snug text-[var(--text-muted)]">{t('plugin.cut.captionTrack.wordsUntimed')}</p>
+          <button type="button" data-word-time="" onClick={() => onWrite({ ...vtt, cues: vtt.cues.map((c) => ({ ...c, text: timedText(cuePlain(c.text), c.start, c.end) })) }, 'plugin.cut.captionTrack.stepWordTimes')}
             className="flex shrink-0 items-center gap-1 rounded-[5px] bg-[var(--bg-raised)] px-2 py-1 text-[11px] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--border)] hover:bg-[var(--bg-hover)]">
-            <Wand2 size={12} />{t('captionTrack.wordTimeGo')}
+            <Wand2 size={12} />{t('plugin.cut.captionTrack.wordTimeGo')}
           </button>
         </div>
       ) : null}
       <div className="grid grid-cols-3 gap-1.5">
         {WORD_EFFECTS.map((e) => (
-          <Tile key={e.id} fx={e} units={units} on={id === e.id} label={t(`captionTrack.wordFx_${e.id}`)} color={color}
+          <Tile key={e.id} fx={e} units={units} on={id === e.id} label={t(`plugin.cut.captionTrack.wordFx_${e.id}`)} color={color}
             onPick={() => onWrite(withWordEffect(vtt, e.id, color))} />
         ))}
       </div>
       {fx?.color ? (
         <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-          <span className="text-[11px] text-[var(--text-muted)]">{t('captionTrack.wordFxColor')}</span>
-          <ColorField label={t('captionTrack.wordFxColor')} value={color} onCommit={(c) => onWrite(withWordColor(vtt, c))} />
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.wordFxColor')}</span>
+          <ColorField label={t('plugin.cut.captionTrack.wordFxColor')} value={color} onCommit={(c) => onWrite(withWordColor(vtt, c))} />
         </div>
       ) : null}
     </section>

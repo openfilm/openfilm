@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetClipElement, assetClipKindOf, assetDropInsert, assetDropPreview, assetDropSpot, assetDropTargetOf, assetFitBox, assetPageFit, assetRunInsert, soundLaneHit } from './asset-timeline.ts';
+import { assetClipElement, assetClipKindOf, assetDropInsert, assetDropPreview, assetDropSpot, assetDropTargetOf, assetFitBox, assetPageFit, assetRunInsert, assetRunMs, pendingDropOf, soundLaneHit } from './asset-timeline.ts';
 import type { TimelineTrack } from './timeline-layout.ts';
 
 /* A file lands on a compatible row with room. A sound pointed at a picture gets its own track beside it. */
@@ -198,4 +198,17 @@ test('a main track with no film on it, only stickers, takes another sticker in i
   const stickers = tracks.map((tr, i) => (i === 1 ? { ...tr, main: true, overlay: true } : tr));
   const sticker = { path: 'openfilm/stickers/tap/files/tap.html', name: 'Tap', kind: 'mg' as const, durationMs: 3000, saved: 'openfilm/stickers/tap' };
   assert.deepEqual(assetDropSpot(sticker, stickers, { lane: 1, band: 'body' }, 12_000), { action: 'into', laneIndex: 1, lane: stickers[1]!.lane, docIndex: stickers[1]!.docIndex ?? null, locked: false });
+});
+
+test('a source range dragged in is both the preview\'s and the written clip\'s length', () => {
+  const file = { path: 'assets/a.mp4', kind: 'video' as const, name: 'a.mp4', durationMs: 30000, range: { inMs: 4750, outMs: 7125 } };
+  assert.equal(assetRunMs([file]), 2375);
+  const target = { lane: null, insertTrackAt: null };
+  const plan = assetDropInsert(file, [], target, 5000);
+  assert.ok(!('error' in plan));
+  assert.deepEqual(plan.element, { src: 'assets/a.mp4', time: [4.75, 7.125] });
+  const preview = assetDropPreview(file, [], null, 5000)!;
+  assert.equal(preview.endMs - preview.startMs, 2375);
+  const pending = pendingDropOf(file, target, 5000)!;
+  assert.equal(pending.endMs - pending.startMs, 2375);
 });

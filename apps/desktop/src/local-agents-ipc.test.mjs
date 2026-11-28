@@ -29,7 +29,7 @@ test('an agent that failed, as its problem is kept: its name, why, the step, the
   const e = Object.assign(new Error('ACP connection closed'), { code: -32603 });
   assert.deepEqual(agentProblem({ agent: 'codex', cwd: '/p/Film', session }, 'prompt', e, 'local:abc'), {
     area: 'agent', agent: 'Codex', agentId: 'codex', what: 'ACP connection closed', step: 'prompt', code: '-32603',
-    project: '/p/Film', log: join('/p/Film', '.film', 'logs', 'local-abc.jsonl'), stderr: 'b\nc\nd\ne\nError: write EPIPE',
+    project: '/p/Film', log: join('/p/Film', '.openfilm', 'logs', 'local-abc.jsonl'), stderr: 'b\nc\nd\ne\nError: write EPIPE',
   });
   /* a session that says how it failed (agents.mjs `failure()`): its step, program and own logs */
   const told = { failure: () => ({ step: 'session/new', program: '/x/codex', stderr: '', ownLogs: '/h/.codex' }) };
@@ -127,7 +127,7 @@ test("a long agent record is read into the turn's model log off the main thread:
   const { claudeProjectName } = await import('./agent-records.mjs');
   const home = mkdtempSync(join(tmpdir(), 'of-record-'));
   const cwd = join(home, 'film');
-  mkdirSync(join(cwd, '.film'), { recursive: true });
+  mkdirSync(join(cwd, '.openfilm'), { recursive: true });
   const dir = join(home, 'claude', 'projects', claudeProjectName(cwd));
   mkdirSync(dir, { recursive: true });
   /* a turn of many requests, each tool result long: every request carries all of them again */

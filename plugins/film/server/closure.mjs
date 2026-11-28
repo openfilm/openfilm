@@ -12,7 +12,7 @@
  *   beside a page              the small code, data and font files in the page's own folder, in case it loads one in
  *                              a way not read above
  *   beside a video or sound    its subtitles and transcripts (`a.mp4` → `a.vtt`, `a.zh.vtt`, `a.srt`)
- *   Studio's state of it       .film/settings.json, markers.json and subtitles.json
+ *   Studio's state of it       .openfilm/settings.json, markers.json and subtitles.json
  *
  * Anything else in the folder (renders, frames, logs, scripts that made the film, other takes) is not the film, and a
  * version neither holds nor touches it. Reading is pragmatic: a page that builds a file's name at run time from parts
@@ -52,7 +52,7 @@ const READ_MAX = 4 << 20;
 const extOf = (/** @type {string} */ path) => /\.([A-Za-z0-9]+)$/.exec(path)?.[1].toLowerCase() ?? '';
 
 /** Folders that are never part of a film, wherever a reference points: version control, Studio's own. */
-const NEVER = /^(\.git|\.film)(\/|$)/;
+const NEVER = /^(\.git|\.openfilm)(\/|$)/;
 
 /**
  * A reference as it is written (`../a b.png?x#t=2`) made a project path (`a b.png`), from the folder `base` it is

@@ -85,8 +85,8 @@ test('a library\'s projects are its folders that hold a film; Settings counts th
   const lib = join(home, 'lib');
   process.env.OPENFILM_LIBRARY = lib;
   for (const name of ['One', 'Two', '.hidden']) { mkdirSync(join(lib, name), { recursive: true }); writeFileSync(join(lib, name, 'film.html'), ''); }
-  mkdirSync(join(lib, 'Lost its film', '.film'), { recursive: true });
-  writeFileSync(join(lib, 'Lost its film', '.film', 'id'), 'abcdef');
+  mkdirSync(join(lib, 'Lost its film', '.openfilm'), { recursive: true });
+  writeFileSync(join(lib, 'Lost its film', '.openfilm', 'id'), 'abcdef');
   mkdirSync(join(lib, 'Plain'));
   writeFileSync(join(lib, 'notes.txt'), '');
   assert.deepEqual(libraryProjects().map((p) => p.slice(lib.length + 1)).sort(), ['Lost its film', 'One', 'Two']);

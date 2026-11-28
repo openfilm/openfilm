@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FILM_FILE, readFilmFile } from './film-doc.mjs';
 import { open } from './shared.mjs';
-import { filmSubtitleShown } from 'openfilm/kernel/server/film-subtitle';
+import { filmSubtitleShown } from '../server/film-subtitle.mjs';
 
 const tidy = (path) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 export const even = (/** @type {number} */ n) => Math.max(2, Math.round(n / 2) * 2);
@@ -37,7 +37,7 @@ export function frameBox(stage, frame, fill) {
 
 /**
  * The film inside its delivery frame with its subtitles drawn over it: a web page (SPEC.md: `window.film`) in the
- * project's .film showing the film (film.html's timeline, or the project's page) fitted into the frame, with bars or
+ * project's .openfilm showing the film (film.html's timeline, or the project's page) fitted into the frame, with bars or
  * cropped as asked, and over the whole frame each moment's subtitle line as the editor draws it (film-subtitle.mjs
  * `filmSubtitleFrameHtml`). It is rendered like the film itself, and its sound is the film's. `box` is the frame in the
  * film's pixels; `remove()` when done.
@@ -47,10 +47,10 @@ export function frameBox(stage, frame, fill) {
  */
 export async function burnFilm(root, stage, frame, fill, cues, style, transparent = false, timeline) {
   const box = frameBox(stage, frame, fill);
-  const dir = join(root, '.film', 'cache', 'export', `burn-${process.pid}-${randomBytes(4).toString('hex')}`);
+  const dir = join(root, '.openfilm', 'cache', 'export', `burn-${process.pid}-${randomBytes(4).toString('hex')}`);
   await mkdir(dir, { recursive: true });
   try {
-    await copyFile(fileURLToPath(import.meta.resolve('openfilm/kernel/server/film-subtitle')), join(dir, 'film-subtitle.mjs'));
+    await copyFile(fileURLToPath(new URL('../server/film-subtitle.mjs', import.meta.url)), join(dir, 'film-subtitle.mjs'));
   const entry = timeline !== undefined || existsSync(join(root, FILM_FILE)) ? `/${FILM_FILE}` : '/index.html';
   const x = (box.w - stage.w * box.scale) / 2, y = (box.h - stage.h * box.scale) / 2;
   const json = (/** @type {unknown} */ v) => JSON.stringify(v).replace(/</g, '\\u003c');

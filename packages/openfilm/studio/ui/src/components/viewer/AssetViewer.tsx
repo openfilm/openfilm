@@ -20,8 +20,8 @@ import { useT, type Language } from '@/i18n';
 import { libraryUrl, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import { GradientCover } from '../library/CommunityViews';
-import { PLAIN } from '../library/OnPicture';
-import { TextStyleSample } from '../library/TextStyleSample';
+import { PLAIN } from '@/lib/plain-picture';
+import { usePart } from '@/studio/parts';
 import { KIND_ICON } from '../MediaPreview';
 
 /** What the viewer shows: one of the library's things, or one of the person's files (with where its bytes come from). */
@@ -53,6 +53,8 @@ function SoundStage({ src, cover, music, name, framed }: { src: string; cover?: 
 
 /** One of the library's things large, as it is used: playing when it moves, heard when it sounds. */
 export function ItemStage({ item, lang, framed = false }: { item: LibraryItem; lang: Language; framed?: boolean }) {
+  /* a text look's sample, as the plugin that sets text draws it (studio/parts) */
+  const TextStyleSample = usePart('library.textSample');
   const t = useT();
   const [still, setStill] = React.useState(false);
   const name = nameOf(item.name, lang);
@@ -76,7 +78,7 @@ export function ItemStage({ item, lang, framed = false }: { item: LibraryItem; l
   if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) {
     return (
       <div className={framed ? BOX : 'relative aspect-video w-[min(960px,100%)] overflow-hidden rounded-[10px] bg-[var(--bg-field)]'}>
-        <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : {})} />
+        {TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : {})} /> : null}
       </div>
     );
   }

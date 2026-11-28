@@ -16,7 +16,7 @@ test('markers are read one by one: what is not one is left out', () => {
   assert.deepEqual(parseMarkers({ markers: [] }), []);
 });
 
-test('a project keeps its markers in .film/markers.json, outside film.html', async () => {
+test('a project keeps its markers in .openfilm/markers.json, outside film.html', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-markers-'));
   try {
     assert.deepEqual(await readMarkers(root), [], 'none yet');
@@ -26,7 +26,7 @@ test('a project keeps its markers in .film/markers.json, outside film.html', asy
     assert.deepEqual(await readMarkers(root), kept);
     await assert.rejects(writeMarkers(root, 'nope'), /markers: a list/);
     /* a file written wrong reads as no markers */
-    mkdirSync(join(root, '.film'), { recursive: true });
+    mkdirSync(join(root, '.openfilm'), { recursive: true });
     writeFileSync(join(root, MARKERS_FILE), '{ not json');
     assert.deepEqual(await readMarkers(root), []);
   } finally {

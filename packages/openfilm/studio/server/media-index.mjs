@@ -4,7 +4,7 @@
  * (src/media-fingerprint.mjs). With it a file that was moved or renamed can be found again, and
  * the same file in five projects is known to be one file.
  *
- * A project keeps its own record, `.film/media.json`: for each media file under assets/ (through its links too), its
+ * A project keeps its own record, `.openfilm/media.json`: for each media file under assets/ (through its links too), its
  * fingerprint, size and time, and where it really is when a link leads to it. The record goes where the project goes,
  * so a file can still be looked for after the project moved or Studio's own files were cleared. A file that left the
  * project stays in the record for a while, marked `gone`: its film may still name it.

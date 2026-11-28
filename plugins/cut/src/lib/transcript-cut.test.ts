@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt } from '../../../../packages/openfilm/src/captions.mjs';
+import { readVtt } from '@openfilm/film/page';
 import { cutOfWords, transcriptWords } from './transcript-cut.ts';
 
 const VTT = readVtt('WEBVTT\n\nc2\n00:00:03.000 --> 00:00:04.000\nNot timed\n\nc1\n00:00:00.500 --> 00:00:02.000\n<00:00:00.500>How <00:00:01.000><c.x>does</c> <00:00:01.500>it\n');

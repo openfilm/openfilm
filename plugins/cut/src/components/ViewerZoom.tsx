@@ -13,7 +13,7 @@ import { useT } from 'openfilm/studio/react';
 import {
   FIT_VIEW, fittedSize, isFit, panBy, PictureZoom, shownRect, wheelPx, wheelZoomFactor, ZOOM_SETTLE_MS, zoomAt,
   zoomLayout, zoomMax, type ViewerView, type ViewerZoomStore,
-} from 'openfilm/film';
+} from '@openfilm/film/page';
 import { PANE_BTN, Tooltip } from 'openfilm/studio/ui';
 
 type Size = { w: number; h: number };
@@ -235,12 +235,12 @@ export function ViewerZoomButton({ store }: { store: ViewerZoomStore }) {
   const { view, fitK } = React.useSyncExternalStore(store.subscribe, store.get, store.get);
   if (isFit(view) || fitK == null) return null;
   return (
-    <Tooltip label={t('viewer.zoomFit')}>
+    <Tooltip label={t('plugin.cut.viewer.zoomFit')}>
       <button
         type="button"
         onClick={() => store.set(FIT_VIEW)}
         onMouseDown={(e) => e.preventDefault()}
-        aria-label={t('viewer.zoomFit')}
+        aria-label={t('plugin.cut.viewer.zoomFit')}
         data-viewer-zoom-fit=""
         className={`${PANE_BTN} !w-auto min-w-[22px] px-1 text-[12px] tabular-nums outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]`}
       >

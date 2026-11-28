@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**你的改動不會遺失。** 你在鏡頭裡親手改的文字、顏色、位置、大小，OpenFilm 存在片段的 `overrides` 裡，不動網頁程式碼。代理重寫網頁之後，你的改動照樣生效。完整格式見 [SPEC.md](packages/openfilm/SPEC.md)。
+**你的改動不會遺失。** 你在鏡頭裡親手改的文字、顏色、位置、大小，OpenFilm 存在片段的 `overrides` 裡，不動網頁程式碼。代理重寫網頁之後，你的改動照樣生效。完整格式見 [SPEC.md](plugins/film/SPEC.md)。
 
 ### 參與貢獻
 

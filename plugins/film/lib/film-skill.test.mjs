@@ -8,7 +8,7 @@ import { CLIP_ATTRIBUTES, DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, TRACK_FLAGS } fro
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const skill = read('../skills/film/SKILL.md');
-const spec = read('../../../packages/openfilm/SPEC.md');
+const spec = read('../SPEC.md');
 
 /** A document's part under `heading`, to the next heading of its level or above. */
 function part(text, heading) {

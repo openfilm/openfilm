@@ -3,7 +3,7 @@ import { Eye, RotateCcw } from 'lucide-react';
 import {
   BEAUTY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_PROPERTIES, writeEffectPreviewMode,
   type BeautyKey, type EffectPreviewMode, type VideoEffects,
-} from 'openfilm/film';
+} from '@openfilm/film/page';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { PreviewRenderControls } from './PreviewRenderControls';
 import { useT } from 'openfilm/studio/react';
@@ -114,7 +114,7 @@ export function VideoEffectsSection({
   const slider = (key: SliderKey) => (
     <SliderField
       key={key}
-      label={t(`videoEffects.${key}`)}
+      label={t(`plugin.cut.videoEffects.${key}`)}
       value={Math.round(settings[key] * 100)}
       min={['warm', 'shrink', 'chin'].includes(key) ? -100 : 0}
       max={100}
@@ -143,28 +143,28 @@ export function VideoEffectsSection({
   return (
     <>
       {enabled ? (
-        <Section id="vision-status" title={t('videoEffects.status')}>
-          <SelectField label={t('videoEffects.previewPolicy')} value={previewPrefs.effects}
-            options={(['auto', 'smooth', 'quality'] as const).map((value) => ({ value, label: t(`videoEffects.policy_${value}`) }))}
+        <Section id="vision-status" title={t('plugin.cut.videoEffects.status')}>
+          <SelectField label={t('plugin.cut.videoEffects.previewPolicy')} value={previewPrefs.effects}
+            options={(['auto', 'smooth', 'quality'] as const).map((value) => ({ value, label: t(`plugin.cut.videoEffects.policy_${value}`) }))}
             onCommit={(value) => writeEffectPreviewMode(value as EffectPreviewMode)} />
-          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t(previewPrefs.effects === 'quality' ? 'videoEffects.qualityPlaybackHint' : 'videoEffects.previewPolicyHint')}</p>
+          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t(previewPrefs.effects === 'quality' ? 'plugin.cut.videoEffects.qualityPlaybackHint' : 'plugin.cut.videoEffects.previewPolicyHint')}</p>
           {previewControl ? <PreviewRenderControls control={previewControl} clipId={clipId} /> : null}
-          {status.preview ? <p data-vision-profile={status.preview} className="text-[11px] text-[var(--text-muted)]">{t(`videoEffects.profile_${status.preview}`)}{status.refining ? ` · ${t('videoEffects.refining')}` : ''}</p> : null}
+          {status.preview ? <p data-vision-profile={status.preview} className="text-[11px] text-[var(--text-muted)]">{t(`plugin.cut.videoEffects.profile_${status.preview}`)}{status.refining ? ` · ${t('plugin.cut.videoEffects.refining')}` : ''}</p> : null}
           {status.processingMs != null ? <details className="text-[10.5px] text-[var(--text-faint)]">
-            <summary className="cursor-pointer">{t('videoEffects.performance')}</summary>
-            <p className="pt-1">{status.backend} · {status.processingMs} ms{status.fps ? ` · ${status.fps.toFixed(1)} fps` : ''}{status.cache ? ` · ${t('videoEffects.cacheHit')}` : ''}</p>
+            <summary className="cursor-pointer">{t('plugin.cut.videoEffects.performance')}</summary>
+            <p className="pt-1">{status.backend} · {status.processingMs} ms{status.fps ? ` · ${status.fps.toFixed(1)} fps` : ''}{status.cache ? ` · ${t('plugin.cut.videoEffects.cacheHit')}` : ''}</p>
           </details> : null}
           <p
             role="status"
             data-vision-status={status.phase}
             className={`text-[11px] leading-relaxed ${status.phase === 'error' ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}
           >
-            {t(`videoEffects.${status.phase}`)}
+            {t(`plugin.cut.videoEffects.${status.phase}`)}
           </p>
           {status.download ? (
             <div className="flex flex-col gap-1 text-[10.5px] text-[var(--text-muted)]">
               <progress
-                aria-label={t('videoEffects.downloading')}
+                aria-label={t('plugin.cut.videoEffects.downloading')}
                 value={status.download.received}
                 max={status.download.bytes}
                 className="h-1 w-full accent-[var(--accent)]"
@@ -183,13 +183,13 @@ export function VideoEffectsSection({
                 }}
                 className="self-start text-[11px] text-[var(--accent)] hover:underline"
               >
-                {t('videoEffects.retry')}
+                {t('plugin.cut.videoEffects.retry')}
               </button>
             </>
           ) : null}
           <button
             type="button"
-            aria-label={t('videoEffects.compare')}
+            aria-label={t('plugin.cut.videoEffects.compare')}
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture(event.pointerId);
               compare(true);
@@ -207,42 +207,42 @@ export function VideoEffectsSection({
             className="flex h-7 items-center justify-center gap-1.5 rounded bg-[var(--bg-field)] text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]"
           >
             <Eye size={12} />
-            {t('videoEffects.compare')}
+            {t('plugin.cut.videoEffects.compare')}
           </button>
-          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('videoEffects.previewHint')}</p>
-          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('videoEffects.downloadHint')}</p>
+          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.videoEffects.previewHint')}</p>
+          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.videoEffects.downloadHint')}</p>
         </Section>
       ) : null}
-      <Section id="cutout" title={t('videoEffects.cutout')}>
-        {toggle(t('videoEffects.removeBackground'), settings.cutout, () =>
+      <Section id="cutout" title={t('plugin.cut.videoEffects.cutout')}>
+        {toggle(t('plugin.cut.videoEffects.removeBackground'), settings.cutout, () =>
           look.commit(() => ({ [VISION_PROPERTIES.cutout]: settings.cutout ? null : '1' })),
         )}
         {settings.cutout ? (
           <>
             <SelectField
-              label={t('videoEffects.mode')}
+              label={t('plugin.cut.videoEffects.mode')}
               value={String(settings.mode)}
-              options={[1, 4, 2, 0, 3].map((mode) => ({ value: String(mode), label: t(`videoEffects.mode${mode}`) }))}
+              options={[1, 4, 2, 0, 3].map((mode) => ({ value: String(mode), label: t(`plugin.cut.videoEffects.mode${mode}`) }))}
               onCommit={(mode) => look.commit(() => ({ [VISION_PROPERTIES.mode]: mode }))}
             />
             <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">
-              {t(`videoEffects.modeHint${settings.mode}`)}
+              {t(`plugin.cut.videoEffects.modeHint${settings.mode}`)}
             </p>
             {settings.mode === 0 ? (
               <button type="button" className="self-start text-[11px] text-[var(--accent)] hover:underline"
                 onClick={() => look.commit(() => ({ [VISION_PROPERTIES.mode]: '1', [VISION_PROPERTIES.edge]: '.15' }))}>
-                {t('videoEffects.upgradePortrait')}
+                {t('plugin.cut.videoEffects.upgradePortrait')}
               </button>
             ) : null}
             {settings.edge > .5 && settings.mode !== 3 ? (
-              <p className="text-[10.5px] leading-relaxed text-[var(--text-muted)]">{t('videoEffects.softWarning')}</p>
+              <p className="text-[10.5px] leading-relaxed text-[var(--text-muted)]">{t('plugin.cut.videoEffects.softWarning')}</p>
             ) : null}
             {settings.mode === 3 ? (
               <>
                 <div className="flex h-7 items-center justify-between text-[11px] text-[var(--text-muted)]">
-                  {t('videoEffects.keyColor')}
+                  {t('plugin.cut.videoEffects.keyColor')}
                   <ColorSwatch
-                    label={t('videoEffects.keyColor')}
+                    label={t('plugin.cut.videoEffects.keyColor')}
                     value={settings.keyColor}
                     onCommit={(value) => look.commit(() => ({ '--of-cutout-color': value }))}
                     className="h-6 w-12 rounded border border-[var(--border)]"
@@ -257,27 +257,27 @@ export function VideoEffectsSection({
             {slider('despill')}
           </>
         ) : null}
-        <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('videoEffects.cutoutHint')}</p>
+        <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.videoEffects.cutoutHint')}</p>
       </Section>
       <Section
         id="beauty"
-        title={t('videoEffects.beauty')}
+        title={t('plugin.cut.videoEffects.beauty')}
         aside={
-          <SectionAction label={t('videoEffects.reset')} onClick={() => applyBeauty({}, true)}>
+          <SectionAction label={t('plugin.cut.videoEffects.reset')} onClick={() => applyBeauty({}, true)}>
             <RotateCcw size={12} />
           </SectionAction>
         }
       >
-        {toggle(t('videoEffects.enableBeauty'), hasBeauty(settings), () =>
+        {toggle(t('plugin.cut.videoEffects.enableBeauty'), hasBeauty(settings), () =>
           applyBeauty(hasBeauty(settings) ? {} : { smooth: 0.35, light: 0.15, warm: 0.1 }),
         )}
         {hasBeauty(settings) ? <>
-          <SelectField label={t('videoEffects.quality')} value={String(settings.quality)}
-            options={[0, 1].map((quality) => ({ value: String(quality), label: t(`videoEffects.quality${quality}`) }))}
+          <SelectField label={t('plugin.cut.videoEffects.quality')} value={String(settings.quality)}
+            options={[0, 1].map((quality) => ({ value: String(quality), label: t(`plugin.cut.videoEffects.quality${quality}`) }))}
             onCommit={(quality) => look.commit(() => ({ [VISION_PROPERTIES.quality]: quality }))} />
-          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('videoEffects.qualityHint')}</p>
+          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.videoEffects.qualityHint')}</p>
           {slider('texture')}
-          {toggle(t('videoEffects.protectGlasses'), settings.protectGlasses >= .5, () =>
+          {toggle(t('plugin.cut.videoEffects.protectGlasses'), settings.protectGlasses >= .5, () =>
             look.commit(() => ({ [VISION_PROPERTIES.protectGlasses]: settings.protectGlasses >= .5 ? '0' : '1' })),
           )}
         </> : null}
@@ -289,7 +289,7 @@ export function VideoEffectsSection({
               onClick={() => applyBeauty(presets[key]!)}
               className="flex-1 rounded bg-[var(--bg-field)] px-1 py-1.5 text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text)]"
             >
-              {t(`videoEffects.preset_${key}`)}
+              {t(`plugin.cut.videoEffects.preset_${key}`)}
             </button>
           ))}
         </div>
@@ -297,14 +297,14 @@ export function VideoEffectsSection({
           ? groups.map((group) => (
               <fieldset key={group.name} className="flex min-w-0 flex-col gap-2 border-t border-[var(--border)] pt-2">
                 <legend className="px-1 text-[11px] font-medium text-[var(--text-muted)]">
-                  {t(`videoEffects.group_${group.name}`)}
+                  {t(`plugin.cut.videoEffects.group_${group.name}`)}
                 </legend>
                 {group.keys.map(slider)}
                 {group.name === 'makeup'
                   ? (['lip', 'blush', 'shadow'] as const).map((key) => (
                       <ColorField
                         key={key}
-                        label={t(`videoEffects.${key}Color`)}
+                        label={t(`plugin.cut.videoEffects.${key}Color`)}
                         value={settings[`${key}Color`]}
                         onCommit={(value) => look.commit(() => ({ [`--of-beauty-${key}-color`]: value }))}
                         onPreview={(value) => look.preview(() => ({ [`--of-beauty-${key}-color`]: value }))}
@@ -314,7 +314,7 @@ export function VideoEffectsSection({
               </fieldset>
             ))
           : null}
-        <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('videoEffects.beautyHint')}</p>
+        <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.videoEffects.beautyHint')}</p>
       </Section>
 
     </>

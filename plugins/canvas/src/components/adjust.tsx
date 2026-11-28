@@ -325,13 +325,13 @@ export function AdjustEditor({ src, name, onClose, onDone }: {
   const tool = (on: boolean) => `flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] transition disabled:opacity-35 ${on ? 'bg-[var(--cv-float-hover)] text-[var(--cv-ink)]' : 'text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]'}`;
   const hold = (on: boolean) => () => setComparing(on);
   return (
-    <CanvasModal label={t('canvas.adjust.title')} onClose={onClose}>
+    <CanvasModal label={t('plugin.canvas.canvas.adjust.title')} onClose={onClose}>
       <div className="flex items-center gap-2 px-5 pr-16 pt-4">
-        <span className="mr-2 text-[14px] font-semibold">{t('canvas.adjust.title')}</span>
+        <span className="mr-2 text-[14px] font-semibold">{t('plugin.canvas.canvas.adjust.title')}</span>
         <span className="flex-1" />
-        <button type="button" title={`${t('canvas.adjust.compare')} (\\)`} className={tool(comparing)} disabled={!source}
-          onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerLeave={hold(false)} onPointerCancel={hold(false)}><Eye size={14} />{t('canvas.adjust.compare')}</button>
-        <button type="button" className={tool(false)} disabled={!changed} onClick={() => setValues(ZERO)}><RotateCcw size={14} />{t('canvas.adjust.resetAll')}</button>
+        <button type="button" title={`${t('plugin.canvas.canvas.adjust.compare')} (\\)`} className={tool(comparing)} disabled={!source}
+          onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerLeave={hold(false)} onPointerCancel={hold(false)}><Eye size={14} />{t('plugin.canvas.canvas.adjust.compare')}</button>
+        <button type="button" className={tool(false)} disabled={!changed} onClick={() => setValues(ZERO)}><RotateCcw size={14} />{t('plugin.canvas.canvas.adjust.resetAll')}</button>
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
@@ -339,22 +339,22 @@ export function AdjustEditor({ src, name, onClose, onDone }: {
             {source ? (
               <canvas ref={view} width={source.preview.width} height={source.preview.height} className="block max-h-full max-w-full rounded-[10px]" />
             ) : failed ? (
-              <span className="text-[13px] text-[var(--cv-ink-3)]">{t('canvas.adjust.failed')}</span>
+              <span className="text-[13px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.adjust.failed')}</span>
             ) : (
               <Loader2 size={20} className="animate-spin text-[var(--cv-ink-3)]" />
             )}
           </div>
-          {comparing ? <span className="absolute left-1/2 top-6 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-1 text-[11.5px] text-white">{t('canvas.adjust.original')}</span> : null}
+          {comparing ? <span className="absolute left-1/2 top-6 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-1 text-[11.5px] text-white">{t('plugin.canvas.canvas.adjust.original')}</span> : null}
         </div>
         <aside className="w-[300px] shrink-0 overflow-y-auto border-l !border-[var(--cv-float-line)] px-4 pb-5 pt-3">
-          <div className="mb-2 text-[12px] font-medium text-[var(--cv-ink-2)]">{t('canvas.adjust.looks')}</div>
+          <div className="mb-2 text-[12px] font-medium text-[var(--cv-ink-2)]">{t('plugin.canvas.canvas.adjust.looks')}</div>
           <div className="grid grid-cols-3 gap-2">
             {LOOKS.map((l, i) => (
               <button key={l.id} type="button" disabled={!source} onClick={() => setValues(lookOf(l.set))} className="group flex min-w-0 flex-col gap-1 text-left">
                 <span className={`block aspect-square w-full overflow-hidden rounded-[8px] bg-[var(--cv-chip)] ${lit === l.id ? 'ring-2 ring-[var(--cv-ring)]' : 'ring-1 ring-inset ring-[var(--cv-float-line)]'}`}>
                   {thumbs[i] ? <img src={thumbs[i]} alt="" draggable={false} className="h-full w-full object-cover transition group-hover:scale-[1.04]" /> : null}
                 </span>
-                <span className={`truncate text-[11.5px] ${lit === l.id ? 'text-[var(--cv-ink)]' : 'text-[var(--cv-ink-2)]'}`}>{t(`canvas.adjust.look.${l.id}`)}</span>
+                <span className={`truncate text-[11.5px] ${lit === l.id ? 'text-[var(--cv-ink)]' : 'text-[var(--cv-ink-2)]'}`}>{t(`plugin.canvas.canvas.adjust.look.${l.id}`)}</span>
               </button>
             ))}
           </div>
@@ -363,14 +363,14 @@ export function AdjustEditor({ src, name, onClose, onDone }: {
             return (
               <section key={group.id} className="mt-5">
                 <div className="mb-1 flex h-6 items-center justify-between">
-                  <span className="text-[12px] font-medium text-[var(--cv-ink-2)]">{t(`canvas.adjust.group.${group.id}`)}</span>
+                  <span className="text-[12px] font-medium text-[var(--cv-ink-2)]">{t(`plugin.canvas.canvas.adjust.group.${group.id}`)}</span>
                   {moved ? (
-                    <button type="button" title={t('canvas.adjust.reset')} aria-label={t('canvas.adjust.reset')}
+                    <button type="button" title={t('plugin.canvas.canvas.adjust.reset')} aria-label={t('plugin.canvas.canvas.adjust.reset')}
                       onClick={() => setValues((v) => ({ ...v, ...Object.fromEntries(group.sliders.map((s) => [s.key, 0])) }))}
                       className="flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--cv-ink-3)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><RotateCcw size={12} /></button>
                   ) : null}
                 </div>
-                {group.sliders.map((s) => <SliderRow key={s.key} slider={s} label={t(`canvas.adjust.slider.${s.key}`)} value={values[s.key]} disabled={!source} onChange={(v) => set(s.key, v)} />)}
+                {group.sliders.map((s) => <SliderRow key={s.key} slider={s} label={t(`plugin.canvas.canvas.adjust.slider.${s.key}`)} value={values[s.key]} disabled={!source} onChange={(v) => set(s.key, v)} />)}
               </section>
             );
           })}
@@ -380,7 +380,7 @@ export function AdjustEditor({ src, name, onClose, onDone }: {
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--cv-ink-3)]">{name}</span>
         <button type="button" disabled={!source || busy} onClick={() => { void apply(); }}
           className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-35">
-          {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{t('canvas.adjust.apply')}
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{t('plugin.canvas.canvas.adjust.apply')}
         </button>
       </div>
     </CanvasModal>

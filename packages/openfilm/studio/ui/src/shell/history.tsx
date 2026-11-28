@@ -39,7 +39,7 @@ export function useHistoryWindow(projectId: string, { projectName, onError, clas
       /* an agent's turn undone put plugins' state back (a canvas's boards): the workbenches that show it read it again */
       if (e.type === 'restored') tellRestoredOf(e.paths);
       if (e.type === 'history') { void refresh.current(); return; }
-      if ((e.type === 'film' || e.type === 'files') && openRef.current) {
+      if ((e.type === 'followed' || e.type === 'files') && openRef.current) {
         if (later) clearTimeout(later);
         later = setTimeout(() => { later = null; void refresh.current(); }, 400);
       }

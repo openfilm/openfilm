@@ -80,13 +80,13 @@ export function EmptyBoard({ shown }: { shown: boolean }) {
   }, [shown]);
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-4 text-[16px] tracking-[0.02em] text-[var(--cv-ink-2)]">
-      <span>{t('canvas.empty.before')}</span>
+      <span>{t('plugin.canvas.canvas.empty.before')}</span>
       <span className="relative flex h-[30px] w-[30px] items-center justify-center">
         {moving ? <span className="cv-dblclick-ring" /> : null}
         {moving ? <span className="cv-dblclick-ring cv-dblclick-ring-2" /> : null}
         <span className={moving ? 'cv-dblclick-arrow' : 'flex'}><BrandCursor /></span>
       </span>
-      <span>{t('canvas.empty.after')}</span>
+      <span>{t('plugin.canvas.canvas.empty.after')}</span>
     </div>
   );
 }
@@ -104,8 +104,8 @@ export function Ripples({ taps, onDone }: { taps: ReadonlyArray<{ id: number; x:
 
 /** the nodes the toolbar adds with a click, in the order a film is made: the words, the pictures, the clips, the sound (the edit takes the cut) */
 const KINDS: ReadonlyArray<[SpawnKind, React.ComponentType<{ size?: number; strokeWidth?: number }>, string]> = [
-  ['note', TypeIcon, 'canvas.kinds.note'], ['image', ImageIcon, 'canvas.start.image'], ['video', Video, 'canvas.start.video'],
-  ['music', AudioLines, 'canvas.start.audio'],
+  ['note', TypeIcon, 'plugin.canvas.canvas.kinds.note'], ['image', ImageIcon, 'plugin.canvas.canvas.start.image'], ['video', Video, 'plugin.canvas.canvas.start.video'],
+  ['music', AudioLines, 'plugin.canvas.canvas.start.audio'],
 ];
 const ICON = { size: 20, strokeWidth: 1.75 } as const;
 const BAR_LINE = <span className="mx-1 h-5 w-px shrink-0 bg-[var(--cv-bar-line)]" />;
@@ -138,32 +138,32 @@ export function BottomToolbar({ onKind, onUpload, onTemplates, onLibrary, onChar
         {/* the material libraries: styles for pictures, effects (camera moves) for clips */}
         <Popover open={library} onOpenChange={setLibrary} placement="top" align="center"
           trigger={(
-            <Tooltip label={t('canvas.library.title')} side="top">
-              <button type="button" aria-label={t('canvas.library.title')} onClick={() => setLibrary((v) => !v)} className={`${BAR} ${library ? ON : ''}`}><Shapes {...ICON} /></button>
+            <Tooltip label={t('plugin.canvas.canvas.library.title')} side="top">
+              <button type="button" aria-label={t('plugin.canvas.canvas.library.title')} onClick={() => setLibrary((v) => !v)} className={`${BAR} ${library ? ON : ''}`}><Shapes {...ICON} /></button>
             </Tooltip>
           )}>
           <div className={`${MENU} w-[180px]`}>
-            <div className={MENU_TITLE}>{t('canvas.library.title')}</div>
+            <div className={MENU_TITLE}>{t('plugin.canvas.canvas.library.title')}</div>
             {(['styles', 'effects'] as const).map((which) => (
               <button key={which} type="button" onClick={() => { setLibrary(false); onLibrary(which); }}
                 className={MENU_ROW}>
                 <span className="of-menu-icon">{which === 'styles' ? <Palette size={MENU_ICON} /> : <Clapperboard size={MENU_ICON} />}</span>
-                <span className="min-w-0 flex-1 truncate">{t(`canvas.library.${which}`)}</span>
+                <span className="min-w-0 flex-1 truncate">{t(`plugin.canvas.canvas.library.${which}`)}</span>
               </button>
             ))}
           </div>
         </Popover>
-        <Tooltip label={t('canvas.characters.title')} side="top">
-          <button type="button" aria-label={t('canvas.characters.title')} onClick={onCharacters} className={BAR}><UserRound {...ICON} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.characters.title')} side="top">
+          <button type="button" aria-label={t('plugin.canvas.canvas.characters.title')} onClick={onCharacters} className={BAR}><UserRound {...ICON} /></button>
         </Tooltip>
-        <Tooltip label={t('canvas.menu.templates')} side="top">
-          <button type="button" aria-label={t('canvas.menu.templates')} onClick={(event) => onTemplates(event.currentTarget.getBoundingClientRect())} className={BAR}><LayoutTemplate {...ICON} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.menu.templates')} side="top">
+          <button type="button" aria-label={t('plugin.canvas.canvas.menu.templates')} onClick={(event) => onTemplates(event.currentTarget.getBoundingClientRect())} className={BAR}><LayoutTemplate {...ICON} /></button>
         </Tooltip>
-        <Tooltip label={t('canvas.history.title')} side="top">
-          <button type="button" aria-label={t('canvas.history.title')} onClick={onHistory} className={BAR}><History {...ICON} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.history.title')} side="top">
+          <button type="button" aria-label={t('plugin.canvas.canvas.history.title')} onClick={onHistory} className={BAR}><History {...ICON} /></button>
         </Tooltip>
-        <Tooltip label={t('canvas.menu.upload')} side="top">
-          <button type="button" aria-label={t('canvas.menu.upload')} onClick={onUpload} className={BAR}><Upload {...ICON} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.menu.upload')} side="top">
+          <button type="button" aria-label={t('plugin.canvas.canvas.menu.upload')} onClick={onUpload} className={BAR}><Upload {...ICON} /></button>
         </Tooltip>
       </div>
     </div>
@@ -194,16 +194,16 @@ export function ToolCorner({ tool, onTool }: { tool: 'select' | 'hand'; onTool: 
   }, [keys]);
   /* the keys, in four columns: making, zooming, moving the board, and the rest */
   const columns: Array<[string, Array<[string, string]>]> = [
-    [t('canvas.keys.make'), [
-      [t('canvas.groupThem'), `${MOD} G`], [t('canvas.ungroup'), `${MOD} ⇧ G`], [t('canvas.keys.wire'), `${MOD} L`], [t('canvas.duplicate'), `${MOD} D`],
-      [t('canvas.make.run'), `${MOD} Enter`], [t('canvas.keys.add'), 'Tab · /'], [t('host.refer'), `${MOD} L`],
+    [t('plugin.canvas.canvas.keys.make'), [
+      [t('plugin.canvas.canvas.groupThem'), `${MOD} G`], [t('plugin.canvas.canvas.ungroup'), `${MOD} ⇧ G`], [t('plugin.canvas.canvas.keys.wire'), `${MOD} L`], [t('plugin.canvas.canvas.duplicate'), `${MOD} D`],
+      [t('plugin.canvas.canvas.make.run'), `${MOD} Enter`], [t('plugin.canvas.canvas.keys.add'), 'Tab · /'], [t('plugin.canvas.host.refer'), `${MOD} L`],
     ]],
-    [t('canvas.keys.zoom'), [[t('canvas.zoom.in'), `${MOD} +`], [t('canvas.zoom.out'), `${MOD} −`], [t('canvas.fit'), `${MOD} 0`], [t('canvas.keys.pinch'), '⌘ + scroll']]],
-    [t('canvas.keys.move'), [[t('canvas.keys.space'), 'Space'], [t('canvas.keys.scroll'), '↕ ↔'], [t('canvas.keys.select'), 'V'], [t('canvas.keys.hand'), 'H']]],
-    [t('canvas.keys.other'), [
-      [t('canvas.keys.undo'), `${MOD} Z`], [t('canvas.keys.redo'), `${MOD} ⇧ Z`], [t('canvas.copy'), `${MOD} C`], [t('canvas.paste'), `${MOD} V`],
-      [t('canvas.selectAll'), `${MOD} A`], [t('canvas.keys.find'), `${MOD} F`], [t('canvas.remove'), '⌫'],
-      ...(hint('work-mode') ? [[t('canvas.toEdit'), hint('work-mode')!] as [string, string]] : []),
+    [t('plugin.canvas.canvas.keys.zoom'), [[t('plugin.canvas.canvas.zoom.in'), `${MOD} +`], [t('plugin.canvas.canvas.zoom.out'), `${MOD} −`], [t('plugin.canvas.canvas.fit'), `${MOD} 0`], [t('plugin.canvas.canvas.keys.pinch'), '⌘ + scroll']]],
+    [t('plugin.canvas.canvas.keys.move'), [[t('plugin.canvas.canvas.keys.space'), 'Space'], [t('plugin.canvas.canvas.keys.scroll'), '↕ ↔'], [t('plugin.canvas.canvas.keys.select'), 'V'], [t('plugin.canvas.canvas.keys.hand'), 'H']]],
+    [t('plugin.canvas.canvas.keys.other'), [
+      [t('plugin.canvas.canvas.keys.undo'), `${MOD} Z`], [t('plugin.canvas.canvas.keys.redo'), `${MOD} ⇧ Z`], [t('plugin.canvas.canvas.copy'), `${MOD} C`], [t('plugin.canvas.canvas.paste'), `${MOD} V`],
+      [t('plugin.canvas.canvas.selectAll'), `${MOD} A`], [t('plugin.canvas.canvas.keys.find'), `${MOD} F`], [t('plugin.canvas.canvas.remove'), '⌫'],
+      ...(hint('work-mode') ? [[t('plugin.canvas.canvas.toEdit'), hint('work-mode')!] as [string, string]] : []),
     ]],
   ];
   const other = tool === 'select' ? 'hand' : 'select';
@@ -212,9 +212,9 @@ export function ToolCorner({ tool, onTool }: { tool: 'select' | 'hand'; onTool: 
       {/* the keys over the board's bottom toolbar, in the middle */}
       {keys ? (
         <div className="pointer-events-none absolute bottom-[74px] left-1/2 z-30 w-[min(860px,calc(100%-24px))] -translate-x-1/2">
-          <div ref={keysPanel} role="dialog" aria-label={t('canvas.keys.title')}
+          <div ref={keysPanel} role="dialog" aria-label={t('plugin.canvas.canvas.keys.title')}
             className="cv-pop pointer-events-auto relative grid grid-cols-4 gap-6 rounded-[12px] bg-[var(--cv-float)] p-5 shadow-[var(--cv-float-shadow)]">
-            <button type="button" aria-label={t('canvas.outline.close')} onClick={() => setKeys(false)} className="absolute right-3 top-3 text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]"><X size={15} /></button>
+            <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={() => setKeys(false)} className="absolute right-3 top-3 text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]"><X size={15} /></button>
             {columns.map(([title, rows]) => (
               <div key={title}>
                 <div className="mb-2 text-[12.5px] font-medium text-[var(--cv-edge-lit)]">{title}</div>
@@ -230,13 +230,13 @@ export function ToolCorner({ tool, onTool }: { tool: 'select' | 'hand'; onTool: 
         </div>
       ) : null}
       <div className={`${CORNER} left-2`}>
-        <Tooltip label={t('canvas.keys.title')} side="top">
-          <button ref={keysButton} type="button" aria-label={t('canvas.keys.title')} aria-expanded={keys} onClick={() => setKeys((v) => !v)} className={`${SMALL} ${keys ? ON : ''}`}><Keyboard {...SMALL_ICON} /></button>
+        <Tooltip label={t('plugin.canvas.canvas.keys.title')} side="top">
+          <button ref={keysButton} type="button" aria-label={t('plugin.canvas.canvas.keys.title')} aria-expanded={keys} onClick={() => setKeys((v) => !v)} className={`${SMALL} ${keys ? ON : ''}`}><Keyboard {...SMALL_ICON} /></button>
         </Tooltip>
         <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--cv-bar-line)]" />
         {/* one button: it shows the tool in use, and a click takes the other */}
-        <Tooltip label={t(`canvas.keys.${other}`)} shortcut={other === 'select' ? 'V' : 'H'} side="top">
-          <button type="button" aria-label={t(`canvas.keys.${tool}`)} onClick={() => onTool(other)} className={`${SMALL} ${ON}`}>
+        <Tooltip label={t(`plugin.canvas.canvas.keys.${other}`)} shortcut={other === 'select' ? 'V' : 'H'} side="top">
+          <button type="button" aria-label={t(`plugin.canvas.canvas.keys.${tool}`)} onClick={() => onTool(other)} className={`${SMALL} ${ON}`}>
             <span key={tool} className="cv-swap flex">{tool === 'select' ? <MousePointer2 {...SMALL_ICON} /> : <Hand {...SMALL_ICON} />}</span>
           </button>
         </Tooltip>
@@ -265,17 +265,17 @@ export function CornerBar({ outline, onOutline, map, onMap, wires, onWires, snap
   const act = (run: () => void) => () => { run(); setOpen(false); };
   return (
     <div className={`${CORNER} right-2`}>
-      <Tooltip label={t('canvas.outline.title')} shortcut={`${MOD}F`} side="top">
-        <button type="button" aria-label={t('canvas.outline.title')} onClick={onOutline} className={`${SMALL} ${outline ? ON : ''}`}><ListTree {...SMALL_ICON} /></button>
+      <Tooltip label={t('plugin.canvas.canvas.outline.title')} shortcut={`${MOD}F`} side="top">
+        <button type="button" aria-label={t('plugin.canvas.canvas.outline.title')} onClick={onOutline} className={`${SMALL} ${outline ? ON : ''}`}><ListTree {...SMALL_ICON} /></button>
       </Tooltip>
-      <Tooltip label={t('canvas.toolbar.map')} side="top">
-        <button type="button" aria-label={t('canvas.toolbar.map')} onClick={onMap} className={`${SMALL} ${map ? ON : ''}`}><MapIcon {...SMALL_ICON} /></button>
+      <Tooltip label={t('plugin.canvas.canvas.toolbar.map')} side="top">
+        <button type="button" aria-label={t('plugin.canvas.canvas.toolbar.map')} onClick={onMap} className={`${SMALL} ${map ? ON : ''}`}><MapIcon {...SMALL_ICON} /></button>
       </Tooltip>
-      <Tooltip label={t(wires ? 'canvas.toolbar.hideWires' : 'canvas.toolbar.showWires')} side="top">
-        <button type="button" aria-label={t(wires ? 'canvas.toolbar.hideWires' : 'canvas.toolbar.showWires')} onClick={onWires} className={`${SMALL} ${wires ? '' : ON}`}><Spline {...SMALL_ICON} /></button>
+      <Tooltip label={t(wires ? 'plugin.canvas.canvas.toolbar.hideWires' : 'plugin.canvas.canvas.toolbar.showWires')} side="top">
+        <button type="button" aria-label={t(wires ? 'plugin.canvas.canvas.toolbar.hideWires' : 'plugin.canvas.canvas.toolbar.showWires')} onClick={onWires} className={`${SMALL} ${wires ? '' : ON}`}><Spline {...SMALL_ICON} /></button>
       </Tooltip>
-      <Tooltip label={t('canvas.toolbar.snap')} side="top">
-        <button type="button" aria-label={t('canvas.toolbar.snap')} aria-pressed={snap} onClick={onSnap} className={`${SMALL} ${snap ? ON : ''}`}><Grid3x3 {...SMALL_ICON} /></button>
+      <Tooltip label={t('plugin.canvas.canvas.toolbar.snap')} side="top">
+        <button type="button" aria-label={t('plugin.canvas.canvas.toolbar.snap')} aria-pressed={snap} onClick={onSnap} className={`${SMALL} ${snap ? ON : ''}`}><Grid3x3 {...SMALL_ICON} /></button>
       </Tooltip>
       <Popover open={open} onOpenChange={setOpen} placement="top" align="end"
         trigger={(
@@ -284,10 +284,10 @@ export function CornerBar({ outline, onOutline, map, onMap, wires, onWires, snap
           </button>
         )}>
         <div className={`${MENU} w-[220px]`}>
-          <button type="button" className={row} onClick={act(() => { void flow.zoomIn({ duration: 150 }); })}>{t('canvas.zoom.in')}<kbd className={keys}>{MOD}+</kbd></button>
-          <button type="button" className={row} onClick={act(() => { void flow.zoomOut({ duration: 150 }); })}>{t('canvas.zoom.out')}<kbd className={keys}>{MOD}−</kbd></button>
-          <button type="button" className={row} onClick={act(() => { void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); })}>{t('canvas.fit')}<kbd className={keys}>{MOD}0</kbd></button>
-          <button type="button" className={row} onClick={act(() => { void flow.zoomTo(1, { duration: 150 }); })}>{t('canvas.zoom.actual')}<kbd className={keys}>{OPT}0</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.zoomIn({ duration: 150 }); })}>{t('plugin.canvas.canvas.zoom.in')}<kbd className={keys}>{MOD}+</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.zoomOut({ duration: 150 }); })}>{t('plugin.canvas.canvas.zoom.out')}<kbd className={keys}>{MOD}−</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); })}>{t('plugin.canvas.canvas.fit')}<kbd className={keys}>{MOD}0</kbd></button>
+          <button type="button" className={row} onClick={act(() => { void flow.zoomTo(1, { duration: 150 }); })}>{t('plugin.canvas.canvas.zoom.actual')}<kbd className={keys}>{OPT}0</kbd></button>
         </div>
       </Popover>
     </div>
@@ -296,13 +296,13 @@ export function CornerBar({ outline, onOutline, map, onMap, wires, onWires, snap
 
 /** A node as the list names it: a small picture of it, and what it is. */
 function nodeRow(n: BoardNode, fileOf: (path: string) => WorkspaceResource | null, sources: MediaSources, t: (key: string) => string) {
-  if (n.type === 'note') return { label: n.data.text.trim().split('\n')[0]?.slice(0, 40) || t('canvas.kinds.note'), kind: t('canvas.kinds.note'), icon: <TypeIcon size={15} /> };
-  if (n.type === 'frame') return { label: n.data.label, kind: t('canvas.group'), icon: <LayoutTemplate size={15} /> };
-  if (n.type === 'cut') return { label: t('canvas.kinds.cut'), kind: t('canvas.kinds.cut'), icon: <Scissors size={15} /> };
+  if (n.type === 'note') return { label: n.data.text.trim().split('\n')[0]?.slice(0, 40) || t('plugin.canvas.canvas.kinds.note'), kind: t('plugin.canvas.canvas.kinds.note'), icon: <TypeIcon size={15} /> };
+  if (n.type === 'frame') return { label: n.data.label, kind: t('plugin.canvas.canvas.group'), icon: <LayoutTemplate size={15} /> };
+  if (n.type === 'cut') return { label: t('plugin.canvas.canvas.kinds.cut'), kind: t('plugin.canvas.canvas.kinds.cut'), icon: <Scissors size={15} /> };
   const path = (n.data as { path?: string }).path;
   const file = path ? fileOf(path) : null;
   const src = file ? (file.kind === 'image' ? sources.file(file) : sources.poster?.(file)) : undefined;
-  const kind = n.type === 'make' ? t(`canvas.make.${(n.data as MakeData).make}`) : file ? t(`canvas.outline.kind.${file.kind}`) : '';
+  const kind = n.type === 'make' ? t(`plugin.canvas.canvas.make.${(n.data as MakeData).make}`) : file ? t(`plugin.canvas.canvas.outline.kind.${file.kind}`) : '';
   const Icon = n.type === 'make' ? MAKE_ICON[(n.data as MakeData).make] : KIND_ICON[file?.kind ?? 'other'];
   return {
     label: n.data.title ?? (n.type === 'make' ? (n.data.prompt?.trim().slice(0, 40) || kind) : file?.name ?? path ?? ''),
@@ -341,22 +341,22 @@ export function Outline({ nodes, fileOf, sources, onShow, onClose }: {
   const shown = only && present.includes(only) ? only : null;
   const rows = all.filter((r) => (!shown || r.category === shown) && (!needle || r.label.toLowerCase().includes(needle) || r.kind.toLowerCase().includes(needle)));
   const chip = (on: boolean) => `h-6 shrink-0 rounded-full px-2.5 text-[12px] transition ${on ? 'bg-[var(--cv-invert)] text-[var(--cv-on-invert)]' : 'bg-[var(--cv-float-hover)] text-[var(--cv-ink-2)] hover:text-[var(--cv-ink)]'}`;
-  const named = (c: Category) => t(c === 'note' ? 'canvas.kinds.note' : c === 'group' ? 'canvas.group' : `canvas.outline.kind.${c}`);
+  const named = (c: Category) => t(c === 'note' ? 'plugin.canvas.canvas.kinds.note' : c === 'group' ? 'plugin.canvas.canvas.group' : `plugin.canvas.canvas.outline.kind.${c}`);
   return (
     <div className="pointer-events-auto absolute bottom-[60px] right-2 top-3 z-20 flex w-[320px] flex-col overflow-hidden rounded-[12px] bg-[var(--cv-float)] shadow-[var(--cv-float-shadow)]">
       <div className="flex items-center gap-1 py-2 pl-3.5 pr-2">
-        <span className="text-[13px] font-medium text-[var(--cv-ink)]">{t('canvas.outline.title')}</span>
+        <span className="text-[13px] font-medium text-[var(--cv-ink)]">{t('plugin.canvas.canvas.outline.title')}</span>
         <span className="flex-1" />
-        <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose} className={`${TOOL} !h-7 !w-7`}><X size={14} /></button>
+        <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose} className={`${TOOL} !h-7 !w-7`}><X size={14} /></button>
       </div>
       <label className="mx-2 mb-1 flex h-8 items-center gap-2 rounded-lg bg-[var(--cv-float-hover)] px-2 text-[12.5px]">
         <Search size={13} className="shrink-0 text-[var(--cv-label)]" />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('canvas.outline.search')}
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('plugin.canvas.canvas.outline.search')}
           className="min-w-0 flex-1 bg-transparent text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-label)]" />
       </label>
       {present.length > 1 ? (
         <div className="mx-2 mb-1 flex flex-wrap gap-1">
-          <button type="button" aria-pressed={!shown} onClick={() => setOnly(null)} className={chip(!shown)}>{t('canvas.outline.all')}</button>
+          <button type="button" aria-pressed={!shown} onClick={() => setOnly(null)} className={chip(!shown)}>{t('plugin.canvas.canvas.outline.all')}</button>
           {present.map((c) => (
             <button key={c} type="button" aria-pressed={shown === c} onClick={() => setOnly(shown === c ? null : c)} className={chip(shown === c)}>
               {named(c)} {all.filter((r) => r.category === c).length}
@@ -376,7 +376,7 @@ export function Outline({ nodes, fileOf, sources, onShow, onClose }: {
           </button>
         ))}
       </div>
-      <div className="border-t !border-[var(--cv-float-line)] px-3.5 py-2 text-[11.5px] text-[var(--cv-label)]">{t('canvas.outline.count').replace('{n}', String(nodes.length))}</div>
+      <div className="border-t !border-[var(--cv-float-line)] px-3.5 py-2 text-[11.5px] text-[var(--cv-label)]">{t('plugin.canvas.canvas.outline.count').replace('{n}', String(nodes.length))}</div>
     </div>
   );
 }
@@ -389,7 +389,7 @@ export function Viewer({ file, sources, onClose }: { file: WorkspaceResource; so
   const status = video.message(t);
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/85 p-10" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose}
+      <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose}
         className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"><X size={18} /></button>
       <div className="absolute left-5 top-5 max-w-[60%] truncate text-[13px] text-white/80">{file.name}</div>
       {file.kind === 'image' ? <img src={src} alt="" className="cv-checker cv-checker-night max-h-full max-w-full object-contain" />

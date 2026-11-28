@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover } from './covers.mjs';
-import { refreshCommunity } from '../../../packages/openfilm/studio/server/library.mjs';
-import { officialPacks, published, serveCommunity, useFakeCommunity } from '../../../packages/openfilm/studio/fake-community.mjs';
+import { refreshCommunity } from 'openfilm/kernel/server/library';
+import { officialPacks, published, serveCommunity, useFakeCommunity } from 'openfilm/testing/fake-community';
 
 /* the looks are the cover styles of the packs in the library: a Community of the tests' own, its packs put in */
 const community = await serveCommunity({ pub: published(officialPacks()) });

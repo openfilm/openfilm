@@ -1,7 +1,7 @@
 /** Precise preview renders are explicit, observable, cancellable, and yield to playback. */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { addHeat, joinStretches, lateStretches, sameStretches, type Heat } from '../lib/preview-renders';
-import type { PlayedReport, PreviewHandle, PreviewRender } from 'openfilm/film';
+import type { PlayedReport, PreviewHandle, PreviewRender } from '@openfilm/film/page';
 export type MadePreview = { a: number; b: number; key: string; state: 'waiting' | 'making' | 'ready' | 'failed'; ratio?: number; reason?: string };
 export type PreviewRenderControl = {
   render(clipId?: string): void; cancel(): void; clear(): void;

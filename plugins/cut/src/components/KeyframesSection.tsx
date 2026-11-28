@@ -10,7 +10,7 @@
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
-import { MOTION_PROPS, valueAt, type Key, type Motion, type MotionProp, type MotionValue } from 'openfilm/film';
+import { MOTION_PROPS, valueAt, type Key, type Motion, type MotionProp, type MotionValue } from '@openfilm/film/page';
 import { NumField, Row, Section } from './inspector-fields';
 
 type T = ReturnType<typeof useT>;
@@ -135,15 +135,15 @@ export function KeyframesSection({ t, motion, base, local, length, frame, onComm
         <span className="flex items-center justify-start">
           {moving ? (
             <>
-              <NavButton label={t('inspector.keyPrev')} disabled={!prev} onClick={() => prev && onSeek(prev.t)}><ChevronLeft size={11} /></NavButton>
-              <NavButton label={t(here ? 'inspector.keyRemove' : 'inspector.keyAdd')} disabled={!on} onClick={() => toggleHere(prop)}>
+              <NavButton label={t('plugin.cut.inspector.keyPrev')} disabled={!prev} onClick={() => prev && onSeek(prev.t)}><ChevronLeft size={11} /></NavButton>
+              <NavButton label={t(here ? 'plugin.cut.inspector.keyRemove' : 'plugin.cut.inspector.keyAdd')} disabled={!on} onClick={() => toggleHere(prop)}>
                 <KeyDiamond filled={here} />
               </NavButton>
-              <NavButton label={t('inspector.keyNext')} disabled={!next} onClick={() => next && onSeek(next.t)}><ChevronRight size={11} /></NavButton>
+              <NavButton label={t('plugin.cut.inspector.keyNext')} disabled={!next} onClick={() => next && onSeek(next.t)}><ChevronRight size={11} /></NavButton>
             </>
           ) : null}
         </span>
-        <Stopwatch on={moving} label={t(moving ? 'inspector.stopwatchOff' : 'inspector.stopwatchOn')} disabled={!moving && !on} onClick={() => stopwatch(prop)} />
+        <Stopwatch on={moving} label={t(moving ? 'plugin.cut.inspector.stopwatchOff' : 'plugin.cut.inspector.stopwatchOn')} disabled={!moving && !on} onClick={() => stopwatch(prop)} />
         <div className="grid min-w-0 grid-cols-[58px_minmax(0,1fr)] items-center gap-1">
           <span className={`truncate text-[11px] ${moving ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{label}</span>
           <div className="min-w-0">{field}</div>
@@ -153,23 +153,23 @@ export function KeyframesSection({ t, motion, base, local, length, frame, onComm
   };
   const pos = now('translate') as [number, number];
   return (
-    <Section id="keyframes" title={t('inspector.transform')}>
-      {row('translate', t('inspector.keyPosition'), (
+    <Section id="keyframes" title={t('plugin.cut.inspector.transform')}>
+      {row('translate', t('plugin.cut.inspector.keyPosition'), (
         <Row>
           <NumField label="X" value={Math.round(pos[0])} unit="px" onCommit={(n) => set('translate', [n, pos[1]])} />
           <NumField label="Y" value={Math.round(pos[1])} unit="px" onCommit={(n) => set('translate', [pos[0], n])} />
         </Row>
       ))}
-      {row('scale', t('inspector.keyScale'), (
-        <NumField label={t('inspector.keyScale')} value={Math.round((now('scale') as number) * 10) / 10} unit="%" step={1} min={0} max={2000} onCommit={(n) => set('scale', n)} />
+      {row('scale', t('plugin.cut.inspector.keyScale'), (
+        <NumField label={t('plugin.cut.inspector.keyScale')} value={Math.round((now('scale') as number) * 10) / 10} unit="%" step={1} min={0} max={2000} onCommit={(n) => set('scale', n)} />
       ))}
-      {row('rotate', t('inspector.keyRotate'), (
-        <NumField label={t('inspector.keyRotate')} value={Math.round((now('rotate') as number) * 10) / 10} unit="°" step={1} onCommit={(n) => set('rotate', n)} />
+      {row('rotate', t('plugin.cut.inspector.keyRotate'), (
+        <NumField label={t('plugin.cut.inspector.keyRotate')} value={Math.round((now('rotate') as number) * 10) / 10} unit="°" step={1} onCommit={(n) => set('rotate', n)} />
       ))}
-      {row('opacity', t('inspector.keyOpacity'), (
-        <NumField label={t('inspector.keyOpacity')} value={Math.round(now('opacity') as number)} unit="%" step={1} min={0} max={100} onCommit={(n) => set('opacity', n)} />
+      {row('opacity', t('plugin.cut.inspector.keyOpacity'), (
+        <NumField label={t('plugin.cut.inspector.keyOpacity')} value={Math.round(now('opacity') as number)} unit="%" step={1} min={0} max={100} onCommit={(n) => set('opacity', n)} />
       ))}
-      {!on && MOTION_PROPS.some((p) => motion[p]?.length) ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('inspector.keyOutside')}</p> : null}
+      {!on && MOTION_PROPS.some((p) => motion[p]?.length) ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.keyOutside')}</p> : null}
     </Section>
   );
 }

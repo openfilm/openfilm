@@ -296,7 +296,7 @@ export const ja: Words = {
     deleteBusy: '実行中は削除できません',
     deleteTitle: 'このチャットを削除しますか？',
     deleteBody: `一覧から消え、メッセージとログは${TRASH}に移動します。`,
-    deleteKept: `チャットは削除しましたが、一部のファイルを${TRASH}に移動できませんでした。プロジェクトの .film フォルダに残っています。`,
+    deleteKept: `チャットは削除しましたが、一部のファイルを${TRASH}に移動できませんでした。プロジェクトの .openfilm フォルダに残っています。`,
     more: 'その他',
     manageSessions: 'チャットを管理',
     archive: 'アーカイブ',

@@ -16,7 +16,7 @@ import {
   type LibraryItem,
 } from 'openfilm/studio';
 import { libraryBox } from 'openfilm/studio';
-import { TransitionOnPicture } from 'openfilm/studio/ui';
+import { TransitionOnPicture } from '@openfilm/film/page';
 import { PANE_BAR, PANE_BTN, PANE_ICON } from 'openfilm/studio/ui';
 
 /* a motion tried again and again: in, a while shown, out */
@@ -146,7 +146,7 @@ function TemplateTrial({ item, target, onLetGo, onState, onFailed }: {
   React.useEffect(() => { if (failed) reportFailure.current(); }, [failed]);
   const seek = (s: number) => { const v = video.current; if (v) { v.currentTime = s; setTime(s); } };
   const name = nameOf(item.name, lang);
-  const label = t(failed ? 'assetDrawer.previewRetry' : playing || loading ? 'assetDrawer.pause' : 'assetDrawer.play');
+  const label = t(failed ? 'plugin.cut.assetDrawer.previewRetry' : playing || loading ? 'plugin.cut.assetDrawer.pause' : 'plugin.cut.assetDrawer.play');
   return (<>
     <div data-library-trial="" data-template-trial={item.id} className="absolute inset-0 z-[6] grid cursor-default grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-black"
       onPointerDown={(e) => { e.stopPropagation(); onLetGo(); }}>
@@ -191,7 +191,7 @@ function TemplateTrial({ item, target, onLetGo, onState, onFailed }: {
           max={length || 1}
           step={0.01}
           value={Math.min(time, length || 1)}
-          aria-label={t('assetDrawer.seek')}
+          aria-label={t('plugin.cut.assetDrawer.seek')}
           onChange={(e) => seek(Number(e.target.value))}
           disabled={loading || failed || !length}
           className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:opacity-40"

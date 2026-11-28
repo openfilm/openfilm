@@ -17,17 +17,17 @@ const until = async (ready) => {
 test('a deleted film is said missing once, never gone, while its folder remains; no empty film is published', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-watch-film-gone-'));
   writeFileSync(join(root, 'film.html'), 'original');
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   const seen = [];
   const stop = watchFolder(root, (event) => seen.push(event), { follows: [filmFollow] });
   try {
     await settle(600);
     seen.length = 0;
     rmSync(join(root, 'film.html'));
-    await until(() => seen.some((e) => e.type === 'film-missing'));
-    writeFileSync(join(root, '.film', 'cache'), 'cache written after deletion');
+    await until(() => seen.some((e) => (e.type === 'followed' && e.missing)));
+    writeFileSync(join(root, '.openfilm', 'cache'), 'cache written after deletion');
     await settle(2200);
-    assert.deepEqual(seen, [{ type: 'film-missing' }]);
+    assert.deepEqual(seen, [{ type: 'followed', file: 'film.html', missing: true }]);
   } finally {
     stop();
     rmSync(root, { recursive: true, force: true });
@@ -43,11 +43,11 @@ test('a film deleted and written again seconds later (an agent replacing it whol
     await settle(600);
     seen.length = 0;
     rmSync(join(root, 'film.html'));
-    await until(() => seen.some((e) => e.type === 'film-missing'));
+    await until(() => seen.some((e) => (e.type === 'followed' && e.missing)));
     await settle(1500);
     writeFileSync(join(root, 'film.html'), 'original');
-    await until(() => seen.some((e) => e.type === 'film'));
-    assert.deepEqual(seen, [{ type: 'film-missing' }, { type: 'film', rev: revOf('original') }]);
+    await until(() => seen.some((e) => e.type === 'followed' && !e.missing));
+    assert.deepEqual(seen, [{ type: 'followed', file: 'film.html', missing: true }, { type: 'followed', file: 'film.html', rev: revOf('original') }]);
     /* gone again, then for good with its folder: gone */
     rmSync(root, { recursive: true, force: true });
     await until(() => seen.some((e) => e.type === 'gone'));
@@ -68,8 +68,8 @@ test('a film briefly removed during a save is refreshed, without closing its edi
     rmSync(join(root, 'film.html'));
     await settle(200);
     writeFileSync(join(root, 'film.html'), 'after');
-    await until(() => seen.some((e) => e.type === 'film' && e.rev === revOf('after')));
-    assert.ok(!seen.some((e) => e.type === 'gone' || (e.type === 'film' && e.rev === revOf(''))));
+    await until(() => seen.some((e) => e.type === 'followed' && !e.missing && e.rev === revOf('after')));
+    assert.ok(!seen.some((e) => e.type === 'gone' || (e.type === 'followed' && !e.missing && e.rev === revOf(''))));
   } finally {
     stop();
     rmSync(root, { recursive: true, force: true });
@@ -100,22 +100,22 @@ test('an open film picks up in-place and atomic writes even with no filesystem e
   try {
     await settle(100);
     writeFileSync(film, 'new'); // Same byte length as the original.
-    await until(() => seen.some((e) => e.type === 'film' && e.rev === revOf('new')));
+    await until(() => seen.some((e) => e.type === 'followed' && !e.missing && e.rev === revOf('new')));
     const replacement = join(root, 'replacement.tmp');
     writeFileSync(replacement, 'old');
     renameSync(replacement, film);
-    await until(() => seen.some((e) => e.type === 'film' && e.rev === revOf('old')));
-    assert.deepEqual(seen, [{ type: 'film', rev: revOf('new') }, { type: 'film', rev: revOf('old') }]);
+    await until(() => seen.some((e) => e.type === 'followed' && !e.missing && e.rev === revOf('old')));
+    assert.deepEqual(seen, [{ type: 'followed', file: 'film.html', rev: revOf('new') }, { type: 'followed', file: 'film.html', rev: revOf('old') }]);
   } finally {
     stop();
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('film.html changes come with their revision, other files as one files event; .film/ is not watched', async () => {
+test('film.html changes come with their revision, other files as one files event; .openfilm/ is not watched', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-watch-'));
   writeFileSync(join(root, 'film.html'), '{"stage":{"w":1,"h":1},"tracks":[]}');
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   mkdirSync(join(root, 'assets'));
   const watchers = createWatchers({ follows: () => [filmFollow] });
   const seen = [];
@@ -130,12 +130,12 @@ test('film.html changes come with their revision, other files as one files event
   writeFileSync(join(root, 'assets', 'a.wav'), 'x');
   writeFileSync(join(root, 'assets', 'b.wav'), 'y');
   await settle();
-  assert.deepEqual(seen.find((e) => e.type === 'film'), { type: 'film', rev: revOf(text) });
+  assert.deepEqual(seen.find((e) => e.type === 'followed' && !e.missing), { type: 'followed', file: 'film.html', rev: revOf(text) });
   assert.equal(seen.filter((e) => e.type === 'files').length, 1, 'several files settle into one event');
 
   seen.length = 0;
   writeFileSync(join(root, 'film.html'), text);
-  writeFileSync(join(root, '.film', 'cache'), 'z');
+  writeFileSync(join(root, '.openfilm', 'cache'), 'z');
   await settle();
   assert.deepEqual(seen, [], 'the same text again, and Studio\'s own folder, are no change');
 
@@ -199,7 +199,7 @@ test('renamed folders keep their listeners and original unsubscribe functions th
     writeFileSync(join(to, 'scene.html'), '<p>new scene</p>');
     await settle();
     for (const seen of [first, second]) {
-      assert.deepEqual(seen.filter((e) => e.type === 'film'), [{ type: 'film', rev: revOf('renamed') }]);
+      assert.deepEqual(seen.filter((e) => e.type === 'followed' && !e.missing), [{ type: 'followed', file: 'film.html', rev: revOf('renamed') }]);
       assert.ok(seen.some((e) => e.type === 'files' && e.paths?.includes('scene.html')));
     }
     const history = { type: 'history' };
@@ -216,7 +216,7 @@ test('renamed folders keep their listeners and original unsubscribe functions th
     writeFileSync(join(again, 'film.html'), 'renamed again');
     await settle();
     assert.deepEqual(first, [], 'the first page stays unsubscribed after another rename');
-    assert.deepEqual(second.filter((e) => e.type === 'film'), [{ type: 'film', rev: revOf('renamed again') }]);
+    assert.deepEqual(second.filter((e) => e.type === 'followed' && !e.missing), [{ type: 'followed', file: 'film.html', rev: revOf('renamed again') }]);
     watchers.emit(from, history);
     watchers.emit(to, history);
     assert.ok(!second.some((e) => e.type === 'history'), 'old paths no longer route events');

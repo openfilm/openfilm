@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { previewPlan, adaptiveSide, analysisVariant } from './vision-preview.mjs';
-import { videoEffects } from '../../../packages/openfilm/src/vision-config.mjs';
+import { videoEffects } from 'openfilm/kernel/vision-config';
 import { serve, launch } from './host.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

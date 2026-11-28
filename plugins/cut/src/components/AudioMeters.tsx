@@ -10,7 +10,7 @@ import * as React from 'react';
 
 import { useT, useThemeChanges } from 'openfilm/studio/react';
 import { channelLevel, fallTo, formatDb, holdPeak, METER_FLOOR_DB, METER_MARKS, meterPosition, type HeldPeak } from 'openfilm/studio';
-import { mediaButton, type MixSamples } from 'openfilm/film';
+import { mediaButton, type MixSamples } from '@openfilm/film/page';
 
 export const AUDIO_METERS_WIDTH = 44;
 const OVERVIEW_W = 18;
@@ -204,7 +204,7 @@ export function AudioMeters({ levels, playing, onMenu, menuOpen = false, menuTri
   if (!vertical) {
     return (
       <button ref={menuTrigger} type="button" className={mediaButton(menuOpen, OVERVIEW_W)}
-        aria-label={t('editorTools.meters')} aria-haspopup="menu" aria-expanded={menuOpen}
+        aria-label={t('plugin.cut.editorTools.meters')} aria-haspopup="menu" aria-expanded={menuOpen}
         onClick={onMenu} onContextMenu={onMenu}>
         <canvas ref={overviewRef} width={OVERVIEW_W} height={OVERVIEW_H}
           style={{ width: OVERVIEW_W, height: OVERVIEW_H }} aria-hidden="true" />
@@ -212,17 +212,17 @@ export function AudioMeters({ levels, playing, onMenu, menuOpen = false, menuTri
     );
   }
 
-  const clipLabel = t('editorTools.metersClip');
+  const clipLabel = t('plugin.cut.editorTools.metersClip');
   return (
     <div
       className="flex h-full flex-col border-l border-[var(--border)] bg-[var(--bg-panel)]"
       style={{ width: AUDIO_METERS_WIDTH }}
-      data-audio-meters="timeline" role="group" aria-label={t('editorTools.meters')}
+      data-audio-meters="timeline" role="group" aria-label={t('plugin.cut.editorTools.meters')}
       onContextMenu={onMenu}
     >
       <div className="flex h-[34px] shrink-0 items-center justify-center font-mono text-[9px] tabular-nums"
         style={{ color: peakText >= -0.05 ? METER_CLIP : 'var(--text-faint)' }}>
-        <span className="sr-only">{t('editorTools.metersPeak')} </span>
+        <span className="sr-only">{t('plugin.cut.editorTools.metersPeak')} </span>
         {formatDb(peakText)}
       </div>
       <div className="relative min-h-0 flex-1">

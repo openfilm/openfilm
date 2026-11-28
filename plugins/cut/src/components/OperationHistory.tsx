@@ -31,9 +31,9 @@ export interface SessionTimeline {
 const PANEL_W = 268;
 
 const FLAG_STEP = {
-  locked: ['history.stepLocked', 'history.stepUnlocked'],
-  hidden: ['history.stepHid', 'history.stepShowed'],
-  muted: ['history.stepMuted', 'history.stepUnmuted'],
+  locked: ['plugin.cut.history.stepLocked', 'plugin.cut.history.stepUnlocked'],
+  hidden: ['plugin.cut.history.stepHid', 'plugin.cut.history.stepShowed'],
+  muted: ['plugin.cut.history.stepMuted', 'plugin.cut.history.stepUnmuted'],
 } as const;
 
 /**
@@ -111,7 +111,7 @@ export function OperationHistory({
     <div
       ref={panel}
       role="dialog"
-      aria-label={t('history.opsTitle')}
+      aria-label={t('plugin.cut.history.opsTitle')}
       className="fixed z-[120] flex flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]"
       style={{
         left,
@@ -122,13 +122,13 @@ export function OperationHistory({
       }}
     >
       <div className="flex shrink-0 items-baseline justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
-        <span className="text-[12px] font-medium text-[var(--text)]">{t('history.opsTitle')}</span>
-        <span className="text-[10px] text-[var(--text-faint)]">{t('history.opsHint')}</span>
+        <span className="text-[12px] font-medium text-[var(--text)]">{t('plugin.cut.history.opsTitle')}</span>
+        <span className="text-[10px] text-[var(--text-faint)]">{t('plugin.cut.history.opsHint')}</span>
       </div>
 
       {rows.length === 0 ? (
         <p className="px-3 py-3 text-[12px] leading-relaxed text-[var(--text-muted)]">
-          {t('history.sessionEmpty')}
+          {t('plugin.cut.history.sessionEmpty')}
         </p>
       ) : (
         <ol className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -170,7 +170,7 @@ function OpRow({
       >
         <User size={12} className="shrink-0 text-[var(--text-faint)]" />
         <span className={`min-w-0 flex-1 truncate ${undone ? 'line-through' : ''}`}>
-          {stepText(t, step.label ?? 'history.stepEdit')}
+          {stepText(t, step.label ?? 'plugin.cut.history.stepEdit')}
         </span>
         {next ? (
           <span className="shrink-0 rounded-full bg-[var(--accent)]/15 px-1.5 py-px text-[10px] font-medium text-[var(--accent)]">

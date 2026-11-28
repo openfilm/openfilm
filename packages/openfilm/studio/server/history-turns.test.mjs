@@ -22,7 +22,7 @@ const FOOTAGE = Buffer.alloc(200 * 1024, 7);
 
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'of-turns-'));
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   mkdirSync(join(root, 'media'));
   writeFileSync(join(root, 'film.html'), film(clip('title')));
   writeFileSync(join(root, 'title.html'), 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\n');
@@ -51,7 +51,7 @@ async function runTurn(root, turn, work, { agent = 'claude' } = {}) {
       }
     };
     walk('');
-    if (existsSync(join(root, '.film', 'canvas.json'))) out.set('.film/canvas.json', { size: 0, mtimeMs: 0, text: readFileSync(join(root, '.film', 'canvas.json'), 'utf8') });
+    if (existsSync(join(root, '.openfilm', 'canvas.json'))) out.set('.openfilm/canvas.json', { size: 0, mtimeMs: 0, text: readFileSync(join(root, '.openfilm', 'canvas.json'), 'utf8') });
     return out;
   };
   const seen = read();
@@ -91,7 +91,7 @@ test('a turn kept as it settles is undone after a restart: changed, removed and 
   assert.deepEqual((await turnsKept(root)).map(({ turn, undone }) => [turn, undone]), [['local:t1', false]]);
   assert.deepEqual((await log(root)).versions, [], 'no version is made: the person\'s list is theirs');
   /* the app let go of its links: the record holds what it needs */
-  rmSync(join(root, '.film', 'cache', 'turn-files'), { recursive: true });
+  rmSync(join(root, '.openfilm', 'cache', 'turn-files'), { recursive: true });
   let replaced = 0;
   const done = await undoTurn(root, 'local:t1', { replacing: (paths) => { if (paths.includes('film.html')) replaced += 1; } });
   assert.deepEqual(done, { restored: 4, missed: [], kept: [], state: [] });
@@ -138,14 +138,14 @@ test('a turn picked up again keeps its files as it first found them; one back as
 
 test('the boards are a turn\'s too; media not kept as it began is named, and a link in the way is never followed', { skip: process.platform === 'win32' }, async () => {
   const root = project();
-  writeFileSync(join(root, '.film', 'canvas.json'), '{"nodes":[],"edges":[]}');
+  writeFileSync(join(root, '.openfilm', 'canvas.json'), '{"nodes":[],"edges":[]}');
   await runTurn(root, 'local:t5', async () => {
-    writeFileSync(join(root, '.film', 'canvas.json'), '{"nodes":[{"id":"a","x":0,"y":0,"text":"hi"}],"edges":[]}');
+    writeFileSync(join(root, '.openfilm', 'canvas.json'), '{"nodes":[{"id":"a","x":0,"y":0,"text":"hi"}],"edges":[]}');
     writeFileSync(join(root, 'media', 'shot.mp4'), 'written in its place');
   });
   const done = await undoTurn(root, 'local:t5');
-  assert.deepEqual(done, { restored: 1, missed: ['media/shot.mp4'], kept: [], state: ['.film/canvas.json'] });
-  assert.equal(readFileSync(join(root, '.film', 'canvas.json'), 'utf8'), '{"nodes":[],"edges":[]}');
+  assert.deepEqual(done, { restored: 1, missed: ['media/shot.mp4'], kept: [], state: ['.openfilm/canvas.json'] });
+  assert.equal(readFileSync(join(root, '.openfilm', 'canvas.json'), 'utf8'), '{"nodes":[],"edges":[]}');
   const elsewhere = mkdtempSync(join(tmpdir(), 'of-turns-elsewhere-'));
   await runTurn(root, 'local:t6', async () => { writeFileSync(join(root, 'title.html'), 'changed'); });
   rmSync(join(root, 'title.html'));
@@ -155,8 +155,8 @@ test('the boards are a turn\'s too; media not kept as it began is named, and a l
 });
 
 test('what a turn\'s record may name: the folder\'s files and the boards, never Studio\'s own or a way out', async () => {
-  for (const ok of ['film.html', 'media/a.mp4', '.film/canvas.json', '.film/canvases/b2.json']) assert.ok(turnPath(ok), ok);
-  for (const bad of ['', '/etc/passwd', '../x', 'a/../b', 'a//b', '.film/history/HEAD', '.film/cache/x', '.git/config', 'node_modules/x/y.js', 'a\\b', 'a\nb']) assert.ok(!turnPath(bad), bad);
+  for (const ok of ['film.html', 'media/a.mp4', '.openfilm/canvas.json', '.openfilm/canvases/b2.json']) assert.ok(turnPath(ok), ok);
+  for (const bad of ['', '/etc/passwd', '../x', 'a/../b', 'a//b', '.openfilm/history/HEAD', '.openfilm/cache/x', '.git/config', 'node_modules/x/y.js', 'a\\b', 'a\nb']) assert.ok(!turnPath(bad), bad);
   const root = project();
   assert.throws(() => keepTurn(root, 'bad id!', { files: [] }), /which turn/);
   assert.throws(() => keepTurn(root, 'local:t7', { files: [{ path: '../out', before: null }] }), /which files/);
@@ -176,10 +176,10 @@ test('a board is merged back by its nodes: the turn\'s note out, one the person 
   const found = board(a);
   const left = board(a, { id: 'n', x: 100, y: 0, text: 'the agent\'s' });
   const now = board({ ...a, x: 40 }, { id: 'n', x: 100, y: 0, text: 'the agent\'s' }, { id: 'p', x: 0, y: 200, text: 'added since' });
-  assert.deepEqual(await mergeFile('.film/canvas.json', left, now, found), { text: board({ ...a, x: 40 }, { id: 'p', x: 0, y: 200, text: 'added since' }), clash: false });
+  assert.deepEqual(await mergeFile('.openfilm/canvas.json', left, now, found), { text: board({ ...a, x: 40 }, { id: 'p', x: 0, y: 200, text: 'added since' }), clash: false });
   const edited = board(a, { id: 'n', x: 100, y: 0, text: 'the agent\'s, edited by the person' });
-  assert.deepEqual(await mergeFile('.film/canvases/b2.json', left, edited, found), { text: edited, clash: true }, 'a note of the turn\'s the person changed since stays');
-  assert.equal((await mergeFile('.film/canvas.json', left, 'not a board', found))?.clash, true, 'one that does not read as a board is merged by its lines');
+  assert.deepEqual(await mergeFile('.openfilm/canvases/b2.json', left, edited, found), { text: edited, clash: true }, 'a note of the turn\'s the person changed since stays');
+  assert.equal((await mergeFile('.openfilm/canvas.json', left, 'not a board', found))?.clash, true, 'one that does not read as a board is merged by its lines');
 });
 
 test('media only a turn let go held is swept from the store; what a version holds stays', async () => {
@@ -187,7 +187,7 @@ test('media only a turn let go held is swept from the store; what a version hold
   writeFileSync(join(root, 'film.html'), film('  <video id="shot" src="media/shot.mp4" at="0"></video>'));
   await saveVersion(root, { message: 'With the shot' });
   await runTurn(root, 'local:t9', async () => { rmSync(join(root, 'media', 'bed.wav')); });
-  const store = join(root, '.film', 'history', 'media');
+  const store = join(root, '.openfilm', 'history', 'media');
   assert.equal(readdirSync(store).length, 2, 'the shot, by the version; the sound, by the turn');
   assert.equal(await sweepMedia(root), 0, 'both named');
   await git(root, ['update-ref', '-d', 'refs/openfilm/turns/local-t9']);

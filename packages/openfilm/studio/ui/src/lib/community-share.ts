@@ -98,8 +98,6 @@ export const shareApi = {
   submissions: () => call<{ signedIn: boolean; submissions: Submission[] }>('community/submissions'),
   /** Take back one of them: in review, it is no longer reviewed; listed, it is no longer listed. */
   withdraw: (id: string) => call<{ submission: Submission }>(`community/submissions/${encodeURIComponent(id)}/withdraw`, 'POST'),
-  film: (projectId: string) => call<FilmShareable>(`plugins/film/projects/${encodeURIComponent(projectId)}/community`),
-  shareFilm: (projectId: string, request: FilmRequest) => call<{ job: string }>(`plugins/film/projects/${encodeURIComponent(projectId)}/community/share`, 'POST', request),
 };
 
 export { namesFor, slugOf, wordsOf } from './community-share-names.ts';

@@ -6,7 +6,7 @@
  * otherwise gone the moment it lands, so the same thing is paid for twice; with this, a file says how it came to be
  * and can be made again.
  *
- * Kept in the project, `.film/media-made.json`, by the file's fingerprint (src/media-fingerprint.mjs), so it stays
+ * Kept in the project, `.openfilm/media-made.json`, by the file's fingerprint (src/media-fingerprint.mjs), so it stays
  * with the file when it is renamed or moved, and is found for the same file in another project. Studio's own: the film
  * and its format know nothing of it. A file changed afterwards is another file, and says nothing.
  *

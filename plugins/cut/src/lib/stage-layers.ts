@@ -3,7 +3,7 @@
  * hid or locked (the stage menu's Show… / Unlock…). Read from film.html, so they can be brought back after the
  * selection is gone or the project was opened again, even when nothing on the stage can be clicked to reach them.
  */
-import { filmDocLoc, filmSrcIsPage, type FilmDoc, type StageElement } from 'openfilm/film';
+import { filmDocLoc, filmSrcIsPage, type FilmDoc, type StageElement } from '@openfilm/film/page';
 import { nextOverrides, type OverrideTarget } from './film-overrides.ts';
 
 /**

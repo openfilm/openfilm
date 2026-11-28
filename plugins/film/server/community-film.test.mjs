@@ -5,11 +5,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
-import { shareJob, withdrawSubmission } from '../../../packages/openfilm/studio/server/community-share.mjs';
+import { shareJob, withdrawSubmission } from 'openfilm/kernel/server/community-share';
 import { filmParts, filmShareable, readmePictures, startFilmShare } from './community-film.mjs';
-import { readExamples } from '../../../packages/openfilm/studio/server/examples.mjs';
-import { fetchHostedFilm, hostedAddress, manifestOf, parseHosted } from '../../../packages/openfilm/studio/server/fetch-hosted.mjs';
-import { personsSay } from '../../../packages/openfilm/studio/server/server.mjs';
+import { readExamples } from 'openfilm/kernel/server/examples';
+import { fetchHostedProject, hostedAddress, manifestOf, parseHosted } from 'openfilm/kernel/server/fetch-hosted';
+import { personsSay } from 'openfilm/server';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
@@ -36,20 +36,20 @@ function project(t, { signedIn = true, more = {} } = {}) {
     'assets/gen-2.png': 'made on the board, then',
     'assets/unused.mov': 'footage nothing uses',
     'assets/empty.txt': '',
-    '.film/subtitles.json': '{"style":"plain"}',
-    '.film/settings.json': '{"fps":25}',
-    '.film/canvas.json': JSON.stringify({ nodes: [
+    '.openfilm/subtitles.json': '{"style":"plain"}',
+    '.openfilm/settings.json': '{"fps":25}',
+    '.openfilm/canvas.json': JSON.stringify({ nodes: [
       { id: 'n1', x: 0, y: 0, path: 'assets/clip.mp4' },
       { id: 'n2', x: 0, y: 0, path: 'assets/board only.png' },
       { id: 'n3', x: 0, y: 0, make: 'image', prompt: 'rain on glass', versions: ['assets/gen-1.png', 'assets/gen-2.png'], path: 'assets/gen-2.png' },
       { id: 'n4', x: 0, y: 0, text: 'a note', versions: ['an earlier note'] },
     ], edges: [] }),
-    '.film/canvases/b2.json': '{"nodes":[],"edges":[]}',
-    '.film/history/1.json': '{"never":"shared"}',
-    '.film/chat/a.json': '{"never":"shared"}',
-    '.film/logs/x.log': 'never shared',
-    '.film/cache/y.bin': 'never shared',
-    '.film/id': 'abc',
+    '.openfilm/canvases/b2.json': '{"nodes":[],"edges":[]}',
+    '.openfilm/history/1.json': '{"never":"shared"}',
+    '.openfilm/chat/a.json': '{"never":"shared"}',
+    '.openfilm/logs/x.log': 'never shared',
+    '.openfilm/cache/y.bin': 'never shared',
+    '.openfilm/id': 'abc',
     ...more,
   };
   for (const [path, body] of Object.entries(files)) {
@@ -100,13 +100,13 @@ const how = (more = {}) => ({ poster: async () => ({ bytes: JPEG }), duration: a
 test('a project\'s files by the part of a film each is: what it plays, what only its boards show, the rest; never what Studio keeps of its own', async (t) => {
   const { root } = project(t);
   const parts = await filmParts(root);
-  assert.deepEqual(parts.edit.map((f) => f.name), ['.film/settings.json', '.film/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html']);
+  assert.deepEqual(parts.edit.map((f) => f.name), ['.openfilm/settings.json', '.openfilm/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html']);
   /* the clip is on a board too, and is the edit's; a note's earlier words are not files */
-  assert.deepEqual(parts.canvas.map((f) => f.name), ['.film/canvas.json', '.film/canvases/b2.json', 'assets/board only.png', 'assets/gen-1.png', 'assets/gen-2.png']);
+  assert.deepEqual(parts.canvas.map((f) => f.name), ['.openfilm/canvas.json', '.openfilm/canvases/b2.json', 'assets/board only.png', 'assets/gen-1.png', 'assets/gen-2.png']);
   assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov']);
   assert.deepEqual(parts.left, [{ path: 'assets/empty.txt', why: 'empty', part: 'media' }]);
   const every = [...parts.edit, ...parts.canvas, ...parts.media].map((f) => f.name);
-  assert.ok(!every.some((name) => /history|chat|logs|cache|\.film\/id/.test(name)));
+  assert.ok(!every.some((name) => /history|chat|logs|cache|\.openfilm\/id/.test(name)));
   const shown = await filmShareable(root);
   assert.deepEqual([shown.parts.edit.files, shown.parts.canvas?.files, shown.parts.media?.files, shown.problem], [5, 5, 1, undefined]);
   assert.equal(shown.parts.edit.bytes, parts.edit.reduce((n, f) => n + f.size, 0));
@@ -120,7 +120,7 @@ test('a film\'s description, its README.md, goes with its edit always, and so do
     'pictures/unshown.jpg': 'a picture the description does not show',
   } });
   const parts = await filmParts(root);
-  assert.deepEqual(parts.edit.map((f) => f.name), ['.film/settings.json', '.film/subtitles.json', 'Readme.md', 'assets/clip.mp4', 'assets/still.png', 'film.html', 'pictures/sea.jpg', 'pictures/two boats.png']);
+  assert.deepEqual(parts.edit.map((f) => f.name), ['.openfilm/settings.json', '.openfilm/subtitles.json', 'Readme.md', 'assets/clip.mp4', 'assets/still.png', 'film.html', 'pictures/sea.jpg', 'pictures/two boats.png']);
   assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov', 'pictures/unshown.jpg']);
   assert.deepEqual(readmePictures('![a](pictures/a.jpg) ![b](./b.png) ![c](data:image/png;base64,AA) ![d](/abs.png) ![e](pictures/a.jpg)'), ['pictures/a.jpg', 'b.png']);
 });
@@ -152,7 +152,7 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   const cloud = sharing(seen);
   const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: cloud.get })).job);
   assert.deepEqual([ended.state, ended.error, ended.submission.state, ended.submission.review], ['done', undefined, 'reviewing', 'https://github.com/openfilm/community/pull/9']);
-  assert.deepEqual(seen.asked.files.map((f) => f.path), ['.film/settings.json', '.film/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html']);
+  assert.deepEqual(seen.asked.files.map((f) => f.path), ['.openfilm/settings.json', '.openfilm/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html']);
   assert.deepEqual(seen.asked.files.find((f) => f.path === 'assets/clip.mp4'), { path: 'assets/clip.mp4', bytes: files['assets/clip.mp4'].length, sha256: sha(files['assets/clip.mp4']) });
   assert.deepEqual({ ...seen.asked, files: undefined }, {
     language: 'zh-CN', name: 'rain-night', title: '雨夜', about: 'Rain on a window, then the street outside.', category: 'music-video', parts: ['edit'], agreed: true,
@@ -166,7 +166,7 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   assert.ok(cloud.calls.every((c) => c.authorization === 'Bearer ofk_test_key'));
   /* the name it went out under is kept in the project, never shared: shared again (from any computer), its next version */
   assert.deepEqual((await filmShareable(root)).shared, { name: 'rain-night' });
-  assert.ok(!(await filmParts(root)).edit.some((f) => f.name === '.film/community.json'));
+  assert.ok(!(await filmParts(root)).edit.some((f) => f.name === '.openfilm/community.json'));
 });
 
 test('with its canvas and the rest of its media, a film says so and holds them; a part with nothing in it is not said', async (t) => {
@@ -174,9 +174,9 @@ test('with its canvas and the rest of its media, a film says so and holds them; 
   const seen = {};
   await done((await startFilmShare(root, request({ parts: ['media', 'canvas', 'edit'] }), { ...how(), fetch: sharing(seen).get })).job);
   assert.deepEqual(seen.asked.parts, ['edit', 'canvas', 'media']);
-  assert.deepEqual(seen.asked.files.map((f) => f.path).filter((p) => !['.film/settings.json', '.film/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html'].includes(p)),
-    ['.film/canvas.json', '.film/canvases/b2.json', 'assets/board only.png', 'assets/gen-1.png', 'assets/gen-2.png', 'assets/unused.mov']);
-  const bare = project(t, { more: { '.film/canvas.json': undefined, '.film/canvases/b2.json': undefined } });
+  assert.deepEqual(seen.asked.files.map((f) => f.path).filter((p) => !['.openfilm/settings.json', '.openfilm/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html'].includes(p)),
+    ['.openfilm/canvas.json', '.openfilm/canvases/b2.json', 'assets/board only.png', 'assets/gen-1.png', 'assets/gen-2.png', 'assets/unused.mov']);
+  const bare = project(t, { more: { '.openfilm/canvas.json': undefined, '.openfilm/canvases/b2.json': undefined } });
   const plain = {};
   await done((await startFilmShare(bare.root, request({ parts: ['edit', 'canvas'] }), { ...how(), fetch: sharing(plain).get })).job);
   assert.deepEqual(plain.asked.parts, ['edit']);
@@ -211,7 +211,7 @@ test('taking a submission back asks the service with the account\'s key; sharing
 
 /* ── a film someone else shared, fetched from OpenFilm's service ─────────── */
 
-const FILM = { 'film.html': Buffer.from('<film></film>'), 'assets/雨 窗.mp4': Buffer.from('a clip'), '.film/canvas.json': Buffer.from('{"nodes":[]}') };
+const FILM = { 'film.html': Buffer.from('<film></film>'), 'assets/雨 窗.mp4': Buffer.from('a clip'), '.openfilm/canvas.json': Buffer.from('{"nodes":[]}') };
 const listed = (files = FILM) => Object.entries(files).map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha(bytes), url: `https://storage.test/${encodeURIComponent(path)}` }));
 /** the service and its storage: the film's list, then each file's bytes */
 const hosting = (answer, bytes = FILM) => async (url) => {
@@ -243,12 +243,12 @@ test('a listed film is fetched into a folder named after it, every file checked 
   const lib = library(t);
   const files = listed();
   const seen = [];
-  const folder = await fetchHostedFilm({ owner: 'mika', name: 'rain-night', manifest: manifestOf(files) }, { library: lib, fetch: hosting({ title: '雨夜', files }), onProgress: (p) => seen.push(p.phase) });
+  const folder = await fetchHostedProject({ owner: 'mika', name: 'rain-night', manifest: manifestOf(files) }, { library: lib, fetch: hosting({ title: '雨夜', files }), onProgress: (p) => seen.push(p.phase) });
   assert.equal(folder, join(lib, '雨夜'));
   for (const [path, bytes] of Object.entries(FILM)) assert.ok(readFileSync(join(folder, ...path.split('/'))).equals(bytes), path);
   assert.deepEqual([seen[0], seen.at(-1)], ['lookup', 'download']);
   /* a second one lands beside the first, never over it */
-  assert.equal(await fetchHostedFilm({ owner: 'mika', name: 'rain-night', manifest: null }, { library: lib, fetch: hosting({ title: '雨夜', files }) }), join(lib, '雨夜 2'));
+  assert.equal(await fetchHostedProject({ owner: 'mika', name: 'rain-night', manifest: null }, { library: lib, fetch: hosting({ title: '雨夜', files }) }), join(lib, '雨夜 2'));
 });
 
 test('a film that is not the one listed, or not whole, is not kept: nothing is left behind', async (t) => {
@@ -256,7 +256,7 @@ test('a film that is not the one listed, or not whole, is not kept: nothing is l
   const files = listed();
   const film = { owner: 'mika', name: 'rain-night', manifest: manifestOf(files) };
   const failing = async (answer, bytes, why) => {
-    await assert.rejects(fetchHostedFilm(film, { library: lib, fetch: hosting(answer, bytes) }), why);
+    await assert.rejects(fetchHostedProject(film, { library: lib, fetch: hosting(answer, bytes) }), why);
     assert.deepEqual(readdirSync(lib), []);
   };
   /* the service lists other files than the Community reviewed */
@@ -266,13 +266,13 @@ test('a film that is not the one listed, or not whole, is not kept: nothing is l
   await failing({ title: 'x', files }, { ...FILM, 'film.html': Buffer.from('<film>x</film>') }, /not what the Community lists/);
   /* paths that leave the folder, or name what is Studio's own */
   const escaping = (path) => [...files.slice(0, 2), { ...files[2], path }];
-  for (const path of ['../outside.txt', '.film/history/1.json', '.git/config', 'a/../../b']) {
-    await assert.rejects(fetchHostedFilm({ ...film, manifest: null }, { library: lib, fetch: hosting({ title: 'x', files: escaping(path) }) }), /not a film/, path);
+  for (const path of ['../outside.txt', '.openfilm/history/1.json', '.git/config', 'a/../../b']) {
+    await assert.rejects(fetchHostedProject({ ...film, manifest: null }, { library: lib, fetch: hosting({ title: 'x', files: escaping(path) }) }), /not a film/, path);
   }
-  await failing({ title: 'x', files: files.slice(1) }, FILM, (e) => e.code === 'no-film');
+  await failing({ title: 'x', files: files.slice(1) }, FILM, (e) => e.code === 'not-a-project');
   await failing(new Response(null, { status: 404 }), FILM, (e) => e.code === 'access' && /no longer in the Community/.test(e.message));
   await failing({ title: 'x', files }, {}, (e) => e.code === 'network');
-  await assert.rejects(fetchHostedFilm(film, { library: lib, maxBytes: 5, fetch: hosting({ title: 'x', files }) }), (e) => e.code === 'too-big');
+  await assert.rejects(fetchHostedProject(film, { library: lib, maxBytes: 5, fetch: hosting({ title: 'x', files }) }), (e) => e.code === 'too-big');
   assert.ok(!existsSync(join(lib, '..', 'outside.txt')));
 });
 

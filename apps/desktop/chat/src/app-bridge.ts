@@ -102,7 +102,7 @@ interface AppBridge {
       chat (over the drawer's middle only); and a menu of ours open (it needs the column) */
   setComposerHeight(px: number, beside?: number): void;
   setMenuOpen(open: boolean): void;
-  /** the project's chat record, in its folder: conversations and finished turns (.film/chat), each turn's log (.film/logs) */
+  /** the project's chat record, in its folder: conversations and finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
   chat: {
     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
@@ -112,9 +112,9 @@ interface AppBridge {
     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
     log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;
     reveal(project: string, turnId?: string): Promise<unknown>;
-    /** a picture a message's reference points at, kept for its agent: .film/refs/<turn>-<n>.jpg (its path in the project) */
+    /** a picture a message's reference points at, kept for its agent: .openfilm/refs/<turn>-<n>.jpg (its path in the project) */
     saveRefImage(project: string, turnId: string, n: number, bytes: ArrayBuffer): Promise<{ path: string }>;
-    /** a file pasted into a message (it has no path of its own), kept for its agent: .film/attachments/<name> */
+    /** a file pasted into a message (it has no path of its own), kept for its agent: .openfilm/attachments/<name> */
     saveAttachment(project: string, name: string, bytes: ArrayBuffer): Promise<{ path: string }>;
     /** what each path dragged into a message is, where it is (nothing is copied) */
     describePaths(paths: string[]): Promise<Array<{ path: string; folder: boolean; size?: number } | { path: string; error: string }>>;

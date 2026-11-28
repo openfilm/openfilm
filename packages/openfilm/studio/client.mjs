@@ -18,7 +18,7 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 /** A source checkout (Studio's editor source is here): git pull updates it, not npm. */
 export const FROM_SOURCE = existsSync(new URL('./ui/src', import.meta.url));
 
-/** @typedef {{ pid?: number, supervisor?: number, origin: string, filmOrigin: string, key: string, keyKind?: 'agent', version?: string, app?: boolean }} Running */
+/** @typedef {{ pid?: number, supervisor?: number, origin: string, pagesOrigin: string, key: string, keyKind?: 'agent', version?: string, app?: boolean }} Running */
 
 /** What a Studio says about itself, or null when nothing (or something else) answers at `origin`. */
 async function health(/** @type {string} */ origin, ms = 1500) {
@@ -46,8 +46,8 @@ export async function running() {
   const origin = `http://127.0.0.1:${Number.isInteger(given) && given > 0 ? given : 4747}`;
   const said = await health(origin);
   /* it says which home it serves as a hash of the path (the path itself is not told to anyone who asks) */
-  if (said?.home !== createHash('sha256').update(studioHome()).digest('hex') || !said.filmOrigin) return null;
-  return { origin, filmOrigin: said.filmOrigin, key: callerKey(studioKey()), version: said.version, ...(said.app ? { app: true } : {}) };
+  if (said?.home !== createHash('sha256').update(studioHome()).digest('hex') || !said.pagesOrigin) return null;
+  return { origin, pagesOrigin: said.pagesOrigin, key: callerKey(studioKey()), version: said.version, ...(said.app ? { app: true } : {}) };
 }
 
 /** The key this run reaches Studio with: an agent the app runs (OPENFILM_AGENT) its own, which leaves the person's say to them. @param {string} key */

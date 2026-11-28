@@ -152,7 +152,7 @@ that you are taking it, and open one before starting a large change, so nobody d
   canvas. A new part of OpenFilm an agent works with gets a skill of its own there, never more words in the system
   prompt. No style advice or methods. If an agent gets
   something wrong, a word is added only when a skill was ambiguous; if a tool behaved oddly, the tool is fixed.
-- **The format** ([SPEC.md](packages/openfilm/SPEC.md)): a new attribute of `film.html` is read in one place,
+- **The format** ([SPEC.md](plugins/film/SPEC.md)): a new attribute of `film.html` is read in one place,
   [plugins/film/lib/film-doc.mjs](plugins/film/lib/film-doc.mjs), and described in the spec in the same pull request.
 - **No adapters.** Pages use the web as it is; libraries load from pinned public CDNs.
 

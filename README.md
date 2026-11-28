@@ -149,7 +149,7 @@ window.film = {
 
 **Your changes stay yours.** When you change something inside a shot by hand, such as its text, color, position or
 size, OpenFilm saves it in the clip's `overrides` rather than in the page's code. The agent can rewrite the page and
-your changes still apply. The full format is in [SPEC.md](packages/openfilm/SPEC.md).
+your changes still apply. The full format is in [SPEC.md](plugins/film/SPEC.md).
 
 ### Contributing
 

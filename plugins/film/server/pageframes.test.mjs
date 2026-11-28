@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
+import { startStudio } from 'openfilm/server';
 import { filmHtml } from '../lib/film-doc.mjs';
 
 let studio, scratch;
@@ -52,7 +52,7 @@ test('a project\'s card: its film\'s poster; once the film changes, the last one
   /* never drawn: drawn, asked for again meanwhile */
   const red = await firstPosterOf(project.id);
   assert.deepEqual([...red.subarray(0, 2)], [0xff, 0xd8]);
-  assert.ok(existsSync(join(project.path, '.film', 'cache', 'film-poster.jpg')), 'kept as the film\'s last poster');
+  assert.ok(existsSync(join(project.path, '.openfilm', 'cache', 'film-poster.jpg')), 'kept as the film\'s last poster');
 
   page('#00f');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html', id: 'blue' }] }] }));
@@ -224,7 +224,7 @@ test('a page\'s facts are kept while its files are as they were, and one that ca
   writeFileSync(join(project.path, 'draft.html'), '<!doctype html><script>window.film = { duration: 2, ready: Promise.reject(new Error("no data.json")), frame() {} };</script>');
   const ask = (path) => api(`/api/projects/${project.id}/media?what=probe&path=${path}`);
   assert.deepEqual(await (await ask('cards.html')).json(), { duration: 5, width: 1920, height: 1080, reflows: true });
-  const kept = join(project.path, '.film', 'cache', 'pagefacts');
+  const kept = join(project.path, '.openfilm', 'cache', 'pagefacts');
   assert.equal(readdirSync(kept).length, 1, 'kept with the files the page loaded');
   assert.ok(JSON.parse(readFileSync(join(kept, readdirSync(kept)[0]), 'utf8')).files.includes('long.js'));
   const t0 = Date.now();
@@ -319,7 +319,7 @@ test('a page kept open is not what a file it loads has become: a frame and its f
   assert.notDeepEqual(blue, red, 'drawn as the script is now');
   assert.equal((await facts()).duration, 8, 'its facts are still the ones of the script as it is');
   /* what is kept of a page, cut short (a disk that filled): read again, not an error for ever */
-  const kept = join(project.path, '.film', 'cache', 'pagefacts');
+  const kept = join(project.path, '.openfilm', 'cache', 'pagefacts');
   for (const name of readdirSync(kept)) writeFileSync(join(kept, name), '{"facts":');
   const again = await media('what=probe');
   assert.equal(again.status, 200);

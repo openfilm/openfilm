@@ -87,19 +87,19 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
     <Section id="template" title={host.name}>
       <div className="flex items-center justify-between gap-2">
         <span data-template-waiting={waiting} className={`text-[11px] ${waiting ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>
-          {waiting ? t('template.waiting').replace('{n}', String(waiting)) : t('template.allIn')}
+          {waiting ? t('plugin.cut.template.waiting').replace('{n}', String(waiting)) : t('plugin.cut.template.allIn')}
         </span>
         <span className="flex shrink-0 gap-1">
           {host.pickMany ? (
             <button type="button" data-template-many="" onClick={host.pickMany}
               className="h-6 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">
-              {t('template.pickMany')}
+              {t('plugin.cut.template.pickMany')}
             </button>
           ) : null}
           {waiting && host.fill ? (
             <button type="button" data-template-fill="" onClick={host.fill}
               className="h-6 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">
-              {t('template.fill')}
+              {t('plugin.cut.template.fill')}
             </button>
           ) : null}
         </span>
@@ -109,7 +109,7 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
           {instance.slots.map((slot, i) => {
             const { durMs, thumb } = host.slotOf(slot.clip);
             return (
-              <button key={slot.clip} type="button" data-template-slot={i + 1} title={t('template.pick')}
+              <button key={slot.clip} type="button" data-template-slot={i + 1} title={t('plugin.cut.template.pick')}
                 onClick={(e) => {
                   /* a click picks the place (its framing under the places); one on the place picked chooses what goes there */
                   if (picked !== slot.clip && host.frameOf) { setPicked(slot.clip); return; }
@@ -133,20 +133,20 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
       {picked && host.frameOf ? <PlaceFrameFields key={picked} clip={picked} host={host} onReplace={(r) => setMenu({ x: r.left, y: r.bottom + 4, top: r.top - 4, items: host.pickEntries(picked) })} /> : null}
       {instance.words.length ? (
         <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] text-[var(--text-muted)]">{t('template.words')}</span>
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.words')}</span>
           {instance.words.map((w) => <WordField key={`${w.clip} ${w.at} ${w.n ?? ''}`} word={w} host={host} />)}
         </div>
       ) : null}
       {host.looks?.length ? (
         <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] text-[var(--text-muted)]">{t('template.looks')}</span>
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.looks')}</span>
           {host.setLooks ? <SchemeField host={host} /> : null}
           {host.looks.map((look) => <LookField key={look.key} look={look} onCommit={(v) => host.setLook?.(look.key, v)} />)}
         </div>
       ) : null}
       {host.switches?.length ? (
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-[var(--text-muted)]">{t('template.switches')}</span>
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.switches')}</span>
           {host.switches.map((sw) => (
             <label key={sw.key} data-template-switch={sw.key} className="flex h-7 cursor-pointer items-center justify-between gap-2 text-[11.5px] text-[var(--text)]">
               <span className="truncate">{sw.name}</span>
@@ -157,7 +157,7 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
       ) : null}
       {host.pictures?.length ? (
         <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] text-[var(--text-muted)]">{t('template.pictures')}</span>
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.pictures')}</span>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(58px,1fr))] gap-1.5">
             {host.pictures.map((pic) => (
               <button key={pic.key} type="button" data-template-picture={pic.key} title={pic.name}
@@ -172,7 +172,7 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
       ) : null}
       {host.sounds?.length ? (
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-[var(--text-muted)]">{t('template.sound')}</span>
+          <span className="text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.sound')}</span>
           {host.sounds.map((snd) => (
             <button key={snd.key} type="button" data-template-sound={snd.key}
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4, top: r.top - 4, items: host.soundEntries?.(snd.key) ?? [] }); }}
@@ -185,22 +185,22 @@ export function TemplateSection({ host }: { host: TemplateHost }) {
       ) : null}
       {host.setLength && host.length ? (
         <div data-template-length="" className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('template.length')}</span>
-          <NumField label={t('template.length')} value={Math.round(host.length * 10) / 10} unit="s" step={0.1} min={0.5} max={600}
+          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.length')}</span>
+          <NumField label={t('plugin.cut.template.length')} value={Math.round(host.length * 10) / 10} unit="s" step={0.1} min={0.5} max={600}
             onCommit={(n) => { if (Math.abs(n - host.length!) > 0.01) host.setLength!(n); }} />
         </div>
       ) : null}
       {host.swapOptions?.length && host.swapTo ? (
         <div data-template-swap="" className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('template.swap')}</span>
-          <SelectField label={t('template.swap')} value={instance.id} options={host.swapOptions.map((o) => ({ value: o.id, label: o.name }))}
+          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.swap')}</span>
+          <SelectField label={t('plugin.cut.template.swap')} value={instance.id} options={host.swapOptions.map((o) => ({ value: o.id, label: o.name }))}
             onCommit={(id) => { if (id !== instance.id) host.swapTo!(id); }} />
         </div>
       ) : null}
       {host.pickAll ? (
         <button type="button" data-template-all="" onClick={host.pickAll}
           className="h-7 rounded-[5px] bg-[var(--bg-field)] text-[11.5px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">
-          {t('template.pickAll')}
+          {t('plugin.cut.template.pickAll')}
         </button>
       ) : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} flipTo={menu.top} dense items={menu.items} onClose={() => setMenu(null)} /> : null}
@@ -312,16 +312,16 @@ function PlaceFrameFields({ clip, host, onReplace }: { clip: string; host: Templ
     <div data-template-frame={clip} className="flex flex-col gap-1.5 rounded-[6px] bg-[var(--bg-field)]/40 p-2">
       <div className="flex items-center gap-1.5">
         <button type="button" data-template-replace="" onClick={(e) => onReplace(e.currentTarget.getBoundingClientRect())}
-          className="h-[26px] shrink-0 rounded-[5px] bg-[var(--bg-field)] px-2.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">{t('template.replace')}</button>
-        <Segmented label={t('template.frame')} value={frame.fit} small
-          options={[{ value: 'cover', label: t('template.cover') }, { value: 'contain', label: t('template.contain') }]}
+          className="h-[26px] shrink-0 rounded-[5px] bg-[var(--bg-field)] px-2.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">{t('plugin.cut.template.replace')}</button>
+        <Segmented label={t('plugin.cut.template.frame')} value={frame.fit} small
+          options={[{ value: 'cover', label: t('plugin.cut.template.cover') }, { value: 'contain', label: t('plugin.cut.template.contain') }]}
           onChange={(v) => set({ fit: v as PlaceFrame['fit'] })} />
       </div>
-      <SliderField label={t('template.zoom')} value={Math.round(frame.zoom * 100)} min={100} max={300} neutral={100} unit="%" onCommit={(n) => set({ zoom: n / 100 })} />
-      <SliderField label={t('template.posX')} value={Math.round(frame.x * 100)} min={0} max={100} neutral={50} unit="%" onCommit={(n) => set({ x: n / 100 })} />
-      <SliderField label={t('template.posY')} value={Math.round(frame.y * 100)} min={0} max={100} neutral={50} unit="%" onCommit={(n) => set({ y: n / 100 })} />
+      <SliderField label={t('plugin.cut.template.zoom')} value={Math.round(frame.zoom * 100)} min={100} max={300} neutral={100} unit="%" onCommit={(n) => set({ zoom: n / 100 })} />
+      <SliderField label={t('plugin.cut.template.posX')} value={Math.round(frame.x * 100)} min={0} max={100} neutral={50} unit="%" onCommit={(n) => set({ x: n / 100 })} />
+      <SliderField label={t('plugin.cut.template.posY')} value={Math.round(frame.y * 100)} min={0} max={100} neutral={50} unit="%" onCommit={(n) => set({ y: n / 100 })} />
       {at.inSec != null && at.maxIn > 0.05 ? (
-        <SliderField label={t('template.inPoint')} value={Math.round(at.inSec * 10) / 10} min={0} max={Math.round(at.maxIn * 10) / 10} step={0.1} unit="s"
+        <SliderField label={t('plugin.cut.template.inPoint')} value={Math.round(at.inSec * 10) / 10} min={0} max={Math.round(at.maxIn * 10) / 10} step={0.1} unit="s"
           onCommit={(n) => host.setIn?.(clip, n)} />
       ) : null}
     </div>
@@ -343,9 +343,9 @@ function SchemeField({ host }: { host: TemplateHost }) {
   };
   return (
     <div data-template-scheme="" className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-      <span className="truncate text-[11px] text-[var(--text-muted)]">{t('template.scheme')}</span>
-      <SelectField label={t('template.scheme')} value=""
-        options={[{ value: 'original', label: t('template.schemeOriginal') }, ...COLOR_SCHEMES.map((c) => ({ value: c, label: t(`template.schemes.${c}`) }))]}
+      <span className="truncate text-[11px] text-[var(--text-muted)]">{t('plugin.cut.template.scheme')}</span>
+      <SelectField label={t('plugin.cut.template.scheme')} value=""
+        options={[{ value: 'original', label: t('plugin.cut.template.schemeOriginal') }, ...COLOR_SCHEMES.map((c) => ({ value: c, label: t(`plugin.cut.template.schemes.${c}`) }))]}
         onCommit={(v) => { void apply(v as ColorScheme | 'original'); }} />
     </div>
   );

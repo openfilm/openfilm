@@ -4,7 +4,7 @@ import {
   MASK_SHAPES, MASK_STROKE_POSITIONS, clampMask, fadeIn, maskCss, maskDefault, maskLayersOf, maskOf, maskOwned, maskStackCss,
   maskStackOf, maskStrokeOf, shapeLayers, withFade, type Mask, type MaskBox, type MaskStroke,
 } from './clip-mask.ts';
-import { adjustOf, cropCss, fadeCss, ownedDeclaration, shadowOf, withAdjust, withDeclarations, withShadow, declared } from '../../../film/src/lib/clip-look.ts';
+import { adjustOf, cropCss, fadeCss, ownedDeclaration, shadowOf, withAdjust, withDeclarations, withShadow, declared } from '@openfilm/film/page';
 
 const BOX = { w: 1920, h: 1080 };
 

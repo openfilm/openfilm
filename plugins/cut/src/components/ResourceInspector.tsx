@@ -22,7 +22,7 @@ export interface MadeProps {
 }
 
 /**
- * A media file's properties, in the inspector's place. `url` is the file itself on the film origin (Download). A file
+ * A media file's properties, in the inspector's place. `url` is the file itself on the projects' origin (Download). A file
  * of the media library (lib/media-library) says where it is and how many projects use it (`from`), in place of its path.
  */
 export function ResourceInspector({ file, url, width, onClose, from, made }: {
@@ -33,7 +33,7 @@ export function ResourceInspector({ file, url, width, onClose, from, made }: {
   const t = useT();
   const Icon = KIND_ICON[file.kind] ?? FileIcon;
   return (
-    <InspectorPanel title={t('assets.props')} width={width} onClose={onClose}>
+    <InspectorPanel title={t('plugin.cut.assets.props')} width={width} onClose={onClose}>
       <div className="flex items-start gap-2.5 border-b border-[var(--border)] py-4">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-muted)]"><Icon size={18} /></span>
         <div className="min-w-0"><p className="whitespace-pre-wrap break-words text-[12px] font-medium">{file.name}</p><p className="mt-1 break-all text-[10px] leading-relaxed text-[var(--text-muted)]">{from ? from.name : file.path}</p></div>
@@ -41,7 +41,7 @@ export function ResourceInspector({ file, url, width, onClose, from, made }: {
       {made ? <MadeSection key={file.path} file={file} {...made} /> : null}
       <AssetFields file={file} from={from} />
       <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4 text-[11px]">
-        <a href={url} download={file.name} className="flex items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-2.5 py-2 hover:bg-[var(--bg-hover)]"><Download size={13} />{t('assets.download')}</a>
+        <a href={url} download={file.name} className="flex items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-2.5 py-2 hover:bg-[var(--bg-hover)]"><Download size={13} />{t('plugin.cut.assets.download')}</a>
       </div>
     </InspectorPanel>
   );
@@ -60,11 +60,11 @@ function assetTypeText(file: WorkspaceResource, t: (path: string) => string): st
 }
 
 function assetKindLabel(kind: WorkspaceResourceKind, t: (path: string) => string): string {
-  if (kind === 'mg') return t('assets.kindPage');
-  if (kind === 'video') return t('assets.catVideo');
-  if (kind === 'image') return t('assets.catImage');
-  if (kind === 'audio') return t('assets.kindAudio');
-  return t('assets.catOther');
+  if (kind === 'mg') return t('plugin.cut.assets.kindPage');
+  if (kind === 'video') return t('plugin.cut.assets.catVideo');
+  if (kind === 'image') return t('plugin.cut.assets.catImage');
+  if (kind === 'audio') return t('plugin.cut.assets.kindAudio');
+  return t('plugin.cut.assets.catOther');
 }
 
 /** Frame rate as people say it: 29.97 keeps two decimals, 30 is 30. */
@@ -80,32 +80,32 @@ function AssetFields({ file, from }: { file: WorkspaceResource; from?: { name: s
   const t = useT();
   const rows: { label: string; value: string }[] = [
     ...(from ? [
-      { label: t('assets.propFrom'), value: from.name },
+      { label: t('plugin.cut.assets.propFrom'), value: from.name },
       /* one project: the one it is from */
-      ...(from.uses > 1 ? [{ label: t('assets.propUses'), value: t('assets.propUsesValue').replace('{n}', String(from.uses)) }] : []),
+      ...(from.uses > 1 ? [{ label: t('plugin.cut.assets.propUses'), value: t('plugin.cut.assets.propUsesValue').replace('{n}', String(from.uses)) }] : []),
     ] : []),
-    { label: t('assets.propType'), value: assetTypeText(file, t) },
-    { label: t('assets.propSize'), value: formatFileSize(file.size) },
+    { label: t('plugin.cut.assets.propType'), value: assetTypeText(file, t) },
+    { label: t('plugin.cut.assets.propSize'), value: formatFileSize(file.size) },
   ];
   if (file.durationMs) {
-    rows.push({ label: t('assets.propDuration'), value: formatClipDuration(file.durationMs) });
+    rows.push({ label: t('plugin.cut.assets.propDuration'), value: formatClipDuration(file.durationMs) });
   }
   if (file.w && file.h) {
-    rows.push({ label: t('assets.propDimensions'), value: `${file.w} × ${file.h}` });
+    rows.push({ label: t('plugin.cut.assets.propDimensions'), value: `${file.w} × ${file.h}` });
   }
   /* only footage has a frame rate; 25 and 30 mixed in one film repeat a frame every few on export, and this is
      where it shows before then */
   if (file.kind === 'video' && file.fps) {
-    rows.push({ label: t('assets.propFps'), value: `${formatFps(file.fps)} fps` });
+    rows.push({ label: t('plugin.cut.assets.propFps'), value: `${formatFps(file.fps)} fps` });
   }
   if (file.mtimeMs) {
-    rows.push({ label: t('assets.propModified'), value: new Date(file.mtimeMs).toLocaleString() });
+    rows.push({ label: t('plugin.cut.assets.propModified'), value: new Date(file.mtimeMs).toLocaleString() });
   }
   /* heavy footage's proxy for the preview, or the copy this browser plays it from: being made, ready, or not to be */
-  if (file.proxy) rows.push({ label: t('assets.propProxy'), value: proxyText(file.proxy, t) });
+  if (file.proxy) rows.push({ label: t('plugin.cut.assets.propProxy'), value: proxyText(file.proxy, t) });
   /* a link to media kept elsewhere (a NAS): where it is, or that it cannot be reached now */
   if (file.link) {
-    rows.push({ label: t('assets.propLinked'), value: file.link.missing ? `${file.link.to} (${t('media.linkMissing')})` : file.link.to });
+    rows.push({ label: t('plugin.cut.assets.propLinked'), value: file.link.missing ? `${file.link.to} (${t('plugin.cut.media.linkMissing')})` : file.link.to });
   }
 
   return (
@@ -140,7 +140,7 @@ function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: W
     return () => window.clearTimeout(timer);
   }, [copied]);
   const asked = Object.entries(made.args).filter(([name]) => name !== 'n' || made.found)
-    .map(([name, value]) => `${ARG_WORDS.includes(name) ? t(`made.arg_${name}`) : name} ${value === 'true' ? '' : ARG_SECONDS.includes(name) ? `${value} s` : value}`.trim());
+    .map(([name, value]) => `${ARG_WORDS.includes(name) ? t(`plugin.cut.made.arg_${name}`) : name} ${value === 'true' ? '' : ARG_SECONDS.includes(name) ? `${value} s` : value}`.trim());
   const thumbs = (paths: readonly { path: string | null; name: string }[], current?: string) => (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {paths.map((p, i) => {
@@ -151,7 +151,7 @@ function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: W
             <MediaPreview file={at} sources={sources} />
           </button>
         ) : (
-          <span key={`${p.name}:${i}`} title={`${p.name} · ${t('made.refGone')}`}
+          <span key={`${p.name}:${i}`} title={`${p.name} · ${t('plugin.cut.made.refGone')}`}
             className="flex aspect-video w-16 items-center justify-center rounded-[5px] bg-[var(--bg-hover)] text-[var(--text-faint)]"><Unlink size={13} /></span>
         );
       })}
@@ -161,9 +161,9 @@ function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: W
   return (
     <section data-media-made="" className="border-b border-[var(--border)] py-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-medium text-[var(--text-muted)]">{t(made.found ? 'made.titleFound' : 'made.title')}</h3>
+        <h3 className="text-[11px] font-medium text-[var(--text-muted)]">{t(made.found ? 'plugin.cut.made.titleFound' : 'plugin.cut.made.title')}</h3>
         {made.words ? (
-          <button type="button" title={t('made.copy')} aria-label={t('made.copy')}
+          <button type="button" title={t('plugin.cut.made.copy')} aria-label={t('plugin.cut.made.copy')}
             onClick={() => { void navigator.clipboard?.writeText(made.words).then(() => setCopied(true), () => {}); }}
             className="flex size-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
             {copied ? <Check size={12} /> : <Copy size={12} />}
@@ -178,20 +178,20 @@ function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: W
       </p>
       {made.credit || made.page ? (
         <p className="mt-1 break-all text-[11.5px] leading-[1.5] text-[var(--text-muted)]">
-          {made.credit ? t('made.credit').replace('{who}', made.credit) : null}{made.credit && made.page ? ' · ' : null}
-          {made.page ? <a href={made.page} target="_blank" rel="noreferrer" className="underline decoration-[var(--border-strong)] hover:text-[var(--text)]">{t('made.page')}</a> : null}
+          {made.credit ? t('plugin.cut.made.credit').replace('{who}', made.credit) : null}{made.credit && made.page ? ' · ' : null}
+          {made.page ? <a href={made.page} target="_blank" rel="noreferrer" className="underline decoration-[var(--border-strong)] hover:text-[var(--text)]">{t('plugin.cut.made.page')}</a> : null}
         </p>
       ) : null}
-      {made.refs?.length ? (<div className="mt-2.5"><p className={label}>{t('made.refs')}</p>{thumbs(made.refs)}</div>) : null}
+      {made.refs?.length ? (<div className="mt-2.5"><p className={label}>{t('plugin.cut.made.refs')}</p>{thumbs(made.refs)}</div>) : null}
       {made.versions && made.versions.length > 1 ? (
-        <div className="mt-2.5"><p className={label}>{t('made.versions').replace('{n}', String(made.versions.length))}</p>
+        <div className="mt-2.5"><p className={label}>{t('plugin.cut.made.versions').replace('{n}', String(made.versions.length))}</p>
           {thumbs(made.versions.map((path) => ({ path, name: path.slice(path.lastIndexOf('/') + 1) })), file.path)}</div>
       ) : null}
       {made.again && onAgain ? (
         <button type="button" disabled={making}
           onClick={() => { setMaking(true); void onAgain().finally(() => setMaking(false)); }}
           className="mt-3 flex items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-2.5 py-2 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-60">
-          <RefreshCw size={13} className={making ? 'animate-spin' : ''} />{t(making ? 'made.making' : 'made.again')}
+          <RefreshCw size={13} className={making ? 'animate-spin' : ''} />{t(making ? 'plugin.cut.made.making' : 'plugin.cut.made.again')}
         </button>
       ) : null}
     </section>

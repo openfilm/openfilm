@@ -160,7 +160,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     }
     const hold = holdDir(dir, turnId);
     /* links left from before (the app closed on a turn) are no use now: only the turns this launch knows keep theirs */
-    const turnFiles = join(dir, '.film', 'cache', 'turn-files');
+    const turnFiles = join(dir, '.openfilm', 'cache', 'turn-files');
     const known = new Set([...snapshots.values(), ...settled.values()].map((k) => k.hold));
     let left = [];
     try { left = readdirSync(turnFiles); } catch { /* none */ }

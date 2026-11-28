@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Twoje zmiany zostają z tobą.** Gdy ręcznie zmienisz coś w ujęciu, na przykład tekst, kolor, położenie lub rozmiar, OpenFilm zapisuje to w `overrides` klipu, a nie w kodzie strony. Agent może przepisać stronę, a twoje zmiany nadal obowiązują. Pełny format opisuje [SPEC.md](packages/openfilm/SPEC.md).
+**Twoje zmiany zostają z tobą.** Gdy ręcznie zmienisz coś w ujęciu, na przykład tekst, kolor, położenie lub rozmiar, OpenFilm zapisuje to w `overrides` klipu, a nie w kodzie strony. Agent może przepisać stronę, a twoje zmiany nadal obowiązują. Pełny format opisuje [SPEC.md](plugins/film/SPEC.md).
 
 ### Współtworzenie
 

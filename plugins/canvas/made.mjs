@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * What a project's canvases made (`.film/canvas-made.json`): each picture, clip or sound a making node was given,
+ * What a project's canvases made (`.openfilm/canvas-made.json`): each picture, clip or sound a making node was given,
  * noted as a board is written with it (boards.mjs writeCanvas), so it is still there when its node is not. Studio's
  * own, as the boards are: what the board's history shows, newest first, this project's or every project's.
  *
@@ -67,7 +67,7 @@ export async function noteMade(root, canvas, { byFile = false } = {}) {
   await writeAtomic(join(root, MADE_FILE), `${JSON.stringify({ made: [...made, ...fresh].slice(-MADE_MAX) }, null, 1)}\n`);
 }
 
-/** what each of a project's boards holds, as written (`.film/canvas.json`, `.film/canvases/*.json`) @param {string} root */
+/** what each of a project's boards holds, as written (`.openfilm/canvas.json`, `.openfilm/canvases/*.json`) @param {string} root */
 async function boardNodes(root) {
   const files = [join(root, TOOL_DIR, 'canvas.json'), ...(await readdir(join(root, TOOL_DIR, 'canvases')).catch(() => [])).filter((f) => f.endsWith('.json')).map((f) => join(root, TOOL_DIR, 'canvases', f))];
   const boards = await Promise.all(files.map((f) => readFile(f, 'utf8').then(JSON.parse, () => null)));

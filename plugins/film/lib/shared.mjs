@@ -27,7 +27,7 @@ export {
  * folder. Never a plain folder above it: a web page runs code from anywhere, and the files beside its project (other
  * projects, the person's own) are none of its business. A host that keeps an edit elsewhere in a project names the
  * project as `base`, and it is served when the film is inside it.
- * `dir` is the film's own folder, where .film/ output goes.
+ * `dir` is the film's own folder, where .openfilm/ output goes.
  */
 export function locate(target = '.', base = undefined) {
   const abs = resolve(target);
@@ -152,7 +152,7 @@ export async function open(target, opts = {}) {
 /**
  * Where a tool's output belongs: the project the agent is working in (src/project-folder.mjs: the nearest above the
  * current folder that Studio has, or that holds a film), else the one above `start`, else `start` itself. A page in
- * scenes/ or a file in a materials folder outside the project still writes into the project's .film/cache.
+ * scenes/ or a file in a materials folder outside the project still writes into the project's .openfilm/cache.
  */
 export function homeFor(start) {
   return projectAround(process.cwd()) ?? projectAround(start) ?? resolve(start);

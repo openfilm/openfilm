@@ -100,7 +100,7 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
   const revert = () => host.preview(null, ids);
   const write = async (w: ColorWrite) => {
     setWhy(null); setSaid(null);
-    const failed = await host.commit(w, 'history.stepColor');
+    const failed = await host.commit(w, 'plugin.cut.history.stepColor');
     if (failed) { host.preview(null, ids); setWhy(failed); }
     return !failed;
   };
@@ -114,7 +114,7 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
     const at = (apply: FieldApply) => adjustWrite(clips, text, (now: Adjust) => ({ [key]: Math.min(r.max, Math.max(r.min, Math.round(apply(now[key]) / r.step) * r.step)) }), STANDARD);
     const v = common((c) => clipAdjust(c, text)[key]);
     return (
-      <SliderField key={key} label={t(`inspector.colorKeys.${key}`)} value={ready ? v : undefined} min={r.min} max={r.max} step={r.step} neutral={0}
+      <SliderField key={key} label={t(`plugin.cut.inspector.colorKeys.${key}`)} value={ready ? v : undefined} min={r.min} max={r.max} step={r.step} neutral={0}
         unit={UNIT[key] ?? ''} disabled={!ready}
         onPreview={(_, apply) => show(at(apply))} onCommit={(_, apply) => { void write(at(apply)); }} onRevert={revert} />
     );
@@ -174,34 +174,34 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
     /* all but Auto adjust: that is what was measured of this clip's own picture, and says nothing of another's */
     const copy = copyWrite(first, others, text, STANDARD);
     const ok = await write({ ...copy, files: copy.files.map((f) => (others.some((c) => ownPath(c) === f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
-    if (ok) setSaid(t('inspector.colorApplied').replace('{n}', String(others.length)));
+    if (ok) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
   };
 
   return (
-    <Section id="adjust" title={t('inspector.adjust')} bare>
+    <Section id="adjust" title={t('plugin.cut.inspector.adjust')} bare>
       <div className="flex items-center gap-1.5">
         <div className="min-w-0 flex-1">
-          <Segmented label={t('inspector.adjust')} value={page} onChange={setPage} options={PAGES.map((p) => ({ value: p, label: t(`inspector.colorPages.${p}`) }))} />
+          <Segmented label={t('plugin.cut.inspector.adjust')} value={page} onChange={setPage} options={PAGES.map((p) => ({ value: p, label: t(`plugin.cut.inspector.colorPages.${p}`) }))} />
         </div>
-        <SectionAction label={t('inspector.colorResetPage')} disabled={!reset} onClick={() => { if (reset) void write(reset); }}><RotateCcw size={11} /></SectionAction>
+        <SectionAction label={t('plugin.cut.inspector.colorResetPage')} disabled={!reset} onClick={() => { if (reset) void write(reset); }}><RotateCcw size={11} /></SectionAction>
       </div>
 
       {page === 'basic' ? (
         <>
           <SubLabel aside={worn ? (
-            <SectionAction label={t('inspector.filterRemove')} onClick={() => { void write(filterOf('', 1)); }}><Minus size={12} /></SectionAction>
-          ) : null}>{t('inspector.filter')}</SubLabel>
-          <SelectField label={t('inspector.filter')} value={worn === MIXED ? MIXED : item?.id ?? NO_FILTER}
-            options={[{ value: NO_FILTER, label: t('inspector.filterNone') }, ...filters.map((f) => ({ value: f.id, label: nameOf(f.name, lang) }))]}
+            <SectionAction label={t('plugin.cut.inspector.filterRemove')} onClick={() => { void write(filterOf('', 1)); }}><Minus size={12} /></SectionAction>
+          ) : null}>{t('plugin.cut.inspector.filter')}</SubLabel>
+          <SelectField label={t('plugin.cut.inspector.filter')} value={worn === MIXED ? MIXED : item?.id ?? NO_FILTER}
+            options={[{ value: NO_FILTER, label: t('plugin.cut.inspector.filterNone') }, ...filters.map((f) => ({ value: f.id, label: nameOf(f.name, lang) }))]}
             onPreview={(id) => show(filterOf(id, amount))} onRevert={revert} onCommit={(id) => { void write(filterOf(id, amount)); }} />
           {item ? (
-            <SliderField label={t('inspector.filterAmount')} value={Math.round(amount * 100)} min={0} max={100} neutral={0} unit="%" disabled={!ready}
+            <SliderField label={t('plugin.cut.inspector.filterAmount')} value={Math.round(amount * 100)} min={0} max={100} neutral={0} unit="%" disabled={!ready}
               onPreview={(_, apply) => show(strength(apply))} onCommit={(_, apply) => { void write(strength(apply)); }} onRevert={revert} />
           ) : null}
 
           {GROUPS.map((g) => (
             <div key={g.id} className="flex flex-col gap-2 border-t border-[var(--border)] pt-1.5">
-              <SubLabel>{t(`inspector.colorGroups.${g.id}`)}</SubLabel>
+              <SubLabel>{t(`plugin.cut.inspector.colorGroups.${g.id}`)}</SubLabel>
               {g.keys.map(slider)}
             </div>
           ))}
@@ -210,15 +210,15 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
 
       {page === 'hsl' ? (
         bands === null ? (
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('inspector.hslCustom')}</p>
+          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.hslCustom')}</p>
         ) : (
           <>
-            <div role="radiogroup" aria-label={t('inspector.colorPages.hsl')} className="flex items-center justify-between py-1">
+            <div role="radiogroup" aria-label={t('plugin.cut.inspector.colorPages.hsl')} className="flex items-center justify-between py-1">
               {HSL_COLORS.map((c) => {
                 const b = bands === MIXED ? null : bands[c];
                 const changed = bands === MIXED || Boolean(b && (b.hue || b.saturation || b.lightness));
                 return (
-                  <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={t(`inspector.hslColors.${c}`)} title={t(`inspector.hslColors.${c}`)} onClick={() => setColor(c)}
+                  <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={t(`plugin.cut.inspector.hslColors.${c}`)} title={t(`plugin.cut.inspector.hslColors.${c}`)} onClick={() => setColor(c)}
                     className={`relative flex h-7 w-7 items-center justify-center rounded-full transition ${color === c ? 'ring-[1.5px] ring-[var(--text)]' : 'ring-1 ring-transparent hover:ring-[var(--border-strong,var(--border))]'}`}>
                     <span className="h-[18px] w-[18px] rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.25)]" style={{ background: HSL_DOT[c] }} />
                     {changed && b ? <span className="absolute -bottom-1 h-1 w-1 rounded-full bg-[var(--accent)]" /> : null}
@@ -227,7 +227,7 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
               })}
             </div>
             {HSL_KEYS.map((k) => (
-              <SliderField key={`${color}-${k}`} label={t(`inspector.hslKeys.${k}`)} value={!ready ? undefined : bands === MIXED ? common((c) => hslOf(own(c))?.[color][k] ?? 0) : bands[color][k]}
+              <SliderField key={`${color}-${k}`} label={t(`plugin.cut.inspector.hslKeys.${k}`)} value={!ready ? undefined : bands === MIXED ? common((c) => hslOf(own(c))?.[color][k] ?? 0) : bands[color][k]}
                 min={-100} max={100} neutral={0} disabled={!ready}
                 onPreview={(_, apply) => show(hslAt(k, apply))} onCommit={(_, apply) => { void write(hslAt(k, apply)); }} onRevert={revert} />
             ))}
@@ -237,11 +237,11 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
 
       {page === 'curves' ? (
         <>
-          <Segmented label={t('inspector.colorPages.curves')} value={channel} small onChange={setChannel}
-            options={RGB_CURVES.map((k) => ({ value: k, label: <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: CHANNEL[k] }} />{t(`inspector.curveKeys.${k}`)}</span> }))} />
+          <Segmented label={t('plugin.cut.inspector.colorPages.curves')} value={channel} small onChange={setChannel}
+            options={RGB_CURVES.map((k) => ({ value: k, label: <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: CHANNEL[k] }} />{t(`plugin.cut.inspector.curveKeys.${k}`)}</span> }))} />
           <CurveEditor key={`${first.id}-${channel}`} kind={channel} points={curves[channel]} histogram={null}
             onPreview={(p) => show(curveAt(channel, p))} onCommit={(p) => { void write(curveAt(channel, p)); }} />
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('inspector.curveHint')}</p>
+          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.curveHint')}</p>
         </>
       ) : null}
 
@@ -252,10 +252,10 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
             return (
               <div className="grid grid-cols-2 justify-items-center gap-x-5 gap-y-4 py-1">
                 {ZONES.map((z) => (
-                  <ColorWheel key={`${first.id}-${z}`} wheel={wheels[z]} label={t(`inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]}
+                  <ColorWheel key={`${first.id}-${z}`} wheel={wheels[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]}
                     onPreview={(wh) => show(wheelAt(z, wh))} onCommit={(wh) => { void write(wheelAt(z, wh)); }} onReset={() => { void write(wheelAt(z, PLAIN_WHEEL)); }} />
                 ))}
-                <ColorWheel key={`${first.id}-overall`} wheel={overall} label={t('inspector.wheelKeys.overall')} size={size}
+                <ColorWheel key={`${first.id}-overall`} wheel={overall} label={t('plugin.cut.inspector.wheelKeys.overall')} size={size}
                   readout={(wh) => { const e = overallOf(wh).exposure; return `${e > 0 ? '+' : ''}${e.toFixed(2)} EV`; }}
                   onPreview={(wh) => show(overallAt(wh))} onCommit={(wh) => { void write(overallAt(wh)); }}
                   onReset={() => { void write(adjustWrite(clips, text, () => ({ temperature: 0, tint: 0, exposure: 0 }), STANDARD)); }} />
@@ -270,9 +270,9 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
 
       <div className="mt-1 flex flex-col gap-1.5 border-t border-[var(--border)] pt-2">
         {clips.length === 1 && others.length ? (
-          <button type="button" onClick={() => { void applyAll(); }} title={t('inspector.colorApplyAllTip')}
+          <button type="button" onClick={() => { void applyAll(); }} title={t('plugin.cut.inspector.colorApplyAllTip')}
             className="flex h-[26px] w-full items-center justify-center gap-1.5 rounded-[5px] bg-[var(--bg-field)] text-[11px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]">
-            <CopyCheck size={12} />{t('inspector.colorApplyAll')}
+            <CopyCheck size={12} />{t('plugin.cut.inspector.colorApplyAll')}
           </button>
         ) : null}
       </div>

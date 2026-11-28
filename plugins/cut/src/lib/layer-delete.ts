@@ -9,7 +9,7 @@
  * Pure: no React, no DOM, so `node --test` runs it.
  */
 
-import type { FilmOverride } from 'openfilm/film';
+import type { FilmOverride } from '@openfilm/film/page';
 import type { ComponentProp } from './component-props.ts';
 import type { OverrideTarget } from './film-overrides.ts';
 

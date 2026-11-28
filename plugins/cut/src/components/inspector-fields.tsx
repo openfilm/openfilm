@@ -335,7 +335,7 @@ export function NumField({
           aria-label={label}
           value={raw}
           disabled={disabled}
-          placeholder={mixed ? t('inspector.mixed') : placeholder}
+          placeholder={mixed ? t('plugin.cut.inspector.mixed') : placeholder}
           onChange={(e) => {
             cancelled.current = false;
             setRaw(e.target.value);
@@ -408,7 +408,7 @@ export function MetricField({
   onRevert: () => void;
 }) {
   const t = useT();
-  const auto = t('inspector.auto');
+  const auto = t('plugin.cut.inspector.auto');
   const mixed = value === MIXED;
   const metric = mixed ? undefined : value;
   const shown = showMetric(metric, auto);
@@ -484,7 +484,7 @@ export function MetricField({
           data-insp-field
           aria-label={label}
           value={raw}
-          placeholder={mixed ? t('inspector.mixed') : placeholder}
+          placeholder={mixed ? t('plugin.cut.inspector.mixed') : placeholder}
           onChange={(e) => {
             cancelled.current = false;
             setRaw(e.target.value);
@@ -680,7 +680,7 @@ export function SelectField({
   const t = useT();
   const current = value === MIXED ? '' : value;
   /* several things with different values, or a value the list does not have: shown first, as it is */
-  const extra = options.some((opt) => opt.value === current) ? [] : [{ value: current, label: value === MIXED ? t('inspector.mixed') : current === '' ? '—' : current }];
+  const extra = options.some((opt) => opt.value === current) ? [] : [{ value: current, label: value === MIXED ? t('plugin.cut.inspector.mixed') : current === '' ? '—' : current }];
   return (
     <Tooltip label={label}>
       <div className="flex min-w-0 flex-1">
@@ -776,7 +776,7 @@ export function ColorField({
           type="text"
           aria-label={label}
           value={raw}
-          placeholder={mixed ? t('inspector.mixed') : undefined}
+          placeholder={mixed ? t('plugin.cut.inspector.mixed') : undefined}
           onChange={(e) => { cancelled.current = false; setRaw(e.target.value.replace(/^#/, '')); }}
           onFocus={() => { cancelled.current = false; }}
           onBlur={commit}

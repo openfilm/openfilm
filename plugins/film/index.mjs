@@ -18,3 +18,5 @@ export const mediaFacts = async (file) => (await import('./lib/host.mjs')).media
 export const drawing = () => import('./lib/drawing.mjs');
 
 /** @typedef {import('./lib/drawing.mjs').LookArgs} LookArgs   what a plugin's look was asked */
+/** The film's markers (`.openfilm/markers.json`), read and written. */
+export { readMarkers, writeMarkers } from './markers.mjs';

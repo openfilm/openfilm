@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 import type { ContextMenuEntry } from 'openfilm/studio/ui';
-import type { FilmDoc, StageElement } from 'openfilm/film';
+import type { FilmDoc, StageElement } from '@openfilm/film/page';
 import type { OverrideGeometry } from '../lib/film-overrides';
 import { currentKeymap, hintOf, MAC, shortcutHint } from 'openfilm/studio';
 import type { AlignEdge } from '../lib/stage-gesture';
@@ -123,13 +123,13 @@ export function replacePictureEntries(el: StageElement, actions: StagePictureAct
   if (pick) {
     if (out.length) out.push({ id: 'picture-sep', separator: true });
     out.push({
-      id: 'picture-computer', label: t('inspector.templatePictureComputer'), icon: <HardDriveUpload size={14} />,
+      id: 'picture-computer', label: t('plugin.cut.inspector.templatePictureComputer'), icon: <HardDriveUpload size={14} />,
       onSelect: () => { void pick().then((path) => { if (path) actions.put(el, path); }); },
     });
   }
   if (picture.changed) {
     out.push({ id: 'picture-own-sep', separator: true });
-    out.push({ id: 'picture-own', label: t('stageMenu.pictureOwn'), icon: <RotateCcw size={14} />, onSelect: () => actions.put(el, null) });
+    out.push({ id: 'picture-own', label: t('plugin.cut.stageMenu.pictureOwn'), icon: <RotateCcw size={14} />, onSelect: () => actions.put(el, null) });
   }
   return out;
 }
@@ -158,12 +158,12 @@ function copyPasteEntries(
   const clip = actions.clip;
   const clipLoc = layers[0]?.clipLoc;
   const out: ContextMenuEntry[] = [];
-  if (copy) out.push({ id: 'copy-layers', label: t('timeline.menuCopy'), icon: <CopyIcon size={14} />, shortcut: hintOf(currentKeymap(), 'copy', MAC), onSelect: () => copy(layers) });
+  if (copy) out.push({ id: 'copy-layers', label: t('plugin.cut.timeline.menuCopy'), icon: <CopyIcon size={14} />, shortcut: hintOf(currentKeymap(), 'copy', MAC), onSelect: () => copy(layers) });
   if (clip && clipLoc) {
     const trackLocked = clip.isLocked(clipLoc);
     out.push({
-      id: 'paste-layers', label: t('timeline.menuPaste'), icon: <ClipboardPaste size={14} />, shortcut: hintOf(currentKeymap(), 'paste', MAC),
-      disabled: trackLocked || !clip.canPaste(), hint: trackLocked ? t('timeline.trackLocked') : t('timeline.menuPasteEmpty'),
+      id: 'paste-layers', label: t('plugin.cut.timeline.menuPaste'), icon: <ClipboardPaste size={14} />, shortcut: hintOf(currentKeymap(), 'paste', MAC),
+      disabled: trackLocked || !clip.canPaste(), hint: trackLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuPasteEmpty'),
       onSelect: () => clip.paste(clipLoc),
     });
   }
@@ -184,26 +184,26 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
       const align = ctx.align;
       const distribute = ctx.distribute;
       m.push({
-        id: 'align', label: t('stageMenu.align'), icon: <Layers size={14} />,
+        id: 'align', label: t('plugin.cut.stageMenu.align'), icon: <Layers size={14} />,
         submenu: [
           ...([
-            ['left', 'inspector.alignLeft'], ['hcenter', 'inspector.alignHCenter'], ['right', 'inspector.alignRight'],
-            ['top', 'inspector.alignTop'], ['vcenter', 'inspector.alignVCenter'], ['bottom', 'inspector.alignBottom'],
+            ['left', 'plugin.cut.inspector.alignLeft'], ['hcenter', 'plugin.cut.inspector.alignHCenter'], ['right', 'plugin.cut.inspector.alignRight'],
+            ['top', 'plugin.cut.inspector.alignTop'], ['vcenter', 'plugin.cut.inspector.alignVCenter'], ['bottom', 'plugin.cut.inspector.alignBottom'],
           ] as const).map(([edge, key]) => ({ id: `align-${edge}`, label: t(key), onSelect: () => align(edge) })),
           ...(distribute ? [
             { id: 'distribute-sep', separator: true } as const,
-            { id: 'distribute-x', label: t('inspector.distributeH'), onSelect: () => distribute('x') },
-            { id: 'distribute-y', label: t('inspector.distributeV'), onSelect: () => distribute('y') },
+            { id: 'distribute-x', label: t('plugin.cut.inspector.distributeH'), onSelect: () => distribute('x') },
+            { id: 'distribute-y', label: t('plugin.cut.inspector.distributeV'), onSelect: () => distribute('y') },
           ] : []),
         ],
       });
     }
     m.push({
-      id: 'hide', label: allHidden ? t('stageMenu.showAll') : t('stageMenu.hideAll'), icon: allHidden ? <Eye size={14} /> : <EyeOff size={14} />, shortcut: hideKeys,
+      id: 'hide', label: allHidden ? t('plugin.cut.stageMenu.showAll') : t('plugin.cut.stageMenu.hideAll'), icon: allHidden ? <Eye size={14} /> : <EyeOff size={14} />, shortcut: hideKeys,
       onSelect: () => actions.editOverrides(many.map((x) => ({ element: x, patch: { style: { visibility: allHidden ? null : 'hidden' } } }))),
     });
     m.push({
-      id: 'lock', label: allLocked ? t('stageMenu.unlock') : t('stageMenu.lock'), icon: allLocked ? <Unlock size={14} /> : <Lock size={14} />, shortcut: lockKeys,
+      id: 'lock', label: allLocked ? t('plugin.cut.stageMenu.unlock') : t('plugin.cut.stageMenu.lock'), icon: allLocked ? <Unlock size={14} /> : <Lock size={14} />, shortcut: lockKeys,
       onSelect: () => actions.editOverrides(many.map((x) => ({ element: x, patch: { lock: !allLocked } }))),
     });
     m.sep();
@@ -213,8 +213,8 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
       m.sep();
       const anyLocked = many.some((x) => x.override?.lock);
       m.push({
-        id: 'delete', label: t('timeline.removeBlock'), icon: <Trash2 size={14} />, danger: true, shortcut: hintOf(currentKeymap(), 'remove', MAC),
-        disabled: anyLocked, hint: t('stageMenu.lockedHint'), onSelect: () => deleteLayers(many),
+        id: 'delete', label: t('plugin.cut.timeline.removeBlock'), icon: <Trash2 size={14} />, danger: true, shortcut: hintOf(currentKeymap(), 'remove', MAC),
+        disabled: anyLocked, hint: t('plugin.cut.stageMenu.lockedHint'), onSelect: () => deleteLayers(many),
       });
     }
     return m.done();
@@ -227,33 +227,33 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
     if (!clip || !clipLoc) return [];
     /* a locked track's clips can be copied and exported, nothing else (the timeline's own rule) */
     const trackLocked = clip.isLocked(clipLoc);
-    const lockedHint = t('timeline.trackLocked');
+    const lockedHint = t('plugin.cut.timeline.trackLocked');
     m.push({
-      id: 'split', label: t('timeline.menuSplitHere'), icon: <Scissors size={14} />, disabled: trackLocked || !clip.canSplit(clipLoc),
-      hint: trackLocked ? lockedHint : t('timeline.menuSplitOutside'),
+      id: 'split', label: t('plugin.cut.timeline.menuSplitHere'), icon: <Scissors size={14} />, disabled: trackLocked || !clip.canSplit(clipLoc),
+      hint: trackLocked ? lockedHint : t('plugin.cut.timeline.menuSplitOutside'),
       onSelect: () => clip.split(clipLoc),
     });
-    m.push({ id: 'copy', label: t('timeline.menuCopy'), icon: <CopyIcon size={14} />, onSelect: () => clip.copy(clipLoc) });
+    m.push({ id: 'copy', label: t('plugin.cut.timeline.menuCopy'), icon: <CopyIcon size={14} />, onSelect: () => clip.copy(clipLoc) });
     m.push({
-      id: 'paste', label: t('timeline.menuPaste'), icon: <ClipboardPaste size={14} />, disabled: trackLocked || !clip.canPaste(),
-      hint: trackLocked ? lockedHint : t('timeline.menuPasteEmpty'),
+      id: 'paste', label: t('plugin.cut.timeline.menuPaste'), icon: <ClipboardPaste size={14} />, disabled: trackLocked || !clip.canPaste(),
+      hint: trackLocked ? lockedHint : t('plugin.cut.timeline.menuPasteEmpty'),
       onSelect: () => clip.paste(clipLoc),
     });
-    m.push({ id: 'duplicate', label: t('stageMenu.duplicate'), icon: <CopyPlus size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.duplicate(clipLoc) });
+    m.push({ id: 'duplicate', label: t('plugin.cut.stageMenu.duplicate'), icon: <CopyPlus size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.duplicate(clipLoc) });
     m.sep();
-    if (ctx.crop) m.push({ id: 'crop', label: t('stageMenu.crop'), icon: <CropIcon size={14} />, shortcut: 'C', disabled: trackLocked, hint: lockedHint, onSelect: ctx.crop });
-    if (ctx.mask) m.push({ id: 'mask', label: t('stageMenu.mask'), icon: <SquareDashed size={14} />, disabled: trackLocked, hint: lockedHint, submenu: ctx.mask });
+    if (ctx.crop) m.push({ id: 'crop', label: t('plugin.cut.stageMenu.crop'), icon: <CropIcon size={14} />, shortcut: 'C', disabled: trackLocked, hint: lockedHint, onSelect: ctx.crop });
+    if (ctx.mask) m.push({ id: 'mask', label: t('plugin.cut.stageMenu.mask'), icon: <SquareDashed size={14} />, disabled: trackLocked, hint: lockedHint, submenu: ctx.mask });
     m.sep();
-    m.push({ id: 'front', label: t('stageMenu.front'), icon: <BringToFront size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.bringToFront(clipLoc) });
-    m.push({ id: 'back', label: t('stageMenu.back'), icon: <SendToBack size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.sendToBack(clipLoc) });
-    m.push({ id: 'reset', label: t('stageMenu.resetTransform'), icon: <RotateCcw size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.resetTransform(clipLoc) });
+    m.push({ id: 'front', label: t('plugin.cut.stageMenu.front'), icon: <BringToFront size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.bringToFront(clipLoc) });
+    m.push({ id: 'back', label: t('plugin.cut.stageMenu.back'), icon: <SendToBack size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.sendToBack(clipLoc) });
+    m.push({ id: 'reset', label: t('plugin.cut.stageMenu.resetTransform'), icon: <RotateCcw size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.resetTransform(clipLoc) });
     const exportClip = clip.exportClip;
     if (exportClip && el.clipId) {
       const id = el.clipId;
-      m.push({ id: 'export', label: t('timeline.menuExportClip'), icon: <Download size={14} />, onSelect: () => exportClip(id) });
+      m.push({ id: 'export', label: t('plugin.cut.timeline.menuExportClip'), icon: <Download size={14} />, onSelect: () => exportClip(id) });
     }
     m.sep();
-    m.push({ id: 'delete', label: t('timeline.removeBlock'), icon: <Trash2 size={14} />, danger: true, shortcut: hintOf(currentKeymap(), 'remove', MAC), disabled: trackLocked, hint: lockedHint, onSelect: () => clip.remove(clipLoc) });
+    m.push({ id: 'delete', label: t('plugin.cut.timeline.removeBlock'), icon: <Trash2 size={14} />, danger: true, shortcut: hintOf(currentKeymap(), 'remove', MAC), disabled: trackLocked, hint: lockedHint, onSelect: () => clip.remove(clipLoc) });
     return m.done();
   }
 
@@ -263,10 +263,10 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
   const o = el.override;
   const adjusted = Boolean(o && (o.t || o.s != null || o.r || o.text != null || (o.style && Object.keys(o.style).length)));
   if (ctx.editText) {
-    m.push({ id: 'edit-text', label: t('stageMenu.editText'), icon: <TypeIcon size={14} />, shortcut: '↵', disabled: locked, hint: t('stageMenu.lockedHint'), onSelect: ctx.editText });
+    m.push({ id: 'edit-text', label: t('plugin.cut.stageMenu.editText'), icon: <TypeIcon size={14} />, shortcut: '↵', disabled: locked, hint: t('plugin.cut.stageMenu.lockedHint'), onSelect: ctx.editText });
   }
   if (el.picture && actions.picture) {
-    m.push({ id: 'replace-picture', label: t('stageMenu.replacePicture'), icon: <ImageUp size={14} />, disabled: locked, hint: t('stageMenu.lockedHint'), submenu: replacePictureEntries(el, actions.picture, t) });
+    m.push({ id: 'replace-picture', label: t('plugin.cut.stageMenu.replacePicture'), icon: <ImageUp size={14} />, disabled: locked, hint: t('plugin.cut.stageMenu.lockedHint'), submenu: replacePictureEntries(el, actions.picture, t) });
   }
   m.sep();
   /* restacking writes z-index overrides where the layer meets what it overlaps (stage.js arrange), in one write; the
@@ -277,8 +277,8 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
     void arrange(to).then((r) => {
       if (!r) return;
       if (!r.edits.length) {
-        const key = r.reason === 'alone' ? 'stageMenu.arrangeAlone' : r.reason === 'blocked' ? 'stageMenu.arrangeBlocked'
-          : to === 'front' ? 'stageMenu.arrangeFrontAlready' : 'stageMenu.arrangeBackAlready';
+        const key = r.reason === 'alone' ? 'plugin.cut.stageMenu.arrangeAlone' : r.reason === 'blocked' ? 'plugin.cut.stageMenu.arrangeBlocked'
+          : to === 'front' ? 'plugin.cut.stageMenu.arrangeFrontAlready' : 'plugin.cut.stageMenu.arrangeBackAlready';
         actions.notify?.(t(key));
         return;
       }
@@ -288,36 +288,36 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
       })));
     });
   };
-  m.push({ id: 'front', label: t('stageMenu.front'), icon: <BringToFront size={14} />, shortcut: ']', disabled: !arrange, hint: t('stageMenu.arrangeHint'), onSelect: () => reorder('front') });
-  m.push({ id: 'back', label: t('stageMenu.back'), icon: <SendToBack size={14} />, shortcut: '[', disabled: !arrange, hint: t('stageMenu.arrangeHint'), onSelect: () => reorder('back') });
+  m.push({ id: 'front', label: t('plugin.cut.stageMenu.front'), icon: <BringToFront size={14} />, shortcut: ']', disabled: !arrange, hint: t('plugin.cut.stageMenu.arrangeHint'), onSelect: () => reorder('front') });
+  m.push({ id: 'back', label: t('plugin.cut.stageMenu.back'), icon: <SendToBack size={14} />, shortcut: '[', disabled: !arrange, hint: t('plugin.cut.stageMenu.arrangeHint'), onSelect: () => reorder('back') });
   m.push({
-    id: 'hide', label: hidden ? t('stageMenu.show') : t('stageMenu.hide'), icon: hidden ? <Eye size={14} /> : <EyeOff size={14} />, shortcut: hideKeys,
+    id: 'hide', label: hidden ? t('plugin.cut.stageMenu.show') : t('plugin.cut.stageMenu.hide'), icon: hidden ? <Eye size={14} /> : <EyeOff size={14} />, shortcut: hideKeys,
     onSelect: () => actions.editOverride(el, { style: { visibility: hidden ? null : 'hidden' } }),
   });
   m.push({
-    id: 'lock', label: locked ? t('stageMenu.unlock') : t('stageMenu.lock'), icon: locked ? <Unlock size={14} /> : <Lock size={14} />, shortcut: lockKeys,
+    id: 'lock', label: locked ? t('plugin.cut.stageMenu.unlock') : t('plugin.cut.stageMenu.lock'), icon: locked ? <Unlock size={14} /> : <Lock size={14} />, shortcut: lockKeys,
     onSelect: () => actions.editOverride(el, { lock: !locked }),
   });
   m.push({
-    id: 'reset', label: t('stageMenu.reset'), icon: <RotateCcw size={14} />, disabled: !adjusted || locked, hint: locked ? t('stageMenu.lockedHint') : t('stageMenu.resetNone'),
+    id: 'reset', label: t('plugin.cut.stageMenu.reset'), icon: <RotateCcw size={14} />, disabled: !adjusted || locked, hint: locked ? t('plugin.cut.stageMenu.lockedHint') : t('plugin.cut.stageMenu.resetNone'),
     onSelect: () => actions.editOverride(el, null),
   });
   m.sep();
   /* the nearest layer around it (parents are nearest first) */
   const parentLayer = el.parents?.[0];
-  if (parentLayer?.loc) m.push({ id: 'parent', label: t('stageMenu.selectParent'), icon: <CornerLeftUp size={14} />, onSelect: () => actions.selectParent(parentLayer.loc, el.clipLoc) });
+  if (parentLayer?.loc) m.push({ id: 'parent', label: t('plugin.cut.stageMenu.selectParent'), icon: <CornerLeftUp size={14} />, onSelect: () => actions.selectParent(parentLayer.loc, el.clipLoc) });
   const clipLoc = el.clipLoc;
-  if (clipLoc) m.push({ id: 'clip', label: t('stageMenu.selectClip'), icon: <Layers size={14} />, onSelect: () => actions.selectClip(clipLoc) });
+  if (clipLoc) m.push({ id: 'clip', label: t('plugin.cut.stageMenu.selectClip'), icon: <Layers size={14} />, onSelect: () => actions.selectClip(clipLoc) });
   const words = el.text?.value;
   m.sep();
   for (const entry of copyPasteEntries([el], actions, t)) m.push(entry);
-  if (words) m.push({ id: 'copy-text', label: t('stageMenu.copyText'), icon: <CopyIcon size={14} />, onSelect: () => { void navigator.clipboard?.writeText(words).catch(() => {}); } });
+  if (words) m.push({ id: 'copy-text', label: t('plugin.cut.stageMenu.copyText'), icon: <CopyIcon size={14} />, onSelect: () => { void navigator.clipboard?.writeText(words).catch(() => {}); } });
   const deleteLayers = actions.deleteLayers;
   if (deleteLayers) {
     m.sep();
     m.push({
-      id: 'delete', label: t('timeline.removeBlock'), icon: <Trash2 size={14} />, danger: true, shortcut: hintOf(currentKeymap(), 'remove', MAC),
-      disabled: locked, hint: t('stageMenu.lockedHint'), onSelect: () => deleteLayers([el]),
+      id: 'delete', label: t('plugin.cut.timeline.removeBlock'), icon: <Trash2 size={14} />, danger: true, shortcut: hintOf(currentKeymap(), 'remove', MAC),
+      disabled: locked, hint: t('plugin.cut.stageMenu.lockedHint'), onSelect: () => deleteLayers([el]),
     });
   }
   return m.done();
@@ -337,7 +337,7 @@ export function stageRecoveryMenu(
     const affected = layers.filter((layer) => (action === 'show' ? layer.hidden : layer.locked));
     return affected.length ? [{
       id: `recover-${action}`,
-      label: `${t(`stageMenu.${action}`)}…`,
+      label: `${t(`plugin.cut.stageMenu.${action}`)}…`,
       icon: action === 'show' ? <Eye size={14} /> : <Unlock size={14} />,
       submenu: affected.map((layer, i) => ({ id: `${action}-${i}`, label: layer.label, onSelect: () => recover(layer, action) })),
     }] : [];

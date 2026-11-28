@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt, writeVtt } from '../../../../packages/openfilm/src/captions.mjs';
-import type { Op } from '../../../../packages/openfilm/studio/ui/src/api.ts';
-import { withIds, type Vtt } from '../../../film/src/lib/caption-edits.ts';
+import { readVtt, writeVtt } from '@openfilm/film/page';
+import type { Op } from '@openfilm/film/page';
+import { withIds, type Vtt } from '@openfilm/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, withCueBlocks } from './caption-blocks.ts';
-import type { TimelineTrack } from '../../../film/src/lib/timeline-layout.ts';
+import type { TimelineTrack } from '@openfilm/film/page';
 
 const A = 'captions/a.vtt', B = 'captions/b.vtt';
 const files = new Map<string, Vtt>([

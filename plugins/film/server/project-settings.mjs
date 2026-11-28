@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * A project's editor settings (`.film/settings.json`): what Studio keeps about a project that is not the film. Beside
- * film.html, not in it (SPEC §1: an editor's own state lives in `.film/`), so an agent rewriting the film never resets
+ * A project's editor settings (`.openfilm/settings.json`): what Studio keeps about a project that is not the film. Beside
+ * film.html, not in it (SPEC §1: an editor's own state lives in `.openfilm/`), so an agent rewriting the film never resets
  * them; each version in the history keeps them with the film (closure.mjs).
  *
  *   fps          the frame rate the editor counts in: its timecode, frame steps and the grid edits land on, and the

@@ -42,8 +42,9 @@ import { StageMaskOverlay } from './StageMaskOverlay';
 import { linkedOutlines } from './film-stage-hit';
 import type { StageArrange, StageArrangeResult, StageMenuContext } from './stage-menu';
 import { useT } from 'openfilm/studio/react';
-import { compactScale, cropOf, declared, filmClipKind, filmDocLoc, filmSrcKind, parseFilmDocLoc, pxOf, spanShows, withWords, type ClipLook, type ClipSpan, type Crop, type FilmBox, type FilmDoc, type NodeOverride, type PreviewHandle, type StageElement, type StageElementStyle, type StageEvent, type StageGeometry, type StageNodeKind, type StageNodeParent, type StagePicture } from 'openfilm/film';
-import { isLibraryClip, isTextClip, regionBox, regionClipIds, regionTexts, withRootVars, type KeyPress } from 'openfilm/studio';
+import { compactScale, cropOf, declared, filmClipKind, filmDocLoc, filmSrcKind, parseFilmDocLoc, pxOf, spanShows, withWords, type ClipLook, type ClipSpan, type Crop, type FilmBox, type FilmDoc, type NodeOverride, type PreviewHandle, type StageElement, type StageElementStyle, type StageEvent, type StageGeometry, type StageNodeKind, type StageNodeParent, type StagePicture } from '@openfilm/film/page';
+import { isLibraryClip, isTextClip, regionBox, regionClipIds, regionTexts, withRootVars } from '@openfilm/film/page';
+import { type KeyPress } from 'openfilm/studio';
 import { TEXT_ROOM } from '../lib/text-box';
 import type { OverrideGeometry } from '../lib/film-overrides';
 import {
@@ -2525,7 +2526,7 @@ function FilmStageSelectImpl({
     const shapeNow = now === undefined ? 'none' : now?.shape ?? null;
     return (['none', ...MASK_SHAPES] as const).map((shape) => ({
       id: `mask-${shape}`,
-      label: t(`inspector.maskShapes.${shape}`),
+      label: t(`plugin.cut.inspector.maskShapes.${shape}`),
       icon: <MaskGlyph shape={shape} />,
       checked: shape === shapeNow,
       onSelect: () => start(shape, clipLoc),
@@ -3694,7 +3695,7 @@ function CropOverlay({ session: s, viewScale: vs, moving, bounds, onAspect, onDo
   const BAR_H = 30;
   const below = around.y + around.h + 10;
   const barTop = below + BAR_H <= bounds.h ? below : Math.max(0, around.y - BAR_H - 10);
-  const ratioLabel = (a: CropAspect) => (a === 'free' ? t('stageCrop.free') : a === 'original' ? t('stageCrop.original') : a);
+  const ratioLabel = (a: CropAspect) => (a === 'free' ? t('plugin.cut.stageCrop.free') : a === 'original' ? t('plugin.cut.stageCrop.original') : a);
   return (
     <>
       <div
@@ -3726,7 +3727,7 @@ function CropOverlay({ session: s, viewScale: vs, moving, bounds, onAspect, onDo
       <div
         data-crop-bar
         role="toolbar"
-        aria-label={t('stageCrop.bar')}
+        aria-label={t('plugin.cut.stageCrop.bar')}
         className="absolute z-[9] flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-[6px] p-[3px] text-[11px] font-medium leading-[16px] text-white shadow-[0_2px_10px_rgba(0,0,0,.35)]"
         style={{ left: Math.min(Math.max(frame.cx, 0), bounds.w), top: barTop, height: BAR_H, background: 'rgba(30,30,30,.94)' }}
         onPointerDown={(e) => e.stopPropagation()}
@@ -3748,11 +3749,11 @@ function CropOverlay({ session: s, viewScale: vs, moving, bounds, onAspect, onDo
           </button>
         ))}
         <span aria-hidden className="mx-1 h-4 w-px bg-white/20" />
-        <button type="button" title={t('stageCrop.cancelHint')} className="rounded-[4px] px-2 py-0.5 hover:bg-white/10" onClick={onCancel}>
-          {t('stageCrop.cancel')}
+        <button type="button" title={t('plugin.cut.stageCrop.cancelHint')} className="rounded-[4px] px-2 py-0.5 hover:bg-white/10" onClick={onCancel}>
+          {t('plugin.cut.stageCrop.cancel')}
         </button>
-        <button type="button" title={t('stageCrop.doneHint')} className="rounded-[4px] px-2 py-0.5" style={{ background: FRAME_COLOR }} onClick={onDone}>
-          {t('stageCrop.done')}
+        <button type="button" title={t('plugin.cut.stageCrop.doneHint')} className="rounded-[4px] px-2 py-0.5" style={{ background: FRAME_COLOR }} onClick={onDone}>
+          {t('plugin.cut.stageCrop.done')}
         </button>
       </div>
     </>

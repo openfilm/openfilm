@@ -11,15 +11,15 @@ import { type CanvasBoard } from '../lib/canvas-api';
 /** a board's name as shown: its own, or "Canvas n" by its place */
 export function boardName(boards: readonly CanvasBoard[], id: string, t: (key: string) => string): string {
   const i = boards.findIndex((b) => b.id === id);
-  return boards[i]?.name ?? t('canvas.boards.numbered').replace('{n}', String(Math.max(1, i + 1)));
+  return boards[i]?.name ?? t('plugin.canvas.canvas.boards.numbered').replace('{n}', String(Math.max(1, i + 1)));
 }
 
 /** the next "Canvas n" no board has yet */
 export function nextBoardName(boards: readonly CanvasBoard[], t: (key: string) => string): string {
   const names = new Set(boards.map((b) => boardName(boards, b.id, t)));
   let n = boards.length + 1;
-  while (names.has(t('canvas.boards.numbered').replace('{n}', String(n)))) n += 1;
-  return t('canvas.boards.numbered').replace('{n}', String(n));
+  while (names.has(t('plugin.canvas.canvas.boards.numbered').replace('{n}', String(n)))) n += 1;
+  return t('plugin.canvas.canvas.boards.numbered').replace('{n}', String(n));
 }
 
 /** the top left's two pills: 32 high, 8 round, the bar's color a little see-through, a hairline round them */
@@ -70,9 +70,9 @@ export function BoardSwitcher({ boards, current, onPick, onAdd, onRename, onCopy
         {/* the popup menu (globals.css .of-menu) */}
         <div ref={panel} className="cv-pop of-menu relative w-[220px]">
           <div className="of-menu-header justify-between pr-0.5">
-            <span>{t('canvas.boards.title')}</span>
-            <Tooltip label={t('canvas.boards.add')}>
-              <button type="button" aria-label={t('canvas.boards.add')} onClick={() => { void onAdd().then((id) => { if (id) rename(id); }); }}
+            <span>{t('plugin.canvas.canvas.boards.title')}</span>
+            <Tooltip label={t('plugin.canvas.canvas.boards.add')}>
+              <button type="button" aria-label={t('plugin.canvas.canvas.boards.add')} onClick={() => { void onAdd().then((id) => { if (id) rename(id); }); }}
                 className="flex h-6 w-6 items-center justify-center rounded-[var(--menu-row-radius)] text-[var(--menu-text)] hover:bg-[var(--menu-hover)]"><Plus size={15} /></button>
             </Tooltip>
           </div>
@@ -87,7 +87,7 @@ export function BoardSwitcher({ boards, current, onPick, onAdd, onRename, onCopy
                 onClick={() => { onPick(b.id); setOpen(false); }} onDoubleClick={() => rename(b.id)}
                 onKeyDown={(event) => { if (event.key === 'Enter') { onPick(b.id); setOpen(false); } }}>
                 <span className="min-w-0 flex-1 truncate">{boardName(boards, b.id, t)}</span>
-                <button type="button" aria-label={t('canvas.boards.more')}
+                <button type="button" aria-label={t('plugin.canvas.canvas.boards.more')}
                   onClick={(event) => {
                     event.stopPropagation();
                     const row = event.currentTarget.closest('[role=button]')?.getBoundingClientRect();
@@ -102,18 +102,18 @@ export function BoardSwitcher({ boards, current, onPick, onAdd, onRename, onCopy
           </div>
           {more ? (
             <div className="cv-pop of-menu absolute left-[148px] z-10 w-[168px]" style={{ top: moreTop }}>
-              {onOpenApart ? <button type="button" className={ROW} onClick={() => { setMore(null); onOpenApart(more); }}>{t('canvas.boards.openApart')}</button> : null}
-              <button type="button" className={ROW} onClick={() => rename(more)}>{t('canvas.boards.rename')}</button>
-              <button type="button" className={ROW} onClick={() => { setMore(null); setOpen(false); onCopy(more); }}>{t('canvas.boards.copy')}</button>
-              <button type="button" disabled={boards.length < 2} title={boards.length < 2 ? t('canvas.boards.onlyOne') : undefined}
-                data-danger="" className={ROW} onClick={() => { setRemoving(more); setMore(null); setOpen(false); }}>{t('canvas.boards.remove')}</button>
+              {onOpenApart ? <button type="button" className={ROW} onClick={() => { setMore(null); onOpenApart(more); }}>{t('plugin.canvas.canvas.boards.openApart')}</button> : null}
+              <button type="button" className={ROW} onClick={() => rename(more)}>{t('plugin.canvas.canvas.boards.rename')}</button>
+              <button type="button" className={ROW} onClick={() => { setMore(null); setOpen(false); onCopy(more); }}>{t('plugin.canvas.canvas.boards.copy')}</button>
+              <button type="button" disabled={boards.length < 2} title={boards.length < 2 ? t('plugin.canvas.canvas.boards.onlyOne') : undefined}
+                data-danger="" className={ROW} onClick={() => { setRemoving(more); setMore(null); setOpen(false); }}>{t('plugin.canvas.canvas.boards.remove')}</button>
             </div>
           ) : null}
         </div>
       </Popover>
-      <ConfirmDialog open={removing !== null} danger title={t('canvas.boards.removeTitle')}
+      <ConfirmDialog open={removing !== null} danger title={t('plugin.canvas.canvas.boards.removeTitle')}
         description={removing ? t('canvas.boards.removeAsk').replace('{name}', boardName(boards, removing, t)) : ''}
-        confirmLabel={t('canvas.boards.removeYes')}
+        confirmLabel={t('plugin.canvas.canvas.boards.removeYes')}
         onConfirm={() => { if (removing) onRemove(removing); setRemoving(null); }} onCancel={() => setRemoving(null)} />
     </div>
   );

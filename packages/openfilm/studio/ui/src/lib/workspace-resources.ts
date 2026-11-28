@@ -7,7 +7,6 @@
  * `mediaListingOf`, and turns the pane's callbacks into `PUT/PATCH/DELETE files` and `POST folders`.
  */
 import { clipKind, soundOnly } from '../../../../src/media-kind.mjs';
-import type { FilmOverride } from 'openfilm/film';
 import { mediaFetch } from './media-queue.ts';
 import type { RecycleRefusal } from './recycle.ts';
 
@@ -60,7 +59,8 @@ export interface SavedBundle {
   page?: string;
   file?: string;
   size?: { w: number; h: number };
-  overrides?: readonly FilmOverride[];
+  /** a clip's overrides of its page, as the plugin that saved it wrote them */
+  overrides?: readonly Record<string, unknown>[];
 }
 
 /** A proxy of footage for the preview: `needed` when this browser does not decode the footage (nothing shows without

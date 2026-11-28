@@ -16,7 +16,8 @@ import { dirname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
-import { projectMarks } from '../../src/project-folder.mjs';
+import { PROJECT_DIR, projectMarks, projectShares } from '../../src/project-folder.mjs';
+import { namesPath } from './plugin-pages.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { serviceUrl } from './providers/common.mjs';
 
@@ -24,7 +25,6 @@ const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /* a maker: a name in the Community (underscores), or one from before it (dashes) */
 const OWNER = /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/;
 const SHA256 = /^[a-f0-9]{64}$/;
-const BOARD = /^\.film\/(?:subtitles\.json|settings\.json|canvas\.json|canvases\/[\w-]{1,64}\.json)$/;
 const MAX_FILES = 1500;
 
 const service = () => serviceUrl('API', 'https://openfilm.dev');
@@ -50,7 +50,9 @@ function filmPath(/** @type {unknown} */ path) {
   const parts = path.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || /[\\:*?"<>|\u0000-\u001f]/.test(part) || /[. ]$/.test(part))) return false;
   if (parts[0] === '.git' || parts.includes('node_modules')) return false;
-  return parts[0] === '.film' ? BOARD.test(path) : true;
+  /* Studio's folder: only what a plugin shares of it (projectShares; a film shared before it was `.openfilm` has it in `.film`) */
+  const kept = path.replace(/^\.film\//, `${PROJECT_DIR}/`);
+  return parts[0] === PROJECT_DIR || parts[0] === '.film' ? projectShares().some((pattern) => namesPath(pattern, kept)) : true;
 }
 
 /** The digest of a film's files as the Community's index carries it: of `[path, size, sha256]`, in the order of the paths. */
@@ -74,7 +76,7 @@ function freeFolder(/** @type {string} */ root, /** @type {string} */ name) {
  * @param {{ library: string, onProgress?: (p: { phase: 'lookup' | 'download', percent: number | null, bytes: number, total: number | null }) => void,
  *   signal?: AbortSignal, maxBytes?: number, fetch?: typeof fetch }} options
  */
-export async function fetchHostedFilm(film, { library, onProgress = () => {}, signal, maxBytes = 500 * 1024 * 1024, fetch: get = fetch }) {
+export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 500 * 1024 * 1024, fetch: get = fetch }) {
   try { requireOutsideInstallation(library); }
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
@@ -98,7 +100,7 @@ export async function fetchHostedFilm(film, { library, onProgress = () => {}, si
   /* a film is a project a person opens: a file of theirs an installed plugin opens (film.html for the edit), not only
      Studio's own state in its hidden folder */
   const opens = projectMarks().filter((mark) => !mark.startsWith('.'));
-  if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm film.', 422, 'no-film');
+  if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm project.', 422, 'not-a-project');
   /* the files the Community's maintainers reviewed, and no others */
   if (film.manifest && manifestOf(files) !== film.manifest) throw new FetchError('This film is not the one the Community lists. It was not opened.', 502, 'failed');
   const total = files.reduce((n, f) => n + f.bytes, 0);
@@ -112,7 +114,8 @@ export async function fetchHostedFilm(film, { library, onProgress = () => {}, si
     await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
       for (let file = pending.shift(); file; file = pending.shift()) {
         stopped();
-        const to = join(folder, ...file.path.split('/'));
+        /* a film shared before Studio's folder in a project was `.openfilm` keeps what it holds there in `.film`: put where Studio reads it now */
+        const to = join(folder, ...file.path.replace(/^\.film\//, `${PROJECT_DIR}/`).split('/'));
         if (!to.startsWith(folder + sep)) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
         await mkdir(dirname(to), { recursive: true });
         const res = await get(file.url, { signal: signal ?? null });

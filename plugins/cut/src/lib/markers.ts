@@ -1,12 +1,12 @@
 /**
  * Markers: named, colored places on the film (M on the ruler), or on a clip (M with a clip selected under the
- * playhead), which then moves with the clip. Studio's own, kept in `.film/markers.json` (studio/server/markers.mjs),
+ * playhead), which then moves with the clip. Studio's own, kept in `.openfilm/markers.json` (studio/server/markers.mjs),
  * never in film.html: a marker changes nothing in the film.
  *
  * A film marker is a film second. A clip marker is a second of its clip's file, so it stays on the same moment of the
  * footage when the clip is moved or trimmed; it is shown only while that moment is in the clip.
  */
-import { snapToFrame, type TimelineBlock, type TimelineTrack } from 'openfilm/film';
+import { snapToFrame, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 
 export const MARKER_COLORS = ['blue', 'green', 'yellow', 'orange', 'red', 'purple'] as const;
 export type MarkerColor = (typeof MARKER_COLORS)[number];

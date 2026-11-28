@@ -20,7 +20,7 @@ export interface CanvasCharacter { id: string; name: string; kind: SubjectKind; 
 export interface CanvasMade { path: string; make: 'image' | 'video' | 'sfx' | 'music'; prompt?: string; via?: string; model?: string; at: number; project?: string; projectName?: string }
 
 export const canvasApi = {
-  /** a board (`.film/canvas.json` the first, `main`), read and written whole */
+  /** a board (`.openfilm/canvas.json` the first, `main`), read and written whole */
   canvas: (id: string, board = 'main') => canvas.get<{ nodes: unknown; edges: unknown }>(`${p(id)}/boards/${one(board)}`),
   putCanvas: (id: string, doc: { nodes: unknown[]; edges: unknown[] }, board = 'main') => canvas.put<{ nodes: unknown; edges: unknown }>(`${p(id)}/boards/${one(board)}`, doc),
   /** a project's boards: listed, made (empty or a copy), renamed, deleted into the trash */

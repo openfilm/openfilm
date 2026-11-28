@@ -10,7 +10,7 @@
 import * as React from 'react';
 import { ArrowUpRight, Star, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { isClipMotion } from 'openfilm/film';
+import { isClipMotion } from '@/lib/library';
 import {
   inLibrary, makerName, nameOf, posterUrl, setAdded, TEXT_COMPONENT, toggleFavorite, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex,
   type LibraryCategory, type LibraryItem,

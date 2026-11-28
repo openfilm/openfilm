@@ -54,16 +54,16 @@ export function CutoutSetup({ onReady, onClose, onSettings }: {
 
   return createPortal(
     <div className="cv-fade fixed inset-0 z-[2010] flex items-center justify-center bg-black/45 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('canvas.cutout.title')}
+      <div role="dialog" aria-label={t('plugin.canvas.canvas.cutout.title')}
         className="cv-grow relative w-[min(440px,100%)] overflow-hidden rounded-[20px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-modal)] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]">
-        <button type="button" aria-label={t('canvas.outline.close')} onClick={onClose}
+        <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose}
           className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-[8px] text-[var(--cv-ink-3)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><X size={15} /></button>
         <div className="px-6 pb-5 pt-6">
           <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-[12px] bg-[linear-gradient(135deg,color-mix(in_srgb,var(--cv-edge-lit)_30%,var(--cv-chip)),var(--cv-chip))] text-[var(--cv-ink)]">
             <Scissors size={20} strokeWidth={1.75} />
           </div>
-          <h2 className="text-[16px] font-semibold tracking-[-0.01em]">{t('canvas.cutout.title')}</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--cv-ink-2)]">{t('canvas.cutout.body')}</p>
+          <h2 className="text-[16px] font-semibold tracking-[-0.01em]">{t('plugin.canvas.canvas.cutout.title')}</h2>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--cv-ink-2)]">{t('plugin.canvas.canvas.cutout.body')}</p>
           {/* the model: what it is, how large, under which license */}
           <div className="mt-4 flex items-center gap-3 rounded-[12px] bg-[var(--cv-chip)] px-3.5 py-3">
             <Cpu size={16} className="shrink-0 text-[var(--cv-ink-3)]" />
@@ -73,7 +73,7 @@ export function CutoutSetup({ onReady, onClose, onSettings }: {
                 {[model?.bytes ? sizeText(model.bytes) : null, model?.license, model?.by].filter(Boolean).join(' · ')}
               </div>
             </div>
-            {model?.installed ? <span className="shrink-0 text-[11.5px] text-[var(--cv-ink-3)]">{t('canvas.cutout.here')}</span> : null}
+            {model?.installed ? <span className="shrink-0 text-[11.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.cutout.here')}</span> : null}
           </div>
           {busy ? (
             <div className="mt-4">
@@ -81,20 +81,20 @@ export function CutoutSetup({ onReady, onClose, onSettings }: {
                 <div className="h-full rounded-full bg-[var(--cv-edge-lit)] transition-[width] duration-500" style={{ width: `${Math.max(4, share * 100)}%` }} />
               </div>
               <div className="mt-1.5 text-[11.5px] tabular-nums text-[var(--cv-ink-3)]">
-                {coming ? t('canvas.cutout.installing').replace('{n}', String(Math.round(share * 100))) : t('canvas.cutout.preparing')}
+                {coming ? t('plugin.canvas.canvas.cutout.installing').replace('{n}', String(Math.round(share * 100))) : t('plugin.canvas.canvas.cutout.preparing')}
               </div>
             </div>
           ) : null}
           {model?.failed || local.problem ? (
-            <p className="mt-3 text-[12px] leading-relaxed text-red-400">{t('canvas.cutout.failed').replace('{error}', model?.error ?? local.problem ?? '')}</p>
+            <p className="mt-3 text-[12px] leading-relaxed text-red-400">{t('plugin.canvas.canvas.cutout.failed').replace('{error}', model?.error ?? local.problem ?? '')}</p>
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
           <button type="button" onClick={onSettings}
-            className="h-9 rounded-full px-3.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('canvas.cutout.other')}</button>
+            className="h-9 rounded-full px-3.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.cutout.other')}</button>
           <button type="button" disabled={busy || !local.models} onClick={start}
             className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-40">
-            <Scissors size={13} />{t(model?.installed ? 'canvas.cutout.go' : model?.failed ? 'canvas.cutout.retry' : 'canvas.cutout.install')}
+            <Scissors size={13} />{t(model?.installed ? 'plugin.canvas.canvas.cutout.go' : model?.failed ? 'plugin.canvas.canvas.cutout.retry' : 'plugin.canvas.canvas.cutout.install')}
           </button>
         </div>
       </div>

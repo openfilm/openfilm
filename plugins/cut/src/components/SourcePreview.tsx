@@ -11,7 +11,7 @@ import { Expand } from 'lucide-react';
 import {
   anchorTime, cuePlain, exactRate, formatTimecode, readVtt, snapToFrame, STILL_DROP_MS, useTimecodeFps,
   voiceTranscriptText, type Anchor,
-} from 'openfilm/film';
+} from '@openfilm/film/page';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import type { SourceRange } from '../lib/media-place';
 import {
@@ -131,7 +131,7 @@ function SourceBar({ time, duration, playing, onToggle, onSeek, disabled, marks,
     : null;
   return (
     <div className="shrink-0 pt-1">
-      <Scrubber time={time} duration={disabled ? 0 : duration} onSeek={onSeek} label={t('media.scrub')} marks={marks} />
+      <Scrubber time={time} duration={disabled ? 0 : duration} onSeek={onSeek} label={t('plugin.cut.media.scrub')} marks={marks} />
       <ViewerBar
         timeMs={time * 1000}
         totalMs={disabled ? 0 : duration * 1000}
@@ -177,7 +177,7 @@ function VttLines({ url, path }: { url: string; path: string }) {
     return () => { current = false; };
   }, [url, path]);
   if (!lines) return null;
-  if (!lines.length) return <p className="text-[11.5px] text-[var(--text-faint)]">{t('media.transcriptEmpty')}</p>;
+  if (!lines.length) return <p className="text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.media.transcriptEmpty')}</p>;
   return (
     <ol className="flex flex-col gap-1.5">
       {lines.map((line, i) => (
@@ -280,7 +280,7 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
         }}
         onDragEnd={clearResourceDrag}>
         {failed ? (
-          <p className="text-[12.5px] text-[var(--text-muted)]">{t('media.cannotPreview')}</p>
+          <p className="text-[12.5px] text-[var(--text-muted)]">{t('plugin.cut.media.cannotPreview')}</p>
         ) : file.kind === 'video' && video.preparing ? (
           <p role="status" className="text-[12.5px] text-[var(--text-muted)]">{video.message(t)}</p>
         ) : file.kind === 'video' ? (
@@ -321,7 +321,7 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
           <div className="flex min-w-0 flex-col items-center gap-2 text-center">
             {React.createElement(KIND_ICON[file.kind], { size: 40, strokeWidth: 1.4, className: 'text-[var(--text-muted)]' })}
             <span className="max-w-full truncate text-[13px] font-medium text-[var(--text)]">{file.name}</span>
-            <p className="text-[12.5px] text-[var(--text-muted)]">{t('media.cannotPreview')}</p>
+            <p className="text-[12.5px] text-[var(--text-muted)]">{t('plugin.cut.media.cannotPreview')}</p>
           </div>
         )}
       </div>
@@ -338,8 +338,8 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, withinDialog, saved
       ) : (
         <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[12px] text-[var(--text-muted)]">
           <span className="min-w-0 flex-1 truncate">{file.w && file.h ? `${file.w} × ${file.h}` : ''}</span>
-          <Tooltip label={t('viewer.fullscreen')} action="preview-fullscreen">
-            <button type="button" aria-label={t('viewer.fullscreen')} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleFullscreen(rootRef.current)} className={PANE_BTN}>
+          <Tooltip label={t('plugin.cut.viewer.fullscreen')} action="preview-fullscreen">
+            <button type="button" aria-label={t('plugin.cut.viewer.fullscreen')} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleFullscreen(rootRef.current)} className={PANE_BTN}>
               <Expand size={PANE_ICON} />
             </button>
           </Tooltip>
@@ -517,7 +517,7 @@ function PagePreview({ file, sources, onClose, onPlace, withinDialog, saved }: S
         }}
         onDragEnd={clearResourceDrag}>
         {/* nothing to play it on (no surface for this page) is the same as a page that failed */}
-        {failed || !surface ? <p className="text-[12.5px] text-[var(--text-muted)]">{t('media.cannotPreview')}</p> : (
+        {failed || !surface ? <p className="text-[12.5px] text-[var(--text-muted)]">{t('plugin.cut.media.cannotPreview')}</p> : (
           /* on a checkerboard: what the page leaves clear is seen to be clear (a page made to go over others) */
           <div data-asset-preview-control="" className="relative shrink-0 overflow-hidden" style={size ? { width: size.w * scale, height: size.h * scale, ...CLEAR } : { width: 1, height: 1, opacity: 0 }}>
             <iframe

@@ -37,12 +37,12 @@
  * here until the reloaded page takes it, and the reloaded page takes the session up again by its id. One left idle
  * for IDLE_MS closes (its process goes); the conversation is resumed from the agent's own record on its next turn.
  *
- * Every turn is also written down as it happens, in the project's `.film/logs/<turn>.jsonl` (chat-store.mjs):
+ * Every turn is also written down as it happens, in the project's `.openfilm/logs/<turn>.jsonl` (chat-store.mjs):
  * the prompt and the session it ran in (what the agent was started and opened with, `opened`), each message exactly
  * as the agent got it (`sent`: the app's words before the first one's too; pictures kept apart, by file), every event
  * above, each answer the page gave, how it ended. Once a turn ends, the requests the agent made to its model are read
  * from its own record (agent-records.mjs), or from the log it was started with in Developer mode (agent-logs.mjs),
- * into `.film/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
+ * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';

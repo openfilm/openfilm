@@ -60,7 +60,10 @@ file an installed plugin `opens`, named as a plain path (the edit opens `film.ht
 a project before Studio has shown it; a pattern such as `stage/**` marks nothing). `parts`, a list of a project's
 folders each written `<folder>/*`, says that a project in one of those folders is a part of the project around it, and
 listed with it, not on its own (the film library's `["parts/*", "covers/*"]`: a compound clip's film, a cover). With no
-plugin, Studio's id alone makes a project.
+plugin, Studio's id alone makes a project. `shares`, paths (patterns) of the files a plugin keeps in Studio's folder of a
+project (`.openfilm/`) that go with the project when it is shared to the Community or fetched from it (the film
+library's settings and subtitles' look, the canvas's boards); the rest of that folder (the project's id, its history,
+its conversations, caches) never does.
 
 Put it in your Skills folder (`~/Movies/OpenFilm/Skills` on macOS, `~/Videos/OpenFilm/Skills` elsewhere; `OPENFILM_SKILLS`
 names another), or in a project's `skills/` folder to keep it with that project. Studio's Community window (the OpenFilm
@@ -97,13 +100,16 @@ A name in `requires` may also be a library's: a plugin with `"library": true` in
 build on (OpenFilm's `film`: how a film is written, read, played and rendered). A library has no workbench and no
 switch, and is in none of the person's lists: it is on while a plugin on requires it (and what it requires is on with
 it), its skills go to agents then, and a plugin's page says what it builds on. Its page side is a module the page's
-import map names (`openfilm/film` for the film's), imported by a plugin that requires it as `openfilm/studio` is. The
+import map names (`@openfilm/film/page` for the film's), imported by a plugin that requires it as `openfilm/studio` is. The
 film's is what a workbench that shows or changes a film builds on instead of making its own: film.html read and written,
 its clips, its time (timecode, frames, speeds), how a clip looks and moves, its picture, its subtitles, its timeline and
 the edits planned on it, export settings, how two films differ; and on the page what
 draws and plays it (`Preview`, `Player`, the player's controls) and asks Studio for it (export jobs, covers, subtitles
-made from speech). The part that needs no page (plugins/film/src/model.ts) is what Node and a worker get by the same
-name, the package's `./film`, so a workbench's code tested in Node or run in a worker imports it alike.
+made from speech). A library's page side is its package's `./page` export, as npm names a part of a package: what it says
+for `browser` is built into the page and named there `<package>/page` (studio/ui/workbenches.ts reads it from the
+library's own package.json), `types` is what TypeScript reads, and `default` the part that needs no page
+(plugins/film/src/model.ts), which Node and a worker get by the same name. A plugin that builds on the film names
+`@openfilm/film` among its dependencies, as Cut does.
 
 So a skill of yours says only what it adds:
 
@@ -259,7 +265,7 @@ workbench sees it, in numbers and pictures, as the film library's `look` tells t
   (`3-6`); none, the whole film over its whole length.
 - Its lines: what it looked at first, then what it found, every number with its unit (`-14.2 LUFS`, `6500 K`, `12 %`,
   `3.5 s`), what is wrong (`✗ …`), what to watch (`! …`), what is right (`✓ …`), and last the path of each picture it
-  saved (`→ …`), under the project's `.film/look/<plugin>/`; its `data`, your numbers, for a program.
+  saved (`→ …`), under the project's `.openfilm/look/<plugin>/`; its `data`, your numbers, for a program.
 - `ok: false` when the film or the look failed (its lines say why), `usage: true` when what was asked is wrong.
 
 `runLook` and `lookArgs` (the film library's, `(await library('film')).drawing()`) read a look's words and draw its
@@ -279,9 +285,10 @@ film's sources are cut with.
 | `film.html#t=3,6` | a stretch of it |
 | `film.html#t=12.5&xywh=640,200,320,180` | a part of the picture then: x, y, width, height in the stage's pixels |
 | `assets/a.mp4` | a file of the project (`#t=3,6` a stretch of it, `#xywh=…` a part of its picture) |
-| `.film/canvas.json#<node-id>` | a thing in a plugin's own file, by its id |
+| `.openfilm/canvas.json#<node-id>` | a thing in a plugin's own file, by its id |
 
-It is one form both ways. What the person points at reaches the agent as numbered links to where it is (`[1: the
+The film's links are the film library's (`film.html#…` above: plugins/film/src/lib/film-links.ts); a plugin's are its
+own, written the same way. It is one form both ways. What the person points at reaches the agent as numbered links to where it is (`[1: the
 logo](film.html#t=12.5&xywh=…)`, and what is there after the message); the agent points back with Markdown links to the
 project, which the chat draws as the same pills. An action says the same links (`openfilm cut add` says each new
 clip's), and a plugin opens them (`open`, below). Opening one shows the workbench that shows its file (the edit for
@@ -300,8 +307,10 @@ So a plugin of yours:
 What the person points at in your workbench goes into the app's chat as fully as a clip of the film does: a pill with
 your words, mark, colour and picture, a card when the pointer rests on it, lit in your workbench while the pointer is on
 its pill (and the other way round), shown when pressed, and for the agent a numbered link with a line of what it is.
-OpenFilm's own things (a clip, a layer, a region of the picture, a moment, a range, a track, a subtitle line, a canvas
-node, a file, a voice, an example film) are references made the same way; the chat knows no kind of thing, only this.
+Studio's own things (a file of the project, a voice, an example) are references made the same way, and so are those of
+OpenFilm's plugins: the film library makes the film's (a clip, a layer, a region of the picture, a moment, a range, a
+track, a subtitle line: `filmReference` in `@openfilm/film/page`), the canvas its nodes. The chat knows no kind of thing,
+only this.
 
 A reference is an object:
 
@@ -322,8 +331,11 @@ A reference is an object:
 
 `chat` (below) takes them, and your workbench says what it knows of its things to the chat through `provide` (below):
 `describe(link)` makes a reference of a link to one of your files (the agent's links in its replies, pills kept in a
-conversation), `hover(reference)` lights the thing whose pill is under the pointer, `draft(references)` marks those in
-the message being written, `reveal(reference)` shows one that has no link, `frame(reference)` says what element a
+conversation), `hover(reference)` lights the thing whose pill is under the pointer, `draft(references, numbers)` marks
+those in the message being written with the number each has there (the one the agent reads it by); both are told to
+the workbench that owns a reference and to every one that shows its link's file (Screening lights the edit's moments
+too). `reveal(reference)` shows one when its pill is pressed: `true` when it did (the edit marks a subtitle line so);
+otherwise one with a link is opened as that link, and one without is given to its owner alone. `frame(reference)` says what element a
 `viewer` picture is taken of (mark the overlays to leave out of it `data-capture-hide`), and `complete(reference)`
 finishes one as its message is sent (what is worth measuring only then). A reference dragged out of your workbench
 carries `application/x-openfilm-ref`: a JSON array of references, which the chat takes as pills.
@@ -428,7 +440,7 @@ sends it.
 - `provide(name, { add, command, opens, show, settle, restored, describe, hover, draft, reveal, frame, complete })`: what
   your own workbench takes while it is there (the last six are about its references: References, above);
   returns the way to take it back. `add(paths, { show })` is called for `addTo`; `command(command)` for a command meant
-  for it alone. `opens`: the files it shows, as patterns of paths in the project (`film.html`, `.film/canvas.json`,
+  for it alone. `opens`: the files it shows, as patterns of paths in the project (`film.html`, `.openfilm/canvas.json`,
   `looks/*.cube`, `**/*.cube`: `*` in a name, `**` across folders, matched against the whole path); a link to one of
   them shows your workbench and calls `show(link)` with it. The pattern that names a path most closely wins. Studio
   remembers what a workbench said it opens, so once it has been in the page a link shows it again while it is not.
@@ -531,8 +543,8 @@ merges three ways, and knows no plugin's files: a plugin's `server.mjs` says wha
 
 | Field | What it says | OpenFilm's own |
 |---|---|---|
-| `kept(root)` | the files a version keeps for it beyond the kernel's own (the folder's files but media, and plugins' state in `.film/`) | the film library: film.html and every file it uses, media too |
-| `state` | its own state files in `.film/`: put back with a version, to the trash when the version had none | the film library: settings, markers, subtitle style |
+| `kept(root)` | the files a version keeps for it beyond the kernel's own (the folder's files but media, and plugins' state in `.openfilm/`) | the film library: film.html and every file it uses, media too |
+| `state` | its own state files in `.openfilm/`: put back with a version, to the trash when the version had none | the film library: settings, markers, subtitle style |
 | `summary({ before, after, paths })` | what changed in its terms, and `changed`: whether that is worth a version on its own | the film library: scenes and sounds added, removed, edited |
 | `lost(root, { held })` and `restorable` | a file it needs is gone though the version holds it, and what may be put back alone | the film library: film.html |
 | `merge` | `{ [pattern]: (base, ours, theirs) => { text, clash } \| null }`: how a file it opens merges three ways (null: by its lines) | film.html by its clips; the canvas's boards by their nodes |
@@ -552,7 +564,10 @@ changes), `useProvide(name, workbench)`, `useCommand(listener)`, `useTopBar(owne
 block drawn while the component is there: its `slot`, to draw into with `createPortal`, and whether it is `shown`), and
 `useT()`, the person's language: `t('plugin.<id>.<key>')` says a word of the plugin's own, brought with
 `addPluginWords(id, files)` from `openfilm/studio` (its `i18n/<language>.json`, as a bundler's glob gives them; English
-where a language lacks one). `project(id).film.subscribe(listener)` tells it each time film.html changed, whoever wrote it.
+where a language lacks one), and outside React `lookup(path)`. OpenFilm's own plugins carry all their words so (Cut's,
+the canvas's and the film library's `i18n/`): Studio's own words are its own, for its own controls. A file a plugin
+follows (its server code's `watch`) is told to the project's pages as `{ type: 'followed', file, rev }` (`missing`
+while it is not there): the film library's `filmOf(projectId)` reads, writes and follows film.html so.
 The services the person has and their models are `useProviders()` (and `useLocalModels()`, the models on this computer),
 the voices to speak with `useLibraryVoices()`, a keyboard action's keys as a hint says them `useKeyHint()`, a project's
 video played as the page can `useVideoPlayback(file, sources)`, and the theme changed `useThemeChanges()`.
@@ -587,38 +602,61 @@ What OpenFilm's library is (its items, their names, files and drags, what the pe
 (`projectEvents`) and whether the page is connected (`studioConnection`), and what a thing of Saved used here answers
 (`SavedTaken`) are `openfilm/studio`'s too; the library drawer's parts a workbench fills or shows are there as well
 (`LibraryActions`, a generation's slot; `useRecorder`, `useAssetPlaybackKey`; `MediaPreview`, `CategoryIcon`, `CcMark` in
-`openfilm/studio/ui`). The film's own routes are `openfilm/film`'s `filmApi` (the film read and changed by ops, a page
+`openfilm/studio/ui`). The film's own routes are `@openfilm/film/page`'s `filmApi` (the film read and changed by ops, a page
 clip's file, a part of it kept as a film of its own, its markers, sound measured, its cover, a still from a clip, its
-settings). What the editor has of a film beside it is `openfilm/studio`'s: the film's records as Studio answers them
-(`Film`, `Clip`, `Op`, `ProjectSettings`…), the library's things on the timeline (`cutTrack`, `isTextClip`, `libraryBox`,
-`withLibraryLook`…), what the chat names of a film's things (`momentRef`, `regionRef`, `clipRef`…), the timeline's keys
-and the film's links; the drawer's film panes (`CaptionsPane`, `CaptionPresets`, `CoversPane`, `TextStyleSample`,
-`TransitionOnPicture`) are `openfilm/studio/ui`'s.
+settings); its records (`Film`, `Clip`, `Op`, `ProjectSettings`…), the library's things on the timeline (`cutTrack`,
+`isTextClip`, `withLibraryLook`…), its references (`filmReference`, `momentRef`, `regionRef`, `clipRef`…), its links and
+its panes are there too.
 
 The film's page side is the film library's own code (`plugins/film/src`), a library's page side as anyone's would be.
-It takes of the editor only `openfilm/studio/base` (Studio's routes a plugin asks, `pluginApi`, and those a film asks,
-`projectCalls`; `useT`, `Tooltip`, `chromiumBased`, `libraryUrl`, `JUMP_FRAMES`: services none of which shows a film)
-and types of `openfilm/studio`, and the editor's own code that shows a film (a version's preview, the drawer's film
-panes) takes it only as `openfilm/film`: the page loads each once, in that order, never one waiting on the other.
+It takes of the editor only `openfilm/studio/base` (Studio's routes a plugin asks, `pluginApi`, and a project's,
+`projectCalls`; `useT`, `Tooltip`, `chromiumBased`, `libraryUrl`, `JUMP_FRAMES`) and what `openfilm/studio` gives any
+plugin. The editor knows no film: what it shows of one is what the film library fills in its places.
+
+### Places of the editor a plugin fills: `provideParts`
+
+A plugin's page module (its package's `browser` module, `ui.js`) may export `activate({ plugin })`, which the page calls
+as it opens while the plugin is on (a library's) or as its element loads (a workbench's). It fills the editor's places
+with `provideParts(plugin, parts)` from `openfilm/studio` (each a component or what the place asks for); the editor draws
+a place by its name alone (`usePart(name)`), so what fills it comes and goes with its plugin, and a place none fills is
+left out. The film library fills them all:
+
+| Place | What it takes |
+|---|---|
+| `history.preview` | a version of the project played in its history: a component of `{ projectId, commit }` (commit null: as it is now) |
+| `settings.playback`, `settings.developer` | rows of Settings › Playback, and of its stats |
+| `drawer.captions`, `drawer.covers` | the library drawer's captions and covers panes |
+| `library.textSample`, `library.lookFilter`, `library.onPicture` | a text look's sample, a look as a CSS filter, a transition or motion played on a picture |
+| `project.create` | what a new project is made with beside its name (the subtitle look the last one had) |
+| `community.film` | a project made a film of the Community: what of it would go (`read`), its render (`render`), it shared (`share`); none, the Community offers no film |
+
+A workbench says what it knows of its project on the project's card (its top bar's `about`: the picture's shape, a few
+facts in the person's words), and the projects page offers to start a project on each workbench that shows one (its
+manifest's `start` or `kept`), by its title and icon.
 
 In Node (a plugin's tests), `openfilm/studio` gives the part of Studio's page interface that needs no page (a project's
-media fetched one at a time), as `openfilm/film`, `openfilm/make` and `openfilm/color` give theirs; Studio's server is
-`openfilm/server`. Those of them written in TypeScript (`openfilm/studio`, `openfilm/film`, `openfilm/make`) are for a
+media fetched one at a time, words, references, links), as `@openfilm/film/page`, `openfilm/make` and `openfilm/color` give
+theirs; Studio's server is `openfilm/server`, its modules a test reaches are `openfilm/kernel/<module>` (WebVTT read and
+written: `openfilm/kernel/webvtt`), and what tests share is `openfilm/testing/…` (`show-workbench`, `fake-community`) and
+the film library's `@openfilm/film/testing` (a film served with Studio's stage in it, the browser it is drawn in). A
+plugin's tests import other plugins by their packages, never their files: plugin-boundary.test.mjs holds every plugin
+to it, its tests too. Those of them written in TypeScript (`openfilm/studio`, `@openfilm/film/page`, `openfilm/make`) are for a
 workbench's tests in the repository: Node does not read TypeScript from an installed package, so code that ships and
 Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/plugin-server`, `openfilm/plugin-command` and
 `openfilm/color`, and has the film from `library('film')`.
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the
-generation composer's look), so a workbench looks and behaves as the editor does; `openfilm/film` the film's player
+generation composer's look), so a workbench looks and behaves as the editor does; `@openfilm/film/page` the film's player
 controls (`PlayerControlsBar`, `FullscreenButton`, `VolumeControl`, `Icon` with `PATH_PLAY` and `PATH_PAUSE`, `mediaButton`,
 `SpeedFace`, `PLAYBACK_SPEEDS`), as Cut uses them.
 
 OpenFilm's own workbenches are written the same way, each in its plugin's folder (`plugins/<id>/src/index.tsx`, built with
 the editor's page: studio/ui/workbenches.ts) and importing Studio by these names only, as anyone's would: Cut and Canvas. Each is a package of the
-workspace that names `openfilm` as what it builds on, so its code tested in Node imports Studio by the same names. A test holds them
-to it (scripts/plugin-boundary.test.mjs): what one needs of Studio that these do not give is added to them, not reached
-for in the editor's insides.
+workspace that names `openfilm` as what it builds on, so its code tested in Node imports Studio by the same names; their
+TypeScript is checked by plugins/tsconfig.json, against Studio's sources (Studio's own check reads only its own). A test
+holds them to it (scripts/plugin-boundary.test.mjs): what one needs of Studio that these do not give is added to them,
+not reached for in the editor's insides, and Studio's code names no plugin, none of their files and none of their routes.
 
 The import map also names `react`, `react/jsx-runtime`, `react-dom` and `react-dom/client`: Studio's own copy. An element that
 imports them by those names draws with the same React as Studio. It may bundle its own React instead; it then uses

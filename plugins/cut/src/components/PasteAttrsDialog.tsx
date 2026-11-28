@@ -31,8 +31,8 @@ export function PasteAttrsDialog({
   if (!attrs || typeof document === 'undefined') return null;
 
   const parts: { title: string; groups: AttrGroup[] }[] = [
-    { title: t('clipAttrs.picture'), groups: offered.filter((g) => g === 'place' || g === 'blend' || g === 'mask') },
-    { title: t('clipAttrs.sound'), groups: offered.filter((g) => g === 'volume' || g === 'fade') },
+    { title: t('plugin.cut.clipAttrs.picture'), groups: offered.filter((g) => g === 'place' || g === 'blend' || g === 'mask') },
+    { title: t('plugin.cut.clipAttrs.sound'), groups: offered.filter((g) => g === 'volume' || g === 'fade') },
   ].filter((p) => p.groups.length);
   const flip = (g: AttrGroup) => setPicked((now) => {
     const next = new Set(now);
@@ -42,8 +42,8 @@ export function PasteAttrsDialog({
 
   return createPortal(
     <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onClick={onCancel}>
-      <div className="w-full max-w-[360px]" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t('clipAttrs.title')}>
-        <Card title={t('clipAttrs.title')} onClose={onCancel}>
+      <div className="w-full max-w-[360px]" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t('plugin.cut.clipAttrs.title')}>
+        <Card title={t('plugin.cut.clipAttrs.title')} onClose={onCancel}>
           <div className="mt-2 flex flex-col gap-3">
             {parts.map((part) => (
               <fieldset key={part.title} className="flex flex-col gap-1.5">
@@ -51,15 +51,15 @@ export function PasteAttrsDialog({
                 {part.groups.map((g) => (
                   <label key={g} className="flex cursor-pointer items-center gap-2 text-[12.5px] text-[var(--text)]">
                     <input type="checkbox" checked={picked.has(g)} onChange={() => flip(g)} data-attr-group={g} />
-                    {t(`clipAttrs.${g}`)}
+                    {t(`plugin.cut.clipAttrs.${g}`)}
                   </label>
                 ))}
               </fieldset>
             ))}
           </div>
           <CardActions>
-            <CardButton weight="quiet" onClick={onCancel}>{t('confirm.cancel')}</CardButton>
-            <CardButton ref={pasteRef} weight="primary" disabled={!picked.size} onClick={() => onPaste(picked)}>{t('clipAttrs.paste')}</CardButton>
+            <CardButton weight="quiet" onClick={onCancel}>{t('plugin.cut.confirm.cancel')}</CardButton>
+            <CardButton ref={pasteRef} weight="primary" disabled={!picked.size} onClick={() => onPaste(picked)}>{t('plugin.cut.clipAttrs.paste')}</CardButton>
           </CardActions>
         </Card>
       </div>

@@ -36,12 +36,12 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
   const project = lookProject(args, cwd);
   if (!project) return { ok: false, usage: true, lines: [`${run} ${cmd}: ${resolve(cwd)} is not in a project; \`${run} open\` makes one and shows it in Studio`] };
   /* a project Studio has never shown (copied, cloned, forked): shown now, so the person watches from the start */
-  if (!existsSync(join(project, '.film', 'opened'))) {
+  if (!existsSync(join(project, '.openfilm', 'opened'))) {
     try {
       const { openInStudio } = await import('openfilm/plugin-command');
       const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
       const shown = await openInStudio(project, { fallback, now: false, say });
-      if (shown.project) { mkdirSync(join(shown.project.path, '.film'), { recursive: true }); writeFileSync(join(shown.project.path, '.film', 'opened'), ''); }
+      if (shown.project) { mkdirSync(join(shown.project.path, '.openfilm'), { recursive: true }); writeFileSync(join(shown.project.path, '.openfilm', 'opened'), ''); }
       say(`Studio   ${shown.url}`);
     } catch (e) { say(`${run} ${cmd}: carrying on without Studio (${/** @type {Error} */ (e).message})`); }
   }

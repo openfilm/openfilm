@@ -22,7 +22,7 @@ import {
   STRIP_WHOLE, clampView, cleanMoments, everyCount, everyMoments, filmFrameUrl, momentAt, sameFrame, sceneMiddles, stepFor, stripZoomMax,
   viewShowing, zoomView, type StripView,
 } from '../../lib/export-moments';
-import { filmFrameBox, formatRulerLabel, formatTimecode, stepFrames, type FilmFrameBox, type FilmFrameFill, type FilmFrameId } from 'openfilm/film';
+import { filmFrameBox, formatRulerLabel, formatTimecode, stepFrames, type FilmFrameBox, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
 
 /** How wide every picture is drawn: the large one's width, the others shown smaller. */
 const FRAME_W = 960;
@@ -158,7 +158,7 @@ export function MomentPicker(props: MomentPickerProps) {
     .filter(({ n }) => n > 1 && n <= max)
     .map(({ s, n }) => ({
       id: String(s),
-      label: t('exportCenter.moments.everyN').replace('{s}', String(s)).replace('{n}', String(n)),
+      label: t('plugin.cut.exportCenter.moments.everyN').replace('{s}', String(s)).replace('{n}', String(n)),
       onSelect: () => set(everyMoments(s * 1000, totalMs, fps, max)),
     }));
   const markers = React.useMemo(() => cleanMoments(props.markersMs, totalMs, fps, max), [props.markersMs, totalMs, fps, max]);
@@ -167,10 +167,10 @@ export function MomentPicker(props: MomentPickerProps) {
   return (
     <div ref={rootRef} tabIndex={0} onKeyDown={onKey} className="flex min-w-0 flex-col gap-3 outline-none">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--text-faint)]">{t('exportCenter.moments.quick')}</span>
-        {playhead != null && <button type="button" className={quick} onClick={() => set([playhead])}>{t('exportCenter.moments.playhead')}</button>}
-        <button type="button" className={quick} onClick={() => set(sceneMiddles(props.scenes, totalMs, fps, max))}>{t('exportCenter.moments.scenes')}</button>
-        {markers.length > 0 && <button type="button" className={quick} onClick={() => set(markers)}>{t('exportCenter.moments.markers')}</button>}
+        <span className="mr-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--text-faint)]">{t('plugin.cut.exportCenter.moments.quick')}</span>
+        {playhead != null && <button type="button" className={quick} onClick={() => set([playhead])}>{t('plugin.cut.exportCenter.moments.playhead')}</button>}
+        <button type="button" className={quick} onClick={() => set(sceneMiddles(props.scenes, totalMs, fps, max))}>{t('plugin.cut.exportCenter.moments.scenes')}</button>
+        {markers.length > 0 && <button type="button" className={quick} onClick={() => set(markers)}>{t('plugin.cut.exportCenter.moments.markers')}</button>}
         {everyItems.length > 0 && (
           <button
             ref={everyRef}
@@ -182,7 +182,7 @@ export function MomentPicker(props: MomentPickerProps) {
               setEveryMenu({ x: r.left, y: r.bottom + 4, top: r.top - 4 });
             }}
           >
-            {t('exportCenter.moments.every')}
+            {t('plugin.cut.exportCenter.moments.every')}
           </button>
         )}
       </div>
@@ -195,7 +195,7 @@ export function MomentPicker(props: MomentPickerProps) {
           className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
         >
           {picked ? <Check size={14} /> : <Plus size={14} />}
-          {t(picked ? 'exportCenter.moments.added' : 'exportCenter.moments.add')}
+          {t(picked ? 'plugin.cut.exportCenter.moments.added' : 'plugin.cut.exportCenter.moments.add')}
           {!picked ? <kbd className="ml-1 font-sans text-[11px] text-[var(--text-faint)]">↵</kbd> : null}
         </button>
       </Preview>
@@ -216,11 +216,11 @@ export function MomentPicker(props: MomentPickerProps) {
         onCursor={(ms) => { setCursor(ms); if (selected != null && !sameFrame(selected, ms, fps)) setSelected(null); focus(); }}
         onDragSelected={(ms) => setCursor(ms)}
         onMoveSelected={(to) => { if (selected != null) move(selected, to); focus(); }}
-        label={t('exportCenter.moments.strip')}
+        label={t('plugin.cut.exportCenter.moments.strip')}
       />
       <div className="-mt-1 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 basis-[260px] text-[11.5px] leading-relaxed text-[var(--text-faint)]">
-          {t('exportCenter.moments.hint')}
+          {t('plugin.cut.exportCenter.moments.hint')}
           {props.note ? <span className="block">{props.note}</span> : null}
         </p>
         {stripZoomMax(totalMs) > 1 && (
@@ -230,17 +230,17 @@ export function MomentPicker(props: MomentPickerProps) {
 
       <div className="flex items-center justify-between gap-3 pt-1">
         <span className="text-[11.5px] font-medium uppercase tracking-wide text-[var(--text-faint)]">
-          {t('exportCenter.moments.picked').replace('{n}', String(value.length))}
-          {full ? <span className="ml-2 normal-case tracking-normal text-[var(--warn)]">{t('exportCenter.moments.limit').replace('{n}', String(max))}</span> : null}
+          {t('plugin.cut.exportCenter.moments.picked').replace('{n}', String(value.length))}
+          {full ? <span className="ml-2 normal-case tracking-normal text-[var(--warn)]">{t('plugin.cut.exportCenter.moments.limit').replace('{n}', String(max))}</span> : null}
         </span>
         {value.length > 0 && (
           <button type="button" onClick={() => set([])} className="text-[12px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
-            {t('exportCenter.moments.clear')}
+            {t('plugin.cut.exportCenter.moments.clear')}
           </button>
         )}
       </div>
       <p className="-mt-1.5 text-[11.5px] leading-relaxed text-[var(--text-faint)]">
-        {t(value.length ? 'exportCenter.moments.selectHint' : 'exportCenter.moments.none')}
+        {t(value.length ? 'plugin.cut.exportCenter.moments.selectHint' : 'plugin.cut.exportCenter.moments.none')}
       </p>
       <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))' }}>
         {value.map((ms, i) => {
@@ -269,7 +269,7 @@ export function MomentPicker(props: MomentPickerProps) {
                 <button
                   type="button"
                   onClick={() => remove(ms)}
-                  aria-label={t('exportCenter.moments.remove')}
+                  aria-label={t('plugin.cut.exportCenter.moments.remove')}
                   className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:opacity-100 group-hover:opacity-100"
                 >
                   <X size={13} />
@@ -282,7 +282,7 @@ export function MomentPicker(props: MomentPickerProps) {
           <button
             type="button"
             onClick={() => add(cursor)}
-            aria-label={t('exportCenter.moments.add')}
+            aria-label={t('plugin.cut.exportCenter.moments.add')}
             className="flex items-center justify-center self-start border border-dashed border-[var(--border)] text-[var(--text-faint)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]"
             style={{ aspectRatio: `${box.w} / ${box.h}` }}
           >
@@ -613,7 +613,7 @@ function ZoomControls({ view, totalMs, setView, anchor, t }: {
   const button = 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-40';
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <button type="button" className={button} onClick={() => zoomTo(view.zoom / 2)} disabled={view.zoom <= 1} aria-label={t('exportCenter.moments.zoomOut')} title={t('exportCenter.moments.zoomOut')}>
+      <button type="button" className={button} onClick={() => zoomTo(view.zoom / 2)} disabled={view.zoom <= 1} aria-label={t('plugin.cut.exportCenter.moments.zoomOut')} title={t('plugin.cut.exportCenter.moments.zoomOut')}>
         <ZoomOut size={15} />
       </button>
       <input
@@ -623,13 +623,13 @@ function ZoomControls({ view, totalMs, setView, anchor, t }: {
         step={0.001}
         value={level}
         onChange={(e) => zoomTo(most ** Number(e.target.value))}
-        aria-label={t('exportCenter.moments.zoom')}
+        aria-label={t('plugin.cut.exportCenter.moments.zoom')}
         className="w-24 accent-[var(--text)]"
       />
-      <button type="button" className={button} onClick={() => zoomTo(view.zoom * 2)} disabled={view.zoom >= most} aria-label={t('exportCenter.moments.zoomIn')} title={t('exportCenter.moments.zoomIn')}>
+      <button type="button" className={button} onClick={() => zoomTo(view.zoom * 2)} disabled={view.zoom >= most} aria-label={t('plugin.cut.exportCenter.moments.zoomIn')} title={t('plugin.cut.exportCenter.moments.zoomIn')}>
         <ZoomIn size={15} />
       </button>
-      <button type="button" className={button} onClick={() => setView(STRIP_WHOLE)} disabled={view.zoom <= 1} aria-label={t('exportCenter.moments.zoomFit')} title={t('exportCenter.moments.zoomFit')}>
+      <button type="button" className={button} onClick={() => setView(STRIP_WHOLE)} disabled={view.zoom <= 1} aria-label={t('plugin.cut.exportCenter.moments.zoomFit')} title={t('plugin.cut.exportCenter.moments.zoomFit')}>
         <MoveHorizontal size={15} />
       </button>
     </div>

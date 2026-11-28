@@ -20,6 +20,8 @@ import { go } from './lib/navigate';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, within } from './lib/projects-page';
+import { useLibraries } from './lib/plugins';
+import { activatePlugin } from './components/surfaces';
 
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
@@ -31,6 +33,15 @@ export function App() {
 
   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
   useEffect(() => { sourcesApi.preload(); }, []);
+  /* the libraries on (what plugins build on: the film's): each one's page module activated as the page opens, so what
+     it fills of the editor (studio/parts: a film's version played in the history, the player's settings…) is there */
+  const libraries = useLibraries();
+  const librariesOn = JSON.stringify(libraries.flatMap((p) => (p.on && p.element ? [[p.id, p.element]] : [])));
+  useEffect(() => {
+    for (const [plugin, url] of JSON.parse(librariesOn) as [string, string][]) {
+      void activatePlugin(plugin, url).catch((e: unknown) => { console.warn(`The ${plugin} library's page module did not load: ${url}`, e); });
+    }
+  }, [librariesOn]);
   const id = projectIn(path);
 
   useEffect(() => {

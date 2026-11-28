@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * A project's markers (`.film/markers.json`): named, colored places on the film or on a clip, set in Studio's
- * timeline (M). Studio's own, beside film.html, not in it (SPEC §1: an editor's own state lives in `.film/`): a marker
+ * A project's markers (`.openfilm/markers.json`): named, colored places on the film or on a clip, set in Studio's
+ * timeline (M). Studio's own, beside film.html, not in it (SPEC §1: an editor's own state lives in `.openfilm/`): a marker
  * changes nothing in the film. A marker is `{ id, t, clip?, name?, color }`: `t` in film seconds, or with `clip` (a
  * clip's id) in seconds of that clip's file (see the edit's lib/markers.ts). The film library's routes read and write
  * them (server.mjs: `projects/<p>/markers`).

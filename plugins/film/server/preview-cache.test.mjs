@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { ensurePreviews, isPreviewKey, previewDir, previewKey } from './preview-cache.mjs';
-import { startPages } from '../../../packages/openfilm/studio/server/pages.mjs';
+import { startPages } from 'openfilm/kernel/server/pages';
 
 const page = (word) => `<!doctype html><body style="margin:0;background:#123"><p>${word}</p><script>window.film={duration:2,frame(){}}</script></body>`;
 
@@ -39,8 +39,8 @@ test('a render is named by all its picture depends on: film.html and the pages c
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'a', src: 'a.html', at: 0.5 }] }] }));
   assert.notEqual(previewKey(dir, 0, 1, 30, 540), changed, 'the film changed');
   /* the tools' own folder is not the picture's */
-  mkdirSync(join(dir, '.film'), { recursive: true });
-  writeFileSync(join(dir, '.film', 'settings.json'), '{}');
+  mkdirSync(join(dir, '.openfilm'), { recursive: true });
+  writeFileSync(join(dir, '.openfilm', 'settings.json'), '{}');
   assert.equal(previewKey(dir, 0, 1, 30, 540), previewKey(dir, 0, 1, 30, 540));
 });
 

@@ -9,18 +9,9 @@
  */
 import { filterParts } from './clip-look.ts';
 
-/** A grade, as the library writes it (library/catalogs/filters.json). Tables are tone curves: outputs 0–1 over even inputs. */
-export interface Grade {
-  /** Channel mix, rows red, green, blue: [r, g, b, offset] each (12 numbers). */
-  mix?: number[];
-  /** Saturation, 1 as it is. */
-  sat?: number;
-  /** A curve for every channel, then one per channel after it. */
-  all?: number[];
-  r?: number[];
-  g?: number[];
-  b?: number[];
-}
+/** A grade, as the library writes it (the Library's data: the editor's `Grade`). */
+import type { Grade } from 'openfilm/studio';
+export type { Grade };
 
 /** The SVG filter's id. */
 export const LOOK_FILTER_ID = 'openfilm-look';

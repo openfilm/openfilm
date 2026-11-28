@@ -63,12 +63,12 @@ export function VoicePicker({ voices, picked, onPick }: { voices: readonly Libra
     <div className={`${MENU} flex max-h-[440px] w-[340px] flex-col p-0`}>
       <label className={MENU_SEARCH}>
         <Search size={14} />
-        <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('canvas.voice.search')}
+        <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('plugin.canvas.canvas.voice.search')}
           className={MENU_SEARCH_INPUT} />
       </label>
       {languages.length > 1 ? (
         <div className="flex shrink-0 flex-wrap gap-1 px-[calc(var(--menu-pad)+var(--menu-row-px))] pt-2">
-          <button type="button" className={chip(!lang)} onClick={() => setLang(null)}>{t('canvas.voice.all')}</button>
+          <button type="button" className={chip(!lang)} onClick={() => setLang(null)}>{t('plugin.canvas.canvas.voice.all')}</button>
           {languages.map((l) => <button key={l} type="button" className={chip(lang === l)} onClick={() => setLang(l)}>{name(l)}</button>)}
         </div>
       ) : null}
@@ -79,7 +79,7 @@ export function VoicePicker({ voices, picked, onPick }: { voices: readonly Libra
             /* a line as the menu's, as tall as the voice's 32 px orb and its two lines */
             <div key={v.id} className="group/voice of-menu-item py-1">
               {/* its sample, heard on its orb */}
-              <button type="button" aria-label={t(heard === v.id ? 'canvas.voice.stop' : 'canvas.voice.hear')} disabled={!v.sample} onClick={() => hear(v)}
+              <button type="button" aria-label={t(heard === v.id ? 'plugin.canvas.canvas.voice.stop' : 'plugin.canvas.canvas.voice.hear')} disabled={!v.sample} onClick={() => hear(v)}
                 className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-white" style={voiceLook(v)}>
                 <span className={`flex h-full w-full items-center justify-center bg-black/30 transition ${heard === v.id ? 'opacity-100' : 'opacity-0 group-hover/voice:opacity-100'}`}>
                   {heard === v.id ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
@@ -88,7 +88,7 @@ export function VoicePicker({ voices, picked, onPick }: { voices: readonly Libra
               <button type="button" onClick={() => onPick(v.id)} className="min-w-0 flex-1 text-left">
                 <span className="flex items-center gap-1.5">
                   <span className="truncate">{v.name}</span>
-                  {v.gender ? <span className="shrink-0 text-[length:var(--menu-font-small)] text-[var(--menu-muted)]">{t(`canvas.voice.gender.${v.gender}`)}</span> : null}
+                  {v.gender ? <span className="shrink-0 text-[length:var(--menu-font-small)] text-[var(--menu-muted)]">{t(`plugin.canvas.canvas.voice.gender.${v.gender}`)}</span> : null}
                 </span>
                 {v.description ? <span className="of-menu-sub truncate">{v.description}</span> : null}
               </button>
@@ -96,7 +96,7 @@ export function VoicePicker({ voices, picked, onPick }: { voices: readonly Libra
             </div>
           );
         })}
-        {!shown.length ? <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('canvas.voice.none')}</div> : null}
+        {!shown.length ? <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('plugin.canvas.canvas.voice.none')}</div> : null}
       </div>
     </div>
   );
@@ -108,8 +108,8 @@ export function VoiceId({ value, onPick }: { value: string | undefined; onPick: 
   const [draft, setDraft] = React.useState(value ?? '');
   return (
     <form className={`w-[280px] p-3 ${CARD}`} onSubmit={(event) => { event.preventDefault(); if (draft.trim()) onPick(draft.trim()); }}>
-      <div className="mb-1.5 text-[11.5px] text-[var(--cv-ink-3)]">{t('canvas.voice.idHint')}</div>
-      <input autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={t('canvas.voice.idPlaceholder')}
+      <div className="mb-1.5 text-[11.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.voice.idHint')}</div>
+      <input autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={t('plugin.canvas.canvas.voice.idPlaceholder')}
         className="h-8 w-full rounded-[8px] bg-[var(--cv-chip)] px-2.5 text-[13px] text-[var(--cv-ink)] outline-none placeholder:text-[var(--cv-label)]" />
     </form>
   );

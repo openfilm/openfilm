@@ -4,7 +4,7 @@
  *
  * The path is where ACP puts it, in the call's locations or its input (`file_path`, `path`, `filePath`), and else
  * in its title. A read's last update often carries only its title, or nothing but what was read, and each agent
- * titles a read its own way: Claude Code "Read .film\cache\look\0-5s.png (1 - 40)", OpenCode the path without its
+ * titles a read its own way: Claude Code "Read .openfilm\cache\look\0-5s.png (1 - 40)", OpenCode the path without its
  * drive ("Users\me\…\0-5s.png"), Copilot "Viewing …\look\0-5s.png", Cursor "Read C:\…\SKILL.md". A title that is
  * no path (Claude Code's "Read File" before it knows which, OpenCode's "read") names no file, so the row keeps the
  * one it has.

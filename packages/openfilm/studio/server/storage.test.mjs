@@ -32,17 +32,17 @@ async function project(name) {
   const nas = realpathSync(mkdtempSync(join(tmpdir(), 'of-storage-nas-')));
   writeFileSync(join(nas, 'big.mov'), Buffer.alloc(50_000));
   symlinkSync(join(nas, 'big.mov'), join(root, 'assets', 'big.mov'));
-  put(root, '.film/history/objects/x', 300);
-  put(root, '.film/chat/one.jsonl', 40);
-  put(root, '.film/logs/turn.jsonl', 60);
-  put(root, '.film/cache/frames/a/1.jpg', 100);
-  put(root, '.film/cache/proxies/a.mp4', 200);
-  put(root, '.film/cache/seek/a/copy.mp4', 400);
-  put(root, '.film/cache/render/r1/part-0.mp4', 800);
-  put(root, '.film/cache/look/sheet.jpg', 50);
-  put(root, '.film/cache/turn-files/t1/film.html', 70);
-  put(root, '.film/cache/film-poster.jpg', 30);
-  old(root, '.film/cache/render', '.film/cache/render/r1', '.film/cache/seek', '.film/cache/seek/a', '.film/cache/look');
+  put(root, '.openfilm/history/objects/x', 300);
+  put(root, '.openfilm/chat/one.jsonl', 40);
+  put(root, '.openfilm/logs/turn.jsonl', 60);
+  put(root, '.openfilm/cache/frames/a/1.jpg', 100);
+  put(root, '.openfilm/cache/proxies/a.mp4', 200);
+  put(root, '.openfilm/cache/seek/a/copy.mp4', 400);
+  put(root, '.openfilm/cache/render/r1/part-0.mp4', 800);
+  put(root, '.openfilm/cache/look/sheet.jpg', 50);
+  put(root, '.openfilm/cache/turn-files/t1/film.html', 70);
+  put(root, '.openfilm/cache/film-poster.jpg', 30);
+  old(root, '.openfilm/cache/render', '.openfilm/cache/render/r1', '.openfilm/cache/seek', '.openfilm/cache/seek/a', '.openfilm/cache/look');
   return { root, id, before };
 }
 
@@ -58,10 +58,10 @@ test('what a project takes: its media, its cache and what of it can be cleared, 
 test('clearing gives back what can be made again, and leaves the work, the versions and what a conversation keeps to undo a turn', async () => {
   const { root } = await project('Clear');
   assert.equal(await clearProjectCache(root), 1550);
-  for (const kept of ['assets/a.mp4', 'assets/big.mov', '.film/history/objects/x', '.film/chat/one.jsonl', '.film/logs/turn.jsonl', '.film/cache/turn-files/t1/film.html', '.film/cache/film-poster.jpg', 'film.html']) {
+  for (const kept of ['assets/a.mp4', 'assets/big.mov', '.openfilm/history/objects/x', '.openfilm/chat/one.jsonl', '.openfilm/logs/turn.jsonl', '.openfilm/cache/turn-files/t1/film.html', '.openfilm/cache/film-poster.jpg', 'film.html']) {
     assert.equal(existsSync(join(root, kept)), true, kept);
   }
-  for (const gone of ['.film/cache/frames', '.film/cache/proxies', '.film/cache/seek', '.film/cache/render', '.film/cache/look']) assert.equal(existsSync(join(root, gone)), false, gone);
+  for (const gone of ['.openfilm/cache/frames', '.openfilm/cache/proxies', '.openfilm/cache/seek', '.openfilm/cache/render', '.openfilm/cache/look']) assert.equal(existsSync(join(root, gone)), false, gone);
   assert.equal((await projectUsage(root)).clearable, 0);
   assert.equal(await clearProjectCache(root), 0);
 });
@@ -69,16 +69,16 @@ test('clearing gives back what can be made again, and leaves the work, the versi
 test('while an export or an agent is at work, or a render wrote a moment ago, what a render reads back is left', async () => {
   const { root } = await project('Busy');
   assert.equal(await clearProjectCache(root, { busy: true }), 300);
-  assert.equal(existsSync(join(root, '.film/cache/render/r1/part-0.mp4')), true);
-  assert.equal(existsSync(join(root, '.film/cache/seek/a/copy.mp4')), true);
-  assert.equal(existsSync(join(root, '.film/cache/look/sheet.jpg')), true);
-  assert.equal(existsSync(join(root, '.film/cache/frames')), false);
+  assert.equal(existsSync(join(root, '.openfilm/cache/render/r1/part-0.mp4')), true);
+  assert.equal(existsSync(join(root, '.openfilm/cache/seek/a/copy.mp4')), true);
+  assert.equal(existsSync(join(root, '.openfilm/cache/look/sheet.jpg')), true);
+  assert.equal(existsSync(join(root, '.openfilm/cache/frames')), false);
 
   /* a render started from a terminal: Studio knows of it only by what it writes */
   const { root: other } = await project('Rendering');
-  put(other, '.film/cache/render/r2/part-0.mp4', 10);
+  put(other, '.openfilm/cache/render/r2/part-0.mp4', 10);
   assert.equal(await clearProjectCache(other), 300);
-  assert.equal(existsSync(join(other, '.film/cache/render/r1/part-0.mp4')), true);
+  assert.equal(existsSync(join(other, '.openfilm/cache/render/r1/part-0.mp4')), true);
   /* an hour later it is not under way any more */
   assert.equal(await clearProjectCache(other, { now: Date.now() + 3600_000 }), 1260);
 });
@@ -118,22 +118,22 @@ test('the copies of footage no one used for a month are swept in every listed pr
     utimesSync(join(root, `${rel}.used`), new Date(Date.now() - days * DAY), new Date(Date.now() - days * DAY));
   };
   const old = await project('Old');
-  copy(old.root, '.film/cache/seek/0123456789ab.mp4', 5000, 60);
-  copy(old.root, '.film/cache/seek/0123456789ab-fine.mp4', 7000, 3);
-  copy(old.root, '.film/cache/proxies/0123456789abcdef0123.mp4', 3000, 60);
+  copy(old.root, '.openfilm/cache/seek/0123456789ab.mp4', 5000, 60);
+  copy(old.root, '.openfilm/cache/seek/0123456789ab-fine.mp4', 7000, 3);
+  copy(old.root, '.openfilm/cache/proxies/0123456789abcdef0123.mp4', 3000, 60);
   const fresh = await project('Fresh');
-  copy(fresh.root, '.film/cache/seek/0123456789ab.mp4', 5000, 1);
+  copy(fresh.root, '.openfilm/cache/seek/0123456789ab.mp4', 5000, 1);
   /* a project whose folder is gone (its disk is not plugged in) is passed over */
   const gone = await project('Gone');
   rmSync(gone.root, { recursive: true, force: true });
 
   assert.equal(await sweepProjectCopies({ force: true }), 8000);
-  assert.equal(existsSync(join(old.root, '.film/cache/seek/0123456789ab.mp4')), false);
-  assert.equal(existsSync(join(old.root, '.film/cache/seek/0123456789ab.mp4.used')), false);
-  assert.equal(existsSync(join(old.root, '.film/cache/proxies/0123456789abcdef0123.mp4')), false);
-  for (const kept of ['.film/cache/seek/0123456789ab-fine.mp4', '.film/cache/seek/a/copy.mp4', '.film/cache/proxies/a.mp4', '.film/cache/frames/a/1.jpg', '.film/cache/render/r1/part-0.mp4', 'assets/a.mp4']) {
+  assert.equal(existsSync(join(old.root, '.openfilm/cache/seek/0123456789ab.mp4')), false);
+  assert.equal(existsSync(join(old.root, '.openfilm/cache/seek/0123456789ab.mp4.used')), false);
+  assert.equal(existsSync(join(old.root, '.openfilm/cache/proxies/0123456789abcdef0123.mp4')), false);
+  for (const kept of ['.openfilm/cache/seek/0123456789ab-fine.mp4', '.openfilm/cache/seek/a/copy.mp4', '.openfilm/cache/proxies/a.mp4', '.openfilm/cache/frames/a/1.jpg', '.openfilm/cache/render/r1/part-0.mp4', 'assets/a.mp4']) {
     assert.equal(existsSync(join(old.root, kept)), true, kept);
   }
-  assert.equal(existsSync(join(fresh.root, '.film/cache/seek/0123456789ab.mp4')), true);
+  assert.equal(existsSync(join(fresh.root, '.openfilm/cache/seek/0123456789ab.mp4')), true);
   assert.equal(await sweepProjectCopies({ force: true }), 0);
 });

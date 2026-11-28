@@ -33,7 +33,7 @@ export type ExportRequest = { range?: [number, number]; ranges?: [number, number
   | { kind: 'nle'; format?: 'xml' | 'fcpxml' | 'jianying' | 'capcut'; fps: number; audio: 'clips' | 'stems'; media?: 'copy' | 'link';
       /* how the pages, rendered with their alpha, are written */
       alpha?: NleAlpha }
-  /* the project itself: its work, and the parts of its .film asked; a zip of its folder, or the folder */
+  /* the project itself: its work, and the parts of its .openfilm asked; a zip of its folder, or the folder */
   | { kind: 'project'; parts: ProjectPart[]; as: 'zip' | 'folder' }
 );
 
@@ -181,15 +181,9 @@ export function formatBytes(n: number): string {
   return `${(n / (1024 ** 3)).toFixed(2)} GB`;
 }
 
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return h > 0
-    ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
-    : `${m}:${String(sec).padStart(2, '0')}`;
-}
+import { formatDuration } from 'openfilm/studio';
+
+export { formatDuration };
 
 /**
  * A moment or a length of the film in the export dialog: m:ss, with tenths where it is not a whole second (0:07.5),
@@ -210,13 +204,13 @@ export function endedHeadline(jobs: readonly ExportJob[], t: (key: string) => st
   const done = n('done');
   const cancelled = n('cancelled');
   const failed = n('failed');
-  if (failed === jobs.length) return { tone: 'err', text: t(failed === 1 ? 'exportTray.failedOne' : 'exportTray.failedAll') };
-  if (cancelled === jobs.length) return { tone: 'muted', text: t(cancelled === 1 ? 'exportTray.cancelledOne' : 'exportTray.cancelledAll') };
-  if (done === jobs.length) return { tone: 'ok', text: t('exportTray.finished') };
+  if (failed === jobs.length) return { tone: 'err', text: t(failed === 1 ? 'plugin.film.exportTray.failedOne' : 'plugin.film.exportTray.failedAll') };
+  if (cancelled === jobs.length) return { tone: 'muted', text: t(cancelled === 1 ? 'plugin.film.exportTray.cancelledOne' : 'plugin.film.exportTray.cancelledAll') };
+  if (done === jobs.length) return { tone: 'ok', text: t('plugin.film.exportTray.finished') };
   const parts = [
-    done ? t('exportTray.countDone').replace('{n}', String(done)) : '',
-    cancelled ? t('exportTray.countCancelled').replace('{n}', String(cancelled)) : '',
-    failed ? t('exportTray.countFailed').replace('{n}', String(failed)) : '',
+    done ? t('plugin.film.exportTray.countDone').replace('{n}', String(done)) : '',
+    cancelled ? t('plugin.film.exportTray.countCancelled').replace('{n}', String(cancelled)) : '',
+    failed ? t('plugin.film.exportTray.countFailed').replace('{n}', String(failed)) : '',
   ].filter(Boolean);
   return { tone: failed ? 'err' : done ? 'ok' : 'muted', text: parts.join(', ') };
 }

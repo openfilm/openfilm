@@ -2,31 +2,25 @@
  * Links: a thing of the project named by a path in its folder and, after `#`, what in that file. The same link whoever
  * writes it (an agent in its reply, a command's output, a plugin sending the person somewhere, the app's chat):
  *
- *   film.html#<clip-id>          a clip of the film, by its id (`film.html#0.2`, a clip by its place, as the edit
- *                                writes a clip without one)
- *   film.html#t=12.5             a moment of the film, in seconds
- *   film.html#t=3,6              a stretch of it
- *   film.html#t=12.5&xywh=640,200,320,180
- *                                a part of the picture then: x, y, width, height in the stage's pixels
- *   assets/a.mp4                 a file of the project (`#t=3,6` a stretch of it, `#xywh=…` a part of its picture)
- *   .film/canvas.json#<node-id>  a thing in a plugin's own file, by its id
+ *   assets/a.mp4                     a file of the project
+ *   assets/a.mp4#t=3,6               a stretch of it (`#t=12.5`, a moment), in seconds
+ *   assets/a.mp4#t=12.5&xywh=640,200,320,180
+ *                                    a part of its picture then: x, y, width, height in its pixels
+ *   scenes/intro.html#title          a thing in a file, by its id (an element of a page; a thing in a plugin's own file)
  *
  * After `#`, only what the web already has: an element's id (HTML), and a time and a part of the picture as W3C Media
- * Fragments write them (`t=`, `xywh=`, joined by `&`), the `#t=` film.html's own sources are cut with. Agents know
- * them without being taught a form of ours, and every plugin points at its things the same way.
+ * Fragments write them (`t=`, `xywh=`, joined by `&`). Agents know them without being taught a form of ours, and every
+ * plugin points at its things the same way (the film library's, at its film: plugins/film/src/lib/film-links.ts).
  *
  * The shell opens one (shell/ProjectFrame): the workbench that claims its file (openfilm/studio `provide`'s `opens`)
- * is shown and told to show it; a file no workbench claims is shown in the library. The app's commands that name a
- * thing (lib/host.ts StudioCommand) are opened as the link they stand for (`linkOfCommand`). Pure, so `node --test`
- * runs it (links.test.ts).
+ * is shown and told to show it; a file no workbench claims is shown in the library. Pure, so `node --test` runs it
+ * (links.test.ts).
  */
 import type { StudioCommand } from './host';
 
 /** A link read: the file's path in the project, and what in it (null: the file itself). */
 export interface Link { path: string; fragment: string | null }
 
-/** The film's own file: the edit's. */
-export const FILM = 'film.html';
 
 const decode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 
@@ -48,7 +42,6 @@ export function parseLink(link: string): Link | null {
 const pathInLink = (path: string) => path.replace(/%/g, '%25').replace(/#/g, '%23');
 
 /** A number of seconds as a link writes it: at most six decimals, no exponent. */
-const seconds = (t: number) => String(Number(t.toFixed(6)));
 
 const SECONDS = '(\\d+(?:\\.\\d+)?)';
 const TIME = new RegExp(`^t=${SECONDS}(?:,${SECONDS})?$`);
@@ -135,54 +128,7 @@ export function routeLink(link: string, claims: Iterable<readonly [string, reado
   return { file: read.path };
 }
 
-/**
- * What the edit does for a link to the film (the app's command it stands for): a moment sought, a stretch lit with the
- * playhead at its start, a clip selected (by its id, else by its place) and the playhead at its start. Null for the
- * film itself, or `#t=` that is not a time.
- */
-export function filmCommandOf(fragment: string | null): StudioCommand | null {
-  if (!fragment) return null;
-  if (/(?:^|&)(?:t|xywh)=/.test(fragment)) {
-    const time = timeOf(fragment);
-    if (!time) return null;
-    const box = boxOf(fragment);
-    if (box) return { type: 'show-box', time: 'at' in time ? time.at : time.start, box };
-    return 'at' in time ? { type: 'seek', time: time.at } : { type: 'show-range', start: time.start, end: time.end };
-  }
-  return { type: 'select-clip', id: fragment, loc: `${FILM}#${fragment}`, seek: true };
-}
-
-/** The canvas's board files: its own, and the others a project keeps. */
-export const CANVAS_FILES = ['.film/canvas.json', '.film/canvases/*.json'] as const;
-
-/**
- * The link an app's command stands for, when it names a thing a link names: a clip selected with the playhead taken to
- * it, a moment, a stretch, a part of the picture at a moment, a canvas's node, a file. Null for the others (what a
- * chat points at, a track, a subtitle line, a clip selected where the playhead is), which are the edit's as they were.
- */
+/** The link an app's command stands for, when it names a thing a link names (a file); null for the others. */
 export function linkOfCommand(command: StudioCommand): string | null {
-  switch (command.type) {
-    case 'select-clip':
-      if (!command.seek) return null;
-      if (command.id) return `${FILM}#${encodeURIComponent(command.id)}`;
-      return command.loc?.startsWith(`${FILM}#`) ? command.loc : null;
-    case 'seek':
-      return Number.isFinite(command.time) ? `${FILM}#t=${seconds(Math.max(0, command.time))}` : null;
-    case 'show-range': {
-      if (!Number.isFinite(command.start) || !Number.isFinite(command.end)) return null;
-      const start = Math.max(0, Math.min(command.start, command.end)), end = Math.max(0, command.start, command.end);
-      return end > start ? `${FILM}#t=${seconds(start)},${seconds(end)}` : `${FILM}#t=${seconds(start)}`;
-    }
-    case 'show-box': {
-      const { time, box } = command;
-      if (!Number.isFinite(time) || !box || ![box.x, box.y, box.w, box.h].every(Number.isFinite) || !(box.w > 0 && box.h > 0)) return null;
-      return `${FILM}#t=${seconds(Math.max(0, time))}&xywh=${[box.x, box.y, box.w, box.h].map((v) => seconds(Math.round(v * 100) / 100)).join(',')}`;
-    }
-    case 'show-node':
-      return typeof command.id === 'string' && command.id ? `${CANVAS_FILES[0]}#${encodeURIComponent(command.id)}` : null;
-    case 'show-file':
-      return typeof command.path === 'string' && command.path ? pathInLink(command.path) : null;
-    default:
-      return null;
-  }
+  return command.type === 'show-file' && typeof command.path === 'string' && command.path ? pathInLink(command.path) : null;
 }

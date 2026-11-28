@@ -16,7 +16,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readVtt } from 'openfilm/kernel/captions';
+import { readVtt } from './captions.mjs';
 import { clipFade, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { hardwareDecoding } from 'openfilm/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';

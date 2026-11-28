@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
+import { startStudio } from 'openfilm/server';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { changeProjectFilm, editProjectFilm, settleProjectFilm } from './film.mjs';
 import * as personEdits from './person-edits.mjs';
@@ -96,7 +96,7 @@ test('in Studio: the person edits while the agent writes film.html whole from an
   assert.equal((await kept()).line, null);
 
   /* what the agent wrote and the merge are kept aside in the history, in no list of versions */
-  const git = (...args) => execFileSync('git', ['--git-dir', join(made.path, '.film', 'history'), ...args], { encoding: 'utf8' });
+  const git = (...args) => execFileSync('git', ['--git-dir', join(made.path, '.openfilm', 'history'), ...args], { encoding: 'utf8' });
   const ref = git('for-each-ref', '--format=%(refname)', 'refs/openfilm/merges/').trim();
   assert.equal(git('show', `${ref}:agent.html`), filmHtml(theirs));
   assert.equal(git('show', `${ref}:merged.html`), readFileSync(join(made.path, 'film.html'), 'utf8'));
@@ -117,7 +117,7 @@ test('a chat turn undone: what the turn added goes, the person\'s edit made sinc
   /* the turn adds a clip; as it settles, the app hands it over (history-turns.mjs), the film as it found it in its hold */
   writeFileSync(join(made.path, 'film.html'), filmHtml(F([page('title'), page('end', { at: 5 })])));
   await pause(400);
-  const hold = join(made.path, '.film', 'cache', 'turn-files', 'local-u1');
+  const hold = join(made.path, '.openfilm', 'cache', 'turn-files', 'local-u1');
   mkdirSync(hold, { recursive: true });
   writeFileSync(join(hold, 'film.html'), found);
   const kept = await api(`/api/projects/${made.id}/history/turns/local%3Au1`, { method: 'POST', body: { agent: 'claude', files: [{ path: 'film.html', before: { kind: 'text' } }] } });

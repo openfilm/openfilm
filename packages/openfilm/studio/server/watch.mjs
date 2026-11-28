@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What changes in a project folder while someone watches it: a file a plugin follows on its own (a Follow: the film
- * library's film.html, `film` with its new revision, plugin-hooks.mjs `watch`) or any other file (`files`: a page, a
+ * What changes in a project folder while someone watches it: a file a plugin follows on its own (a Follow, plugin-hooks.mjs
+ * `watch`: `followed`, with its new revision) or any other file (`files`: a page, a
  * picture, a sound). A write of someone else's is settled by the plugins first (the film library merges it with the
  * person's edits), so the pages hear of what they show as it ends up. One watcher per open project, shared by every page
  * showing it, closed when the last one leaves. Studio's own folders and the usual build and dependency folders are not
@@ -10,7 +10,7 @@
 import { readdirSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 
-/* a dot folder is a tool's (Studio's own .film, .git…, a compound clip's film's own too, in parts/), and what builds
+/* a dot folder is a tool's (Studio's own .openfilm, .git…, a compound clip's film's own too, in parts/), and what builds
    and packages make is not the project's work */
 const IGNORED = /(^|[/\\])(\.[^/\\]+|node_modules|dist|build)([/\\]|$)/;
 /** How long changes are gathered before one event: an agent writes a file in several chunks, and often several files. */
@@ -29,32 +29,32 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
  * `ask` / `asked`: a question about spending for the person, and that it was answered; `notice`: something the person
  * is told, such as a provider with no balance left (get.mjs).
  * `history`: the version history changed (history.mjs); `moved`: its action changed the folder's files (a version
- * restored), so Studio's own state of the film is read again. `history-progress`: how far an action is, `op` which
+ * restored), so what Studio and its plugins keep of the project is read again. `history-progress`: how far an action is, `op` which
  * ('save', 'restore'…).
  * `project`: the project renamed, as it is now. `restored`: files in Studio's folder put back (an agent's turn
  * undone), which the folder's watch does not see: the workbenches that show them read them again.
  * `plugin`: what one of OpenFilm's own plugins told the pages, from its server code (plugin-servers.mjs).
- * @typedef {{ type: 'film', rev: string } | { type: 'files', paths?: string[], reconnected?: number, made?: boolean } | { type: 'history', moved?: boolean } | { type: 'export', job: object }
+ * @typedef {{ type: 'followed', file: string | null, rev?: string, missing?: true } | { type: 'files', paths?: string[], reconnected?: number, made?: boolean } | { type: 'history', moved?: boolean } | { type: 'export', job: object }
  *   | { type: 'history-progress', op: string, phase: string, done: number, total: number } | { type: 'project', project: object }
  *   | { type: 'ask', ask: object } | { type: 'asked', id: string } | { type: 'notice', notice: object }
- *   | { type: 'restored', paths: string[] } | { type: 'film-missing' } | { type: 'gone' }
+ *   | { type: 'restored', paths: string[] } | { type: 'gone' }
  *   | { type: 'plugin', plugin: string, data: unknown }} FolderEvent   `gone`: the project was deleted, or
- *   its folder is missing. `film-missing`: its folder is there but film.html is not (being written again, or lost): the
- *   project stays open, and its pages hear of the film (`film`) once it is back
+ *   its folder is missing. `followed`: a file a plugin follows (`file`, its path) changed, settled, with its revision;
+ *   `missing`, its folder is there but the file is not (being written again, or lost): the project stays open, and its
+ *   pages hear of the file once it is back. `file` null: any of them may have changed (the events were missed)
  */
 
 /**
  * A file at the top of a project that a plugin follows on its own (its server code's `watch`, plugin-hooks.mjs): its
  * revision read as the watch starts (`read`), and on each change the change settled (`settle`: the film library merges
- * a write of someone else's with the person's edits) and its pages told it with its revision (`event`), once for each
- * revision; while it is not there, its pages told so once (`missing`), and of it again once it is back, even the same.
+ * a write of someone else's with the person's edits) and its pages told it with its revision (`followed`), once for
+ * each revision; while it is not there, its pages told so once (`missing`), and of it again once it is back, even the
+ * same.
  * `files`: the project's other files someone else wrote, settled before its pages hear of them.
  * @typedef {{
  *   file: string,
  *   read: (root: string) => Promise<{ rev: string }>,
  *   settle: (root: string) => Promise<{ rev: string }>,
- *   event: string,
- *   missing?: string,
  *   files?: (root: string, paths: string[] | null) => Promise<unknown>,
  * }} Follow
  */
@@ -113,7 +113,7 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
         if (!f.there()) {
           f.pending = false;
           f.checkedStamp = null;
-          if (!f.saidMissing) { f.saidMissing = true; f.lastRev = ''; if (f.follow.missing) send(/** @type {FolderEvent} */ ({ type: f.follow.missing })); }
+          if (!f.saidMissing) { f.saidMissing = true; f.lastRev = ''; send(/** @type {FolderEvent} */ ({ type: 'followed', file: f.follow.file, missing: true })); }
         } else if (f.saidMissing) { f.saidMissing = false; f.pending = true; }
       }
       const due = followed.filter((f) => f.pending);
@@ -131,7 +131,7 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
         if (!folderThere() || !f.there()) { f.pending = true; return; }
         /* A failed read, or a write during that read, will be checked again on the next tick. */
         f.checkedStamp = rev ? before : null;
-        if (rev && rev !== f.lastRev) { f.lastRev = rev; send(/** @type {FolderEvent} */ ({ type: f.follow.event, rev })); }
+        if (rev && rev !== f.lastRev) { f.lastRev = rev; send(/** @type {FolderEvent} */ ({ type: 'followed', file: f.follow.file, rev })); }
       }
       if (files) {
         for (const f of followed) if (f.follow.files) await f.follow.files(root, changed ? [...changed] : null);

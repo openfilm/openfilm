@@ -60,20 +60,20 @@ export function useLibraryShelf(on = true): LibraryShelf | null {
   return shelf;
 }
 
-/** What of the library a film has taken (studio/server asset-library.mjs filmAssets): the library's files in it (the
+/** What of the library a film has taken (studio/server asset-library.mjs projectAssets): the library's files in it (the
  * Library page's "In this film"), and the film's files that came from the library, each with its library file (the
  * chat's Assets marks them "Library"). Read again as the library changes, and as `again` does (the film's files). */
-export interface FilmAssets { inFilm: ReadonlySet<string>; fromLibrary: ReadonlyMap<string, string> }
-const NO_FILM: FilmAssets = { inFilm: new Set(), fromLibrary: new Map() };
-export function useFilmAssets(projectId: string | null, again?: unknown): FilmAssets {
+export interface ProjectAssets { inProject: ReadonlySet<string>; fromLibrary: ReadonlyMap<string, string> }
+const NO_ASSETS: ProjectAssets = { inProject: new Set(), fromLibrary: new Map() };
+export function useProjectAssets(projectId: string | null, again?: unknown): ProjectAssets {
   const revision = useSavedRevision();
-  const [film, setFilm] = React.useState<FilmAssets>(NO_FILM);
+  const [film, setFilm] = React.useState<ProjectAssets>(NO_ASSETS);
   React.useEffect(() => {
-    if (!projectId) { setFilm(NO_FILM); return undefined; }
+    if (!projectId) { setFilm(NO_ASSETS); return undefined; }
     let live = true;
-    void send<{ items: { path: string; taken: string[] }[] }>('GET', `film?project=${encodeURIComponent(projectId)}`).then((read) => {
+    void send<{ items: { path: string; taken: string[] }[] }>('GET', `in-project?project=${encodeURIComponent(projectId)}`).then((read) => {
       if (!live) return;
-      setFilm({ inFilm: new Set(read.items.map((i) => i.path)), fromLibrary: new Map(read.items.flatMap((i) => i.taken.map((p) => [p, i.path] as const))) });
+      setFilm({ inProject: new Set(read.items.map((i) => i.path)), fromLibrary: new Map(read.items.flatMap((i) => i.taken.map((p) => [p, i.path] as const))) });
     }, () => {});
     return () => { live = false; };
   }, [projectId, revision, again]);

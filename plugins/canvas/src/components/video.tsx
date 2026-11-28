@@ -151,7 +151,7 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
     captureButton.current?.focus();
     setCapturing(true);
     try { board.bring(id, [await frameOf(src, at, `${base}-${mode}-frame.png`)]); }
-    catch { board.reportError?.(t('canvas.video.captureFailed')); }
+    catch { board.reportError?.(t('plugin.canvas.canvas.video.captureFailed')); }
     finally { setCapturing(false); }
   };
   React.useEffect(() => {
@@ -218,11 +218,11 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
         </div>
       ) : failed ? (
         <div role="status" className="pointer-events-none absolute inset-0 grid place-content-center justify-items-center gap-2 bg-black/50 px-3 text-center text-xs text-white">
-          <VideoOff size={20} />{t('canvas.video.unavailable')}
+          <VideoOff size={20} />{t('plugin.canvas.canvas.video.unavailable')}
         </div>
       ) : !ready ? (
         <div role="status" className="pointer-events-none absolute inset-0 grid place-content-center justify-items-center gap-2 text-xs text-white/80">
-          <Loader2 size={20} className="animate-spin" />{t('canvas.video.loading')}
+          <Loader2 size={20} className="animate-spin" />{t('plugin.canvas.canvas.video.loading')}
         </div>
       ) : null}
       {!failed ? (
@@ -236,12 +236,12 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
             }
           }}>
           <div className="flex items-center gap-1 @[260px]:gap-2">
-            <button type="button" className={button} onClick={toggle} aria-label={t(playing ? 'versions.pause' : 'versions.play')}>
+            <button type="button" className={button} onClick={toggle} aria-label={t(playing ? 'plugin.canvas.versions.pause' : 'plugin.canvas.versions.play')}>
               {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
             </button>
             <span className="hidden shrink-0 text-xs tabular-nums @[260px]:inline">{time(seconds)}</span>
             <input type="range" min={0} max={length || 1} step={0.01} value={Math.min(seconds, length)} disabled={!length}
-              aria-label={t('versions.seek')} aria-valuetext={time(seconds)} className={`${styles.seek} m-0 h-5 min-w-0 flex-1 cursor-pointer p-0`}
+              aria-label={t('plugin.canvas.versions.seek')} aria-valuetext={time(seconds)} className={`${styles.seek} m-0 h-5 min-w-0 flex-1 cursor-pointer p-0`}
               style={{ '--played': `${length ? Math.min(seconds / length, 1) * 100 : 0}%` } as React.CSSProperties}
               onChange={(event) => {
                 const video = player.current;
@@ -253,7 +253,7 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
               }} />
             <span className="hidden shrink-0 text-xs tabular-nums @[260px]:inline">{time(length)}</span>
             <div className="relative shrink-0" {...popupEvents('volume')}>
-              <button ref={volumeButton} type="button" className={button} aria-label={t(muted || !volume ? 'versions.unmute' : 'versions.mute')}
+              <button ref={volumeButton} type="button" className={button} aria-label={t(muted || !volume ? 'plugin.canvas.versions.unmute' : 'plugin.canvas.versions.mute')}
                 aria-expanded={popup === 'volume'} aria-controls={popup === 'volume' ? volumeId : undefined}
                 onKeyDown={(event) => {
                   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
@@ -274,7 +274,7 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
                   <div className="flex w-9 flex-col items-center gap-1 rounded-lg border border-white/12 bg-[#1b1b1b]/95 py-1.5 text-xs tabular-nums shadow-lg">
                     <span aria-hidden="true">{muted ? 0 : Math.round(volume * 100)}</span>
                     <input ref={volumeSlider} type="range" min={0} max={100} value={muted ? 0 : Math.round(volume * 100)}
-                      aria-label={t('canvas.video.volume')} aria-orientation="vertical" className={`${styles.volume} m-0 h-16 w-5 cursor-pointer p-0`}
+                      aria-label={t('plugin.canvas.canvas.video.volume')} aria-orientation="vertical" className={`${styles.volume} m-0 h-16 w-5 cursor-pointer p-0`}
                       style={{ '--played': `${muted ? 0 : volume * 100}%` } as React.CSSProperties}
                       onChange={(event) => {
                         const next = event.currentTarget.valueAsNumber / 100;
@@ -288,7 +288,7 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
             {!board.readOnly ? (
               <div className="relative shrink-0" {...popupEvents('frames', Boolean(length) && !capturing)}>
                 <button ref={captureButton} type="button" className={button} disabled={!length || capturing}
-                  aria-expanded={popup === 'frames'} aria-controls={popup === 'frames' ? menuId : undefined} aria-label={t('canvas.actions.frame')}
+                  aria-expanded={popup === 'frames'} aria-controls={popup === 'frames' ? menuId : undefined} aria-label={t('plugin.canvas.canvas.actions.frame')}
                   onClick={() => {
                     player.current?.pause();
                     setPopup('frames');
@@ -301,7 +301,7 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
                     <div className="of-menu flex flex-col">
                       {frameModes.map((mode) => (
                         <button key={mode} type="button" onClick={() => { void capture(mode); }} className="of-menu-item">
-                          {t(`canvas.video.${mode}`)}
+                          {t(`plugin.canvas.canvas.video.${mode}`)}
                         </button>
                       ))}
                     </div>

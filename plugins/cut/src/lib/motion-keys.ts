@@ -9,7 +9,7 @@
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import { EASES, EFFECTS, KEYED_PROPS, valueAt, type EffectProp, type Key, type KeyedProp, type Motion } from 'openfilm/film';
+import { EASES, EFFECTS, KEYED_PROPS, valueAt, type EffectProp, type Key, type KeyedProp, type Motion } from '@openfilm/film/page';
 
 /** A picked keyframe, `<property>@<seconds>`. */
 export const keyId = (prop: KeyedProp, t: number) => `${prop}@${t}`;

@@ -131,7 +131,7 @@ export function SoundCard({ file, words }: { file: WorkspaceResource; words?: st
             </React.Fragment>
           ))}
         </span>
-        <button type="button" onClick={(event) => { event.stopPropagation(); toggle(); }} aria-label={t(on ? 'canvas.voice.stop' : 'canvas.voice.hear')}
+        <button type="button" onClick={(event) => { event.stopPropagation(); toggle(); }} aria-label={t(on ? 'plugin.canvas.canvas.voice.stop' : 'plugin.canvas.canvas.voice.hear')}
           className="nodrag flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--cv-ink)_10%,transparent)] text-[var(--cv-ink)] transition hover:bg-[color-mix(in_srgb,var(--cv-ink)_16%,transparent)]">
           {on ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} className="translate-x-[1.5px]" />}
         </button>

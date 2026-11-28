@@ -7,7 +7,7 @@ test('a link to the project an agent writes is a plain reference until Studio de
   const stretch = refOfLink('film.html#t=12,16');
   assert.deepEqual([stretch.id, stretch.link, stretch.kind, stretch.icon], ['film.html#t=12,16', 'film.html#t=12,16', 'range', 'brackets']);
   assert.equal(refOfLink('assets/music.mp3').kind, 'file');
-  assert.equal(refOfLink('.film/canvas.json#n7').label, 'n7');
+  assert.equal(refOfLink('.openfilm/canvas.json#n7').label, 'n7');
   assert.equal(refOfLink('https://example.com/a'), null);
   assert.equal(refOfLink('../outside.txt'), null);
 });

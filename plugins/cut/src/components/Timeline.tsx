@@ -58,14 +58,14 @@ import {
   Plus,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
-import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from 'openfilm/film';
-import { isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, referenceOf, type FilmRange, type Op } from 'openfilm/studio';
+import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
+import { filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
   computerFileDragItem, currentKeyPrefs, hideDragPicture, isComputerFileDrag, keyAction, libraryItemOfClip, nameOf,
-  peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId, type Ref as StudioRef,
+  peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId,
   type ResourceDragItem,
 } from 'openfilm/studio';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-frame';
@@ -597,7 +597,7 @@ export interface TimelineProps {
   onRangeFromClips?: () => void;
   onExportRange?: () => void;
   /** With it, the range's label can be dragged into the app's chat (STUDIO_REF_TYPE), and says the key that refers it. */
-  rangeRef?: (range: FilmRange) => StudioRef;
+  rangeRef?: (range: FilmRange) => FilmRef;
   /**
    * With the app's chat: the ruler points at time for it with ⌘ (Ctrl on Windows) held, as a box is drawn on the
    * picture. A ⌘-click there is that moment, a ⌘-drag that span, each one a pill in the chat. A plain click or drag
@@ -1889,7 +1889,7 @@ export const Timeline = React.memo(function Timeline({
   const withSkimming = React.useCallback((entries: ContextMenuEntry[]): ContextMenuEntry[] => onSkimPreview ? [
     ...entries,
     ...(entries.length ? [{ id: 'skim-sep', separator: true } as const] : []),
-    { id: 'skimming', label: t('settings.shortcuts.actions.toggle-skimming'), checked: skimming,
+    { id: 'skimming', label: t('plugin.cut.settings.shortcuts.actions.toggle-skimming'), checked: skimming,
       shortcut: keyHint('toggle-skimming'), onSelect: toggleSkimming },
   ] : entries, [onSkimPreview, t, skimming, keyHint, toggleSkimming]);
 
@@ -2067,7 +2067,7 @@ export const Timeline = React.memo(function Timeline({
     const err = await onEditOps(plan.ops, label);
     if (err) setDropError(err);
     /* not an error: the edit was made, and this says why a gap was left (a warning's look, not an error's) */
-    else if (plan.shortMs > 0) setNotice(t('timeline.rippleShort').replace('{s}', (plan.shortMs / 1000).toFixed(2)));
+    else if (plan.shortMs > 0) setNotice(t('plugin.cut.timeline.rippleShort').replace('{s}', (plan.shortMs / 1000).toFixed(2)));
     else if (note) setNotice(note);
     return !err;
   }, [onEditOps, t]);
@@ -2100,11 +2100,11 @@ export const Timeline = React.memo(function Timeline({
   }, [model]);
   /* the magnet turned on closes up the main track: its gaps go, in one step */
   onMagnetOn.current = () => {
-    void runPlan(planCloseMainGaps(modelRef.current, switchesOf(prefsRef.current)), 'history.stepMainClosed');
+    void runPlan(planCloseMainGaps(modelRef.current, switchesOf(prefsRef.current)), 'plugin.cut.history.stepMainClosed');
   };
   /** Close a gap: what is after it on its track moves back (with linkage, what rides on the main track along). */
   const closeGapOn = React.useCallback((g: { track: number; startMs: number; endMs: number }) => {
-    void runPlan(planCloseGap(modelRef.current, g.track, g, switchesOf(prefsRef.current)), 'history.stepGapClosed');
+    void runPlan(planCloseGap(modelRef.current, g.track, g, switchesOf(prefsRef.current)), 'plugin.cut.history.stepGapClosed');
   }, [runPlan]);
   /** Close the gap picked. */
   const closeGap = React.useCallback(() => {
@@ -2408,7 +2408,7 @@ export const Timeline = React.memo(function Timeline({
     if (!targets.length) return;
     if (onEditOps) {
       const ids = targets.flatMap((b) => (b.clipId ? [b.clipId] : []));
-      const label = ids.length <= 2 ? `history.stepRemoved|${ids.join(', ')}` : 'history.stepRemove';
+      const label = ids.length <= 2 ? `history.stepRemoved|${ids.join(', ')}` : 'plugin.cut.history.stepRemove';
       await runPlan(planRemove(modelRef.current, ids, { ripple, ...switchesOf(prefsRef.current) }), label);
       return;
     }
@@ -2526,7 +2526,7 @@ export const Timeline = React.memo(function Timeline({
         const { lane, pointed } = pasteLane(tracks, pointer.inside || activeRef.current ? pointer.lane : null, picked[0]?.id ?? null);
         e.preventDefault();
         if (lane && trackByLane(tracks, lane)?.locked) {
-          setDropError(t('timeline.trackLocked'));
+          setDropError(t('plugin.cut.timeline.trackLocked'));
           return;
         }
         void onPaste(lane, timeMsRef.current, pointed).then((err) => { if (err) setDropError(err); });
@@ -2694,7 +2694,7 @@ export const Timeline = React.memo(function Timeline({
     e.preventDefault();
     const external = isComputerFileDrag(e.dataTransfer);
     /* Drag data is protected until release. Use the asset kept at dragstart or a stand-in for a computer file. */
-    const file = external ? computerFileDragItem(e.dataTransfer, t('timeline.dropFromComputer')) : peekResourceDrag();
+    const file = external ? computerFileDragItem(e.dataTransfer, t('plugin.cut.timeline.dropFromComputer')) : peekResourceDrag();
     if (file?.apply) {
       const at = onApplyDrop ? applyTarget(file, e.clientX, e.clientY) : null;
       markReplaceTarget(at && 'blockId' in at ? at.blockId : null, 'look');
@@ -2743,7 +2743,7 @@ export const Timeline = React.memo(function Timeline({
     clearAssetHover();
     const external = isComputerFileDrag(e.dataTransfer);
     const files = external ? [...e.dataTransfer.files] : [];
-    const file = external ? computerFileDragItem(e.dataTransfer, t('timeline.dropFromComputer'))
+    const file = external ? computerFileDragItem(e.dataTransfer, t('plugin.cut.timeline.dropFromComputer'))
       : readResourceDragData(e.dataTransfer) ?? peekResourceDrag();
     if (file?.apply) {
       const at = onApplyDrop ? applyTarget(file, e.clientX, e.clientY) : null;
@@ -2779,11 +2779,11 @@ export const Timeline = React.memo(function Timeline({
     const row = tracks.find((tr) => tr.blocks.some((b) => b.clipId === targetId));
     const target = row?.blocks.find((b) => b.clipId === targetId);
     if (!target?.clipId || row?.docIndex == null || target.src !== replaceRequest.target.src) {
-      setDropError(t('timeline.editFail'));
+      setDropError(t('plugin.cut.timeline.editFail'));
       return;
     }
     if (row.locked) {
-      setDropError(t('timeline.trackLocked'));
+      setDropError(t('plugin.cut.timeline.trackLocked'));
       return;
     }
     if (replaceRequest.kind === 'asset' && onReplaceDrop) {
@@ -2793,11 +2793,11 @@ export const Timeline = React.memo(function Timeline({
     } else if (replaceRequest.kind === 'clip' && onEditOps) {
       const source = allBlocks.find((b) => b.clipId === replaceRequest.source.clipId);
       if (!source?.clipId || source.src !== replaceRequest.source.src) {
-        setDropError(t('timeline.editFail'));
+        setDropError(t('plugin.cut.timeline.editFail'));
         return;
       }
       if (lockedIds.has(source.id)) {
-        setDropError(t('timeline.trackLocked'));
+        setDropError(t('plugin.cut.timeline.trackLocked'));
         return;
       }
       const plan = planMove(modelRef.current, {
@@ -2809,7 +2809,7 @@ export const Timeline = React.memo(function Timeline({
         replaceId: target.clipId,
         ...switchesOf(prefsRef.current),
       });
-      if (!plan?.ops.length) setDropError(t('timeline.editFail'));
+      if (!plan?.ops.length) setDropError(t('plugin.cut.timeline.editFail'));
       else saveAssetDrop(onEditOps(plan.ops, `history.stepReplaced|${target.clipId}`));
     }
   }, [allBlocks, lockedIds, onDropFiles, onEditOps, onReplaceDrop, replaceRequest, saveAssetDrop, t, tracks]);
@@ -2898,7 +2898,7 @@ export const Timeline = React.memo(function Timeline({
     return [
       ...entries,
       ...(entries.length ? [{ id: 'organize-sep', separator: true } as const] : []),
-      { id: 'organize-tracks', label: t('timeline.organizeTracks'), icon: <Layers size={14} />, onSelect: onOrganizeTracks },
+      { id: 'organize-tracks', label: t('plugin.cut.timeline.organizeTracks'), icon: <Layers size={14} />, onSelect: onOrganizeTracks },
     ];
   }, [onOrganizeTracks, t]);
   const headEntries = React.useCallback((track: TimelineTrack): ContextMenuEntry[] => {
@@ -3019,7 +3019,7 @@ export const Timeline = React.memo(function Timeline({
       }
       if (toDoc == null || toDoc === fromDoc) return;
       /* the track itself moved: a caption track has no clip of film.html to say it through */
-      if (onEditOps) { void onEditOps([{ op: 'reorder', from: fromDoc, to: toDoc }], 'history.stepTrackOrder'); return; }
+      if (onEditOps) { void onEditOps([{ op: 'reorder', from: fromDoc, to: toDoc }], 'plugin.cut.history.stepTrackOrder'); return; }
       void onEditBlocks?.([{
         loc: `film.html#${fromDoc}.0`,
         prop: 'trackOrder',
@@ -3055,19 +3055,19 @@ export const Timeline = React.memo(function Timeline({
     const entries: ContextMenuEntry[] = [];
     if (canToggleTrack(track)) {
       entries.push(
-        { id: 'lock', label: t(track.locked ? 'timeline.unlockTrack' : 'timeline.lockTrack'), onSelect: () => toggleTrack(track, 'locked') },
-        { id: 'visibility', label: t(track.hidden ? 'timeline.showTrackShort' : 'timeline.hideTrackShort'), onSelect: () => toggleTrack(track, 'hidden') },
+        { id: 'lock', label: t(track.locked ? 'plugin.cut.timeline.unlockTrack' : 'plugin.cut.timeline.lockTrack'), onSelect: () => toggleTrack(track, 'locked') },
+        { id: 'visibility', label: t(track.hidden ? 'plugin.cut.timeline.showTrackShort' : 'plugin.cut.timeline.hideTrackShort'), onSelect: () => toggleTrack(track, 'hidden') },
       );
       if (track.role !== 'mg') {
         const label = track.role === 'video'
-          ? t(track.muted ? 'timeline.unmuteTrack' : 'timeline.muteTrack')
-          : t(track.muted ? 'timeline.unmuteSoundTrack' : 'timeline.muteSoundTrack');
+          ? t(track.muted ? 'plugin.cut.timeline.unmuteTrack' : 'plugin.cut.timeline.muteTrack')
+          : t(track.muted ? 'plugin.cut.timeline.unmuteSoundTrack' : 'plugin.cut.timeline.muteSoundTrack');
         entries.push({ id: 'mute', label, onSelect: () => toggleTrack(track, 'muted') });
       }
     }
     if (solo && track.role !== 'mg' && track.docIndex != null) {
       const doc = track.docIndex;
-      entries.push({ id: 'solo', label: t(solo.tracks.has(doc) ? 'timeline.stopSoloTrack' : 'timeline.soloTrack'), onSelect: () => solo.onToggle(doc, false) });
+      entries.push({ id: 'solo', label: t(solo.tracks.has(doc) ? 'plugin.cut.timeline.stopSoloTrack' : 'plugin.cut.timeline.soloTrack'), onSelect: () => solo.onToggle(doc, false) });
     }
     return entries;
   }, [canToggleTrack, solo, t, toggleTrack]);
@@ -3144,7 +3144,7 @@ export const Timeline = React.memo(function Timeline({
         data-lane-muted={track.muted ? '1' : '0'}
         onPointerDown={(e) => startLaneReorder(e, laneIndex)}
         onContextMenu={(e) => openHeadMenu(e, track)}
-        title={mainHead && !headsCollapsed ? t('timeline.mainTrack') : undefined}
+        title={mainHead && !headsCollapsed ? t('plugin.cut.timeline.mainTrack') : undefined}
         data-main-track={mainHead ? '' : undefined}
         style={{
           marginTop: GAP,
@@ -3159,7 +3159,7 @@ export const Timeline = React.memo(function Timeline({
       >
         {headsCollapsed ? (
           <button type="button"
-            aria-label={t('timeline.trackControls')}
+            aria-label={t('plugin.cut.timeline.trackControls')}
             aria-haspopup="menu"
             disabled={!canToggle && !(solo && track.role !== 'mg' && track.docIndex != null)}
             className="grid size-6 place-items-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-40"
@@ -3178,7 +3178,7 @@ export const Timeline = React.memo(function Timeline({
         <span aria-hidden />
         {onEditBlocks || onEditOps ? <>
         <TrackHeadButton
-          label={track.locked ? t('timeline.unlockTrack') : t('timeline.lockTrack')}
+          label={track.locked ? t('plugin.cut.timeline.unlockTrack') : t('plugin.cut.timeline.lockTrack')}
           active={Boolean(track.locked)}
           disabled={!canToggle}
           onToggle={() => toggleTrack(track, 'locked')}
@@ -3186,7 +3186,7 @@ export const Timeline = React.memo(function Timeline({
           {track.locked ? <Lock size={HEAD_ICON_H} /> : <LockOpen size={HEAD_ICON_H} />}
         </TrackHeadButton>
         <TrackHeadButton
-          label={track.hidden ? t('timeline.showTrack') : t('timeline.hideTrack')}
+          label={track.hidden ? t('plugin.cut.timeline.showTrack') : t('plugin.cut.timeline.hideTrack')}
           active={Boolean(track.hidden)}
           disabled={!canToggle}
           onToggle={() => toggleTrack(track, 'hidden')}
@@ -3197,8 +3197,8 @@ export const Timeline = React.memo(function Timeline({
         {track.role === 'mg' ? <span aria-hidden /> : <TrackHeadButton
           /* "original sound" is footage's own; a sound track is just muted */
           label={track.role === 'video'
-            ? t(track.muted ? 'timeline.unmuteTrack' : 'timeline.muteTrack')
-            : t(track.muted ? 'timeline.unmuteSoundTrack' : 'timeline.muteSoundTrack')}
+            ? t(track.muted ? 'plugin.cut.timeline.unmuteTrack' : 'plugin.cut.timeline.muteTrack')
+            : t(track.muted ? 'plugin.cut.timeline.unmuteSoundTrack' : 'plugin.cut.timeline.muteSoundTrack')}
           active={Boolean(track.muted)}
           disabled={!canToggle}
           onToggle={() => toggleTrack(track, 'muted')}
@@ -3339,7 +3339,7 @@ export const Timeline = React.memo(function Timeline({
       setFadeDrag(null);
       const asClip = (b: TimelineBlock) => ({ id: b.clipId!, startMs: b.startMs, endMs: b.endMs, fade: fadeOf(b) });
       const edits = fadeEdits(edge, ms, asClip(block), going.filter((b) => b.id !== block.id).map(asClip));
-      if (edits.length) void onEditOps([{ op: 'props', edits }], 'history.stepFade').then((err) => { if (err) setDropError(err); });
+      if (edits.length) void onEditOps([{ op: 'props', edits }], 'plugin.cut.history.stepFade').then((err) => { if (err) setDropError(err); });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -3484,7 +3484,7 @@ export const Timeline = React.memo(function Timeline({
                takes out is drawn faint where it is */
             const clipHeight = h - 2 * CLIP_INSET_Y;
             if (block.generation) {
-              const state = t(block.generation === 'running' ? 'assetGeneration.running' : 'assetGeneration.failed');
+              const state = t(block.generation === 'running' ? 'plugin.cut.assetGeneration.running' : 'plugin.cut.assetGeneration.failed');
               return (
                 <div key={block.id} data-generation-slot={block.generation}
                   className="pointer-events-none absolute z-[14] flex min-w-0 items-center gap-1.5 overflow-hidden rounded-[4px] border border-dashed bg-[var(--bg-field)] px-1.5 text-[10px] text-[var(--text-muted)]"
@@ -3637,7 +3637,7 @@ export const Timeline = React.memo(function Timeline({
                      .tl-blade on the scroller sets the blade and an inline cursor would override it */
                   cursor: track.locked ? 'default' : mode === 'split' ? undefined : floating ? 'grabbing' : 'pointer',
                 }}
-                title={trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'timeline.noLengthHint' : trouble === 'missing' ? 'timeline.mediaMissingHint' : trouble === 'waiting' ? 'timeline.mediaWaitingHint' : trouble === 'decode' ? 'timeline.mediaCannotPlay' : 'timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t('timeline.compoundOpenHint')}` : blockTitleOf(block)}
+                title={trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'plugin.cut.timeline.noLengthHint' : trouble === 'missing' ? 'plugin.cut.timeline.mediaMissingHint' : trouble === 'waiting' ? 'plugin.cut.timeline.mediaWaitingHint' : trouble === 'decode' ? 'plugin.cut.timeline.mediaCannotPlay' : 'plugin.cut.timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t('plugin.cut.timeline.compoundOpenHint')}` : blockTitleOf(block)}
                 onDoubleClick={(e) => {
                   if (track.locked || mode === 'split') return;
                   /* a compound clip opens: its own film, edited as any (a breadcrumb leads back) */
@@ -3739,9 +3739,9 @@ export const Timeline = React.memo(function Timeline({
                       on scroll: scrolling rebuilds nothing) */}
                   <span className="flex min-w-0 origin-left items-center gap-1" data-pin={left} data-pin-max={width - 48} data-zoom-keep="">
                     {compound && width > 14 ? (
-                      <span data-clip-compound="" role="img" aria-label={t('timeline.compoundClip')} className="flex shrink-0 items-center gap-0.5 text-white/90">
+                      <span data-clip-compound="" role="img" aria-label={t('plugin.cut.timeline.compoundClip')} className="flex shrink-0 items-center gap-0.5 text-white/90">
                         <Layers size={12} />
-                        {width >= 160 ? <span aria-hidden className="text-[10px] leading-none text-white/75">{t('timeline.compoundClip')}</span> : null}
+                        {width >= 160 ? <span aria-hidden className="text-[10px] leading-none text-white/75">{t('plugin.cut.timeline.compoundClip')}</span> : null}
                       </span>
                     ) : null}
                     {laid && width > 14 ? <span aria-hidden className="flex shrink-0 text-white/85"><CategoryIcon id={laid} on={false} size={12} /></span> : null}
@@ -3754,14 +3754,14 @@ export const Timeline = React.memo(function Timeline({
                     })() : null}
                     {/* its words are the film's captions' source (its transcript) */}
                     {block.src && transcribed?.has(block.src.replace(/#.*$/, '')) ? (
-                      <span data-clip-transcribed="" role="img" aria-label={t('timeline.hasTranscript')} className="flex shrink-0 text-white/90"><CcMark size={12} /></span>
+                      <span data-clip-transcribed="" role="img" aria-label={t('plugin.cut.timeline.hasTranscript')} className="flex shrink-0 text-white/90"><CcMark size={12} /></span>
                     ) : null}
                     {/* which of its file's sounds it plays, when the file holds several (film.html's #track=) */}
                     {block.stream && width > 28 ? (
                       <span data-clip-stream={block.stream}
-                        title={(block.streams ? t('timeline.streamOfTitle') : t('timeline.streamTitle')).replace('{n}', String(block.stream)).replace('{m}', String(block.streams ?? ''))}
+                        title={(block.streams ? t('plugin.cut.timeline.streamOfTitle') : t('plugin.cut.timeline.streamTitle')).replace('{n}', String(block.stream)).replace('{m}', String(block.streams ?? ''))}
                         className="shrink-0 rounded-[3px] bg-black/35 px-1 text-[9px] font-semibold leading-[13px] tabular-nums text-white/90">
-                        {width > 96 ? t('timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
+                        {width > 96 ? t('plugin.cut.timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
                       </span>
                     ) : null}
                     <span className={`min-w-0 truncate font-medium leading-none text-white/90 ${textRow ? 'text-[11px]' : 'text-[10px]'}`}>
@@ -3769,7 +3769,7 @@ export const Timeline = React.memo(function Timeline({
                     </span>
                     {width > 64 && !textRow ? (
                       <span className="shrink-0 text-[10px] leading-none tabular-nums text-white/55">
-                        {block.noLength ? t('timeline.noLength') : `${((endMs - startMs) / 1000).toFixed(endMs - startMs < 1000 ? 2 : 1)}s`}
+                        {block.noLength ? t('plugin.cut.timeline.noLength') : `${((endMs - startMs) / 1000).toFixed(endMs - startMs < 1000 ? 2 : 1)}s`}
                       </span>
                     ) : null}
                     {/* the speed handles on: the speed they set, as it is now */}
@@ -3784,13 +3784,13 @@ export const Timeline = React.memo(function Timeline({
                 {/* the file is not in the project any more: say so where the picture would be (an editor's "media offline") */}
                 {trouble === 'missing' ? (
                   <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] flex items-center justify-center overflow-hidden bg-[#4a0d0d]" style={{ top: INFO_H }}>
-                    {width > 64 ? <span className="truncate px-1 text-[11px] font-medium text-white/90">{t('timeline.mediaMissing')}</span> : null}
+                    {width > 64 ? <span className="truncate px-1 text-[11px] font-medium text-white/90">{t('plugin.cut.timeline.mediaMissing')}</span> : null}
                   </span>
                 ) : null}
                 {/* gone while an agent changes the film: on its way, so neutral stripes and a word, not an alarm */}
                 {trouble === 'waiting' ? (
                   <span aria-hidden data-clip-waiting="" className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] flex items-center justify-center overflow-hidden" style={{ top: INFO_H, background: 'repeating-linear-gradient(135deg, rgb(255 255 255 / .07) 0 6px, rgb(255 255 255 / .02) 6px 12px), #2a2a2a' }}>
-                    {width > 64 ? <span className="truncate px-1 text-[11px] font-medium text-white/60">{t('timeline.mediaWaiting')}</span> : null}
+                    {width > 64 ? <span className="truncate px-1 text-[11px] font-medium text-white/60">{t('plugin.cut.timeline.mediaWaiting')}</span> : null}
                   </span>
                 ) : null}
                 {/* preview band: thumbnails by the clip's own time (a move keeps them, a left trim seeks deeper).
@@ -3837,7 +3837,7 @@ export const Timeline = React.memo(function Timeline({
                     }}
                   >
                     {bandAudio && block.silent && width > 24 ? (
-                      <span className="pointer-events-none absolute left-1 top-0 z-[1]" title={t('timeline.menuMute')}>
+                      <span className="pointer-events-none absolute left-1 top-0 z-[1]" title={t('plugin.cut.timeline.menuMute')}>
                         <VolumeX size={10} />
                       </span>
                     ) : null}
@@ -3903,7 +3903,7 @@ export const Timeline = React.memo(function Timeline({
                         picked={picked}
                         hit={trimHit(width)}
                         speed={speeding}
-                        title={speeding ? t('timeline.speedHandle') : undefined}
+                        title={speeding ? t('plugin.cut.timeline.speedHandle') : undefined}
                         onDown={(e) => { e.stopPropagation(); pickForTrim(e, block); drag.start(e, block, speeding ? 'speed-start' : 'trim-start'); }}
                       />
                     ) : null}
@@ -3912,7 +3912,7 @@ export const Timeline = React.memo(function Timeline({
                       picked={picked}
                       hit={trimHit(width)}
                       speed={speeding}
-                      title={speeding ? t('timeline.speedHandle') : undefined}
+                      title={speeding ? t('plugin.cut.timeline.speedHandle') : undefined}
                       onDown={(e) => { e.stopPropagation(); pickForTrim(e, block); drag.start(e, block, speeding ? 'speed-end' : 'trim-end'); }}
                     />
                   </>
@@ -3921,7 +3921,7 @@ export const Timeline = React.memo(function Timeline({
                     down (lib/clip-volume). Its grab, wider than it, leaves the trim handles their edges */}
                 {volumeLine ? (
                   <span role="presentation" data-volume-line={volume}
-                    title={`${t('inspector.gainDb')} ${volumeText(volume)}`}
+                    title={`${t('plugin.cut.inspector.gainDb')} ${volumeText(volume)}`}
                     className="group/vol absolute z-[4] h-[7px] -translate-y-1/2 cursor-ns-resize"
                     style={{ top: lineY, left: trimHit(width), right: trimHit(width) }}
                     onPointerDown={(e) => startVolume(e, block, h - soundTop)}
@@ -3931,7 +3931,7 @@ export const Timeline = React.memo(function Timeline({
                     {volumeTip ? (
                       <span className={`pointer-events-none absolute ${tipUp ? 'bottom-[8px]' : 'top-[8px]'} -translate-x-1/2 whitespace-nowrap rounded-[4px] px-1.5 py-[1px] text-[10.5px] font-medium leading-[15px] text-[var(--on-accent)] tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.35)]`}
                         style={{ left: Math.max(36, Math.min(width - 36, volumeTip.x)) - trimHit(width), background: 'var(--accent)' }}>
-                        {`${t('inspector.gainDb')} ${volumeText(volume)}`}
+                        {`${t('plugin.cut.inspector.gainDb')} ${volumeText(volume)}`}
                       </span>
                     ) : null}
                   </span>
@@ -3942,10 +3942,10 @@ export const Timeline = React.memo(function Timeline({
                 {pointed && onEditOps && block.clipId && !block.cue && !track.locked && width > 18 && !floating && mode === 'select' && !speeding ? (['in', 'out'] as const).map((edge) => {
                   const ms = edge === 'in' ? fade[0] : fade[1];
                   const x = fadeHandleX(edge, ms, width, pxPerMs, FADE_DOT_INSET);
-                  const what = t(edge === 'in' ? 'inspector.fadeIn' : 'inspector.fadeOut');
+                  const what = t(edge === 'in' ? 'plugin.cut.inspector.fadeIn' : 'plugin.cut.inspector.fadeOut');
                   return (
                     <span key={edge} role="presentation" data-fade-handle={edge}
-                      title={t('transitions.handle').replace('{what}', what).replace('{s}', (ms / 1000).toFixed(2))}
+                      title={t('plugin.cut.transitions.handle').replace('{what}', what).replace('{s}', (ms / 1000).toFixed(2))}
                       className="group/fade absolute z-[5] flex h-[13px] w-[13px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center"
                       style={{ left: x, top: fadeY }}
                       onPointerDown={(e) => startFade(e, block, edge)}
@@ -3955,7 +3955,7 @@ export const Timeline = React.memo(function Timeline({
                       {fadeTip === edge ? (
                         <span className={`pointer-events-none absolute left-1/2 ${fadeTipUp ? 'bottom-[14px]' : 'top-[14px]'} -translate-x-1/2 whitespace-nowrap rounded-[4px] px-1.5 py-[1px] text-[10.5px] font-medium leading-[15px] text-[var(--on-accent)] tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.35)]`}
                           style={{ background: 'var(--accent)' }}>
-                          {t('transitions.fadeTip').replace('{what}', what).replace('{s}', (ms / 1000).toFixed(2))}
+                          {t('plugin.cut.transitions.fadeTip').replace('{what}', what).replace('{s}', (ms / 1000).toFixed(2))}
                         </span>
                       ) : null}
                     </span>
@@ -3967,7 +3967,7 @@ export const Timeline = React.memo(function Timeline({
                 ) : null}
                 {!track.locked && captionPick && block.clipId && captionPick.choosable.has(block.clipId) && width > 22 ? (
                   <button type="button" role="checkbox" aria-checked={captionPick.picked.has(block.clipId)} data-caption-tick=""
-                    aria-label={t('timeline.captionTick')} title={t('timeline.captionTick')}
+                    aria-label={t('plugin.cut.timeline.captionTick')} title={t('plugin.cut.timeline.captionTick')}
                     className={`absolute right-1 top-[3px] z-[7] grid h-[14px] w-[14px] place-items-center rounded-[3px] ${captionPick.picked.has(block.clipId) ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-black/45 shadow-[inset_0_0_0_1.5px_rgba(255,255,255,.85)] hover:bg-black/60'}`}
                     onPointerDown={(e) => { e.stopPropagation(); }}
                     onClick={(e) => { e.stopPropagation(); captionPick.toggle(block.clipId!); }}>
@@ -3989,7 +3989,7 @@ export const Timeline = React.memo(function Timeline({
           const top = Math.max(INFO_H + 1, Math.round(h / 2) - 8);
           return (
             <div key={`tr:${tr.key}`} role="button" tabIndex={-1} data-transition={tr.kind} data-transition-picked={on ? '1' : '0'}
-              title={t('transitions.mark').replace('{kind}', tr.label ?? t(`transitions.${tr.kind}`)).replace('{s}', len)}
+              title={t('plugin.cut.transitions.mark').replace('{kind}', tr.label ?? t(`plugin.cut.transitions.${tr.kind}`)).replace('{s}', len)}
               className="absolute z-[13] flex items-center justify-center overflow-hidden rounded-[4px] text-[10px] font-medium leading-none"
               style={{
                 left: x, width: w, top, height: 16,
@@ -4012,7 +4012,7 @@ export const Timeline = React.memo(function Timeline({
                 <path d="M0 15 L100 1" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.2" vectorEffect="non-scaling-stroke" fill="none" />
                 <path d="M0 1 L100 15" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.2" vectorEffect="non-scaling-stroke" fill="none" />
               </svg>
-              {w > 70 ? <span className="relative truncate px-1.5">{tr.label ?? t(`transitions.${tr.kind}`)}</span> : null}
+              {w > 70 ? <span className="relative truncate px-1.5">{tr.label ?? t(`plugin.cut.transitions.${tr.kind}`)}</span> : null}
               {!track.locked && onTransition ? (['start', 'end'] as const).map((side) => (
                 <span key={side} role="presentation" data-transition-edge={side}
                   className="absolute inset-y-0 w-[6px] cursor-ew-resize"
@@ -4185,21 +4185,21 @@ export const Timeline = React.memo(function Timeline({
     const submenu: ContextMenuEntry[] = [];
     if (onMarkRange) {
       submenu.push(
-        { id: 'mark-in', label: t('settings.shortcuts.actions.mark-in'), icon: <ArrowRightToLine size={14} />, shortcut: keyHint('mark-in'), onSelect: () => onMarkRange('in', at) },
-        { id: 'mark-out', label: t('settings.shortcuts.actions.mark-out'), icon: <ArrowLeftToLine size={14} />, shortcut: keyHint('mark-out'), onSelect: () => onMarkRange('out', at) },
+        { id: 'mark-in', label: t('plugin.cut.settings.shortcuts.actions.mark-in'), icon: <ArrowRightToLine size={14} />, shortcut: keyHint('mark-in'), onSelect: () => onMarkRange('in', at) },
+        { id: 'mark-out', label: t('plugin.cut.settings.shortcuts.actions.mark-out'), icon: <ArrowLeftToLine size={14} />, shortcut: keyHint('mark-out'), onSelect: () => onMarkRange('out', at) },
       );
     }
     if (onRangeFromClips) {
-      submenu.push({ id: 'range-clip', label: t('settings.shortcuts.actions.range-clip'), icon: <SquareDashed size={14} />, shortcut: keyHint('range-clip'),
-        disabled: !selectedBlocks.length, hint: t('clipAttrs.selectFirst'), onSelect: onRangeFromClips });
+      submenu.push({ id: 'range-clip', label: t('plugin.cut.settings.shortcuts.actions.range-clip'), icon: <SquareDashed size={14} />, shortcut: keyHint('range-clip'),
+        disabled: !selectedBlocks.length, hint: t('plugin.cut.clipAttrs.selectFirst'), onSelect: onRangeFromClips });
     }
     if (range && (onExportRange || onPlayRange || onRangeChange)) {
       if (submenu.length) submenu.push({ id: 'range-actions-sep', separator: true });
-      if (onExportRange) submenu.push({ id: 'export-range', label: t('timeline.menuExportRange'), icon: <Upload size={14} />, shortcut: keyHint('export'), onSelect: onExportRange });
-      if (onPlayRange) submenu.push({ id: 'play-range', label: t('timeline.menuPlayRange'), icon: <Play size={14} />, shortcut: keyHint('play-range'), onSelect: () => onPlayRange(range) });
-      if (onRangeChange) submenu.push({ id: 'clear-range', label: t('timeline.menuClearRange'), icon: <X size={14} />, shortcut: keyHint('clear-range'), onSelect: () => onRangeChange(null) });
+      if (onExportRange) submenu.push({ id: 'export-range', label: t('plugin.cut.timeline.menuExportRange'), icon: <Upload size={14} />, shortcut: keyHint('export'), onSelect: onExportRange });
+      if (onPlayRange) submenu.push({ id: 'play-range', label: t('plugin.cut.timeline.menuPlayRange'), icon: <Play size={14} />, shortcut: keyHint('play-range'), onSelect: () => onPlayRange(range) });
+      if (onRangeChange) submenu.push({ id: 'clear-range', label: t('plugin.cut.timeline.menuClearRange'), icon: <X size={14} />, shortcut: keyHint('clear-range'), onSelect: () => onRangeChange(null) });
     }
-    return submenu.length ? { id: 'time-range', label: t('timeline.menuTimeRange'), icon: <SquareDashed size={14} />, submenu } : null;
+    return submenu.length ? { id: 'time-range', label: t('plugin.cut.timeline.menuTimeRange'), icon: <SquareDashed size={14} />, submenu } : null;
   }, [canOpenRangeMenu, totalMs, onMarkRange, t, keyHint, onRangeFromClips, selectedBlocks.length, range, onExportRange, onPlayRange, onRangeChange]);
 
   const rulerItems = (atMs: number): ContextMenuEntry[] => {
@@ -4276,7 +4276,7 @@ export const Timeline = React.memo(function Timeline({
         const ids = picked().flatMap((b) => (b.clipId ? [b.clipId] : []));
         if (!ids.length) return;
         const plan = planNudge(modelRef.current, ids, frames, switchesOf(prefsRef.current));
-        if (plan) void runPlan(plan, 'history.stepMove');
+        if (plan) void runPlan(plan, 'plugin.cut.history.stepMove');
       },
       overwriteTrack: (dir) => {
         if (inHandRef.current) return;
@@ -4284,8 +4284,8 @@ export const Timeline = React.memo(function Timeline({
         if (!clips.length) return;
         const ids = clips.flatMap((clip) => clip.loc && clip.clipId && !clip.noLength ? [clip.clipId] : []);
         const plan = ids.length === clips.length ? planOverwriteTrack(modelRef.current, tracks, ids, dir) : null;
-        if (plan) void runPlan(plan, dir < 0 ? 'settings.shortcuts.actions.overwrite-track-up' : 'settings.shortcuts.actions.overwrite-track-down');
-        else setNotice(t(dir < 0 ? 'timeline.overwriteUpUnavailable' : 'timeline.overwriteDownUnavailable'));
+        if (plan) void runPlan(plan, dir < 0 ? 'plugin.cut.settings.shortcuts.actions.overwrite-track-up' : 'plugin.cut.settings.shortcuts.actions.overwrite-track-down');
+        else setNotice(t(dir < 0 ? 'plugin.cut.timeline.overwriteUpUnavailable' : 'plugin.cut.timeline.overwriteDownUnavailable'));
       },
       zoomFit: () => zoomToStable(ZOOM_DEFAULT, { scroll: 0 }),
       zoom: (action) => { zoomKeyRef.current(action); },
@@ -4297,7 +4297,7 @@ export const Timeline = React.memo(function Timeline({
   /** A fade's entry for a clip's edge: put there at its default length, in one step. */
   const transitionEntries = React.useCallback((cut: CutRef, kinds: readonly TransitionKind[]): ContextMenuEntry[] => kinds.map((kind) => ({
     id: `tr-${kind}-${cut.a ?? ''}-${cut.b ?? ''}`,
-    label: t(`transitions.${kind}`),
+    label: t(`plugin.cut.transitions.${kind}`),
     icon: <Blend size={14} />,
     onSelect: () => { void onTransition?.({ kind: 'add', type: kind, cut }).then((err) => { if (err) setDropError(err); }); },
   })), [t, onTransition]);
@@ -4318,7 +4318,7 @@ export const Timeline = React.memo(function Timeline({
     if (menu.transition) {
       const there = menu.transition;
       return [{
-        id: 'tr-remove', label: t('transitions.remove'), icon: <Trash2 size={14} />, danger: true, shortcut: keyHint('remove'),
+        id: 'tr-remove', label: t('plugin.cut.transitions.remove'), icon: <Trash2 size={14} />, danger: true, shortcut: keyHint('remove'),
         onSelect: () => { void onTransition?.({ kind: 'remove', key: there.key }).then((err) => { if (err) setDropError(err); }); onPickTransition?.(null); },
       }];
     }
@@ -4353,17 +4353,17 @@ export const Timeline = React.memo(function Timeline({
       const captionRow = tracks.find((tr) => tr.lane === menu.lane)?.captions;
       if (captionRow && onAddCaption) {
         const at = menu.atMs;
-        entries.push({ id: 'add-caption', label: t('captionTrack.addHere'), icon: <Plus size={14} />, disabled: laneLocked, onSelect: () => { void onAddCaption(captionRow.src, at).then((err) => { if (err) setDropError(err); }); } });
+        entries.push({ id: 'add-caption', label: t('plugin.cut.captionTrack.addHere'), icon: <Plus size={14} />, disabled: laneLocked, onSelect: () => { void onAddCaption(captionRow.src, at).then((err) => { if (err) setDropError(err); }); } });
         return finishEntries();
       }
       if (onPaste && menu.lane) {
         entries.push({
           id: 'paste',
-          label: t('timeline.menuPaste'),
+          label: t('plugin.cut.timeline.menuPaste'),
           icon: <ClipboardPaste size={14} />,
           shortcut: keyHint('paste'),
           disabled: !onPaste || !hasClipboard || !menu.lane || laneLocked,
-          hint: laneLocked ? t('timeline.trackLocked') : t('timeline.menuPasteEmpty'),
+          hint: laneLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuPasteEmpty'),
           onSelect: () => { if (menu.lane) void onPaste?.(menu.lane, menu.atMs, true); },
         });
       }
@@ -4371,7 +4371,7 @@ export const Timeline = React.memo(function Timeline({
         const found = menu.gap;
         entries.push({
           id: 'close-gap',
-          label: t('timeline.menuCloseGap'),
+          label: t('plugin.cut.timeline.menuCloseGap'),
           icon: <BetweenHorizontalStart size={14} />,
           shortcut: keyHint('remove'),
           onSelect: () => closeGapOn(found),
@@ -4383,9 +4383,9 @@ export const Timeline = React.memo(function Timeline({
         const doc = row.docIndex;
         entries.push({
           id: 'close-gaps',
-          label: t('timeline.menuCloseGaps'),
+          label: t('plugin.cut.timeline.menuCloseGaps'),
           icon: <BetweenHorizontalStart size={14} />,
-          onSelect: () => { void runPlan(planCloseTrackGaps(modelRef.current, doc, switchesOf(prefsRef.current)), 'history.stepGapsClosed'); },
+          onSelect: () => { void runPlan(planCloseTrackGaps(modelRef.current, doc, switchesOf(prefsRef.current)), 'plugin.cut.history.stepGapsClosed'); },
         });
       }
       return finishEntries();
@@ -4404,12 +4404,12 @@ export const Timeline = React.memo(function Timeline({
     if (one && onSplit) {
       out.push({
         id: 'split',
-        label: t('timeline.menuSplitHere'),
+        label: t('plugin.cut.timeline.menuSplitHere'),
         icon: <SplitGlyph size={14} />,
         shortcut: keyHint('split'),
         disabled: !canSplit,
         /* disabled for one reason only: the playhead is not over this clip */
-        hint: t('timeline.menuSplitOutside'),
+        hint: t('plugin.cut.timeline.menuSplitOutside'),
         onSelect: () => { void runSplit(picked); },
       });
     }
@@ -4418,19 +4418,19 @@ export const Timeline = React.memo(function Timeline({
       const under = spans(one) && !pickedLocked;
       out.push({
         id: 'ripple-start',
-        label: t('timeline.menuRippleStart'),
+        label: t('plugin.cut.timeline.menuRippleStart'),
         icon: <ArrowLeftToLine size={14} />,
         shortcut: keyHint('ripple-start'),
         disabled: !under,
-        hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuSplitOutside'),
+        hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuSplitOutside'),
         onSelect: () => { rippleTrimToPlayhead('start', [one]); },
       }, {
         id: 'ripple-end',
-        label: t('timeline.menuRippleEnd'),
+        label: t('plugin.cut.timeline.menuRippleEnd'),
         icon: <ArrowRightToLine size={14} />,
         shortcut: keyHint('ripple-end'),
         disabled: !under,
-        hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuSplitOutside'),
+        hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuSplitOutside'),
         onSelect: () => { rippleTrimToPlayhead('end', [one]); },
       });
     }
@@ -4438,16 +4438,16 @@ export const Timeline = React.memo(function Timeline({
     const fill = onEditOps && picked.length ? planFillGaps(modelRef.current, picked.flatMap((b) => (b.clipId ? [b.clipId] : []))) : null;
     if (fill?.ops.length) {
       out.push({
-        id: 'fill-gaps', label: t('timeline.menuFillGaps'), icon: <ArrowRightFromLine size={14} />,
-        onSelect: () => { void runPlan(fill, 'history.stepGapsFilled'); },
+        id: 'fill-gaps', label: t('plugin.cut.timeline.menuFillGaps'), icon: <ArrowRightFromLine size={14} />,
+        onSelect: () => { void runPlan(fill, 'plugin.cut.history.stepGapsFilled'); },
       });
     }
     /* its speed by its edges (lib/clip-speed): on, the edge handles change the speed instead of trimming */
     if (onEditOps && picked.some((b) => b.clipId)) {
       const speedable = picked.some((b) => b.clipId && canChangeSpeed(b));
       out.push({
-        id: 'speed', label: t('timeline.speed'), checked: speedOn,
-        disabled: pickedLocked || !speedable, hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.speedNone'),
+        id: 'speed', label: t('plugin.cut.timeline.speed'), checked: speedOn,
+        disabled: pickedLocked || !speedable, hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.speedNone'),
         onSelect: () => setSpeedFor(speedOn ? null : selectedKey),
       });
     }
@@ -4458,13 +4458,13 @@ export const Timeline = React.memo(function Timeline({
       const unlinkOps = planUnlink(modelRef.current, ids);
       if (linkOps.length && ids.length > 1) {
         out.push({
-          id: 'link', label: t('timeline.menuLink'), icon: <Link2 size={14} />, disabled: pickedLocked, hint: t('timeline.trackLocked'),
+          id: 'link', label: t('plugin.cut.timeline.menuLink'), icon: <Link2 size={14} />, disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
           onSelect: () => { linkBlocks(picked); },
         });
       }
       if (unlinkOps.length) {
         out.push({
-          id: 'unlink', label: t('timeline.menuUnlink'), icon: <Link2Off size={14} />, disabled: pickedLocked, hint: t('timeline.trackLocked'),
+          id: 'unlink', label: t('plugin.cut.timeline.menuUnlink'), icon: <Link2Off size={14} />, disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
           onSelect: () => { unlinkBlocks(picked); },
         });
       }
@@ -4473,14 +4473,14 @@ export const Timeline = React.memo(function Timeline({
     const placed = picked.filter((b) => b.clipId && b.loc && parseFilmDocLoc(b.loc) != null);
     if (onCompound && placed.length && placed.length === picked.length) {
       out.push({
-        id: 'compound', label: t('timeline.menuCompound'), icon: <Layers size={14} />, shortcut: keyHint('compound'),
-        disabled: pickedLocked, hint: t('timeline.trackLocked'), onSelect: () => { onCompound(placed); },
+        id: 'compound', label: t('plugin.cut.timeline.menuCompound'), icon: <Layers size={14} />, shortcut: keyHint('compound'),
+        disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'), onSelect: () => { onCompound(placed); },
       });
     }
     if (one && onUncompound && compoundFolder(one.src)) {
       out.push({
-        id: 'uncompound', label: t('timeline.menuUncompound'), icon: <Layers size={14} />, shortcut: keyHint('uncompound'),
-        disabled: pickedLocked, hint: t('timeline.trackLocked'), onSelect: () => { onUncompound(one); },
+        id: 'uncompound', label: t('plugin.cut.timeline.menuUncompound'), icon: <Layers size={14} />, shortcut: keyHint('uncompound'),
+        disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'), onSelect: () => { onUncompound(one); },
       });
     }
     /* the videos' sounds onto tracks of their own: their pictures and sounds edited apart from then on */
@@ -4488,10 +4488,10 @@ export const Timeline = React.memo(function Timeline({
       const heard = picked.filter(hasSoundToDetach);
       out.push({
         id: 'detach-audio',
-        label: t('timeline.menuDetachAudio'),
+        label: t('plugin.cut.timeline.menuDetachAudio'),
         icon: <Waves size={14} />,
         disabled: !heard.length || pickedLocked,
-        hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuDetachAudioNone'),
+        hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuDetachAudioNone'),
         onSelect: () => { void onDetachAudio(heard); },
       });
     }
@@ -4501,10 +4501,10 @@ export const Timeline = React.memo(function Timeline({
       const n = streamy.reduce((sum, b) => sum + b.streamsMissing!.length, 0);
       out.push({
         id: 'add-streams',
-        label: t('timeline.menuAddStreams').replace('{n}', String(n)),
+        label: t('plugin.cut.timeline.menuAddStreams').replace('{n}', String(n)),
         icon: <Waves size={14} />,
         disabled: pickedLocked,
-        hint: t('timeline.trackLocked'),
+        hint: t('plugin.cut.timeline.trackLocked'),
         onSelect: () => { void onAddStreams(streamy); },
       });
     }
@@ -4512,9 +4512,9 @@ export const Timeline = React.memo(function Timeline({
     if (onEditBlocks && enableEdits.length) {
       const enable = enableEdits[0]!.value === null;
       out.push({
-        id: 'toggle-clip', label: t(enable ? 'timeline.menuEnableClip' : 'timeline.menuDisableClip'),
+        id: 'toggle-clip', label: t(enable ? 'plugin.cut.timeline.menuEnableClip' : 'plugin.cut.timeline.menuDisableClip'),
         icon: enable ? <Eye size={14} /> : <EyeOff size={14} />, shortcut: keyHint('toggle-clip'),
-        disabled: pickedLocked, hint: t('timeline.trackLocked'),
+        disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
         onSelect: () => { void onEditBlocks(enableEdits); },
       });
     }
@@ -4524,8 +4524,8 @@ export const Timeline = React.memo(function Timeline({
     if (onEditBlocks && sounding.length) {
       const allSilent = sounding.every((b) => b.silent);
       out.push({
-        id: 'mute', label: t(allSilent ? 'timeline.menuUnmute' : 'timeline.menuMute'), icon: allSilent ? <Volume2 size={14} /> : <VolumeX size={14} />,
-        disabled: pickedLocked, hint: t('timeline.trackLocked'),
+        id: 'mute', label: t(allSilent ? 'plugin.cut.timeline.menuUnmute' : 'plugin.cut.timeline.menuMute'), icon: allSilent ? <Volume2 size={14} /> : <VolumeX size={14} />,
+        disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
         onSelect: () => { void onEditBlocks(sounding.map((b) => ({ loc: b.loc!, prop: 'volume', value: allSilent ? null : 0 }))); },
       });
     }
@@ -4548,23 +4548,23 @@ export const Timeline = React.memo(function Timeline({
       const found = relinkCandidates?.(one.src) ?? [];
       out.push({
         id: 'relink',
-        label: t('timeline.menuRelink'),
+        label: t('plugin.cut.timeline.menuRelink'),
         icon: <Link2 size={14} />,
         submenu: [
           ...found.slice(0, 8).map((path) => ({ id: `relink:${path}`, label: path, onSelect: () => onRelink(one, path) })),
           ...(found.length ? [{ id: 'relink-sep', separator: true } as const] : []),
-          { id: 'relink-pick', label: t('timeline.menuRelinkPick'), onSelect: () => onRelink(one, null) },
+          { id: 'relink-pick', label: t('plugin.cut.timeline.menuRelinkPick'), onSelect: () => onRelink(one, null) },
         ],
       });
     }
     if (onCopy) {
       out.push({
         id: 'copy',
-        label: t('timeline.menuCopy'),
+        label: t('plugin.cut.timeline.menuCopy'),
         icon: <Copy size={14} />,
         shortcut: keyHint('copy'),
         disabled: !picked.some((b) => b.loc),
-        hint: t('timeline.menuCopyNone'),
+        hint: t('plugin.cut.timeline.menuCopyNone'),
         onSelect: () => onCopy(picked.filter((b) => b.loc)),
       });
     }
@@ -4572,18 +4572,18 @@ export const Timeline = React.memo(function Timeline({
       const laneToPaste = one ? laneOfBlock(tracks, one.id) : (picked[0] ? laneOfBlock(tracks, picked[0].id) : null);
       out.push({
         id: 'paste',
-        label: t('timeline.menuPaste'),
+        label: t('plugin.cut.timeline.menuPaste'),
         icon: <ClipboardPaste size={14} />,
         shortcut: keyHint('paste'),
         disabled: !hasClipboard || !laneToPaste || pickedLocked,
-        hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuPasteEmpty'),
+        hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuPasteEmpty'),
         onSelect: () => { if (laneToPaste) void onPaste(laneToPaste, menu.atMs); },
       });
     }
     if (onDuplicate) {
       out.push({
-        id: 'duplicate', label: t('stageMenu.duplicate'), icon: <CopyPlus size={14} />, shortcut: keyHint('duplicate'),
-        disabled: pickedLocked || !picked.some((b) => b.clipId), hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuCopyNone'),
+        id: 'duplicate', label: t('plugin.cut.stageMenu.duplicate'), icon: <CopyPlus size={14} />, shortcut: keyHint('duplicate'),
+        disabled: pickedLocked || !picked.some((b) => b.clipId), hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuCopyNone'),
         onSelect: () => { void onDuplicate(picked.filter((b) => b.clipId)); },
       });
     }
@@ -4591,11 +4591,11 @@ export const Timeline = React.memo(function Timeline({
     if (onExportBlock && one?.kind === 'mg') {
       out.push({
         id: 'export',
-        label: t('timeline.menuExportClip'),
+        label: t('plugin.cut.timeline.menuExportClip'),
         icon: <Download size={14} />,
         /* a clip without an id is not on film.html and cannot be found by it */
         disabled: !one.clipId,
-        hint: t('timeline.menuExportNoId'),
+        hint: t('plugin.cut.timeline.menuExportNoId'),
         onSelect: () => { if (one.clipId) onExportBlock(one.clipId); },
       });
     }
@@ -4603,11 +4603,11 @@ export const Timeline = React.memo(function Timeline({
       out.push({ id: 's2', separator: true });
       out.push({
         id: 'remove',
-        label: t('timeline.removeBlock'),
+        label: t('plugin.cut.timeline.removeBlock'),
         icon: <Trash2 size={14} />,
         danger: true,
         disabled: pickedLocked || !picked.some((b) => b.loc),
-        hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuCopyNone'),
+        hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuCopyNone'),
         shortcut: keyHint('remove'),
         /* as ⌫: a gap is left */
         onSelect: () => { void magnetRemove(picked); },
@@ -4615,11 +4615,11 @@ export const Timeline = React.memo(function Timeline({
       if (onEditOps) {
         out.push({
           id: 'ripple',
-          label: t('timeline.rippleRemove'),
+          label: t('plugin.cut.timeline.rippleRemove'),
           icon: <Trash2 size={14} />,
           danger: true,
           disabled: pickedLocked || !picked.some((b) => b.loc),
-          hint: pickedLocked ? t('timeline.trackLocked') : t('timeline.menuCopyNone'),
+          hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuCopyNone'),
           shortcut: keyHint('ripple-delete'),
           onSelect: () => { void rippleRemove(picked); },
         });
@@ -4672,7 +4672,7 @@ export const Timeline = React.memo(function Timeline({
             <ToolButton
               onClick={() => history.step('undo')}
               disabled={!history.canUndo}
-              label={t('history.undo')}
+              label={t('plugin.cut.history.undo')}
               hint={keyHint('undo')}
             >
               <Undo2 size={16} />
@@ -4680,7 +4680,7 @@ export const Timeline = React.memo(function Timeline({
             <ToolButton
               onClick={() => history.step('redo')}
               disabled={!history.canRedo}
-              label={t('history.redo')}
+              label={t('plugin.cut.history.redo')}
               hint={keyHint('redo')}
             >
               <Redo2 size={16} />
@@ -4693,7 +4693,7 @@ export const Timeline = React.memo(function Timeline({
         ) : null}
 
         {onAddMarker ? (
-          <ToolButton onClick={onAddMarker} disabled={!playable} label={t('editorTools.markerAdd')} hint={keyHint('add-marker')}>
+          <ToolButton onClick={onAddMarker} disabled={!playable} label={t('plugin.cut.editorTools.markerAdd')} hint={keyHint('add-marker')}>
             <MarkerGlyph size={16} />
           </ToolButton>
         ) : null}
@@ -4714,7 +4714,7 @@ export const Timeline = React.memo(function Timeline({
             onClick={() => { void runSplit(selectedBlocks.filter((b) => drag.can(b).resize)); }}
             /* lit only with a selection: a disabled button already says "this acts on the selection" */
             disabled={!selectedBlocks.some((b) => drag.can(b).resize)}
-            label={t('timeline.split')}
+            label={t('plugin.cut.timeline.split')}
             hint={keyHint('split')}
           >
             <SplitGlyph size={16} />
@@ -4732,7 +4732,7 @@ export const Timeline = React.memo(function Timeline({
             </button>
           ) : null}
           {dropBusy || drag.saving ? (
-            <span className="text-[11px]" style={{ color: TL.faint }}>{t('timeline.applying')}</span>
+            <span className="text-[11px]" style={{ color: TL.faint }}>{t('plugin.cut.timeline.applying')}</span>
           ) : dropError || drag.error ? (
             <button
               type="button"
@@ -4762,28 +4762,28 @@ export const Timeline = React.memo(function Timeline({
         {/* the right side: the switches (lib/timeline-prefs), in this order: snapping, the main-track magnet and linkage */}
         {onEditOps && layers ? (
           <span data-timeline-snap={snap ? '1' : '0'}>
-            <ToolButton onClick={() => togglePref('snap')} active={snap} label={t('timeline.snap')}
-              action="toggle-snap" note={snap ? t('timeline.snapOn') : t('timeline.snapOff')}>
+            <ToolButton onClick={() => togglePref('snap')} active={snap} label={t('plugin.cut.timeline.snap')}
+              action="toggle-snap" note={snap ? t('plugin.cut.timeline.snapOn') : t('plugin.cut.timeline.snapOff')}>
               <SeparatorVertical size={15} />
             </ToolButton>
           </span>
         ) : null}
         {onEditOps && !layers ? <>
           <span data-timeline-snap={snap ? '1' : '0'}>
-            <ToolButton onClick={() => togglePref('snap')} active={snap} label={t('timeline.snap')}
-              action="toggle-snap" note={snap ? t('timeline.snapOn') : t('timeline.snapOff')}>
+            <ToolButton onClick={() => togglePref('snap')} active={snap} label={t('plugin.cut.timeline.snap')}
+              action="toggle-snap" note={snap ? t('plugin.cut.timeline.snapOn') : t('plugin.cut.timeline.snapOff')}>
               <SeparatorVertical size={15} />
             </ToolButton>
           </span>
           <span data-timeline-magnet={prefs.magnet ? '1' : '0'}>
-            <ToolButton onClick={() => togglePref('magnet')} active={prefs.magnet} label={t('timeline.magnet')}
-              action="toggle-magnet" note={prefs.magnet ? t('timeline.magnetOn') : t('timeline.magnetOff')}>
+            <ToolButton onClick={() => togglePref('magnet')} active={prefs.magnet} label={t('plugin.cut.timeline.magnet')}
+              action="toggle-magnet" note={prefs.magnet ? t('plugin.cut.timeline.magnetOn') : t('plugin.cut.timeline.magnetOff')}>
               <Magnet size={15} />
             </ToolButton>
           </span>
           <span data-timeline-linkage={prefs.linkage ? '1' : '0'}>
-            <ToolButton onClick={() => togglePref('linkage')} active={prefs.linkage} label={t('timeline.linkage')}
-              action="toggle-linkage" note={prefs.linkage ? t('timeline.linkageOn') : t('timeline.linkageOff')}>
+            <ToolButton onClick={() => togglePref('linkage')} active={prefs.linkage} label={t('plugin.cut.timeline.linkage')}
+              action="toggle-linkage" note={prefs.linkage ? t('plugin.cut.timeline.linkageOn') : t('plugin.cut.timeline.linkageOff')}>
               <Paperclip size={15} />
             </ToolButton>
           </span>
@@ -4793,7 +4793,7 @@ export const Timeline = React.memo(function Timeline({
         <ToolButton
           onClick={() => zoomBy(1 / ZOOM_STEP)}
           disabled={!(hasLanes && spanMs > 0) || viewZoom <= zoomMinOf(spanMs)}
-          label={t('timeline.zoomOut')}
+          label={t('plugin.cut.timeline.zoomOut')}
           hint={keyHint('zoom-out')}
         >
           <ZoomOut size={15} />
@@ -4807,7 +4807,7 @@ export const Timeline = React.memo(function Timeline({
             value={zoomToSlider(viewZoom, spanMs)}
             onChange={(e) => zoomTo(sliderToZoom(Number(e.target.value), spanMs))}
             disabled={!(hasLanes && spanMs > 0)}
-            aria-label={t('timeline.zoom')}
+            aria-label={t('plugin.cut.timeline.zoom')}
             className="tl-zoom hidden h-[3px] w-[56px] shrink-0 cursor-pointer disabled:opacity-40 @lg:block"
             style={{ '--pos': zoomToSlider(zoom, spanMs) } as React.CSSProperties}
           />
@@ -4815,7 +4815,7 @@ export const Timeline = React.memo(function Timeline({
         <ToolButton
           onClick={() => zoomBy(ZOOM_STEP)}
           disabled={!(hasLanes && spanMs > 0) || viewZoom >= zoomMaxOf(spanMs)}
-          label={t('timeline.zoomIn')}
+          label={t('plugin.cut.timeline.zoomIn')}
           hint={keyHint('zoom-in')}
         >
           <ZoomIn size={15} />
@@ -4825,7 +4825,7 @@ export const Timeline = React.memo(function Timeline({
           <>
             <span className="mx-0.5 h-4 w-px" style={{ background: TL.toolbarDivider }} />
             <span data-captions-tool="" className="contents">
-              <ToolButton onClick={(event) => onCaptions(event.currentTarget)} active={Boolean(captionsOpen)} label={t('assetDrawer.cat_captions')}>
+              <ToolButton onClick={(event) => onCaptions(event.currentTarget)} active={Boolean(captionsOpen)} label={t('plugin.cut.assetDrawer.cat_captions')}>
                 <CaptionsIcon size={16} />
               </ToolButton>
             </span>
@@ -4912,7 +4912,7 @@ export const Timeline = React.memo(function Timeline({
               data-zoom-layer="content"
               role="slider"
               tabIndex={playable ? 0 : -1}
-              aria-label={t('timeline.seek')}
+              aria-label={t('plugin.cut.timeline.seek')}
               aria-disabled={!playable}
               aria-valuemin={0}
               aria-valuemax={Math.round(totalMs)}
@@ -4997,7 +4997,7 @@ export const Timeline = React.memo(function Timeline({
                 >
                   <Film size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
                   <p className="text-[12px] font-medium text-[var(--text)]">
-                    {t('timeline.emptyStudio')}
+                    {t('plugin.cut.timeline.emptyStudio')}
                   </p>
                 </div>
               </div>
@@ -5222,10 +5222,10 @@ export const Timeline = React.memo(function Timeline({
                   <div
                     data-zoom-keep=""
                     draggable={Boolean(rangeRef && range && !rangeDraft)}
-                    title={rangeRef ? t('host.rangeDrag') : undefined}
+                    title={rangeRef ? t('plugin.cut.host.rangeDrag') : undefined}
                     onDragStart={(e) => {
                       if (!rangeRef || !range) return;
-                      e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([referenceOf(rangeRef(range))]));
+                      e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([filmReference(rangeRef(range))]));
                       e.dataTransfer.setData('text/plain', label);
                       e.dataTransfer.effectAllowed = 'copy';
                     }}
@@ -5234,8 +5234,8 @@ export const Timeline = React.memo(function Timeline({
                   >
                     <span>{label}</span>
                     {range && !rangeDraft && onExportRange ? (
-                      <button type="button" draggable={false} aria-label={t('timeline.menuExportRange')}
-                        title={[t('timeline.menuExportRange'), keyHint('export')].filter(Boolean).join(' · ')}
+                      <button type="button" draggable={false} aria-label={t('plugin.cut.timeline.menuExportRange')}
+                        title={[t('plugin.cut.timeline.menuExportRange'), keyHint('export')].filter(Boolean).join(' · ')}
                         className="pointer-events-auto flex h-[15px] w-[15px] cursor-pointer items-center justify-center rounded-sm hover:bg-black/15 focus-visible:outline focus-visible:outline-1"
                         onPointerDown={(e) => e.stopPropagation()}
                         onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
@@ -5244,8 +5244,8 @@ export const Timeline = React.memo(function Timeline({
                       </button>
                     ) : null}
                     {range && !rangeDraft && onRangeChange ? (
-                      <button type="button" draggable={false} aria-label={t('timeline.menuClearRange')}
-                        title={`${t('timeline.menuClearRange')} · Esc`}
+                      <button type="button" draggable={false} aria-label={t('plugin.cut.timeline.menuClearRange')}
+                        title={`${t('plugin.cut.timeline.menuClearRange')} · Esc`}
                         className="pointer-events-auto flex h-[15px] w-[15px] cursor-pointer items-center justify-center rounded-sm hover:bg-black/15 focus-visible:outline focus-visible:outline-1"
                         onPointerDown={(e) => e.stopPropagation()}
                         onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
@@ -5271,11 +5271,11 @@ export const Timeline = React.memo(function Timeline({
       {replaceRequest ? (
         <ConfirmDialog
           open
-          title={t('timeline.replaceClip')}
-          description={t('timeline.replaceClipConfirm')
+          title={t('plugin.cut.timeline.replaceClip')}
+          description={t('plugin.cut.timeline.replaceClipConfirm')
             .replace(/\{(target|source)\}/g, (_match, name: string) => name === 'target' ? replaceRequest.target.title
               : replaceRequest.kind === 'clip' ? replaceRequest.source.title : replaceRequest.source.name)}
-          confirmLabel={t('timeline.replaceClip')}
+          confirmLabel={t('plugin.cut.timeline.replaceClip')}
           initialFocus="cancel"
           onCancel={() => setReplaceRequest(null)}
           onConfirm={confirmReplace}
@@ -5297,7 +5297,7 @@ function signedSeconds(ms: number): string {
  */
 function GestureLabel({ tip, left, top }: { tip: GestureTip; left: number; top: number }) {
   const t = useT();
-  const what = t(`timeline.tip.${tip.kind}`);
+  const what = t(`plugin.cut.timeline.tip.${tip.kind}`);
   return (
     <div
       data-gesture-tip={tip.kind}
@@ -5308,7 +5308,7 @@ function GestureLabel({ tip, left, top }: { tip: GestureTip; left: number; top: 
       {what} {tip.speed != null ? speedText(roundSpeed(tip.speed)) : signedSeconds(tip.deltaMs)}
       {tip.lengthMs != null ? <span className="opacity-75"> · {(tip.lengthMs / 1000).toFixed(2)} s</span> : null}
       {/* the source ends here: why the edge stops */}
-      {tip.sourceEnd ? <span> · {t('timeline.tip.sourceEnd')}</span> : null}
+      {tip.sourceEnd ? <span> · {t('plugin.cut.timeline.tip.sourceEnd')}</span> : null}
     </div>
   );
 }
@@ -5386,7 +5386,7 @@ function OpsButton({
     <div ref={box} className="flex items-center">
       <ToolButton
         onClick={() => setAt((open) => (open ? null : box.current?.getBoundingClientRect() ?? null))}
-        label={t('history.opsTitle')}
+        label={t('plugin.cut.history.opsTitle')}
         active={at !== null}
       >
         <ListRestart size={16} />
@@ -5485,8 +5485,8 @@ function ModePicker({
   const toolsRef = React.useRef<HTMLDivElement>(null);
 
   const items: { id: TimelineMode; label: string; key: string | undefined; icon: React.ReactNode }[] = [
-    { id: 'select', label: t('timeline.modeSelect'), key: keyHint('select-mode'), icon: <MousePointer2 size={16} /> },
-    { id: 'split', label: t('timeline.modeSplit'), key: keyHint('split-mode'), icon: <SplitSquareHorizontal size={16} /> },
+    { id: 'select', label: t('plugin.cut.timeline.modeSelect'), key: keyHint('select-mode'), icon: <MousePointer2 size={16} /> },
+    { id: 'split', label: t('plugin.cut.timeline.modeSplit'), key: keyHint('split-mode'), icon: <SplitSquareHorizontal size={16} /> },
   ];
   const current = items.find((i) => i.id === mode) ?? items[0]!;
 
@@ -5496,7 +5496,7 @@ function ModePicker({
           The button toggles between modes; its tooltip names the mode it switches to, with that mode's key. */}
       <ToolButton
         onClick={() => onPick(mode === 'split' ? 'select' : 'split')}
-        label={mode === 'split' ? t('timeline.modeSelect') : t('timeline.modeSplit')}
+        label={mode === 'split' ? t('plugin.cut.timeline.modeSelect') : t('plugin.cut.timeline.modeSplit')}
         hint={mode === 'split' ? keyHint('select-mode') : keyHint('split-mode')}
       >
         {current.icon}

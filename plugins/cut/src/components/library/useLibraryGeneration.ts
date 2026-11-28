@@ -1,12 +1,9 @@
 import React from 'react';
 import { useT } from 'openfilm/studio/react';
-import { assetDropInsert, filmApi, snapToFrame, type PendingDrop, type PictureCut, type StageSize, type TimelineBlock, type TimelineTrack, type TransitionAsk } from 'openfilm/film';
-import { type Op } from 'openfilm/studio';
-import {
-  agentWrite, appHost as studioHost, BUILT_IN, builtInItem, GENERATION_VERBS, generationDesign, generationFile,
-  generationPlaceholder, generationPrompt, generationSlot, itemByCid, makeMedia, type GenerationActions,
-  type GenerationInput, type GenerationSlot, type GenerationStatus, type ResourceDragItem,
-} from 'openfilm/studio';
+import { assetDropInsert, filmApi, snapToFrame, type PendingDrop, type PictureCut, type StageSize, type TimelineBlock, type TimelineTrack, type TransitionAsk } from '@openfilm/film/page';
+import { type Op } from '@openfilm/film/page';
+import { agentWrite, appHost as studioHost, BUILT_IN, builtInItem, GENERATION_VERBS, generationDesign, generationFile, generationPrompt, itemByCid, makeMedia, type GenerationActions, type GenerationInput, type GenerationStatus, type ResourceDragItem } from 'openfilm/studio';
+import { generationPlaceholder, generationSlot, type GenerationSlot } from '@openfilm/film/page';
 import { receiptOf } from 'openfilm/make';
 
 type Result =
@@ -63,7 +60,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       const { via, model } = input.model;
       const pick = { via, ...(model ? { model } : {}), yes: true };
       if (verb === 'asr') {
-        if (!speech?.src || !speech.clipId) throw new Error(t('assetGeneration.speechHint'));
+        if (!speech?.src || !speech.clipId) throw new Error(t('plugin.cut.assetGeneration.speechHint'));
         const path = speech.src.split('#')[0]!;
         await makeMedia(folder, verb, { src: path }, pick);
         const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
@@ -71,7 +68,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
           body: JSON.stringify({ name: job.id, clips: [speech.clipId] }),
         });
         const body = await res.json() as { src?: string; text?: string; error?: string };
-        if (!res.ok || !body.src || !body.text?.includes('-->')) throw new Error(body.error ?? t('timeline.captionsNone'));
+        if (!res.ok || !body.src || !body.text?.includes('-->')) throw new Error(body.error ?? t('plugin.cut.timeline.captionsNone'));
         return { type: 'caption', path: body.src };
       }
       const args: Record<string, unknown> = { out: job.id };
@@ -87,7 +84,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       }
       if (verb === 'music' || verb === 'sfx') args.sec = String(input.seconds);
       const receipt = receiptOf<{ src?: string; dur?: number; w?: number; h?: number }>(await makeMedia(folder, verb, args, pick));
-      if (!receipt.src) throw new Error(t('assetGeneration.missingResult'));
+      if (!receipt.src) throw new Error(t('plugin.cut.assetGeneration.missingResult'));
       const actual = typeof receipt.dur === 'number' && receipt.dur > 0 ? receipt.dur : input.seconds;
       const length = verb === 'tts' ? actual : Math.min(input.seconds, actual);
       const file = {
@@ -97,19 +94,19 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       return { type: 'clip', file, seconds: length };
     }
 
-    if (!input.writing || verb) throw new Error(t('assetGeneration.connectModel'));
+    if (!input.writing || verb) throw new Error(t('plugin.cut.assetGeneration.connectModel'));
     const direction = cut ? `${input.prompt}\n\nShots at the cut: ${job.cutNames}` : input.prompt;
     const { text } = await agentWrite(projectId, generationPrompt(input.kind, direction), [], input.writing);
     const design = generationDesign(input.kind, text, input.seconds);
     if (design.kind === 'transition') {
-      if (!cut) throw new Error(t('assetDrawer.noCut'));
+      if (!cut) throw new Error(t('plugin.cut.assetDrawer.noCut'));
       const { style, seconds } = design;
       const durationMs = Math.round(seconds * 1000);
       if (style === 'dissolve' || style === 'dip-black' || style === 'dip-white') {
         return { type: 'cut', request: { kind: 'add', type: style, cut, durationMs } };
       }
       const motion = (itemByCid(`transition/move-${style}`) ?? builtInItem(`${BUILT_IN}/motions/move-${style}`))?.motion;
-      if (!motion?.in) throw new Error(t('assetGeneration.missingResult'));
+      if (!motion?.in) throw new Error(t('plugin.cut.assetGeneration.missingResult'));
       const move = { in: motion.in, ...(motion.out ? { out: motion.out } : {}) };
       return { type: 'cut', request: { kind: 'add', type: 'move', cut, move, durationMs } };
     }
@@ -131,15 +128,15 @@ export function useLibraryGeneration(options: Options): GenerationActions {
 
   async function place(job: Job, result: Result, settings: Options) {
     if (result.type === 'cut') {
-      if (!job.cut || !settings.canCut(job.cut)) throw new Error(t('assetDrawer.noCut'));
+      if (!job.cut || !settings.canCut(job.cut)) throw new Error(t('plugin.cut.assetDrawer.noCut'));
       const why = await settings.transition(result.request);
       if (why) throw new Error(why);
       return;
     }
     if (result.type === 'caption') {
       const row = settings.tracks().find((row) => row.blocks.some((b) => b.clipId === job.speech?.clipId));
-      if (!row || row.locked) throw new Error(t('assetGeneration.slotChanged'));
-      const why = await settings.edit([{ op: 'captions', at: row.docIndex ?? 0, captions: { src: result.path, label: t('assetGeneration.captionTrack') } }], 'captionTrack.stepAuto');
+      if (!row || row.locked) throw new Error(t('plugin.cut.assetGeneration.slotChanged'));
+      const why = await settings.edit([{ op: 'captions', at: row.docIndex ?? 0, captions: { src: result.path, label: t('plugin.cut.assetGeneration.captionTrack') } }], 'plugin.cut.captionTrack.stepAuto');
       if (why) throw new Error(why);
       return;
     }
@@ -150,23 +147,23 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       : null;
     const count = tracks.reduce((end, row) => Math.max(end, row.docIndex! + 1), 0);
     const target = { ...slot.target };
-    if (slot.anchors.length && !anchor || !slot.anchors.length && count !== slot.count || anchor?.locked) throw new Error(t('assetGeneration.slotChanged'));
+    if (slot.anchors.length && !anchor || !slot.anchors.length && count !== slot.count || anchor?.locked) throw new Error(t('plugin.cut.assetGeneration.slotChanged'));
     if (target.lane) {
       if (anchor) target.lane = anchor.lane;
       const row = tracks.find((r) => r.lane === target.lane);
       if (!row || row.locked || row.hidden || tracks.some((tr) => tr.docIndex === row.docIndex && tr.blocks.some((b) =>
         b.clipId && b.startMs < slot.atMs + result.seconds * 1000 - 0.5 && b.endMs > slot.atMs + 0.5))) {
-        throw new Error(t('assetGeneration.slotChanged'));
+        throw new Error(t('plugin.cut.assetGeneration.slotChanged'));
       }
     } else if (anchor?.docIndex != null && target.insertTrackAt != null) {
       target.insertTrackAt = anchor.docIndex + (job.placeholder.kind === 'audio' ? 1 : 0);
     }
     const plan = assetDropInsert(result.file, tracks, target, slot.atMs, settings.stage());
-    if ('error' in plan) throw new Error(t('assetGeneration.slotChanged'));
+    if ('error' in plan) throw new Error(t('plugin.cut.assetGeneration.slotChanged'));
     const why = await settings.edit([{
       op: 'insert', clip: { ...plan.element, src: result.file.path, time: [0, result.seconds], ...(result.style ? { style: result.style } : {}) },
       at: plan.at, ...(plan.track != null ? { track: plan.track } : {}),
-    }], 'history.stepDrop');
+    }], 'plugin.cut.history.stepDrop');
     if (why) throw new Error(why);
   }
 
@@ -179,7 +176,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       show(null);
       context.current.done(job.placeholder.name);
     } catch (error) {
-      show({ ...job, error: error instanceof Error && error.message ? error.message : t('timeline.editFail') });
+      show({ ...job, error: error instanceof Error && error.message ? error.message : t('plugin.cut.timeline.editFail') });
     } finally {
       studioHost?.tabs?.report({ generating: false });
     }
@@ -194,7 +191,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
     const cut = input.kind === 'transition' ? settings.cut() : null;
     const speech = input.kind === 'captions' ? settings.speech() : null;
     const id = `ai-${input.kind}-${crypto.randomUUID().slice(0, 12)}`;
-    const name = input.prompt.replace(/\s+/g, ' ').slice(0, 80) || t('assetGeneration.captionTrack');
+    const name = input.prompt.replace(/\s+/g, ' ').slice(0, 80) || t('plugin.cut.assetGeneration.captionTrack');
     const seconds = input.kind === 'voice' ? Math.max(1, Math.min(90, input.prompt.length / 8))
       : input.kind === 'transition' ? 0.5 : speech ? (speech.endMs - speech.startMs) / 1000 : input.seconds;
     const placeholder = generationFile(input.kind, id, name, seconds);
@@ -221,7 +218,7 @@ export function useLibraryGeneration(options: Options): GenerationActions {
       }
     }
     if (!slot || (input.kind === 'transition' && !cut) || (input.kind === 'captions' && !speech)) {
-      setStatus({ kind: input.kind, label: name, error: t(!slot ? 'timeline.trackLocked' : input.kind === 'transition' ? 'assetDrawer.noCut' : 'assetGeneration.speechHint') });
+      setStatus({ kind: input.kind, label: name, error: t(!slot ? 'plugin.cut.timeline.trackLocked' : input.kind === 'transition' ? 'plugin.cut.assetDrawer.noCut' : 'plugin.cut.assetGeneration.speechHint') });
       return;
     }
     const cutNames = cut ? [cut.a, cut.b].map((clip) => tracks.flatMap((tr) => tr.blocks).find((b) => b.clipId === clip)?.title ?? clip).join(' → ') : '';

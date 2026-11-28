@@ -5,7 +5,7 @@
  *
  * Text files (by their extension, up to TEXT_MAX) are kept whole at the start and compared line by line at the end.
  * Any other file (media, a large file) is compared by its size and time only, and says no lines. Studio's own folder
- * (.film), hidden folders and node_modules are not read, apart from explicitly requested canvas documents.
+ * (.openfilm), hidden folders and node_modules are not read, apart from explicitly requested canvas documents.
  *
  * A turn can be undone: as it settles, how each file it changed was as it began is handed to Studio (turnBefore), which
  * keeps it in the project's history (packages/openfilm studio/server/history-turns.mjs) and undoes it whenever, any
@@ -40,7 +40,7 @@ const FILM_MAX = 32 * 1024 * 1024;
 /** Where a turn's links to the files as it began are kept (`hold`): null for an id that names no folder. Studio reads
     them there by the same name (history-turns.mjs turnHold). */
 export const holdDir = (/** @type {string} */ root, /** @type {unknown} */ turnId) => (
-  typeof turnId === 'string' && /^[\w:-]{1,120}$/.test(turnId) ? join(root, '.film', 'cache', 'turn-files', turnId.replace(/:/g, '-')) : null
+  typeof turnId === 'string' && /^[\w:-]{1,120}$/.test(turnId) ? join(root, '.openfilm', 'cache', 'turn-files', turnId.replace(/:/g, '-')) : null
 );
 
 /** Let go of a turn's links (`hold`): a file the turn removed is gone for good then. */
@@ -94,14 +94,14 @@ export async function snapshot(root, { hold = null, canvas = false } = {}) {
     }
   };
   await walk(root, 0);
-  /* Canvas documents are project content too. Keep only the board files, never caches, credentials or logs in .film.
+  /* Canvas documents are project content too. Keep only the board files, never caches, credentials or logs in .openfilm.
      They are text snapshots, so an in-place rewrite can be undone without relying on a hard link to the same inode. */
   if (canvas) {
-    const own = await lstat(join(root, '.film')).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; });
-    const directory = own?.isDirectory() ? await lstat(join(root, '.film', 'canvases')).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; }) : null;
+    const own = await lstat(join(root, '.openfilm')).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; });
+    const directory = own?.isDirectory() ? await lstat(join(root, '.openfilm', 'canvases')).catch((e) => { if (e.code !== 'ENOENT') cut = true; return null; }) : null;
     if ((own && !own.isDirectory()) || (directory && !directory.isDirectory())) cut = true;
-    const boards = directory?.isDirectory() ? await readdir(join(root, '.film', 'canvases'), { withFileTypes: true }).catch(() => { cut = true; return []; }) : [];
-    const paths = [...(own?.isDirectory() ? ['.film/canvas.json'] : []), ...boards.filter((e) => e.isFile() && /^[a-z0-9]{1,32}\.json$/.test(e.name)).map((e) => `.film/canvases/${e.name}`)];
+    const boards = directory?.isDirectory() ? await readdir(join(root, '.openfilm', 'canvases'), { withFileTypes: true }).catch(() => { cut = true; return []; }) : [];
+    const paths = [...(own?.isDirectory() ? ['.openfilm/canvas.json'] : []), ...boards.filter((e) => e.isFile() && /^[a-z0-9]{1,32}\.json$/.test(e.name)).map((e) => `.openfilm/canvases/${e.name}`)];
     for (const path of paths) {
       const abs = join(root, ...path.split('/'));
       let info;

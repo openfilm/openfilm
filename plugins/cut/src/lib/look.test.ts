@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeLook, previewSettled, type LookRead, type LookSet } from './look.ts';
 import { MIXED } from './mixed.ts';
-import { TEXT_FILL, textColorCss } from '../../../film/src/lib/clip-look.ts';
+import { TEXT_FILL, textColorCss } from '@openfilm/film/page';
 
 type Thing = { id: string; css: Record<string, string> };
 const readOf = (t: Thing): LookRead => (prop) => t.css[prop];

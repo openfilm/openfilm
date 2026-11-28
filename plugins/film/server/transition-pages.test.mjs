@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HttpError, json } from '../../../packages/openfilm/studio/server/http.mjs';
+import { HttpError, json } from 'openfilm/kernel/server/http';
 import { transitionPageRoutes, writeTransitionPage } from './transition-pages.mjs';
 
 const PAGE = '<!doctype html><html><body style="background:#fff"><script>window.film = { frame() {} };</script></body></html>';

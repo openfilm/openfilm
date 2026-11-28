@@ -113,7 +113,7 @@ test('a render serves the film\'s slow-seeking videos as their copies', ffmpeg, 
        and needs no copy (direct.mjs) */
     const done = await render([dir], { out: join(dir, 'out.mp4'), workers: 2, silent: true, straight: false, onProgress() {} });
     assert.ok(existsSync(done.out));
-    assert.equal(readdirSync(join(dir, '.film/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part')).length, 1);
+    assert.equal(readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part')).length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -165,7 +165,7 @@ test('a long video that seeks slowly gets a copy of the parts the film plays, it
     assert.equal(madeCopy(file, dir), null, 'the preview finds none');
     /* other parts: another copy */
     const other = (await seekableCopies([file], dir, { played: new Map([[file, /** @type {[number, number][]} */ ([[200, 201]])]]) })).get(file);
-    assert.ok(other && !other.endsWith('-fine.mp4') && kept(join(dir, '.film/cache/seek')).filter((f) => /-p[0-9a-f]{8}/.test(f)).length === 3);
+    assert.ok(other && !other.endsWith('-fine.mp4') && kept(join(dir, '.openfilm/cache/seek')).filter((f) => /-p[0-9a-f]{8}/.test(f)).length === 3);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -195,7 +195,7 @@ test('a render of a film that plays parts of a long video draws from a copy of t
     /* the preview's kind of copy (on the chip where there is one) and a master export's (on the processor) */
     for (const fine of [false, true]) {
       const copied = await render([dir], { ...quiet, fine, out: join(dir, `copied${fine ? '-fine' : ''}.mp4`) });
-      assert.equal(kept(join(dir, '.film/cache/seek')).filter((f) => (fine ? /-p[0-9a-f]{8}-fine\.mp4$/ : /-p[0-9a-f]{8}\.mp4$/).test(f)).length, 1, 'a copy of the parts');
+      assert.equal(kept(join(dir, '.openfilm/cache/seek')).filter((f) => (fine ? /-p[0-9a-f]{8}-fine\.mp4$/ : /-p[0-9a-f]{8}\.mp4$/).test(f)).length, 1, 'a copy of the parts');
       const a = frames(copied.out);
       assert.equal(a.length, b.length);
       /* each frame the one the video gives there: a frame off (the test picture moves every frame) is far further.
@@ -214,7 +214,7 @@ test('a render of a film that plays parts of a long video draws from a copy of t
       }
     }
     /* the film is served the copy: one made negative (its frames at the same times) is what the next render shows */
-    const seek = join(dir, '.film/cache/seek');
+    const seek = join(dir, '.openfilm/cache/seek');
     const copy = join(seek, /** @type {string} */ (kept(seek).find((f) => /-p[0-9a-f]{8}\.mp4$/.test(f))));
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', copy, '-vf', 'negate', '-fps_mode', 'passthrough', '-enc_time_base', 'demux', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '8', join(dir, 'negative.mp4')]);
     execFileSync('mv', [join(dir, 'negative.mp4'), copy]);
@@ -299,9 +299,9 @@ test('a render shows ProRes footage, which no browser decodes, through its copy'
     const started = Date.now();
     const done = await render([dir, '0-0.5'], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
     assert.ok(Date.now() - started < 60_000, 'no frame waits on a video that never shows');
-    const [made] = readdirSync(join(dir, '.film/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part'));
+    const [made] = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4') && !f.includes('.part'));
     assert.ok(made, 'the footage is drawn through its copy');
-    assert.equal(soundStreams(join(dir, '.film/cache/seek', made)), '', 'the copy is the picture only');
+    assert.equal(soundStreams(join(dir, '.openfilm/cache/seek', made)), '', 'the copy is the picture only');
     const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.2', '-i', done.out, '-frames:v', '1', '-vf', 'crop=4:4:90:40,format=rgb24', '-f', 'rawvideo', '-']);
     assert.ok(Math.abs(r - 0x20) < 16 && Math.abs(g - 0x60) < 16 && Math.abs(b - 0xc0) < 16, `the footage's colour: ${r},${g},${b}`);
   } finally {
@@ -316,9 +316,9 @@ test('footage too big for H.264 that the browser does not decode gets a copy sca
     assert.deepEqual(await copyNeed(join(dir, 'a.mov'), { plays: async () => false }), { why: 'unplayable', fps: 10, w: 4096, h: 2234, alpha: false, scaled: true });
     writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mov', at: 0, time: [0, 1] }] }] }));
     const done = await render([dir, '0-0.5'], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
-    const copy = readdirSync(join(dir, '.film/cache/seek')).filter((f) => f.endsWith('.mp4'));
+    const copy = readdirSync(join(dir, '.openfilm/cache/seek')).filter((f) => f.endsWith('.mp4'));
     assert.equal(copy.length, 1);
-    const size = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, '.film/cache/seek', copy[0])]).toString().trim();
+    const size = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, '.openfilm/cache/seek', copy[0])]).toString().trim();
     assert.equal(size, '4096,2234');
     const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.2', '-i', done.out, '-frames:v', '1', '-vf', 'crop=4:4:160:90,format=rgb24', '-f', 'rawvideo', '-']);
     assert.ok(Math.abs(r - 0x20) < 16 && Math.abs(g - 0x60) < 16 && Math.abs(b - 0xc0) < 16, `the footage's colour: ${r},${g},${b}`);
@@ -331,7 +331,7 @@ test('a copy that could not be made is said, and footage the browser does not de
   ...ffmpeg, skip: ffmpeg.skip || ((process.platform === 'win32' || process.getuid?.() === 0) && 'a folder it can\'t write to'),
 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-seekable-uncopied-'));
-  const seek = join(dir, '.film', 'cache', 'seek');
+  const seek = join(dir, '.openfilm', 'cache', 'seek');
   const error = console.error;
   try {
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x2060c0:size=320x180:rate=30', '-t', '1', '-c:v', 'prores_ks', '-profile:v', '3', join(dir, 'a.mov')]);
@@ -372,7 +372,7 @@ test('renders asking for the same copy at once share one, whole; one cancelled l
     const file = join(dir, 'prores.mov');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '8', '-c:v', 'prores_ks', '-profile:v', '3', file]);
     const ask = { plays: async () => false, slow: false };
-    const seek = join(dir, '.film', 'cache', 'seek');
+    const seek = join(dir, '.openfilm', 'cache', 'seek');
     /* the first starts the copy; the second asks a moment later and waits on it; the first is cancelled partway: the
        second makes the copy itself */
     const quit = new AbortController();
@@ -406,7 +406,7 @@ test('a copy cancelled before its encoder has started is not made, and leaves no
        still asked what it can do and no encoder runs yet */
     const cancelled = await seekableCopies([file], dir, { signal: quit.signal, slow: false, plays: async () => { setImmediate(() => quit.abort()); return false; } });
     assert.equal(cancelled.size, 0, 'the cancelled one has none');
-    assert.deepEqual(kept(join(dir, '.film', 'cache', 'seek')), [], 'no copy, and no part of one');
+    assert.deepEqual(kept(join(dir, '.openfilm', 'cache', 'seek')), [], 'no copy, and no part of one');
     const again = await seekableCopies([file], dir, { plays: async () => false, slow: false });
     assert.equal(times(/** @type {string} */ (again.get(file))).length, 90, 'whole');
   } finally {
@@ -427,7 +427,7 @@ console.log(copies.get(${JSON.stringify(file)}) ?? '');`;
     assert.ok(a);
     assert.equal(a, b);
     assert.equal(times(a).length, 90, 'whole');
-    assert.equal(kept(join(dir, '.film', 'cache', 'seek')).length, 1, 'no part left');
+    assert.equal(kept(join(dir, '.openfilm', 'cache', 'seek')).length, 1, 'no part left');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -463,7 +463,7 @@ console.log(copies.get(${JSON.stringify(file)}) ?? '');`;
     assert.ok(existsSync(pidFile), 'the chip was tried');
     assert.ok(copy, 'made all the same');
     assert.equal(times(copy).length, 30, 'whole');
-    assert.equal(kept(join(dir, '.film', 'cache', 'seek')).length, 1, 'no part left');
+    assert.equal(kept(join(dir, '.openfilm', 'cache', 'seek')).length, 1, 'no part left');
     const pid = Number(readFileSync(pidFile, 'utf8'));
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'the hung ffmpeg was stopped');
   } finally {
@@ -552,7 +552,7 @@ test('a video clip graded by a LUT is drawn through a copy graded at its own bit
       { id: 'ramp', src: 'ramp.mov', at: 0.5, time: [0, 0.5], style: '--of-lut: url(looks/push.cube)' },
     ] }] }));
     const done = await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
-    const seek = join(dir, '.film/cache/seek');
+    const seek = join(dir, '.openfilm/cache/seek');
     /* each clip plays its file's first half second: its copy is of that part (and a second after it) */
     const copyOf = (/** @type {string} */ file, /** @type {string} */ lut) => join(seek, `${gradeKey(file, [join(dir, 'looks', lut)], false, gradeRange([0, 0.5]))}.mp4`);
     assert.ok(existsSync(copyOf(flat, 'swap.cube')) && existsSync(copyOf(ramp, 'push.cube')), 'each graded clip has its graded copy');
@@ -600,7 +600,7 @@ test('a clip playing a part of a long file gets a graded copy of that part only,
       assert.ok(late[0] > 200 && late[2] < 60, `${straight ? 'read straight' : 'drawn'}: at 6.3 s of the file, blue graded red: ${late}`);
     }
     const key = /** @type {string} */ (gradeKey(join(dir, 'long.mp4'), [join(dir, 'swap.cube')], false, gradeRange([5.5, 6.5])));
-    const copy = join(dir, '.film/cache/seek', `${key}.mp4`);
+    const copy = join(dir, '.openfilm/cache/seek', `${key}.mp4`);
     const length = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', copy]).toString());
     assert.ok(Math.abs(length - 4) < 0.1, `a copy of 4.5 to 7.5 s rounded out to whole seconds (4 to 8), not of all ten: ${length}`);
   } finally {
@@ -625,7 +625,7 @@ test('a list naming a color transform file is evaluated whole into one LUT: the 
     const [r, g, b] = rgbAt(/** @type {string} */ (copy), 0.5, 320, 180)(160, 90);
     /* 128 (mid grey) by the CDL's slopes: red up a quarter, blue halved */
     assert.ok(Math.abs(r - 160) < 6 && Math.abs(g - 128) < 6 && Math.abs(b - 64) < 6, `graded by the file: ${r},${g},${b}`);
-    assert.ok(readdirSync(join(dir, '.film/cache/seek')).some((f) => /^grade-[0-9a-f]{16}\.cube$/.test(f)), 'the list baked into one LUT');
+    assert.ok(readdirSync(join(dir, '.openfilm/cache/seek')).some((f) => /^grade-[0-9a-f]{16}\.cube$/.test(f)), 'the list baked into one LUT');
     writeFileSync(join(dir, 'warm.ctf'), ctf(1));
     assert.notEqual(gradeKey(file, luts), key, 'a file changed in place makes another copy');
     writeFileSync(join(dir, 'bad.ctf'), '<ProcessList><Nonsense/></ProcessList>');
@@ -648,7 +648,7 @@ test('a graded copy is named by its LUTs\' contents: a LUT changed in place make
     assert.notEqual(gradeKey(file, [lut], true), before, 'a master export\'s is another');
     assert.notEqual(gradeKey(file, [lut, lut]), before, 'twice is another grade');
     const copies = await gradedCopies([{ file, luts: [lut] }], dir);
-    assert.equal(copies.get(/** @type {string} */ (before)), join(dir, '.film/cache/seek', `${before}.mp4`));
+    assert.equal(copies.get(/** @type {string} */ (before)), join(dir, '.openfilm/cache/seek', `${before}.mp4`));
     assert.deepEqual(times(/** @type {string} */ (copies.get(/** @type {string} */ (before)))), times(file), 'the same frames at the same times');
     /* a master export's, on the processor near lossless (as a copy on a computer without the chip's encoder) */
     const fine = await gradedCopies([{ file, luts: [lut] }], dir, { fine: true });
@@ -681,11 +681,11 @@ test('a video clip without --of-lut gets the same copy as ever, named as ever, a
     await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
     const stat = statSync(file);
     const named = `${hash(Buffer.from(`4\0${file}\0${stat.size}\0${stat.mtimeMs}`))}.mp4`;
-    assert.deepEqual(kept(join(dir, '.film/cache/seek')).filter((f) => !f.includes('.part')), [named]);
-    assert.equal(madeCopy(file, dir), join(dir, '.film/cache/seek', named));
+    assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')).filter((f) => !f.includes('.part')), [named]);
+    assert.equal(madeCopy(file, dir), join(dir, '.openfilm/cache/seek', named));
     /* the render said the copy it played is used, and of what; then it swept the folder, where nothing was old */
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, '.film/cache/seek', `${named}.used`), 'utf8')), { v: 4, file, size: stat.size, mtimeMs: stat.mtimeMs });
-    assert.equal(existsSync(join(dir, '.film/cache/seek/.swept')), true);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, '.openfilm/cache/seek', `${named}.used`), 'utf8')), { v: 4, file, size: stat.size, mtimeMs: stat.mtimeMs });
+    assert.equal(existsSync(join(dir, '.openfilm/cache/seek/.swept')), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -714,7 +714,7 @@ test('a copy says what it is a copy of; the one of a file changed since is swept
     /* that day both stay: a render that began with the first may still play it */
     assert.deepEqual(await sweepSeek(dir, { force: true }), { files: 0, bytes: 0 });
     assert.deepEqual(await sweepSeek(dir, { force: true, now: Date.now() + 2 * DAY }), { files: 1, bytes });
-    assert.deepEqual(kept(join(dir, '.film/cache/seek')), [second.split(/[\\/]/).pop()]);
+    assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')), [second.split(/[\\/]/).pop()]);
     assert.equal(existsSync(`${first}.used`), false);
     assert.equal(madeCopy(file, dir), second);
 
@@ -722,7 +722,7 @@ test('a copy says what it is a copy of; the one of a file changed since is swept
     rmSync(file);
     assert.deepEqual(await sweepSeek(dir, { force: true, now: Date.now() + 20 * DAY }), { files: 0, bytes: 0 });
     assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 32 * DAY })).files, 1);
-    assert.deepEqual(kept(join(dir, '.film/cache/seek')), []);
+    assert.deepEqual(kept(join(dir, '.openfilm/cache/seek')), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -734,7 +734,7 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
     const file = join(dir, 'a.mp4');
     clip(file, 5);
     const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]);
-    const seek = join(dir, '.film/cache/seek');
+    const seek = join(dir, '.openfilm/cache/seek');
     const before = /** @type {string} */ (gradeKey(file, [lut]));
     const first = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(before));
     const source = statSync(file), look = statSync(lut);

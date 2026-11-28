@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueNodes, cuePlain, readVtt, writeVtt } from 'openfilm/kernel/captions';
+import { cueNodes, cuePlain, readVtt, writeVtt } from '../../lib/captions.mjs';
 import {
   MIN_CUE_S, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutIndex, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, withIds,
 } from './caption-edits.ts';

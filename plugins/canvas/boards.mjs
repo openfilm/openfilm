@@ -1,8 +1,8 @@
 // @ts-check
 /**
- * A project's canvas (`.film/canvas.json`): the board beside the edit where its material is laid out, notes written,
+ * A project's canvas (`.openfilm/canvas.json`): the board beside the edit where its material is laid out, notes written,
  * and what leads to what drawn. The canvas plugin's, beside film.html, not in it (SPEC §1: an editor's own state lives
- * in `.film/`): nothing on it is in the film until it is put on the timeline. Its routes are the plugin's (server.mjs),
+ * in `.openfilm/`): nothing on it is in the film until it is put on the timeline. Its routes are the plugin's (server.mjs),
  * under `/api/plugins/canvas/`.
  *
  * A node is a note (`text`, its `title`, a `color` tinting it, and its earlier words, `versions`), a file of the
@@ -17,8 +17,8 @@
  *   PUT projects/<p>/boards/main { nodes, edges } → { nodes, edges, name? }: the whole board, as kept (the board in
  *                                                   Studio writes it)
  *
- * A project can have more boards than one: the first is `.film/canvas.json` (`main`), the others
- * `.film/canvases/<id>.json`, each with its `name` (none: "Canvas 1"…, as Studio numbers them).
+ * A project can have more boards than one: the first is `.openfilm/canvas.json` (`main`), the others
+ * `.openfilm/canvases/<id>.json`, each with its `name` (none: "Canvas 1"…, as Studio numbers them).
  *
  *   GET, PUT projects/<p>/boards/<id>        → one of the others, as above
  *   GET projects/<p>/boards                  → { boards: [{ id, name?, nodes }] }, the first first, then as made

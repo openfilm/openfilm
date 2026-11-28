@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Değişiklikleriniz sizde kalır.** Bir çekimin içinde metin, renk, konum veya boyut gibi bir şeyi elle değiştirdiğinizde OpenFilm bunu sayfanın kodunda değil, klibin `overrides` alanında saklar. Ajan sayfayı yeniden yazabilir; değişiklikleriniz yine geçerli olur. Biçimin tamamı [SPEC.md](packages/openfilm/SPEC.md) dosyasında.
+**Değişiklikleriniz sizde kalır.** Bir çekimin içinde metin, renk, konum veya boyut gibi bir şeyi elle değiştirdiğinizde OpenFilm bunu sayfanın kodunda değil, klibin `overrides` alanında saklar. Ajan sayfayı yeniden yazabilir; değişiklikleriniz yine geçerli olur. Biçimin tamamı [SPEC.md](plugins/film/SPEC.md) dosyasında.
 
 ### Katkıda bulunma
 

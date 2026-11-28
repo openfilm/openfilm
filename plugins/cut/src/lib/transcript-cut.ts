@@ -6,7 +6,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { cueNodes, type Vtt } from 'openfilm/film';
+import { cueNodes, type Vtt } from '@openfilm/film/page';
 
 export interface TranscriptWord {
   /** the cue it is in */

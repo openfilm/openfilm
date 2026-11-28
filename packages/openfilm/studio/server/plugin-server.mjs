@@ -6,7 +6,7 @@
  * the package by its path (scripts/plugin-boundary.test.mjs holds OpenFilm's own to it), so its folder can leave the
  * package as it is.
  *
- *   a project       TOOL_DIR, the folder of a project Studio keeps its own files in (`.film`); projectById,
+ *   a project       TOOL_DIR, the folder of a project Studio keeps its own files in (`.openfilm`); projectById,
  *                   listProjects; openProject (a folder opened as a project, `{ create: false }`: one that is
  *                   one already); isProjectFolder
  *   its files       inside (a file of it to write, checked to be in it), readable (to read: a linked one followed),

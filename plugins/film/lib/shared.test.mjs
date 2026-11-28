@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { COMMAND_ROOM, UsageError, audioChannels, audioClips, checkSound, fadeFilter, ffmpeg, fileOf, mix, mixGraph, parseTarget } from './shared.mjs';
-import { addLinkedPlaces } from '../../../packages/openfilm/src/media-links.mjs';
+import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 
 test('an ffmpeg that does not end is stopped, and says what did not finish', { timeout: 20_000 }, async () => {
   /* an endless silent source, written nowhere: it never ends by itself */

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filmHtml, readFilmFile } from '../../lib/film-doc.mjs';
 import { applyOps } from '../../server/ops.mjs';
-import type { Op } from 'openfilm/studio';
+import type { Op } from './records.ts';
 import { filmShape } from './film-shape.ts';
 import {
   editModelOf,

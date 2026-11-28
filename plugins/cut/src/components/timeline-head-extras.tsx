@@ -17,7 +17,7 @@ export function TrackHeadDividerToggle({ x, bottom, collapsed, disabled, onToggl
   onToggle: () => void;
 }) {
   const t = useT();
-  const label = t(collapsed ? 'timeline.expandTrackHeads' : 'timeline.collapseTrackHeads');
+  const label = t(collapsed ? 'plugin.cut.timeline.expandTrackHeads' : 'plugin.cut.timeline.collapseTrackHeads');
   const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
     const button = e.currentTarget;
     const y = e.clientY - button.getBoundingClientRect().top;
@@ -56,7 +56,7 @@ export function TrackHeadDividerToggle({ x, bottom, collapsed, disabled, onToggl
 /** Solo: an S in the accent color when on; ⌥-click soloes it alone. */
 export function SoloButton({ on, onToggle }: { on: boolean; onToggle: (only: boolean) => void }) {
   const t = useT();
-  const label = on ? t('editorTools.unsolo') : t('editorTools.solo');
+  const label = on ? t('plugin.cut.editorTools.unsolo') : t('plugin.cut.editorTools.solo');
   return (
     <Tooltip label={label}>
       <button
@@ -120,8 +120,8 @@ export function TrackResizeHandle({ height, onResize }: {
     <div
       role="separator"
       aria-orientation="horizontal"
-      aria-label={t('editorTools.resizeTrack')}
-      title={t('editorTools.resizeTrack')}
+      aria-label={t('plugin.cut.editorTools.resizeTrack')}
+      title={t('plugin.cut.editorTools.resizeTrack')}
       data-track-resize=""
       onPointerDown={start}
       onDoubleClick={(e) => { e.stopPropagation(); onResize(null, true); }}
