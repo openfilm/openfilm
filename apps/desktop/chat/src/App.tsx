@@ -846,8 +846,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const title = instruction.replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
     /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
        A turn the agent started by itself keeps no options: the person chose none there */
+    /* one archived, talked in again, is back on the list */
     touchSession(sessionId, (s) => ({
-      title: s.title || title, turns: s.turns + (recovery ? 0 : 1), agent,
+      title: s.title || title, turns: s.turns + (recovery ? 0 : 1), agent, ...(s.archived ? { archived: false } : {}),
       ...(origin ? {} : { agentPrefs: { ...s.agentPrefs, [agent]: { ...s.agentPrefs?.[agent], ...keptPrefs(options, prefs) } } }),
     }));
     const meta: LocalAgentTurnMeta = {
@@ -1238,7 +1239,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
   selectFromNavigation.current = (id, message) => {
     if (id === null) { onNewSession(); if (message) setFirstMessage(message); }
-    else if (shownSessions.some(session => session.id === id && !session.archived)) onSelectSession(id);
+    else if (shownSessions.some(session => session.id === id)) onSelectSession(id);
   };
   React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
   /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
@@ -1436,6 +1437,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}
                   pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
                   unread={Boolean(shownSessions.find(item => item.id === sessionId)?.unread)}
+                  archived={Boolean(shownSessions.find(item => item.id === sessionId)?.archived)}
                   onRename={onRenameSession} onPin={onPinSession} onUnread={onUnreadSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
                   onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}

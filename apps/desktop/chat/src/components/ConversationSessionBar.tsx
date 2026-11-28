@@ -77,8 +77,10 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace }: {
+export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace }: {
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
+  /** archived: its menu puts it back */
+  archived?: boolean;
   onRename: (id: string, next: string) => void;
   onPin?: (id: string, pinned: boolean) => void;
   /** marked unread (the sidebar shows its dot until it is opened again), or read */
@@ -129,8 +131,10 @@ export function ConversationTitle({ sessionId, title, pinned, unread, running, o
     ...(onUnread ? [{ id: 'unread', icon: <MessageSquareDot aria-hidden />, label: t(unread ? 'projectMenu.markRead' : 'projectMenu.markUnread'), shortcut: 'U', run: () => onUnread(sessionId, !unread) }] : []),
     ...(onFork ? [{ id: 'fork', icon: <GitFork aria-hidden />, label: t('projectMenu.fork'), shortcut: 'F', run: () => onFork(sessionId) }] : []),
     ...place,
-    ...(onArchive ? [{ id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
-      disabled: running, title: running ? t('projectMenu.archiveBusy') : undefined }] : []),
+    ...(onArchive ? [archived
+      ? { id: 'archive', icon: <ArchiveRestore aria-hidden />, label: t('projectMenu.unarchive'), shortcut: 'A', run: () => onArchive(sessionId, false), before: true }
+      : { id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
+        disabled: running, title: running ? t('projectMenu.archiveBusy') : undefined }] : []),
     ...(onDelete ? [{ id: 'delete', icon: <Trash2 aria-hidden />, label: t('projectMenu.delete'), shortcut: 'D', run: () => setDeleting(true), danger: true,
       disabled: running, title: running ? t('projectMenu.deleteBusy') : undefined }] : []),
   ];

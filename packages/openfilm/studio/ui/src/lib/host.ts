@@ -29,7 +29,8 @@ export interface HostTab { id: string; projectId: string; title: string; active:
 /** Session names for navigation, separate from the much larger chat transcripts. */
 export interface HostConversationList {
   current: string | null;
-  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; updatedAt?: string }[];
+  /** `archived`: put away, shown folded under Archived */
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
 /**

@@ -85,6 +85,15 @@
 .session { position: relative; }
 .session[data-unread]::before { content: ''; position: absolute; left: 22px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
 .session[data-unread] span { font-weight: 600; }
+/* Archived, at the foot of a project's conversations: quieter than them, its triangle in the indent, how many at its
+   right; those under it in the quiet color until pointed at or shown */
+.archivedToggle { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 10px 0 20px; color: var(--text-muted); font-size: 12.5px; text-align: start; }
+.archivedToggle:hover { color: var(--text); }
+.archivedToggle small { margin-left: auto; color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.archivedTriangle { display: grid; width: 10px; place-items: center; }
+.sessionRow:has(> .archivedToggle) { min-height: 28px; }
+.sessionRow[data-archived]:not([aria-current]) .session { color: var(--text-muted); }
+.sessionRow[data-archived]:not([aria-current]):is(:hover, :has(:focus-visible), [data-menu-open]) .session { color: var(--text); }
 
 .rowActions { display: none; flex: none; align-items: center; gap: 2px; padding-right: 6px; }
 .projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions, .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions { display: flex; }

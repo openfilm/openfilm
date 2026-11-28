@@ -7,12 +7,14 @@
  * pointed at, the folder gives way to the triangle, and More (rename, show its folder, take it off this list: the
  * sidebar's only, the projects list keeps it, and opening it again brings it back here) and New
  * chat come at its right. A conversation's row is its name, lit while it is the one shown (its project is not); pointed
- * at, More (pin, rename, archive, delete) comes at its right. A new conversation is listed once a message is sent in it;
+ * at, More (pin, rename, archive, delete) comes at its right. Those archived are folded under Archived at the foot of
+ * the project's (open while the one shown is one of them): each opened from there, put back or deleted, its own menu
+ * saying so. A new conversation is listed once a message is sent in it;
  * until then it is a New chat row while it is shown, and a project with none listed has a New chat row of its own, the
  * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
-import { Folder, FolderOpen, Folders, LibraryBig, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
+import { ArchiveRestore, Folder, FolderOpen, Folders, LibraryBig, MoreHorizontal, Pin, Plus, Search } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
@@ -100,6 +102,8 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
   const [renaming, setRenaming] = React.useState<string | null>(null);
   /* the conversation whose Delete waits on the person's answer */
   const [deleting, setDeleting] = React.useState<string | null>(null);
+  /* the archived ones unfolded or folded by the person; until then, unfolded while one of them is the one shown */
+  const [archivedOpen, setArchivedOpen] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     if (!bridge) return;
     let mounted = true;
@@ -131,11 +135,14 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
     if (bridge?.get()?.projectId !== projectId) setAsked(n => n + 1);
   };
   const canEdit = Boolean(bridge?.edit);
-  const listed = chats?.sessions ?? [];
+  const all = chats?.sessions ?? [];
+  const listed = all.filter(session => !session.archived);
+  const archived = all.filter(session => session.archived);
+  const showsArchived = currentProject && archived.some(session => session.id === chats?.current);
   /* a conversation nothing was sent in yet is a New chat row: the one shown here, lit (where the person is), gone when
      they leave it without a word sent; and, in a project with none listed, one of its own, the way into it (a new
      conversation there). Either is on the list once its first message is */
-  const draft = currentProject && chats?.current && !listed.some(session => session.id === chats.current) ? chats.current
+  const draft = currentProject && chats?.current && !all.some(session => session.id === chats.current) ? chats.current
     : chats && !listed.length ? NEW_CHAT : null;
   const sessions: Array<(typeof listed)[number]> = draft ? [{ id: draft, title: '', pinned: false, updatedAt: '' }, ...listed] : listed;
   /* asked first: its messages and logs go to the system's trash, from where they can be restored */
@@ -153,12 +160,19 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
       setDeleting(null);
       if (id) void change(id, { deleted: true });
     }} />;
-  return <>{sessions.map(session => {
+  const row = (session: (typeof all)[number]) => {
     const title = session.title || t('desktopNavigation.newChat');
     const pin = () => void change(session.id, { pinned: !session.pinned });
     const archive = () => void change(session.id, { archived: true });
-    /* as the chat's own … menu has them, with the same letters: what is done with it, then put away */
-    const items: ContextMenuEntry[] = [
+    const restore = () => void change(session.id, { archived: false });
+    /* as the chat's own … menu has them, with the same letters: what is done with it, then put away; one archived, put
+       back or deleted */
+    const items: ContextMenuEntry[] = session.archived ? [
+      { id: 'unarchive', label: t('desktopNavigation.unarchive'), shortcut: 'A', onSelect: restore },
+      { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(session.id) },
+      { id: 'sep', separator: true },
+      { id: 'delete', label: t('desktopNavigation.delete'), shortcut: 'D', danger: true, onSelect: () => setDeleting(session.id) },
+    ] : [
       /* each with its letter at its right, which runs it while the menu is open (lib/menu-keys) */
       { id: 'pin', label: t(session.pinned ? 'desktopNavigation.unpin' : 'desktopNavigation.pin'), shortcut: 'P', onSelect: pin },
       { id: 'rename', label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(session.id) },
@@ -169,7 +183,7 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
       { id: 'delete', label: t('desktopNavigation.delete'), shortcut: 'D', danger: true, onSelect: () => setDeleting(session.id) },
     ];
     const owner = `session:${session.id}`;
-    return <div key={session.id} className={styles.sessionRow} data-renaming={renaming === session.id || undefined}
+    return <div key={session.id} className={styles.sessionRow} data-renaming={renaming === session.id || undefined} data-archived={session.archived || undefined}
       data-menu-open={menuOwner === owner || undefined}
       aria-current={currentProject && session.id === chats?.current ? 'page' : undefined}
       onContextMenu={canEdit && session.id !== draft ? event => { event.preventDefault(); onMenu({ x: event.clientX, y: event.clientY, items, owner }); } : undefined}>
@@ -181,12 +195,28 @@ function ProjectConversations({ projectId, currentProject, onOpen, onMenu, menuO
             <span>{title}</span>{session.pinned && <Pin size={12} aria-hidden className={styles.pinned} />}
           </button>}
       {canEdit && renaming !== session.id && session.id !== draft && <span className={styles.rowActions}>
+        {session.archived && <button type="button" className={styles.rowAction} data-session-unarchive={session.id}
+          aria-label={t('desktopNavigation.unarchive')} title={t('desktopNavigation.unarchive')}
+          onClick={restore}><ArchiveRestore size={14} aria-hidden /></button>}
         <button type="button" className={styles.rowAction} data-session-more={session.id} aria-haspopup="menu" aria-expanded={menuOwner === owner}
           aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
           onClick={event => onMenu(menuAt(event.currentTarget, items, owner))}><MoreHorizontal size={14} aria-hidden /></button>
       </span>}
     </div>;
-  })}{confirmDelete}</>;
+  };
+  const archivedShown = archivedOpen ?? showsArchived;
+  return <>
+    {sessions.map(row)}
+    {archived.length > 0 && <div className={styles.sessionRow}>
+      <button type="button" className={styles.archivedToggle} data-navigation-archived={projectId} aria-expanded={archivedShown}
+        onClick={() => setArchivedOpen(!archivedShown)}>
+        <span className={styles.archivedTriangle}><Triangle open={archivedShown} /></span>
+        <span>{t('desktopNavigation.archived')}</span><small>{archived.length}</small>
+      </button>
+    </div>}
+    {archivedShown && archived.map(row)}
+    {confirmDelete}
+  </>;
 }
 
 export function ProjectNavigator({ projectId, onDismiss, page, onPage, onRename, onSearch, footer }: {

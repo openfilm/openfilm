@@ -93,10 +93,12 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
   const matches = (...words: (string | undefined)[]) => !needle || words.some(word => word?.toLocaleLowerCase().includes(needle));
   const chatLines: (Line & { match: string[] })[] = Object.entries(chats)
     .sort(([a], [b]) => projects.findIndex(p => p.id === a) - projects.findIndex(p => p.id === b))
-    .flatMap(([id, list]) => list.sessions.map(session => {
+    /* those archived only when looked for (typed), saying so */
+    .flatMap(([id, list]) => list.sessions.filter(session => needle || !session.archived).map(session => {
       const title = session.title || t('desktopNavigation.newChat');
+      const where = t('searchPalette.inProject').replace('{name}', nameOf(id));
       return { key: `chat:${id}:${session.id}`, kind: 'chats' as const, icon: <MessageSquare size={16} strokeWidth={1.7} />, label: title,
-        note: t('searchPalette.inProject').replace('{name}', nameOf(id)), run: () => close(() => onOpenChat(id, session.id)), match: [title, nameOf(id)] };
+        note: session.archived ? `${t('desktopNavigation.archived')} · ${where}` : where, run: () => close(() => onOpenChat(id, session.id)), match: [title, nameOf(id)] };
     }))
     .filter(line => matches(...line.match));
   const projectLines: Line[] = projects.filter(p => matches(p.name, p.path)).map(p => ({
