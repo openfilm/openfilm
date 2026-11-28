@@ -21,10 +21,10 @@ export interface GenerationModel {
 
 /**
  * Whether a model can make what the pane makes from words alone: a sticker's is transparent, a video's needs no picture
- * first. Its spec as the way it runs now says (lib/models).
+ * first. A catalog entry's spec is the way it runs now (lib/models); a menu's model's its own.
  */
-export function generationFits(kind: GenerationKind, entry: CatalogModel): boolean {
-  const spec = (wayOf(entry) ?? entry.ways[0])?.spec;
+export function generationFits(kind: GenerationKind, entry: CatalogModel | { spec?: ModelSpec }): boolean {
+  const spec = 'ways' in entry ? (wayOf(entry) ?? entry.ways[0])?.spec : entry.spec;
   if (kind === 'sticker') return Boolean(spec?.transparent);
   if (kind === 'video') return !spec?.needs && spec?.frames !== 'first-required';
   return true;

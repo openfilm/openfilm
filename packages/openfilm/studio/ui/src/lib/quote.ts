@@ -33,14 +33,13 @@ export function useMediaQuote(verb: string | null | undefined, args: Record<stri
   return quote && quote.ask === ask ? quote.quote : null;
 }
 
-/** A quote in words, or '' when there is nothing to say. */
+/** A quote in words (credits only: what the person's OpenFilm balance pays), or '' when there is nothing to say. */
 export function quoteWords(t: (path: string) => string, quote: MediaQuote | null): string {
   if (!quote) return '';
   if (quote.pays === 'credits') {
     if (typeof quote.credits !== 'number') return t('models.pays.credits');
     return t(quote.settles ? 'models.quote.most' : 'models.quote.credits').replace('{n}', quote.credits.toLocaleString());
   }
-  if (quote.pays === 'key') return t('models.quote.key').replace('{name}', quote.by);
-  if (quote.pays === 'free') return t('models.pays.free');
+  /* the person's own key, or free: nothing to say beside the button */
   return '';
 }

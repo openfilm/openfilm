@@ -6,7 +6,7 @@
  */
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, ModelMenu, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
 import { useLanguage, useLibraryVoices, useMediaQuote, useT } from 'openfilm/studio/react';
-import { connectOf, connectService, openCommunity, quoteWords, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { connectService, openCommunity, quoteWords, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
@@ -1268,10 +1268,9 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
             <Popover open={open === 'model'} onOpenChange={(v) => setOpen(v ? 'model' : null)} placement="top"
               trigger={(
                 <button type="button" data-model-tag={data.make} className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
-                  {picked ?? fallback ? <ProviderMark id={(picked ?? fallback)!.maker} size={16} /> : <Sparkles size={15} />}
+                  {/* the mark of the service that runs it: the node's own pick, else the default's */}
+                  {picked ?? fallback ? <ProviderMark id={data.via ?? fallback!.via} size={16} /> : <Sparkles size={15} />}
                   <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('plugin.canvas.canvas.panel.connect')}</span>
-                  {/* how it is paid: the person's credits, their own key, or free */}
-                  {picked ?? fallback ? <span className="shrink-0 text-[var(--cv-ink-2)]" data-model-pays={(picked ?? fallback)!.pays}>{t(`models.pays.${(picked ?? fallback)!.pays}`)}</span> : null}
                   <ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
                 </button>
               )}>
@@ -1280,8 +1279,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 <ModelMenu verb={data.make} state={board.providers ?? null} follow
                   pick={data.via ? { via: data.via, ...(data.model ? { model: data.model } : {}) } : null}
                   onPick={(pick) => { keepLastModel(data.make, pick); set({ via: pick?.via, model: pick?.model }); setOpen(null); }}
-                  onConnect={(entry) => { setOpen(null); const needed = connectOf(board.providers ?? null, entry); if (needed) connectService(needed.provider); else board.openSettings(); }}
-                  onSetDefault={board.setDefaultModel ? (entry) => { setOpen(null); board.setDefaultModel!(data.make, entry.key); } : undefined}
+                  onConnect={(provider) => { setOpen(null); connectService(provider); }}
+                  onSetDefault={board.setDefaultModel ? (pick) => { setOpen(null); board.setDefaultModel!(data.make, pick); } : undefined}
                   onManage={() => { setOpen(null); board.openSettings(); }} onMore={() => { setOpen(null); openCommunity('plugins', 'services'); }} />
               </div>
             </Popover>

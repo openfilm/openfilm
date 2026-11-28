@@ -507,8 +507,8 @@ export interface Board {
   openSettings: () => void;
   /** the services the person has and the models of each kind (`openfilm/studio` lib/models), for the model menu */
   providers?: ProvidersState | null;
-  /** a model made what its kind is made with (Settings → Services' default) */
-  setDefaultModel?: (kind: MakeKind, key: string) => void;
+  /** a model made what its kind is made with (Settings → Services' default): who runs it and its id there */
+  setDefaultModel?: (kind: MakeKind, pick: { via: string; model?: string }) => void;
   /** what is in a group laid out again in rows, clear of each other */
   tidy: (group: string) => void;
   /** a picture changed in part (brushed or drawn on, then said what to): the editor opened on it */

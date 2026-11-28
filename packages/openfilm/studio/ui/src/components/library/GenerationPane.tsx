@@ -10,7 +10,7 @@ import { IMAGE_RATIOS, MAKE_SECONDS, VIDEO_RATIOS } from '@/lib/make';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { useLibraryVoices } from '@/lib/library-voices';
 import { useProviders } from '@/lib/providers';
-import { connectOf, modelsOf, type Pick } from '@/lib/models';
+import { keyOf as modelKey, modelsOf, type Pick } from '@/lib/models';
 import { quoteWords, useMediaQuote } from '@/lib/quote';
 import { GENERATION_VERBS, generationFits, generationModel, type GenerationActions, type GenerationCategory, type GenerationKind } from '@/lib/asset-generation';
 
@@ -124,8 +124,8 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
                 <ModelTag compact verb={verb} state={state} follow label={t('assetGeneration.model')}
                   pick={chosen[kind] ?? null} filter={(entry) => generationFits(kind, entry)}
                   onPick={(pick) => setChosen((was) => { const next = { ...was }; if (pick) next[kind] = pick; else delete next[kind]; return next; })}
-                  onConnect={(entry) => { const needed = connectOf(state, entry); if (needed) connectService(needed.provider); else openSettings('models'); }}
-                  onSetDefault={(entry) => void providers.chooseModel(verb, entry.key)}
+                  onConnect={(provider) => connectService(provider)}
+                  onSetDefault={(pick) => void providers.chooseModel(verb, modelKey(pick.via, pick.model), pick.via)}
                   onManage={() => openSettings('models')} onMore={() => openPlugins({ line: 'plugins', sub: 'services' })} />
               ) : (
                 <button type="button" onClick={() => openSettings('models')}

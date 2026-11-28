@@ -83,9 +83,9 @@ test('an open video node picks up a service sign-in without reloading the canvas
     try {
       await openNode(other);
       await page.getByRole('button', { name: 'Connect a service', exact: true }).click();
-      /* the model menu's line for it says what it needs, and opens it: Settings › Services, on OpenFilm's card */
-      const line = page.locator(`[data-model="${model}"]`);
-      assert.match(await line.textContent(), /Seedance 2\.0 Fast.*Sign in to use/);
+      /* the model menu lists it under OpenFilm, not connected yet: choosing it opens Settings › Services on OpenFilm's card */
+      const line = page.locator(`[data-model="openfilm|${model}"]`);
+      assert.match(await line.textContent(), /Seedance 2\.0 Fast/);
       await line.click();
       const settings = page.getByRole('dialog', { name: 'Services', exact: true });
       const provider = page.getByRole('dialog', { name: 'OpenFilm', exact: true });

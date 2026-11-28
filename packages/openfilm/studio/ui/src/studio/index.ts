@@ -330,8 +330,8 @@ export { sizeText } from '@/lib/local-models';
  * with (`resolvePick`: its own pick, else what the kind is made with now), the pick that runs a model a way (`pickOf`),
  * and a model's key (`keyOf`). The tag and menu that show them are `ModelTag` and `ModelMenu` (`openfilm/studio/ui`).
  */
-export { CREDITS, connectOf, keyOf, madeWithOf, makerName, modelsOf, otherWayOf, pickOf, resolvePick, wayOf } from '@/lib/models';
-export type { CatalogModel, MadeWith, Pays, Pick as ModelPick, Way } from '@/lib/models';
+export { BUILT_IN_SERVICES, COMES_WITH, CREDITS, connectOf, keyOf, madeWithOf, makerName, menuGroupsOf, modelsOf, otherWayOf, pickOf, resolvePick, shownPickOf, wayOf } from '@/lib/models';
+export type { CatalogModel, MadeWith, MenuModel, Pays, Pick as ModelPick, Way } from '@/lib/models';
 /** What a run would cost before it runs, and that in words ("30 credits", "Billed by Google", "Free"). */
 export { quoteMedia, quoteWords, type MediaQuote } from '@/lib/quote';
 /** The project's files: a file's kind by its path, and a sound's waveform (its peaks, read once and kept; made even). */

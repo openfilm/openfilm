@@ -116,8 +116,11 @@ export function foldGroups(providers: readonly OwnProvider[]): OwnProvider[] {
   });
 }
 
-/** The providers Settings › Services shows first, in this order: OpenFilm's own, then the large media services. */
-export const RECOMMENDED_PROVIDERS = ['openfilm', 'openai', 'google', 'azure', 'elevenlabs', 'openrouter'];
+/**
+ * The services Settings › Services shows before any is connected, in this order: OpenFilm's own, then the third-party
+ * ones that come with OpenFilm (lib/models COMES_WITH). Every other is found in the Community.
+ */
+export const RECOMMENDED_PROVIDERS = ['openfilm', 'openai', 'google', 'elevenlabs'];
 
 /**
  * The providers in the order Services lists them: the connected ones first, then the others; within each, the

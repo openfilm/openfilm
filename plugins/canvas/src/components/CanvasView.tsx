@@ -25,7 +25,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import { agentWriteStream, ApiError, inApp, isComputerFileDrag, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
@@ -1596,7 +1596,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     allChoices: (kind) => allChoicesFor(providers, kind),
     fallback: (kind) => defaultChoice(providers, kind),
     providers,
-    setDefaultModel: (kind, key) => { void providersHook.chooseModel(kind, key); },
+    setDefaultModel: (kind, pick) => { void providersHook.chooseModel(kind, keyOf(pick.via, pick.model), pick.via); },
     run: (id) => runs.get(`${projectId}/${id}`),
     error: (id) => runErrors.get(`${projectId}/${id}`),
     stale: making.stale,

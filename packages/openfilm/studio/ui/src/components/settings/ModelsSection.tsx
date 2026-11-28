@@ -18,7 +18,7 @@ import React from 'react';
 import { Check, ChevronDown, FolderSearch } from 'lucide-react';
 import { useT } from '@/i18n';
 import { SERVICE_VERBS, groupLead, offered, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
-import { connectOf, keyOf, madeWithOf, type CatalogModel } from '@/lib/models';
+import { keyOf, madeWithOf } from '@/lib/models';
 import { useConnectAsk } from '@/lib/service-connect';
 import { openPlugins } from '@/lib/plugins-window';
 import { frameStore } from '@/shell/frame';
@@ -60,7 +60,8 @@ export function ModelsSection() {
   /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
   useConnectAsk((id) => setCard(groupLead(id)));
   const shown = card === 'local' ? null : state?.providers.find((p) => p.id === card) ?? null;
-  const connect = (entry: CatalogModel) => { const needed = connectOf(state, entry); if (needed) setCard(groupLead(needed.provider)); };
+  /* a service not connected chosen in a menu: its card, to connect it (a part of one: the whole's card) */
+  const connect = (provider: string) => setCard(groupLead(provider));
 
   return (
     <SettingsPage note={t('settings.models.desc')}>
@@ -81,7 +82,7 @@ export function ModelsSection() {
 }
 
 /** One kind of media and what it is made with: the model tag, which sets the kind's default here. */
-function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: ProvidersHook; onConnect: (entry: CatalogModel) => void }) {
+function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: ProvidersHook; onConnect: (provider: string) => void }) {
   const t = useT();
   const state = hook.state!;
   const label = t(`settings.providers.verbs.${verb}`);
@@ -96,7 +97,7 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
       description={t(`settings.models.about.${verb}`)}
       control={(
         <ModelTag verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
-          onPick={(pick, way) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), way ? pick.via : undefined); }}
+          onPick={(pick) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), pick.via); }}
           onConnect={onConnect} onMore={moreServices}
           none={audio ? { label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.choose(verb, '') } : undefined} />
       )}

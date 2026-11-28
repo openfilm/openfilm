@@ -7,7 +7,7 @@
  * is paid. A pick is who runs it and its id there (`via`, `model`, as `openfilm get` names them); a place that names
  * none follows what the kind is made with now.
  */
-import type { ProvidersState } from './providers';
+import { providerOrder, type OwnProvider, type ProviderVerb, type ProvidersState } from './providers.ts';
 
 export type Pays = 'key' | 'credits' | 'free';
 /** One way a model can be run: who runs it (`via`), its id there, who pays, whether it can run now. */
@@ -59,6 +59,59 @@ export const pickOf = (entry: CatalogModel, way?: Way | null): Pick => {
 
 /** The other ready way of a model (credits when it runs with the person's key, and the other way around), if any. */
 export const otherWayOf = (entry: CatalogModel, way: Way | null) => (way ? entry.ways.find((w) => w.ready && w.via !== way.via && w.pays !== way.pays) ?? null : null);
+
+/** A model as a menu lists it under its service: its id there ('' for a service that names none: itself), its name, what it makes. */
+export interface MenuModel { id: string; name: string; spec?: import('./make').ModelSpec }
+
+/**
+ * The services that come with OpenFilm: its own two (OpenFilm's account, this computer's models) and the third-party
+ * ones listed before anyone connects them (OpenAI, Google, ElevenLabs). Every other service is found in the Community.
+ */
+export const BUILT_IN_SERVICES = ['openfilm', 'local'] as const;
+export const COMES_WITH = ['openfilm', 'openai', 'google', 'elevenlabs'] as const;
+
+const kindOf = (verb: string) => (verb === 'voice' ? 'tts' : verb === 'web-fetch' ? 'web-search' : verb) as ProviderVerb;
+
+/**
+ * A kind's models by service, as a model menu lists them: the connected services (OpenFilm's own first), each with its
+ * models; then those not connected that come with OpenFilm (`COMES_WITH`), whose models connecting would bring.
+ * `filter`: only the models a place can use.
+ */
+export function menuGroupsOf(state: ProvidersState | null, verb: string, filter?: (model: MenuModel) => boolean) {
+  const kind = kindOf(verb);
+  const order = providerOrder((state?.providers ?? []).filter((p) => p.verbs.includes(kind)));
+  const group = (p: OwnProvider) => {
+    const named = (p.models[kind] ?? []).map((m) => ({ id: m.id, name: m.name, ...(m.spec ? { spec: m.spec } : {}) }));
+    const models: MenuModel[] = named.length ? named : [{ id: '', name: p.name }];
+    return { id: p.id, name: p.name, models: filter ? models.filter(filter) : models };
+  };
+  return {
+    connected: order.connected.map(group).filter((g) => g.models.length),
+    waiting: [...order.recommended, ...order.more].filter((p) => (COMES_WITH as readonly string[]).includes(p.id)).map(group).filter((g) => g.models.length),
+  };
+}
+
+/**
+ * What a place shows it makes with: its own pick (the service and its model there, the service's first when it names
+ * none), else what the kind is made with now while that can run. null: nothing.
+ */
+export function shownPickOf(state: ProvidersState | null, verb: string, pick?: Pick | null): { via: string; model: string; name: string; service: string } | null {
+  const kind = kindOf(verb);
+  let via: string;
+  let model: string;
+  if (pick?.via) { via = pick.via; model = pick.model ?? ''; }
+  else {
+    const now = madeWithOf(state, kind);
+    if (!now || 'off' in now || !now.via) return null;
+    via = now.via;
+    model = now.model;
+  }
+  const provider = state?.providers.find((p) => p.id === via);
+  if (!provider) return null;
+  const models = provider.models[kind] ?? [];
+  const m = model ? models.find((x) => x.id === model) : models[0];
+  return { via, model: m?.id ?? model, name: m?.name ?? provider.name, service: provider.name };
+}
 
 /** A maker's name: the service's own when Studio has it, else its id, capitalized. */
 export function makerName(state: ProvidersState | null, maker: string): string {

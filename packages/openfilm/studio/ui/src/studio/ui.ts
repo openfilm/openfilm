@@ -27,7 +27,7 @@ export { inHostPanel, isTextField, isTypingTarget } from '@/components/typing-ta
 export { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '@/components/generation-style';
 export { ProviderMark } from '@/components/settings/ProviderMark';
 /** The model tag and menu every place that makes media shows (what it makes with, how it is paid). */
-export { ModelMenu, ModelTag, paysWords, type ModelMenuProps } from '@/components/models/ModelMenu';
+export { ModelMenu, ModelTag, type ModelMenuProps } from '@/components/models/ModelMenu';
 /* a pane's bar in the dock (its title, its buttons, its toggle), and a button of the top bar */
 export { PANE_BAR, PANE_BTN, PANE_BTN_ON, PANE_ICON, PANE_TITLE, PANE_TOGGLE, PANE_TOGGLE_ICON } from '@/components/dock-pane-bar';
 export { TOP_BTN } from '@/shell/top-bar';
