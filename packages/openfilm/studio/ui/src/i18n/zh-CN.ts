@@ -2127,6 +2127,7 @@ export const zhCN: Words = {
         current: "无需更新",
         available: "有更新",
         unknown: "无法检查",
+        unconfirmed: "更新结果未确认",
         managed: "随所属应用更新",
         queued: "当前任务结束后更新",
         updating: "正在更新…",
