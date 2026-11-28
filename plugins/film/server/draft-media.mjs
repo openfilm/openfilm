@@ -77,6 +77,47 @@ export async function compactDraftPng(file, { fps, signal }) {
   } finally { await Promise.all([temporary, sample].map((path) => rm(path, { force: true }))); }
 }
 
+/** @type {Promise<string> | null} */
+let premultiplying = null;
+/**
+ * The filters that multiply each pixel's color by its alpha: in 16 bits, so an opaque pixel keeps its color exactly
+ * (ffmpeg's 8-bit premultiply divides by 256, a step darker), then said to be straight again. FFmpeg 8 marks multiplied
+ * frames so, and an encoder that stores straight alpha (PNG) divides them back; one before it neither marks nor
+ * divides, and has no such setting.
+ * @returns {Promise<string>}
+ */
+export function premultiplyFilter() {
+  return premultiplying ??= exec('ffmpeg', ['-hide_banner', '-h', 'filter=setparams'], { windowsHide: true, timeout: 10_000 })
+    .then(({ stdout }) => /\balpha_mode\b/.test(stdout), () => false)
+    .then((marks) => `format=gbrap16le,premultiply=inplace=1,${marks ? 'setparams=alpha_mode=straight,' : ''}format=rgba`);
+}
+
+/**
+ * A draft's transparent picture with its color multiplied by its alpha. 剪映 and CapCut draw a video's color as already
+ * multiplied (associated alpha); PNG and QuickTime Animation can't say which theirs is, and the browser's frames are
+ * straight, so every half-clear pixel came out as its full color added onto what is under it: a soft shadow a white
+ * glow, an antialiased edge a light rim (a user's red sticker in a white and pink halo, 2026-11-28). Every frame and its
+ * time kept, every pixel checked; opaque and clear pixels unchanged.
+ * @param {string} file @param {{fps:number,signal:AbortSignal}} options */
+export async function premultiplyDraftPng(file, { fps, signal }) {
+  const temporary = `${file}.premultiplied.mov`;
+  const rate = exactRate(fps);
+  const filter = await premultiplyFilter();
+  const packets = async (/** @type {string} */ path) => JSON.stringify(JSON.parse((await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'packet=pts_time,duration_time', '-of', 'json', path], { signal, maxBuffer: 32 << 20, windowsHide: true })).stdout).packets ?? []);
+  const pixels = async (/** @type {string} */ path, /** @type {string} */ vf) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', path,
+    '-map', '0:v:0', '-vf', vf, '-fps_mode', 'passthrough', '-f', 'hash', '-hash', 'sha256', '-'], { signal, windowsHide: true })).stdout.trim();
+  try {
+    await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file,
+      '-map', '0:v:0', '-map', '0:a?', '-vf', filter, '-fps_mode', 'passthrough',
+      '-c:v', 'png', '-compression_level', '3', '-pred', 'sub', '-threads', '2', '-enc_time_base', `${rate.den}:${rate.num}`,
+      '-bsf:v', `setts=duration=1/((${ffmpegRate(rate)})*TB)`, '-c:a', 'copy', temporary], { signal, windowsHide: true });
+    if (await packets(temporary) !== await packets(file)) throw new Error('draft premultiply changed the frames\' timing');
+    if (await pixels(temporary, 'format=rgba') !== await pixels(file, filter)) throw new Error('draft premultiply did not keep the multiplied colors');
+    await replace(temporary, file, signal);
+  } finally { await rm(temporary, { force: true }); }
+}
+
 /** @param {string} file @param {AbortSignal} signal */
 export async function draftVideoCodec(file, signal) {
   return (await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file],

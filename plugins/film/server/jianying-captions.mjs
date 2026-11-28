@@ -79,6 +79,24 @@ function colorOf(value) {
   if (css === 'white' || css === 'black') return { alpha: 1, color: css === 'white' ? [1, 1, 1] : [0, 0, 0] };
 }
 
+/**
+ * A text's shadow (one CSS text-shadow: its color, its offset and blur in px) as the editor's, for words `px` tall:
+ * how far and which way it falls (degrees from the right, counterclockwise, as the editor's dial: below is -90), how
+ * soft, in what color and how strong.
+ * @param {{ color: string, x: number, y: number, blur: number } | null} shadow @param {number} px
+ */
+export function jianyingShadow(shadow, px) {
+  const paint = shadow && colorOf(shadow.color);
+  if (!shadow || !paint || paint.alpha <= 0 || !(px > 0)) return null;
+  const distance = Math.hypot(shadow.x, shadow.y);
+  return {
+    alpha: round(paint.alpha), content: { solid: { color: paint.color.map(round) } },
+    /* the editor's distance and softness are of the words' size: 100 as far as they are tall */
+    distance: round((distance / px) * 100), diffuse: round(Math.max(0, shadow.blur) / px / 6),
+    angle: distance > 0 ? round((Math.atan2(-shadow.y, shadow.x) * 180) / Math.PI) : -45,
+  };
+}
+
 /** @param {CaptionLook | undefined} look @param {{ width: number, height: number }} stage @param {ReadonlyMap<string, DraftFont> | undefined} fonts */
 export function jianyingCaptionStyle(look, stage, fonts) {
   const css = look?.css ?? {};

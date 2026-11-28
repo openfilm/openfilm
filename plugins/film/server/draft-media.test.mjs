@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { compactDraftPng, cropDraftPng, draftAlpha, draftCache, draftPartPath, splitDraftPng, draftRgbProfile, draftRleProfile, draftVideoCodec } from './draft-media.mjs';
+import { compactDraftPng, cropDraftPng, draftAlpha, draftCache, draftPartPath, premultiplyDraftPng, splitDraftPng, draftRgbProfile, draftRleProfile, draftVideoCodec } from './draft-media.mjs';
 import { signature } from '../lib/render-resume.mjs';
 import { keepChanges } from './exports.mjs';
 
@@ -203,3 +203,21 @@ test('an edit made during export cannot label old pixels as the new source, and 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+
+test('a draft\'s transparent picture is written premultiplied: a half-clear shadow\'s color times its alpha, opaque and clear pixels as they were, every frame kept', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-draft-premultiply-'));
+  try {
+    const file = join(dir, 'shadow.mov');
+    /* a straight-alpha red shadow at alpha 0x3a (as the browser gives a soft shadow), an opaque blue card, clear around */
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=64x32:r=30:d=1,format=rgba,drawbox=x=0:y=0:w=32:h=32:color=0xd739303a:t=fill:replace=1,drawbox=x=40:y=8:w=16:h=16:color=0x2f6bdfff:t=fill:replace=1', '-c:v', 'png', file]);
+    const clock = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]).toString();
+    await premultiplyDraftPng(file, { fps: 30, signal: new AbortController().signal });
+    const pixel = (x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', file, '-frames:v', '1', '-vf', `crop=1:1:${x}:${y},format=rgba`, '-f', 'rawvideo', '-'])];
+    /* 0xd7 × 0x3a / 255 = 48.9: what 剪映 adds onto what is under it, so the shadow darkens it as it does in Studio */
+    assert.deepEqual(pixel(10, 10), [49, 13, 11, 0x3a]);
+    assert.deepEqual(pixel(48, 16), [0x2f, 0x6b, 0xdf, 255], 'an opaque pixel keeps its color exactly');
+    assert.deepEqual(pixel(60, 2), [0, 0, 0, 0]);
+    assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]).toString(), clock);
+    assert.deepEqual(execFileSync('ls', [dir]).toString().trim().split('\n'), ['shadow.mov'], 'no file of its own left');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

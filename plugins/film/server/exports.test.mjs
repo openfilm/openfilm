@@ -1,7 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
@@ -2046,4 +2046,66 @@ test('a recording\'s other sounds (#track=) go into an editing project as files 
   const refused = await ended(exports, exports.start(project('Four', folder), { kind: 'nle', fps: 25 }));
   assert.equal(refused.status, 'failed');
   assert.match(refused.error, /"gone" \(rec\.mp4#track=4\): the file holds 3 sounds, not a sound 4/);
+});
+
+test('剪映: the library\'s lines of words are the app\'s own text (its look, its font file, its motion as keyframes); one with a glow or wrapped in its box stays a picture', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = join(scratch, 'Words');
+  const text = join(dir, 'saved', 'openfilm', 'text-text');
+  mkdirSync(text, { recursive: true });
+  cpSync(fileURLToPath(new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'))), text, { recursive: true });
+  /* a font of the project's own (Studio's font menu): the face is bold, so the app's own bold must not be added */
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  cpSync(join(text, 'fonts', 'ZCOOLKuaiLe.ttf'), join(dir, 'assets', 'Own Face.ttf'));
+  writeFileSync(join(text, 'fonts', 'own.css'), "@font-face { font-family: 'Own Face'; src: url('../../../../assets/Own Face.ttf') format('truetype'); font-weight: 900; }");
+  writeFileSync(join(dir, 'bg.html'), '<!doctype html><body style="margin:0;background:#d8ecfb"><script>window.film={duration:2,frame(){}}</script></body>');
+  const vars = (style) => JSON.stringify([{ at: ':root', style: { '--clip-length': '2s', ...style } }, { at: '.t', text: style.words ?? 'Hi 你好' }]).replace(/'/g, '&#39;');
+  writeFileSync(join(dir, 'film.html'), `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=640, height=360">
+<style>@keyframes across { from { translate: 0px 0px; } to { translate: 100px 0px; } }</style></head><body>
+<section><iframe id="title" src="saved/openfilm/text-text/text.html#t=0,2" size="300x80" style="left:20px; top:140px; animation: across 2s linear both"
+  overrides='${vars({ '--font': 'Own Face', '--size': '50vh', '--weight': '800', '--color': '#ff8800', '--stroke': '2px', '--stroke-color': '#000000', '--shadow': '0 4px 0 rgba(0,0,0,.5)', '--in': 'fade', '--in-time': '0.5s' })}'></iframe></section>
+<section><iframe id="glow" src="saved/openfilm/text-text/text.html#t=0,2" size="300x80" style="left:20px; top:20px"
+  overrides='${vars({ '--glow': 'drop-shadow(0 0 6px #fff)', words: 'Glow' })}'></iframe></section>
+<section><iframe id="wrapped" src="saved/openfilm/text-text/text.html#t=0,2" size="120x120" style="left:400px; top:20px"
+  overrides='${vars({ '--wrap': 'pre-wrap', '--size': '20vh', words: 'one two three four' })}'></iframe></section>
+<section><iframe id="bg" src="bg.html"></iframe></section>
+</body></html>`);
+  const drafts = join(scratch, 'Words drafts');
+  mkdirSync(drafts, { recursive: true });
+  const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
+  const done = await ended(exports, exports.start(project('Words', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
+  assert.equal(done.status, 'done', done.error);
+  const folder = dirname(done.out);
+  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  /* the subtitles' own track (flag 1) aside */
+  assert.deepEqual(info.tracks.filter((t) => t.type !== 'audio' && t.flag !== 1).map((t) => t.type), ['video', 'video', 'video', 'text'],
+    'the background, the line wrapped in its box and the glowing one drawn, the text over them');
+  assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['bg.mov', 'fonts', 'glow.mov', 'wrapped.mov'], 'no picture of the text');
+  assert.deepEqual(readdirSync(join(folder, 'media', 'fonts')), ['Own Face.ttf']);
+  const [segment] = info.tracks.find((t) => t.type === 'text' && t.flag === 0).segments;
+  const material = info.materials.texts.find((m) => m.id === segment.material_id);
+  const content = JSON.parse(material.content);
+  assert.equal(content.text, 'Hi 你好');
+  const [style] = content.styles;
+  assert.equal(style.bold, false, 'drawn with a bold face: no bold of the app\'s own');
+  assert.equal(style.font.path, join(folder, 'media', 'fonts', 'Own Face.ttf'));
+  assert.equal(material.font_path, style.font.path);
+  /* 50vh of an 80 px box: 40 px words on a picture 360 px short; the app's 14.4 is a tenth of it (36 px) */
+  assert.ok(Math.abs(style.size - 16) < 0.05, `size ${style.size}`);
+  assert.deepEqual(style.fill.content.solid.color.map((v) => Math.round(v * 255)), [255, 136, 0]);
+  assert.ok(Math.abs(style.strokes[0].width - 0.05) < 0.002, 'a 2 px edge on 40 px words');
+  assert.deepEqual({ ...style.shadows[0], distance: Math.round(style.shadows[0].distance) }, { alpha: 0.5, content: { solid: { color: [0, 0, 0] } }, distance: 10, diffuse: 0, angle: -90 });
+  /* across: 100 px to the right over its 2 s, a straight line: two keyframes; in over its first half second */
+  const keys = Object.fromEntries(segment.common_keyframes.map((k) => [k.property_type, k.keyframe_list]));
+  assert.deepEqual(Object.keys(keys).sort(), ['KFTypeAlpha', 'KFTypePositionX']);
+  const x = keys.KFTypePositionX;
+  assert.equal(x.length, 2);
+  assert.ok(Math.abs((x[1].values[0] - x[0].values[0]) * 320 - 100 * (x[1].time_offset - x[0].time_offset) / 2e6) < 0.5, 'moves as the film does');
+  /* the middle of its 300 × 80 box at (20, 140) on a 640 × 360 picture, at its first shown frame; without keyframes,
+     where it is most of the time (its middle, moving steadily) */
+  assert.ok(Math.abs(x[0].values[0] - ((20 + 150 + 100 * segment.target_timerange.start / 2e6) / 320 - 1)) < 0.01, `x ${x[0].values[0]}`);
+  assert.ok(segment.clip.transform.x > x[0].values[0] && segment.clip.transform.x < x[1].values[0]);
+  assert.equal(segment.clip.alpha, 1, 'shown, as most of its frames are');
+  assert.ok(Math.abs(segment.clip.transform.y - (1 - 180 / 180)) < 0.02, `y ${segment.clip.transform.y}`);
+  assert.ok(segment.target_timerange.start > 0 && segment.target_timerange.start <= 40_000, 'from its first frame that shows');
+  assert.equal(keys.KFTypeAlpha.at(-1).values[0], 1);
 });

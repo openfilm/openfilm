@@ -89,9 +89,10 @@ import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { markHevcStraightAlpha } from './hevc-alpha.mjs';
-import { frameSpan, NLE_FPS, nleFps, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
+import { frameSpan, NLE_FPS, nleFps, nleRate, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
 import { draftsRoot, jianyingClipLook, jianyingDraft } from './jianying.mjs';
 import { captionNeedsRendering, jianyingCaptionFonts } from './jianying-captions.mjs';
+import { freeName, isTextClipSrc, jianyingText, sampleTextPage } from './draft-texts.mjs';
 import { slidesPdf, writePptx } from './slides.mjs';
 import { subtitlesForExport } from './captions.mjs';
 import { coverAsFirstFrame } from './covers.mjs';
@@ -108,7 +109,7 @@ import { PROJECT_PARTS, TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { filesOf, projectShares } from 'openfilm/kernel/project-folder';
 import { exportsRoot } from 'openfilm/kernel/locations';
 import { recordProblem } from 'openfilm/problems';
-import { compactDraftPng, cropDraftPng, draftCache, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, draftVideoCodec, splitDraftPng } from './draft-media.mjs';
+import { compactDraftPng, cropDraftPng, draftCache, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, draftVideoCodec, premultiplyDraftPng, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
 import { staticCaptionFrames } from './draft-captions.mjs';
 import { postprocessingLimit, workGate } from './work-gate.mjs';
 
@@ -882,10 +883,11 @@ function tempo(speed) {
  * A source an editor can't read, made into one it can: video → ProRes 422 HQ, or with its alpha the export's alpha
  * codec (PNG, ProRes 4444 or HEVC with alpha); sound → 48 kHz WAV (`segment`: only those source seconds, at that
  * speed, exactly `seconds` long). `video`: the picture's size and rate, which HEVC's bitrate follows.
+ * `premultiplied`: a PNG's color multiplied by its alpha, as a 剪映 or CapCut draft's (draft-media.mjs premultiplyDraftPng).
  * @param {Extract<import('./nle.mjs').NleMediaJob, { kind: 'transcode' }>} make @param {string} out @param {AbortSignal} signal
- * @param {{ w: number, h: number, fps?: number }} [video]
+ * @param {{ w: number, h: number, fps?: number }} [video] @param {boolean} [premultiplied]
  */
-async function transcode(make, out, signal, video) {
+async function transcode(make, out, signal, video, premultiplied = false) {
   if (make.to === 'wav') {
     const seg = make.segment;
     /* the part is cut from the source before its speed changes, as the film's mix cuts it (after the -i, -ss and -t
@@ -904,7 +906,7 @@ async function transcode(make, out, signal, video) {
   await onTheChip(chip, async (encoder, decoding) => {
     const own = prores ? null : encoding('png', 'master', video ?? { w: 1920, h: 1080 }, video?.fps ?? 30, have).format;
     const { video: codec, pix } = own ? { video: own.video, pix: /** @type {{ pix: string }} */ (/** @type {unknown} */ (own)).pix } : proresOptions(encoder ?? 'prores_ks', alpha);
-    const tail = ['-map', '0:v:0', '-map', '0:a?', '-vf', pix, ...codec, '-c:a', 'pcm_s16le', '-ar', '48000', out];
+    const tail = ['-map', '0:v:0', '-map', '0:a?', '-vf', own && premultiplied ? `${pix},${await premultiplyFilter()}` : pix, ...codec, '-c:a', 'pcm_s16le', '-ar', '48000', out];
     /* VP9's alpha is a side channel ffmpeg's own decoder drops: libvpx reads it */
     if (alpha) {
       try { await run(['-c:v', 'libvpx-vp9', '-i', make.from, ...tail], signal); return; } catch (e) { if (signal.aborted) throw e; }
@@ -1582,6 +1584,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     try {
       await mkdir(scratch, { recursive: true });
       await filmElsewhere(root, scratch, { stage: doc.stage, tracks: doc.tracks.map((t) => ({ clips: t.clips })) }, markup);
+      const rate = nleRate(fps);
+      /** @type {Map<string, { look: import('./draft-texts.mjs').TextLook | { reason: string }, seconds: number[] }>} */
+      const textLooks = new Map();
       const probe = await open(scratch, { root });
       /** @type {{ id: string, at: number, end: number, from: number, to: number, speed: number, native: number | null, w: number | null, h: number | null,
        * hasEffect: boolean, draftStyle: import('./jianying.mjs').DraftStyle | null, plainSurface: boolean, fit: string | null, position: string | null, animationTiming?: { durations: number[], delays: number[] } }[]} */
@@ -1614,6 +1619,19 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             native: Number.isFinite(c.native) ? c.native : null, w: c.nw ?? null, h: c.nh ?? null,
             ...(timing && [...timing.durations, ...timing.delays].every(Number.isFinite) ? { animationTiming: timing } : {}) };
         }));
+        /* a draft's lines of words, read where each shows (its page open then), frame by frame on the draft's rate:
+           the editor's own text when it can hold their look (draft-texts.mjs), else drawn as every page is */
+        if (app) for (const row of doc.tracks.flatMap((t) => t.clips)) {
+          const c = loaded.find((x) => x.id === row.id);
+          if (!c || kindOf(row) !== 'page' || !isTextClipSrc(row.src) || row.reverse || !(c.speed > 0) || !(c.end > c.at)) continue;
+          signal.throwIfAborted();
+          const span = frameSpan(c.at, c.end, rate);
+          const seconds = Array.from({ length: Math.max(0, span.end - span.start) }, (_, i) => Math.min(c.end - c.at, Math.max(0, (span.start + i) / rate.fps - c.at)));
+          if (!seconds.length) continue;
+          await probe.film.seek((c.at + c.end) / 2);
+          const look = await probe.film.page.evaluate(sampleTextPage, { id: row.id, times: seconds, pageTimes: seconds.map((s) => c.from + s * c.speed) });
+          textLooks.set(row.id, { look, seconds });
+        }
       } finally {
         await probe.close();
       }
@@ -1635,6 +1653,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const pictures = [];
       /** @type {import('./nle.mjs').NleSound[]} */
       const sounds = [];
+      /** @type {import('./jianying.mjs').JianyingText[]} */
+      const texts = [];
+      /** @type {Map<string, string>} a project font the texts use, by its path: its name in the draft's media/fonts */
+      const textFonts = new Map();
       let duration = 0;
       for (const [ti, track] of doc.tracks.entries()) {
         for (const row of track.clips) {
@@ -1647,6 +1669,25 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const heard = !track.muted && !track.hidden && !row.disabled && volume > 0;
           const fade = fittedFade(clipFade(row), c.end - c.at);
           if (!track.hidden) duration = Math.max(duration, c.end);
+          /* a line of words the editor's text can hold: that text, not a picture (its project font beside the media) */
+          const read = textLooks.get(row.id);
+          const text = read && !('reason' in read.look) ? await jianyingText(read.look, { stage: doc.stage, seconds: read.seconds, length: c.end - c.at, fade,
+            fontFile: (url) => {
+              const at = new URL(url);
+              return at.origin === probeUrl.origin ? inProject(root, decodeURIComponent(at.pathname.slice(1))) : null;
+            } }) : null;
+          if (text) {
+            const span = frameSpan(c.at, c.end, rate);
+            let font = text.font;
+            if (font && text.ownFont) {
+              const name = textFonts.get(font.path) ?? freeName(basename(font.path), new Set(textFonts.values()));
+              textFonts.set(font.path, name);
+              font = { name: font.name, path: join(final, 'media', 'fonts', name) };
+            }
+            texts.push({ track: ti, start: span.start + text.motion.from, end: span.start + text.motion.to, visible: !track.hidden && !row.disabled,
+              words: text.words, look: { css: text.css }, ...(font ? { font } : {}), shadow: text.shadow, place: text.motion.place, keys: text.motion.keys });
+            continue;
+          }
           if (kind !== 'sound') {
             /** @type {import('./nle.mjs').SourceFacts | null} */
             const probed = kind === 'page' ? null : await factsOf(path);
@@ -1713,7 +1754,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           }
         }
       }
-      if (!pictures.length && !sounds.length) throw new ExportError('the film is empty');
+      if (!pictures.length && !sounds.length && !texts.length) throw new ExportError('the film is empty');
 
       /* The browser remains the authority for caption layouts, project fonts and effects a native text cannot draw.
          Keep the words as a disabled native track, alongside the separate transparent appearance layer. */
@@ -1928,6 +1969,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             const compact = await keepChanges(staged(file), stop.signal, await draftVideoCodec(staged(file), stop.signal));
             analysis = await cropDraftPng(staged(file), { ...doc.stage, frames: compact.kept, fps: timeline.rate.fps }, stop.signal, keepChanges);
             restoreCrop(file, analysis.crop);
+            /* the editor draws a video's color as multiplied by its alpha (draft-media.mjs premultiplyDraftPng) */
+            if (analysis.spans.some((s) => !s.opaque)) await premultiplyDraftPng(staged(file), { fps: timeline.rate.fps, signal: stop.signal });
             const placements = timeline.video.flatMap((t) => t.clips).filter((c) => c.fileId === file.id);
             const collisions = Array.from({ length: 15 }, (_, i) => draftPartPath(file.path, `.part-${i + 1}`).normalize('NFD').toLowerCase());
             if (rgbProfile && p.kind === 'page' && !analysis.crop && placements.length === 1 && placements[0].in === 0 && !placements[0].speed
@@ -2008,7 +2051,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             browser ??= await launch();
             await rasterize(browser, make.from, make.w, make.h, to);
           } else if (make.kind === 'transcode') {
-            await transcode(make, to, signal, file.video);
+            await transcode(make, to, signal, file.video, Boolean(app));
             // Full video conversions can retain timecode; use the produced file's metadata, not the original's.
             if (!app && !fcp && file.video && !make.segment) file.timecode = (await probeSource(to)).timecode;
           }
@@ -2035,9 +2078,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         'Clips with effects use rendered media for the timeline range, with the complete original video kept separately.', '',
       ].join('\n'), 'utf8');
       if (app) {
+        /* the project fonts its texts are in, beside its media (the draft names them where it will be) */
+        if (textFonts.size) await mkdir(join(staging, 'media', 'fonts'), { recursive: true });
+        for (const [from, name] of textFonts) await cloneFile(from, join(staging, 'media', 'fonts', name));
         /* the app on Windows reads draft_content.json, on a Mac draft_info.json: the same draft in both */
         /* the subtitles' language: a translation shown alone is in its own; else told from the words (jianying.mjs) */
-        const draft = jianyingDraft(timeline, { app, name: basename(final), folder: final, root: dir, cues, fonts, captionBackup,
+        const draft = jianyingDraft(timeline, { app, name: basename(final), folder: final, root: dir, cues, fonts, captionBackup, texts,
           language: shown?.bilingual ? null : shown?.language });
         const info = JSON.stringify(draft.info);
         await writeFile(join(staging, 'draft_info.json'), info, 'utf8');

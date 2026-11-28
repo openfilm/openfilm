@@ -19,6 +19,9 @@
  *   · Footage keeps its own sound: the sound clip linked to it in the plan becomes the video clip's level, so nothing
  *     plays twice. Other sounds are audio clips, their fades 剪映's own fades.
  *   · A hidden track's clips come hidden, a muted track's sounds muted, one click from back on.
+ *   · A line of words of the library (its text component) is the app's own text on a text track, layered among the
+ *     pictures as in the film, typed into there: its look and its motion as draft-texts.mjs reads them, the motion as
+ *     keyframes of its place, size, turn and opacity.
  *   · Subtitles are the app's own subtitles, not text clips beside them: a subtitle track (`flag` 1), each line a
  *     `subtitle` material of one subtitle task (`config.subtitle_taskinfo`), as its recognized subtitles are, so the
  *     app lists, restyles and edits them together. White with a dark edge, low in the picture.
@@ -30,7 +33,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
-import { ownLook } from './nle.mjs';
+import { allocateLanes, ownLook } from './nle.mjs';
 import { captionPosition, jianyingCaptionStyle } from './jianying-captions.mjs';
 
 /**
@@ -39,6 +42,12 @@ import { captionPosition, jianyingCaptionStyle } from './jianying-captions.mjs';
  * @typedef {import('./nle.mjs').NleFile} NleFile
  * @typedef {import('./nle.mjs').DraftClipLook} DraftClipLook
  * @typedef {{ text: string, startMs: number, durMs: number, draftLook?: import('./jianying-captions.mjs').CaptionLook }} JianyingCue
+ * @typedef {{ track: number, start: number, end: number, visible: boolean, words: string,
+ *   look: { css: Record<string, string> }, font?: import('./jianying-captions.mjs').DraftFont,
+ *   shadow: ReturnType<typeof import('./jianying-captions.mjs').jianyingShadow>,
+ *   place: import('./draft-texts.mjs').TextPlace, keys: import('./draft-texts.mjs').TextKeys[] }} JianyingText
+ *   A line of words as the editor's text: its film track (layered as the film's pictures are), its frames on the plan's
+ *   rate, its words and their look (as a caption's CSS, see jianyingCaptionStyle), its place and keyframes (draft-texts.mjs)
  */
 
 /** @typedef {'jianying' | 'capcut'} DraftApp */
@@ -162,7 +171,8 @@ const round6 = (/** @type {number} */ n) => { const r = Math.round(n * 1e6) / 1e
  * folder `root`.
  * @param {NleTimeline} timeline
  * @param {{ app?: DraftApp, name: string, folder: string, root: string, cues?: readonly JianyingCue[], language?: string | null,
- *   fonts?: ReadonlyMap<string, import('./jianying-captions.mjs').DraftFont>, captionBackup?: boolean, now?: number }} opts
+ *   fonts?: ReadonlyMap<string, import('./jianying-captions.mjs').DraftFont>, captionBackup?: boolean, now?: number,
+ *   texts?: readonly JianyingText[] }} opts
  */
 export function jianyingDraft(timeline, opts) {
   const platform = PLATFORM[opts.app ?? 'jianying'];
@@ -301,10 +311,10 @@ export function jianyingDraft(timeline, opts) {
     }
   }
 
-  /* pictures: the plan's first track is the bottom one, as 剪映's first video track (its main track) is */
-  for (const t of timeline.video) {
-    const index = renderIndex++;
-    tracks.push({
+  /* pictures and lines of words, layered as in the film: the plan's first track is the bottom one, as 剪映's first
+     video track (its main track) is; a film track's words over its pictures */
+  /** @type {{ order: number, write: (index: number) => Record<string, any> }[]} */
+  const layers = timeline.video.map((t, i) => ({ order: t.sourceTrack ?? timeline.video.length - i, write: (/** @type {number} */ index) => ({
       attribute: 0, flag: 0, id: hex(), is_default_name: false, name: t.name, type: 'video',
       segments: t.clips.map((c) => {
         const file = /** @type {NleFile} */ (files.get(c.fileId));
@@ -328,8 +338,45 @@ export function jianyingDraft(timeline, opts) {
           hdr_settings: { intensity: 1, mode: 1, nits: 1000 }, render_index: index,
         });
       }),
-    });
+    }) }));
+
+  /* lines of words: the editor's own text, typed into there; a film track's overlapping ones on tracks of their own */
+  const texts = opts.texts ?? [];
+  for (const order of [...new Set(texts.map((t) => t.track))]) {
+    const items = texts.filter((t) => t.track === order).sort((a, b) => a.start - b.start);
+    const lanes = allocateLanes(items);
+    const count = Math.max(0, ...lanes) + 1;
+    for (let lane = 0; lane < count; lane++) {
+      const own = items.filter((_, i) => lanes[i] === lane);
+      layers.push({ order, write: (index) => ({
+        attribute: 0, flag: 0, id: hex(), is_default_name: false, name: `Text ${order + 1}${count > 1 ? ` (${lane + 1})` : ''}`, type: 'text',
+        segments: own.map((t) => {
+          const id = hex();
+          const { glyph, material: style } = jianyingCaptionStyle(t.look, timeline, t.font ? new Map([[t.look.css['font-family'], t.font]]) : undefined);
+          materials.texts.push({
+            id, type: 'text', typesetting: 0, line_spacing: 0.02, line_feed: 1, line_max_width: 0.82, force_apply_line_max_width: false,
+            global_alpha: 1, ...style, check_flag: style.check_flag | (t.shadow ? 32 : 0),
+            content: JSON.stringify({ styles: [{ range: [0, [...t.words].length], ...glyph, ...(t.shadow ? { shadows: [t.shadow] } : {}) }], text: t.words }),
+          });
+          return segment({
+            material_id: id, target_timerange: span(t.start, t.end), source_timerange: null, extra_material_refs: [],
+            clip: clipSettings(t.place.scale, t.place.x, t.place.y, { opacity: t.place.alpha, rotation: t.place.rotation }), visible: t.visible,
+            uniform_scale: { on: true, value: 1 }, render_index: index,
+            /* the keyframes' times from the clip's start, on the plan's rate as its edges are */
+            common_keyframes: t.keys.map((k) => ({
+              id: hex(), material_id: '', property_type: k.property,
+              keyframe_list: k.points.map(([frame, value]) => ({
+                curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
+                time_offset: us(t.start + frame) - us(t.start), values: [value],
+              })),
+            })),
+          });
+        }),
+      }) });
+    }
   }
+  layers.sort((a, b) => b.order - a.order);
+  for (const layer of layers) tracks.push(layer.write(renderIndex++));
 
   /* sounds: footage's own are already its picture's */
   for (const t of timeline.audio) {

@@ -210,3 +210,51 @@ test('subtitles in the language shown: a translation picked is its own, Latin wo
   assert.equal(lang({}), 'en-US');
   assert.deepEqual(jianyingDraft(plan(), { name: 'Film', folder: '/d/Film', root: '/d' }).info.config.subtitle_taskinfo, []);
 });
+
+test('lines of words: the app\'s own text, layered among the pictures as in the film, with keyframes from the clip\'s start', () => {
+  /* the film's first track (on top) is a line of words; under it the page; the footage under both */
+  const texts = [
+    { track: 0, start: 15, end: 45, visible: true, words: '你好\nworld',
+      look: { css: { 'font-family': 'Douyin Sans', 'font-size': '108px', 'font-weight': '400', color: 'rgb(245, 168, 28)', 'letter-spacing': '0.05',
+        'text-align': 'center', '-webkit-text-stroke-width': '0.04', '-webkit-text-stroke-color': 'rgb(107, 51, 0)' } },
+      font: { name: 'Douyin Sans', path: '/drafts/Film/media/fonts/Douyin.ttf' },
+      shadow: { alpha: 0.18, content: { solid: { color: [0.42, 0.2, 0] } }, distance: 5, diffuse: 0, angle: -90 },
+      place: { x: 0, y: 0.5, scale: 0.9, rotation: -2, alpha: 0 },
+      keys: [{ property: /** @type {const} */ ('KFTypeAlpha'), points: [[0, 0], [3, 1]] }] },
+    { track: 0, start: 50, end: 60, visible: false, words: 'hidden', look: { css: { 'font-size': '54px' } }, shadow: null,
+      place: { x: 0, y: 0, scale: 1, rotation: 0, alpha: 1 }, keys: [] },
+  ];
+  const plan = planNleTimeline({
+    stage: { w: 1080, h: 1920 }, duration: 2,
+    pictures: [
+      { id: 'card', kind: 'page', src: 'card.html', path: '/p/card.html', at: 0, end: 2, from: 0, speed: 1, track: 1, hidden: false, facts: null },
+      { id: 'shot', kind: 'video', src: 'a.mp4', path: '/p/a.mp4', at: 0, end: 2, from: 0, speed: 1, track: 2, hidden: false, facts: { ...facts, w: 1080, h: 1920 } },
+    ],
+    sounds: [],
+  }, { title: 'Film', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/drafts/Film/media', editable: true });
+  const { info } = jianyingDraft(plan, { name: 'Film', folder: '/drafts/Film', root: '/drafts', texts });
+  assert.deepEqual(info.tracks.map((t) => t.type), ['video', 'video', 'text'], 'the footage, the page over it, the words over both');
+  assert.deepEqual(info.tracks.map((t) => t.segments[0].render_index), [0, 1, 2]);
+  const [shown, hidden] = info.tracks[2].segments;
+  assert.deepEqual(shown.target_timerange, { start: 500_000, duration: 1_000_000 });
+  assert.equal(shown.source_timerange, null);
+  assert.equal(hidden.visible, false, 'a hidden line comes hidden');
+  assert.deepEqual(shown.clip, { alpha: 0, flip: { horizontal: false, vertical: false }, rotation: -2, scale: { x: 0.9, y: 0.9 }, transform: { x: 0, y: 0.5 } });
+  assert.deepEqual(shown.common_keyframes.map((k) => [k.property_type, k.keyframe_list.map((p) => [p.time_offset, p.values])]),
+    [['KFTypeAlpha', [[0, [0]], [100_000, [1]]]]], 'microseconds from the clip\'s start');
+  const material = info.materials.texts.find((m) => m.id === shown.material_id);
+  assert.equal(material.type, 'text');
+  assert.equal(material.check_flag, 7 | 8 | 32, 'a fill, an edge, a shadow');
+  assert.equal(material.font_path, '/drafts/Film/media/fonts/Douyin.ttf');
+  assert.equal(material.letter_spacing, 0.05);
+  const content = JSON.parse(material.content);
+  assert.equal(content.text, '你好\nworld');
+  const [style] = content.styles;
+  assert.deepEqual(style.range, [0, 8]);
+  assert.equal(style.size, 14.4, '108 px on a 1080-wide picture: a tenth of its short edge');
+  assert.equal(style.bold, false);
+  assert.deepEqual(style.font, { id: '', path: '/drafts/Film/media/fonts/Douyin.ttf' });
+  assert.deepEqual(style.strokes, [{ width: 0.04, content: { render_type: 'solid', solid: { alpha: 1, color: [107 / 255, 51 / 255, 0] } } }]);
+  assert.deepEqual(style.shadows, [texts[0].shadow]);
+  assert.deepEqual(style.fill.content.solid, { alpha: 1, color: [245 / 255, 168 / 255, 28 / 255] });
+});

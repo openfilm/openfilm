@@ -448,7 +448,7 @@ export function planNleTimeline(film, opts) {
     const count = Math.max(0, ...lanes) + 1;
     for (let lane = 0; lane < count; lane++) {
       const clips = items.filter((_, i) => lanes[i] === lane).map((v) => v.clip);
-      video.push({ name: `Track ${index + 1}${count > 1 ? ` (${lane + 1})` : ''}`, enabled: clips.some((c) => c.enabled), clips });
+      video.push({ name: `Track ${index + 1}${count > 1 ? ` (${lane + 1})` : ''}`, enabled: clips.some((c) => c.enabled), clips, sourceTrack: index });
     }
   }
 
