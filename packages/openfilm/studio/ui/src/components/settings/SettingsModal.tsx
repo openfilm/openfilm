@@ -6,16 +6,11 @@
  * foot of the nav, quietly, where OpenFilm lives: its code, the examples and the website.
  */
 import React from 'react';
-import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft, Puzzle } from 'lucide-react';
+import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
-import { usePartsBy } from '@/studio/parts';
-import { useKeyTable } from '@/lib/keymap-store';
-import type { Plugin } from '@/lib/plugins';
-import { usePluginPages } from './plugin-pages';
-import { PLUGIN_ICONS } from '../WorkbenchMark';
-import { inLanguage } from '../SkillPage';
+
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
 import { api, type StudioPrefs, type StudioVersion } from '@/api';
@@ -23,20 +18,23 @@ import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
 import { SettingsSelect } from './SettingsSelect';
-import { PluginKeys, ShortcutsSection, useHasKeys } from './ShortcutsSection';
+import { ShortcutsSection } from './ShortcutsSection';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
 import { StorageGroup, StorageEntry } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
 
-/** A page of Settings: OpenFilm's own, or a plugin's (`plugin:<its id>`: what it and the libraries it builds on set, and its keys). */
-type OwnSection = 'general' | 'agents' | 'models' | 'shortcuts' | 'developer';
-export type SettingsSection = OwnSection | `plugin:${string}`;
+/**
+ * A page of Settings: OpenFilm's own only. A plugin's settings are its own, opened from its toolbar at the top bar's
+ * right (components/settings/PluginSettings), never mixed in here.
+ */
+export type SettingsSection = 'general' | 'agents' | 'models' | 'shortcuts' | 'developer';
+type OwnSection = SettingsSection;
 
-/* the nav, in groups: OpenFilm's own, each plugin's, then help (Agents only inside an app with a chat: lib/host.ts
-   `agents`; Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this
-   module has run (a build split into several files) */
+/* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
+   Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
+   has run (a build split into several files) */
 const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
   { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'shortcuts'] },
   { group: 'help', sections: ['developer'] },
@@ -88,39 +86,18 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
 
   React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSub(null); setQuery(''); } }, [open, opening]);
 
-  /* the plugins' pages, and what each is called and found by: its name and its keys' names */
-  const pluginPages = usePluginPages();
-  const keyTable = useKeyTable();
-  const titleOf = (p: Plugin) => inLanguage(p.title, language) ?? p.id;
-  const pageOf = (id: SettingsSection) => (id.startsWith('plugin:') ? pluginPages.find((p) => `plugin:${p.id}` === id) ?? null : null);
-  const nameOf = (id: SettingsSection) => { const p = pageOf(id); return p ? titleOf(p) : t(`settings.sections.${id}`); };
+  const nameOf = (id: SettingsSection) => t(`settings.sections.${id}`);
 
   /* the sections a search finds: by their names and by every phrase on them */
-  const words = React.useMemo(() => ({
-    ...Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
-      id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
-    ])),
-    ...Object.fromEntries(pluginPages.map((p) => [`plugin:${p.id}`, [
-      ...Object.values(p.title ?? {}), inLanguage(p.summary, language) ?? '',
-      ...keyTable.actions.filter((a) => a.owner === p.id).map((a) => inLanguage(a.title, language) ?? ''),
-    ].join('\n').toLowerCase()])),
-  }) as Record<string, string>, [t, language, pluginPages, keyTable]);
+  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
+    id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
+  ])) as Record<SettingsSection, string>, [t, language]);
   const needle = query.trim().toLowerCase();
-  const nav = [
-    ...ownNav().slice(0, 1),
-    { group: 'plugins' as const, sections: pluginPages.map((p) => `plugin:${p.id}` as SettingsSection) },
-    ...ownNav().slice(1),
-  ].map((group) => ({ ...group, sections: (group.sections as SettingsSection[]).filter((id) => !needle || words[id]?.includes(needle)) }))
+  const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
     .filter((group) => group.sections.length > 0);
   const found = nav.flatMap((group) => group.sections);
   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
-  const showingPlugin = showing ? pageOf(showing) : null;
-  const iconOf = (id: SettingsSection) => {
-    const p = pageOf(id);
-    if (!p) return SECTION_ICON[id as OwnSection];
-    const Icon = (p.icon && PLUGIN_ICONS[p.icon]) || Puzzle;
-    return <Icon size={18} strokeWidth={1.75} />;
-  };
+  const iconOf = (id: SettingsSection) => SECTION_ICON[id];
 
   if (!open) return null;
 
@@ -130,7 +107,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
         <>
           <LargeDialogSearch ref={search} value={query} onChange={setQuery} placeholder={t('settings.search')} />
           {nav.map((group) => (
-            <LargeDialogGroup key={group.group} title={t(group.group === 'help' ? 'settings.groups.help' : group.group === 'plugins' ? 'settings.groups.plugins' : 'settings.title')}>
+            <LargeDialogGroup key={group.group} title={t(group.group === 'help' ? 'settings.groups.help' : 'settings.title')}>
               {group.sections.map((id) => (
                 <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={iconOf(id)}>
                   {nameOf(id)}
@@ -164,7 +141,6 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
         {showing === 'models' && <ModelsSection />}
         {showing === 'developer' && <DeveloperSection />}
         {showing === 'shortcuts' && <ShortcutsSection />}
-        {showingPlugin && <PluginSection key={showingPlugin.id} plugin={showingPlugin} onScheme={() => setSection('shortcuts')} />}
       </LargeDialogPage>
     </LargeDialog>
   );
@@ -489,23 +465,6 @@ function DeveloperSection() {
           />
         </SettingsGroup>
       ) : null}
-    </SettingsPage>
-  );
-}
-
-/**
- * A plugin's own page: what it sets (studio/parts `settings`), and what each library it builds on sets on its behalf
- * (the film's playback, on Cut's), then its keys (`onScheme`: Keyboard shortcuts shown, where the scheme is chosen).
- */
-function PluginSection({ plugin, onScheme }: { plugin: Plugin; onScheme: () => void }) {
-  const language = useLanguage();
-  const parts = usePartsBy('settings');
-  const hasKeys = useHasKeys(plugin.id);
-  const own = [plugin.id, ...(plugin.requires ?? [])].flatMap((id) => { const Part = parts.get(id); return Part ? [{ id, Part }] : []; });
-  return (
-    <SettingsPage note={inLanguage(plugin.summary, language)}>
-      {own.map(({ id, Part }) => <Part key={id} />)}
-      {hasKeys ? <PluginKeys plugin={plugin.id} onScheme={onScheme} /> : null}
     </SettingsPage>
   );
 }

@@ -1732,13 +1732,9 @@ export const es: Words = {
       words: 'Prompt',
     },
   },
-  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
-  pluginsBar: {
-    title: "Plugins",
-    pin: "Fijar en la barra",
-    unpin: "Quitar de la barra",
-    settings: "Ajustes",
-    manage: "Gestionar plugins…",
+  /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
+  pluginSettings: {
+    title: "Ajustes de {name}",
   },
   record: {
     start: 'Grabar audio',
@@ -1869,7 +1865,6 @@ export const es: Words = {
     noResults: 'Ningún ajuste coincide',
     groups: {
       help: 'Ayuda',
-      plugins: "Plugins",
     },
     links: {
       github: 'GitHub',

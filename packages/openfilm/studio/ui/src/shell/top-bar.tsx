@@ -8,14 +8,14 @@
  * What a workbench has on the bar it gives through the wiring (shell/frame `topBar`): its own buttons, drawn before
  * the switch, what it knows of the film for the project's card, and the picture at the playhead made the cover.
  * Without it the bar has the page's parts alone, the card says what the project says of itself, and no cover is made
- * from a frame. Any plugin's element puts buttons of its own there too (openfilm/studio `topBar`): on the bar once the
- * person pins them, and always in the plugins' menu at the bar's right, with each plugin's Settings
- * (components/PluginsBar). The desktop project navigator opens from the corner of the title bar, the steps back and
+ * from a frame. Beside the workbench's buttons, its plugin's own settings (components/settings/PluginSettings: only that
+ * plugin's, never mixed into OpenFilm's Settings). Any plugin's element puts buttons of its own there too, as a list
+ * the bar draws (openfilm/studio `topBar`), after the edit's. The desktop project navigator opens from the corner of the title bar, the steps back and
  * on through the sidebar's pages beside its button.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { MonitorDown } from 'lucide-react';
+import { MonitorDown, Puzzle, Settings } from 'lucide-react';
 import { api, ApiError, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -36,9 +36,10 @@ import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
-import { usePluginWords } from '@/components/library/PluginsPane';
+import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
-import { PinnedTools, PluginsMenu } from '@/components/PluginsBar';
+import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
+import { closePluginSettings, openPluginSettings, usePluginSettingsOpen } from '@/lib/plugin-settings';
 import { useWorkbenchGuide, WorkbenchGuide } from '@/components/WorkbenchGuide';
 import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { ProjectTabs } from '@/components/ProjectTabs';
@@ -46,6 +47,7 @@ import tabStyles from '@/components/ProjectTabs.module.css';
 import { ProjectTitle } from '@/components/ProjectTitle';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { useSettings } from '@/components/settings/use-settings';
+import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
 import { shortcutHint } from '@/lib/shortcut-hint';
@@ -144,6 +146,19 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const words = usePluginWords();
   /* two workbenches to pick from: one button names the one shown, and goes to the other */
   const shownPlugin = benchPlugins.find((p) => p.workbench === nowShown), otherPlugin = benchPlugins.find((p) => p.workbench !== nowShown);
+  /* the shown plugin's own settings: a button of its toolbar, opening a window of only its settings */
+  const settingsOf = usePluginSettingsOpen();
+  const hasSettings = useHasSettings(shownPlugin);
+  const settingsPlugin = settingsOf ? benchPlugins.find((p) => p.id === settingsOf) ?? null : null;
+  const pluginSettingsLabel = shownPlugin ? t('pluginSettings.title').replace('{name}', words(shownPlugin).title) : '';
+  const pluginSettingsButton = shownPlugin && hasSettings ? (
+    <Tooltip label={pluginSettingsLabel} side="bottom">
+      <button type="button" aria-label={pluginSettingsLabel} aria-haspopup="dialog" aria-expanded={settingsOf === shownPlugin.id} data-plugin-settings={shownPlugin.id}
+        onClick={() => openPluginSettings(shownPlugin.id)} className={TOP_BTN}>
+        <Settings size={16} />
+      </button>
+    </Tooltip>
+  ) : null;
   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
     facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
@@ -152,6 +167,8 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
   const dialogs = <>
     {history.over}
+    {settingsPlugin ? <PluginSettingsDialog plugin={settingsPlugin} onClose={closePluginSettings}
+      onScheme={() => { closePluginSettings(); setSettingsOpen('shortcuts'); }} /> : null}
     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
   </>;
   if (navigation) {
@@ -166,7 +183,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
           {!picking && <LayoutMenu frame={frame} className={TOP_BTN} />}
           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
           {history.button}
-          {!picking && <>{bar?.tools}<PinnedTools /><PluginsMenu onSettings={setSettingsOpen} /></>}
+          {!picking && <>{bar?.tools}{pluginSettingsButton}<PluginTools /></>}
         </div>
       </DesktopHeader>
       {dialogs}
@@ -204,9 +221,10 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
         {history.button}
         {/* the workbench's own: for the edit its export (the canvas has its own bars) */}
         {bar?.tools}
-        {/* the buttons of the plugins the person pinned (openfilm/studio topBar), then every plugin's, in its menu */}
-        <PinnedTools />
-        <PluginsMenu onSettings={setSettingsOpen} />
+        {/* the shown plugin's own settings, beside its buttons */}
+        {pluginSettingsButton}
+        {/* the buttons plugins put on the bar (openfilm/studio topBar) */}
+        <PluginTools />
         {/* the workbench in the panes' place: with more than two, the one shown by its name, opening the menu of them;
             with two (the edit and the canvas), the one shown, and a click for the other */}
         {pickBench && nowShown ? <ModeSwitcher now={nowShown} plugins={benchPlugins} onPick={showWorkbench} onGuide={guide.open} disabled={layoutEditing} />
@@ -222,6 +240,24 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     {/* the version history's window, put over the page (on the document's body) */}
     {dialogs}
   </>);
+}
+
+/** The buttons plugins put on the top bar (studio/hub `topBarTools`), drawn as the bar's own: an icon, or a few words. */
+function PluginTools() {
+  const tools = React.useSyncExternalStore(topBarTools.subscribe, topBarTools.get);
+  return [...tools].flatMap(([owner, list]) => list.map((tool) => {
+    const Icon = tool.icon ? PLUGIN_ICONS[tool.icon] ?? Puzzle : null;
+    return (
+      <Tooltip key={`${owner}\u0000${tool.id}`} label={tool.label} side="bottom">
+        <button type="button" aria-label={tool.label} aria-pressed={tool.pressed} disabled={tool.disabled} data-plugin-tool={`${owner}:${tool.id}`} onClick={() => tool.onClick()}
+          className={tool.text ? `flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-50 ${tool.pressed ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`
+            : `${TOP_BTN} disabled:opacity-50 ${tool.pressed ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
+          {Icon ? <Icon size={tool.text ? 14 : 16} /> : null}
+          {tool.text ?? (Icon ? null : tool.label)}
+        </button>
+      </Tooltip>
+    );
+  }));
 }
 
 /** how far the docked sidebar's steps back and on start from the sidebar's right edge: their 54px and 10px of margin */

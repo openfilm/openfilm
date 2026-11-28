@@ -1737,13 +1737,9 @@ export const en = {
       words: 'Prompt',
     },
   },
-  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
-  pluginsBar: {
-    title: "Plugins",
-    pin: "Pin to the toolbar",
-    unpin: "Unpin from the toolbar",
-    settings: "Settings",
-    manage: "Manage plugins…",
+  /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
+  pluginSettings: {
+    title: "{name} settings",
   },
   record: {
     start: 'Record audio',
@@ -1896,7 +1892,6 @@ export const en = {
     noResults: 'No settings match',
     groups: {
       help: 'Help',
-      plugins: "Plugins",
     },
     links: {
       github: 'GitHub',

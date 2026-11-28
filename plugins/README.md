@@ -65,9 +65,9 @@ project (`.openfilm/`) that go with the project when it is shared to the Communi
 library's settings and subtitles' look, the canvas's boards); the rest of that folder (the project's id, its history,
 its conversations, caches) never does.
 
-A plugin's keyboard shortcuts are its manifest's too (`shortcuts`), shown on the plugin's own page of Settings without
-loading its code (Settings › Keyboard shortcuts holds OpenFilm's own and the scheme every key comes from), and a plugin
-turned off takes its keys with it: `tabs` of its own, listed by `order` beside the
+A plugin's keyboard shortcuts are its manifest's too (`shortcuts`), shown in the plugin's own settings (its button at
+the top bar's right), never in OpenFilm's Settings, whose Keyboard shortcuts holds OpenFilm's own and the scheme every
+key comes from; a plugin turned off takes its keys with it: `tabs` of its own, listed by `order` beside the
 editor's (Player 20, Basic 30, Other 40; Cut's Timeline is 10); `actions`, each an id, the tab it is in, its keys in
 OpenFilm's scheme as combinations (`mod+shift+b`: modifiers `ctrl`, `mod`, `alt`, `shift` in that order, then the key;
 `mod` is ⌘ on a Mac and Ctrl elsewhere) and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those
@@ -427,12 +427,11 @@ export default class FileCount extends HTMLElement {
 **The page.**
 
 - `toast(message, { error })`: say something at the foot of the page.
-- `openSettings(section)`: open Settings, on `general`, `agents`, `models` (the services that make media), `shortcuts`
-  (OpenFilm's own keys and the scheme), `developer`, or a plugin's own page, `plugin:<its id>`.
-- `topBar.set(owner, { tools })`: buttons of the plugin `owner` (its id, or its uid) at the top bar's right, in place of
-  the ones it put there before; `topBar.set(owner, null)` takes them off. As a browser's extensions are, they are on the
-  bar once the person pins them, and always in the bar's plugins menu, with the plugin's own page of Settings, so however
-  many plugins there are the bar holds only what the person chose. A tool is `{ id, label, onClick, icon?, text?, pressed?, disabled? }`:
+- `openSettings(section)`: open OpenFilm's Settings, on `general`, `agents`, `models` (the services that make media),
+  `shortcuts` (OpenFilm's own keys and the scheme) or `developer`. `openPluginSettings(id)`: open a plugin's own
+  settings, the window its button at the top bar's right opens (only that plugin's, never in OpenFilm's Settings).
+- `topBar.set(owner, { tools })`: buttons on the top bar, before the workbench switch, in place of the ones `owner` put there
+  before; `topBar.set(owner, null)` takes them off. A tool is `{ id, label, onClick, icon?, text?, pressed?, disabled? }`:
   an icon (a name as a plugin's `icon` gives one: `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `projector`, `spline`, `box`, `audio`,
   `palette`, `layers`) or a few words (`text`), with `label` as its tooltip. The bar draws them itself, so they look like
   its own and work whatever the element is drawn with. Buttons stay until taken off: take them off as the element goes, or
@@ -641,7 +640,7 @@ left out. The film library fills them all:
 | Place | What it takes |
 |---|---|
 | `history.preview` | a version of the project played in its history: a component of `{ projectId, commit }` (commit null: as it is now) |
-| `settings` | the plugin's own page of Settings: its groups (`SettingsGroup`, `SettingsItem`, `SettingsSwitch` from `openfilm/studio/ui`), above its keys; a library's, on the page of each plugin that requires it (the film's playback and stats, on Cut's) |
+| `settings` | the plugin's own settings, the window its button at the top bar's right opens: its groups (`SettingsGroup`, `SettingsItem`, `SettingsSwitch` from `openfilm/studio/ui`), above its keys; a library's, in the settings of each plugin that requires it (the film's playback and stats, in Cut's) |
 | `drawer.captions`, `drawer.covers` | the library drawer's captions and covers panes |
 | `library.textSample`, `library.lookFilter`, `library.onPicture` | a text look's sample, a look as a CSS filter, a transition or motion played on a picture |
 | `project.create` | what a new project is made with beside its name (the subtitle look the last one had) |

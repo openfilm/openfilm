@@ -1736,13 +1736,9 @@ export const zhCN: Words = {
       words: '提示词',
     },
   },
-  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
-  pluginsBar: {
-    title: "插件",
-    pin: "固定到工具栏",
-    unpin: "从工具栏取消固定",
-    settings: "设置",
-    manage: "管理插件…",
+  /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
+  pluginSettings: {
+    title: "{name}设置",
   },
   record: {
     start: '录音',
@@ -1895,7 +1891,6 @@ export const zhCN: Words = {
     noResults: '没有匹配的设置',
     groups: {
       help: '帮助',
-      plugins: "插件",
     },
     links: {
       github: 'GitHub',

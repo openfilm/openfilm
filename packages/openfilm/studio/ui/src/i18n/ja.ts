@@ -1732,13 +1732,9 @@ export const ja: Words = {
       words: 'プロンプト',
     },
   },
-  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
-  pluginsBar: {
-    title: "プラグイン",
-    pin: "ツールバーに固定",
-    unpin: "ツールバーから外す",
-    settings: "設定",
-    manage: "プラグインを管理…",
+  /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
+  pluginSettings: {
+    title: "{name} の設定",
   },
   record: {
     start: '音声を録音',
@@ -1869,7 +1865,6 @@ export const ja: Words = {
     noResults: '一致する設定はありません',
     groups: {
       help: 'ヘルプ',
-      plugins: "プラグイン",
     },
     links: {
       github: 'GitHub',

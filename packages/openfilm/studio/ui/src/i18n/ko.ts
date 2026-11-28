@@ -1727,13 +1727,9 @@ export const ko: Words = {
       words: '프롬프트',
     },
   },
-  /* the plugins on the top bar: pinned there, and every one in its menu (components/PluginsBar) */
-  pluginsBar: {
-    title: "플러그인",
-    pin: "도구 막대에 고정",
-    unpin: "도구 막대에서 고정 해제",
-    settings: "설정",
-    manage: "플러그인 관리…",
+  /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
+  pluginSettings: {
+    title: "{name} 설정",
   },
   record: {
     start: '오디오 녹음',
@@ -1863,7 +1859,6 @@ export const ko: Words = {
     noResults: '일치하는 설정이 없습니다',
     groups: {
       help: '도움말',
-      plugins: "플러그인",
     },
     links: {
       github: 'GitHub',

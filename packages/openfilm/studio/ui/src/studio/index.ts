@@ -169,10 +169,13 @@ export function toast(message: string, options: { error?: boolean } = {}): void 
   if (options.error) shown?.showError(message); else shown?.show(message);
 }
 
-/** Open Settings, on one of its sections (`models`: the services that make media). */
+/** Open OpenFilm's Settings, on one of its sections (`models`: the services that make media). */
 export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
+
+/** Open a plugin's own settings (its button at the top bar's right opens the same window), by its id. */
+export { openPluginSettings } from '@/lib/plugin-settings';
 
 /* Studio's own things, as its own code names them: made into references here, as anyone's are given */
 const ownKind = (value: unknown): value is StudioRef =>
