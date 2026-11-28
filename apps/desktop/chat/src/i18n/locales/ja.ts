@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? 'ゴミ箱' : 'ゴミ箱';
 
 export const ja: Words = {
+  conversationMenu: {
+    attach: 'コンテキストに追加',
+    copy: 'コピー',
+    copyPath: '相対パスをコピー',
+    copyAbsolutePath: 'フルパスをコピー',
+    openStudio: 'Studio で開く',
+    playAudio: '音声を再生',
+    revealFinder: 'Finder で表示',
+    revealFile: 'ファイルマネージャーで表示',
+    showReference: '参照先へ移動',
+    copyReference: '参照リンクをコピー',
+    copyName: '名前をコピー',
+    openSkill: 'スキルを開く',
+    openLink: 'リンクを開く',
+    copyLink: 'リンクのアドレスをコピー',
+    copyFailed: 'クリップボードにコピーできませんでした。',
+    revealFailed: 'ファイルの場所を表示できませんでした。',
+  },
   /* a turn of the app's own agent stopped: the service its model runs on has no balance left (BalanceNotice) */
   balance: {
     title: '{provider}：残高が不足しています',

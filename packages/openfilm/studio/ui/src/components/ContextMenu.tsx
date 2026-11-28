@@ -22,9 +22,9 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight } from 'lucide-react';
 
-import { MENU_EDGE, menuPosition, menuStep } from '@/lib/menu-position';
-import { tidySeparators } from '@/lib/menu-separators';
-import { keyedLine } from '@/lib/menu-keys';
+import { MENU_EDGE, menuPosition, menuStep } from '../lib/menu-position';
+import { tidySeparators } from '../lib/menu-separators';
+import { keyedLine } from '../lib/menu-keys';
 
 export interface ContextMenuItem {
   id: string;
@@ -75,7 +75,8 @@ export function ContextMenu({
   x: number;
   y: number;
   items: readonly ContextMenuEntry[];
-  onClose: () => void;
+  /** The keyboard event is supplied when Escape dismisses the menu. */
+  onClose: (escape?: KeyboardEvent) => void;
   /**
    * A short single-choice list off a toolbar button (sort order, filter by type): narrower at least. Its lines are the
    * popup menu's (globals.css .of-menu), as every menu's are.
@@ -175,7 +176,7 @@ export function ContextMenu({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
   React.useEffect(() => {
-    const onClose = (): void => onCloseRef.current();
+    const onClose = (escape?: KeyboardEvent): void => onCloseRef.current(escape);
     const close = (e: Event): void => {
       /* A press inside the menu itself is not an outside click. Scrolling closes it (except the
          menu's own, when it is taller than the window): the menu is pinned to screen coordinates,
@@ -195,7 +196,7 @@ export function ContextMenu({
       e.preventDefault();
       e.stopPropagation();
       if (openSubRef.current) { showSub(null); ref.current?.focus({ preventScroll: true }); }
-      else onClose();
+      else onClose(e);
     };
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('scroll', close, true);

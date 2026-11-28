@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? 'la Papelera' : 'la papelera';
 
 export const es: Words = {
+  conversationMenu: {
+    attach: 'Añadir al contexto',
+    copy: 'Copiar',
+    copyPath: 'Copiar ruta relativa',
+    copyAbsolutePath: 'Copiar ruta completa',
+    openStudio: 'Abrir en Studio',
+    playAudio: 'Reproducir audio',
+    revealFinder: 'Mostrar en Finder',
+    revealFile: 'Mostrar en el gestor de archivos',
+    showReference: 'Ir a la referencia',
+    copyReference: 'Copiar enlace de referencia',
+    copyName: 'Copiar nombre',
+    openSkill: 'Abrir habilidad',
+    openLink: 'Abrir enlace',
+    copyLink: 'Copiar dirección del enlace',
+    copyFailed: 'No se pudo copiar al portapapeles.',
+    revealFailed: 'No se pudo mostrar este archivo.',
+  },
   /* a turn of the app's own agent stopped: the service its model runs on has no balance left (BalanceNotice) */
   balance: {
     title: '{provider}: saldo insuficiente',

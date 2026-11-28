@@ -13,13 +13,16 @@
 import React from 'react';
 import { Blocks, Brackets, Clock3, Loader2, MousePointer2, Paperclip } from 'lucide-react';
 import { markOf } from 'openfilm/studio-ui/lib/marks.ts';
+import { linkOfCommand, parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import {
   splitPromptReferenceText,
   type PromptDisplay,
   type PromptReference as StoredPromptReference,
 } from '@openfilm/shared';
 import { Tooltip } from '@/components/Tooltip';
-import type { PromptReferenceKind } from './prompt-text';
+import { ConversationMenuContext, conversationMenuTrigger, type ConversationTarget } from '@/components/ConversationMenu';
+import { refFromPill } from '@/studio-refs';
+import { fileReferencePath, skillReferencePackage, type PromptReferenceKind } from './prompt-text';
 
 /*
  * The chat's own kinds of pill and of row in the `@` menu, each with its mark. A thing pointed at in Studio is a
@@ -203,6 +206,7 @@ export function PromptPill({
   card,
   hint,
   state,
+  menu,
 }: {
   reference: StoredPromptReference;
   /** Only when clicking leads somewhere; without it the pill is read-only. */
@@ -220,6 +224,7 @@ export function PromptPill({
   hint?: string;
   /** A file still on its way (a spinner over its picture), or one that could not be had (a red edge). */
   state?: 'pending' | 'failed';
+  menu?: ReturnType<typeof conversationMenuTrigger>;
 }) {
   const Icon = iconFor(reference);
   /* its colour, as its plugin gave it (a CSS colour or a variable of the page's); none: the field's grey */
@@ -239,6 +244,15 @@ export function PromptPill({
       contentEditable={false}
       onClick={onClick}
       onMouseDown={onMouseDown}
+      tabIndex={menu ? 0 : undefined}
+      role={menu ? 'button' : undefined}
+      {...menu}
+      onKeyDown={menu && ((event) => {
+        if (onClick && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          event.currentTarget.click();
+        } else menu.onKeyDown(event);
+      })}
       onMouseEnter={hoverCtx ? () => { hovering.current = true; hoverCtx.hover(reference); } : undefined}
       onMouseLeave={hoverCtx ? () => { hovering.current = false; hoverCtx.hover(null); } : undefined}
       /* No native title with a card: the system one would appear on top of it a second later */
@@ -339,6 +353,7 @@ export function PromptWithPills({
     [display.references],
   );
   const ctx = React.useContext(PromptPillRevealContext);
+  const openMenu = React.useContext(ConversationMenuContext);
   const onRevealRef = onReveal ?? ctx?.onReveal;
   const label = revealLabel ?? ctx?.revealLabel;
 
@@ -353,11 +368,13 @@ export function PromptWithPills({
         const picture = kept.image ? undefined : pictures?.get(kept.id);
         const reference = picture ? { ...kept, image: { src: picture } } : kept;
         const reveal = onRevealRef && canRevealPill(reference) ? onRevealRef : undefined;
+        const open = reveal ? () => reveal(reference) : undefined;
         return (
           <PromptPill
             key={index}
             reference={reference}
             card={ctx?.describe?.(reference) ?? null}
+            menu={openMenu ? conversationMenuTrigger(openMenu, sentPillTarget(reference, open), !reveal) : undefined}
             {...(reveal && label ? { hint: label } : {})}
             {...(reveal ? {
               onClick: (event: React.MouseEvent) => {
@@ -372,4 +389,17 @@ export function PromptWithPills({
       })}
     </>
   );
+}
+
+function sentPillTarget(pill: StoredPromptReference, open?: () => void): ConversationTarget | null {
+  const reference = refFromPill(pill);
+  if (reference) {
+    const file = reference.kind === 'file' && reference.link ? parseLink(reference.link) : null;
+    return file && !file.fragment ? { kind: 'file', path: file.path, label: pill.label, open } : { kind: 'reference', reference, open };
+  }
+  const path = fileReferencePath(pill.id);
+  const link = path ? linkOfCommand({ type: 'show-file', path }) : null;
+  const file = link ? parseLink(link) : null;
+  if (file) return { kind: 'file', path: file.path, label: pill.label, open };
+  return skillReferencePackage(pill.id) ? { kind: 'skill', pill, open } : null;
 }

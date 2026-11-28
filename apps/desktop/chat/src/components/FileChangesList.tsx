@@ -8,6 +8,7 @@ import React from 'react';
 import { ChevronRight, File, FileAudio, FileCode, FileImage, FileJson, FileText, FileVideo, Undo2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import type { FileChange, FileHunk } from '@/lib/file-changes';
+import { ConversationMenuContext, conversationMenuTrigger } from './ConversationMenu';
 import { StickToBottomContext } from './useStickToBottom';
 
 /** rows shown before "N more files" */
@@ -72,6 +73,8 @@ function FileRow({ change, first, onToggle }: { change: FileChange; first: boole
   const folder = slash > 0 ? change.path.slice(0, slash) : '';
   const lines = change.added != null || change.removed != null;
   const canOpen = Boolean(change.hunks?.length);
+  const openMenu = React.useContext(ConversationMenuContext);
+  const menu = conversationMenuTrigger(openMenu, { kind: 'file', path: change.path, label: name }, !canOpen);
   const row = (
     <>
       <Icon size={14} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
@@ -96,11 +99,11 @@ function FileRow({ change, first, onToggle }: { change: FileChange; first: boole
   return (
     <div className="min-w-0">
       {canOpen ? (
-        <button type="button" aria-expanded={open} onClick={() => { onToggle(); setOpen((value) => !value); }}
+        <button type="button" aria-expanded={open} onClick={() => { onToggle(); setOpen((value) => !value); }} {...menu}
           className={`${shell} transition-colors hover:bg-[var(--bg-hover)]`}>
           {row}
         </button>
-      ) : <div className={shell}>{row}</div>}
+      ) : <div className={shell} role={menu ? 'button' : undefined} tabIndex={menu ? 0 : undefined} {...menu}>{row}</div>}
       {open && change.hunks ? <Hunks hunks={change.hunks} cut={change.cut === true} /> : null}
     </div>
   );

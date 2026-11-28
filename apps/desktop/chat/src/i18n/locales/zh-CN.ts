@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? '废纸篓' : '回收站';
 
 export const zhCN: Words = {
+  conversationMenu: {
+    attach: '添加到上下文',
+    copy: '复制',
+    copyPath: '复制相对路径',
+    copyAbsolutePath: '复制完整路径',
+    openStudio: '在 Studio 中打开',
+    playAudio: '播放音频',
+    revealFinder: '在 Finder 中显示',
+    revealFile: '在文件管理器中显示',
+    showReference: '跳转到引用',
+    copyReference: '复制引用链接',
+    copyName: '复制名称',
+    openSkill: '打开技能',
+    openLink: '打开链接',
+    copyLink: '复制链接地址',
+    copyFailed: '无法复制到剪贴板。',
+    revealFailed: '无法定位此文件。',
+  },
   /* a turn of the app's own agent stopped: the service its model runs on has no balance left (BalanceNotice) */
   balance: {
     title: '{provider}：余额不足',

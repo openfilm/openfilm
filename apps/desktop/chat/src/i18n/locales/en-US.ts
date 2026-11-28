@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? 'the Trash' : 'the trash';
 
 export const enUS = {
+  conversationMenu: {
+    attach: 'Add to context',
+    copy: 'Copy',
+    copyPath: 'Copy relative path',
+    copyAbsolutePath: 'Copy full path',
+    openStudio: 'Open in Studio',
+    playAudio: 'Play audio',
+    revealFinder: 'Show in Finder',
+    revealFile: 'Show in file manager',
+    showReference: 'Jump to reference',
+    copyReference: 'Copy reference link',
+    copyName: 'Copy name',
+    openSkill: 'Open skill',
+    openLink: 'Open link',
+    copyLink: 'Copy link address',
+    copyFailed: 'Could not copy to the clipboard.',
+    revealFailed: 'Could not show this file.',
+  },
   /* a turn of the app's own agent stopped: the service its model runs on has no balance left (BalanceNotice) */
   balance: {
     title: '{provider}: not enough balance',

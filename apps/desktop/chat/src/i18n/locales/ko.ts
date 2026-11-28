@@ -1,6 +1,24 @@
 import type { Words } from './words';
 
 export const ko: Words = {
+  conversationMenu: {
+    attach: '컨텍스트에 추가',
+    copy: '복사',
+    copyPath: '상대 경로 복사',
+    copyAbsolutePath: '전체 경로 복사',
+    openStudio: 'Studio에서 열기',
+    playAudio: '오디오 재생',
+    revealFinder: 'Finder에서 보기',
+    revealFile: '파일 관리자에서 보기',
+    showReference: '참조 위치로 이동',
+    copyReference: '참조 링크 복사',
+    copyName: '이름 복사',
+    openSkill: '스킬 열기',
+    openLink: '링크 열기',
+    copyLink: '링크 주소 복사',
+    copyFailed: '클립보드에 복사할 수 없습니다.',
+    revealFailed: '파일 위치를 표시할 수 없습니다.',
+  },
   /* a turn of the app's own agent stopped: the service its model runs on has no balance left (BalanceNotice) */
   balance: {
     title: '{provider}: 잔액 부족',

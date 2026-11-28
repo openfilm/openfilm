@@ -13,6 +13,7 @@ import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
+import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
 import { HomeChat } from '@/components/HomeChat';
@@ -636,11 +637,31 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     setFollowUpRefs(state.references);
   }, []);
 
-  /* Studio's "Reference in chat": the thing becomes a pill where the cursor is */
-  React.useEffect(() => app.onRefer((ref) => {
+  /* A reference from Studio or the conversation becomes a pill where the cursor is. */
+  const insertReference = React.useCallback((pill: PromptReference) => {
+    const conversation = shownSession.current;
+    requestAnimationFrame(() => {
+      const editor = composerRef.current;
+      if (!editor || shownSession.current !== conversation) return;
+      editor.insertReference(pill);
+      editor.focus();
+    });
+  }, []);
+  const addStudioReference = React.useCallback((ref: Reference) => {
     const [pill] = takeStudioRefs([ref]);
-    requestAnimationFrame(() => { composerRef.current?.insertReference(pill!); composerRef.current?.focus(); });
-  }), [takeStudioRefs]);
+    insertReference(pill!);
+  }, [takeStudioRefs, insertReference]);
+  React.useEffect(() => app.onRefer(addStudioReference), [addStudioReference]);
+
+  const attachConversationTarget = React.useCallback((target: Exclude<ConversationTarget, { kind: 'link' }>) => {
+    if (target.kind === 'reference') { addStudioReference(target.reference); return; }
+    const pill = target.kind === 'file'
+      ? { id: fileReferenceId(target.path), kind: 'file' as const, label: target.label }
+      : { ...target.pill, kind: 'skill' as const };
+    const remember = target.kind === 'file' ? setFileRefs : setSkillRefs;
+    remember((list) => list.some((item) => item.id === pill.id) ? list : [...list, pill]);
+    insertReference(pill);
+  }, [addStudioReference, insertReference]);
 
   /* a reference closed in Studio (the × on what it marks): its pills taken out of the message being written */
   const unreferRef = React.useRef<(ref: Reference) => void>(() => {});
@@ -1477,14 +1498,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                           <TurnUndoContext.Provider value={onUndo}>
                           <TurnRevertContext.Provider value={onRevert}>
                           <ProjectFolderContext.Provider value={projectFolder}>
-                            <LiveConversation
-                              store={liveStore}
-                              turns={opLog}
-                              liveAssetId={isActive(asset) ? asset!.id : null}
-                              liveActive={active}
-                              liveActivity={activity}
-                              lastTurnRef={tail.lastTurnRef}
-                            />
+                            <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
+                              <LiveConversation
+                                store={liveStore}
+                                turns={opLog}
+                                liveAssetId={isActive(asset) ? asset!.id : null}
+                                liveActive={active}
+                                liveActivity={activity}
+                                lastTurnRef={tail.lastTurnRef}
+                              />
+                            </ConversationMenuProvider>
                           </ProjectFolderContext.Provider>
                           </TurnRevertContext.Provider>
                           </TurnUndoContext.Provider>
