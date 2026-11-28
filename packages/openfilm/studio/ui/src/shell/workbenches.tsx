@@ -146,11 +146,13 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   let placedNext = placedNow;
   for (const [head, { element }] of held) if (element && placedNext[head] !== element) placedNext = { ...placedNext, [head]: element };
   if (placed.of !== projectId || !sameRecord(placedNext, placed.elements)) setPlaced({ of: projectId, elements: placedNext });
-  /* plugins that add to a workbench in the page (their manifests' `extends`; Cut's plug-in points, plugins/cut/src/extend):
-     each one's module loaded and activated once that workbench's element is there and the plugin is on (one someone
+  /* each plugin's module activated (its `activate({ plugin })`: what it gives the editor's places, its own settings
+     among them) once its workbench's element is in the page, and a plugin that adds to a workbench in the page (its
+     manifest's `extends`; Cut's plug-in points, plugins/cut/src/extend) once that one's is; the plugin on (one someone
      made, once it may run) */
+  const elementIn = (name: string) => placedNext[name] != null || amongNames.includes(name);
   const extenders = JSON.stringify((pluginsRead ? plugins : []).flatMap((p) => (
-    p.on && p.element && (!p.skill || p.runs) && p.extends?.some((name) => placedNext[name] != null || amongNames.includes(name)) ? [[p.id, p.element]] : [])));
+    p.on && p.element && (!p.skill || p.runs) && ((p.workbench && elementIn(drawnBy(p.workbench, plugins))) || p.extends?.some(elementIn)) ? [[p.id, p.element]] : [])));
   React.useEffect(() => {
     for (const [plugin, url] of JSON.parse(extenders) as [string, string][]) {
       void activatePlugin(plugin, url).catch((e: unknown) => { console.warn(`The ${plugin} plugin's module did not load: ${url}`, e); });

@@ -10,7 +10,7 @@ import type { Plugin } from '@/lib/plugins';
 import { usePartsBy } from '@/studio/parts';
 import { LargeDialog, LargeDialogPage } from '../LargeDialog';
 import { inLanguage } from '../SkillPage';
-import { PluginKeys, useHasKeys } from './ShortcutsSection';
+import { PluginKeys, useHasKeys } from './PluginKeys';
 import { SettingsPage } from './ui';
 
 /** The plugins its settings come from: the plugin itself, and the libraries it builds on. */
@@ -24,8 +24,8 @@ export function useHasSettings(plugin: Plugin | null | undefined): boolean {
   return sourcesOf(plugin).some((id) => parts.has(id)) || table.actions.some((a) => a.owner === plugin.id) || table.fixed.some((f) => f.owner === plugin.id);
 }
 
-/** The window. `onScheme`: OpenFilm's Settings opened on Keyboard shortcuts, where the scheme every key comes from is chosen. */
-export function PluginSettingsDialog({ plugin, onClose, onScheme }: { plugin: Plugin; onClose: () => void; onScheme: () => void }) {
+/** The window. */
+export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onClose: () => void }) {
   const t = useT();
   const language = useLanguage();
   const parts = usePartsBy('settings');
@@ -38,7 +38,7 @@ export function PluginSettingsDialog({ plugin, onClose, onScheme }: { plugin: Pl
       <LargeDialogPage pageKey={`plugin:${plugin.id}`} titleId="plugin-settings-title" title={title}>
         <SettingsPage>
           {own.map(({ id, Part }) => <Part key={id} />)}
-          {hasKeys ? <PluginKeys plugin={plugin.id} onScheme={onScheme} /> : null}
+          {hasKeys ? <PluginKeys plugin={plugin.id} /> : null}
         </SettingsPage>
       </LargeDialogPage>
     </LargeDialog>

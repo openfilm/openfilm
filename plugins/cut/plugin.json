@@ -378,6 +378,39 @@
               "ko": "타임라인",
               "es": "Línea de tiempo"
             }
+          },
+          {
+            "id": "player",
+            "order": 20,
+            "title": {
+              "en": "Player",
+              "zh-CN": "播放器",
+              "ja": "プレーヤー",
+              "ko": "플레이어",
+              "es": "Reproductor"
+            }
+          },
+          {
+            "id": "basic",
+            "order": 30,
+            "title": {
+              "en": "Basic",
+              "zh-CN": "基础",
+              "ja": "基本",
+              "ko": "기본",
+              "es": "Básico"
+            }
+          },
+          {
+            "id": "other",
+            "order": 40,
+            "title": {
+              "en": "Other",
+              "zh-CN": "其他",
+              "ja": "その他",
+              "ko": "기타",
+              "es": "Otros"
+            }
           }
         ],
         "actions": [
@@ -777,6 +810,20 @@
             }
           },
           {
+            "id": "play-pause",
+            "tab": "player",
+            "keys": ["Space"],
+            "premiere": ["Space"],
+            "fcp": ["Space"],
+            "title": {
+              "en": "Play / pause",
+              "zh-CN": "播放 / 暂停",
+              "ja": "再生 / 一時停止",
+              "ko": "재생 / 일시 정지",
+              "es": "Reproducir / pausar"
+            }
+          },
+          {
             "id": "play-range",
             "tab": "player",
             "keys": ["shift+Space"],
@@ -1070,6 +1117,104 @@
             }
           },
           {
+            "id": "undo",
+            "tab": "basic",
+            "keys": ["mod+z"],
+            "premiere": ["mod+z"],
+            "fcp": ["mod+z"],
+            "title": {
+              "en": "Undo",
+              "zh-CN": "撤销",
+              "ja": "取り消す",
+              "ko": "실행 취소",
+              "es": "Deshacer"
+            }
+          },
+          {
+            "id": "redo",
+            "tab": "basic",
+            "keys": ["mod+shift+z"],
+            "premiere": ["mod+shift+z"],
+            "fcp": ["mod+shift+z"],
+            "title": {
+              "en": "Redo",
+              "zh-CN": "重做",
+              "ja": "やり直す",
+              "ko": "다시 실행",
+              "es": "Rehacer"
+            }
+          },
+          {
+            "id": "cut",
+            "tab": "basic",
+            "keys": ["mod+x"],
+            "premiere": ["mod+x"],
+            "fcp": ["mod+x"],
+            "title": {
+              "en": "Cut",
+              "zh-CN": "剪切",
+              "ja": "カット",
+              "ko": "잘라내기",
+              "es": "Cortar"
+            }
+          },
+          {
+            "id": "copy",
+            "tab": "basic",
+            "keys": ["mod+c"],
+            "premiere": ["mod+c"],
+            "fcp": ["mod+c"],
+            "title": {
+              "en": "Copy",
+              "zh-CN": "复制",
+              "ja": "コピー",
+              "ko": "복사",
+              "es": "Copiar"
+            }
+          },
+          {
+            "id": "paste",
+            "tab": "basic",
+            "keys": ["mod+v"],
+            "premiere": ["mod+v"],
+            "fcp": ["mod+v"],
+            "title": {
+              "en": "Paste at playhead",
+              "zh-CN": "在播放头处粘贴",
+              "ja": "再生ヘッドにペースト",
+              "ko": "재생 헤드에 붙여넣기",
+              "es": "Pegar en el cabezal"
+            }
+          },
+          {
+            "id": "duplicate",
+            "tab": "basic",
+            "keys": ["mod+d"],
+            "premiere": ["mod+shift+/"],
+            "fcp": ["mod+d"],
+            "title": {
+              "en": "Duplicate",
+              "zh-CN": "创建副本",
+              "ja": "複製",
+              "ko": "복제",
+              "es": "Duplicar"
+            }
+          },
+          {
+            "id": "remove",
+            "tab": "basic",
+            "keys": ["Backspace", "Delete"],
+            "premiere": ["Backspace", "Delete"],
+            "fcp": ["shift+Backspace", "shift+Delete"],
+            "title": {
+              "en": "Delete",
+              "zh-CN": "删除",
+              "ja": "削除",
+              "ko": "삭제",
+              "es": "Eliminar"
+            }
+          },
+          {
             "id": "ripple-delete",
             "tab": "basic",
             "keys": ["shift+Backspace", "shift+Delete"],
@@ -1081,6 +1226,20 @@
               "ja": "リップル削除",
               "ko": "리플 삭제",
               "es": "Eliminar con desplazamiento"
+            }
+          },
+          {
+            "id": "select-all",
+            "tab": "basic",
+            "keys": ["mod+a"],
+            "premiere": ["mod+a"],
+            "fcp": ["mod+a"],
+            "title": {
+              "en": "Select all",
+              "zh-CN": "全选",
+              "ja": "すべて選択",
+              "ko": "모두 선택",
+              "es": "Seleccionar todo"
             }
           },
           {
@@ -1119,6 +1278,18 @@
               "ja": "書き出しを開く",
               "ko": "내보내기 열기",
               "es": "Abrir exportación"
+            }
+          },
+          {
+            "id": "refer",
+            "tab": "other",
+            "keys": ["mod+l"],
+            "title": {
+              "en": "Add to chat",
+              "zh-CN": "添加到对话",
+              "ja": "チャットに追加",
+              "ko": "채팅에 추가",
+              "es": "Añadir al chat"
             }
           }
         ],

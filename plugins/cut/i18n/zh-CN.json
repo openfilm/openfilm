@@ -1205,7 +1205,10 @@
         "range-clip": "以选中片段设入点和出点",
         "toggle-skimming": "鼠标预览"
       }
-    }
+    },
+    "timelineGroup": "时间线",
+    "wheelSideways": "横向滚动时间轴",
+    "wheelWithKey": "{key} + 鼠标滚轮"
   },
   "stageCrop": {
     "bar": "裁剪",

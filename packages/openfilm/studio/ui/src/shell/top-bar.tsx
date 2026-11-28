@@ -167,8 +167,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
   const dialogs = <>
     {history.over}
-    {settingsPlugin ? <PluginSettingsDialog plugin={settingsPlugin} onClose={closePluginSettings}
-      onScheme={() => { closePluginSettings(); setSettingsOpen('shortcuts'); }} /> : null}
+    {settingsPlugin ? <PluginSettingsDialog plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
   </>;
   if (navigation) {

@@ -1735,6 +1735,7 @@ export const ja: Words = {
   /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
   pluginSettings: {
     title: "{name} の設定",
+    keys: "キーボードショートカット",
   },
   record: {
     start: '音声を録音',
@@ -1876,7 +1877,6 @@ export const ja: Words = {
       models: 'サービス',
       developer: '開発者',
       general: '一般',
-      shortcuts: 'キーボードショートカット',
     },
     notifications: {
       group: '通知',
@@ -2242,12 +2242,8 @@ export const ja: Words = {
       where: 'この設定に関係なく、すべてのターンはプロジェクトの .openfilm/logs フォルダに記録されます（このコンピュータ内のみ）。',
     },
     shortcuts: {
-      hint: "キーはお使いの OS に従い、入力中は無効になります。スキームを選ぶとほかの編集ソフトのキーを使えます。カスタムスキームではどのキーも変更できます。",
       customName: "カスタム {n}",
       scheme: "ショートカットのスキーム",
-      schemeIs: "スキーム：{scheme} · 変更",
-      wheelSideways: '横にスクロール',
-      wheelWithKey: '{key} + マウスホイール',
       restore: "デフォルトに戻す",
       save: "保存",
       cancel: "キャンセル",
@@ -2263,19 +2259,8 @@ export const ja: Words = {
       conflict: "{keys} はすでに「{action}」に使われています。置き換えますか？",
       fixed: "これらのキーは変更できません。",
       saveFailed: "ショートカットを保存できませんでした：{error}",
-      tabs: { player: "プレーヤー", basic: "基本", other: "その他" },
       /* the editor's own actions (lib/keymap OWN_KEYS); a plugin names its own in its manifest */
       actions: {
-        "play-pause": "再生 / 一時停止",
-        "undo": "取り消す",
-        "redo": "やり直す",
-        "cut": "カット",
-        "copy": "コピー",
-        "paste": "ペースト",
-        "duplicate": "複製",
-        "remove": "削除",
-        "select-all": "すべて選択",
-        "refer": "チャットに追加",
         "work-mode": "前のエディターに戻る",
       },
     },

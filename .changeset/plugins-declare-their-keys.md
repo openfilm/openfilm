@@ -2,7 +2,7 @@
 "openfilm": minor
 ---
 
-A plugin's keyboard shortcuts are its manifest's (`shortcuts`): its tabs of Settings › Keyboard shortcuts, its actions with their keys in OpenFilm's, Premiere Pro's and Final Cut Pro X's schemes, and keys that are always the same, each named in five languages. Settings lists them without loading the plugin's code, and a plugin turned off takes its keys with it; a custom scheme keeps what it gave them for when it is on again. The editor keeps only its own: play / pause, the basic edits, adding to the chat and the way of working. Cut's timeline and player keys are Cut's. Paste is now just "Paste" in the editor's own list. "Scroll timeline horizontally" is now "Scroll sideways", for any part of the editor that scrolls that way.
+A plugin's keyboard shortcuts are its manifest's (`shortcuts`): its tabs of Settings › Keyboard shortcuts, its actions with their keys in OpenFilm's, Premiere Pro's and Final Cut Pro X's schemes, and keys that are always the same, each named in five languages. A plugin's settings list them without loading its code, and a plugin turned off takes its keys with it; a custom scheme keeps what it gave them for when it is on again. The editor keeps one key of its own, the way of working (⌘E); every other key is a plugin's (Cut's timeline, player and basic edits are Cut's), set in its own settings.
 
 A project of an earlier OpenFilm keeps its folder of Studio's as `.film/`. Studio now moves it to `.openfilm/` when it lists or opens the project, and so does the desktop app when it reads the project's conversations. Where both folders are there, what was in `.film/` is kept. Its conversations, versions and settings come back as they were.
 

@@ -1205,7 +1205,10 @@
         "range-clip": "Mark selected clips",
         "toggle-skimming": "Mouse preview"
       }
-    }
+    },
+    "timelineGroup": "Timeline",
+    "wheelSideways": "Scroll timeline horizontally",
+    "wheelWithKey": "{key} + mouse wheel"
   },
   "stageCrop": {
     "bar": "Crop",

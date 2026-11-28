@@ -221,7 +221,7 @@ test('a plugin someone made: its page on the plugins\' origin, the project read 
   const cut = ours.find((p) => p.id === 'cut');
   assert.ok(cut.element.startsWith(`${studio.pluginOrigin}/s/`) && cut.element.endsWith('/ui.js'), cut.element);
   const stub = await fetch(cut.element, { headers: { origin: studio.origin } });
-  assert.match(await stub.text(), /export \{ default \} from 'openfilm\/workbench\/cut';/);
+  assert.match(await stub.text(), /export \{ default, activate \} from 'openfilm\/workbench\/cut';/);
   assert.equal(stub.headers.get('access-control-allow-origin'), studio.origin);
   /* the canvas brings its own */
   for (const [id, workbench] of [['canvas', 'canvas']]) {

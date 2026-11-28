@@ -1730,6 +1730,7 @@ export const ko: Words = {
   /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
   pluginSettings: {
     title: "{name} 설정",
+    keys: "키보드 단축키",
   },
   record: {
     start: '오디오 녹음',
@@ -1870,7 +1871,6 @@ export const ko: Words = {
       models: '서비스',
       developer: '개발자',
       general: '일반',
-      shortcuts: '키보드 단축키',
     },
     notifications: {
       group: '알림',
@@ -2236,12 +2236,8 @@ export const ko: Words = {
       where: '이 설정과 관계없이 모든 턴은 프로젝트의 .openfilm/logs 폴더에 기록됩니다(이 컴퓨터에만).',
     },
     shortcuts: {
-      hint: "키는 운영 체제에 따르며, 입력하는 동안에는 작동하지 않습니다. 스킴을 고르면 다른 편집 프로그램의 키를 쓸 수 있고, 사용자 지정 스킴에서는 어떤 키든 바꿀 수 있습니다.",
       customName: "사용자 지정 {n}",
       scheme: "단축키 스킴",
-      schemeIs: "스킴: {scheme} · 변경",
-      wheelSideways: '가로 스크롤',
-      wheelWithKey: '{key} + 마우스 휠',
       restore: "기본값 복원",
       save: "저장",
       cancel: "취소",
@@ -2257,19 +2253,8 @@ export const ko: Words = {
       conflict: "{keys}은(는) 이미 \"{action}\"에 사용 중입니다. 바꿀까요?",
       fixed: "이 키들은 바꿀 수 없습니다.",
       saveFailed: "단축키를 저장하지 못했습니다: {error}",
-      tabs: { player: "플레이어", basic: "기본", other: "기타" },
       /* the editor's own actions (lib/keymap OWN_KEYS); a plugin names its own in its manifest */
       actions: {
-        "play-pause": "재생 / 일시 정지",
-        "undo": "실행 취소",
-        "redo": "다시 실행",
-        "cut": "잘라내기",
-        "copy": "복사",
-        "paste": "붙여넣기",
-        "duplicate": "복제",
-        "remove": "삭제",
-        "select-all": "모두 선택",
-        "refer": "채팅에 추가",
         "work-mode": "이전 에디터로 돌아가기",
       },
     },

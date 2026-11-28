@@ -307,7 +307,10 @@ export function useAssetPlaybackKey(active: boolean, toggle: () => void) {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (event.defaultPrevented || el?.closest?.('[role="dialog"], [role="menu"]') || keyAction(event) !== 'play-pause') return;
+      /* the key that plays and pauses (a plugin's, as the person set it), or Space when no plugin plays anything */
+      const pressed = keyAction(event);
+      const plays = pressed === 'play-pause' || (pressed === null && event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey);
+      if (event.defaultPrevented || el?.closest?.('[role="dialog"], [role="menu"]') || !plays) return;
       if (el?.closest?.('[data-studio-library]') ? isTextField(el) : isTypingTarget(el)) return;
       if (el?.closest?.('button:focus-visible')) return;
       event.preventDefault();

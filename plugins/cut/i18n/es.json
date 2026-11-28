@@ -1199,7 +1199,10 @@
         "range-clip": "Marcar los clips seleccionados",
         "toggle-skimming": "Vista previa al pasar el cursor"
       }
-    }
+    },
+    "timelineGroup": "Línea de tiempo",
+    "wheelSideways": "Desplazar la línea de tiempo horizontalmente",
+    "wheelWithKey": "{key} + rueda del ratón"
   },
   "stageCrop": {
     "bar": "Recorte",

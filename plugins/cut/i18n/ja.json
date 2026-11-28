@@ -1199,7 +1199,10 @@
         "range-clip": "選んだクリップにイン点とアウト点を設定",
         "toggle-skimming": "マウスプレビュー"
       }
-    }
+    },
+    "timelineGroup": "タイムライン",
+    "wheelSideways": "タイムラインを横にスクロール",
+    "wheelWithKey": "{key} + マウスホイール"
   },
   "stageCrop": {
     "bar": "クロップ",

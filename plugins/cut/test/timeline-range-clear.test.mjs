@@ -296,26 +296,16 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await wheel(ruler, { shiftKey: true, deltaY: 80 });
     assert.deepEqual(await scrollAt(), [80, 0], 'Shift pans the timeline by default');
 
-    const openShortcuts = async () => {
-      await page.getByRole('button', { name: 'OpenFilm menu', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-      const settings = page.getByRole('dialog');
-      await settings.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click();
-      return settings;
+    /* Cut's own setting, in Cut's settings (the gear in its toolbar), kept at once */
+    const openCutSettings = async () => {
+      await page.locator('[data-plugin-settings="cut"]').click();
+      return page.getByRole('dialog', { name: 'Cut settings' });
     };
-    const settings = await openShortcuts();
-    const modifier = settings.getByRole('button', { name: /^Scroll sideways/ });
-    const pickAlt = async () => {
-      await modifier.click();
-      await page.getByRole('option', { name: /^(Alt|Option).*mouse wheel$/ }).click();
-    };
-    await pickAlt();
-    await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-    assert.match(await modifier.getAttribute('aria-label'), /Shift/);
-    await pickAlt();
-    const saving = page.waitForResponse(r => new URL(r.url()).pathname === '/api/prefs' && r.request().method() === 'PATCH');
-    await settings.getByRole('button', { name: 'Save', exact: true }).click();
-    assert.equal((await (await saving).json()).keys.wheelSideways, 'alt');
+    const settings = await openCutSettings();
+    const modifier = settings.getByRole('button', { name: /^Scroll timeline horizontally/ });
+    await modifier.click();
+    await page.getByRole('option', { name: /^(Alt|Option).*mouse wheel$/ }).click();
+    assert.match(await modifier.getAttribute('aria-label'), /Alt|Option/);
     await settings.getByRole('button', { name: 'Done', exact: true }).click();
 
     await wheel(ruler, { altKey: true, deltaY: 80 });
@@ -330,8 +320,8 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     assert.deepEqual(await scrollAt(), [80, 0], 'an unmodified horizontal swipe still pans');
 
     await page.reload();
-    const savedSettings = await openShortcuts();
-    assert.match(await savedSettings.getByRole('button', { name: /^Scroll sideways/ }).getAttribute('aria-label'), /Alt|Option/);
+    const savedSettings = await openCutSettings();
+    assert.match(await savedSettings.getByRole('button', { name: /^Scroll timeline horizontally/ }).getAttribute('aria-label'), /Alt|Option/);
   } finally {
     await browser?.close();
     await studio?.close();

@@ -1199,7 +1199,10 @@
         "range-clip": "선택한 클립으로 시작점과 끝점 설정",
         "toggle-skimming": "마우스 미리보기"
       }
-    }
+    },
+    "timelineGroup": "타임라인",
+    "wheelSideways": "타임라인 가로 스크롤",
+    "wheelWithKey": "{key} + 마우스 휠"
   },
   "stageCrop": {
     "bar": "자르기",

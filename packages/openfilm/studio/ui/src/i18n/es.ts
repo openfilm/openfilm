@@ -1735,6 +1735,7 @@ export const es: Words = {
   /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
   pluginSettings: {
     title: "Ajustes de {name}",
+    keys: "Atajos de teclado",
   },
   record: {
     start: 'Grabar audio',
@@ -1876,7 +1877,6 @@ export const es: Words = {
       models: 'Servicios',
       developer: 'Desarrollador',
       general: 'General',
-      shortcuts: 'Atajos de teclado',
     },
     notifications: {
       group: 'Notificaciones',
@@ -2242,12 +2242,8 @@ export const es: Words = {
       where: 'Cada turno se registra esté o no activado, en la carpeta .openfilm/logs del proyecto, solo en este ordenador.',
     },
     shortcuts: {
-      hint: "Las teclas siguen tu sistema operativo y se pausan mientras escribes. Elige un esquema para usar las teclas de otro editor, o cambia cualquier tecla en un esquema personalizado.",
       customName: "Personalizado {n}",
       scheme: "Esquema de atajos",
-      schemeIs: "Esquema: {scheme} · cambiar",
-      wheelSideways: 'Desplazar en horizontal',
-      wheelWithKey: '{key} + rueda del ratón',
       restore: "Restablecer valores",
       save: "Guardar",
       cancel: "Cancelar",
@@ -2263,19 +2259,8 @@ export const es: Words = {
       conflict: "{keys} ya se usa para \"{action}\". ¿Reemplazarlo?",
       fixed: "Estas teclas no se pueden cambiar.",
       saveFailed: "No se pudieron guardar los atajos: {error}",
-      tabs: { player: "Reproductor", basic: "Básico", other: "Otros" },
       /* the editor's own actions (lib/keymap OWN_KEYS); a plugin names its own in its manifest */
       actions: {
-        "play-pause": "Reproducir / pausar",
-        "undo": "Deshacer",
-        "redo": "Rehacer",
-        "cut": "Cortar",
-        "copy": "Copiar",
-        "paste": "Pegar",
-        "duplicate": "Duplicar",
-        "remove": "Eliminar",
-        "select-all": "Seleccionar todo",
-        "refer": "Añadir al chat",
         "work-mode": "Volver al editor anterior",
       },
     },

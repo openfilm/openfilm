@@ -36,3 +36,4 @@ export { CcMark } from '@/components/CcMark';
 /* the library drawer's room under its panes; Settings' rows, groups and switches, for a plugin's rows (studio/parts) */
 export { FOOT_ROOM } from '@/components/library/AudioList';
 export { SettingsGroup, SettingsItem, SettingsSwitch } from '@/components/settings/ui';
+export { SettingsSelect } from '@/components/settings/SettingsSelect';

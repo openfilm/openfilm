@@ -3,10 +3,10 @@
  * and the keys Premiere Pro and Final Cut Pro X give it where those apps have it. The key handlers (`actionOf`),
  * Settings' list and the hints in menus and tooltips (`hintOf`) all read it.
  *
- * The editor's own actions (`OWN_KEYS`: playing, the basic edits, a reference, the way of working) come first; a
- * plugin on adds its own as its manifest declares them (`shortcuts`: its tabs, actions and keys that are always the
- * same, with their words by language), so Settings lists a plugin's keys without loading its code, and a plugin turned
- * off takes its keys with it. An action declared before is not declared again: the editor's own win, then the plugins
+ * The editor's own (`OWN_KEYS`: the way of working) comes first; a plugin on adds its own as its manifest declares them
+ * (`shortcuts`: its tabs, actions and keys that are always the same, with their words by language), set in its own
+ * settings (components/settings/PluginSettings), which list them without loading its code; a plugin turned off takes
+ * its keys with it. An action declared before is not declared again: the editor's own win, then the plugins
  * in their order.
  *
  * A scheme gives the actions their keys: OpenFilm's own (the defaults), Premiere Pro's and Final Cut Pro X's (from each
@@ -49,23 +49,13 @@ export interface KeyTable { tabs: readonly KeyTab[]; actions: readonly KeyAction
  */
 export type DeclaredKeys = Partial<KeyTable> & { owner?: string };
 
-/** The editor's own tabs and actions. */
+/**
+ * The editor's own: the way of working (⌘E, back to the workbench shown before), which no plugin's settings list. Every
+ * other key is a plugin's, declared in its manifest and set in its own settings.
+ */
 export const OWN_KEYS: KeyTable = {
-  tabs: [{ id: 'player', order: 20 }, { id: 'basic', order: 30 }, { id: 'other', order: 40 }],
-  actions: [
-    { id: 'play-pause', tab: 'player', keys: ['Space'], premiere: ['Space'], fcp: ['Space'] },
-    { id: 'undo', tab: 'basic', keys: ['mod+z'], premiere: ['mod+z'], fcp: ['mod+z'] },
-    { id: 'redo', tab: 'basic', keys: ['mod+shift+z'], premiere: ['mod+shift+z'], fcp: ['mod+shift+z'] },
-    { id: 'cut', tab: 'basic', keys: ['mod+x'], premiere: ['mod+x'], fcp: ['mod+x'] },
-    { id: 'copy', tab: 'basic', keys: ['mod+c'], premiere: ['mod+c'], fcp: ['mod+c'] },
-    { id: 'paste', tab: 'basic', keys: ['mod+v'], premiere: ['mod+v'], fcp: ['mod+v'] },
-    { id: 'duplicate', tab: 'basic', keys: ['mod+d'], premiere: ['mod+shift+/'], fcp: ['mod+d'] },
-    /* Premiere's Clear; in Final Cut Pro, Delete closes the gap and Replace with Gap (⇧⌫) leaves one */
-    { id: 'remove', tab: 'basic', keys: ['Backspace', 'Delete'], premiere: ['Backspace', 'Delete'], fcp: ['shift+Backspace', 'shift+Delete'] },
-    { id: 'select-all', tab: 'basic', keys: ['mod+a'], premiere: ['mod+a'], fcp: ['mod+a'] },
-    { id: 'refer', tab: 'other', keys: ['mod+l'] },
-    { id: 'work-mode', tab: 'other', keys: ['mod+e'] },
-  ],
+  tabs: [],
+  actions: [{ id: 'work-mode', tab: 'other', keys: ['mod+e'] }],
   fixed: [],
 };
 
@@ -340,14 +330,10 @@ export function hintOf(keymap: Keymap, id: ActionId, mac: boolean): string | und
 
 /* ── what is kept ── */
 
-export type WheelSideways = 'shift' | 'alt';
-
-/** The keyboard scheme and the wheel's sideways key as Studio's prefs keep them (`keys`). */
+/** The keyboard scheme as Studio's prefs keep it (`keys`): the one in use, and the custom ones. */
 export interface KeyPrefs {
   scheme: SchemeId;
   custom: Partial<Record<CustomSlot, CustomScheme>>;
-  /** the key held with the wheel to scroll sideways (a timeline, a strip): ⇧ unless it is ⌥ */
-  wheelSideways?: 'alt';
 }
 export const DEFAULT_KEY_PREFS: KeyPrefs = { scheme: 'openfilm', custom: {} };
 
@@ -356,7 +342,7 @@ export const DEFAULT_KEY_PREFS: KeyPrefs = { scheme: 'openfilm', custom: {} };
  * are kept whether or not it is in the table now (its plugin may be off).
  */
 export function keyPrefsOf(raw: unknown): KeyPrefs {
-  const p = raw && typeof raw === 'object' ? raw as { scheme?: unknown; custom?: unknown; wheelSideways?: unknown } : {};
+  const p = raw && typeof raw === 'object' ? raw as { scheme?: unknown; custom?: unknown } : {};
   const custom: KeyPrefs['custom'] = {};
   const given = p.custom && typeof p.custom === 'object' ? p.custom as Record<string, unknown> : {};
   for (const slot of CUSTOM_SLOTS) {
@@ -372,11 +358,7 @@ export function keyPrefsOf(raw: unknown): KeyPrefs {
     custom[slot] = { base, keys };
   }
   const scheme = ([...BUILT_IN_SCHEMES, ...CUSTOM_SLOTS] as readonly unknown[]).includes(p.scheme) ? p.scheme as SchemeId : 'openfilm';
-  return {
-    scheme: isBuiltIn(scheme) || custom[scheme] ? scheme : 'openfilm',
-    custom,
-    ...(p.wheelSideways === 'alt' ? { wheelSideways: 'alt' } : {}),
-  };
+  return { scheme: isBuiltIn(scheme) || custom[scheme] ? scheme : 'openfilm', custom };
 }
 
 /** The keys of a scheme (an empty custom slot: OpenFilm's). */

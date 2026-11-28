@@ -6,7 +6,7 @@
  * foot of the nav, quietly, where OpenFilm lives: its code, the examples and the website.
  */
 import React from 'react';
-import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
+import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
@@ -18,7 +18,6 @@ import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
 import { SettingsSelect } from './SettingsSelect';
-import { ShortcutsSection } from './ShortcutsSection';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
@@ -26,17 +25,17 @@ import { StorageGroup, StorageEntry } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
 
 /**
- * A page of Settings: OpenFilm's own only. A plugin's settings are its own, opened from its toolbar at the top bar's
- * right (components/settings/PluginSettings), never mixed in here.
+ * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
+ * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
  */
-export type SettingsSection = 'general' | 'agents' | 'models' | 'shortcuts' | 'developer';
+export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
 type OwnSection = SettingsSection;
 
 /* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
    has run (a build split into several files) */
 const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'shortcuts'] },
+  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
   { group: 'help', sections: ['developer'] },
 ];
 
@@ -53,7 +52,6 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
   agents: <Bot size={18} strokeWidth={1.75} />,
   models: <Boxes size={18} strokeWidth={1.75} />,
   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
-  shortcuts: <Keyboard size={18} strokeWidth={1.75} />,
 };
 
 /** what a search through each section reads: its name and every phrase it shows (Notifications only where it shows:
@@ -63,7 +61,6 @@ const SECTION_WORDS: Record<OwnSection, string | string[]> = {
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
-  shortcuts: 'settings.shortcuts',
 };
 
 export interface SettingsModalProps {
@@ -140,7 +137,6 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
         {showing === 'agents' && <AgentsSection />}
         {showing === 'models' && <ModelsSection />}
         {showing === 'developer' && <DeveloperSection />}
-        {showing === 'shortcuts' && <ShortcutsSection />}
       </LargeDialogPage>
     </LargeDialog>
   );

@@ -1740,6 +1740,7 @@ export const en = {
   /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
   pluginSettings: {
     title: "{name} settings",
+    keys: "Keyboard shortcuts",
   },
   record: {
     start: 'Record audio',
@@ -1903,7 +1904,6 @@ export const en = {
       models: 'Services',
       developer: 'Developer',
       general: 'General',
-      shortcuts: 'Keyboard shortcuts',
     },
     notifications: {
       group: 'Notifications',
@@ -2269,12 +2269,8 @@ export const en = {
       where: 'Every turn is logged whether or not this is on, in the project’s .openfilm/logs folder, on this computer only.',
     },
     shortcuts: {
-      hint: "Keys follow your operating system, and pause while you type. Pick a scheme to use another editor's keys, or change any key in a custom scheme.",
       customName: "Custom {n}",
       scheme: "Shortcut scheme",
-      schemeIs: "Scheme: {scheme} · change",
-      wheelSideways: 'Scroll sideways',
-      wheelWithKey: '{key} + mouse wheel',
       restore: "Restore defaults",
       save: "Save",
       cancel: "Cancel",
@@ -2290,19 +2286,8 @@ export const en = {
       conflict: "{keys} is already used for \"{action}\". Replace it?",
       fixed: "These keys can't be changed.",
       saveFailed: "Couldn't save the shortcuts: {error}",
-      tabs: { player: "Player", basic: "Basic", other: "Other" },
       /* the editor's own actions (lib/keymap OWN_KEYS); a plugin names its own in its manifest */
       actions: {
-        "play-pause": "Play / pause",
-        "undo": "Undo",
-        "redo": "Redo",
-        "cut": "Cut",
-        "copy": "Copy",
-        "paste": "Paste",
-        "duplicate": "Duplicate",
-        "remove": "Delete",
-        "select-all": "Select all",
-        "refer": "Add to chat",
         "work-mode": "Back to the editor shown before",
       },
     },

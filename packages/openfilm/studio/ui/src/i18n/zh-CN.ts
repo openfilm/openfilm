@@ -1739,6 +1739,7 @@ export const zhCN: Words = {
   /* a plugin's own settings, opened from its toolbar (components/settings/PluginSettings) */
   pluginSettings: {
     title: "{name}设置",
+    keys: "键盘快捷键",
   },
   record: {
     start: '录音',
@@ -1902,7 +1903,6 @@ export const zhCN: Words = {
       models: '服务',
       developer: '开发者',
       general: '通用',
-      shortcuts: '键盘快捷键',
     },
     notifications: {
       group: '通知',
@@ -2268,12 +2268,8 @@ export const zhCN: Words = {
       where: '不论是否打开，每一轮都会记录在项目的 .openfilm/logs 文件夹里，只保存在这台电脑上。',
     },
     shortcuts: {
-      hint: "按键随操作系统而定，输入文字时暂停。选一个方案即可用其他剪辑软件的按键；在自定义方案里可以改任何一个键。",
       customName: "自定义 {n}",
       scheme: "快捷键方案",
-      schemeIs: "方案：{scheme} · 更换",
-      wheelSideways: '横向滚动',
-      wheelWithKey: '{key} + 鼠标滚轮',
       restore: "恢复默认值",
       save: "保存",
       cancel: "取消",
@@ -2289,19 +2285,8 @@ export const zhCN: Words = {
       conflict: "{keys} 已用于“{action}”。要替换吗？",
       fixed: "这些按键不能修改。",
       saveFailed: "无法保存快捷键：{error}",
-      tabs: { player: "播放器", basic: "基础", other: "其他" },
       /* the editor's own actions (lib/keymap OWN_KEYS); a plugin names its own in its manifest */
       actions: {
-        "play-pause": "播放 / 暂停",
-        "undo": "撤销",
-        "redo": "重做",
-        "cut": "剪切",
-        "copy": "复制",
-        "paste": "粘贴",
-        "duplicate": "创建副本",
-        "remove": "删除",
-        "select-all": "全选",
-        "refer": "添加到对话",
         "work-mode": "回到上一个编辑器",
       },
     },

@@ -30,9 +30,29 @@ const BOARD: DeclaredKeys = {
     { id: 'step-hold', tab: 'board', held: [['add-note', 'group']], title: { en: 'A note, then grouped' } },
   ],
 };
-const WITH_BOARD = keyTableOf([BOARD]);
-const MAC_OWN = schemeKeymap('openfilm', true, OWN_KEYS);
-const WIN_OWN = schemeKeymap('openfilm', false, OWN_KEYS);
+/* the basic edits as an editing plugin declares them (Cut's are these): what the tests below build on */
+const EDIT: DeclaredKeys = {
+  owner: 'edit',
+  tabs: [{ id: 'player', order: 20, title: { en: 'Player' } }, { id: 'basic', order: 30, title: { en: 'Basic' } }, { id: 'other', order: 40, title: { en: 'Other' } }],
+  actions: [
+    { id: 'play-pause', tab: 'player', keys: ['Space'], premiere: ['Space'], fcp: ['Space'], title: { en: 'Play / pause' } },
+    { id: 'undo', tab: 'basic', keys: ['mod+z'], premiere: ['mod+z'], fcp: ['mod+z'], title: { en: 'Undo' } },
+    { id: 'redo', tab: 'basic', keys: ['mod+shift+z'], premiere: ['mod+shift+z'], fcp: ['mod+shift+z'], title: { en: 'Redo' } },
+    { id: 'cut', tab: 'basic', keys: ['mod+x'], premiere: ['mod+x'], fcp: ['mod+x'], title: { en: 'Cut' } },
+    { id: 'copy', tab: 'basic', keys: ['mod+c'], premiere: ['mod+c'], fcp: ['mod+c'], title: { en: 'Copy' } },
+    { id: 'paste', tab: 'basic', keys: ['mod+v'], premiere: ['mod+v'], fcp: ['mod+v'], title: { en: 'Paste' } },
+    { id: 'duplicate', tab: 'basic', keys: ['mod+d'], premiere: ['mod+shift+/'], fcp: ['mod+d'], title: { en: 'Duplicate' } },
+    { id: 'remove', tab: 'basic', keys: ['Backspace', 'Delete'], premiere: ['Backspace', 'Delete'], fcp: ['shift+Backspace', 'shift+Delete'], title: { en: 'Delete' } },
+    { id: 'select-all', tab: 'basic', keys: ['mod+a'], premiere: ['mod+a'], fcp: ['mod+a'], title: { en: 'Select all' } },
+    { id: 'refer', tab: 'other', keys: ['mod+l'], title: { en: 'Add to chat' } },
+  ],
+};
+const BASE = keyTableOf([EDIT]);
+/* the table in use, for what reads it (a plugin on that edits) */
+setKeyTable(BASE);
+const WITH_BOARD = keyTableOf([EDIT, BOARD]);
+const MAC_OWN = schemeKeymap('openfilm', true, BASE);
+const WIN_OWN = schemeKeymap('openfilm', false, BASE);
 
 /** Every combination a keymap uses, and whether any is used twice (on that platform). */
 function twice(keymap: Keymap, isMac: boolean): string[] {
@@ -46,19 +66,16 @@ function twice(keymap: Keymap, isMac: boolean): string[] {
   return doubled;
 }
 
-test('the editor\'s own actions: each once, in its own tabs, named in the five languages, with keys that are combinations, none twice', () => {
-  const ids = OWN_KEYS.actions.map((a) => a.id);
-  assert.equal(new Set(ids).size, ids.length);
-  for (const a of OWN_KEYS.actions) {
-    assert.ok(OWN_KEYS.tabs.some((t) => t.id === a.tab), a.id);
-    for (const combo of a.keys) assert.ok(isCombo(combo), `${a.id}: ${combo}`);
-  }
+test('the editor\'s own: the way of working alone, no tabs (every other key is a plugin\'s), named in the five languages', () => {
+  assert.deepEqual(OWN_KEYS.actions.map((a) => [a.id, a.keys]), [['work-mode', ['mod+e']]]);
+  assert.deepEqual(OWN_KEYS.tabs, []);
   for (const [lang, words] of Object.entries({ en, es, ja, ko, zhCN })) {
-    const shortcuts = (words as { settings?: { shortcuts?: { actions?: Record<string, string>; tabs?: Record<string, string> } } }).settings?.shortcuts;
-    for (const id of ids) assert.ok(shortcuts?.actions?.[id]?.trim(), `${lang}: ${id}`);
-    for (const tab of OWN_KEYS.tabs) assert.ok(shortcuts?.tabs?.[tab.id]?.trim(), `${lang}: tab ${tab.id}`);
+    const shortcuts = (words as { settings?: { shortcuts?: { actions?: Record<string, string> } } }).settings?.shortcuts;
+    assert.ok(shortcuts?.actions?.['work-mode']?.trim(), lang);
   }
-  for (const scheme of BUILT_IN_SCHEMES) for (const isMac of [true, false]) assert.deepEqual(twice(schemeKeymap(scheme, isMac, OWN_KEYS), isMac), [], `${scheme} ${isMac}`);
+  assert.deepEqual(keyTableOf([]).actions.map((a) => a.id), ['work-mode']);
+  for (const scheme of BUILT_IN_SCHEMES) for (const isMac of [true, false]) assert.deepEqual(twice(schemeKeymap(scheme, isMac, BASE), isMac), [], `${scheme} ${isMac}`);
+  assert.equal(BASE.actions.find((a) => a.id === 'undo')?.owner, 'edit', 'a plugin\'s actions are its own');
   assert.equal(actionOf(press(' '), MAC_OWN, true), 'play-pause');
   assert.equal(actionOf(press('z', { metaKey: true }), MAC_OWN, true), 'undo');
   assert.equal(actionOf(press('z', { metaKey: true, shiftKey: true }), MAC_OWN, true), 'redo');
@@ -70,8 +87,8 @@ test('the editor\'s own actions: each once, in its own tabs, named in the five l
 
 test('a plugin\'s table joins the editor\'s: the editor\'s first, an id once, tabs by their order, a tab nobody has is Other', () => {
   assert.deepEqual(WITH_BOARD.tabs.map((t) => t.id), ['board', 'player', 'basic', 'other']);
-  assert.deepEqual(WITH_BOARD.actions.map((a) => a.id), [...OWN_KEYS.actions.map((a) => a.id), 'add-note', 'group', 'tidy', 'look-around']);
-  assert.equal(WITH_BOARD.actions.find((a) => a.id === 'undo')?.title, undefined, 'the editor\'s undo, not the plugin\'s');
+  assert.deepEqual(WITH_BOARD.actions.map((a) => a.id), [...BASE.actions.map((a) => a.id), 'add-note', 'group', 'tidy', 'look-around']);
+  assert.equal(WITH_BOARD.actions.find((a) => a.id === 'undo')?.owner, 'edit', 'the first plugin\'s undo, not the board\'s');
   assert.equal(WITH_BOARD.actions.find((a) => a.id === 'look-around')?.tab, 'other');
   assert.deepEqual(WITH_BOARD.actions.find((a) => a.id === 'group')?.keys, ['mod+g'], 'a key that is no combination is left out');
   assert.deepEqual(WITH_BOARD.fixed.map((f) => [f.id, f.tab]), [['pan', 'other'], ['step-hold', 'board']]);
@@ -81,10 +98,10 @@ test('a plugin\'s table joins the editor\'s: the editor\'s first, an id once, ta
   assert.deepEqual(keyTableOf([null, undefined, {}]), keyTableOf([]));
 });
 
-test('the table in use: the editor\'s own until another is set; a keymap is made for it', () => {
+test('the table in use: as set (the editor\'s own and the plugins\' on); a keymap is made for it', () => {
   const was = keyTable();
   try {
-    assert.deepEqual(keyTable().actions.map((a) => a.id), OWN_KEYS.actions.map((a) => a.id));
+    assert.deepEqual(keyTable().actions.map((a) => a.id), BASE.actions.map((a) => a.id));
     assert.equal(schemeKeymap('openfilm', true)['add-note'], undefined);
     setKeyTable(WITH_BOARD);
     assert.deepEqual(schemeKeymap('openfilm', true)['add-note'], ['n']);
@@ -136,10 +153,10 @@ test('the built-in schemes: each app\'s keys where an action has them (one list,
   assert.deepEqual(schemeKeymap('fcp', false, WITH_BOARD)['add-note'], ['mod+alt+n'], 'Windows');
   assert.deepEqual(schemeKeymap('fcp', true, WITH_BOARD).remove, ['shift+Backspace', 'shift+Delete'], 'Replace with Gap');
   /* a key the app gives one action is taken from another's OpenFilm keys: no key does two things */
-  const clash = keyTableOf([{ actions: [{ id: 'clash', tab: 'basic', keys: ['q'], premiere: ['mod+d'], title: { en: 'Clash' } }] }]);
+  const clash = keyTableOf([EDIT, { actions: [{ id: 'clash', tab: 'basic', keys: ['q'], premiere: ['mod+d'], title: { en: 'Clash' } }] }]);
   assert.deepEqual(schemeKeymap('premiere', true, clash).clash, ['mod+d']);
   assert.deepEqual(schemeKeymap('premiere', true, clash).duplicate, ['mod+shift+/']);
-  const fromOpenFilm = keyTableOf([{ actions: [{ id: 'clash', tab: 'basic', keys: ['q'], fcp: ['mod+l'], title: { en: 'Clash' } }] }]);
+  const fromOpenFilm = keyTableOf([EDIT, { actions: [{ id: 'clash', tab: 'basic', keys: ['q'], fcp: ['mod+l'], title: { en: 'Clash' } }] }]);
   assert.deepEqual(schemeKeymap('fcp', true, fromOpenFilm).refer, [], 'Final Cut Pro\'s ⌘L is the other action\'s there');
 });
 
@@ -185,7 +202,7 @@ test('changing a built-in scheme copies it into a free custom slot first; a full
 });
 
 test('an action added after a custom scheme was made takes its base\'s keys, unless they are used', () => {
-  const keys = Object.fromEntries(OWN_KEYS.actions.filter((a) => a.id !== 'refer').map((a) => [a.id, [...MAC_OWN[a.id]!]]));
+  const keys = Object.fromEntries(BASE.actions.filter((a) => a.id !== 'refer').map((a) => [a.id, [...MAC_OWN[a.id]!]]));
   keys.undo = ['n'];
   const keymap = customKeymap({ base: 'openfilm', keys }, true, WITH_BOARD);
   assert.deepEqual(keymap.refer, ['mod+l']);
@@ -200,7 +217,7 @@ test('a plugin turned off takes its keys with it; a custom scheme keeps what it 
     const mine = withKey(editable(DEFAULT_KEY_PREFS, true)!.prefs, 'custom1', 'add-note', 'mod+shift+n', true);
     assert.deepEqual(keymapOf(mine, true)['add-note'], ['mod+shift+n']);
     /* off: no key does it, and changing another key keeps it */
-    setKeyTable(keyTableOf([]));
+    setKeyTable(BASE);
     assert.equal(keymapOf(mine, true)['add-note'], undefined);
     assert.equal(actionOf(press('N', { metaKey: true, shiftKey: true }), keymapOf(mine, true), true), null);
     const changed = withKey(mine, 'custom1', 'refer', 'mod+shift+l', true);
@@ -226,13 +243,11 @@ test('what is kept: the scheme and the custom ones, checked when read', () => {
   const odd = keyPrefsOf({
     scheme: 'custom1',
     custom: { custom1: { base: 'someday', keys: { undo: ['mod+e', 'Mod+E', 7], 'beam-me-up': ['x'], 'Not An Id': ['y'] } }, custom9: { base: 'openfilm', keys: {} } },
-    wheelSideways: 'alt',
   });
   assert.equal(odd.scheme, 'custom1');
   assert.equal(odd.custom.custom1?.base, 'openfilm', 'an unknown base is OpenFilm');
   assert.deepEqual(odd.custom.custom1?.keys, { undo: ['mod+e'], 'beam-me-up': ['x'] }, 'keys that are none and ids that are none are left out; an action not in the table now is kept');
   assert.deepEqual(Object.keys(odd.custom), ['custom1']);
-  assert.equal(odd.wheelSideways, 'alt');
   assert.deepEqual(keymapOf(odd, true).undo, ['mod+e']);
   assert.deepEqual(keymapOf(odd, true).redo, ['mod+shift+z'], 'the rest from its base');
 });

@@ -65,16 +65,17 @@ project (`.openfilm/`) that go with the project when it is shared to the Communi
 library's settings and subtitles' look, the canvas's boards); the rest of that folder (the project's id, its history,
 its conversations, caches) never does.
 
-A plugin's keyboard shortcuts are its manifest's too (`shortcuts`), shown in the plugin's own settings (its button at
-the top bar's right), never in OpenFilm's Settings, whose Keyboard shortcuts holds OpenFilm's own and the scheme every
-key comes from; a plugin turned off takes its keys with it: `tabs` of its own, listed by `order` beside the
+A plugin's keyboard shortcuts are its manifest's too (`shortcuts`), set in the plugin's own settings (its button at the
+top bar's right) with the scheme every plugin's keys come from; OpenFilm's Settings have no keys. A plugin turned off
+takes its keys with it: `tabs` of its own, listed by `order` beside the
 editor's (Player 20, Basic 30, Other 40; Cut's Timeline is 10); `actions`, each an id, the tab it is in, its keys in
 OpenFilm's scheme as combinations (`mod+shift+b`: modifiers `ctrl`, `mod`, `alt`, `shift` in that order, then the key;
 `mod` is ⌘ on a Mac and Ctrl elsewhere) and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those
 apps have it (one list, or `{ "mac": […], "other": […] }`); `fixed`, keys that are always the same (`keys`, or `held`:
 one action's key held, then another's), listed after the actions of their tab. Each is named by language (`title`).
-The editor's own actions (play / pause, undo, redo, cut, copy, paste, duplicate, delete, select all, add to chat, the
-way of working) and those of a plugin before are not taken again. The plugin's code reads a press as an action with
+The editor keeps one key of its own, the way of working (⌘E), which no settings list; an action a plugin before
+declared is not taken again (Cut declares the basic edits: play / pause, undo, redo, cut, copy, paste, duplicate,
+delete, select all, add to chat). The plugin's code reads a press as an action with
 `keyAction(event)` and shows its key with `hintOf(currentKeymap(), id, MAC)` or `useKeyHint()`; its tests check its
 table as the editor reads it (`keyTableOf`, `schemeKeymap`, `actionOf`, `conflictOf` from `openfilm/studio`), as
 Cut's `src/lib/keys.test.ts` does. A person's custom scheme keeps the keys it gave a plugin's actions while that plugin
@@ -427,9 +428,9 @@ export default class FileCount extends HTMLElement {
 **The page.**
 
 - `toast(message, { error })`: say something at the foot of the page.
-- `openSettings(section)`: open OpenFilm's Settings, on `general`, `agents`, `models` (the services that make media),
-  `shortcuts` (OpenFilm's own keys and the scheme) or `developer`. `openPluginSettings(id)`: open a plugin's own
-  settings, the window its button at the top bar's right opens (only that plugin's, never in OpenFilm's Settings).
+- `openSettings(section)`: open OpenFilm's Settings, on `general`, `agents`, `models` (the services that make media) or
+  `developer`. `openPluginSettings(id)`: open a plugin's own settings, the window its button at the top bar's right
+  opens (only that plugin's: what it gives Settings and its keys, never in OpenFilm's Settings).
 - `topBar.set(owner, { tools })`: buttons on the top bar, before the workbench switch, in place of the ones `owner` put there
   before; `topBar.set(owner, null)` takes them off. A tool is `{ id, label, onClick, icon?, text?, pressed?, disabled? }`:
   an icon (a name as a plugin's `icon` gives one: `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `projector`, `spline`, `box`, `audio`,
@@ -632,7 +633,7 @@ plugin. The editor knows no film: what it shows of one is what the film library 
 ### Places of the editor a plugin fills: `provideParts`
 
 A plugin's page module (its package's `browser` module, `ui.js`) may export `activate({ plugin })`, which the page calls
-as it opens while the plugin is on (a library's) or as its element loads (a workbench's). It fills the editor's places
+as it opens while the plugin is on (a library's) or once its element is in the page (a workbench's). It fills the editor's places
 with `provideParts(plugin, parts)` from `openfilm/studio` (each a component or what the place asks for); the editor draws
 a place by its name alone (`usePart(name)`), so what fills it comes and goes with its plugin, and a place none fills is
 left out. The film library fills them all:
