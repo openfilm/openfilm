@@ -34,6 +34,7 @@ async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T>
 /* the store: counts for everyone, the person's likes and saves; each change a new version for the hooks */
 const store = {
   counts: {} as Record<string, { likes: number; comments: number }>,
+  /** what the person liked, the newest first */
   liked: new Set<string>(),
   saved: [] as string[],
   signedIn: false,
@@ -66,8 +67,8 @@ export function useSocial() {
 export async function setLiked(entry: string, on: boolean): Promise<void> {
   const before = { liked: store.liked.has(entry), likes: store.counts[entry]?.likes ?? 0 };
   const shown = (liked: boolean, likes: number) => {
-    store.liked = new Set(store.liked);
-    if (liked) store.liked.add(entry); else store.liked.delete(entry);
+    /* the newest first, as the service lists them (one's profile shows them in this order) */
+    store.liked = new Set(liked ? [entry, ...[...store.liked].filter((e) => e !== entry)] : [...store.liked].filter((e) => e !== entry));
     store.counts = { ...store.counts, [entry]: { likes, comments: store.counts[entry]?.comments ?? 0 } };
     changed();
   };

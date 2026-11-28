@@ -105,9 +105,10 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   };
 
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way, the search and
-     Publish in a bar at the top; the places as chips, what the person saved first, then the tutorials, then what people
+     Publish in a bar at the top; the places as chips: the tutorials, then what people
      publish in the order the Community lists it everywhere (films, plugins, skills, assets), the makers, the model
-     leaderboard */
+     leaderboard. What the person bookmarked or liked is no place here: it is on their own profile (个人主页 › 收藏 / 点赞),
+     as other social sites keep it */
   if (host) {
     const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line;
     const names: Record<string, string> = {
@@ -171,7 +172,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
           publishLabel={t('communityHome.publishShort')} publishMenu={publishItems}
           chips={[
-            chip('mine', <Bookmark {...mark} />), chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
+            chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('plugins', <Blocks {...mark} />, pluginsMenu), chip('skills', <Sparkles {...mark} />, skillsMenu),
             chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />, assetsMenu), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
           ]}

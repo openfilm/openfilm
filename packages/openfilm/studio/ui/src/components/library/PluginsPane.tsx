@@ -651,15 +651,28 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       const theirPacks = (library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone && matches(nameOf(p.name, lang), p.by));
       const packed = new Set((library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone).flatMap((p) => packItems(library, p).map((it) => it.id)));
       const alone = theirThings.filter((it) => !packed.has(it.id));
+      const filmWork = (e: Example): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) });
+      const skillWork = (k: SkillEntry): CreatorResource => ({
+        key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
+        /* a row, as Figma lists plugins and skills: its mark, what it does */
+        icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={56} /> : <SkillMark skill={k} size={56} />, summary: words(k).summary,
+        /* a skill has no picture of its own: the one mark every skill has, large, as a plugin its icon */
+        cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={64} /> : <SkillMark size={64} />}</span>,
+      });
+      /* a pack is one work: what it holds is its own page */
+      const packWork = (p: LibraryPack): CreatorResource => {
+        const held = packItems(library, p);
+        return {
+          key: `pack:${p.id}`, kind: 'assets', title: nameOf(p.name, lang), entry: packEntry(p),
+          meta: p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep')),
+          corner: t('communityHome.cardItems').replace('{n}', String(held.length || p.count)),
+          users: stats[p.id]?.installs ?? null,
+          cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
+        };
+      };
       const resources: CreatorResource[] = [
-        ...theirFilms.map((e): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) })),
-        ...mine.map((k): CreatorResource => ({
-          key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
-          /* a row, as Figma lists plugins and skills: its mark, what it does */
-          icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={56} /> : <SkillMark skill={k} size={56} />, summary: words(k).summary,
-          /* a skill has no picture of its own: the one mark every skill has, large, as a plugin its icon */
-          cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={64} /> : <SkillMark size={64} />}</span>,
-        })),
+        ...theirFilms.map(filmWork),
+        ...mine.map(skillWork),
         /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches and connectors, not those
            still to come) are its works too, on its page as anyone's plugins are on theirs, each opening its own page */
         ...(byOpenFilm(who) ? own.filter((p) => !p.skill && ownBench(p) && !p.soon && matches(pluginWords(p).title, pluginWords(p).summary, p.id)).map((p): CreatorResource => ({
@@ -668,24 +681,25 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={p} size={64} /></span>,
           onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
         })) : []),
-        /* a pack is one work: what it holds is its own page */
-        ...theirPacks.map((p): CreatorResource => {
-          const held = packItems(library, p);
-          return {
-            key: `pack:${p.id}`, kind: 'assets', title: nameOf(p.name, lang), entry: packEntry(p),
-            meta: p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep')),
-            corner: t('communityHome.cardItems').replace('{n}', String(held.length || p.count)),
-            users: stats[p.id]?.installs ?? null,
-            cover: () => <PackCover pack={p} first={held[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`),
-          };
-        }),
+        ...theirPacks.map(packWork),
         /* and what they shared on its own, in no pack of theirs */
         ...alone.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'assets', title: nameOf(it.name, lang), meta: t(`assetDrawer.cat_${it.cat}`), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
       ];
+      /* one's own page: what they bookmarked and what they liked, each work as the Community lists it (whoever made it),
+         the newest first; one the Community no longer lists is left out */
+      const byEntry = new Map<string, CreatorResource>();
+      if (line === 'me') {
+        for (const e of examples) { const r = filmWork(e); if (r.entry) byEntry.set(r.entry, r); }
+        for (const k of skills) if (k.source === 'official' && !k.core) byEntry.set(skillEntry(k.uid), skillWork(k));
+        for (const p of library?.packs ?? []) { const entry = packEntry(p); if (entry && !p.retired) byEntry.set(entry, packWork(p)); }
+      }
+      const worksOf = (entries: Iterable<string>) => [...entries].map((entry) => byEntry.get(entry)).filter((r): r is CreatorResource => Boolean(r));
+      const savedWorks = worksOf(social.saved);
+      const likedWorks = worksOf(social.liked);
       return (
         <>
           {consent.dialog}
-          <CreatorView key={line} name={who} resources={resources} />
+          <CreatorView key={line} name={who} resources={resources} {...(line === 'me' ? { saved: savedWorks, liked: likedWorks } : {})} />
           {lightbox}
         </>
       );
@@ -1788,7 +1802,7 @@ function useOwnProfile(wanted: boolean) {
 }
 
 /** A maker's page in the desktop's Community page: their profile read (and whether it is the person's own), then CreatorPage. */
-function CreatorView({ name, resources }: { name: string; resources: CreatorResource[] }) {
+function CreatorView({ name, resources, saved, liked }: { name: string; resources: CreatorResource[]; saved?: CreatorResource[]; liked?: CreatorResource[] }) {
   /* what was read of them before, shown at once; read afresh under it */
   const seen = profilesSeen.of(name);
   const [profile, setProfile] = React.useState<CommunityProfile | null>(seen?.profile ?? null);
@@ -1842,7 +1856,7 @@ function CreatorView({ name, resources }: { name: string; resources: CreatorReso
   /* one's own page with no picture: the account's, shown at once and kept on the page */
   /* the picture shown is the one given (ProfileSettings), as everyone sees it; none, the first letter of the name */
   const shown = profile;
-  return <CreatorPage name={name} resources={resources} profile={shown} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
+  return <CreatorPage name={name} resources={resources} {...(saved ? { saved } : {})} {...(liked ? { liked } : {})} profile={shown} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
     onPictured={() => setAgain((n) => n + 1)} onFollowsChanged={() => setAgain((n) => n + 1)} />;
 }
 

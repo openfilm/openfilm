@@ -9,7 +9,7 @@
  * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bot, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowDownUp, ArrowLeft, ArrowRight, BadgeCheck, Bookmark, Bot, Boxes, Building2, CalendarDays, ChevronDown, ChevronRight, Clapperboard, Copy, Ellipsis, Film, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, PenLine, Play, Plus, Puzzle, Rocket, Shapes, Share2, Sparkles, SquareTerminal, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
@@ -597,8 +597,12 @@ const compact = (n: number, language: string) => new Intl.NumberFormat(language,
  * sort's tab, that sort alone. A pack is one work. One who has none: one's own page says what to publish first, another's
  * that there is nothing yet.
  */
-export function CreatorPage({ name, resources: given, profile, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
+export function CreatorPage({ name, resources: given, saved = [], liked = [], profile, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
   name: string; resources: CreatorResource[];
+  /** one's own page: what they bookmarked and what they liked (the newest first), each a view of the page beside their
+     works, as X and YouTube keep one's likes and saves on one's own profile; they are the person's alone, so another's
+     page has neither */
+  saved?: CreatorResource[]; liked?: CreatorResource[];
   profile: MakerProfile | null;
   own: boolean;
   /** whether the person is signed in to OpenFilm (following needs it) */
@@ -615,10 +619,14 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
-  const resources = given;
+  /* the page's view: their works, or (one's own page) what they bookmarked, or what they liked */
+  const [view, setView] = React.useState<'home' | 'saved' | 'liked'>('home');
+  const viewing = own ? view : 'home';
+  const resources = viewing === 'saved' ? saved : viewing === 'liked' ? liked : given;
   const kinds = CREATOR_KINDS.filter((k) => resources.some((r) => r.kind === k));
   const [tab, setTab] = React.useState<CreatorKind | 'all'>('all');
   const [sort, setSort] = React.useState<'latest' | 'popular'>('latest');
+  const [sortMenu, setSortMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = React.useState<'profile' | 'background' | null>(null);
   const [about, setAbout] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
@@ -639,7 +647,8 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
   const label = (k: CreatorKind) => t(`communityHome.creatorKind_${k}`);
   const likesOf = (r: CreatorResource) => (r.entry ? social.counts[r.entry]?.likes ?? 0 : 0);
   const ordered = (list: CreatorResource[]) => (sort === 'popular' ? [...list].sort((a, b) => likesOf(b) + (b.users ?? 0) - (likesOf(a) + (a.users ?? 0))) : list);
-  const likes = resources.reduce((sum, r) => sum + likesOf(r), 0);
+  /* the likes their works got (whatever view is shown) */
+  const likes = given.reduce((sum, r) => sum + likesOf(r), 0);
   const follow = () => {
     if (!signedIn) { say(t('communityHome.followSignIn')); return; }
     setBusy(true);
@@ -720,7 +729,7 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
             </p>
           ) : null}
         </header>
-        {resources.length ? (
+        {resources.length || (own && profile) ? (
           <div className={styles.profileTabs}>
             <div role="tablist" aria-label={shownName} className={styles.profileTabList}>
               <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span data-label={t('communityHome.profileAll')}><b>{t('communityHome.profileAll')}</b></span></button>
@@ -729,14 +738,30 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
               )) : null}
             </div>
             {/* how many the tab shown has, beside the order */}
-            <span className={styles.profileCount} data-creator-count={shown.length}>{(shown.length === 1 ? t('communityHome.searchWorksOne') : t('communityHome.searchWorks').replace('{n}', compact(shown.length, language)))}</span>
-            <div className={styles.profileSort} role="radiogroup" aria-label={t('communityHome.sort')}>
-              {(['latest', 'popular'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={sort === s} onClick={() => setSort(s)} data-creator-sort={s}>{t(`communityHome.sort_${s}`)}</button>)}
-            </div>
+            {shown.length ? <span className={styles.profileCount} data-creator-count={shown.length}>{(shown.length === 1 ? t('communityHome.searchWorksOne') : t('communityHome.searchWorks').replace('{n}', compact(shown.length, language)))}</span> : <span className={styles.profileCount} aria-hidden />}
+            {/* the order, one button (its menu the choices), left of the views */}
+            {resources.length > 1 ? (
+              <button type="button" className={styles.profileSortButton} aria-haspopup="menu" aria-expanded={Boolean(sortMenu)} aria-label={`${t('communityHome.sort')}：${t(`communityHome.sort_${sort}`)}`} data-creator-sort={sort}
+                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: r.right, y: r.bottom + 6 }); }}>
+                <ArrowDownUp size={14} strokeWidth={1.9} aria-hidden />{t(`communityHome.sort_${sort}`)}<ChevronDown size={13} strokeWidth={2} aria-hidden />
+              </button>
+            ) : null}
+            {own && profile ? (
+              <div className={styles.profileSort} role="radiogroup" aria-label={t('communityHome.profileViews')}>
+                {(['home', 'saved', 'liked'] as const).map((v) => (
+                  <button key={v} type="button" role="radio" aria-checked={viewing === v} onClick={() => { setView(v); setTab('all'); }} data-creator-view={v}>{t(`communityHome.profileView_${v}`)}</button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
         <div className={styles.profileBody}>
-          {!resources.length ? (
+          {!resources.length && viewing !== 'home' ? (
+            <div className={styles.profileEmpty} data-creator-empty={viewing}>
+              <span className={styles.profileEmptyMark} aria-hidden>{viewing === 'saved' ? <Bookmark size={22} strokeWidth={1.6} /> : <Heart size={22} strokeWidth={1.6} />}</span>
+              <p>{t(viewing === 'saved' ? 'communityHome.profileSavedNone' : 'communityHome.profileLikedNone')}</p>
+            </div>
+          ) : !resources.length ? (
             own ? (
               <div className={styles.profileEmpty} data-creator-empty="own">
                 <h2>{t('works.firstTitle')}</h2>
@@ -787,6 +812,11 @@ export function CreatorPage({ name, resources: given, profile, own, signedIn, fo
           ...(own && profile ? [{ id: 'background', label: t('communityHome.backgroundChange'), icon: <Paintbrush size={15} />, onSelect: () => setEditing('background') }] : []),
           ...(!own && !official && profile ? [{ id: 'rule', separator: true } as const, { id: 'report', label: t('communityHome.reportMaker'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
         ]} />
+      ) : null}
+      {sortMenu ? (
+        <ContextMenu x={sortMenu.x} y={sortMenu.y} align="end" onClose={() => setSortMenu(null)} items={(['latest', 'popular'] as const).map((s) => (
+          { id: s, label: t(`communityHome.sort_${s}`), checked: sort === s, onSelect: () => setSort(s) }
+        ))} />
       ) : null}
       {reporting ? <ReportDialog entry={`user:${name}`} onClose={() => setReporting(false)} /> : null}
     </div>
