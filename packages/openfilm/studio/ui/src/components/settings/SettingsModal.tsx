@@ -57,7 +57,7 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
 /** what a search through each section reads: its name and every phrase it shows (Notifications only where it shows:
     inside an app that offers them, lib/host.ts `notifications`) */
 const SECTION_WORDS: Record<OwnSection, string | string[]> = {
-  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions', 'settings.playback'],
+  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions'],
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
@@ -190,7 +190,6 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       </SettingsGroup>
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       <VersionsGroup />
-      <PlaybackGroup />
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
     </SettingsPage>
   );
@@ -214,45 +213,6 @@ function NotificationsGroup() {
         /* drawn once the app has said whether they are on: no switch slid on each time the page opens */
         control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.notifications.turns')} onChange={(next) => { setOn(next); void notifications?.set(next); }} />}
       />
-    </SettingsGroup>
-  );
-}
-
-/**
- * How a project's heavy footage plays (studio/server/proxies.mjs): from a lighter copy made in the background (a
- * proxy), and how tall that copy is. Exports always read the originals. How a plugin plays a project's work is on its
- * own page (the film's, on Cut's).
- */
-function PlaybackGroup() {
-  const t = useT();
-  const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
-  React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
-  if (!prefs) return null;
-  const change = (proxies: Partial<StudioPrefs['proxies']>) => {
-    setPrefs({ ...prefs, proxies: { ...prefs.proxies, ...proxies } });
-    void api.setPrefs({ proxies }).then(setPrefs).catch(() => {});
-  };
-  return (
-    <SettingsGroup title={t('settings.playback.group')}>
-      <SettingsItem
-        title={t('settings.playback.proxies')}
-        description={t('settings.playback.proxiesHint')}
-        control={<SettingsSwitch checked={prefs.proxies.on} onChange={(on) => change({ on })} label={t('settings.playback.proxies')} />}
-      />
-      {prefs.proxies.on ? (
-        <SettingsItem
-          title={t('settings.playback.proxySize')}
-          description={t('settings.playback.proxySizeHint')}
-          control={(
-            <SettingsSegmented<'540' | '720' | '1080'>
-              label={t('settings.playback.proxySize')}
-              value={String(prefs.proxies.height) as '540' | '720' | '1080'}
-              onChange={(v) => change({ height: Number(v) as 540 | 720 | 1080 })}
-              options={[{ value: '540', label: '540p' }, { value: '720', label: '720p' }, { value: '1080', label: '1080p' }]}
-            />
-          )}
-        />
-      ) : null}
     </SettingsGroup>
   );
 }

@@ -39,3 +39,5 @@ export { CcMark } from '@/components/CcMark';
 export { FOOT_ROOM } from '@/components/library/AudioList';
 export { SettingsGroup, SettingsItem, SettingsSwitch } from '@/components/settings/ui';
 export { SettingsSelect } from '@/components/settings/SettingsSelect';
+/** How heavy footage plays (a lighter copy, and its height): the rows a plugin that plays footage shows on its settings. */
+export { ProxySettingsRows } from '@/components/settings/ProxySettings';

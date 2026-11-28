@@ -3,7 +3,7 @@
  * film): whether pages draw at the viewer's size and stretches that play late are rendered to play smoothly; and, for
  * a developer, the preview's stats over the picture (lib/preview-prefs).
  */
-import { SettingsGroup, SettingsItem, SettingsSwitch } from 'openfilm/studio/ui';
+import { ProxySettingsRows, SettingsGroup, SettingsItem, SettingsSwitch } from 'openfilm/studio/ui';
 import { useT } from 'openfilm/studio/base';
 import { usePreviewPrefs, writePreviewPref } from '../lib/preview-prefs.ts';
 
@@ -47,6 +47,8 @@ export function FilmSettings() {
   return (
     <>
       <SettingsGroup title={t('plugin.film.settings.playbackGroup')}>
+        {/* heavy footage played from a lighter copy: Studio's service, its switch here, not in OpenFilm's Settings */}
+        <ProxySettingsRows />
         <PlaybackRows />
       </SettingsGroup>
       <SettingsGroup title={t('plugin.film.settings.developerGroup')}>

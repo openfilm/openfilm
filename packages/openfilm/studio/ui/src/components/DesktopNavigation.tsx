@@ -336,7 +336,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   }
   const place = (id: SidePage, icon: React.ReactNode, label: string) => (
     <button type="button" className={styles.place} data-navigation-page={id} aria-current={page === id ? 'page' : undefined}
-      onClick={() => onPage(page === id ? null : id)}>{icon}{label}
+      /* a place shows itself: clicked again it stays (the Community from its first page), never back to where one was */
+      onClick={() => onPage(id)}>{icon}{label}
     </button>
   );
   return <section className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
