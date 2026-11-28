@@ -835,7 +835,7 @@ export const es: Words = {
     note_shelfPlugins: "Un editor para OpenFilm, o tu agente conectado a un servicio",
     shelfEditors: "Editores",
     note_shelfEditors: "Formas de trabajar la película, que se cambian arriba a la derecha",
-    shelfServices: 'Proveedores', note_shelfServices: 'Proveedores en línea que generan con tu propia clave', serviceInstall: 'Instalar', serviceUninstall: 'Desinstalar', serviceKind: 'Proveedor', serviceKindNote: 'Instalado, aparece en Ajustes › Servicios y en los menús de modelos, con tu propia clave', serviceKey: 'Tu clave', shelfModels: 'Modelos', note_shelfModels: 'Modelos que funcionan en tu ordenador: gratis y sin conexión', modelInstall: 'Instalar', shelfConnectors: "Conectores",
+    shelfServices: 'Proveedores', note_shelfServices: 'Proveedores en línea que generan con tu propia clave', serviceInstall: 'Instalar', serviceUninstall: 'Desinstalar', serviceKind: 'Proveedor', serviceKindNote: 'Instalado, aparece en Ajustes › Servicios y en los menús de modelos, con tu propia clave', serviceKey: 'Tu clave', shelfModels: 'Modelos', note_shelfModels: 'Modelos que funcionan en tu ordenador: gratis y sin conexión', modelKind: 'Modelo local', modelKindNote: 'Funciona en tu ordenador: gratis, sin conexión, nada sale de él', modelTurnOff: 'Desactivar', modelTurnOn: 'Activar', modelInstall: 'Instalar', shelfConnectors: "Conectores",
     note_shelfConnectors: "Deja que el agente use tus archivos y herramientas de servicios externos",
     kind_editor: "Editor",
     kind_connector: "Conector",

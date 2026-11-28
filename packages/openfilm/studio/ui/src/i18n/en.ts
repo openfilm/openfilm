@@ -839,7 +839,7 @@ export const en = {
     note_shelfPlugins: "An editor for OpenFilm, or your agent connected to a service",
     shelfEditors: "Editors",
     note_shelfEditors: "Ways of working on the film, switched at the top right",
-    shelfServices: 'Providers', note_shelfServices: 'Online providers that make media with your own key', serviceInstall: 'Install', serviceUninstall: 'Uninstall', serviceKind: 'Provider', serviceKindNote: 'Installed, it is in Settings › Services and the model menus, with your own key', serviceKey: 'Your key', shelfModels: 'Models', note_shelfModels: 'Models that run on your computer: free and offline', modelInstall: 'Install', shelfConnectors: "Connectors",
+    shelfServices: 'Providers', note_shelfServices: 'Online providers that make media with your own key', serviceInstall: 'Install', serviceUninstall: 'Uninstall', serviceKind: 'Provider', serviceKindNote: 'Installed, it is in Settings › Services and the model menus, with your own key', serviceKey: 'Your key', shelfModels: 'Models', note_shelfModels: 'Models that run on your computer: free and offline', modelKind: 'Local model', modelKindNote: 'Runs on your computer: free, offline, nothing leaves it', modelTurnOff: 'Turn off', modelTurnOn: 'Turn on', modelInstall: 'Install', shelfConnectors: "Connectors",
     note_shelfConnectors: "Let the agent use your files and tools in outside services",
     kind_editor: "Editor",
     kind_connector: "Connector",

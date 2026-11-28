@@ -835,7 +835,7 @@ export const ja: Words = {
     note_shelfPlugins: "OpenFilm に作業台を、エージェントに外部サービスを",
     shelfEditors: "エディタ",
     note_shelfEditors: "映像を作るさまざまな方法。右上で切り替え",
-    shelfServices: 'プロバイダー', note_shelfServices: '自分のキーで生成するオンラインのプロバイダー', serviceInstall: 'インストール', serviceUninstall: 'アンインストール', serviceKind: 'プロバイダー', serviceKindNote: 'インストールすると設定 › サービスとモデルメニューに表示され、自分のキーで使えます', serviceKey: '自分のキー', shelfModels: 'モデル', note_shelfModels: 'このコンピュータで動くモデル：無料・オフライン', modelInstall: 'インストール', shelfConnectors: "コネクタ",
+    shelfServices: 'プロバイダー', note_shelfServices: '自分のキーで生成するオンラインのプロバイダー', serviceInstall: 'インストール', serviceUninstall: 'アンインストール', serviceKind: 'プロバイダー', serviceKindNote: 'インストールすると設定 › サービスとモデルメニューに表示され、自分のキーで使えます', serviceKey: '自分のキー', shelfModels: 'モデル', note_shelfModels: 'このコンピュータで動くモデル：無料・オフライン', modelKind: 'ローカルモデル', modelKindNote: 'このコンピュータで動作：無料・オフライン、内容は外に出ません', modelTurnOff: 'オフにする', modelTurnOn: 'オンにする', modelInstall: 'インストール', shelfConnectors: "コネクタ",
     note_shelfConnectors: "外部サービスのファイルやツールをエージェントが使えるように",
     kind_editor: "エディタ",
     kind_connector: "コネクタ",

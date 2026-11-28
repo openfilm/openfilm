@@ -830,7 +830,7 @@ export const ko: Words = {
     note_shelfPlugins: "OpenFilm에 에디터를, 에이전트에 외부 서비스를",
     shelfEditors: "편집기",
     note_shelfEditors: "영상을 만드는 여러 방식, 오른쪽 위에서 전환",
-    shelfServices: '제공업체', note_shelfServices: '내 키로 생성하는 온라인 제공업체', serviceInstall: '설치', serviceUninstall: '제거', serviceKind: '제공업체', serviceKindNote: '설치하면 설정 › 서비스와 모델 메뉴에 나타나며 내 키로 사용합니다', serviceKey: '내 키', shelfModels: '모델', note_shelfModels: '내 컴퓨터에서 실행되는 모델: 무료, 오프라인', modelInstall: '설치', shelfConnectors: "커넥터",
+    shelfServices: '제공업체', note_shelfServices: '내 키로 생성하는 온라인 제공업체', serviceInstall: '설치', serviceUninstall: '제거', serviceKind: '제공업체', serviceKindNote: '설치하면 설정 › 서비스와 모델 메뉴에 나타나며 내 키로 사용합니다', serviceKey: '내 키', shelfModels: '모델', note_shelfModels: '내 컴퓨터에서 실행되는 모델: 무료, 오프라인', modelKind: '로컬 모델', modelKindNote: '내 컴퓨터에서 실행: 무료, 오프라인, 내용이 밖으로 나가지 않음', modelTurnOff: '끄기', modelTurnOn: '켜기', modelInstall: '설치', shelfConnectors: "커넥터",
     note_shelfConnectors: "외부 서비스의 파일과 도구를 에이전트가 쓰게 합니다",
     kind_editor: "편집기",
     kind_connector: "커넥터",

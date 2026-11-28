@@ -838,7 +838,7 @@ export const zhCN: Words = {
     note_shelfPlugins: "给 OpenFilm 加一个编辑器，或把智能体连到外部服务",
     shelfEditors: "编辑器",
     note_shelfEditors: "做片子的不同方式，在右上角切换",
-    shelfServices: '服务商', note_shelfServices: '在线服务商，用你自己的密钥生成', serviceInstall: '安装', serviceUninstall: '卸载', serviceKind: '服务商', serviceKindNote: '安装后出现在设置 › 服务和模型菜单里，用你自己的密钥', serviceKey: '你的密钥', shelfModels: '模型', note_shelfModels: '在你电脑上跑的模型：免费、离线', modelInstall: '安装', shelfConnectors: "连接器",
+    shelfServices: '服务商', note_shelfServices: '在线服务商，用你自己的密钥生成', serviceInstall: '安装', serviceUninstall: '卸载', serviceKind: '服务商', serviceKindNote: '安装后出现在设置 › 服务和模型菜单里，用你自己的密钥', serviceKey: '你的密钥', shelfModels: '模型', note_shelfModels: '在你电脑上跑的模型：免费、离线', modelKind: '本机模型', modelKindNote: '在你的电脑上运行：免费、离线，内容不离开这台电脑', modelTurnOff: '停用', modelTurnOn: '启用', modelInstall: '安装', shelfConnectors: "连接器",
     note_shelfConnectors: "让智能体用上你在外部服务里的文件和工具",
     kind_editor: "编辑器",
     kind_connector: "连接器",

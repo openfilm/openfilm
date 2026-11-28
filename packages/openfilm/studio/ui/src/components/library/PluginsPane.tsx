@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Cpu, Download, Flag, Gauge, Globe, Heart, Layers, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Layers, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -60,8 +60,8 @@ import { WorkbenchMark } from '../WorkbenchMark';
 import { ProviderMark } from '../settings/ProviderMark';
 import { foldGroups, isInstalled as serviceInstalled, membersOf, providerOrder, type OwnProvider } from '@/lib/providers';
 import { SERVICE_PAGE, ServicePage } from './ServicePage';
+import { LocalModelMark, LocalModelPage, MODEL_PAGE } from './LocalModelPage';
 import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
-import { connectService } from '@/studio';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
@@ -339,13 +339,16 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   };
 
   /* the page opened, by its name (the Library's bar shows it after the place) */
-  const openedTitle = !opened ? null : opened.startsWith(SERVICE_PAGE) ? foldGroups(membersOf(opened.slice(SERVICE_PAGE.length), providers.state?.providers ?? []))[0]?.name ?? null
+  const openedTitle = !opened ? null : opened.startsWith(MODEL_PAGE) ? localModels.models?.find((m) => m.id === opened.slice(MODEL_PAGE.length))?.name ?? null
+    : opened.startsWith(SERVICE_PAGE) ? foldGroups(membersOf(opened.slice(SERVICE_PAGE.length), providers.state?.providers ?? []))[0]?.name ?? null
     : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
     : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
     : opened.startsWith(PLUGIN_PAGE)
     ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
     : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
   React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
+  /* a local model's page (the Community's Models) */
+  if (opened?.startsWith(MODEL_PAGE)) return <LocalModelPage id={opened.slice(MODEL_PAGE.length)} onBack={() => open(null)} />;
   /* a service provider's page (the Community's Providers) */
   if (opened?.startsWith(SERVICE_PAGE)) return <ServicePage id={opened.slice(SERVICE_PAGE.length)} onBack={() => open(null)} />;
   /* an example film's page: the Community's, where it is watched, copied into a project or pointed at */
@@ -518,12 +521,13 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         : <AddButton label={t('assetDrawer.getNamed').replace('{name}', p.name)} text={t('assetDrawer.serviceInstall')}
           onClick={() => { void (async () => { for (const m of membersOf(p.id, providers.state?.providers ?? [])) await providers.install(m.id); })(); }} />} />
   );
-  /* a model that runs on this computer: installed and managed in Settings → Services' local models */
+  /* a model that runs on this computer: its page, and Install (it downloads; then it is one of the person's services) */
   const modelCard = (m: LocalModel) => (
-    <StoreCard key={`model:${m.id}`} icon={<span className="grid h-11 w-11 place-items-center rounded-[12px] bg-[var(--bg-field)] text-[var(--text-muted)]"><Cpu size={22} strokeWidth={1.6} /></span>}
+    <StoreCard key={`model:${m.id}`} icon={<LocalModelMark model={m} size={44} />}
       title={m.name} summary={`${t(`settings.providers.verbs.${m.kind}`)} · ${sizeText(m.bytes)} · ${m.license}`}
-      onOpen={() => connectService('local')} by={m.by}
-      action={m.installed ? <StateMark off={!m.on} /> : <AddButton label={t('assetDrawer.modelInstall')} text={t('assetDrawer.modelInstall')} onClick={() => connectService('local')} />} />
+      onOpen={() => open(`${MODEL_PAGE}${m.id}`)}
+      action={m.installed ? <StateMark off={!m.on} />
+        : <AddButton label={t('assetDrawer.getNamed').replace('{name}', m.name)} text={t('assetDrawer.modelInstall')} busy={Boolean(m.installing)} onClick={() => void localModels.install(m.id)} />} />
   );
   /* a plugin or a skill of the catalog (OpenFilm's or the community's): Get installs it, asked first when it brings
      scripts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
