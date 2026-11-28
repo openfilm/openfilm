@@ -37,7 +37,7 @@ import {
 import { defaultVoice, serviceOf, voicesOf } from './voices';
 import { builtInTemplates, type CanvasTemplate } from '../lib/canvas-templates';
 import {
-  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
+  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
   numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
 } from './board';
 import { BottomToolbar, CornerBar, Dots, EmptyBoard, Outline, Ripples, ToolCorner, Viewer } from './chrome';
@@ -539,7 +539,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const size = makeSize(kind, ratio);
       /* made with the model last picked for its kind, while it is still there */
       const last = lastModel(kind);
-      const model = last && choicesFor(providers, kind).some((c) => c.via === last.via && c.model === last.model) ? last : null;
+      const model = last && choicesFor(providers, kind).some((c) => isPick(c, last.via, last.model)) ? last : null;
       place({ id, type: 'make', position: topLeft(placement, size.w, size.h), width: size.w, height: size.h, data: { make: kind, prompt: '', ...(model ?? {}), ...(ratio ? { opts: { ratio } } : {}) } }, placement.from, placement.wire);
     }
     return id;
@@ -711,7 +711,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   }, [ready, activeUploads, byPath, setNodes, setEdges, willChange]);
 
   /* ── making ── */
-  const providers = useProviders().state;
+  const providersHook = useProviders();
+  const providers = providersHook.state;
   const libraryVoices = useLibraryVoices();
   const language = useLanguage();
   const runsSeen = useRuns();
@@ -719,16 +720,19 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const making = React.useMemo(() => {
     const stale = new Set<string>();
     const unused = new Map<string, number>();
-    if (!nodes.some((n) => n.type === 'make')) return { stale, unused };
+    /* what each would ask to make now, for what it would cost (its Make button) */
+    const requests = new Map<string, { verb: string; args: Record<string, unknown> }>();
+    if (!nodes.some((n) => n.type === 'make')) return { stale, unused, requests };
     const doc = fromFlow(nodes, edges);
     for (const n of doc.nodes) {
       if (!n.make) continue;
       const inputs = inputsOf(doc, n.id, mediaOf);
       if (inputsChanged(n, inputs)) stale.add(n.id);
-      const left = makeRequest(n as MakingNode, inputs, '', choiceOf(providers, n.make, n.via, n.model)?.spec).unused;
-      if (left) unused.set(n.id, left);
+      const request = makeRequest(n as MakingNode, inputs, '', choiceOf(providers, n.make, n.via, n.model)?.spec);
+      if (request.unused) unused.set(n.id, request.unused);
+      requests.set(n.id, { verb: request.verb, args: request.args });
     }
-    return { stale, unused };
+    return { stale, unused, requests };
   }, [nodes, edges, mediaOf, providers]);
   const makeNow = (id: string): Promise<boolean> => {
     const doc = docNow();
@@ -766,7 +770,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           if (!held) return false;
           const asked = { ...node, prompt: [EXPAND_ASK, node.prompt?.trim()].filter(Boolean).join('\n\n') } as MakingNode;
           const request = makeRequest(asked, [{ from: picture.from, path: held, media: 'image' }], makeName(node as MakingNode), spec);
-          const pick = node.via ? { via: node.via, ...(node.model ? { model: node.model } : {}) } : {};
+          const pick = pickFor(providers, node.make ?? 'image', node.via, node.model);
           const ok = await startRun(projectId, folder, id, request, pick, inputsKey(node, inputs), { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
           if (ok) await cropMade(id, plan.crop).catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
           /* made again from the picture and the mask each time: the framed picture was only for this run */
@@ -811,8 +815,10 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     }
     const request = makeRequest(node as MakingNode, inputs, makeName(node as MakingNode), spec);
     if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('plugin.canvas.canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
-    const pick = choice?.via === 'openfilm' ? {via:choice.via,...(choice.model ? {model:choice.model} : {})}
-      : node.via ? { via: node.via, ...(node.model ? { model: node.model } : {}) } : {};
+    /* the node's own model, the way it can run now (a model it names that cannot run says why: not swapped for another);
+       else what its kind is made with now */
+    const pick = node.via ? pickFor(providers, node.make, node.via, node.model)
+      : choice ? { via: choice.via, ...(choice.model ? { model: choice.model } : {}) } : {};
     const say = { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') };
     const account = providers?.providers.find(provider=>provider.id==='openfilm');
     let resumed = false;
@@ -1589,10 +1595,13 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     choices: (kind) => choicesFor(providers, kind),
     allChoices: (kind) => allChoicesFor(providers, kind),
     fallback: (kind) => defaultChoice(providers, kind),
+    providers,
+    setDefaultModel: (kind, key) => { void providersHook.chooseModel(kind, key); },
     run: (id) => runs.get(`${projectId}/${id}`),
     error: (id) => runErrors.get(`${projectId}/${id}`),
     stale: making.stale,
     unused: making.unused,
+    request: (id) => making.requests.get(id) ?? null,
     make: (id) => { void makeNow(id); },
     stop: (id) => leaveRun(projectId, id),
     inputs: (id) => inputViews(now.current.nodes, now.current.edges, id, mediaOf),

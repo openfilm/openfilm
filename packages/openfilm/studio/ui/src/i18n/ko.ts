@@ -830,7 +830,7 @@ export const ko: Words = {
     note_shelfPlugins: "OpenFilm에 에디터를, 에이전트에 외부 서비스를",
     shelfEditors: "편집기",
     note_shelfEditors: "영상을 만드는 여러 방식, 오른쪽 위에서 전환",
-    shelfConnectors: "커넥터",
+    shelfServices: '서비스', note_shelfServices: '내 키로 생성하는 온라인 서비스', shelfModels: '모델', note_shelfModels: '내 컴퓨터에서 실행되는 모델: 무료, 오프라인', serviceAddKey: '키 추가', modelInstall: '설치', shelfConnectors: "커넥터",
     note_shelfConnectors: "외부 서비스의 파일과 도구를 에이전트가 쓰게 합니다",
     kind_editor: "편집기",
     kind_connector: "커넥터",
@@ -1853,6 +1853,8 @@ export const ko: Words = {
     manage: '관리',
     close: '닫기',
   },
+  /** the model tag and menu on every place that makes media (components/models/ModelMenu) */
+  models: { title: '모델', choose: '모델 선택', search: '모델 검색', followDefault: '기본값 따르기', all: '모든 모델', recommended: '추천', setDefault: '기본값으로 설정', useCredits: '크레딧 사용', useKey: '내 키 사용', more: '더 많은 모델…', manage: '서비스 관리…', empty: '모델 없음', needsKey: '키를 추가하면 사용 가능', needsSignIn: '로그인하면 사용 가능', unavailable: '사용할 수 없음', quote: { credits: '{n} 크레딧', most: '최대 {n} 크레딧', key: '{name}에서 청구' }, pays: { key: '내 키', credits: '크레딧', free: '무료' } },
   settings: {
     title: '설정',
     done: '완료',
@@ -2284,6 +2286,8 @@ export const ko: Words = {
       about: { 'whisper-small': 'OpenAI의 음성 인식 모델(작은 크기): 약 100개 언어에서 정확도가 좋고, 단어마다 시간이 있어 바로 자막에 씁니다.', 'whisper-large-v3-turbo': '가장 정확한 Whisper: 이름과 여러 언어가 섞인 말에 덜 틀리고 중국어도 안정적이지만, 크고 속도는 실시간과 비슷합니다.', 'birefnet-lite': '이미지의 주체(사람, 물건, 동물)를 찾아 머리카락까지 깔끔한 경계로 오려 냅니다.' },
     },
     providers: {
+      parts: { volcengine: 'Ark: Seedance 동영상과 Seedream 이미지(Ark API 키)', doubao: 'Doubao Speech: 내레이션, 음성 인식, 효과음, 음악(Speech API 키)' },
+      moreInCommunity: '커뮤니티에서 더 찾기',
       included: '지원',
       about: {
         dashscope: "Alibaba Cloud Model Studio의 Qwen Audio는 단어별 타임스탬프와 함께 음성을 전사합니다. Filetrans는 오디오를 Alibaba Cloud의 비공개 임시 저장소에 업로드합니다. 임시 링크는 48시간 동안 유효합니다.",
@@ -2373,6 +2377,7 @@ export const ko: Words = {
       },
     },
     models: {
+      defaults: '기본 모델', defaultsNote: '새 노드, AI 생성, 에이전트는 먼저 여기서 고른 것을 씁니다.', yours: '내 서비스', credits: 'OpenFilm 크레딧', creditsNote: '{account}(으)로 로그인됨', creditsSignIn: 'OpenFilm에 로그인해 크레딧으로 생성', yourKey: '내 키 ····{last4}', yourEnvKey: '내 키({env}에서)', keyNote: '이 서비스의 모델은 내 키로 실행되고 요금은 {name}이(가) 직접 청구합니다', free: '무료', localName: '이 컴퓨터', localNote: '무료, 오프라인: {models}', localNone: '설치된 로컬 모델이 없습니다', manage: '관리', changeKey: '키 바꾸기', disconnect: '연결 해제', addKey: '내 키 추가', addLocal: '로컬 모델 설치', addKeyTitle: '내 키 추가', addKeyNote: '서비스를 고르고 키를 붙여 넣으세요. 이후 그 모델은 내 키로 실행되고 요금은 그 서비스가 직접 청구합니다.', addOwn: '다른 내 서비스 연결…',
       desc: '영화의 각 미디어를 무엇으로 만들지 정합니다. 글쓰기, 자막 번역, 이미지 읽기는 에이전트가 자체 모델로 하는 일입니다.',
       choose: '모델 선택',
       notConnected: '연결 안 됨',

@@ -53,9 +53,11 @@ import { keptServices } from './custom-services.mjs';
  * `off`: the providers disconnected while the environment has a key for them (that key is not used). `custom`: the
  * person's own services. `others`: the accounts signed in to a provider besides the one in use (`keys`, `accounts`),
  * the last used first. `libraryOff`: the library is searched by its words alone, not by meaning at OpenFilm's
- * service (src/library-semantic.mjs).
+ * service (src/library-semantic.mjs). `use` and `model`: the model the person chose for a kind of media, as who runs it
+ * and its id there (providers/catalog.mjs); `pin`: the kinds whose way of running it they chose too (else their own key
+ * first, then credits).
  * @typedef {{ email: string | null, key: string }} OtherAccount
- * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, off: string[],
+ * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, pin: string[], off: string[],
  *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>,
  *   others: Record<string, OtherAccount[]>, libraryOff: boolean }} ProviderSettings
  */
@@ -175,12 +177,13 @@ export async function readSettings(file = providersFile(), { strict = false } = 
       }
     }
     const accounts = strings(raw.accounts);
-    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true });
+    const pin = Array.isArray(raw.pin) ? raw.pin.filter((verb) => typeof verb === 'string') : [];
+    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true });
   } catch (e) {
     /* Non-strict callers can work with defaults. An account read must distinguish a failed read from a missing file. */
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
     if (strict && code !== 'ENOENT') throw e;
-    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, off: [], custom: [], accounts: {}, others: {}, libraryOff: false });
+    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, pin: [], off: [], custom: [], accounts: {}, others: {}, libraryOff: false });
   }
 }
 

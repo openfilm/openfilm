@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** The kernel's own files here: the door, the public module and what it re-exports, the registry, and the two services that are the kernel's (the OpenFilm account, Local services). */
-const KERNEL = new Set(['common.mjs', 'contract.mjs', 'door.mjs', 'signers.mjs', 'service.mjs', 'web.mjs', 'index.mjs', 'added.mjs', 'local.mjs', 'openfilm.mjs']);
+/** The kernel's own files here: the door, the public module and what it re-exports, the registry and its catalog of models, and the two services that are the kernel's (the OpenFilm account, Local services). */
+const KERNEL = new Set(['common.mjs', 'contract.mjs', 'door.mjs', 'signers.mjs', 'service.mjs', 'web.mjs', 'index.mjs', 'catalog.mjs', 'added.mjs', 'local.mjs', 'openfilm.mjs']);
 const modules = readdirSync(HERE).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs'));
 /** The services' code: every module here that is not the kernel's (OpenFilm's own services, plugins/<id>/ declares each). */
 const services = modules.filter((f) => !KERNEL.has(f));

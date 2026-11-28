@@ -148,6 +148,7 @@
  *   ready?: () => boolean,
  *   speechFormat?: 'mp3',
  *   run: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<RunResult>,
+ *   quote?: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<{ credits: number, settles: boolean } | null>,
  *   clones?: import('./common.mjs').VoiceClones,
  *   renewResult?: (receipt: any, ctx: RunContext) => Promise<{ path: string, url: string, type?: string } | null>,
  *   added?: boolean,
@@ -155,6 +156,8 @@
  * `models`: the models it can make each kind of media with, its default first, each with the name people know it by
  * (Settings → Services shows "ElevenLabs · Eleven v4") and, for pictures and clips, what it makes (`spec`), so the
  * canvas offers only that. A voice-over model with `dialogue` speaks two voices taking turns, and only so.
+ * `quote`: what a run would cost before it runs, in the person's credits (OpenFilm's service): the most it holds, and
+ * whether it is settled to what it made afterwards; null when the service gives none.
  * `key`: how its key is used (door.mjs KeySpec): the hosts it goes to, the OPENFILM_<NAME>_URL variables that may
  * point it elsewhere, the shape of what is pasted (Azure's `<region>:<key>`), a pattern the key matches, a signature
  * the door makes with it. Its code writes `{key}` where the key goes and sends through `ctx.door`.

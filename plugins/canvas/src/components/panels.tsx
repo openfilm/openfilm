@@ -4,14 +4,14 @@
  * it, numbered in its wires' order; its words; with which model; its shape, length and how pictures are used; Make),
  * and a cut its own (onto the timeline). Floating, they keep their size however far the board is zoomed.
  */
-import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
-import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
-import { voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, ModelMenu, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
+import { useLanguage, useLibraryVoices, useMediaQuote, useT } from 'openfilm/studio/react';
+import { connectOf, connectService, openCommunity, quoteWords, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { NodeToolbar, Position, useStore } from '@xyflow/react';
 import {
-  ArrowUp, ArrowUpRight, Camera, ChevronLeft, ChevronRight, FileText, AudioLines, Brush, Palette, UserRound, Film, Grid2x2, LayoutDashboard, Orbit, Check, ChevronDown, Clapperboard, CopyPlus, Download, FolderSearch, Group, Images, LayoutGrid, Maximize2, Mic, Minimize2, Music, Plus, Search, Sparkles, Square, Trash2, Ungroup, Video, X, Type as TypeIcon, MessageSquareQuote, Shapes, ChevronUp, AtSign, Scissors, Upload, Image as ImageIcon, SunMedium, Expand, Layers, Repeat, Wand2, Crop, SlidersHorizontal, MessageSquareText, Lightbulb, GalleryHorizontal, Settings2, SkipBack, SkipForward, ScissorsLineDashed, RectangleHorizontal, ChevronsRight, PersonStanding, GripVertical, RotateCcw,
+  ArrowUp, ArrowUpRight, Camera, ChevronLeft, ChevronRight, FileText, AudioLines, Brush, Palette, UserRound, Film, Grid2x2, LayoutDashboard, Orbit, Check, ChevronDown, Clapperboard, CopyPlus, Download, FolderSearch, Group, Images, LayoutGrid, Maximize2, Mic, Minimize2, Music, Plus, Sparkles, Square, Trash2, Ungroup, Video, X, Type as TypeIcon, MessageSquareQuote, Shapes, ChevronUp, AtSign, Scissors, Upload, Image as ImageIcon, SunMedium, Expand, Layers, Repeat, Wand2, Crop, SlidersHorizontal, MessageSquareText, Lightbulb, GalleryHorizontal, Settings2, SkipBack, SkipForward, ScissorsLineDashed, RectangleHorizontal, ChevronsRight, PersonStanding, GripVertical, RotateCcw,
 } from 'lucide-react';
 import { GIF_FRAMES, GIF_FRAME_MS, IMAGE_RATIOS, MAKE_COUNTS, MAKE_MEDIA, VIDEO_RATIOS, frameRatio, lengthOf, lengthRange, modeOf, modesFor, ratioOf, type VideoMode } from '../lib/canvas';
 import { PRESETS, PRESET_GROUPS, presetOf, type CanvasPreset, type PresetGroup } from '../lib/canvas-presets';
@@ -21,8 +21,8 @@ const PRESET_PICTURES: Record<string, string> = Object.fromEntries(Object.entrie
   .map(([path, url]) => [path.slice('./presets/'.length, -'.webp'.length), url]));
 import { frameOf } from './pixels';
 import { CLIP_TOOLS, clipModels, type ClipToolKey } from '../lib/canvas-clip';
-import { MENU, MENU_SEARCH, MENU_SEARCH_INPUT } from './menu-style';
-import { keepLastModel, lastModel, useBoard, type Choice, type MakeData } from './board';
+import { MENU } from './menu-style';
+import { isPick, keepLastModel, lastModel, useBoard, type MakeData } from './board';
 import { useDraft } from './words';
 import { DocSheet } from './doc';
 import { MoveClip, coverOf, stylePicture, useSubjects } from './libraries';
@@ -484,59 +484,6 @@ function Choices({ title, items, columns }: { title: string; columns: number; it
   );
 }
 
-/**
- * Which model a node makes with: as Settings say, or one of every service's, the person's own first; a service not
- * connected yet is there too, a click away from connecting it.
- */
-function ModelPicker({ choices, picked, fallback, onPick, onConnect }: {
-  choices: Choice[]; picked: Choice | null; fallback: Choice | null; onPick: (choice: Choice | null) => void; onConnect: () => void;
-}) {
-  const t = useT();
-  const [query, setQuery] = React.useState('');
-  const q = query.trim().toLowerCase();
-  const shown = q ? choices.filter((c) => `${c.name} ${c.provider}`.toLowerCase().includes(q)) : choices;
-  const row = (c: Choice) => {
-    const on = picked?.via === c.via && picked?.model === c.model;
-    return (
-      <button key={`${c.via}|${c.model ?? ''}`} type="button" onClick={() => (c.connected ? onPick(c) : onConnect())}
-        className={`of-menu-item ${c.connected ? '' : 'text-[var(--menu-muted)]'}`}>
-        <span className="of-menu-icon"><ProviderMark id={c.via} size={15} /></span>
-        <span className="min-w-0 flex-1 truncate">{c.name}</span>
-        {on ? <Check aria-hidden />
-          : !c.connected ? <span className="of-menu-hint">{t('plugin.canvas.canvas.panel.models.connect')}</span> : null}
-      </button>
-    );
-  };
-  const mine = shown.filter((c) => c.connected);
-  const others = shown.filter((c) => !c.connected);
-  return (
-    /* the popup menu (globals.css .of-menu): the search across its top, the lines under it */
-    <div className={`${MENU} flex max-h-[420px] w-[320px] flex-col p-0`}>
-      <label className={MENU_SEARCH}>
-        <Search size={14} />
-        <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('plugin.canvas.canvas.panel.models.search')}
-          className={MENU_SEARCH_INPUT} />
-      </label>
-      <div className="min-h-0 flex-1 overflow-y-auto p-[var(--menu-pad)]">
-        {!q ? (
-          <button type="button" onClick={() => onPick(null)} data-two-line={fallback ? '' : undefined} className="of-menu-item">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">{t('plugin.canvas.canvas.panel.followSettings')}</span>
-              {fallback ? <span className="of-menu-sub truncate">{fallback.name} · {fallback.provider}</span> : null}
-            </span>
-            {!picked ? <Check aria-hidden /> : null}
-          </button>
-        ) : null}
-        {mine.length ? <div className="of-menu-header">{t('plugin.canvas.canvas.panel.models.mine')}</div> : null}
-        {mine.map(row)}
-        {others.length ? <div className="of-menu-header">{t('plugin.canvas.canvas.panel.models.others')}</div> : null}
-        {others.map(row)}
-        {!shown.length ? <div className={EMPTY}>{t('plugin.canvas.canvas.panel.models.none')}</div> : null}
-      </div>
-    </div>
-  );
-}
-
 /** what a picture can be made into beyond the presets, as cards in their kind's tab: each run, or with choices first */
 export interface CardTools {
   expression: (words: string) => void;
@@ -986,7 +933,11 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const choices = board.choices(data.make);
   const every = board.allChoices(data.make);
   const fallback = board.fallback(data.make);
-  const picked = choices.find((c) => c.via === data.via && c.model === data.model) ?? null;
+  const picked = choices.find((c) => isPick(c, data.via, data.model)) ?? null;
+  /* what making it would cost now, said beside its Make button (the person's credits, their key's service, or free) */
+  const asked = shown ? board.request?.(id) ?? null : null;
+  const runs = picked ?? fallback;
+  const quote = useMediaQuote(asked && runs ? asked.verb : null, asked?.args ?? {}, runs ? { via: runs.via, ...(runs.model ? { model: runs.model } : {}) } : {});
   /* what the model it makes with makes: only that is offered */
   const model = (picked ?? fallback)?.spec;
   /* a voice-over's voice: the library's voices of the service its model is at, or one named by its id */
@@ -1316,14 +1267,23 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           {every.length ? (
             <Popover open={open === 'model'} onOpenChange={(v) => setOpen(v ? 'model' : null)} placement="top"
               trigger={(
-                <button type="button" className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
-                  {picked ?? fallback ? <ProviderMark id={(picked ?? fallback)!.via} size={16} /> : <Sparkles size={15} />}
-                  <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('plugin.canvas.canvas.panel.connect')}</span><ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
+                <button type="button" data-model-tag={data.make} className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
+                  {picked ?? fallback ? <ProviderMark id={(picked ?? fallback)!.maker} size={16} /> : <Sparkles size={15} />}
+                  <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('plugin.canvas.canvas.panel.connect')}</span>
+                  {/* how it is paid: the person's credits, their own key, or free */}
+                  {picked ?? fallback ? <span className="shrink-0 text-[var(--cv-ink-2)]" data-model-pays={(picked ?? fallback)!.pays}>{t(`models.pays.${(picked ?? fallback)!.pays}`)}</span> : null}
+                  <ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
                 </button>
               )}>
-              <ModelPicker choices={every} picked={picked} fallback={fallback}
-                onPick={(choice) => { keepLastModel(choice?.kind ?? data.make, choice); set({ via: choice?.via, model: choice?.model, ...(choice?.kind && choice.kind !== data.make ? { make: choice.kind } : {}) }); setOpen(null); }}
-                onConnect={() => { setOpen(null); board.openSettings(); }} />
+              {/* the model menu every place that makes media shows (openfilm/studio/ui) */}
+              <div className={`${MENU} p-0`}>
+                <ModelMenu verb={data.make} state={board.providers ?? null} follow
+                  pick={data.via ? { via: data.via, ...(data.model ? { model: data.model } : {}) } : null}
+                  onPick={(pick) => { keepLastModel(data.make, pick); set({ via: pick?.via, model: pick?.model }); setOpen(null); }}
+                  onConnect={(entry) => { setOpen(null); const needed = connectOf(board.providers ?? null, entry); if (needed) connectService(needed.provider); else board.openSettings(); }}
+                  onSetDefault={board.setDefaultModel ? (entry) => { setOpen(null); board.setDefaultModel!(data.make, entry.key); } : undefined}
+                  onManage={() => { setOpen(null); board.openSettings(); }} onMore={() => { setOpen(null); openCommunity('plugins', 'services'); }} />
+              </div>
             </Popover>
           ) : (
             <Tooltip label={t('plugin.canvas.canvas.make.noService')}>
@@ -1454,6 +1414,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           ) : null}
           <span className="flex-1" />
           {unused ? <span className="mr-1 truncate text-[11.5px] text-[var(--cv-label)]">{t('plugin.canvas.canvas.make.unused').replace('{n}', String(unused))}</span> : null}
+          {!run && quoteWords(t, quote) ? <span className="mr-1 shrink-0 text-[11.5px] tabular-nums text-[var(--cv-label)]" data-make-quote="">{quoteWords(t, quote)}</span> : null}
           {run ? (
             <Tooltip label={t('plugin.canvas.canvas.make.stopTip')} wrap>
               <button type="button" aria-label={t('plugin.canvas.canvas.make.stop')} onClick={() => board.stop(id)}

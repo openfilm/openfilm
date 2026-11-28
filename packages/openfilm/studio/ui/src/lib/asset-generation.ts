@@ -1,6 +1,7 @@
 import type { ModelSpec } from './make';
 import type { HostWritingModel } from './host';
 import type { ProviderVerb, ProvidersState } from './providers';
+import { modelsOf, resolvePick, wayOf, type CatalogModel, type Pick } from './models.ts';
 import type { ResourceDragItem } from './resource-drag';
 
 export const GENERATABLE = ['media', 'voice', 'captions', 'template', 'sound', 'music', 'text', 'sticker', 'filter', 'effect', 'transition'] as const;
@@ -18,18 +19,28 @@ export interface GenerationModel {
   spec?: ModelSpec;
 }
 
-export function generationModels(state: ProvidersState | null, kind: GenerationKind): GenerationModel[] {
+/**
+ * Whether a model can make what the pane makes from words alone: a sticker's is transparent, a video's needs no picture
+ * first. Its spec as the way it runs now says (lib/models).
+ */
+export function generationFits(kind: GenerationKind, entry: CatalogModel): boolean {
+  const spec = (wayOf(entry) ?? entry.ways[0])?.spec;
+  if (kind === 'sticker') return Boolean(spec?.transparent);
+  if (kind === 'video') return !spec?.needs && spec?.frames !== 'first-required';
+  return true;
+}
+
+/**
+ * What the pane makes with: the model it picked (`pick`), else what the kind is made with now, else the first model that
+ * fits and can run; as a run sends it (who runs it, its id there), its name and what it makes. null: none can run.
+ */
+export function generationModel(state: ProvidersState | null, kind: GenerationKind, pick: Pick | null): GenerationModel | null {
   const verb = GENERATION_VERBS[kind];
-  if (!verb) return [];
-  return (state?.providers ?? []).filter((p) => p.source && p.verbs.includes(verb)).flatMap((p) => {
-    const models = p.models[verb] ?? [];
-    if (!models.length) return kind === 'sticker' ? [] : [{ via: p.id, name: p.name }];
-    return models.filter((m) => {
-      if (kind === 'sticker') return Boolean(m.spec?.transparent);
-      if (kind === 'video') return !m.spec?.needs && m.spec?.frames !== 'first-required';
-      return true;
-    }).map((m) => ({ via: p.id, model: m.id, name: p.name === m.name ? m.name : `${m.name} · ${p.name}`, ...(m.spec ? { spec: m.spec } : {}) }));
-  });
+  if (!verb) return null;
+  const shown = resolvePick(state, verb, pick);
+  const entry = shown?.way && generationFits(kind, shown.entry) ? shown.entry : modelsOf(state, verb).find((e) => wayOf(e) && generationFits(kind, e));
+  const way = entry && (shown?.entry === entry ? shown.way : wayOf(entry));
+  return entry && way ? { via: way.via, ...(way.model ? { model: way.model } : {}), name: entry.name, ...(way.spec ? { spec: way.spec } : {}) } : null;
 }
 
 export type GenerationInput = {

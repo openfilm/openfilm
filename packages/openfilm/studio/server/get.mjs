@@ -39,9 +39,10 @@ import { spokenLines } from './transcripts.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';
 import { readable } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
-import { kindOf, modelFor, providerKey } from './keys.mjs';
+import { kindOf, providerKey } from './keys.mjs';
+import { keyOf } from './providers/catalog.mjs';
 import { doorFor } from './providers/door.mjs';
-import { chooseProvider, freshProviders, isAudioGeneration, listProviders, providerSettings } from './providers/index.mjs';
+import { chooseProvider, chosenModel, freshProviders, isAudioGeneration, listProviders, madeNowWith, providerSettings, runOfKey } from './providers/index.mjs';
 import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
 import { isOutputName, mediaSeconds, translatedLines, translationAsk } from './providers/common.mjs';
@@ -364,6 +365,13 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     else args.voice = voice.voiceId;
     args.language = voice.language;
   }
+  /* a model named by its key with no --via (`elevenlabs/eleven_v4`, as Studio's model tags name them): its first ready
+     way, the person's own key before their credits (providers/catalog.mjs) */
+  if (model !== undefined && via === undefined) {
+    const byKey = runOfKey(verb, model, settings);
+    if (byKey?.via) { via = byKey.via; model = byKey.model || undefined; }
+    else if (byKey) throw usage(`${byKey.entry.name} cannot be made now: connect ${byKey.entry.ways.map((w) => listProviders().find((p) => p.id === w.via)?.name ?? w.via).join(' or ')} in Studio's Settings → Services.`);
+  }
   /* `--via` names one: when it cannot, it says why (no such provider, not this verb, no key) */
   let provider = await chooseProvider(/** @type {Verb} */ (verb), { via: via ?? null, settings, recoverOnly }).catch((e) => {
     throw usage(audio ? `${e.message} Stop and tell the person before using another service.` : e.message);
@@ -379,7 +387,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   if (model !== undefined && !offered.some((m) => m.id === model)) {
     throw usage(offered.length ? `--model is one of ${offered.map((m) => m.id).join(', ')} with ${provider.name}` : `${provider.name} names no models for ${verb}`);
   }
-  let runModel = model ?? modelFor(settings, provider, verb);
+  let runModel = model ?? chosenModel(settings, provider, verb);
   /* two voices are a dialogue: spoken by the model that speaks one, and only it (one voice never is) */
   if (verb === 'tts') {
     const voices = (Array.isArray(args.voice) ? args.voice : [args.voice]).flatMap((v) => String(v ?? '').split('+')).filter(Boolean);
@@ -608,9 +616,10 @@ async function inputVersions(root, spec, args) {
  */
 function madeWith(provider, model, offered, settings, kind, verb) {
   const nameOf = (/** @type {string | undefined} */ id) => offered.find((m) => m.id === id)?.name ?? id;
-  const theirs = /** @type {Record<string, string | null | undefined>} */ (settings.use)[kind];
-  if (theirs === provider.id && modelFor(settings, provider, verb) === model) return null;
-  return `Made by ${provider.name}${model ? ` with ${nameOf(model)}` : ''}, which is not the person's choice for this in Studio's Settings${theirs ? '' : ' (none is chosen)'}: say in your reply which model you used, and why.`;
+  const now = madeNowWith(verb, settings);
+  /* the same model run another way (their own key, or their credits) is still the one it is made with */
+  if (now && !('off' in now) && now.key === keyOf(provider.id, model ?? '')) return null;
+  return `Made by ${provider.name}${model ? ` with ${nameOf(model)}` : ''}, which is not what this is made with in Studio's Settings${now && !('off' in now) ? '' : ' (nothing is)'}: say in your reply which model you used, and why.`;
 }
 
 /** Go on when the person said yes; otherwise say what the agent does now. @param {Spend} spend @param {'allow' | 'deny' | 'timeout' | null} answer */
@@ -876,7 +885,7 @@ async function providerTranslator(root) {
   const door = doorFor(provider, providerKey(provider, settings)?.key);
   return async ({ signal = new AbortController().signal, ...job }) => {
     const result = await provider.run('translate', job, {
-      door, model: modelFor(settings, provider, 'translate'), root, signal, say: () => {}, read: (path) => readInput(root, path, false, signal),
+      door, model: chosenModel(settings, provider, 'translate'), root, signal, say: () => {}, read: (path) => readInput(root, path, false, signal),
     }).catch((e) => {
       /* the person asked for it in Studio: said to them, with where to top it up */
       if (e?.code === 'balance' && e.limit) throw new Error(`The ${provider.name} key reached the spending limit set on it. Raise or remove that limit at ${provider.keysUrl}, or use another key, then try again.`);
@@ -958,6 +967,30 @@ export function createAsks(pages) {
   };
 }
 
+/**
+ * What a run would cost before it runs (a page's Make button): with the person's OpenFilm credits, the service's quote
+ * (the most it holds; `settles`: settled to what it made afterwards); with their own key, who bills them; on this
+ * computer or with a service that needs no key, nothing. `pays: null`: nothing can run it now.
+ * @param {string} verb @param {Record<string, unknown>} args @param {{ via?: string, model?: string }} [options]
+ * @returns {Promise<{ pays: 'credits', credits?: number, settles?: boolean } | { pays: 'key', by: string } | { pays: 'free' } | { pays: null }>}
+ */
+export async function quoteGet(verb, args, { via, model } = {}) {
+  const settings = await providerSettings();
+  if (model !== undefined && via === undefined) {
+    const byKey = runOfKey(verb, model, settings);
+    if (byKey?.via) { via = byKey.via; model = byKey.model || undefined; }
+  }
+  const provider = await chooseProvider(/** @type {Verb} */ (verb), { via: via ?? null, settings }).catch(() => null);
+  if (!provider) return { pays: null };
+  const key = providerKey(provider, settings);
+  if (provider.quote) {
+    const signal = AbortSignal.timeout(8000);
+    const quote = await provider.quote(/** @type {Verb} */ (verb), args, { door: doorFor(provider, key?.key), model: model ?? chosenModel(settings, provider, verb), root: '', signal, say: () => {}, read: async () => new Uint8Array() }).catch(() => null);
+    return quote ? { pays: 'credits', credits: quote.credits, settles: quote.settles } : { pays: 'credits' };
+  }
+  return provider.ready || (provider.keyless && !key?.key) ? { pays: 'free' } : { pays: 'key', by: provider.name };
+}
+
 /* ── the route ───────────────────────────────────────────────────────────── */
 
 /**
@@ -968,6 +1001,7 @@ export function createAsks(pages) {
  *                           { ok: false, code, text, reason? }: code 2, not a project or a wrong command; 1, it did not run
  *                           (`reason` 'balance': the service's account had too little left)
  *   POST /api/get/asks/:id  { allow } → { answered }: the person's answer to a question about spending
+ *   POST /api/get/quote     { verb, args, via?, model? } → what that run would cost now (quoteGet)
  *   POST /api/get/library   { verb, args } → { code, lines }: a search of OpenFilm's own library (src/library-search.mjs),
  *                           answered with the library and its model kept loaded here, so it takes milliseconds
  * @param {Req} req @param {Res} res @param {string[]} parts the path after /api/get @param {ReturnType<typeof createAsks>} asks
@@ -981,6 +1015,14 @@ export async function getRoute(req, res, parts, asks, made) {
   if (parts[0] === 'asks' && parts[1] && req.method === 'POST') {
     const { allow } = /** @type {{ allow?: unknown }} */ (await readJson(req));
     return json(res, 200, { answered: asks.answer(parts[1], allow === true) });
+  }
+  if (parts[0] === 'quote' && parts.length === 1 && req.method === 'POST') {
+    const body = /** @type {{ verb?: unknown, args?: unknown, via?: unknown, model?: unknown }} */ (await readJson(req));
+    const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? /** @type {Record<string, unknown>} */ (body.args) : {};
+    return json(res, 200, await quoteGet(String(body.verb ?? ''), args, {
+      ...(typeof body.via === 'string' && body.via ? { via: body.via } : {}),
+      ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
+    }));
   }
   if (parts[0] === 'library' && parts.length === 1 && req.method === 'POST') {
     const { verb, args } = /** @type {{ verb?: unknown, args?: unknown }} */ (await readJson(req));

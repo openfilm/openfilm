@@ -1,15 +1,18 @@
 import React from 'react';
 import { ArrowRight, ArrowUp, Clapperboard, ImageIcon, LoaderCircle, X } from 'lucide-react';
 import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '@/components/generation-style';
-import { ProviderMark } from '../settings/ProviderMark';
 import { MenuSelect, type MenuChoice } from '../MenuSelect';
+import { ModelTag } from '@/components/models/ModelMenu';
 import { useT } from '@/i18n';
-import { openSettings } from '@/studio';
+import { connectService, openSettings } from '@/studio';
+import { openPlugins } from '@/lib/plugins-window';
 import { IMAGE_RATIOS, MAKE_SECONDS, VIDEO_RATIOS } from '@/lib/make';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { useLibraryVoices } from '@/lib/library-voices';
 import { useProviders } from '@/lib/providers';
-import { GENERATION_VERBS, generationModels, type GenerationActions, type GenerationCategory, type GenerationKind } from '@/lib/asset-generation';
+import { connectOf, modelsOf, type Pick } from '@/lib/models';
+import { quoteWords, useMediaQuote } from '@/lib/quote';
+import { GENERATION_VERBS, generationFits, generationModel, type GenerationActions, type GenerationCategory, type GenerationKind } from '@/lib/asset-generation';
 
 const field = 'relative flex min-w-0 max-w-full items-center gap-1.5 rounded-[9px] px-2 text-[12px] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)]';
 
@@ -22,8 +25,6 @@ function Select({ label, icon, value, choices, onChange }: { label: string; icon
     </span>
   );
 }
-
-const keyOf = (model: { via: string; model?: string }) => `${model.via}/${model.model ?? ''}`;
 
 export function GenerationPane({ category, actions }: { category: GenerationCategory; actions: GenerationActions }) {
   const t = useT();
@@ -50,19 +51,19 @@ export function GenerationPane({ category, actions }: { category: GenerationCate
 
 function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: GenerationActions }) {
   const t = useT();
-  const { state } = useProviders();
+  const providers = useProviders();
+  const { state } = providers;
   const voices = useLibraryVoices();
   const [prompt, setPrompt] = React.useState<Partial<Record<GenerationKind, string>>>({});
-  const [chosen, setChosen] = React.useState<Partial<Record<GenerationKind, string>>>({});
+  /* the model picked for each kind here; none: what the kind is made with now (Settings → Services) */
+  const [chosen, setChosen] = React.useState<Partial<Record<GenerationKind, Pick>>>({});
   const [ratio, setRatio] = React.useState('');
   const [duration, setDuration] = React.useState('');
   const [voice, setVoice] = React.useState('');
   const [writing, setWriting] = React.useState<HostWritingModel | null>(null);
   const verb = GENERATION_VERBS[kind];
-  const models = generationModels(state, kind);
-  const selected = models.find((model) => keyOf(model) === chosen[kind])
-    ?? models.find((model) => verb && model.via === state?.use[verb] && model.model === state?.model[verb])
-    ?? models[0];
+  const offered = verb ? modelsOf(state, verb).filter((e) => generationFits(kind, e)) : [];
+  const selected = generationModel(state, kind, chosen[kind] ?? null) ?? undefined;
   const provider = selected?.via === 'openfilm' ? selected.model?.split('/')[0] : selected?.via;
   const voiceOptions = kind === 'voice' ? (voices?.voices ?? []).filter((v) => v.provider === provider && !v.pair) : [];
   const voiceId = voiceOptions.find((v) => v.id === voice)?.id ?? voiceOptions[0]?.id ?? (voice.trim() || undefined);
@@ -84,6 +85,11 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
   const target = kind === 'transition' ? t('assetGeneration.cut') : kind === 'captions' ? t('assetGeneration.captionTrack')
     : actions.target ?? t('assetGeneration.timeline');
   const label = kind === 'voice' ? t('assetGeneration.script') : t('assetGeneration.description');
+  /* what making it would cost now, said beside the button: the options a run sends, near enough to price it */
+  const quoteArgs = verb === 'tts' ? { text, ...(voiceId ? { voice: voiceId } : {}) }
+    : { prompt: text, ...(limits ? { seconds } : {}), ...(wantsRatio && shape ? { ratio: shape } : {}) };
+  const quote = useMediaQuote(verb && selected && kind !== 'captions' && text.trim() ? verb : null, quoteArgs,
+    selected ? { via: selected.via, ...(selected.model ? { model: selected.model } : {}) } : {});
 
   return (
     <div className="flex flex-col gap-2.5" data-asset-generation={kind}>
@@ -113,9 +119,14 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
         <div className="mt-2 flex min-w-0 items-end gap-1">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
             {verb ? (
-              models.length ? (
-                <Select label={t('assetGeneration.model')} icon={selected ? <ProviderMark id={selected.via} size={15} /> : undefined} value={selected ? keyOf(selected) : ''} onChange={(key) => setChosen((was) => ({ ...was, [kind]: key }))}
-                  choices={models.map((model) => ({ value: keyOf(model), label: model.name }))} />
+              offered.length ? (
+                /* the model tag every place that makes media shows (components/models/ModelMenu) */
+                <ModelTag compact verb={verb} state={state} follow label={t('assetGeneration.model')}
+                  pick={chosen[kind] ?? null} filter={(entry) => generationFits(kind, entry)}
+                  onPick={(pick) => setChosen((was) => { const next = { ...was }; if (pick) next[kind] = pick; else delete next[kind]; return next; })}
+                  onConnect={(entry) => { const needed = connectOf(state, entry); if (needed) connectService(needed.provider); else openSettings('models'); }}
+                  onSetDefault={(entry) => void providers.chooseModel(verb, entry.key)}
+                  onManage={() => openSettings('models')} onMore={() => openPlugins({ line: 'plugins', sub: 'services' })} />
               ) : (
                 <button type="button" onClick={() => openSettings('models')}
                   className={`${field} min-h-8 justify-between text-left hover:bg-[var(--bg-hover)] hover:text-[var(--text)]`}>
@@ -149,7 +160,8 @@ function GenerationForm({ kind, actions }: { kind: GenerationKind; actions: Gene
               </>
             ) : null}
           </div>
-          <button type="submit" aria-label={t('assetGeneration.generate')} title={verb ? t('assetGeneration.credits') : undefined}
+          {quoteWords(t, quote) ? <span className="mb-2 mr-1 shrink-0 text-[11px] tabular-nums text-[var(--cv-ink-2)]" data-make-quote="">{quoteWords(t, quote)}</span> : null}
+          <button type="submit" aria-label={t('assetGeneration.generate')} title={verb ? quoteWords(t, quote) || t('assetGeneration.credits') : undefined}
             disabled={!ready || busy || targetNeeded || (kind !== 'captions' && !text.trim()) || (kind === 'voice' && !voiceId)}
             className={GENERATION_SEND}>
             <ArrowUp size={17} aria-hidden />

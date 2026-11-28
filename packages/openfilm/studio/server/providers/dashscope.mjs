@@ -16,7 +16,7 @@ import { fileTranscription } from './dashscope-filetrans.mjs';
 /** @typedef {{ code?: string, message?: string, output?: { text?: string, sentence?: Sentence, sentences?: Sentence[] } }} Event */
 /** @typedef {import('openfilm/service').RunContext} RunContext */
 
-const NAME = 'Alibaba Cloud Model Studio';
+const NAME = 'Alibaba';
 const MODELS = { asr: [
   { id: 'qwen-audio-3.1-asr-flash', name: 'Qwen Audio 3.1 ASR Flash' },
   { id: 'qwen-audio-3.0-asr-flash', name: 'Qwen Audio 3.0 ASR Flash' },

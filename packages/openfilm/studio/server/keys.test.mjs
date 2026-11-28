@@ -154,13 +154,19 @@ test('a provider that checks its pasted key refuses one that cannot work, where 
   await api('/api/providers/azure/key', { method: 'DELETE' });
 });
 
-test('a key removed: what it made goes to another key that makes it, else to nothing', async () => {
+test('a key removed: the model chosen with it stays chosen, never swapped for another; with no choice, what can run', async () => {
   await api('/api/providers/openai/key', { method: 'PUT', body: { key: 'sk-test-OPENAI00001' } });
   await api('/api/providers/google/key', { method: 'PUT', body: { key: 'AIza-test-GOOGLE0001' } });
   let state = await (await api('/api/providers/use', { method: 'PUT', body: { verb: 'image', provider: 'openai' } })).json();
   assert.equal(state.use.image, 'openai');
+  const chosen = state.defaults.image.key;
+  assert.match(chosen, /^openai\//);
   state = await (await api('/api/providers/openai/key', { method: 'DELETE' })).json();
-  assert.equal(state.use.image, 'google', 'Google makes images too');
+  assert.equal(state.use.image, null, 'it cannot run now');
+  assert.deepEqual({ key: state.defaults.image.key, via: state.defaults.image.via, chosen: state.defaults.image.chosen }, { key: chosen, via: null, chosen: true }, 'still the person\'s choice: Google\'s models are not put in its place');
+  state = await (await api('/api/providers/use', { method: 'PUT', body: { verb: 'image', provider: null } })).json();
+  assert.equal(state.use.image, 'google', 'with no choice, the first model that can run');
+  assert.equal(state.defaults.image.chosen, false);
   state = await (await api('/api/providers/google/key', { method: 'DELETE' })).json();
   assert.equal(state.use.image, null);
 });

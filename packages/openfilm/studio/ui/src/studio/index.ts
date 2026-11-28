@@ -16,6 +16,8 @@
  * (`Frame`, `Wiring`, below) are given as they are, the wiring still naming the edit's library panes (the film plugin's
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
+import { askToConnect } from '@/lib/service-connect';
+import { openPlugins } from '@/lib/plugins-window';
 import { api, type MediaMade } from '@/api';
 import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
@@ -174,6 +176,24 @@ export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
 
+/**
+ * Connect a service: Settings → Services opens with its card, where its key is pasted or its account signed in to
+ * (`openfilm` for the person's OpenFilm account, which runs models with credits). What a model menu's greyed line asks.
+ */
+export function connectService(provider: string): void {
+  askToConnect(provider);
+  openSettings('models');
+}
+
+/**
+ * Open the Community, on one of its places (`plugins`, with `sub` one kind of them: `services`, the services that
+ * make media with the person's own key; `models`, the models that run on this computer). In Studio in a browser it
+ * says what the desktop app adds instead.
+ */
+export function openCommunity(line = 'featured', sub: string | null = null): void {
+  openPlugins({ line, sub });
+}
+
 /** Open a plugin's own settings (its button at the top bar's right opens the same window), by its id. */
 export { openPluginSettings } from '@/lib/plugin-settings';
 
@@ -305,6 +325,15 @@ export { isName, isUid } from '../../../../src/plugin-rules.mjs';
  */
 export type { ProvidersState } from '@/lib/providers';
 export { sizeText } from '@/lib/local-models';
+/**
+ * The models a person picks from, one per model whoever runs it, and how each is paid (lib/models): what a place makes
+ * with (`resolvePick`: its own pick, else what the kind is made with now), the pick that runs a model a way (`pickOf`),
+ * and a model's key (`keyOf`). The tag and menu that show them are `ModelTag` and `ModelMenu` (`openfilm/studio/ui`).
+ */
+export { CREDITS, connectOf, keyOf, madeWithOf, makerName, modelsOf, otherWayOf, pickOf, resolvePick, wayOf } from '@/lib/models';
+export type { CatalogModel, MadeWith, Pays, Pick as ModelPick, Way } from '@/lib/models';
+/** What a run would cost before it runs, and that in words ("30 credits", "Billed by Google", "Free"). */
+export { quoteMedia, quoteWords, type MediaQuote } from '@/lib/quote';
 /** The project's files: a file's kind by its path, and a sound's waveform (its peaks, read once and kept; made even). */
 export { loadWavePeaks, resourceKindOf } from '@/lib/workspace-resources';
 export { normalizeWavePeaks } from '@/lib/waveform-columns';

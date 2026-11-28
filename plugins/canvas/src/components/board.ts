@@ -7,7 +7,8 @@ import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import type { RedrawStart } from './redraw';
 import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '../lib/canvas';
-import type { MediaSources, ProjectFile as WorkspaceResource, ProvidersState } from 'openfilm/studio';
+import type { CatalogModel, MediaSources, Pays, ProjectFile as WorkspaceResource, ProvidersState, Way } from 'openfilm/studio';
+import { keyOf, makerName, madeWithOf, modelsOf, resolvePick, wayOf } from 'openfilm/studio';
 import { pendingCanvasMedia } from '../lib/canvas-media-recovery';
 import { canvasApi, type CanvasCharacter } from '../lib/canvas-api';
 import { makeMedia } from 'openfilm/studio';
@@ -229,35 +230,57 @@ export function tidyGroup(list: BoardNode[], group: string): BoardNode[] {
 export type PictureTool = 'expand' | 'crop' | 'adjust' | 'light';
 export type AssistKind = 'prompt' | 'ideas' | 'shots' | 'text';
 
-export interface Choice { via: string; model?: string; name: string; provider: string; connected: boolean; spec?: ModelSpec; kind?: MakeKind }
+/**
+ * A model a node can make its kind with, as Studio lists them (`openfilm/studio` lib/models: one per model whoever runs
+ * it): the way it runs now (`via`, `model`: as `get` names them; the person's own key before their credits), its name,
+ * its maker's, whether it can run now (`connected`), how it is paid, its key, and what it makes.
+ */
+export interface Choice { via: string; model?: string; name: string; provider: string; maker: string; connected: boolean; spec?: ModelSpec; kind?: MakeKind; key: string; pays: Pays }
 
-/** Every service that makes a kind, each model of each: the connected ones first, then the others to connect. */
-export function allChoicesFor(state: ProvidersState | null, kind: MakeKind): Choice[] {
-  const providers = (state?.providers ?? []).filter((p) => p.verbs.includes(kind));
-  return [...providers.filter((p) => p.source), ...providers.filter((p) => !p.source)].flatMap((p) => {
-    const models = p.models[kind] ?? [];
-    const connected = Boolean(p.source);
-    return models.length ? models.map((m) => ({ via: p.id, model: m.id, name: m.name, provider: p.name, connected, kind, ...(m.spec ? { spec: m.spec } : {}) }))
-      : [{ via: p.id, name: p.name, provider: p.name, connected, kind }];
-  });
+function choiceFrom(state: ProvidersState | null, kind: MakeKind, entry: CatalogModel, way: Way | null): Choice {
+  const w = way ?? entry.ways[0]!;
+  return { via: w.via, ...(w.model ? { model: w.model } : {}), name: entry.name, provider: makerName(state, entry.maker), maker: entry.maker, connected: Boolean(way), kind, key: entry.key, pays: w.pays, ...(w.spec ? { spec: w.spec as ModelSpec } : {}) };
 }
 
-/** What the person's connected services can make a kind with, each model of each. */
+/** Every model of a kind, one each: those that can run now first (OpenFilm's recommended leading), then the others. */
+export function allChoicesFor(state: ProvidersState | null, kind: MakeKind): Choice[] {
+  const models = modelsOf(state, kind);
+  return [...models.filter((e) => wayOf(e)), ...models.filter((e) => !wayOf(e))].map((e) => choiceFrom(state, kind, e, wayOf(e)));
+}
+
+/** The models of a kind that can run now. */
 export function choicesFor(state: ProvidersState | null, kind: MakeKind): Choice[] {
   return allChoicesFor(state, kind).filter((c) => c.connected);
 }
 
-/** The model a node makes with: the one it names, else what Settings say for its kind. */
+/**
+ * The model a node makes with: the one it names (the way it names while that can run, else another way of the same
+ * model: a board from someone with their own key, opened by someone with credits), else what its kind is made with now.
+ */
 export function choiceOf(state: ProvidersState | null, kind: MakeKind, via?: string, model?: string): Choice | null {
-  return (via ? choicesFor(state, kind).find((c) => c.via === via && (!model || c.model === model)) : null) ?? defaultChoice(state, kind);
+  const named = via ? resolvePick(state, kind, { via, ...(model ? { model } : {}) }) : null;
+  if (named && !named.following && named.way) return choiceFrom(state, kind, named.entry, named.way);
+  return defaultChoice(state, kind);
 }
-/** What a kind is made with when the node names none: the person's choice in Settings, else the first connected. */
+/** What a kind is made with when the node names none (Settings → Services, else OpenFilm's recommended). */
 export function defaultChoice(state: ProvidersState | null, kind: MakeKind): Choice | null {
-  const choices = choicesFor(state, kind);
-  const via = state?.use[kind];
-  const model = state?.model[kind];
-  return choices.find((c) => c.via === via && (!model || c.model === model)) ?? choices.find((c) => c.via === via) ?? choices[0] ?? null;
+  const now = resolvePick(state, kind, null);
+  return now?.way ? choiceFrom(state, kind, now.entry, now.way) : null;
 }
+
+/** Whether a node's pick is this model (by its key: whichever way it runs). */
+export const isPick = (choice: Choice, via?: string, model?: string) => Boolean(via) && choice.key === keyOf(via!, model);
+
+/** What a run sends for a node: the way its pick runs now (its own while it can), or nothing to follow the default. */
+export function pickFor(state: ProvidersState | null, kind: MakeKind, via?: string, model?: string): { via?: string; model?: string } {
+  if (!via) return {};
+  const named = resolvePick(state, kind, { via, ...(model ? { model } : {}) });
+  const way = named && !named.following ? named.way : null;
+  return way ? { via: way.via, ...(way.model ? { model: way.model } : {}) } : { via, ...(model ? { model } : {}) };
+}
+
+/** What a kind of media is made with now, as Settings → Services says (for a menu's "Use the default" line). */
+export const madeWith = (state: ProvidersState | null, kind: MakeKind) => madeWithOf(state, kind);
 
 /* ── what is being made ── */
 
@@ -443,6 +466,8 @@ export interface Board {
   error: (id: string) => string | undefined;
   stale: ReadonlySet<string>;
   unused: ReadonlyMap<string, number>;
+  /** what a making node would ask to make now (its verb and options), for what it would cost */
+  request?: (id: string) => { verb: string; args: Record<string, unknown> } | null;
   make: (id: string) => void;
   stop: (id: string) => void;
   /** what is wired into a node, in order; a wire taken out */
@@ -480,6 +505,10 @@ export interface Board {
   /** what a node is shot with, picked: words wired into it */
   openCamera: (node: string) => void;
   openSettings: () => void;
+  /** the services the person has and the models of each kind (`openfilm/studio` lib/models), for the model menu */
+  providers?: ProvidersState | null;
+  /** a model made what its kind is made with (Settings → Services' default) */
+  setDefaultModel?: (kind: MakeKind, key: string) => void;
   /** what is in a group laid out again in rows, clear of each other */
   tidy: (group: string) => void;
   /** a picture changed in part (brushed or drawn on, then said what to): the editor opened on it */

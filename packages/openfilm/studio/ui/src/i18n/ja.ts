@@ -835,7 +835,7 @@ export const ja: Words = {
     note_shelfPlugins: "OpenFilm に作業台を、エージェントに外部サービスを",
     shelfEditors: "エディタ",
     note_shelfEditors: "映像を作るさまざまな方法。右上で切り替え",
-    shelfConnectors: "コネクタ",
+    shelfServices: 'サービス', note_shelfServices: '自分のキーで生成するオンラインサービス', shelfModels: 'モデル', note_shelfModels: 'このコンピュータで動くモデル：無料・オフライン', serviceAddKey: 'キーを追加', modelInstall: 'インストール', shelfConnectors: "コネクタ",
     note_shelfConnectors: "外部サービスのファイルやツールをエージェントが使えるように",
     kind_editor: "エディタ",
     kind_connector: "コネクタ",
@@ -1859,6 +1859,8 @@ export const ja: Words = {
     manage: '管理',
     close: '閉じる',
   },
+  /** the model tag and menu on every place that makes media (components/models/ModelMenu) */
+  models: { title: 'モデル', choose: 'モデルを選ぶ', search: 'モデルを検索', followDefault: 'デフォルトに従う', all: 'すべてのモデル', recommended: 'おすすめ', setDefault: 'デフォルトにする', useCredits: 'クレジットを使う', useKey: '自分のキーを使う', more: 'ほかのモデル…', manage: 'サービスを管理…', empty: 'モデルがありません', needsKey: 'キーを追加すると使えます', needsSignIn: 'サインインすると使えます', unavailable: '使えません', quote: { credits: '{n} クレジット', most: '最大 {n} クレジット', key: '{name} が請求' }, pays: { key: '自分のキー', credits: 'クレジット', free: '無料' } },
   settings: {
     title: '設定',
     done: '完了',
@@ -2290,6 +2292,8 @@ export const ja: Words = {
       about: { 'whisper-small': 'OpenAI の音声認識モデル（小サイズ）：約 100 言語で十分な精度、各単語に時刻が付くので字幕にそのまま使えます。', 'whisper-large-v3-turbo': '最も正確な Whisper：人名や言語の混在に強く、中国語も安定しますが、サイズが大きく速度はほぼ実時間です。', 'birefnet-lite': '画像の被写体（人・物・動物）を見つけ、髪の毛まできれいな輪郭で切り抜きます。' },
     },
     providers: {
+      parts: { volcengine: 'Ark：Seedance 動画と Seedream 画像（Ark API キー）', doubao: 'Doubao Speech：ナレーション、文字起こし、効果音、音楽（Speech API キー）' },
+      moreInCommunity: 'コミュニティでもっと探す',
       included: '対応',
       about: {
         dashscope: "Alibaba Cloud Model Studio の Qwen Audio が単語単位のタイムスタンプ付きで音声を文字に起こします。 Filetrans は音声を Alibaba Cloud の非公開一時ストレージにアップロードします。一時リンクは 48 時間有効です。",
@@ -2379,6 +2383,7 @@ export const ja: Words = {
       },
     },
     models: {
+      defaults: 'デフォルトのモデル', defaultsNote: '新しいノード、AI 生成、エージェントはまずここで選んだものを使います。', yours: 'あなたのサービス', credits: 'OpenFilm クレジット', creditsNote: '{account} でサインイン中', creditsSignIn: 'OpenFilm にサインインしてクレジットで生成', yourKey: '自分のキー ····{last4}', yourEnvKey: '自分のキー（{env} から）', keyNote: 'このサービスのモデルは自分のキーで動き、料金は {name} が直接請求します', free: '無料', localName: 'このコンピュータ', localNote: '無料・オフライン：{models}', localNone: 'ローカルモデルはまだありません', manage: '管理', changeKey: 'キーを変更', disconnect: '接続を解除', addKey: '自分のキーを追加', addLocal: 'ローカルモデルを入れる', addKeyTitle: '自分のキーを追加', addKeyNote: 'サービスを選んでキーを貼り付けます。以後そのモデルは自分のキーで動き、料金はそのサービスが直接請求します。', addOwn: 'ほかの自分のサービスをつなぐ…',
       desc: '映画の各種メディアを何で作るか。文章、字幕の翻訳、画像の読み取りはエージェント自身の仕事で、エージェントのモデルが行います。',
       choose: 'モデルを選択',
       notConnected: '未接続',

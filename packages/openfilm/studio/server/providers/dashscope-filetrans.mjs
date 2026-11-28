@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { mediaSeconds } from 'openfilm/service';
 import { ask } from './dashscope.mjs';
 
-const NAME = 'Alibaba Cloud Model Studio';
+const NAME = 'Alibaba';
 
 /** Where the run's key answers (dashscope.mjs `credentials`); the key goes there through the run's door. @typedef {{ url: URL }} Auth */
 /** @typedef {import('openfilm/service').RunContext} RunContext */

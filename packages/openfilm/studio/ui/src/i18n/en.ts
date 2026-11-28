@@ -41,7 +41,7 @@ export const en = {
   projectTabs: {"label": "Open projects", "new": "Open another project", "closeNamed": "Close {name}", "revealFailed": "Could not open the project folder.", "coverCurrent": "Switch to this tab to use its current frame as the cover."},
   switcher: { label: 'Switch project', open: 'Other open projects', all: 'All projects…', close: 'Close', working: 'Working', asking: 'Waiting for you', exporting: 'Exporting {n}%', cover: 'Set current frame as cover', coverShort: "Set cover", reveal: 'Show folder' },
   /** a provider's name where a language says it otherwise (its own name elsewhere) */
-  providerNames: { doubao: 'Doubao' },
+  providerNames: { volcengine: 'Volcengine', doubao: 'Volcengine' },
   launcher: { projects: 'Projects', examples: 'Examples' },
   appMenu: {
     signIn: "Sign in to OpenFilm",
@@ -839,7 +839,7 @@ export const en = {
     note_shelfPlugins: "An editor for OpenFilm, or your agent connected to a service",
     shelfEditors: "Editors",
     note_shelfEditors: "Ways of working on the film, switched at the top right",
-    shelfConnectors: "Connectors",
+    shelfServices: 'Services', note_shelfServices: 'Online services that make media with your own key', shelfModels: 'Models', note_shelfModels: 'Models that run on your computer: free and offline', serviceAddKey: 'Add key', modelInstall: 'Install', shelfConnectors: "Connectors",
     note_shelfConnectors: "Let the agent use your files and tools in outside services",
     kind_editor: "Editor",
     kind_connector: "Connector",
@@ -1886,6 +1886,8 @@ export const en = {
     manage: 'Manage',
     close: 'Close',
   },
+  /** the model tag and menu on every place that makes media (components/models/ModelMenu) */
+  models: { title: 'Model', choose: 'Choose a model', search: 'Search models', followDefault: 'Use the default', all: 'All models', recommended: 'Recommended', setDefault: 'Set as default', useCredits: 'Use credits', useKey: 'Use your key', more: 'More models…', manage: 'Manage services…', empty: 'No models', needsKey: 'Add a key to use', needsSignIn: 'Sign in to use', unavailable: 'Not available', quote: { credits: '{n} credits', most: 'Up to {n} credits', key: 'Billed by {name}' }, pays: { key: 'Your key', credits: 'Credits', free: 'Free' } },
   settings: {
     title: 'Settings',
     done: 'Done',
@@ -2317,6 +2319,8 @@ export const en = {
       about: { 'whisper-small': 'OpenAI\'s speech recognition model, small size: good accuracy in about 100 languages, each word timed for subtitles.', 'whisper-large-v3-turbo': 'The most accurate Whisper: fewer mistakes in names and mixed languages, and steadier in Chinese, but larger and about as slow as real time.', 'birefnet-lite': 'Finds what a picture is of — people, objects, animals — and cuts it out with clean edges, hair included.' },
     },
     providers: {
+      parts: { volcengine: 'Ark: Seedance video and Seedream pictures (Ark API key)', doubao: 'Doubao Speech: voice-over, transcription, sound effects and music (Speech API key)' },
+      moreInCommunity: 'More in the Community',
       included: 'Available',
       about: {
         dashscope: 'Alibaba Cloud Model Studio provides Qwen Audio transcription with word timestamps. Filetrans uploads audio to private temporary Alibaba Cloud storage. Its upload link is valid for 48 hours.',
@@ -2406,6 +2410,7 @@ export const en = {
       },
     },
     models: {
+      defaults: 'Default models', defaultsNote: 'New nodes, AI generation and your agent start with these.', yours: 'Your services', credits: 'OpenFilm credits', creditsNote: 'Signed in as {account}', creditsSignIn: 'Sign in to OpenFilm to make media with credits', yourKey: 'Your key ····{last4}', yourEnvKey: 'Your key from {env}', keyNote: 'Its models use your key: {name} bills you directly', free: 'Free', localName: 'On this computer', localNote: 'Free and offline: {models}', localNone: 'No model installed yet', manage: 'Manage', changeKey: 'Change key', disconnect: 'Disconnect', addKey: 'Add your own key', addLocal: 'Install a local model', addKeyTitle: 'Add your own key', addKeyNote: 'Pick a service, then paste your key. Its models then run with your key, and the service bills you directly.', addOwn: 'Another service of your own…',
       desc: 'What makes each kind of media in your films. Writing, translating subtitles and looking at pictures are your agent\'s own work, with its own model.',
       choose: 'Choose a model',
       notConnected: 'Not connected',

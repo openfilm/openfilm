@@ -18,7 +18,7 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Layers, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Blocks, BookOpenText, Boxes, Check, Clapperboard, Cpu, Download, Flag, Gauge, Globe, Heart, Layers, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, ShieldCheck, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UserRound, UsersRound } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
@@ -57,6 +57,10 @@ import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded,
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
+import { ProviderMark } from '../settings/ProviderMark';
+import { foldGroups, providerOrder, type OwnProvider } from '@/lib/providers';
+import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
+import { connectService } from '@/studio';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreChips, StoreCard, StoreSection, WorkTabs } from './Store';
@@ -241,13 +245,15 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     showPluginsLine(`kind:${it.cat}`);
   }, [opened, library, onOpen]);
   /* the kind of plugin, the category of skill picked on their pages (none: all) */
-  const [pluginSort, setPluginSort] = React.useState<'editors' | 'connectors' | null>(null);
+  /* the services the person has (the Services kind: `providers`) and this computer's models (the Models kind) */
+  const localModels = useLocalModels();
+  const [pluginSort, setPluginSort] = React.useState<'editors' | 'connectors' | 'services' | 'models' | null>(null);
   const [skillSort, setSkillSort] = React.useState<Category | null>(null);
   /* searched: which kind of what matches is shown (all: some of each) */
   const [searchKind, setSearchKind] = React.useState<SearchKind>('all');
   /* the sub-level asked for, each time it is asked */
   React.useEffect(() => {
-    if (line === 'plugins') setPluginSort(sub === 'editors' || sub === 'connectors' ? sub : null);
+    if (line === 'plugins') setPluginSort(sub === 'editors' || sub === 'connectors' || sub === 'services' || sub === 'models' ? sub : null);
     if (line === 'skills') setSkillSort((CATEGORIES as readonly string[]).includes(sub ?? '') ? sub as Category : null);
   }, [line, sub]);
   /* the order the person put their workbenches in */
@@ -498,6 +504,20 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         : got ? <StateMark off={!p.on} />
           : <AddButton label={t('assetDrawer.getNamed').replace('{name}', title)} onClick={() => turnPlugin(p, true)} />} />;
   };
+  /* a service that makes media with the person's own key: its card in Settings → Services takes the key (lib/service-connect) */
+  const serviceCard = (p: OwnProvider) => (
+    <StoreCard key={`service:${p.id}`} icon={<span className="grid h-11 w-11 place-items-center rounded-[12px] bg-[var(--bg-field)]"><ProviderMark id={p.id} size={26} /></span>}
+      title={p.name} summary={p.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep'))}
+      onOpen={() => connectService(p.id)} by={publisher()}
+      action={p.source ? <StateMark /> : <AddButton label={t('assetDrawer.serviceAddKey')} text={t('assetDrawer.serviceAddKey')} onClick={() => connectService(p.id)} />} />
+  );
+  /* a model that runs on this computer: installed and managed in Settings → Services' local models */
+  const modelCard = (m: LocalModel) => (
+    <StoreCard key={`model:${m.id}`} icon={<span className="grid h-11 w-11 place-items-center rounded-[12px] bg-[var(--bg-field)] text-[var(--text-muted)]"><Cpu size={22} strokeWidth={1.6} /></span>}
+      title={m.name} summary={`${t(`settings.providers.verbs.${m.kind}`)} · ${sizeText(m.bytes)} · ${m.license}`}
+      onOpen={() => connectService('local')} by={m.by}
+      action={m.installed ? <StateMark off={!m.on} /> : <AddButton label={t('assetDrawer.modelInstall')} text={t('assetDrawer.modelInstall')} onClick={() => connectService('local')} />} />
+  );
   /* a plugin or a skill of the catalog (OpenFilm's or the community's): Get installs it, asked first when it brings
      scripts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
      large) and says what kind of thing it is */
@@ -1046,9 +1066,16 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const community = byInstalls(catalogPlugins.filter((k) => communityOf(k)));
     const editors = ownPlugins.filter((p) => !p.mcpServers);
     const connectors = ownPlugins.filter((p) => p.mcpServers);
+    /* the services that make media with the person's own key (not OpenFilm's, whose credits are the account's), and
+       the models that run on this computer */
+    const serviceOrder = providerOrder(foldGroups(providers.state?.providers ?? []).filter((p) => p.id !== 'openfilm' && !p.noKey));
+    const serviceList = [...serviceOrder.connected, ...serviceOrder.recommended, ...serviceOrder.more].filter((p) => !q || p.name.toLowerCase().includes(q));
+    const modelList = (localModels.models ?? []).filter((m) => !q || m.name.toLowerCase().includes(q));
     const allSorts = [
       { key: 'editors' as const, label: t('assetDrawer.shelfEditors'), note: t('assetDrawer.note_shelfEditors'), cards: [...editors.map(pluginCard), ...officialCatalog.map(catalogCard), ...community.map(catalogCard)] },
       { key: 'connectors' as const, label: t('assetDrawer.shelfConnectors'), note: t('assetDrawer.note_shelfConnectors'), cards: connectors.map(pluginCard) },
+      { key: 'services' as const, label: t('assetDrawer.shelfServices'), note: t('assetDrawer.note_shelfServices'), cards: serviceList.map(serviceCard) },
+      { key: 'models' as const, label: t('assetDrawer.shelfModels'), note: t('assetDrawer.note_shelfModels'), cards: modelList.map(modelCard) },
     ];
     const sorts = allSorts.filter((x) => x.cards.length);
     const pick = (inPage ? allSorts : sorts).some((x) => x.key === pluginSort) ? pluginSort : null;

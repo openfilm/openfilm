@@ -40,7 +40,7 @@ export const zhCN: Words = {
   searchPalette: { placeholder: "搜索项目、对话和操作", all: "全部", projects: "项目", chats: "对话", actions: "操作", recent: "最近", results: "结果", none: "没有找到", close: "关闭", type: "切换类型", open: "打开", newProject: "新建项目", inProject: "{name}" },
   projectTabs: {"label": "已打开的项目", "new": "打开另一个项目", "closeNamed": "关闭 {name}", "revealFailed": "无法打开项目文件夹。", "coverCurrent": "请先切换到此标签页，再将当前帧设为封面。"},
   switcher: { label: '切换项目', open: '其它已打开', all: '全部项目…', close: '关闭', working: '进行中', asking: '等你回答', exporting: '导出中 {n}%', cover: '设定当前帧为封面', coverShort: "设定当前帧为封面", reveal: '打开文件夹' },
-  providerNames: { doubao: '豆包' },
+  providerNames: { volcengine: '火山引擎', doubao: '火山引擎' },
   launcher: { projects: '我的项目', examples: '示例' },
   appMenu: {
     signIn: "登录 OpenFilm",
@@ -838,7 +838,7 @@ export const zhCN: Words = {
     note_shelfPlugins: "给 OpenFilm 加一个编辑器，或把智能体连到外部服务",
     shelfEditors: "编辑器",
     note_shelfEditors: "做片子的不同方式，在右上角切换",
-    shelfConnectors: "连接器",
+    shelfServices: '服务', note_shelfServices: '接一家在线服务，用你自己的密钥生成', shelfModels: '模型', note_shelfModels: '在你电脑上跑的模型：免费、离线', serviceAddKey: '添加密钥', modelInstall: '安装', shelfConnectors: "连接器",
     note_shelfConnectors: "让智能体用上你在外部服务里的文件和工具",
     kind_editor: "编辑器",
     kind_connector: "连接器",
@@ -1885,6 +1885,8 @@ export const zhCN: Words = {
     manage: '管理',
     close: '关闭',
   },
+  /** the model tag and menu on every place that makes media (components/models/ModelMenu) */
+  models: { title: '模型', choose: '选一个模型', search: '搜索模型', followDefault: '跟随默认', all: '全部模型', recommended: '推荐', setDefault: '设为默认', useCredits: '改用积分', useKey: '用你的密钥', more: '更多模型…', manage: '管理服务…', empty: '没有模型', needsKey: '加密钥后可用', needsSignIn: '登录后可用', unavailable: '不可用', quote: { credits: '{n} 积分', most: '最多 {n} 积分', key: '由 {name} 计费' }, pays: { key: '你的密钥', credits: '积分', free: '免费' } },
   settings: {
     title: '设置',
     done: '完成',
@@ -2316,6 +2318,8 @@ export const zhCN: Words = {
       about: { 'whisper-small': 'OpenAI 的语音识别模型（小号）：约 100 种语言准确率都不错，每个词都有时间，可直接做字幕。', 'whisper-large-v3-turbo': '最准的 Whisper：人名、中英混说更少出错，中文也更稳定；但体积更大，速度约等于实时。', 'birefnet-lite': '找出图片的主体（人、物、动物），干净地抠出来，头发边缘也能保留。' },
     },
     providers: {
+      parts: { volcengine: '方舟：Seedance 视频和 Seedream 图片（方舟 API Key）', doubao: '豆包语音：配音、语音识别、音效和音乐（语音 API Key）' },
+      moreInCommunity: '在社区找更多',
       included: '支持',
       about: {
         dashscope: '阿里云百炼提供千问语音转写，支持词级时间戳。选择 Filetrans 会将音频上传至阿里云私有临时存储，临时链接有效期为 48 小时。',
@@ -2405,6 +2409,7 @@ export const zhCN: Words = {
       },
     },
     models: {
+      defaults: '默认模型', defaultsNote: '新节点、AI 生成和 agent 都先用这里的。', yours: '你的服务', credits: 'OpenFilm 积分', creditsNote: '已登录 {account}', creditsSignIn: '登录 OpenFilm，用积分生成', yourKey: '你的密钥 ····{last4}', yourEnvKey: '你的密钥（来自 {env}）', keyNote: '它的模型用你的密钥，费用由 {name} 直接收', free: '免费', localName: '本机模型', localNote: '免费、离线：{models}', localNone: '还没有装本机模型', manage: '管理', changeKey: '换密钥', disconnect: '断开', addKey: '添加你自己的密钥', addLocal: '装本机模型', addKeyTitle: '添加你自己的密钥', addKeyNote: '选一家，再粘贴你的密钥。之后它的模型用你的密钥，费用由那家直接收。', addOwn: '接入你自己的其他服务…',
       desc: '影片里每种媒体由谁来生成。写作、翻译字幕和看图是你的 Agent 自己的工作，用它自己的模型完成。',
       choose: '选择模型',
       notConnected: '未连接',

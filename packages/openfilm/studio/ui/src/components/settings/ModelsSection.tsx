@@ -1,9 +1,13 @@
 /**
- * Settings → Services: the services there are, as chips that open each one's card (ServicesBar; Local services, last,
- * opens its own: LocalModels), and what makes each kind of media: one of the models of a connected service (its mark
- * and the model's name), or none. A kind's menu lists every service that makes it with its models: the connected ones
- * to choose from, then the others, whose models are shown as what connecting would bring, each opening that service's
- * card. Connecting a service fills the kinds that have none, with its first model.
+ * Settings → Services: the person's services, then what each kind of media is made with.
+ *
+ * First the services as chips (ServicesBar): OpenFilm's account (credits), the connected ones, the recommended ones,
+ * this computer's models (LocalModels), and the rest found in the Community's Services. A chip opens its card (a key
+ * pasted, changed or taken away; an account signed in to).
+ * Then the defaults, one line per kind (Default models): the model tag every place that makes media shows
+ * (components/models/ModelMenu), here setting what the kind is made with (Settings, or a place's "Set as default").
+ * A model that cannot run now opens the card of what it needs (a key, or the OpenFilm account), here or asked for from
+ * elsewhere (lib/service-connect).
  *
  * Media, and web search (for an agent that has none of its own), in one list. Writing, translating subtitles and
  * looking at pictures are the agent's own work, with its own model.
@@ -13,16 +17,21 @@
 import React from 'react';
 import { Check, ChevronDown, FolderSearch } from 'lucide-react';
 import { useT } from '@/i18n';
-import { SERVICE_VERBS, offered, providerOrder, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+import { SERVICE_VERBS, groupLead, offered, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+import { connectOf, keyOf, madeWithOf, type CatalogModel } from '@/lib/models';
+import { useConnectAsk } from '@/lib/service-connect';
+import { openPlugins } from '@/lib/plugins-window';
+import { frameStore } from '@/shell/frame';
 import { Popover } from '@/components/Popover';
+import { ModelTag } from '@/components/models/ModelMenu';
 import { ProviderMark } from './ProviderMark';
-import { AddProviderDialog, KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
+import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage } from './ui';
 import { CustomServices } from './CustomServices';
 import { LocalModelsChip, LocalModelsDialog } from './LocalModels';
 import { useLocalModels } from '@/lib/local-models';
 
-/** One thing a kind of media can be made with: a provider and its model. */
+/** One thing a kind of media can be made with: a provider and its model (the library's search line). */
 interface Choice {
   value: string;
   provider: string;
@@ -30,40 +39,68 @@ interface Choice {
   model: string;
 }
 
+/** The Community's Services, where every other service is found (Settings closed, the Community shown). */
+export function moreServices(): void {
+  frameStore.get()?.setSettingsOpen(null);
+  openPlugins({ line: 'plugins', sub: 'services' });
+}
+
 export function ModelsSection() {
   const t = useT();
   const got = useProviders();
   /* Local services' name said in the person's language (the server's is English) */
-  const hook = { ...got, state: got.state && { ...got.state, providers: got.state.providers.map((p) => (p.id === 'local' ? { ...p, name: t('settings.local.name') } : p)) } };
+  const hook = { ...got, state: got.state && { ...got.state, providers: got.state.providers.map((p) => (p.id === 'local' ? { ...p, name: t('settings.models.localName') } : p)) } };
   const local = useLocalModels();
   /* a Local model that came, went, or was turned on or off changes what can make each kind */
   const usable = (local.models ?? []).filter((m) => m.on).map((m) => m.id).join();
   React.useEffect(() => { if (local.models) void got.reload(); }, [usable]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = hook.state;
-  /* the card open over the page: a provider's id, 'local' (Local services), or 'add' */
+  /* the card open over the page: a provider's id, or 'local' (this computer's models) */
   const [card, setCard] = React.useState<string | null>(null);
-  /* asks the custom services to open their form (counted, so asking again opens it again) */
-  const [addCustom, setAddCustom] = React.useState(0);
-  /* Local services opens its own card (LocalModelsDialog), not a service's */
+  /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
+  useConnectAsk((id) => setCard(groupLead(id)));
   const shown = card === 'local' ? null : state?.providers.find((p) => p.id === card) ?? null;
-  const row = (verb: ProviderVerb) => <ModelRow key={verb} verb={verb} hook={hook} onConnect={setCard} />;
+  const connect = (entry: CatalogModel) => { const needed = connectOf(state, entry); if (needed) setCard(groupLead(needed.provider)); };
 
   return (
     <SettingsPage note={t('settings.models.desc')}>
       {state ? (
         <>
-          <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
-          <SettingsGroup>
-            {SERVICE_VERBS.filter((verb) => offered(state, verb)).map(row)}
+          <ServicesBar hook={hook} onOpen={setCard} onMore={moreServices} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
+          <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.defaultsNote')}>
+            {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
           </SettingsGroup>
         </>
       ) : null}
-      <CustomServices hook={hook} adding={addCustom} />
+      <CustomServices hook={hook} adding={0} />
       {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
       {card === 'local' ? <LocalModelsDialog hook={local} onClose={() => setCard(null)} /> : null}
-      {card === 'add' ? <AddProviderDialog onClose={() => setCard(null)} onCustom={() => { setCard(null); setAddCustom((n) => n + 1); }} /> : null}
     </SettingsPage>
+  );
+}
+
+/** One kind of media and what it is made with: the model tag, which sets the kind's default here. */
+function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: ProvidersHook; onConnect: (entry: CatalogModel) => void }) {
+  const t = useT();
+  const state = hook.state!;
+  const label = t(`settings.providers.verbs.${verb}`);
+  const Icon = KIND_ICON[verb];
+  const now = madeWithOf(state, verb);
+  /* music and sound effects can be made by nothing (paid generation off) */
+  const audio = verb === 'music' || verb === 'sfx';
+  return (
+    <SettingsItem
+      mark={Icon ? <Icon size={17} strokeWidth={1.75} /> : undefined}
+      title={label}
+      description={t(`settings.models.about.${verb}`)}
+      control={(
+        <ModelTag verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
+          onPick={(pick, way) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), way ? pick.via : undefined); }}
+          onConnect={onConnect} onMore={moreServices}
+          none={audio ? { label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.choose(verb, '') } : undefined} />
+      )}
+    />
   );
 }
 
@@ -93,44 +130,6 @@ function LibraryRow({ hook }: { hook: ProvidersHook }) {
           empty={t('settings.models.none')}
           onPick={(choice) => void hook.setLibrarySearch(choice !== null)}
           onConnect={() => {}}
-        />
-      )}
-    />
-  );
-}
-
-/** One kind of media and what makes it: a model of a connected provider; the others are connected from its menu. */
-function ModelRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: ProvidersHook; onConnect: (provider: string) => void }) {
-  const t = useT();
-  const state = hook.state!;
-  const label = t(`settings.providers.verbs.${verb}`);
-  const chosen = state.use[verb] ?? '';
-  const order = providerOrder(state.providers.filter((p) => p.verbs.includes(verb) || p.id === chosen));
-  /* the model chosen, or the provider's first when it has none or no longer makes it (as a run does) */
-  const models = state.providers.find((p) => p.id === chosen)?.models[verb] ?? [];
-  const model = models.find((m) => m.id === state.model[verb]) ?? models[0];
-  const value = chosen ? `${chosen}:${model?.id ?? ''}` : '';
-  const choicesOf = (p: OwnProvider): Choice[] => (p.models[verb] ?? [])
-    .map((m) => ({ value: `${p.id}:${m.id}`, provider: p.id, name: m.name, model: m.id }));
-  const current = order.connected.flatMap(choicesOf).find((c) => c.value === value) ?? null;
-  const Icon = KIND_ICON[verb];
-
-  return (
-    <SettingsItem
-      mark={Icon ? <Icon size={17} strokeWidth={1.75} /> : undefined}
-      title={label}
-      description={t(`settings.models.about.${verb}`)}
-      control={(
-        <ModelPicker
-          label={label}
-          connected={order.connected}
-          waiting={[...order.recommended, ...order.more]}
-          choicesOf={choicesOf}
-          current={current}
-          busy={hook.busy === verb}
-          empty={verb === 'music' || verb === 'sfx' ? t('settings.models.none') : undefined}
-          onPick={(choice) => void hook.choose(verb, choice?.provider ?? '', choice ? { model: choice.model } : undefined)}
-          onConnect={onConnect}
         />
       )}
     />

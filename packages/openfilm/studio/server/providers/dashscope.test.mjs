@@ -105,13 +105,13 @@ test('a refusal says the service\'s own reason, and an overdue bill is the accou
   });
 
   answer = [400, 'application/json', JSON.stringify({ code: 'Arrearage', message: 'Access denied, please make sure your account is in good standing.' })];
-  await assert.rejects(run(), (e) => e.code === 'balance' && /Alibaba Cloud Model Studio/.test(e.message));
+  await assert.rejects(run(), (e) => e.code === 'balance' && /Alibaba/.test(e.message));
 
   answer = [400, 'application/json', JSON.stringify({ code: 'InvalidParameter', message: 'The audio format is not supported.' })];
-  await assert.rejects(run(), /Alibaba Cloud Model Studio answered 400: .*The audio format is not supported/);
+  await assert.rejects(run(), /Alibaba answered 400: .*The audio format is not supported/);
 
   answer = [200, 'text/event-stream', `data:${JSON.stringify({ code: 'DataInspectionFailed', message: 'Input data may contain inappropriate content.' })}\n\n`];
-  await assert.rejects(run(), /Alibaba Cloud Model Studio could not transcribe it: Input data may contain inappropriate content/);
+  await assert.rejects(run(), /Alibaba could not transcribe it: Input data may contain inappropriate content/);
 
   answer = [200, 'text/event-stream', `data:${JSON.stringify({ code: 'Arrearage', message: 'Access denied.' })}\n\n`];
   await assert.rejects(run(), (e) => e.code === 'balance');

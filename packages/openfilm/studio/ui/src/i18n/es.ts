@@ -835,7 +835,7 @@ export const es: Words = {
     note_shelfPlugins: "Un editor para OpenFilm, o tu agente conectado a un servicio",
     shelfEditors: "Editores",
     note_shelfEditors: "Formas de trabajar la película, que se cambian arriba a la derecha",
-    shelfConnectors: "Conectores",
+    shelfServices: 'Servicios', note_shelfServices: 'Servicios en línea que generan con tu propia clave', shelfModels: 'Modelos', note_shelfModels: 'Modelos que funcionan en tu ordenador: gratis y sin conexión', serviceAddKey: 'Añadir clave', modelInstall: 'Instalar', shelfConnectors: "Conectores",
     note_shelfConnectors: "Deja que el agente use tus archivos y herramientas de servicios externos",
     kind_editor: "Editor",
     kind_connector: "Conector",
@@ -1859,6 +1859,8 @@ export const es: Words = {
     manage: 'Gestionar',
     close: 'Cerrar',
   },
+  /** the model tag and menu on every place that makes media (components/models/ModelMenu) */
+  models: { title: 'Modelo', choose: 'Elige un modelo', search: 'Buscar modelos', followDefault: 'Usar el predeterminado', all: 'Todos los modelos', recommended: 'Recomendado', setDefault: 'Usar como predeterminado', useCredits: 'Usar créditos', useKey: 'Usar tu clave', more: 'Más modelos…', manage: 'Gestionar servicios…', empty: 'No hay modelos', needsKey: 'Añade una clave para usarlo', needsSignIn: 'Inicia sesión para usarlo', unavailable: 'No disponible', quote: { credits: '{n} créditos', most: 'Hasta {n} créditos', key: 'Lo cobra {name}' }, pays: { key: 'Tu clave', credits: 'Créditos', free: 'Gratis' } },
   settings: {
     title: 'Configuración',
     done: 'Hecho',
@@ -2290,6 +2292,8 @@ export const es: Words = {
       about: { 'whisper-small': 'El modelo de reconocimiento de voz de OpenAI, tamaño pequeño: buena precisión en unos 100 idiomas, cada palabra con su tiempo para subtítulos.', 'whisper-large-v3-turbo': 'El Whisper más preciso: menos errores en nombres y en idiomas mezclados, y más estable en chino, pero más grande y casi tan lento como el tiempo real.', 'birefnet-lite': 'Encuentra el sujeto de una imagen (personas, objetos, animales) y lo recorta con bordes limpios, cabello incluido.' },
     },
     providers: {
+      parts: { volcengine: 'Ark: vídeo Seedance e imágenes Seedream (clave de API de Ark)', doubao: 'Doubao Speech: locución, transcripción, efectos de sonido y música (clave de API de Speech)' },
+      moreInCommunity: 'Más en la comunidad',
       included: 'Disponible',
       about: {
         dashscope: "Qwen Audio de Alibaba Cloud Model Studio transcribe audio con marcas de tiempo por palabra. Filetrans carga el audio en almacenamiento temporal privado de Alibaba Cloud. El enlace temporal tiene una validez de 48 horas.",
@@ -2379,6 +2383,7 @@ export const es: Words = {
       },
     },
     models: {
+      defaults: 'Modelos predeterminados', defaultsNote: 'Los nodos nuevos, la generación con IA y tu agente empiezan con estos.', yours: 'Tus servicios', credits: 'Créditos de OpenFilm', creditsNote: 'Sesión iniciada como {account}', creditsSignIn: 'Inicia sesión en OpenFilm para generar con créditos', yourKey: 'Tu clave ····{last4}', yourEnvKey: 'Tu clave de {env}', keyNote: 'Sus modelos usan tu clave: {name} te cobra directamente', free: 'Gratis', localName: 'En este ordenador', localNote: 'Gratis y sin conexión: {models}', localNone: 'Aún no hay ningún modelo instalado', manage: 'Gestionar', changeKey: 'Cambiar clave', disconnect: 'Desconectar', addKey: 'Añadir tu propia clave', addLocal: 'Instalar un modelo local', addKeyTitle: 'Añadir tu propia clave', addKeyNote: 'Elige un servicio y pega tu clave. Desde entonces sus modelos usan tu clave y el servicio te cobra directamente.', addOwn: 'Otro servicio tuyo…',
       desc: 'Qué crea cada tipo de medio de tus películas. Escribir, traducir subtítulos y mirar imágenes es trabajo de tu agente, con su propio modelo.',
       choose: 'Elegir un modelo',
       notConnected: 'Sin conectar',

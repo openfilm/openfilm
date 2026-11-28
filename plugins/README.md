@@ -431,6 +431,10 @@ export default class FileCount extends HTMLElement {
 - `openSettings(section)`: open OpenFilm's Settings, on `general`, `agents`, `models` (the services that make media) or
   `developer`. `openPluginSettings(id)`: open a plugin's own settings, the window its button at the top bar's right
   opens (only that plugin's: what it gives Settings and its keys, never in OpenFilm's Settings).
+  `connectService(id)`: Settings › Services open on one service's card (its key pasted, or `openfilm`, the account
+  signed in to), as a model menu's greyed line asks. `openCommunity(line, sub)`: the Community, on a place
+  (`plugins` with `services` or `models`: the services that make media with the person's key, the models that run on
+  this computer).
 - `topBar.set(owner, { tools })`: buttons on the top bar, before the workbench switch, in place of the ones `owner` put there
   before; `topBar.set(owner, null)` takes them off. A tool is `{ id, label, onClick, icon?, text?, pressed?, disabled? }`:
   an icon (a name as a plugin's `icon` gives one: `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `projector`, `spline`, `box`, `audio`,
@@ -585,6 +589,12 @@ where a language lacks one), and outside React `lookup(path)`. OpenFilm's own pl
 the canvas's and the film library's `i18n/`): Studio's own words are its own, for its own controls. A file a plugin
 follows (its server code's `watch`) is told to the project's pages as `{ type: 'followed', file, rev }` (`missing`
 while it is not there): the film library's `filmOf(projectId)` reads, writes and follows film.html so.
+Every place that makes media shows the same model tag and menu (`ModelTag`, `ModelMenu` in `openfilm/studio/ui`): the
+model, and how it is paid (the person's OpenFilm credits, their own key, or free on this computer). The models are one
+entry each whoever runs it (`modelsOf(state, verb)`, keyed `<maker>/<its id there>`), each with its ways, the person's
+own key first; what a place makes with is `resolvePick(state, verb, pick)` (its own pick, else what the kind is made
+with now, `madeWithOf`), and a pick is `{ via, model }` as `openfilm get` names them (`pickOf(entry, way)`). What a run
+would cost before it runs is `useMediaQuote(verb, args, pick)` (`openfilm/studio/react`), said in words by `quoteWords`.
 The services the person has and their models are `useProviders()` (and `useLocalModels()`, the models on this computer),
 the voices to speak with `useLibraryVoices()`, a keyboard action's keys as a hint says them `useKeyHint()`, a project's
 video played as the page can `useVideoPlayback(file, sources)`, and the theme changed `useThemeChanges()`.

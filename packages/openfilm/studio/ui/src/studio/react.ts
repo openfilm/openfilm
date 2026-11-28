@@ -73,6 +73,8 @@ export function useBlock(owner: string, id: string): { slot: HTMLElement; shown:
  * (`useKeyHint`).
  */
 export { useProviders } from '@/lib/providers';
+/** What a run would cost before it runs, asked again as the run changes (lib/quote): what a Make button says. */
+export { useMediaQuote } from '@/lib/quote';
 export { useLocalModels } from '@/lib/local-models';
 export { useLibraryVoices } from '@/lib/library-voices';
 export { useKeyHint } from '@/lib/keymap-store';

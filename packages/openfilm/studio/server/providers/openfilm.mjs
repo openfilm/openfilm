@@ -243,6 +243,16 @@ const definition = {
   },
   /* every model it runs takes MP3 speech, and it is the smallest to send */
   speechFormat: 'mp3',
+  /* what a run would cost: the service's quote (`POST /v1/media/quote`, the balance untouched), its files not counted */
+  async quote(verb, args, ctx) {
+    const res = await call(NAME, `${service()}/v1/media/quote`, {
+      method: 'POST', headers: { authorization: 'Bearer {key}', 'content-type': 'application/json' },
+      body: JSON.stringify({ verb, ...(ctx.model ? { model: ctx.model } : {}), args, inputs: [] }),
+    }, ctx).catch(() => null);
+    const answer = /** @type {{ quote?: { credits?: unknown, settles?: unknown } } | null} */ (res ? await res.json().catch(() => null) : null);
+    const credits = answer?.quote?.credits;
+    return typeof credits === 'number' ? { credits, settles: answer?.quote?.settles === true } : null;
+  },
   async run(verb, args, ctx) {
     const base = service();
     const headers = { authorization: 'Bearer {key}' };

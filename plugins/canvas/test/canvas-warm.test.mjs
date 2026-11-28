@@ -53,7 +53,8 @@ async function withBoard(nodes, run) {
 test('an open video node picks up a service sign-in without reloading the canvas', { timeout: 45_000 }, async () => {
   await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A camera moves toward the sea.' }], async ({ page, url }) => {
     let status = 'disconnected';
-    const model = 'seedance-fast';
+    /* a model OpenFilm's credits run, named by its maker and its id there (Studio's catalog) */
+    const model = 'volcengine/seedance-fast';
     const name = 'Seedance 2.0 Fast';
     await page.context().route((requestUrl) => requestUrl.pathname.startsWith('/api/providers'), async (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -62,6 +63,8 @@ test('an open video node picks up a service sign-in without reloading the canvas
       await route.fulfill({ json: {
         providers: [{ id: 'openfilm', name: 'OpenFilm', verbs: ['video'], models: { video: [{ id: model, name }] },
           source: connected ? 'file' : null, signIn: true, account: null, keysUrl: '', pricingUrl: '', env: '', envKey: false, last4: null }],
+        catalog: { video: [{ key: model, name, maker: 'volcengine', recommended: true, ways: [{ via: 'openfilm', model, pays: 'credits', ready: connected }] }] },
+        defaults: { video: { key: model, via: connected ? 'openfilm' : null, model, chosen: false } },
         use: { video: connected ? 'openfilm' : null }, model: { video: connected ? model : null }, custom: [],
         signingIn: { provider: status === 'waiting' ? 'openfilm' : null, error: null, errorFor: null }, librarySearch: null,
       } });
@@ -80,9 +83,11 @@ test('an open video node picks up a service sign-in without reloading the canvas
     try {
       await openNode(other);
       await page.getByRole('button', { name: 'Connect a service', exact: true }).click();
-      await page.getByRole('button', { name: /Seedance 2\.0 Fast.*Connect/ }).click();
+      /* the model menu's line for it says what it needs, and opens it: Settings › Services, on OpenFilm's card */
+      const line = page.locator(`[data-model="${model}"]`);
+      assert.match(await line.textContent(), /Seedance 2\.0 Fast.*Sign in to use/);
+      await line.click();
       const settings = page.getByRole('dialog', { name: 'Services', exact: true });
-      await settings.getByRole('button', { name: 'OpenFilm', exact: true }).click();
       const provider = page.getByRole('dialog', { name: 'OpenFilm', exact: true });
       await provider.getByRole('button', { name: 'Connect', exact: true }).click();
       await provider.getByText('Finish signing in in your browser…').waitFor();
@@ -91,7 +96,7 @@ test('an open video node picks up a service sign-in without reloading the canvas
       status = 'connected';
       // The modal is gone before the external browser finishes. Both canvases are already open.
       for (const tab of [page, other]) {
-        await tab.getByRole('button', { name, exact: true }).waitFor();
+        await tab.getByRole('button', { name: /^Seedance 2\.0 Fast/ }).waitFor();
         assert.equal(await tab.getByRole('button', { name: 'Connect a service', exact: true }).count(), 0);
         assert.equal(await tab.getByPlaceholder(/^Describe how the camera moves/).inputValue(), 'A camera moves toward the sea.');
       }
@@ -106,8 +111,11 @@ test('new videos keep the ratio picked while the canvas stays open, including th
     const requests = [];
     await page.context().route('**/api/providers', (route) => route.fulfill({ json: {
       providers: [{ id: 'openfilm', name: 'OpenFilm', verbs: ['video'], source: 'file',
-        models: { video: [{ id: 'test-video', name: 'Test video', ratios: ['16:9', '9:16', '1:1'], frames: false, refs: 0 }] } }],
-      use: { video: 'openfilm' }, model: { video: 'test-video' }, custom: [],
+        models: { video: [{ id: 'test/test-video', name: 'Test video', spec: { ratios: ['16:9', '9:16', '1:1'], frames: false, refs: 0 } }] } }],
+      catalog: { video: [{ key: 'test/test-video', name: 'Test video', maker: 'test', recommended: true,
+        ways: [{ via: 'openfilm', model: 'test/test-video', pays: 'credits', ready: true, spec: { ratios: ['16:9', '9:16', '1:1'], frames: false, refs: 0 } }] }] },
+      defaults: { video: { key: 'test/test-video', via: 'openfilm', model: 'test/test-video', chosen: true } },
+      use: { video: 'openfilm' }, model: { video: 'test/test-video' }, custom: [],
       signingIn: { provider: null, error: null, errorFor: null }, librarySearch: null,
     } }));
     await page.context().route('**/api/get', async (route) => {
