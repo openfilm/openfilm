@@ -2080,6 +2080,7 @@ export const ko: Words = {
         current: "업데이트 불필요",
         available: "업데이트 있음",
         unknown: "확인할 수 없음",
+        unconfirmed: "업데이트 결과 미확인",
         managed: "제공 앱에서 업데이트",
         queued: "현재 작업이 끝나면 업데이트",
         updating: "업데이트 중…",

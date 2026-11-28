@@ -2086,6 +2086,7 @@ export const ja: Words = {
         current: "更新は不要です",
         available: "更新があります",
         unknown: "確認できませんでした",
+        unconfirmed: "更新結果を確認できませんでした",
         managed: "提供元のアプリで更新",
         queued: "現在のタスク終了後に更新",
         updating: "更新中…",
