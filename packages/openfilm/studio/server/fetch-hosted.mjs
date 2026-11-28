@@ -16,8 +16,7 @@ import { dirname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
-import { PROJECT_DIR, projectMarks, projectShares } from '../../src/project-folder.mjs';
-import { namesPath } from './plugin-pages.mjs';
+import { PROJECT_DIR, namesPath, projectMarks, projectShares } from '../../src/project-folder.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { serviceUrl } from './providers/common.mjs';
 

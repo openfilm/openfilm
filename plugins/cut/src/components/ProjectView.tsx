@@ -18,11 +18,12 @@ import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type 
 import { PluginBoundary } from '../extend/boundary';
 import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
-import { formatDuration, fromLibrary, JUMP_FRAMES, libraryBox, loopBack, playStart, shuttleRate, type SavedGroupClip } from 'openfilm/studio';
-import { type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
+import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
+import { libraryItemOfClip } from '../lib/library-clip';
+import { JUMP_FRAMES, loopBack, playStart, shuttleRate, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
 import {
   ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap,
-  defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem, libraryItemOfClip,
+  defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
   libraryUrl, makeMedia, nameOf, pageUrl, parseCombo, parseLink, project, projectEvents, resourceKindOf,
   savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer,
   type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions, type LibraryItem,
@@ -140,6 +141,8 @@ const PICTURE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;
 /* ⌘ is the modifier on a Mac, Ctrl elsewhere (the editor's keys, lib/timeline-keys) */
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
+/** How long the pages' reports of their lengths are gathered before the timeline is laid out again for them. */
+const SPANS_SETTLE_MS = 120;
 const TIMELINE_H = 200;
 const TIMELINE_SHARE = 0.45;
 const TIMELINE_SPARE = 48;
@@ -597,12 +600,31 @@ export function ProjectView({ projectId, onProject }: {
 
   /* a seek asked for past the film's end as it was (the end of a clip just put on): made once the film is that long */
   const seekWhenLonger = React.useRef<number | null>(null);
+  /* A page that opened for the first time says its length, as the film's spans: many at once while the playhead is
+     dragged over pages not opened yet. The timeline is laid out again (every clip: layoutTracks) once for those that
+     come within a moment, not for each; what the film says of itself in full (onInfo) wins over those still waiting. */
+  const spansSoon = React.useRef<{ spans: FilmInfo['spans']; timer: number } | null>(null);
+  const dropSpansSoon = React.useCallback(() => {
+    if (spansSoon.current) window.clearTimeout(spansSoon.current.timer);
+    spansSoon.current = null;
+  }, []);
+  const onSpans = React.useCallback((next: FilmInfo['spans']) => {
+    if (spansSoon.current) { spansSoon.current.spans = next; return; }
+    const soon = { spans: next, timer: window.setTimeout(() => {
+      if (spansSoon.current !== soon) return;
+      spansSoon.current = null;
+      setInfo((had) => (had ? { ...had, spans: soon.spans } : had));
+    }, SPANS_SETTLE_MS) };
+    spansSoon.current = soon;
+  }, []);
+  React.useEffect(() => dropSpansSoon, [dropSpansSoon]);
   const onInfo = React.useCallback((next: FilmInfo) => {
+    dropSpansSoon();
     setInfo(next);
     if (loaded) player.current.load(new URL(loaded.folder).origin, next.sounds, next.duration);
     const want = seekWhenLonger.current;
     if (want != null && next.duration * 1000 >= want - 1) { seekWhenLonger.current = null; seek(want); }
-  }, [loaded, seek]);
+  }, [loaded, seek, dropSpansSoon]);
 
   /* ── the timeline: film.html + where the preview placed each clip ── */
   const spans = React.useMemo(() => info?.spans ?? [], [info]);
@@ -5108,7 +5130,7 @@ export function ProjectView({ projectId, onProject }: {
                           <Preview ref={preview} folder={folder} stage={shownStage} time={() => player.current.time()} fps={exactRate(projectFps)}
                             onInfo={onInfo} onKey={previewKey} onError={setPreviewError} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
                             filmUnavailable={filmProblem !== null} managed revision={previewRevision} onRevisionNeeded={film.refresh}
-                            onSpans={(next) => setInfo((had) => (had ? { ...had, spans: next } : had))}
+                            onSpans={onSpans}
                             onShown={() => setPageShown((n) => n + 1)}>
                             {/* grading, the picture is looked at, not arranged: no picking or moving layers on it */}
                             {!fullscreen ? (

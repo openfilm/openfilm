@@ -4,7 +4,7 @@ import {workspacePreviewFrames,dockedSizes,type BlockRoom,type BlockSizer} from 
 import {arrangementSpecs} from './blocks.ts';
 import {defaultWorkspace,type WorkspaceLayout} from './workspaces.ts';
 import {defaultDockTree} from './workspace-dock.ts';
-import {CANVAS,DEFAULT_WORKSPACE,DEFAULT_CANVAS_WORKSPACE,EDIT} from './test-arrangements.ts';
+import {CANVAS,DEFAULT_WORKSPACE,DEFAULT_CANVAS_WORKSPACE,EDIT} from './test-arrangements.fixture.ts';
 
 /* a sizer as the edit's: the timeline fitted (at most 45% of the column), the inspector left out of a narrow row while idle */
 const editLike=(fit:number,idle:boolean):BlockSizer=>(room,places)=>{

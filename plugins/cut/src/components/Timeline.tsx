@@ -64,10 +64,11 @@ import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
-  computerFileDragItem, currentKeyPrefs, hideDragPicture, isComputerFileDrag, keyAction, libraryItemOfClip, nameOf,
+  computerFileDragItem, currentKeyPrefs, hideDragPicture, isComputerFileDrag, keyAction, nameOf,
   peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId,
   type ResourceDragItem,
 } from 'openfilm/studio';
+import { libraryItemOfClip } from '../lib/library-clip';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-frame';
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
@@ -1670,7 +1671,7 @@ export const Timeline = React.memo(function Timeline({
         if (!raf) raf = requestAnimationFrame(flush);
         return;
       }
-      const useAlt = currentKeyPrefs().timelineScrollModifier === 'alt';
+      const useAlt = currentKeyPrefs().wheelSideways === 'alt';
       const horizontal = useAlt ? e.altKey : e.shiftKey;
       if (useAlt && e.shiftKey && !horizontal) {
         // Some platforms report Shift + vertical wheel on deltaX. Restore the vertical scroll when Alt is selected.

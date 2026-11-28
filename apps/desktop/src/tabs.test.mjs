@@ -97,14 +97,14 @@ test('projects gone take their tabs together: the front to the nearest that stay
   assert.equal(tabs.get(tabs.activeId()).projectId, 'y');
 });
 
-test('a project is gone for its tab when it is off the list or its folder is; missing only film.html, it stays (#304)', () => {
+test('a project is gone for its tab when it is off the list or its folder is; a file of it gone, it stays (#304)', () => {
   const projects = [
     { id: 'here', missing: false },
-    { id: 'rewriting', missing: true, missingReason: 'film' },
+    /* an agent's tool that deletes a file and adds it whole a while later: Studio does not say the project missing */
+    { id: 'rewriting', missing: false },
     { id: 'moved', missing: true, missingReason: 'folder' },
     { id: 'older', missing: true },
   ];
-  /* an agent's tool that deletes film.html and adds it whole a while later: the tab, and the agent in it, stay */
   assert.equal(projectGone(projects, 'rewriting'), false);
   assert.equal(projectGone(projects, 'here'), false);
   assert.equal(projectGone(projects, 'moved'), true);

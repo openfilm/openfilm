@@ -14,7 +14,8 @@
     "./pages": "./server/film-pages.mjs"
   },
   "scripts": {
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 lib/*.test.mjs server/*.test.mjs src/*/*.test.ts test/*.test.mjs"
   },
   "dependencies": {
     "playwright-core": "1.64.1"

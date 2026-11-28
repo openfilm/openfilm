@@ -215,16 +215,14 @@ export function useLibraryIndex(refresh = false): LibraryIndex | null {
 let byFolder: { of: LibraryIndex; map: Map<string, LibraryItem> } | null = null;
 
 /**
- * The thing of the library a clip is (its page under `saved/openfilm/<id as one name>/`, or a template put in as one
- * compound clip, its film under `parts/templates-<id>[-n]/`), when the index has been read: what the timeline and Layers
- * call it (every emoji's page is `emoji.html`; its name is its own).
+ * The thing of the library a project keeps in a folder of this name (its id as one name, `text-title`: a page taken
+ * from it is under `saved/openfilm/<name>/`), when the index has been read: what a workbench calls a file of it (every
+ * emoji's page is `emoji.html`; its name is its own).
  */
-export function libraryItemOfClip(src: string | undefined): LibraryItem | null {
-  const path = src?.split('#')[0] ?? '';
-  const m = /^saved\/openfilm\/([^/]+)\//.exec(path) ?? /^parts\/(templates-[^/]+?)(?:-\d+)?\/film\.html$/.exec(path);
-  if (!m || !index) return null;
+export function libraryItemByFolder(name: string): LibraryItem | null {
+  if (!index) return null;
   if (byFolder?.of !== index) byFolder = { of: index, map: new Map(index.items.map((item) => [item.id.replace(/\//g, '-'), item])) };
-  return byFolder.map.get(m[1]!) ?? null;
+  return byFolder.map.get(name) ?? null;
 }
 
 /**

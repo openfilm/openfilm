@@ -89,13 +89,13 @@ test('canvas snapshots do not read linked board documents or a linked tools fold
   try {
     writeFileSync(join(elsewhere, 'canvas.json'), 'private');
     symlinkSync(elsewhere, join(dir, '.openfilm'), 'dir');
-    const linked = await snapshot(dir, { canvas: true });
+    const linked = await snapshot(dir, { kept: true });
     assert.equal(linked.cut, true);
     assert.equal(linked.files.size, 0);
     rmSync(join(dir, '.openfilm'));
     mkdirSync(join(dir, '.openfilm'));
     symlinkSync(join(elsewhere, 'canvas.json'), join(dir, '.openfilm', 'canvas.json'));
-    const board = await snapshot(dir, { canvas: true });
+    const board = await snapshot(dir, { kept: true });
     assert.equal(board.cut, true);
     assert.equal(board.files.size, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(elsewhere, { recursive: true, force: true }); }

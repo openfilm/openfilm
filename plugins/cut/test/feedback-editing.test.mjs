@@ -43,7 +43,7 @@ test('editing feedback: nested video sound, overlapping group move, vertical sel
       page.on('pageerror', (e) => errors.push(e.message));
       await page.addInitScript(() => {
       localStorage.setItem('openfilm.language', 'en');
-      localStorage.setItem('openfilm.project.assets', '1');
+      localStorage.setItem('openfilm.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 }));
       localStorage.setItem('openfilm.timeline.snap', '0');
       localStorage.setItem('openfilm.timeline.mainTrackMagnet', '0');
       localStorage.setItem('openfilm.timeline.mainTrackLinkage', '0');

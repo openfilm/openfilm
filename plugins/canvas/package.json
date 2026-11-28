@@ -2,6 +2,9 @@
   "name": "@openfilm/canvas",
   "private": true,
   "browser": "ui.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 *.test.mjs src/*/*.test.ts test/*.test.mjs"
+  },
   "peerDependencies": {
     "@tiptap/core": "3.32.0",
     "@tiptap/extension-heading": "3.32.0",

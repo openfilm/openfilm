@@ -21,6 +21,8 @@ import { MakerMark } from './CommunityHome';
 import { ArticleBody, parseDoc } from './Article';
 import { GuideBrief } from './PublishGuide';
 import { usePart } from '@/studio/parts';
+import { usePlugins } from '@/lib/plugins';
+import { inLanguage } from '../SkillPage';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -510,7 +512,8 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
   const [about, setAbout] = React.useState('');
   const [kind, setKind] = React.useState('');
   const [notes, setNotes] = React.useState('');
-  const [chosen, setChosen] = React.useState<Record<'canvas' | 'media', boolean>>({ canvas: false, media: false });
+  /* the parts chosen beside the edit, which always goes */
+  const [chosen, setChosen] = React.useState<Record<string, boolean>>({});
   const [step, setStep] = React.useState(0);
   const [agreed, setAgreed] = React.useState(false);
   /* shared before: under the name kept in the project, else (from before that was kept there) on this computer */
@@ -536,8 +539,8 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
       setRendering(null); setRead((n) => n + 1);
     } catch (e) { setRendering(null); setRenderError((e as { code?: string }).code === 'stopped' ? t('publish.renderStopped') : e instanceof Error ? e.message : String(e)); }
   };
-  const parts: FilmPart[] = film ? ['edit', ...(chosen.canvas && film.parts.canvas ? ['canvas' as const] : []), ...(chosen.media && film.parts.media ? ['media' as const] : [])] : ['edit'];
-  const total = film ? parts.reduce((n, part) => ({ files: n.files + (film.parts[part]?.files ?? 0), bytes: n.bytes + (film.parts[part]?.bytes ?? 0) }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
+  const parts: FilmPart[] = film ? film.parts.filter((part) => part.always || chosen[part.id]).map((part) => part.id) : [];
+  const total = film ? film.parts.filter((part) => parts.includes(part.id)).reduce((n, part) => ({ files: n.files + part.files, bytes: n.bytes + part.bytes }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
   const over = Boolean(film) && (total.bytes > (film?.limits.bytes ?? Infinity) || total.files > (film?.limits.files ?? Infinity));
   /* a film goes with its render, the film its Community page plays: without one, there would be nothing to watch */
   const ok = { content: Boolean(film) && !film?.problem && !over && Boolean(film?.render) && !rendering, title: title.trim().length > 0, about: about.trim().length >= 10 && about.trim().length <= 300 };
@@ -551,19 +554,28 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
   const ready = step === 0 ? ok.content : step === 1 ? ok.title && ok.about : agreed && ok.content && ok.title && ok.about;
   const poster = <img src={`/api/projects/${encodeURIComponent(projectId)}/poster`} alt="" className="absolute inset-0 h-full w-full object-cover" />;
   const signedIn = Boolean(you.who?.profile);
-  const part = (id: FilmPart) => {
-    const held = film?.parts[id];
-    if (!held) return null;
-    const on = id === 'edit' ? true : chosen[id];
+  /* a part's words: the film library's for its own, else the plugin's whose part it is, by its name */
+  const plugins = usePlugins();
+  const labelOf = (id: FilmPart) => {
+    const own = filmShare?.label?.(id);
+    if (own) return own;
+    const plugin = plugins.find((p) => p.id === id);
+    const name = (plugin && inLanguage(plugin.title, language)) ?? id;
+    return { title: name, note: t('assetDrawer.shareFilmPartNote_plugin').split('{plugin}').join(name) };
+  };
+  const part = (held: { id: FilmPart; always?: boolean; files: number; bytes: number }) => {
+    const id = held.id;
+    const label = labelOf(id);
+    const on = held.always || Boolean(chosen[id]);
     return (
-      <label key={id} className={`flex items-start gap-3 rounded-[12px] border px-4 py-3 transition ${on ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--text-muted)]'} ${id === 'edit' ? '' : 'cursor-pointer'}`} data-film-part={id}>
-        <input type="checkbox" className="mt-1" checked={on} disabled={id === 'edit'} onChange={(e) => { if (id !== 'edit') setChosen((now) => ({ ...now, [id]: e.target.checked })); }} />
+      <label key={id} className={`flex items-start gap-3 rounded-[12px] border px-4 py-3 transition ${on ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--text-muted)]'} ${held.always ? '' : 'cursor-pointer'}`} data-film-part={id}>
+        <input type="checkbox" className="mt-1" checked={on} disabled={held.always} onChange={(e) => { if (!held.always) setChosen((now) => ({ ...now, [id]: e.target.checked })); }} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3">
-            <span className="text-[14px] font-medium text-[var(--text)]">{t(`assetDrawer.shareFilmPart_${id}`)}</span>
-            <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--text-faint)]">{id === 'edit' ? '' : '+'}{t('assetDrawer.shareFilmCount').replace('{n}', held.files.toLocaleString()).replace('{size}', size(held.bytes))}</span>
+            <span className="text-[14px] font-medium text-[var(--text)]">{label.title}</span>
+            <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--text-faint)]">{held.always ? '' : '+'}{t('assetDrawer.shareFilmCount').replace('{n}', held.files.toLocaleString()).replace('{size}', size(held.bytes))}</span>
           </span>
-          <span className="mt-0.5 block text-[13px] text-[var(--text-muted)]">{t(`assetDrawer.shareFilmPartNote_${id}`)}</span>
+          <span className="mt-0.5 block text-[13px] text-[var(--text-muted)]">{label.note}</span>
         </span>
       </label>
     );
@@ -615,7 +627,7 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
                   </button>
                 )}
               </div>
-              <div className="mt-2.5 flex flex-col gap-2.5">{(['edit', 'canvas', 'media'] as const).map(part)}</div>
+              <div className="mt-2.5 flex flex-col gap-2.5">{film.parts.map(part)}</div>
               {film.left.length ? (
                 <div className="mt-4 rounded-[12px] border border-[var(--border)] px-4 py-3" data-film-left={film.left.length}>
                   <p className="text-[13px] font-medium text-[var(--text)]">{t('publish.filmLeft').replace('{n}', String(film.left.length))}</p>

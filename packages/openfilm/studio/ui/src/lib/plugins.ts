@@ -62,6 +62,8 @@ export interface Plugin {
   requires?: string[];
   /** comes with OpenFilm: turned off, never removed */
   builtIn?: boolean;
+  /** its keyboard shortcuts: tabs of Settings › Keyboard shortcuts, actions and keys that are always the same (lib/keymap) */
+  shortcuts?: import('./keymap.ts').DeclaredKeys;
 }
 
 /** How a plugin or a skill is listed and rated for people (src/plugins.mjs profileOf). */
@@ -135,6 +137,12 @@ function start(): void {
   asked = true;
   void read();
   window.addEventListener('focus', () => { void read(); });
+}
+
+/** Be told each time the plugins change (one turned on or off, Studio's answer); returns the way to stop. */
+export function onPlugins(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
 }
 
 /** Read them again: something else changed them (a skill turned on turns its plugin on). */

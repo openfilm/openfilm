@@ -4,14 +4,14 @@ import { claimantOf, linkOfCommand, matchesPattern, parseLink, routeLink, timeOf
 import type { StudioCommand } from './host';
 
 test('a link is a path in the project and what in it; an address, a path from the root or out of the project is none', () => {
-  assert.deepEqual(parseLink('film.html#s3'), { path: 'film.html', fragment: 's3' });
-  assert.deepEqual(parseLink(' ./film.html#t=12.5 '), { path: 'film.html', fragment: 't=12.5' });
+  assert.deepEqual(parseLink('reel.html#s3'), { path: 'reel.html', fragment: 's3' });
+  assert.deepEqual(parseLink(' ./reel.html#t=12.5 '), { path: 'reel.html', fragment: 't=12.5' });
   assert.deepEqual(parseLink('assets/a.mp4'), { path: 'assets/a.mp4', fragment: null });
   assert.deepEqual(parseLink('assets/a%20b.mp4#'), { path: 'assets/a b.mp4', fragment: null });
-  assert.deepEqual(parseLink('.openfilm/canvas.json#n%201'), { path: '.openfilm/canvas.json', fragment: 'n 1' });
+  assert.deepEqual(parseLink('.openfilm/board.json#n%201'), { path: '.openfilm/board.json', fragment: 'n 1' });
   /* a % that is not an escape is the path's own */
   assert.deepEqual(parseLink('assets/100%.mp4'), { path: 'assets/100%.mp4', fragment: null });
-  for (const none of ['', '  ', '#s3', 'https://openfilm.dev/film.html#s3', 'mailto:a@b.c', '/etc/passwd', '\\\\share\\a.mp4', '../other/film.html', 'assets/../../x', 'C:/film.html', 'a\nb']) {
+  for (const none of ['', '  ', '#s3', 'https://openfilm.dev/reel.html#s3', 'mailto:a@b.c', '/etc/passwd', '\\\\share\\a.mp4', '../other/reel.html', 'assets/../../x', 'C:/reel.html', 'a\nb']) {
     assert.equal(parseLink(none), null, JSON.stringify(none));
   }
 });
@@ -27,10 +27,10 @@ test('#t= is a moment or a stretch that ends after it starts', () => {
 });
 
 test('a pattern names whole paths: * in a name, ** across folders, ? one character', () => {
-  assert.equal(matchesPattern('film.html', 'film.html'), true);
-  assert.equal(matchesPattern('film.html', 'scenes/film.html'), false);
-  assert.equal(matchesPattern('.openfilm/canvases/*.json', '.openfilm/canvases/b.json'), true);
-  assert.equal(matchesPattern('.openfilm/canvases/*.json', '.openfilm/canvases/x/b.json'), false);
+  assert.equal(matchesPattern('reel.html', 'reel.html'), true);
+  assert.equal(matchesPattern('reel.html', 'scenes/reel.html'), false);
+  assert.equal(matchesPattern('.openfilm/boards/*.json', '.openfilm/boards/b.json'), true);
+  assert.equal(matchesPattern('.openfilm/boards/*.json', '.openfilm/boards/x/b.json'), false);
   assert.equal(matchesPattern('**/*.cube', 'grade.cube'), true);
   assert.equal(matchesPattern('**/*.cube', 'assets/looks/grade.cube'), true);
   assert.equal(matchesPattern('assets/**', 'assets/a/b.mp4'), true);
@@ -41,26 +41,26 @@ test('a pattern names whole paths: * in a name, ** across folders, ? one charact
   assert.equal(matchesPattern('a.json', 'abjson'), false);
 });
 
-const CLAIMS: Array<[string, string[]]> = [['edit', ['film.html']], ['canvas', ['.openfilm/canvas.json', '.openfilm/canvases/*.json']], ['color', ['**/*.cube']], ['looks', ['assets/looks/*.cube']]];
+const CLAIMS: Array<[string, string[]]> = [['edit', ['reel.html']], ['canvas', ['.openfilm/board.json', '.openfilm/boards/*.json']], ['color', ['**/*.cube']], ['looks', ['assets/looks/*.cube']]];
 const ON = ['edit', 'canvas', 'color', 'looks'];
 
 test('the workbench that shows a file is the one on whose pattern names it most closely', () => {
-  assert.equal(claimantOf('film.html', CLAIMS, ON), 'edit');
-  assert.equal(claimantOf('.openfilm/canvases/b.json', CLAIMS, ON), 'canvas');
+  assert.equal(claimantOf('reel.html', CLAIMS, ON), 'edit');
+  assert.equal(claimantOf('.openfilm/boards/b.json', CLAIMS, ON), 'canvas');
   assert.equal(claimantOf('assets/grade.cube', CLAIMS, ON), 'color');
   assert.equal(claimantOf('assets/looks/warm.cube', CLAIMS, ON), 'looks');
   assert.equal(claimantOf('assets/looks/warm.cube', CLAIMS, ['edit', 'color']), 'color');
-  assert.equal(claimantOf('film.html', CLAIMS, ['canvas']), null);
+  assert.equal(claimantOf('reel.html', CLAIMS, ['canvas']), null);
   assert.equal(claimantOf('assets/a.mp4', CLAIMS, ON), null);
   /* a tie: the first that said it */
-  assert.equal(claimantOf('film.html', [['edit', ['film.html']], ['other', ['film.html']]], ['edit', 'other']), 'edit');
+  assert.equal(claimantOf('reel.html', [['edit', ['reel.html']], ['other', ['reel.html']]], ['edit', 'other']), 'edit');
 });
 
 test('a link goes to the workbench that shows its file, told the link; a file no workbench shows goes to the library', () => {
-  assert.deepEqual(routeLink('./film.html#t=3,6', CLAIMS, ON), { workbench: 'edit', link: 'film.html#t=3,6' });
-  assert.deepEqual(routeLink('.openfilm/canvas.json#n1', CLAIMS, ON), { workbench: 'canvas', link: '.openfilm/canvas.json#n1' });
+  assert.deepEqual(routeLink('./reel.html#t=3,6', CLAIMS, ON), { workbench: 'edit', link: 'reel.html#t=3,6' });
+  assert.deepEqual(routeLink('.openfilm/board.json#n1', CLAIMS, ON), { workbench: 'canvas', link: '.openfilm/board.json#n1' });
   assert.deepEqual(routeLink('assets/a.mp4', CLAIMS, ON), { file: 'assets/a.mp4' });
-  assert.deepEqual(routeLink('film.html#s3', CLAIMS, ['canvas']), { file: 'film.html' });
+  assert.deepEqual(routeLink('reel.html#s3', CLAIMS, ['canvas']), { file: 'reel.html' });
   assert.equal(routeLink('https://openfilm.dev', CLAIMS, ON), null);
 });
 

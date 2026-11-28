@@ -14,7 +14,9 @@
  *   library.onPicture   a transition or a motion of the Library played on a picture
  *   project.create      what a new project is made with beside its name (Studio's `created` hooks read it)
  *   community.film      a project made a film of the Community (its kind `film`): what of it would go (`read`), its
- *                       render made (`render`, told how far), and it shared (`share`); none, the Community offers no film
+ *                       render made (`render`, told how far), and it shared (`share`); the words of the parts it calls
+ *                       its own (`label`: its edit, its other media; a plugin's part is called by the plugin's name);
+ *                       none, the Community offers no film
  *
  * The editor draws a place by its name alone (`usePart`), so what fills it may come and go with its plugin.
  */
@@ -35,6 +37,7 @@ export interface Parts {
     read: (projectId: string) => Promise<import('@/lib/community-share').FilmShareable>;
     render: (projectId: string, onProgress: (progress: number) => void) => Promise<void>;
     share: (projectId: string, request: import('@/lib/community-share').FilmRequest) => Promise<{ job: string }>;
+    label?: (part: string) => { title: string; note: string } | undefined;
   };
 }
 export type PartName = keyof Parts;

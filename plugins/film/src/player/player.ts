@@ -226,6 +226,9 @@ async function soundOf(url: string): Promise<ArrayBuffer | 'stream' | null> {
 
 export class Player {
   private ctx: AudioContext | null = null;
+  /* what decodes the sounds until there is a context (decoding), and whether the player was closed */
+  private decoder: BaseAudioContext | null = null;
+  private closed = false;
   /**
    * each file's decoded sound (`decoded` once it is), and the version of the file it was decoded from (undefined: not
    * known then); 'stream' for one too long to decode (LONG_SOUND), played by a media element
@@ -299,7 +302,7 @@ export class Player {
    */
   private fetchSounds(): boolean {
     if (!this.origin) return false;
-    const ctx = this.context();
+    const ctx = this.decoding();
     let fetched = false;
     const t = this.time();
     for (const s of [...this.sounds].filter((x) => x.speed === 1).sort((a, b) => awayFrom(a, t) - awayFrom(b, t))) {
@@ -359,6 +362,23 @@ export class Player {
     for (let i = 1; i < this.queued.length; i++) if (away(this.queued[i].src) < away(this.queued[best].src)) best = i;
     const [pick] = this.queued.splice(best, 1);
     pick.go();
+  }
+
+  /**
+   * What decodes the sounds: the context once there is one, else one that opens no audio device (offline, at the same
+   * rate, so a sound decoded there is the same), so opening a film does not open the device on the page's time (about
+   * 100 ms of it). The context itself, and the sound engine's module it loads, are made once the page has time, long
+   * before anything plays.
+   */
+  private decoding(): BaseAudioContext {
+    if (this.ctx) return this.ctx;
+    if (!this.decoder) {
+      this.decoder = new OfflineAudioContext(1, 1, RATE);
+      const make = () => { if (!this.closed) this.context(); };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(make, { timeout: 3000 });
+      else setTimeout(make, 1000);
+    }
+    return this.decoder;
   }
 
   private context() {
@@ -814,9 +834,11 @@ export class Player {
   }
 
   close() {
+    this.closed = true;
     this.pause();
     void this.ctx?.close();
     this.ctx = null;
+    this.decoder = null;
     this.master = null;
     this.mix = null;
     this.bus = null;

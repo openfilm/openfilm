@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * `node scripts/plugin-boundary.mjs [--json]`: where the line between the kernel and the plugins runs today, read from
- * the imports alone (nothing is run). The plugins are to leave the `openfilm` package for packages of their own
- * (internal/plugin-system.md §12); this says how far that is, and is what an import-boundary test will hold to.
+ * `node scripts/plugin-boundary.mjs [--json]`: where the line between the kernel and the plugins runs, read from the
+ * imports alone (nothing is run). The plugins are packages of their own (plugins/<id>/), the kernel knows none of them
+ * (internal/plugin-system.md §12); this says so, and the import-boundary test holds to it.
  *
  * The page (studio/ui/src): each workbench's entry (`src/plugins/<name>/index.tsx` or `plugins/<name>/src/index.tsx`,
  * built as `openfilm/workbench/<name>`) and what it reaches; the shell's own (`src/main.tsx`) and what it reaches, and the
@@ -15,19 +15,16 @@
  *
  * The rest (src/, studio/server/, studio/*.mjs, bin/): the kernel's files that know the film, those reaching a
  * plugin's files by path (the film's reading and writing are the film library's, plugins/film/: its lib/ and server/),
- * importing the film's public names or naming its file in their code ('film.html'), which the film library holds or
- * hooks in (none, since the film's modules left the kernel); and the kernel's files naming a workbench by its id. The
- * editor's page code reaching a plugin's files by path (`pageReadsPlugins`: none; the film's page side is the film
- * library's, plugins/film/src) and the editor's files using the film by its public name (`pageNamesFilm`, `@openfilm/film/page`:
- * its features that show or change a film). And the plugins' own folders (`plugins/<id>/`): the kernel's files they
- * import by path, which they may not once each is a package of its own.
+ * importing a plugin's package (`@openfilm/<id>`, `@openfilm/film/page`) or naming a plugin's file, folder or routes in
+ * their code ('film.html'); the kernel's files naming a workbench by its id; and the kernel's tests reaching a plugin
+ * (each is that plugin's, plugins/<id>/test, or the product's, e2e/). And the plugins' own folders (`plugins/<id>/`):
+ * the kernel's files they import by path, and another plugin's.
  *
  * An import is read as the bundler and Node read it: a query (`?raw`, `?url`) names the same file. A file named by its
  * place beside the code (`new URL('../x', import.meta.url)`: a worker, a file or folder it reads or runs) is reached
  * by path as well, as a door or a plugin's import.
  *
- * `--baseline` writes what may be today (plugin-boundary.baseline.json), which plugin-boundary.test.mjs holds the code
- * to: each set may shrink, never grow. Write it again once one shrank.
+ * plugin-boundary.test.mjs holds the code to it: every set the kernel and the plugins could cross the line by is empty.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -48,7 +45,8 @@ function sources(/** @type {string} */ dir, /** @type {RegExp} */ ext, withTests
       if (e.name === 'node_modules' || e.name === 'dist' || e.name.startsWith('.')) continue;
       const p = join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (ext.test(e.name) && (withTests || !/\.test\.[cm]?[jt]sx?$/.test(e.name))) out.push(p);
+      /* a test's own data (`*.fixture.ts`) is a test's */
+      else if (ext.test(e.name) && (withTests || !/\.(?:test|fixture)\.[cm]?[jt]sx?$/.test(e.name))) out.push(p);
     }
   };
   if (existsSync(dir)) walk(dir);
@@ -240,21 +238,8 @@ export const report = {
   plugins: { imports: pluginImports, reach: pluginsReach },
 };
 
-/** The baseline the import-boundary test holds to (plugin-boundary.test.mjs): what may be, no more. */
-export const BASELINE = join(PKG, 'scripts', 'plugin-boundary.baseline.json');
-/** What the baseline keeps of a report: the sets that may only shrink. */
-export const allowed = (/** @type {typeof report} */ r) => ({
-  doors: Object.fromEntries(r.page.workbenches.map((w) => [w.name, w.doors])),
-  namesWorkbench: Object.fromEntries(r.kernel.namesWorkbench.map((x) => [x.file, x.n])),
-  testsReachPlugins: r.kernel.testsReachPlugins,
-});
-
 const main = resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url);
-if (main && process.argv.includes('--baseline')) {
-  const { writeFileSync } = await import('node:fs');
-  writeFileSync(BASELINE, `${JSON.stringify(allowed(report), null, 1)}\n`);
-  console.log(`written: ${rel(BASELINE)}`);
-} else if (main && process.argv.includes('--json')) {
+if (main && process.argv.includes('--json')) {
   console.log(JSON.stringify(report, null, 1));
 } else if (main) {
   const out = [];

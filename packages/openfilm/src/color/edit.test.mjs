@@ -54,7 +54,7 @@ test('changing one operation leaves the rest of a file as it was, comments and o
   assert.equal(setOp(changed, 'nothing', null), changed);
 });
 
-test('a clip\'s grade in parts: input, layers, output, read from film.html\'s style alone', () => {
+test('a clip\'s grade in parts: input, layers, output, read from its style alone', () => {
   const style = 'left: 0; --of-lut: url(looks/in-sony-slog3.ctf) url(looks/beach.ctf) url(looks/out-rec709.ctf)';
   const chain = chainOf(style);
   assert.deepEqual(chain, ['looks/in-sony-slog3.ctf', 'looks/beach.ctf', 'looks/out-rec709.ctf']);

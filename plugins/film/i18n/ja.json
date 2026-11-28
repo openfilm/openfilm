@@ -47,7 +47,17 @@
     "captionLook_neon": "ネオン",
     "captionLook_cinema": "シネマ",
     "captionLook_type": "タイプライター",
-    "captionLook_thin": "細字"
+    "captionLook_thin": "細字",
+    "shareFilmParts": {
+      "edit": {
+        "title": "編集",
+        "note": "フィルム本体と、再生に使うすべてのファイル。必ず共有されます。"
+      },
+      "media": {
+        "title": "残りの素材",
+        "note": "プロジェクトにあるがフィルムで使っていないファイル。"
+      }
+    }
   },
   "captionTrack": {
     "multiTrackHint": "トラックを追加すると複数の字幕を同時に表示できます。字幕をトラック間でドラッグし、画面上で位置を調整して並べられます。",

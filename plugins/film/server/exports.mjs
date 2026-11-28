@@ -105,6 +105,7 @@ import { clipFile, filmClosure, folderView } from './closure.mjs';
 import { compoundFolder, srcOutOf } from './compound.mjs';
 import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { PROJECT_PARTS, TOOL_DIR } from 'openfilm/kernel/server/projects';
+import { filesOf, projectShares } from 'openfilm/kernel/project-folder';
 import { exportsRoot } from 'openfilm/kernel/locations';
 import { recordProblem } from 'openfilm/problems';
 import { compactDraftPng, cropDraftPng, draftCache, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, draftVideoCodec, splitDraftPng } from './draft-media.mjs';
@@ -476,7 +477,7 @@ const NOT_THE_PROJECT = new Set(['.git', 'node_modules', '.DS_Store']);
 /**
  * The files of the project at `root` its export takes, with their names in it ('/' between folders): its work (every
  * file but those of `.openfilm/` and NOT_THE_PROJECT; a link to a file is followed, so the export has the media itself)
- * with the subtitles' style, and the parts of `.openfilm/` asked. A link to a folder (a whole footage library, often) is
+ * with what the plugins share of `.openfilm/` (the subtitles' style, a board), and the parts of `.openfilm/` asked. A link to a folder (a whole footage library, often) is
  * not taken whole: only the files in it the film uses (closure.mjs: a clip's file, its subtitles and transcripts, what
  * a page loads), as files at the same places, so the copy plays. Never the project's id (a copy gets its own) nor its
  * cache. `skip`: a folder not to take (where the export is being written, when it is inside).
@@ -518,13 +519,9 @@ export async function projectFiles(root, parts, skip) {
       if (file) files.push({ name: ref.name, file, size: statSync(file).size });
     }
   }
-  const style = join(root, TOOL_DIR, 'subtitles.json');
-  if (existsSync(style)) files.push({ name: `${TOOL_DIR}/subtitles.json`, file: style, size: statSync(style).size });
-  const settings = join(root, TOOL_DIR, 'settings.json');
-  if (existsSync(settings)) files.push({ name: `${TOOL_DIR}/settings.json`, file: settings, size: statSync(settings).size });
-  /* its canvas: how it was laid out and made, with the film */
-  const canvas = join(root, TOOL_DIR, 'canvas.json');
-  if (existsSync(canvas)) files.push({ name: `${TOOL_DIR}/canvas.json`, file: canvas, size: statSync(canvas).size });
+  /* of Studio's folder, what the plugins share of it (their manifests' `shares`: the film's settings and subtitles' look,
+     a board), so the copy is laid out and made as this one */
+  files.push(...filesOf(root, projectShares()));
   for (const part of parts) await walk(join(root, TOOL_DIR, part), `${TOOL_DIR}/${part}`);
   return files;
 }

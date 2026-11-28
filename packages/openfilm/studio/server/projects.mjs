@@ -25,7 +25,7 @@ import { constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { PROJECT_DIR, isProjectFolder, outerProject, projectMarks } from '../../src/project-folder.mjs';
+import { PROJECT_DIR, isProjectFolder, outerProject, projectMarks, settleEarlierDir } from '../../src/project-folder.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { CLONE_MIN_BYTES, cloneFile, eachLimited } from './clone.mjs';
 import { coverAt } from './cover.mjs';
@@ -161,6 +161,7 @@ function sameFolder(/** @type {string} */ a, /** @type {string} */ b) {
 }
 
 async function folderId(/** @type {string} */ folder, /** @type {StudioState} */ state) {
+  settleEarlierDir(folder);
   const file = join(folder, TOOL_DIR, 'id');
   let id = '';
   try { id = (await readFile(file, 'utf8')).trim(); } catch { /* first open */ }
@@ -411,6 +412,8 @@ export async function listProjects({ listedOnly = false } = {}) {
     const folders = new Set(state.folders.map((f) => f.id));
     /* a project in a folder that was deleted is back at the top level; a compound clip's film is reached through
        its project, not listed (parts.mjs) */
+    /* a project of an earlier OpenFilm: Studio's folder in it moved to where it is now, before it is described */
+    for (const r of state.recent) settleEarlierDir(r.path);
     return state.recent.filter((r) => !(listedOnly && r.unlisted) && outerProject(r.path) === resolve(r.path)).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
   });
 }

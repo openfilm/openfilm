@@ -2,6 +2,9 @@
   "name": "@openfilm/cut",
   "private": true,
   "browser": "ui.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 src/*/*.test.ts test/*.test.mjs"
+  },
   "peerDependencies": {
     "lucide-react": "^0.469.0",
     "openfilm": "workspace:*",

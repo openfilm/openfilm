@@ -69,11 +69,11 @@ import { editOwnPack, ownPacks } from './own-packs.mjs';
 import { addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
 import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
-import { isProjectFolder, outerProject, projectParts } from '../../src/project-folder.mjs';
+import { isProjectFolder, namesPath, outerProject, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
 import { binDelete, binList, binRestore, recycle } from './recycle-bin.mjs';
 import { allowProjectSkill, appIconIn, revocationOf, revokedNow, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
-import { namesPath, startPluginPages } from './plugin-pages.mjs';
+import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
@@ -1512,7 +1512,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/save      { message? }   commit the changes as a version
          POST   history/discard                  the folder as the version checked out holds it
          POST   history/checkout  { commit, discard? }   check out a version (no version is made)
-         POST   history/film      { commit }     film.html missing: only film.html put back as that version has it
+         POST   history/lost      { commit }     a file a plugin needs lost: only what may be put back alone, as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/turns                    an agent's turns kept (history-turns.mjs) → { turns: [{ turn, at, undone }] }
          POST   history/turns/<turn> { agent?, session?, files }   a settled turn's changed files kept → { files }

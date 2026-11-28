@@ -349,10 +349,16 @@ export const inApp = Boolean(studioHost);
 export { studioHost as appHost, STUDIO_REF_TYPE, type HostTab } from '@/lib/host';
 /**
  * The keys: the person's keymap and what a press does (`keyAction`, `currentKeymap`, `currentKeyPrefs`, `MAC`), and
- * a key's words (`comboOf`, `hintOf`, `parseCombo`, `shortcutHint`), by an action's id (`ActionId`).
+ * a key's words (`comboOf`, `hintOf`, `parseCombo`, `shortcutHint`), by an action's id (`ActionId`: the editor's own,
+ * or one a plugin's manifest declares in its `shortcuts`, as `KeyTable` says them); and the keymap a table makes in
+ * each scheme (`keyTableOf`, `schemeKeymap`, `customKeymap`, `actionOf`, `conflictOf`), so a plugin's tests check
+ * its own keys as the editor reads them.
  */
 export { MAC, currentKeyPrefs, currentKeymap, keyAction } from '@/lib/keymap-store';
-export { comboOf, hintOf, parseCombo, type ActionId } from '@/lib/keymap';
+export {
+  actionOf, comboOf, conflictOf, customKeymap, hintOf, isCombo, keyTableOf, parseCombo, platformCombo, schemeKeymap,
+  type ActionId, type Binding, type DeclaredKeys, type FixedKey, type KeyAction, type Keymap, type KeyTab, type KeyTable,
+} from '@/lib/keymap';
 export { shortcutHint } from '@/lib/shortcut-hint';
 /**
  * A project's media read as the page can: one fetch at a time (`mediaFetch`, `mediaImage`; `useMediaImages` in
@@ -400,15 +406,15 @@ export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
 
 /**
  * OpenFilm's library as the assets drawer shows it (lib/library): its items (`LibraryItem`; `useLibraryIndex` in
- * openfilm/studio/react), one by its id, its path or the clip it went into (`itemByCid`, `builtInItem`,
- * `libraryItemOfClip`), its name in the person's language (`nameOf`), its files (`libraryUrl`, `pageUrl`, `posterUrl`,
+ * openfilm/studio/react), one by its id, its path or the folder a project keeps it in (`itemByCid`, `builtInItem`,
+ * `libraryItemByFolder`), its name in the person's language (`nameOf`), its files (`libraryUrl`, `pageUrl`, `posterUrl`,
  * `previewUrl`, `templatePreviewUrl`), a drag of it (`libraryDragItem`), what the person added (`inLibrary`, `setAdded`;
  * `useLibraryAdded`); `BUILT_IN`, where Saved names it; the text component and its first words (`TEXT_COMPONENT`,
  * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`), and making a
  * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
  */
 export {
-  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemOfClip, libraryUrl, nameOf, pageUrl,
+  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
   posterUrl, previewUrl, setAdded, templatePreviewUrl, type LibraryItem,
 } from '@/lib/library';
 export type { LibraryActions } from '@/components/library/LibraryDrawer';
@@ -419,14 +425,14 @@ export {
 /*
  * What the editor's places take (studio/parts: what a plugin's page module fills as it is activated), and what such a
  * plugin's page side builds on beside the rest of this module: Studio's calls a project's work asks (`projectCalls`),
- * which browser the page runs in, the shape of a thing of the library on the picture (`libraryBox`), the timeline's
- * keys, a file of the project as the chat names it, the person's saved text looks, the picture with none of their own,
+ * which browser the page runs in, the shape of a thing of the library on the picture (`libraryBox`), a key press as
+ * the editor reads it (`KeyPress`, `letterOf`), a file of the project as the chat names it, the person's saved text looks, the picture with none of their own,
  * a version of the project as its history keeps it, a length as a clock says it, and the Library's look grades.
  */
 export { partNow, partsAll, provideParts, usePart, onParts, type PartName, type Parts } from './parts';
 export { projectCalls, chromiumBased } from './base';
 export { libraryBox, isClipMotion, fromLibrary, type Grade, type LibraryNames } from '@/lib/library';
-export * from '@/lib/timeline-keys';
+export * from '@/lib/key-press';
 export { fileRef, stillUrl } from '@/lib/file-refs';
 export { referenceOf } from '@/lib/own-references';
 export { useSavedLooks, type SavedLook } from '@/lib/saved-looks';

@@ -30,7 +30,7 @@ test('effects preview separates final quality, cancels work, yields to playback,
     studio = await startStudio({port:0,openBrowser:()=>{}}); browser = await launch();
     const page = await browser.newPage({viewport:{width:1600,height:1100},locale:'en-US'}), errors=[];
     page.on('pageerror',(e)=>errors.push(e.message));
-    await page.addInitScript(()=>{localStorage.setItem('openfilm.language','en');localStorage.setItem('openfilm.project.timelineH','350');});
+    await page.addInitScript(()=>{localStorage.setItem('openfilm.language','en');localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { timeline: { open: true, edge: 'bottom', size: 350 } } } } }));});
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.locator('[data-block-kind="video"]').click({position:{x:25,y:10}});
     await page.locator('[data-inspector-workspace]').getByRole('tab',{name:'Effects',exact:true}).click();

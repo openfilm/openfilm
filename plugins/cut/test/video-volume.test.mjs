@@ -120,7 +120,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript((factorySettings) => {
       localStorage.setItem('openfilm.language', 'en');
-      localStorage.setItem('openfilm.project.assets', '1');
+      localStorage.setItem('openfilm.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 }));
       if (!factorySettings) {
         localStorage.setItem('openfilm.timeline.snap', '0');
         localStorage.setItem('openfilm.timeline.mainTrackMagnet', '0');

@@ -38,6 +38,7 @@ export type { FilmCaptions as FilmCaptionTrack } from '../lib/film-doc.mjs';
 
 /* its time */
 export * from './lib/timecode.ts';
+export * from './lib/transport-keys.ts';
 export {
   PLAYBACK_SPEEDS, SPEED_MAX as PLAYBACK_SPEED_MAX, SPEED_MIN as PLAYBACK_SPEED_MIN, speedStep, speedText,
 } from './lib/playback-speed.ts';

@@ -1,7 +1,7 @@
 /**
- * Settings › Keyboard shortcuts: the editor's actions (lib/keymap) in tabs (Timeline, Player, Basic, Other), two
- * columns of an action and its keys, and the scheme they come from: OpenFilm, Premiere Pro, Final Cut Pro X, or one of
- * three custom ones.
+ * Settings › Keyboard shortcuts: the actions of the editor and of the plugins on (lib/keymap's table) in their tabs
+ * (the editor's Player, Basic and Other, and those the plugins declare), two columns of an action and its keys, and the
+ * scheme they come from: OpenFilm, Premiere Pro, Final Cut Pro X, or one of three custom ones.
  *
  * A built-in scheme is read-only: clicking a key there copies the scheme into a free custom slot first, and says so.
  * In a custom scheme a click records the next keys pressed (Esc cancels); keys another action has are offered to it
@@ -10,14 +10,14 @@
  */
 import React from 'react';
 import { X } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import {
-  ACTIONS, BUILT_IN_SCHEMES, comboCaps, comboOf, conflictOf, copyOf, CUSTOM_SLOTS, editable, FIXED_KEYS, isBuiltIn, KEY_TABS,
-  keymapFor, restoreDefaults, withKey, withoutKeys, type ActionId, type CustomSlot, type KeyPrefs, type KeyTab, type SchemeId,
-  type TimelineScrollModifier,
+  BUILT_IN_SCHEMES, comboCaps, comboOf, conflictOf, copyOf, CUSTOM_SLOTS, editable, isBuiltIn, keymapFor, restoreDefaults,
+  withKey, withoutKeys, type ActionId, type CustomSlot, type KeyPrefs, type SchemeId, type WheelSideways,
 } from '@/lib/keymap';
-import { MAC, saveKeyPrefs, useKeyPrefs } from '@/lib/keymap-store';
+import { MAC, saveKeyPrefs, useActionName, useKeyPrefs, useKeyTable } from '@/lib/keymap-store';
+import { inLanguage } from '../SkillPage';
 import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsPage, SettingsSegmented, settingsError } from './ui';
 
@@ -57,9 +57,13 @@ function KeyList({ keys, none }: { keys: readonly string[]; none: string }) {
 
 export function ShortcutsSection() {
   const t = useT();
+  const lang = useLanguage();
   const saved = useKeyPrefs();
+  const table = useKeyTable();
   const [draft, setDraft] = React.useState<KeyPrefs>(saved);
-  const [tab, setTab] = React.useState<KeyTab>('timeline');
+  const [chosenTab, setTab] = React.useState<string | null>(null);
+  /* the tab chosen, while it is there (its plugin may be turned off); else the first */
+  const tab = table.tabs.some((x) => x.id === chosenTab) ? chosenTab! : table.tabs[0]?.id ?? 'other';
   const [recording, setRecording] = React.useState<ActionId | null>(null);
   const [pending, setPending] = React.useState<{ id: ActionId; combo: string; other: ActionId } | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -72,8 +76,11 @@ export function ShortcutsSection() {
   React.useEffect(() => { if (!dirtyRef.current) setDraft(saved); }, [saved]);
 
   const schemeName = React.useCallback((id: SchemeId) => (isBuiltIn(id) ? SCHEME_NAMES[id] : t('settings.shortcuts.customName').replace('{n}', id.slice(-1))), [t]);
-  const actionName = React.useCallback((id: ActionId) => t(`settings.shortcuts.actions.${id}`), [t]);
-  const keymap = React.useMemo(() => keymapFor(draft, draft.scheme, MAC), [draft]);
+  /* a plugin's action by its own words, the editor's by the editor's */
+  const nameOf = useActionName();
+  const actionName = React.useCallback((id: ActionId) => nameOf(id) ?? id, [nameOf]);
+  /* made again when the table changes too (a plugin turned on or off) */
+  const keymap = React.useMemo(() => keymapFor(draft, draft.scheme, MAC, table), [draft, table]);
   const custom = isBuiltIn(draft.scheme) ? null : draft.scheme as CustomSlot;
 
   /* a key pressed while recording is the action's new key; Esc stops recording, a click anywhere else too */
@@ -165,19 +172,19 @@ export function ShortcutsSection() {
     }
   };
 
-  const actionRows: Row[] = ACTIONS
+  const actionRows: Row[] = table.actions
     .filter((a) => a.tab === tab && (a.id !== 'refer' || studioHost?.refer))
-    .map((a) => ({ id: a.id, label: actionName(a.id), keys: keymap[a.id], action: a.id }));
-  /* Other: the keys that are always the same, after the actions */
-  const fixedRows: Row[] = tab !== 'other' ? [] : [
-    ...(studioHost?.settings ? [{ id: 'settings', label: t('settings.title'), keys: ['mod+,'] }] : []),
-    ...(() => {
-      /* stop held, then back or forward: a frame that way */
-      const stop = keymap['shuttle-stop'][0];
-      const held = [keymap['shuttle-back'][0], keymap['shuttle-forward'][0]].flatMap((step) => (stop && step ? [[stop, step]] : []));
-      return [{ id: 'shuttle-hold', label: t('settings.shortcuts.shuttleHold'), keys: [], held }];
-    })(),
-    ...FIXED_KEYS.map((row) => ({ id: row.label, label: t(`settings.shortcuts.${row.label}`), keys: row.keys })),
+    .map((a) => ({ id: a.id, label: actionName(a.id), keys: keymap[a.id] ?? [], action: a.id }));
+  /* the keys that are always the same, after the actions of their tab: Settings' own in Other, then the plugins' */
+  const fixedRows: Row[] = [
+    ...(tab === 'other' && studioHost?.settings ? [{ id: 'settings', label: t('settings.title'), keys: ['mod+,'] }] : []),
+    ...table.fixed.filter((f) => f.tab === tab).map((f) => ({
+      id: f.id,
+      label: inLanguage(f.title, lang) ?? f.id,
+      keys: f.keys ?? [],
+      /* one action's key held, then another's (stop held, then back: a frame back), as their keys are now */
+      ...(f.held ? { held: f.held.flatMap(([a, b]) => { const first = keymap[a]?.[0], then = keymap[b]?.[0]; return first && then ? [[first, then]] : []; }) } : {}),
+    })),
   ];
 
   const renderRow = (row: Row) => {
@@ -253,29 +260,28 @@ export function ShortcutsSection() {
   return (
     <SettingsPage note={t('settings.shortcuts.hint')}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <SettingsSegmented<KeyTab>
+        <SettingsSegmented<string>
           label={t('settings.sections.shortcuts')}
           value={tab}
           onChange={(next) => { setTab(next); setRecording(null); }}
-          options={KEY_TABS.map((id) => ({ value: id, label: t(`settings.shortcuts.tabs.${id}`) }))}
+          options={table.tabs.map((x) => ({ value: x.id, label: x.title ? inLanguage(x.title, lang) ?? x.id : t(`settings.shortcuts.tabs.${x.id}`) }))}
         />
         <SettingsSelect<SchemeId> label={t('settings.shortcuts.scheme')} value={draft.scheme} options={schemeOptions} onChange={chooseScheme} width={200} />
       </div>
       {notice ? <p role="status" className="mb-3 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{notice}</p> : null}
-      {tab === 'timeline' ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-          <span className="text-[14px] text-[var(--text)]">{t('settings.shortcuts.timelineHorizontalScroll')}</span>
-          <SettingsSelect<TimelineScrollModifier>
-            label={t('settings.shortcuts.timelineHorizontalScroll')}
-            value={draft.timelineScrollModifier ?? 'shift'}
-            options={[
-              { value: 'shift', label: t('settings.shortcuts.wheelWithKey').replace('{key}', 'Shift') },
-              { value: 'alt', label: t('settings.shortcuts.wheelWithKey').replace('{key}', MAC ? 'Option (⌥)' : 'Alt') },
-            ]}
-            onChange={(next) => setDraft((d) => ({ ...d, timelineScrollModifier: next === 'alt' ? 'alt' : undefined }))}
-          />
-        </div>
-      ) : null}
+      {/* the wheel, sideways: on a timeline, a strip, wherever the editor scrolls that way */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <span className="text-[14px] text-[var(--text)]">{t('settings.shortcuts.wheelSideways')}</span>
+        <SettingsSelect<WheelSideways>
+          label={t('settings.shortcuts.wheelSideways')}
+          value={draft.wheelSideways ?? 'shift'}
+          options={[
+            { value: 'shift', label: t('settings.shortcuts.wheelWithKey').replace('{key}', 'Shift') },
+            { value: 'alt', label: t('settings.shortcuts.wheelWithKey').replace('{key}', MAC ? 'Option (⌥)' : 'Alt') },
+          ]}
+          onChange={(next) => setDraft((d) => ({ ...d, wheelSideways: next === 'alt' ? 'alt' : undefined }))}
+        />
+      </div>
       <div className="@container">
         <div className="grid grid-cols-1 gap-x-8 @xl:grid-cols-2">
           {columns(actionRows).map((rows, i) => (

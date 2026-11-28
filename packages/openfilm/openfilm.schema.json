@@ -224,6 +224,109 @@
         "pattern": "^\\.openfilm/[^\\\\]+$"
       }
     },
+    "shortcuts": {
+      "description": "The plugin's keyboard shortcuts, listed in Settings › Keyboard shortcuts without loading its code (studio/ui lib/keymap). `tabs`: tabs of its own, listed by `order` beside the editor's (player 20, basic 30, other 40). `actions`: each an id (the editor's own and those declared first are not taken again), the tab it is listed in, its keys in OpenFilm's scheme as combinations (modifiers ctrl, mod, alt, shift in that order, then the key: mod+shift+b; mod is ⌘ on a Mac and Ctrl elsewhere), and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those apps have it, else OpenFilm's. `fixed`: keys that are always the same (`keys`, or `held`: one action's key held, then another's), listed after the actions of their tab (Other when none). Each named by language (`title`).",
+      "type": "object",
+      "properties": {
+        "tabs": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "order",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/keyId"
+              },
+              "order": {
+                "type": "number"
+              },
+              "title": {
+                "$ref": "#/$defs/keyWords"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "tab",
+              "keys",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/keyId"
+              },
+              "tab": {
+                "$ref": "#/$defs/keyId"
+              },
+              "keys": {
+                "$ref": "#/$defs/combos"
+              },
+              "premiere": {
+                "$ref": "#/$defs/binding"
+              },
+              "fcp": {
+                "$ref": "#/$defs/binding"
+              },
+              "title": {
+                "$ref": "#/$defs/keyWords"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "fixed": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/keyId"
+              },
+              "tab": {
+                "$ref": "#/$defs/keyId"
+              },
+              "keys": {
+                "$ref": "#/$defs/combos"
+              },
+              "held": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "$ref": "#/$defs/keyId"
+                  }
+                }
+              },
+              "title": {
+                "$ref": "#/$defs/keyWords"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "category": {
       "description": "What it helps make: material (shots, pictures, sets), edit (cutting and reviewing), picture (color, motion, compositing), sound, recipe (a whole way of making a kind of film) or tool.",
       "enum": [
@@ -631,6 +734,55 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "keyId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+    },
+    "keyWords": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/language"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "combos": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      }
+    },
+    "binding": {
+      "description": "Its keys in that app's scheme: one list, or one for a Mac and one for Windows and Linux.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/combos"
+        },
+        {
+          "type": "object",
+          "required": [
+            "mac",
+            "other"
+          ],
+          "properties": {
+            "mac": {
+              "$ref": "#/$defs/combos"
+            },
+            "other": {
+              "$ref": "#/$defs/combos"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

@@ -42,7 +42,7 @@ test('unlocked caption tracks move with a mixed selection, with one undo for med
       localStorage.setItem('openfilm.timeline.snap', '0');
       localStorage.setItem('openfilm.timeline.mainTrackMagnet', '1');
       localStorage.setItem('openfilm.timeline.mainTrackLinkage', '1');
-      localStorage.setItem('openfilm.project.timelineH', '400');
+      localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { timeline: { open: true, edge: 'bottom', size: 400 } } } } }));
     });
     const film = async () => readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
     const shots = async () => (await film()).tracks.find(t => t.clips.some(c => c.id === 'one')).clips;

@@ -1,4 +1,3 @@
-import { readOlderLayout, readOlderProfiles, olderSaved } from './older-layouts.ts';
 import { readDockTree, withoutPage, type DockNode } from './workspace-dock.ts';
 /**
  * How the project's page is arranged, one arrangement for each workbench laid out in it (its name: `edit`, `canvas`, a
@@ -94,7 +93,6 @@ function readPlace(value: unknown): BlockPlace | null {
 export function readWorkspaceLayout(value: unknown): WorkspaceLayout | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const d = value as Record<string, unknown>;
-  if (!('blocks' in d)) return readOlderLayout(d);
   if (typeof d.mode !== 'string' || !NAME.test(d.mode)) return null;
   for (const k of ['assets', 'chat']) if (typeof d[k] !== 'boolean') return null;
   for (const k of ['assetsWidth', 'libraryHeight', 'chatWidth']) if (typeof d[k] !== 'number' || !Number.isFinite(d[k])) return null;
@@ -152,7 +150,7 @@ export function normalizeLayout(layout: WorkspaceLayout, spec: ArrangementSpec):
 export function parseWorkspaces(raw: string | null): SavedWorkspace[] {
   try {
     const stored = JSON.parse(raw ?? 'null');
-    if (![1, 2, 3].includes(stored?.version) || !Array.isArray(stored.layouts)) return [];
+    if (stored?.version !== 3 || !Array.isArray(stored.layouts)) return [];
     const result: SavedWorkspace[] = [];
     for (const entry of stored.layouts.slice(0, 100)) {
       if (typeof entry?.id !== 'string' || !entry.id || typeof entry.name !== 'string') continue;
@@ -163,9 +161,8 @@ export function parseWorkspaces(raw: string | null): SavedWorkspace[] {
     return result;
   } catch { return []; }
 }
-/** The named layouts kept in this browser: this version's, or an earlier version's until this one keeps its own. */
-export const readSavedWorkspaces = (storage: Pick<Storage, 'getItem'>): SavedWorkspace[] =>
-  parseWorkspaces(storage.getItem(WORKSPACES_KEY) ?? olderSaved(storage));
+/** The named layouts kept in this browser. */
+export const readSavedWorkspaces = (storage: Pick<Storage, 'getItem'>): SavedWorkspace[] => parseWorkspaces(storage.getItem(WORKSPACES_KEY));
 export const serializeWorkspaces = (rows: readonly SavedWorkspace[]) => JSON.stringify({ version: 3, layouts: rows.slice(0, MAX_WORKSPACES) });
 /** Whether two arrangements are the same: their trees, and of the workbench's blocks those `spec` declares (the page's fields are the app's, not theirs). */
 export function sameWorkspace(a: WorkspaceLayout, b: WorkspaceLayout, spec?: ArrangementSpec): boolean {
@@ -206,7 +203,7 @@ export function readWorkspaceProfiles(storage: Pick<Storage, 'getItem'>): Worksp
       }
       return out;
     }
-    return readOlderProfiles(storage);
+    return {};
   } catch { return {}; }
 }
 export const serializeProfiles = (profiles: WorkspaceProfiles) => JSON.stringify({ version: 3, arrangements: profiles });

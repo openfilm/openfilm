@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeLayout, workspacePresets, readWorkspaceLayout, type WorkspaceLayout } from './workspaces.ts';
 import { defaultDockTree, dockFrames as framesOf, dockPanels, panelMinimum, readDockTree, setDockPanelVisible, visibleDockPanels as visibleOf, moveDock, resizeDock, dockDropAt, withoutPage, type DockNode } from './workspace-dock.ts';
-import { CANVAS, DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE, EDIT } from './test-arrangements.ts';
+import { CANVAS, DEFAULT_WORKSPACE, DEFAULT_CANVAS_WORKSPACE, EDIT } from './test-arrangements.fixture.ts';
 
 const sides = (layout: WorkspaceLayout, layersSide: 'left' | 'right', inspectorSide: 'left' | 'right'): WorkspaceLayout => ({ ...layout, blocks: { ...layout.blocks, layers: { ...layout.blocks.layers!, edge: layersSide }, inspector: { ...layout.blocks.inspector!, edge: inspectorSide } } });
 const all: WorkspaceLayout = { ...DEFAULT_WORKSPACE, assets:true, libraryDock:'left', blocks: { ...DEFAULT_WORKSPACE.blocks, layers: { ...DEFAULT_WORKSPACE.blocks.layers!, open: true } } };

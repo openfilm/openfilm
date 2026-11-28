@@ -44,17 +44,22 @@ export interface Submission {
   pack?: { id: string; title: string }; film?: { id: string; title: string; version: number }; review?: string; note?: string; createdAt: string; updatedAt: string;
   code?: { id: string; kind: 'skill' | 'workbench' | 'connector'; title: string; version: number }; tutorial?: { id: string; title: string; version: number };
 }
-/** What of a project a shared film can hold: its edit always; its canvas and the rest of its media when chosen. */
-export type FilmPart = 'edit' | 'canvas' | 'media';
+/**
+ * A part of a project as a shared film, by its name: what the film library calls its own (its edit, always; the rest
+ * of its media), or a plugin's that keeps something of the project (by the plugin's name: the canvas's boards and the
+ * files only they show), each chosen or not.
+ */
+export type FilmPart = string;
 export type FilmProblem = 'no-film' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
   title: string; duration?: number;
-  parts: { edit: Held; canvas: Held | null; media: Held | null };
+  /** each part that holds something, in its order; one that always goes (the film itself) says so */
+  parts: ({ id: FilmPart; always?: boolean } & Held)[];
   limits: { files: number; bytes: number; fileBytes: number };
   /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
-  left: { path: string; why: 'empty' | 'name' | 'too-big'; part: 'edit' | 'canvas' | 'media' }[];
+  left: { path: string; why: 'empty' | 'name' | 'too-big'; part: FilmPart }[];
   /** its render beside film.html (the film its Community page plays): when it was made, and whether the film changed since */
   render: { name: string; bytes: number; at: string; stale: boolean } | null;
   /** the name it was shared under before (kept in the project): shared again under it, its next version */

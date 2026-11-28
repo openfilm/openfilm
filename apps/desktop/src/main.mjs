@@ -1034,7 +1034,7 @@ async function start() {
   tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone }) => {
     if (!tabs) return { ok: false };
     /* its project gone (deleted, in this page or another; its folder gone): its tab closes, without asking. Asked of
-       Studio first: a tab closed stops its agent, and a project missing only film.html is not gone (tabs.mjs projectGone) */
+       Studio first: a tab closed stops its agent, and a project with a file gone is not gone (tabs.mjs projectGone) */
     if (gone === true) {
       const tab = tabs.get(self);
       if (tab) {

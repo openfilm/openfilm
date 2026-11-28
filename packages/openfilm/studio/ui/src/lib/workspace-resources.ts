@@ -143,7 +143,8 @@ export interface MediaFacts {
 export interface FilesListing {
   files: readonly { path: string; kind: string; size: number; mtime: number; added?: number; saved?: SavedBundle & { durationMs?: number; w?: number; h?: number } }[];
   folders: readonly string[];
-  pages: readonly { path: string; size: number; mtime: number }[];
+  /** `part`: in a part of the project (a folder the plugins' `parts` name), placed by what makes it */
+  pages: readonly { path: string; size: number; mtime: number; part?: boolean }[];
   /** Links to media kept elsewhere, by project path (files and folders). */
   links?: Readonly<Record<string, MediaLink>>;
 }
@@ -228,8 +229,8 @@ export function mediaListingOf(
     dirs: raw.folders.filter((d) => d.startsWith(`${root}/`)).map(rel),
     linkedDirs: Object.fromEntries(Object.entries(raw.links ?? {}).filter(([path]) => raw.folders.includes(path)).map(([path, link]) => [rel(path), link])),
     ...(made ? { made: made.filter((d) => d.startsWith(`${root}/`)).map(rel) } : {}),
-    /* a compound clip's film (parts/) is placed by making one, not from here; a cover (covers/) is the library's Covers' */
-    pages: raw.pages.filter((p) => !p.path.startsWith('parts/') && !p.path.startsWith('covers/')).map((p) => ({
+    /* a page in a part of the project (a compound clip's film, a cover: Studio says `part`) is placed by what makes it, not from here */
+    pages: raw.pages.filter((p) => !p.part).map((p) => ({
       path: p.path,
       name: pageName(p.path),
       dir: '',

@@ -27,10 +27,9 @@
  * Studio made is brought up to date on first use (history-migrate.mjs).
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
-import { join, posix } from 'node:path';
-import { PLUGINS } from '../../src/plugins.mjs';
-import { namesPath } from './plugin-pages.mjs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { filesOf, namedIn, projectState } from '../../src/project-folder.mjs';
 import { isMediaFile, projectFiles } from './folder-files.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 import { FORMAT, formatOf, markFormat, migrateHistory, upgradeHistory } from './history-migrate.mjs';
@@ -184,8 +183,8 @@ const NOT_KEPT = /(^|\/)(\.[^/]*|node_modules|dist|build)(\/|$)/;
 /**
  * The files a version of the folder at `root` holds: path → size. What the plugins on keep (plugin-hooks.mjs `kept`:
  * the film library's film and every file it uses, media too); the folder's others but videos, sounds and pictures,
- * files over UNUSED_MAX, and what NOT_KEPT says; and what the workbenches show (workbenchState: the canvas's boards in
- * .openfilm/, with the files a board names). A project with no film yet (src/project-folder.mjs) is kept all the same.
+ * files over UNUSED_MAX, and what NOT_KEPT says; and what the workbenches show (workbenchState: their state in
+ * .openfilm/, with the files it names). A project with no film yet (src/project-folder.mjs) is kept all the same.
  * @param {string} root @returns {Promise<Map<string, number>>}
  */
 export async function versionFiles(root) {
@@ -202,64 +201,16 @@ export async function versionFiles(root) {
   return held;
 }
 
-/* the most a workbench's state names of the project's files, and the largest state file read for them */
-const STATE_REFS_MAX = 5000;
-const STATE_READ_MAX = 8 << 20;
-
 /**
- * What the workbenches show of the folder at `root` that a version would otherwise leave out, as it is in a dot folder
- * (OpenFilm's plugins' `opens`: the canvas's `.openfilm/canvas.json` and `.openfilm/canvases/*.json`), and every file of the
- * project such a file names (a string in it that is the path of one: the pictures and videos a board shows), media
- * too. So a version is the boards as they were, with what is on them. path → size.
+ * What the workbenches show of the folder at `root` that a version would otherwise leave out, as it is in Studio's
+ * folder (the plugins' `opens` there, project-folder.mjs projectState: a board), and every file of the project such a
+ * file names (namedIn: the pictures and videos a board shows), media too. So a version is the boards as they were, with
+ * what is on them. path → size.
  * @param {string} root @returns {Promise<Map<string, number>>}
  */
 export async function workbenchState(root) {
-  /** @type {Map<string, number>} */
-  const out = new Map();
-  const patterns = [...new Set(PLUGINS.flatMap((p) => p.opens ?? []))].filter((pattern) => pattern.split('/').some((part) => part.startsWith('.')));
-  for (const pattern of patterns) {
-    const parts = pattern.split('/');
-    const wild = parts.findIndex((part) => /[*?]/.test(part));
-    /* a file named: just it */
-    if (wild < 0) {
-      const found = await stat(join(root, pattern)).catch(() => null);
-      if (found?.isFile()) out.set(pattern, found.size);
-      continue;
-    }
-    /* walked from what the pattern names before its first wildcard (its dot folder: never the whole project), only as
-       deep as the pattern goes (`**`: a few folders), never into Studio's history and caches */
-    const deepest = parts.includes('**') ? 4 : parts.length - wild - 1;
-    const walk = async (/** @type {string} */ rel, depth = 0) => {
-      if (rel.split('/').some((part) => part === 'history' || part === 'cache')) return;
-      const entries = await readdir(join(root, rel), { withFileTypes: true }).catch(() => []);
-      for (const e of entries) {
-        const path = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isDirectory()) { if (depth < deepest) await walk(path, depth + 1); }
-        else if (e.isFile() && namesPath(pattern, path)) out.set(path, (await stat(join(root, path)).catch(() => null))?.size ?? 0);
-      }
-    };
-    await walk(parts.slice(0, wild).join('/'));
-  }
-  /* the project's files a state file names */
-  for (const [path, size] of [...out]) {
-    if (!path.endsWith('.json') || size > STATE_READ_MAX) continue;
-    let value;
-    try { value = JSON.parse(await readFile(join(root, path), 'utf8')); } catch { continue; }
-    /** @type {Set<string>} */
-    const named = new Set();
-    const visit = (/** @type {unknown} */ v) => {
-      if (named.size >= STATE_REFS_MAX) return;
-      if (typeof v === 'string') { if (/^[^/\\:]+(\/[^/\\]+)*$/.test(v) && !v.split('/').includes('..') && /\.[a-z0-9]{1,8}$/i.test(v)) named.add(v); }
-      else if (Array.isArray(v)) for (const x of v) visit(x);
-      else if (v && typeof v === 'object') for (const x of Object.values(v)) visit(x);
-    };
-    visit(value);
-    for (const ref of named) {
-      if (out.has(ref) || NOT_KEPT.test(ref)) continue;
-      const found = await stat(join(root, ref)).catch(() => null);
-      if (found?.isFile()) out.set(posix.normalize(ref), found.size);
-    }
-  }
+  const out = new Map(filesOf(root, projectState()).map((f) => [f.name, f.size]));
+  for (const [path, size] of await namedIn(root, [...out.keys()])) if (!out.has(path) && !NOT_KEPT.test(path)) out.set(path, size);
   return out;
 }
 

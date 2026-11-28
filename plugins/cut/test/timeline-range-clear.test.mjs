@@ -304,7 +304,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
       return settings;
     };
     const settings = await openShortcuts();
-    const modifier = settings.getByRole('button', { name: /^Scroll timeline horizontally/ });
+    const modifier = settings.getByRole('button', { name: /^Scroll sideways/ });
     const pickAlt = async () => {
       await modifier.click();
       await page.getByRole('option', { name: /^(Alt|Option).*mouse wheel$/ }).click();
@@ -315,7 +315,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await pickAlt();
     const saving = page.waitForResponse(r => new URL(r.url()).pathname === '/api/prefs' && r.request().method() === 'PATCH');
     await settings.getByRole('button', { name: 'Save', exact: true }).click();
-    assert.equal((await (await saving).json()).keys.timelineScrollModifier, 'alt');
+    assert.equal((await (await saving).json()).keys.wheelSideways, 'alt');
     await settings.getByRole('button', { name: 'Done', exact: true }).click();
 
     await wheel(ruler, { altKey: true, deltaY: 80 });
@@ -331,7 +331,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
 
     await page.reload();
     const savedSettings = await openShortcuts();
-    assert.match(await savedSettings.getByRole('button', { name: /^Scroll timeline horizontally/ }).getAttribute('aria-label'), /Alt|Option/);
+    assert.match(await savedSettings.getByRole('button', { name: /^Scroll sideways/ }).getAttribute('aria-label'), /Alt|Option/);
   } finally {
     await browser?.close();
     await studio?.close();

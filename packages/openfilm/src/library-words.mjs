@@ -21,7 +21,7 @@ export const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
 export const fold = (text) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
 
 /* words that only look plural */
-const WHOLE = new Set(['news', 'bass', 'lens', 'chaos', 'series', 'canvas', 'christmas', 'xmas', 'bonus', 'status', 'cute']);
+const WHOLE = /^(?:news|bass|lens|chaos|series|canvas|christmas|xmas|bonus|status|cute)$/;
 
 /**
  * A word as it is compared: its plural and its -ing, -ed and final e taken off, so `pads` is `pad`, and `rising`,
@@ -29,7 +29,7 @@ const WHOLE = new Set(['news', 'bass', 'lens', 'chaos', 'series', 'canvas', 'chr
  * @param {string} word
  */
 export function stem(word) {
-  if (WHOLE.has(word)) return word;
+  if (WHOLE.test(word)) return word;
   let w = word;
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
   else if (w.length > 4 && /(ss|x|ch|sh)es$/.test(w)) w = w.slice(0, -2);

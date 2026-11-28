@@ -170,8 +170,7 @@ test('the edit warms a fitted hidden canvas without writing it; the first switch
   const nodes = ['One', 'Two'].map((text, i) => ({ id: `n${i}`, x: 0, y: 0, w: 350, h: 200, text }));
   await withBoard(nodes, async ({ page, url, path, file, board }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('openfilm.project.assets', '1');
-      localStorage.setItem('openfilm.project.assetsW', '380');
+      localStorage.setItem('openfilm.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 380, libraryHeight: 280, chatWidth: 420 }));
     });
     const requests = [];
     page.on('request', (r) => { if (new URL(r.url()).pathname === path) requests.push(r.method()); });

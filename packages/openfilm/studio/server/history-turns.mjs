@@ -26,13 +26,12 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { PLUGINS } from '../../src/plugins.mjs';
+import { namesPath, projectState } from '../../src/project-folder.mjs';
 import { replaceFile, tempPath, writeAtomic } from './atomic.mjs';
 import { cloneFile } from './clone.mjs';
 import { isMediaFile } from './folder-files.mjs';
 import { git, queued, ready, toTrash } from './history.mjs';
 import { HistoryError, mediaPath, pointerText, readBlobs, readVersion, sameAs, writeFiles, writeTree } from './history-store.mjs';
-import { namesPath } from './plugin-pages.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { mergeLines } from './text-merge.mjs';
@@ -56,7 +55,7 @@ export const turnHold = (/** @type {string} */ turn) => `${TOOL_DIR}/cache/turn-
 
 /** The plugins' state in Studio's folder (their manifests' `opens` there: the canvas's boards), the only files of it a
     turn's record holds, as the app reads them. */
-const STATE = [...new Set(PLUGINS.flatMap((p) => p.opens ?? []))].filter((pattern) => pattern.startsWith(`${TOOL_DIR}/`));
+const STATE = projectState();
 const isState = (/** @type {string} */ path) => STATE.some((pattern) => namesPath(pattern, path));
 
 /**

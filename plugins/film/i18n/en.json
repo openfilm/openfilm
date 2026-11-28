@@ -47,7 +47,17 @@
     "captionLook_neon": "Neon",
     "captionLook_cinema": "Cinema",
     "captionLook_type": "Typewriter",
-    "captionLook_thin": "Thin"
+    "captionLook_thin": "Thin",
+    "shareFilmParts": {
+      "edit": {
+        "title": "The edit",
+        "note": "The film itself and every file it plays. Always shared."
+      },
+      "media": {
+        "title": "The rest of its media",
+        "note": "Files of the project the film does not use."
+      }
+    }
   },
   "captionTrack": {
     "multiTrackHint": "Add more tracks for captions that appear together. Drag captions between tracks, and move them on the picture to arrange the lines.",

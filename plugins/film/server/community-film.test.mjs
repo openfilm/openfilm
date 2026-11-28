@@ -99,17 +99,19 @@ const how = (more = {}) => ({ poster: async () => ({ bytes: JPEG }), duration: a
 
 test('a project\'s files by the part of a film each is: what it plays, what only its boards show, the rest; never what Studio keeps of its own', async (t) => {
   const { root } = project(t);
-  const parts = await filmParts(root);
+  const { parts, left } = await filmParts(root);
+  /* the edit, then the plugins' that keep something of it (the canvas's boards: its part), then the rest */
+  assert.deepEqual(Object.keys(parts), ['edit', 'canvas', 'media']);
   assert.deepEqual(parts.edit.map((f) => f.name), ['.openfilm/settings.json', '.openfilm/subtitles.json', 'assets/clip.mp4', 'assets/still.png', 'film.html']);
   /* the clip is on a board too, and is the edit's; a note's earlier words are not files */
   assert.deepEqual(parts.canvas.map((f) => f.name), ['.openfilm/canvas.json', '.openfilm/canvases/b2.json', 'assets/board only.png', 'assets/gen-1.png', 'assets/gen-2.png']);
   assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov']);
-  assert.deepEqual(parts.left, [{ path: 'assets/empty.txt', why: 'empty', part: 'media' }]);
-  const every = [...parts.edit, ...parts.canvas, ...parts.media].map((f) => f.name);
+  assert.deepEqual(left, [{ path: 'assets/empty.txt', why: 'empty', part: 'media' }]);
+  const every = Object.values(parts).flat().map((f) => f.name);
   assert.ok(!every.some((name) => /history|chat|logs|cache|\.openfilm\/id/.test(name)));
   const shown = await filmShareable(root);
-  assert.deepEqual([shown.parts.edit.files, shown.parts.canvas?.files, shown.parts.media?.files, shown.problem], [5, 5, 1, undefined]);
-  assert.equal(shown.parts.edit.bytes, parts.edit.reduce((n, f) => n + f.size, 0));
+  assert.deepEqual([shown.parts.map((p) => [p.id, p.files, p.always ?? false]), shown.problem], [[['edit', 5, true], ['canvas', 5, false], ['media', 1, false]], undefined]);
+  assert.equal(shown.parts[0].bytes, parts.edit.reduce((n, f) => n + f.size, 0));
 });
 
 test('a film\'s description, its README.md, goes with its edit always, and so do the pictures it shows; the rest stays media', async (t) => {
@@ -119,7 +121,7 @@ test('a film\'s description, its README.md, goes with its edit always, and so do
     'pictures/two boats.png': 'a picture of two boats',
     'pictures/unshown.jpg': 'a picture the description does not show',
   } });
-  const parts = await filmParts(root);
+  const { parts } = await filmParts(root);
   assert.deepEqual(parts.edit.map((f) => f.name), ['.openfilm/settings.json', '.openfilm/subtitles.json', 'Readme.md', 'assets/clip.mp4', 'assets/still.png', 'film.html', 'pictures/sea.jpg', 'pictures/two boats.png']);
   assert.deepEqual(parts.media.map((f) => f.name), ['assets/unused.mov', 'pictures/unshown.jpg']);
   assert.deepEqual(readmePictures('![a](pictures/a.jpg) ![b](./b.png) ![c](data:image/png;base64,AA) ![d](/abs.png) ![e](pictures/a.jpg)'), ['pictures/a.jpg', 'b.png']);
@@ -166,7 +168,7 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   assert.ok(cloud.calls.every((c) => c.authorization === 'Bearer ofk_test_key'));
   /* the name it went out under is kept in the project, never shared: shared again (from any computer), its next version */
   assert.deepEqual((await filmShareable(root)).shared, { name: 'rain-night' });
-  assert.ok(!(await filmParts(root)).edit.some((f) => f.name === '.openfilm/community.json'));
+  assert.ok(!(await filmParts(root)).parts.edit.some((f) => f.name === '.openfilm/community.json'));
 });
 
 test('with its canvas and the rest of its media, a film says so and holds them; a part with nothing in it is not said', async (t) => {

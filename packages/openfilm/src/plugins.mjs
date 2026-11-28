@@ -108,6 +108,7 @@ export function placingOf(raw) {
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
  *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true, extends?: string[], actions?: import('./actions.mjs').Action[],
+ *   shortcuts?: Shortcuts,
  * } & Placing} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
@@ -209,6 +210,60 @@ function showcaseOf(raw) {
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * @typedef {readonly string[] | { mac: readonly string[], other: readonly string[] }} Binding
+ * @typedef {{
+ *   tabs?: { id: string, order: number, title: Record<string, string> }[],
+ *   actions?: { id: string, tab: string, keys: string[], premiere?: Binding, fcp?: Binding, title: Record<string, string> }[],
+ *   fixed?: { id: string, tab?: string, keys?: string[], held?: [string, string][], title: Record<string, string> }[],
+ * }} Shortcuts
+ *   a plugin's keyboard shortcuts (`shortcuts`): tabs of Settings › Keyboard shortcuts, each listed by its order (the
+ *   editor's: player 20, basic 30, other 40); actions, each in a tab, with its keys in OpenFilm's scheme and in
+ *   Premiere Pro's and Final Cut Pro X's where those apps have it (one list, or one for a Mac and one for the rest);
+ *   keys that are always the same (`keys`, or `held`: one action's key held, then another's). Each named by language.
+ *   Studio's page reads them (studio/ui lib/keymap), so Settings lists them without loading the plugin's code.
+ */
+
+/**
+ * A plugin's keyboard shortcuts, in shape: up to 8 tabs, 200 actions and 40 fixed keys, each with an id (`a-z`, digits,
+ * `-`), its words by language, and keys as strings of up to 40 characters, 8 at most (the page checks each is a
+ * combination). Anything not so is left out. @param {unknown} raw @returns {Shortcuts | undefined}
+ */
+export function shortcutsOf(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = /** @type {{ tabs?: unknown, actions?: unknown, fixed?: unknown }} */ (raw);
+  const ID = /^[a-z][a-z0-9-]{0,39}$/;
+  const list = (/** @type {unknown} */ v, /** @type {number} */ max) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)).slice(0, max) : []);
+  const combos = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.filter((c) => typeof c === 'string' && c.length > 0 && c.length <= 40).slice(0, 8) : null);
+  const binding = (/** @type {unknown} */ v) => {
+    const one = combos(v);
+    if (one) return one;
+    const b = /** @type {{ mac?: unknown, other?: unknown } | null} */ (v && typeof v === 'object' ? v : null);
+    const mac = combos(b?.mac), other = combos(b?.other);
+    return mac && other ? { mac, other } : undefined;
+  };
+  /** @type {Shortcuts} */
+  const out = {};
+  const tabs = list(r.tabs, 8).flatMap((/** @type {any} */ t) => (ID.test(t.id) && Number.isFinite(t.order) && Object.keys(byLanguage(t.title, 40)).length
+    ? [{ id: t.id, order: t.order, title: byLanguage(t.title, 40) }] : []));
+  if (tabs.length) out.tabs = tabs;
+  const actions = list(r.actions, 200).flatMap((/** @type {any} */ a) => {
+    const title = byLanguage(a.title, 80), keys = combos(a.keys) ?? [];
+    if (!ID.test(a.id) || typeof a.tab !== 'string' || !ID.test(a.tab) || !Object.keys(title).length) return [];
+    const premiere = binding(a.premiere), fcp = binding(a.fcp);
+    return [{ id: a.id, tab: a.tab, keys, ...(premiere ? { premiere } : {}), ...(fcp ? { fcp } : {}), title }];
+  });
+  if (actions.length) out.actions = actions;
+  const fixed = list(r.fixed, 40).flatMap((/** @type {any} */ f) => {
+    const title = byLanguage(f.title, 120), keys = combos(f.keys);
+    const held = Array.isArray(f.held) ? f.held.filter((/** @type {unknown} */ pair) => Array.isArray(pair) && pair.length === 2 && pair.every((id) => typeof id === 'string' && ID.test(id))).slice(0, 4) : [];
+    if (!ID.test(f.id) || !Object.keys(title).length || (!keys?.length && !held.length)) return [];
+    return [{ id: f.id, ...(typeof f.tab === 'string' && ID.test(f.tab) ? { tab: f.tab } : {}), ...(keys?.length ? { keys } : {}), ...(held.length ? { held } : {}), title }];
+  });
+  if (fixed.length) out.fixed = fixed;
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** A mark's name, as `icon` gives one. */
 const ICON = /^[a-z][a-z0-9-]{0,23}$/;
 
@@ -268,6 +323,8 @@ function readPlugin(dir, id) {
   if (Object.keys(examples).length) plugin.examples = /** @type {Record<string, Example[]>} */ (examples);
   const showcase = showcaseOf(raw.showcase);
   if (showcase) plugin.showcase = showcase;
+  const shortcuts = soon ? undefined : shortcutsOf(raw.shortcuts);
+  if (shortcuts) plugin.shortcuts = shortcuts;
   const profile = profileOf(raw, byLanguage);
   if (profile) plugin.profile = profile;
   if (typeof raw.workbench === 'string' && WORKBENCH.test(raw.workbench)) plugin.workbench = raw.workbench;

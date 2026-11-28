@@ -14,7 +14,7 @@
  */
 import React from 'react';
 import { pluginApi, projectCalls } from 'openfilm/studio/base';
-import { addPluginWords, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'openfilm/studio';
+import { addPluginWords, lookup, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'openfilm/studio';
 import type { Film as FilmOfApi, MotionBlur as FilmMotionBlur, Op as FilmOp, ProjectFilm, ProjectSettings as FilmProjectSettings } from './lib/records.ts';
 import { VersionPreview } from './history/VersionPreview.tsx';
 import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './library/CaptionsPane.tsx';
@@ -163,6 +163,10 @@ const communityFilm: Parts['community.film'] = {
     }
   },
   share: (projectId, request) => film().post(`${p(projectId)}/community/share`, request),
+  /* its own parts: the edit, and the rest of the media (another's is called by its plugin's name) */
+  label: (part) => (part === 'edit' || part === 'media'
+    ? { title: lookup(`plugin.film.assetDrawer.shareFilmParts.${part}.title`), note: lookup(`plugin.film.assetDrawer.shareFilmParts.${part}.note`) }
+    : undefined),
 };
 
 /**

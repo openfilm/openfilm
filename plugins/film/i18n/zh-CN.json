@@ -47,7 +47,17 @@
     "captionLook_neon": "霓虹",
     "captionLook_cinema": "电影",
     "captionLook_type": "打字机",
-    "captionLook_thin": "细体"
+    "captionLook_thin": "细体",
+    "shareFilmParts": {
+      "edit": {
+        "title": "剪辑",
+        "note": "片子本身和它播放要用到的每个文件。一定会分享。"
+      },
+      "media": {
+        "title": "其余素材",
+        "note": "项目里片子没有用到的文件。"
+      }
+    }
   },
   "captionTrack": {
     "multiTrackHint": "可添加多条字幕轨，让多句字幕同时出现。字幕可跨轨拖动，也可在画面中拖动位置，自由排列多行文字。",

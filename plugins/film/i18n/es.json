@@ -47,7 +47,17 @@
     "captionLook_neon": "Neón",
     "captionLook_cinema": "Cine",
     "captionLook_type": "Máquina de escribir",
-    "captionLook_thin": "Fino"
+    "captionLook_thin": "Fino",
+    "shareFilmParts": {
+      "edit": {
+        "title": "El montaje",
+        "note": "La película y todos los archivos que reproduce. Siempre se comparte."
+      },
+      "media": {
+        "title": "El resto de sus medios",
+        "note": "Archivos del proyecto que la película no usa."
+      }
+    }
   },
   "captionTrack": {
     "multiTrackHint": "Añade más pistas para mostrar varios subtítulos a la vez. Arrastra los subtítulos entre pistas y muévelos en la imagen para organizar las líneas.",

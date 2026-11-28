@@ -23,8 +23,8 @@ import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
 import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, useLibraries, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
-import { MAC, useKeyHint } from '@/lib/keymap-store';
-import type { ActionId } from '@/lib/keymap';
+import { MAC, useActionName, useKeyHint } from '@/lib/keymap-store';
+import { comboText } from '@/lib/keymap';
 import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
 import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { ExamplePage } from './ExamplePage';
@@ -1290,6 +1290,7 @@ function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
   const inPage = useInSidePage();
   const { title, summary } = usePluginWords()(plugin);
   const keyHint = useKeyHint();
+  const actionName = useActionName();
   const details = inLanguage(plugin.details, lang);
   const how = plugin.workbench ? 'assetDrawer.howWorkbench' : plugin.tab ? 'assetDrawer.howTab' : null;
   const got = isInstalled(plugin);
@@ -1312,8 +1313,11 @@ function PluginPage({ plugin, error, onBack, onTurn, onRemove, connector }: {
   const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
   const keys = (plugin.showcase?.keys ?? []).flatMap((k) => {
     if (typeof k !== 'string') return [{ keys: k.keys, label: inLanguage(k.label, lang) ?? '' }];
-    const hint = keyHint(k as ActionId);
-    return hint ? [{ keys: [hint], label: t(`settings.shortcuts.actions.${k}`) }] : [];
+    /* an action, its keys as the person set them; one of a plugin that is off, as its manifest declares them */
+    const own = plugin.shortcuts?.actions?.find((a) => a.id === k);
+    const hint = keyHint(k) ?? (own?.keys?.[0] ? comboText(own.keys[0], MAC) : undefined);
+    const label = actionName(k) ?? inLanguage(own?.title, lang);
+    return hint && label ? [{ keys: [hint], label }] : [];
   }).filter((k) => k.label);
   const profile = plugin.profile;
   const audience = inLanguage(profile?.audience, lang);

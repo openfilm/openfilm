@@ -38,7 +38,7 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
     /* the app's chat, so the menus have "Reference in chat"; the Layers panel open */
     await page.addInitScript(() => {
-      localStorage.setItem('openfilm.project.layers', '1');
+      localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { layers: { open: true, edge: 'left', size: 240 } } } } }));
       window.referred = [];
       window.openfilmHost = { version: 1, refer: (ref) => window.referred.push(ref) };
     });

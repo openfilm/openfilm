@@ -4,7 +4,7 @@ import { useT } from 'openfilm/studio/base';
 import { stepFrames } from '../lib/timecode';
 import { Tooltip } from 'openfilm/studio/base';
 import type { ActionId } from 'openfilm/studio';
-import { JUMP_FRAMES } from 'openfilm/studio/base';
+import { JUMP_FRAMES } from '../lib/transport-keys.ts';
 
 /** The played part and the knob. */
 const SEEK_COLOR = '#f03';

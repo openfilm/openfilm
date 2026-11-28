@@ -99,7 +99,7 @@ test(
       page.on('pageerror', (error) => errors.push(error.message));
       await page.addInitScript(() => {
         localStorage.setItem('openfilm.language', 'en');
-        localStorage.setItem('openfilm.project.timelineH', '400');
+        localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { timeline: { open: true, edge: 'bottom', size: 400 } } } } }));
       });
       const until = async (check, what) => {
         for (let i = 0; i < 300; i++) {

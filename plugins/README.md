@@ -65,6 +65,20 @@ project (`.openfilm/`) that go with the project when it is shared to the Communi
 library's settings and subtitles' look, the canvas's boards); the rest of that folder (the project's id, its history,
 its conversations, caches) never does.
 
+A plugin's keyboard shortcuts are its manifest's too (`shortcuts`), so Settings › Keyboard shortcuts lists them without
+loading its code, and a plugin turned off takes its keys with it: `tabs` of its own, listed by `order` beside the
+editor's (Player 20, Basic 30, Other 40; Cut's Timeline is 10); `actions`, each an id, the tab it is in, its keys in
+OpenFilm's scheme as combinations (`mod+shift+b`: modifiers `ctrl`, `mod`, `alt`, `shift` in that order, then the key;
+`mod` is ⌘ on a Mac and Ctrl elsewhere) and in Premiere Pro's (`premiere`) and Final Cut Pro X's (`fcp`) where those
+apps have it (one list, or `{ "mac": […], "other": […] }`); `fixed`, keys that are always the same (`keys`, or `held`:
+one action's key held, then another's), listed after the actions of their tab. Each is named by language (`title`).
+The editor's own actions (play / pause, undo, redo, cut, copy, paste, duplicate, delete, select all, add to chat, the
+way of working) and those of a plugin before are not taken again. The plugin's code reads a press as an action with
+`keyAction(event)` and shows its key with `hintOf(currentKeymap(), id, MAC)` or `useKeyHint()`; its tests check its
+table as the editor reads it (`keyTableOf`, `schemeKeymap`, `actionOf`, `conflictOf` from `openfilm/studio`), as
+Cut's `src/lib/keys.test.ts` does. A person's custom scheme keeps the keys it gave a plugin's actions while that plugin
+is off. Which key the wheel is held with to scroll sideways is the person's (`currentKeyPrefs().wheelSideways`).
+
 Put it in your Skills folder (`~/Movies/OpenFilm/Skills` on macOS, `~/Videos/OpenFilm/Skills` elsewhere; `OPENFILM_SKILLS`
 names another), or in a project's `skills/` folder to keep it with that project. Studio's Community window (the OpenFilm
 menu, or the compass beside the chat's "+") lists it under Added with its switch: as a workbench when it has a page,
@@ -581,7 +595,7 @@ between Studio's panes or from the computer (`RESOURCE_DRAG_TYPE`, `readResource
 `isComputerFileDrag`), the voices (`LibraryVoice`, `sampleUrl`, `languageOf`, `voiceLook`), whether Studio is in the
 desktop app (`inApp`; `appHost`, the app's bridge as `lib/host` says it: its agents, its chat, its tabs, its folder
 picker), and `ApiError`, what a refused request rejects with. The keys (`keyAction`, `currentKeymap`, `comboOf`,
-`hintOf`, `shortcutHint`), a project's media read as the page can (`mediaFetch`, `mediaImage`, `retryImage`, a
+`hintOf`, `shortcutHint`; a key press as the editor reads it, `KeyPress`, `letterOf`), a project's media read as the page can (`mediaFetch`, `mediaImage`, `retryImage`, a
 waveform's columns, a meter's level), its files' facts said (`formatFileSize`, `formatClipDuration`, `proxyText`),
 another project opened (`openProject`), a version put back (`historyMoved`), Saved (`savedSources`, `saveToEntry`) and a
 folder picked (`pickFolder`) are there too; so are the frame the shell holds of the project and what a workbench tells
@@ -610,7 +624,7 @@ its panes are there too.
 
 The film's page side is the film library's own code (`plugins/film/src`), a library's page side as anyone's would be.
 It takes of the editor only `openfilm/studio/base` (Studio's routes a plugin asks, `pluginApi`, and a project's,
-`projectCalls`; `useT`, `Tooltip`, `chromiumBased`, `libraryUrl`, `JUMP_FRAMES`) and what `openfilm/studio` gives any
+`projectCalls`; `useT`, `Tooltip`, `chromiumBased`, `libraryUrl`) and what `openfilm/studio` gives any
 plugin. The editor knows no film: what it shows of one is what the film library fills in its places.
 
 ### Places of the editor a plugin fills: `provideParts`
@@ -643,7 +657,9 @@ plugin's tests import other plugins by their packages, never their files: plugin
 to it, its tests too. Those of them written in TypeScript (`openfilm/studio`, `@openfilm/film/page`, `openfilm/make`) are for a
 workbench's tests in the repository: Node does not read TypeScript from an installed package, so code that ships and
 Node runs (a plugin's `server.mjs`, its commands) imports `openfilm/plugin-server`, `openfilm/plugin-command` and
-`openfilm/color`, and has the film from `library('film')`.
+`openfilm/color`, and has the film from `library('film')`. What tests Studio with the plugins it comes with together
+(the product, not one plugin) is the repository's `e2e/`, a package of the workspace that names them all; Studio's own
+tests (packages/openfilm) know no plugin.
 
 `openfilm/studio/ui` holds Studio's own controls for such an element (`Tooltip`, `Popover`, `Card`, `ContextMenu`,
 `MenuSelect`, `ConfirmDialog`, `LargeDialog`, `ColorPicker`, the pane dividers, a service's `ProviderMark`, the

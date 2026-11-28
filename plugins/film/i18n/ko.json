@@ -47,7 +47,17 @@
     "captionLook_neon": "네온",
     "captionLook_cinema": "시네마",
     "captionLook_type": "타자기",
-    "captionLook_thin": "가는 글씨"
+    "captionLook_thin": "가는 글씨",
+    "shareFilmParts": {
+      "edit": {
+        "title": "편집",
+        "note": "필름 자체와 재생에 쓰는 모든 파일. 항상 공유됩니다."
+      },
+      "media": {
+        "title": "나머지 소재",
+        "note": "프로젝트에 있지만 필름에서 쓰지 않는 파일."
+      }
+    }
   },
   "captionTrack": {
     "multiTrackHint": "트랙을 추가해 여러 자막을 동시에 표시하세요. 자막을 트랙 사이로 드래그하고 화면에서 위치를 옮겨 여러 줄로 배치할 수 있어요.",

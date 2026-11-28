@@ -1,16 +1,15 @@
 import React from 'react';
-import { CURRENT_WORKSPACE_KEY, PAGE_DEFAULT_LAYOUT, PAGE_FIELDS, defaultWorkspace, normalizeLayout, ownOf, pageOf, readPageLayout, readWorkspaceLayout, readWorkspaceProfiles, serializeProfiles, type ArrangementSpec, type PageLayout, type WorkspaceLayout, type WorkspaceMode, type WorkspaceProfiles } from './workspaces';
+import { CURRENT_WORKSPACE_KEY, PAGE_DEFAULT_LAYOUT, PAGE_FIELDS, defaultWorkspace, normalizeLayout, ownOf, readPageLayout, readWorkspaceLayout, readWorkspaceProfiles, serializeProfiles, type ArrangementSpec, type PageLayout, type WorkspaceLayout, type WorkspaceMode, type WorkspaceProfiles } from './workspaces';
 
 /** An arrangement whose blocks are not known yet (its plugin not listed): the page's own blocks only. */
 const unknown = (name: string): ArrangementSpec => ({ name, blocks: [] });
 
 /** The page's own fields (the chat's column, the library), kept once for every arrangement. */
 export const PAGE_LAYOUT_KEY = 'openfilm.workspace.page.v1';
-/** As kept; before this version kept them once, as the first arrangement kept had them (an earlier version's first is the edit's), so nothing moves. */
-function readPage(profiles: WorkspaceProfiles): PageLayout {
-  try { const kept = readPageLayout(JSON.parse(localStorage.getItem(PAGE_LAYOUT_KEY) ?? 'null')); if (kept) return kept; } catch { /* as the arrangements have them */ }
-  const from = Object.values(profiles)[0];
-  return from ? pageOf(from) : PAGE_DEFAULT_LAYOUT;
+/** As kept, else as the page first has them. */
+function readPage(): PageLayout {
+  try { const kept = readPageLayout(JSON.parse(localStorage.getItem(PAGE_LAYOUT_KEY) ?? 'null')); if (kept) return kept; } catch { /* none kept */ }
+  return PAGE_DEFAULT_LAYOUT;
 }
 const pagePatch = (patch: Partial<WorkspaceLayout>): Partial<PageLayout> => Object.fromEntries(PAGE_FIELDS.flatMap((key) => (patch[key] === undefined ? [] : [[key, patch[key]]])));
 
@@ -21,7 +20,7 @@ const pagePatch = (patch: Partial<WorkspaceLayout>): Partial<PageLayout> => Obje
 export function useWorkspaceLayouts(mode: WorkspaceMode, specs: ReadonlyMap<string, ArrangementSpec>) {
   const [profiles, setProfiles] = React.useState<WorkspaceProfiles>(() => readWorkspaceProfiles({ getItem: key => localStorage.getItem(key) }));
   /* the page's fields, the same for every arrangement (lib/workspaces PAGE_FIELDS) */
-  const [page, setPage] = React.useState<PageLayout>(() => readPage(profiles));
+  const [page, setPage] = React.useState<PageLayout>(readPage);
   const modeRef = React.useRef(mode); modeRef.current = mode;
   const specsRef = React.useRef(specs); specsRef.current = specs;
   const latest = React.useRef(profiles); latest.current = profiles;

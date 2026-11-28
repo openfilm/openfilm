@@ -6,12 +6,17 @@
  *   media     a project's media fetched one at a time, as the page reads it (`mediaFetch`, `mediaImage`)
  *   names     the one rule for names and uids (`isName`, `isUid`; src/plugin-rules.mjs)
  *   words     the person's language: a plugin's own words (`addPluginWords`) and any said (`lookup`)
- *   for a plugin's page side  the timeline's keys, a file as the chat names it, a length as a clock says it, what
- *             of the Library a clip's things are (as index.ts gives them)
+ *   for a plugin's page side  a key press as the editor reads it, the keymap a table of keys makes, a file as the
+ *             chat names it, a length as a clock says it, what of the Library a clip's things are (as index.ts gives
+ *             them)
  */
 export { mediaFetch, mediaImage } from '../lib/media-queue.ts';
 export { isName, isUid } from '../../../../src/plugin-rules.mjs';
-export * from '../lib/timeline-keys.ts';
+export * from '../lib/key-press.ts';
+export {
+  actionOf, comboOf, conflictOf, customKeymap, hintOf, isCombo, keyTableOf, parseCombo, platformCombo, schemeKeymap,
+  type ActionId, type Binding, type DeclaredKeys, type FixedKey, type KeyAction, type Keymap, type KeyTab, type KeyTable,
+} from '../lib/keymap.ts';
 export { fileRef, stillUrl } from '../lib/file-refs.ts';
 export { formatDuration } from '../lib/duration.ts';
 export { isClipMotion, libraryBox, BUILT_IN, TEXT_COMPONENT } from '../lib/library.ts';

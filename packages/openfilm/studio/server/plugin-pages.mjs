@@ -41,6 +41,7 @@ import { dirname, join, normalize, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { folderServer } from '../../src/folder-server.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
+import { namesPath } from '../../src/project-folder.mjs';
 import { replaceFile, tempPath } from './atomic.mjs';
 import { ownHost, servable } from './pages.mjs';
 
@@ -49,23 +50,6 @@ export const MAX_BYTES = 256 * 1024 * 1024;
 
 /** A file's tag: it changes whenever the file is written. */
 const tagOf = (/** @type {import('node:fs').Stats} */ stat) => `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
-
-/**
- * Whether a pattern of paths in a project names `path`: `*` any characters in a name, `**` any in several folders, `?`
- * one; matched against the whole path (as studio/ui lib/links matchesPattern does).
- * @param {string} pattern @param {string} path
- */
-export function namesPath(pattern, path) {
-  let re = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === '*' && pattern[i + 1] === '*') { re += '.*'; i++; if (pattern[i + 1] === '/') { re += '(?:^|/)?'; i++; } }
-    else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += /[.+^${}()|[\]\\]/.test(c) ? `\\${c}` : c;
-  }
-  return new RegExp(`^${re}$`).test(path);
-}
 
 /**
  * `port`: the one to listen on (0: any free one). `secret`: what tokens are signed with (Studio's key). `mayWrite`:

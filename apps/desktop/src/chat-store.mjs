@@ -41,6 +41,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { PROJECT_DIR, settleEarlierDir } from 'openfilm/kernel/project-folder';
 
 /** a turn's id (`local:…`) and the file it names (no `:`, which Windows does not allow in a name) */
 const ID = /^[\w:-]{1,120}$/;
@@ -60,10 +61,11 @@ const PICTURES_FROM = 16 * 1024;
 const LINE_MAX = 1024 * 1024;
 const STRING_MAX = 64 * 1024;
 
-export const chatDir = (project) => join(project, '.openfilm', 'chat');
-export const logsDir = (project) => join(project, '.openfilm', 'logs');
-export const refsDir = (project) => join(project, '.openfilm', 'refs');
-export const attachmentsDir = (project) => join(project, '.openfilm', 'attachments');
+/* a project of an earlier OpenFilm keeps its conversations in `.film/` until it is moved (settleEarlierDir) */
+export const chatDir = (project) => { settleEarlierDir(project); return join(project, PROJECT_DIR, 'chat'); };
+export const logsDir = (project) => join(project, PROJECT_DIR, 'logs');
+export const refsDir = (project) => join(project, PROJECT_DIR, 'refs');
+export const attachmentsDir = (project) => join(project, PROJECT_DIR, 'attachments');
 /** a reference's picture: a JPEG, of a frame at most 1280 px wide (the page makes it so) */
 const REF_IMAGE_MAX = 8 * 1024 * 1024;
 const REF_MAX = 64;

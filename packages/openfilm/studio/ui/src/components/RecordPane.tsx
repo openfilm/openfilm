@@ -54,7 +54,7 @@ export function useRecorder({ now, onSave }: RecorderProps): Recorder {
       busy.current = false;
       setState('idle');
       const why: RecordProblem = e === 'denied' || e === 'missing' ? e : 'failed';
-      setProblem(t(`timeline.record.${why}`));
+      setProblem(t(`record.${why}`));
     }
   }, [now, t]);
   const stop = React.useCallback(async () => {
@@ -63,10 +63,10 @@ export function useRecorder({ now, onSave }: RecorderProps): Recorder {
     recording.current = null;
     setState('saving');
     try {
-      const file = await on.rec.stop(recordingName(t('timeline.record.fileName'), on.at));
+      const file = await on.rec.stop(recordingName(t('record.fileName'), on.at));
       setProblem(await onSave(file, on.atMs));
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('timeline.record.failed'));
+      setProblem(e instanceof Error && e.message ? e.message : t('record.failed'));
     } finally {
       busy.current = false;
       setState('idle');
@@ -113,7 +113,7 @@ export function RecordPane({ recorder, compact = false }: { recorder: Recorder; 
   }, [state, recorder]);
 
   const recording = state === 'recording';
-  const label = state === 'saving' ? t('timeline.record.saving') : recording ? t('timeline.record.stop') : t('timeline.record.start');
+  const label = state === 'saving' ? t('record.saving') : recording ? t('record.stop') : t('record.start');
   return (
     <div data-record-pane={state} className={compact
       ? 'mx-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-[12px] bg-[var(--bg-field)] px-3 py-3 text-left [&>*:nth-child(n+3)]:col-start-2'
@@ -129,17 +129,17 @@ export function RecordPane({ recorder, compact = false }: { recorder: Recorder; 
       {recording ? (
         <div className={`${compact ? 'mt-1' : 'mt-4'} flex items-center gap-2`}>
           <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--err)]" aria-hidden />
-          <span className="text-[13px] tabular-nums text-[var(--text)]" aria-label={t('timeline.record.recording')}>{elapsed(seconds * 1000)}</span>
+          <span className="text-[13px] tabular-nums text-[var(--text)]" aria-label={t('record.recording')}>{elapsed(seconds * 1000)}</span>
           <span className="relative h-[4px] w-[72px] shrink-0 overflow-hidden rounded-full bg-black/10 dark:bg-white/15" aria-hidden>
             <span ref={meter} className="absolute inset-y-0 left-0 bg-[var(--err)]" style={{ width: 0 }} />
           </span>
-          <button type="button" data-record-cancel="" onClick={recorder.cancel} aria-label={t('timeline.record.cancel')} title={t('timeline.record.cancel')}
+          <button type="button" data-record-cancel="" onClick={recorder.cancel} aria-label={t('record.cancel')} title={t('record.cancel')}
             className="grid h-6 w-6 place-items-center rounded-[5px] text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]">
             <X size={14} />
           </button>
         </div>
       ) : (
-        <p className={`${compact ? 'mt-0.5' : 'mt-2 max-w-[240px]'} text-[11.5px] leading-relaxed text-[var(--text-faint)]`}>{t('timeline.record.hint')}</p>
+        <p className={`${compact ? 'mt-0.5' : 'mt-2 max-w-[240px]'} text-[11.5px] leading-relaxed text-[var(--text-faint)]`}>{t('record.hint')}</p>
       )}
       {recorder.problem ? (
         <p data-record-problem="" className={`${compact ? 'mt-2' : 'mt-5 max-w-[260px]'} flex items-start gap-1.5 rounded-md bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-2.5 py-2 text-left text-[11.5px] leading-relaxed text-[var(--text)]`}>

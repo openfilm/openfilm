@@ -31,6 +31,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { PROJECT_DIR } from 'openfilm/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
 import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
@@ -160,12 +161,12 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     }
     const hold = holdDir(dir, turnId);
     /* links left from before (the app closed on a turn) are no use now: only the turns this launch knows keep theirs */
-    const turnFiles = join(dir, '.openfilm', 'cache', 'turn-files');
+    const turnFiles = join(dir, PROJECT_DIR, 'cache', 'turn-files');
     const known = new Set([...snapshots.values(), ...settled.values()].map((k) => k.hold));
     let left = [];
     try { left = readdirSync(turnFiles); } catch { /* none */ }
     await Promise.all(left.map((name) => join(turnFiles, name)).filter((p) => !known.has(p)).map(dropHold));
-    const taken = await snapshot(dir, { hold, canvas: true });
+    const taken = await snapshot(dir, { hold, kept: true });
     forget(snapshots, turnId);
     snapshots.set(turnId, { dir, taken, hold });
     while (snapshots.size > SNAPSHOTS_MAX) forget(snapshots, snapshots.keys().next().value);
