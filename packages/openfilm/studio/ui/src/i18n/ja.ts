@@ -1952,7 +1952,6 @@ export const ja: Words = {
       proxySize: "プロキシのサイズ",
       proxySizeHint: "小さいほど滑らかに再生でき、大きいほどビューアで鮮明に見えます。",
     },
-    libraryCategories: { group: 'ライブラリのカテゴリ', hint: "ドラッグしてカテゴリの順番を変更し、スイッチで表示を切り替えます。素材は常に先頭に表示され、オフにできません。", drag: "{name}の順番を変更" },
     versions: {
       group: 'バージョン',
       auto: '自動バージョン',

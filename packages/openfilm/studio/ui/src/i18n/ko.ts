@@ -1946,7 +1946,6 @@ export const ko: Words = {
       proxySize: "프록시 크기",
       proxySizeHint: "작을수록 더 부드럽게 재생되고, 클수록 뷰어에서 더 선명합니다.",
     },
-    libraryCategories: { group: '라이브러리 카테고리', hint: "드래그하여 라이브러리 카테고리 순서를 바꾸고 스위치로 표시 여부를 정하세요. 소재는 항상 맨 앞에 표시되며 끌 수 없습니다.", drag: "{name} 순서 변경" },
     versions: {
       group: '버전',
       auto: '자동 버전',

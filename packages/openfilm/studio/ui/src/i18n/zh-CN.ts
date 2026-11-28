@@ -1978,7 +1978,6 @@ export const zhCN: Words = {
       proxySize: "代理分辨率",
       proxySizeHint: "越小播放越流畅，越大预览越清晰。",
     },
-    libraryCategories: { group: '素材库类别', hint: "拖动调整素材库类别顺序，开关控制是否显示。素材始终在第一个，不能关闭。", drag: "调整{name}的顺序" },
     versions: {
       group: '版本',
       auto: '自动保存版本',

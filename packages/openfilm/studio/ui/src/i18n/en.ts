@@ -1979,7 +1979,6 @@ export const en = {
       proxySize: "Proxy size",
       proxySizeHint: "Smaller plays more smoothly; larger looks sharper in the viewer.",
     },
-    libraryCategories: { group: 'Library categories', hint: "Drag to reorder library categories; switches control which are shown. Media is always first and always shown.", drag: "Reorder {name}" },
     versions: {
       group: 'Versions',
       auto: 'Auto versions',

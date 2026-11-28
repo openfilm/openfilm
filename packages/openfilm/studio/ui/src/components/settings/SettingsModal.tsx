@@ -24,7 +24,6 @@ import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
 import { StorageGroup, StorageEntry } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
-import { LibraryCategoriesGroup } from './LibraryCategoriesGroup';
 
 export type SettingsSection = 'general' | 'agents' | 'models' | 'developer' | 'shortcuts' | 'advanced';
 
@@ -60,7 +59,7 @@ const SECTION_WORDS: Record<SettingsSection, string | string[]> = {
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
   shortcuts: 'settings.shortcuts',
-  advanced: ['settings.advanced', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions', 'settings.playback', 'settings.libraryCategories'],
+  advanced: ['settings.advanced', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions', 'settings.playback'],
 };
 
 export interface SettingsModalProps {
@@ -281,7 +280,7 @@ function VersionsGroup() {
 }
 
 /** What is already set for the best experience, for whoever wants it otherwise: versions saved on their own
- * (VersionsGroup), how the preview plays (PlaybackGroup), the library's categories (LibraryCategoriesGroup). */
+ * (VersionsGroup), how the preview plays (PlaybackGroup). The library's categories are arranged in the library. */
 function AdvancedSection() {
   const t = useT();
   return (
@@ -289,7 +288,6 @@ function AdvancedSection() {
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       <VersionsGroup />
       <PlaybackGroup />
-      <LibraryCategoriesGroup />
     </SettingsPage>
   );
 }

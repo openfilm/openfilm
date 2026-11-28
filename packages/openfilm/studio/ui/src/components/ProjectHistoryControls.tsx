@@ -1,4 +1,4 @@
-/** Version history: a date-ordered list, the selected version's film, and the files it changed. */
+/** Version history: a date-ordered list, the selected version as the workbenches show it, and the files it changed. */
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -7,7 +7,7 @@ import {
   ChevronRight,
   Clock3,
   File,
-  Film,
+  FolderOpen,
   History,
   ListFilter,
   ListChecks,
@@ -321,9 +321,9 @@ export function ProjectHistoryControls({
   };
   const restore = async (v: Version, saveFirst: boolean) => {
     setDialog(null);
-    /* film.html missing: there is nothing to save (a version without it would be empty), and only film.html comes
-       back from the version: the other files, an agent's work among them, stay as they are. Back meanwhile
-       ('dirty'): asked again, as a whole version */
+    /* a file a plugin needs lost (`lost`): there is nothing to save (a version without it would be empty), and only
+       that file comes back from the version: the other files, an agent's work among them, stay as they are. Back
+       meanwhile ('dirty'): asked again, as a whole version */
     if (status?.lost?.length) {
       const result = await history.restoreLost(v.commit);
       if (result.ok) { setSelected(v.commit); setNotice(t('versions.lostRestored').replace('{files}', status.lost.join(', '))); }
@@ -529,7 +529,7 @@ export function ProjectHistoryControls({
                     <span aria-hidden className="absolute bottom-4 left-0 top-4 w-0.5 rounded-full bg-[var(--accent)]" />
                   ) : null}
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-muted)]">
-                    <Film size={15} />
+                    <FolderOpen size={15} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-semibold">{t('versions.workingCopy')}</span>
