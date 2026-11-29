@@ -430,7 +430,7 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-medium text-[var(--text)]">{s.title}</p>
                 <p className="mt-0.5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
-                  {[s.film ? t('assetDrawer.submissionFilm') : s.tutorial ? t('tutorial.kind') : s.code ? t(`assetDrawer.codeKind_${s.code.kind}`) : s.items.length > 1 ? t('assetDrawer.submissionItems').replace('{n}', String(s.items.length)) : null, day(s.createdAt)].filter(Boolean).join(' · ')}
+                  {[s.film ? t('assetDrawer.submissionFilm') : s.tutorial ? t('tutorial.kind') : s.code ? t(`assetDrawer.codeKind_${s.code.kind}`) : (s.itemCount ?? s.items.length) > 1 ? t('assetDrawer.submissionItems').replace('{n}', String(s.itemCount ?? s.items.length)) : null, day(s.createdAt)].filter(Boolean).join(' · ')}
                   {s.state === 'approved' && !s.film ? ` · ${t('assetDrawer.submissionApprovedNote')}` : s.state === 'withdrawing' ? ` · ${t('assetDrawer.submissionWithdrawingNote')}` : ''}
                 </p>
                 {s.note && (s.state === 'declined' || s.state === 'failed' || s.state === 'approved') ? <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text)]">{s.note}</p> : null}

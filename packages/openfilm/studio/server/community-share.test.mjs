@@ -314,7 +314,7 @@ test('a share is refused before anything is read when it is not well formed or n
 test('what the person shared is read with their key; signed out, there is none', async (t) => {
   fixture(t);
   const rows = [{ id: 'sub-1', state: 'declined', title: 'Rain', items: [], note: 'Please crop the sign.', createdAt: 'x', updatedAt: 'x' }];
-  assert.deepEqual(await mySubmissions({ fetch: service({ 'GET /v1/community/submissions': { submissions: rows } }).get }), { signedIn: true, submissions: rows });
+  assert.deepEqual(await mySubmissions({ fetch: service({ 'GET /v1/community/submissions?items=first': { submissions: rows } }).get }), { signedIn: true, submissions: rows });
   delete process.env.OPENFILM_API_KEY;
   assert.deepEqual(await mySubmissions({ fetch: async () => { throw new Error('not asked'); } }), { signedIn: false, submissions: [] });
 });
@@ -518,14 +518,16 @@ test('my works: submissions grouped by what they share; listed with a newer one 
   const sub = (id, state, d, more) => ({ id, state, title: 'x', items: [], createdAt: at(d), updatedAt: at(d), ...more });
   const film = (v) => ({ film: { id: 'films/mika/rain', title: 'Rain', version: v } });
   const cloud = service({
-    'GET /v1/community/submissions': { submissions: [
+    'GET /v1/community/submissions?items=first': { submissions: [
       sub('f1', 'approved', 1, film(1)), sub('f2', 'reviewing', 3, film(2)),
       sub('t1', 'declined', 2, { tutorial: { id: 'tutorials/mika/beats', title: 'Beats', version: 1 }, note: 'Say where the music is from.' }),
-      sub('p1', 'withdrawn', 1, { items: [{ id: 'media/mika-dawn', title: 'Dawn', version: 1 }], pack: { id: 'packs/mika-skies', title: 'Skies' } }),
+      sub('p1', 'withdrawn', 1, { items: [{ id: 'media/mika-dawn', title: 'Dawn', version: 1 }], itemCount: 12, pack: { id: 'packs/mika-skies', title: 'Skies' } }),
     ] },
     'GET /v1/community/social': { items: { 'example:mika/rain': { likes: 7, comments: 2 } } },
   });
   const { works } = await myWorks({ fetch: cloud.get });
+  /* a pack's count is what the service says it holds, not the one item a list carries */
+  assert.equal(works.find((w) => w.key === 'packs/mika-skies')?.items, 12);
   assert.deepEqual(works.map((w) => [w.key, w.kind, w.state, w.pending, w.note, w.version, w.likes, w.entry, w.versions.length]), [
     ['films/mika/rain', 'film', 'listed', 'reviewing', null, 1, 7, 'example:mika/rain', 2],
     ['tutorials/mika/beats', 'tutorial', 'changes', null, 'Say where the music is from.', 1, 0, null, 1],

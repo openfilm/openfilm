@@ -90,7 +90,7 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
  *   headline?: string, location?: string, links?: string[], followers?: number, following?: number }} Profile
  * Who they are in the Community is `@name`; `id`, the account's number inside OpenFilm, is never shown.
  */
-/** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
+/** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], itemCount?: number, pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
  * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
  *   problem?: 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string, shared?: string }} Shareable
@@ -783,11 +783,15 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
-/** What the person shared, newest first, each with how its review went; none when no one is signed in. @param {Options} [o] */
+/**
+ * What the person shared, newest first, each with how its review went; none when no one is signed in. Each with its
+ * first item and how many it holds (`itemCount`), not every item of a pack: it is asked for every two minutes.
+ * @param {Options} [o]
+ */
 export async function mySubmissions({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) return { signedIn: false, submissions: /** @type {Submission[]} */ ([]) };
-  const { submissions } = await ask('GET', '/v1/community/submissions', { key, fetch: get });
+  const { submissions } = await ask('GET', '/v1/community/submissions?items=first', { key, fetch: get });
   return { signedIn: true, submissions: /** @type {Submission[]} */ (Array.isArray(submissions) ? submissions : []) };
 }
 
@@ -1262,7 +1266,7 @@ export async function myWorks(o = {}) {
       pending: listed && latest !== listed ? latestStanding : null,
       note: latestStanding === 'changes' || latestStanding === 'rejected' ? latest.note ?? null : null,
       version: versionOf(listed ?? latest), at: latest.updatedAt, likes: said?.likes ?? 0, comments: said?.comments ?? 0,
-      items: latest.items.length, latest: latest.id,
+      items: latest.itemCount ?? latest.items.length, latest: latest.id,
       versions: list.map((s) => ({ id: s.id, version: versionOf(s), state: s.state, ...(s.note ? { note: s.note } : {}), at: s.createdAt })),
     });
   }
