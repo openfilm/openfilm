@@ -15,6 +15,10 @@
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* not signed in: one quiet line under the bar, its way to sign in at its end */
+.notice { position: sticky; top: 48px; z-index: 19; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 38px; padding: 6px 18px; background: color-mix(in srgb, var(--accent) 8%, var(--bg-app)); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 13px; text-align: center; }
+.notice button { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.notice button:disabled { color: var(--text-muted); }
 .sheet { position: relative; }
 .sheet.withPanel { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 .column { width: 100%; max-width: 1060px; margin: 0 auto; padding: 32px 40px 160px; display: flex; flex-direction: column; align-items: center; }

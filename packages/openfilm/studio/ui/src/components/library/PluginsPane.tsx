@@ -84,6 +84,7 @@ import { CodeWindow, PublishWindow } from './PublishFlows';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
 import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticleWritePage } from './ArticleWritePage';
+import { PublishStart } from './PublishStart';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
@@ -441,6 +442,20 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const closed = () => { endSharing(); setCodeShare(null); };
     const coding = codeShare === 'github' ? 'github' : ownSkills.find((k) => k.uid === codeShare) ?? null;
     const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, plugin: isPlugin(k) }));
+    /* asked to publish with no account, or its Community page not there yet: a page of its own to sign in on (not a
+       step in a window over 作品管理); signed in and its page made, what was asked carries on by itself */
+    if ((sharing || codeShare) && !me.profile) {
+      const assetName = (sort: string) => (sort === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${sort}`));
+      const kind = codeShare ? { icon: Blocks, name: t('works.choose_code') }
+        : !sharing ? { icon: Boxes, name: t('communityHome.creatorKind_assets') }
+        : 'film' in sharing ? { icon: Clapperboard, name: t('works.choose_film') }
+        : 'tutorial' in sharing ? { icon: BookOpenText, name: t('works.choose_lesson') }
+        : 'paths' in sharing ? { icon: Boxes, name: t('communityHome.creatorKind_assets') }
+        : sharing.pick === 'film' ? { icon: Clapperboard, name: t('works.choose_film') }
+        : sharing.pick === 'code' ? (sharing.sort === 'skill' ? { icon: Sparkles, name: t('assetDrawer.tab_skills') } : sharing.sort === 'plugin' ? { icon: Blocks, name: t('assetDrawer.tab_plugins') } : { icon: Blocks, name: t('works.choose_code') })
+        : { icon: Boxes, name: sharing.sort ? `${t('communityHome.creatorKind_assets')} › ${assetName(sharing.sort)}` : t('communityHome.creatorKind_assets') };
+      return <PublishStart kind={kind} signedIn={me.signedIn} waiting={!me.read || me.making} failed={me.failed} onRetry={me.retry} onBack={() => { closed(); showPluginsLine('featured'); }} />;
+    }
     const body = (
       <>
         <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />

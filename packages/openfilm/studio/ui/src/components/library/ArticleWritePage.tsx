@@ -17,7 +17,8 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { ARTICLE_TYPES, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
 import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { IMPORT_ACCEPT, importFile } from '@/lib/article-import';
-import { useDraft, useSaid, useSharing, useWho } from './CommunityShare';
+import { useSaid, useSharing, useWho } from './CommunityShare';
+import { makeOwnProfile } from '@/lib/community-start';
 import { useTypeName } from './ArticlePage';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
@@ -38,6 +39,24 @@ interface ArticleDraft {
   blocks: DocBlock[];
 }
 const EMPTY: ArticleDraft = { name: null, title: '', about: '', type: 'tutorial', tags: '', license: 'CC0-1.0', cover: null, blocks: [] };
+
+/* the draft, kept on this computer until it is published, with no time limit: writing is only ever here (nothing of
+   it reaches OpenFilm's service before Publish); the share drafts' place, kept a week, read once and let go */
+const DRAFT_AT = 'openfilm.article-draft';
+const OLD_DRAFT_AT = 'openfilm.share-draft:article';
+function readDraft(): Partial<ArticleDraft> | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DRAFT_AT) ?? localStorage.getItem(OLD_DRAFT_AT) ?? 'null') as unknown;
+    if (!raw || typeof raw !== 'object') return null;
+    return ('value' in raw && 'at' in raw ? (raw as { value: Partial<ArticleDraft> }).value : raw) as Partial<ArticleDraft>;
+  } catch { return null; }
+}
+function keepDraft(draft: ArticleDraft) {
+  try { localStorage.setItem(DRAFT_AT, JSON.stringify(draft)); localStorage.removeItem(OLD_DRAFT_AT); } catch { /* storage full or off: not kept */ }
+}
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT_AT); localStorage.removeItem(OLD_DRAFT_AT); } catch { /* off */ }
+}
 
 /** Where a medium the article names is shown from while it is written: Studio's copy of it. */
 export function draftMediaUrl(path: string): string {
@@ -75,11 +94,10 @@ export function ArticleWritePage() {
   const said = useSaid();
   const you = useWho();
   const sharing = useSharing(said);
-  const draft = useDraft<ArticleDraft>('article');
-  const [w, setW] = React.useState<ArticleDraft>(() => ({ ...EMPTY, ...(draft.kept ?? {}) }));
+  const [w, setW] = React.useState<ArticleDraft>(() => ({ ...EMPTY, ...(readDraft() ?? {}) }));
   const set = (patch: Partial<ArticleDraft>) => setW((now) => ({ ...now, ...patch }));
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
-  React.useEffect(() => { const id = window.setTimeout(() => { draft.keep(w); setSavedAt(Date.now()); }, 400); return () => window.clearTimeout(id); }, [w]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { const id = window.setTimeout(() => { keepDraft(w); setSavedAt(Date.now()); }, 400); return () => window.clearTimeout(id); }, [w]);
   const [preview, setPreview] = React.useState(false);
   const [panel, setPanel] = React.useState(false);
   const [agreed, setAgreed] = React.useState(false);
@@ -90,6 +108,15 @@ export function ArticleWritePage() {
   const editor = React.useRef<ArticleEditor | null>(null);
   const [round, setRound] = React.useState(0);
   const me = you.who?.profile?.name ?? null;
+  /* signed in with no Community page yet: one made for them (a name of OpenFilm's picking, theirs to change), once */
+  const [making, setMaking] = React.useState(false);
+  const madeOnce = React.useRef(false);
+  React.useEffect(() => {
+    if (!you.who?.signedIn || you.who.profile || madeOnce.current) return;
+    madeOnce.current = true;
+    setMaking(true);
+    void makeOwnProfile({ name: you.who.suggested }).then(() => you.read()).finally(() => setMaking(false));
+  }, [you.who]); // eslint-disable-line react-hooks/exhaustive-deps
   const profile = usePublicMaker(me ?? '');
 
   const upload = React.useCallback(async (file: File) => {
@@ -137,7 +164,7 @@ export function ArticleWritePage() {
   const media = React.useMemo(() => mediaOf(w.blocks), [w.blocks]);
   const foreign = media.filter((m) => !MEDIA_PATH.test(m));
   const checks: Array<{ ok: boolean; text: string }> = [
-    { ok: Boolean(you.who?.signedIn && me), text: t(you.who?.signedIn ? (me ? 'articleEditor.checkYou' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
+    { ok: Boolean(you.who?.signedIn && me), text: t(you.who?.signedIn ? (me ? 'articleEditor.checkYou' : making ? 'articleEditor.checkMaking' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
     { ok: w.title.trim().length > 0, text: t('articleEditor.checkTitle') },
     { ok: w.about.trim().length >= 10, text: t('articleEditor.checkAbout') },
     { ok: Boolean(w.cover), text: t('articleEditor.checkCover') },
@@ -147,6 +174,8 @@ export function ArticleWritePage() {
   const ready = checks.every((c) => c.ok);
 
   const publish = () => {
+    /* not signed in: Publish signs in first (in the browser), the settings open to carry on from */
+    if (you.who && !you.who.signedIn) { if (!you.signing) you.signIn(); setPanel(true); return; }
     if (!ready || !agreed) { setPanel(true); return; }
     const name = w.name ?? articleSlug(w.title);
     const all = [...new Set([...(w.cover ? [w.cover] : []), ...media])];
@@ -156,7 +185,7 @@ export function ArticleWritePage() {
       cover: MEDIA_PATH.exec(w.cover!)![1]!, pictures: all.filter((p) => p !== w.cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
       doc: { v: 1, blocks: w.blocks },
     }), () => {
-      draft.clear();
+      clearDraft();
       /* published: the page is the article's own now */
       showPluginsLine('tutorials', `${me}/${name}`);
     });
@@ -179,6 +208,12 @@ export function ArticleWritePage() {
         <button type="button" className={styles.go} onClick={publish} disabled={sending} data-article-publish="">{sending ? <Loader2 size={15} className={styles.spin} aria-hidden /> : <Upload size={15} aria-hidden />}{t('articleEditor.publish')}</button>
       </div>
 
+      {you.who && !you.who.signedIn ? (
+        <div className={styles.notice} data-article-signed-out="">
+          <span>{t('articleEditor.signedOut')}</span>
+          <button type="button" onClick={you.signIn} disabled={you.signing}>{you.signing ? <><Loader2 size={13} className={styles.spin} aria-hidden />{t('publishStart.signing')}</> : t('articleEditor.signIn')}</button>
+        </div>
+      ) : null}
       <div className={`${styles.sheet} ${panel ? styles.withPanel : ''}`}>
         <div className={styles.column}>
           {w.cover ? (
@@ -227,7 +262,9 @@ export function ArticleWritePage() {
               <div className={styles.seg}>{(['CC0-1.0', 'CC-BY-4.0'] as const).map((l) => <button key={l} type="button" aria-pressed={w.license === l} onClick={() => set({ license: l })}>{l === 'CC0-1.0' ? 'CC0' : 'CC BY 4.0'}</button>)}</div></div>
             <div className={styles.field}><span>{t('articleEditor.checks')}</span>
               <ul className={styles.checks}>{checks.map((c) => <li key={c.text} data-ok={c.ok || undefined}>{c.ok ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}{c.text}</li>)}</ul></div>
-            {you.who && !you.who.signedIn ? <button type="button" className={styles.signIn} onClick={you.signIn}>{t('articleEditor.signIn')}</button> : null}
+            {you.who && !you.who.signedIn ? (
+              <button type="button" className={styles.signIn} onClick={you.signIn} disabled={you.signing}>{you.signing ? <><Loader2 size={13} className={styles.spin} aria-hidden />{t('publishStart.signing')}</> : t('articleEditor.signIn')}</button>
+            ) : null}
             <label className={styles.agree}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>{t('articleEditor.agree')}</span></label>
             {sharing.error ? <p role="alert" className={styles.error}>{sharing.error}</p> : null}
             <button type="button" className={styles.go} onClick={publish} disabled={!ready || !agreed || sending}>{sending ? <Loader2 size={15} className={styles.spin} aria-hidden /> : <Upload size={15} aria-hidden />}{t('articleEditor.publish')}</button>
