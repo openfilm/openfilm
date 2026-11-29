@@ -39,12 +39,12 @@ import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
   agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
-import { FetchError, createFetches, fetchProject, parseRepoUrl } from './fetch-repo.mjs';
+import { FetchError, createFetches } from './fetch-repo.mjs';
 import { sealKeysWith, sealPlainKeys } from './keys.mjs';
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
-import { exampleFile, exampleFolder, exampleVideo, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
+import { exampleFolder, exampleVideo, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { ensurePlayback, ensureProxies, playChecks, readyProxy } from './proxies.mjs';
@@ -886,10 +886,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'news' && parts.length === 1 && req.method === 'GET') return json(res, 200, { news: await listNews() });
     /* the shelves the Community opens on and the makers it puts forward (examples.mjs listFeatured): its first page */
     if (parts[0] === 'community' && parts[1] === 'featured' && parts.length === 2 && req.method === 'GET') return json(res, 200, { featured: await listFeatured() });
-    /* a poster or preview beside an index read from this computer (examples.mjs exampleFile) */
-    if (parts[0] === 'examples' && parts[1] === 'file' && parts.length > 2 && req.method === 'GET') {
-      return sendMedia(req, res, exampleFile(parts.slice(2).map(decodeURIComponent).join('/')), { keep: true });
-    }
     /* an example's folder on this computer, to point an agent at (examples.mjs exampleFolder) */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'folder' && req.method === 'POST') {
       return json(res, 200, { folder: await exampleFolderHere(decodeURIComponent(parts[1])) });
@@ -2284,9 +2280,10 @@ function systemBrowser(/** @type {string} */ url) {
 async function exampleFolderHere(id) {
   try {
     return await exampleFolder(id, { home: studioHome(), fetchFolder: (address, into) => {
-      /* a film shared from OpenFilm is fetched from OpenFilm's service; any other from its repository */
+      /* a film shared in the Community, fetched from OpenFilm's service (no example is read from a repository) */
       const hosted = parseHosted(address);
-      return hosted ? fetchHostedProject(hosted, { library: into }) : fetchProject(parseRepoUrl(address), { library: into });
+      if (!hosted) throw new Error('There is no such example.');
+      return fetchHostedProject(hosted, { library: into });
     } });
   } catch (e) {
     throw new HttpError(e instanceof FetchError ? e.status : 404, e instanceof Error ? e.message : String(e));

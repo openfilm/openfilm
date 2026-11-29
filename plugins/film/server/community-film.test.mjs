@@ -304,16 +304,16 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   const digest = 'b'.repeat(64);
   const github = { name: 'one-prompt', owner: 'openfilm', repo: 'https://github.com/openfilm/examples', path: 'one-prompt', commit: 'a'.repeat(40), title: 'One Prompt', poster: 'look.jpg', duration: '1:31' };
   const shared = { name: 'rain-night', owner: 'mika', via: 'openfilm', version: 2, title: '雨夜', description: 'Rain.', poster: { size: 9, sha256: 'c'.repeat(64) }, duration: 42.3, category: 'music-video', license: 'CC-BY-4.0', hosted: { parts: ['edit'], files: 3, bytes: 99, manifest: digest } };
-  const examples = readExamples({ version: 1, examples: [github, shared, { ...shared, owner: 'Mika' }, { ...shared, name: 'no-digest', hosted: {} }, { ...shared, name: 'other', owner: 'noor' }] }, 'https://raw.githubusercontent.com/openfilm/community/main/index.json');
-  assert.deepEqual(examples.map((e) => e.id), ['one-prompt', 'mika.rain-night', 'noor.other']);
-  assert.deepEqual(examples[1], {
+  const examples = readExamples({ version: 1, examples: [github, shared, { ...shared, owner: 'Mika' }, { ...shared, name: 'no-digest', hosted: {} }, { ...shared, name: 'other', owner: 'noor' }] });
+  /* one listed from a repository, as before the Community was OpenFilm's own, is none */
+  assert.deepEqual(examples.map((e) => e.id), ['mika.rain-night', 'noor.other']);
+  assert.deepEqual(examples[0], {
     id: 'mika.rain-night', title: '雨夜', description: 'Rain.', poster: 'https://service.test/v1/community/films/mika/rain-night/poster', video: null, duration: 42.3,
     url: `https://service.test/v1/community/films/mika/rain-night#${digest}`, category: 'music-video', segments: [], owner: 'mika', shared: true,
     contents: { parts: ['edit'], files: 3, bytes: 99 },
   });
   /* the address it is fetched at is one a fetch takes as a listed film's */
-  assert.deepEqual(parseHosted(examples[1].url), { owner: 'mika', name: 'rain-night', manifest: digest });
-  assert.equal(examples[0].shared, undefined);
+  assert.deepEqual(parseHosted(examples[0].url), { owner: 'mika', name: 'rain-night', manifest: digest });
 });
 
 test('with its render, a film is shared with what it is played from (made here once), its render said, large files in parts', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {

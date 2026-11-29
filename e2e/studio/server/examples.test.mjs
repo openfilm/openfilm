@@ -4,58 +4,42 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exampleSeconds, listExamples, listFeatured, listNews, readExamples, readFeatured, readNews, readTutorials } from '../../../packages/openfilm/studio/server/examples.mjs';
+import { hostedAddress } from '../../../packages/openfilm/studio/server/fetch-hosted.mjs';
 
-test('an index\'s examples: each with the address that fetches its folder, its poster from the repository', () => {
+/** a film shared in the Community, as its index lists one */
+const hosted = (/** @type {string} */ name) => ({ kind: 'example', name, owner: 'openfilm', via: 'openfilm', title: name, duration: 60, hosted: { manifest: 'b'.repeat(64) } });
+/** a home whose Studio read the Community's index before, listing these films */
+function homeThatRead(/** @type {string[]} */ films) {
+  const home = mkdtempSync(join(tmpdir(), 'of-examples-home-'));
+  mkdirSync(join(home, 'cache'));
+  writeFileSync(join(home, 'cache', 'examples-index.json'), JSON.stringify({ version: 1, skills: [], examples: films.map(hosted) }));
+  return home;
+}
+
+test('an index\'s examples: the films shared from OpenFilm, each with its address at OpenFilm\'s service, its poster, what it holds and where it plays; one listed from a repository is none', () => {
+  const manifest = 'c'.repeat(64);
+  const playback = { master: 'https://assets.openfilm.dev/films/mira/rain-night/v2/master.m3u8', preview: 'https://assets.openfilm.dev/films/mira/rain-night/v2/preview.mp4' };
   const examples = readExamples({
-    repo: 'https://github.com/openfilm/examples',
     examples: [
-      { folder: 'one-prompt', title: 'One Prompt', description: 'Every frame is code.', poster: 'one-prompt/look.png', duration: '1:29',
-        video: 'one-prompt/preview.mp4', category: 'music', segments: [{ title: 'S1-Open', from: 0, to: '0:12' }, { title: 'bad', from: 5, to: 2 }, { from: 1, to: 2 }] },
-      { folder: '../escape', title: 'No' },
-      { folder: 'untitled' },
-      { folder: 'abs', title: 'Abs', poster: 'https://example.com/p.png', duration: 12 },
+      { name: 'rain-night', owner: 'mira', via: 'openfilm', title: ' Rain night ', description: 'Rain on a window.', duration: '1:29', category: 'music',
+        hosted: { parts: ['edit', 'canvas'], files: 12, bytes: 3456, manifest }, playback },
+      /* listed from a repository, as the Community's index listed films before it was OpenFilm's own; the older shape */
+      { name: 'one-prompt', owner: 'openfilm', repo: 'https://github.com/openfilm/examples', path: 'one-prompt', commit: 'a'.repeat(40), title: 'One Prompt', poster: 'look.jpg' },
+      { folder: 'one-prompt', title: 'One Prompt', poster: 'one-prompt/look.png' },
+      /* not well formed */
+      { ...hosted('no-title'), title: ' ' },
+      { ...hosted('no-digest'), hosted: {} },
+      { ...hosted('bad-owner'), owner: 'Mira' },
+      hosted('Bad Name'),
     ],
   });
-  assert.deepEqual(examples, [
-    {
-      id: 'one-prompt', title: 'One Prompt', description: 'Every frame is code.', duration: 89,
-      poster: 'https://raw.githubusercontent.com/openfilm/examples/main/one-prompt/look.png',
-      video: 'https://raw.githubusercontent.com/openfilm/examples/main/one-prompt/preview.mp4',
-      url: 'https://github.com/openfilm/examples/tree/main/one-prompt',
-      category: 'music', segments: [{ title: 'S1-Open', from: 0, to: 12 }], owner: 'openfilm',
-    },
-    { id: 'abs', title: 'Abs', description: '', duration: 12, poster: 'https://example.com/p.png', video: null, url: 'https://github.com/openfilm/examples/tree/main/abs', category: null, segments: [], owner: 'openfilm' },
-  ]);
-  /* another repository: named by the index, or the one it is read from */
-  assert.equal(readExamples({ repo: 'https://github.com/a/b', branch: 'dev', examples: [{ folder: 'x', title: 'X' }] })[0].url, 'https://github.com/a/b/tree/dev/x');
-  assert.equal(readExamples({ examples: [{ folder: 'x', title: 'X' }] }, 'https://raw.githubusercontent.com/c/d/trunk/examples.json')[0].url, 'https://github.com/c/d/tree/trunk/x');
+  assert.deepEqual(examples, [{
+    id: 'mira.rain-night', title: 'Rain night', description: 'Rain on a window.', poster: `${hostedAddress('mira', 'rain-night')}/poster`,
+    video: playback.preview, duration: 89, url: hostedAddress('mira', 'rain-night', manifest), category: 'music', segments: [], owner: 'mira', shared: true,
+    contents: { parts: ['edit', 'canvas'], files: 12, bytes: 3456 }, playback,
+  }]);
   assert.deepEqual(readExamples(null), []);
   assert.deepEqual(readExamples({ examples: 'no' }), []);
-});
-
-test('the Community\'s listings: each in its publisher\'s repository, its posters at the commit listed, its folder from main', () => {
-  const commit = 'a'.repeat(40);
-  const [one, ...rest] = readExamples({
-    examples: [
-      { name: 'city-walk', owner: 'ana', repo: 'https://github.com/ana/films', path: 'walks/city', commit, title: 'City walk', poster: 'look.jpg', duration: '0:42', category: 'vlog' },
-      { name: 'no-commit', owner: 'ana', repo: 'https://github.com/ana/films', path: 'x', commit: 'main', title: 'No' },
-      { name: 'elsewhere', owner: 'ana', repo: 'https://gitlab.com/ana/films', path: 'x', commit, title: 'No' },
-      { name: 'escape', owner: 'ana', repo: 'https://github.com/ana/films', path: '../x', commit, title: 'No' },
-    ],
-  }, 'https://index.test/index.json');
-  assert.equal(rest.length, 0, 'not well formed: left out');
-  assert.deepEqual(one, {
-    id: 'city-walk', title: 'City walk', description: '', duration: 42, category: 'vlog', segments: [], owner: 'ana', video: null,
-    poster: `https://raw.githubusercontent.com/ana/films/${commit}/walks/city/look.jpg`,
-    url: 'https://github.com/ana/films/tree/main/walks/city',
-  });
-});
-
-test('a listing without a path: the top of its own repository', () => {
-  const commit = 'b'.repeat(40);
-  const [one] = readExamples({ examples: [{ name: 'dot-lab', repo: 'https://github.com/ana/dot-lab', commit, title: 'Dot Lab', poster: 'look.jpg' }] }, 'https://index.test/index.json');
-  assert.equal(one.url, 'https://github.com/ana/dot-lab/tree/main');
-  assert.equal(one.poster, `https://raw.githubusercontent.com/ana/dot-lab/${commit}/look.jpg`);
 });
 
 test('news: those of today, newest first, English always there; a link is https or a line of the Community, a picture https', () => {
@@ -81,18 +65,13 @@ test('news: those of today, newest first, English always there; a link is https 
 
 test('the index read once gives both the examples and the news', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'of-news-')), 'index.json');
-  writeFileSync(file, JSON.stringify({ examples: [{ folder: 'one', title: 'One' }], news: [{ id: 'n', title: { en: 'N' }, from: '2026-01-01' }] }));
-  assert.equal((await listExamples({ source: file }))[0].id, 'one');
+  writeFileSync(file, JSON.stringify({ examples: [hosted('one')], news: [{ id: 'n', title: { en: 'N' }, from: '2026-01-01' }] }));
+  assert.equal((await listExamples({ source: file }))[0].id, 'openfilm.one');
   assert.deepEqual((await listNews({ source: file, today: '2026-11-17' })).map((n) => n.id), ['n']);
 });
 
 test('featured: the shelves a maintainer picked, each thing by its kind and the id OpenFilm knows it by', () => {
-  const sha = 'a'.repeat(64);
   const featured = readFeatured({
-    examples: [
-      { name: 'one-prompt', owner: 'openfilm', repo: 'https://github.com/openfilm/examples', path: 'one-prompt', commit: 'b'.repeat(40), title: 'One Prompt' },
-      { name: 'rain-night', owner: 'mira', via: 'openfilm', title: 'Rain', hosted: { manifest: sha } },
-    ],
     featured: {
       shelves: [
         { id: 'start-here', title: { en: 'Start here', 'zh-CN': '从这里开始', 'not a language': 'no' }, text: { en: 'Films to open as your own.' },
@@ -110,15 +89,15 @@ test('featured: the shelves a maintainer picked, each thing by its kind and the 
   assert.deepEqual(featured, {
     shelves: [
       { id: 'start-here', title: { en: 'Start here', 'zh-CN': '从这里开始' }, text: { en: 'Films to open as your own.' }, items: [
-        /* an example by its id here: its name, or its account and its name when it was shared from OpenFilm */
-        { kind: 'example', id: 'one-prompt' }, { kind: 'example', id: 'mira.rain-night' }, { kind: 'skill', id: 'openfilm/replicate' },
+        /* an example by its id here: its account and its name */
+        { kind: 'example', id: 'openfilm.one-prompt' }, { kind: 'example', id: 'mira.rain-night' }, { kind: 'skill', id: 'openfilm/replicate' },
         { kind: 'pack', id: 'mira/dot-loops' }, { kind: 'asset', id: 'media/dot-sunset' },
       ] },
       { id: 'plain', title: { en: 'Plain' }, text: {}, items: [{ kind: 'skill', id: 'someone/board' }] },
     ],
     makers: ['mira', 'some-one'],
   });
-  /* an index without shelves (one from before them, the copy OpenFilm came with), or none at all: no shelves */
+  /* an index without shelves, or none at all: no shelves */
   assert.deepEqual(readFeatured({ examples: [] }), { shelves: [], makers: [] });
   assert.deepEqual(readFeatured({ featured: { shelves: 'all' } }), { shelves: [], makers: [] });
   assert.deepEqual(readFeatured(null), { shelves: [], makers: [] });
@@ -130,8 +109,8 @@ test('featured: the shelves a maintainer picked, each thing by its kind and the 
 test('the index read once gives the shelves too; one that cannot be read gives none', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-featured-'));
   const file = join(dir, 'index.json');
-  writeFileSync(file, JSON.stringify({ examples: [{ folder: 'one', title: 'One' }], featured: { shelves: [{ id: 'picks', title: { en: 'Picks' }, items: ['example:openfilm/one'] }], makers: ['openfilm'] } }));
-  assert.deepEqual(await listFeatured({ source: file }), { shelves: [{ id: 'picks', title: { en: 'Picks' }, text: {}, items: [{ kind: 'example', id: 'one' }] }], makers: ['openfilm'] });
+  writeFileSync(file, JSON.stringify({ examples: [hosted('one')], featured: { shelves: [{ id: 'picks', title: { en: 'Picks' }, items: ['example:openfilm/one'] }], makers: ['openfilm'] } }));
+  assert.deepEqual(await listFeatured({ source: file }), { shelves: [{ id: 'picks', title: { en: 'Picks' }, text: {}, items: [{ kind: 'example', id: 'openfilm.one' }] }], makers: ['openfilm'] });
   assert.deepEqual(await listFeatured({ source: join(dir, 'missing.json') }), { shelves: [], makers: [] });
 });
 
@@ -145,8 +124,8 @@ test('a duration is seconds or m:ss', () => {
 
 test('the index from a file on this computer, or from an address; one that cannot be read is no examples', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'of-examples-')), 'examples.json');
-  writeFileSync(file, JSON.stringify({ examples: [{ folder: 'one-prompt', title: 'One Prompt' }] }));
-  assert.equal((await listExamples({ source: file }))[0].id, 'one-prompt');
+  writeFileSync(file, JSON.stringify({ examples: [hosted('one-prompt')] }));
+  assert.equal((await listExamples({ source: file }))[0].id, 'openfilm.one-prompt');
   assert.deepEqual(await listExamples({ source: `${file}.missing` }), []);
   const offline = /** @type {typeof fetch} */ (async () => { throw new Error('offline'); });
   assert.deepEqual(await listExamples({ source: 'https://example.test/a.json', fetchImpl: offline }), []);
@@ -154,43 +133,33 @@ test('the index from a file on this computer, or from an address; one that canno
   assert.deepEqual(await listExamples({ source: 'https://example.test/b.json', fetchImpl: notFound }), []);
 });
 
-test('an example\'s folder: beside a local index, or fetched into the cache and kept a day', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync, existsSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
+test('an example\'s folder: fetched from OpenFilm\'s service into the cache and kept a day; one not listed is none', async () => {
   const { exampleFolder } = await import('../../../packages/openfilm/studio/server/examples.mjs');
   const root = mkdtempSync(join(tmpdir(), 'of-example-'));
-  mkdirSync(join(root, 'intro'));
-  writeFileSync(join(root, 'intro', 'film.html'), '<!doctype html>');
-  writeFileSync(join(root, 'examples.json'), JSON.stringify({ examples: [{ folder: 'intro', title: 'Intro' }] }));
-  const fetchFolder = async () => { throw new Error('not fetched'); };
-  assert.equal(await exampleFolder('intro', { home: root, source: join(root, 'examples.json'), fetchFolder }), join(root, 'intro'));
-  await assert.rejects(exampleFolder('../intro', { home: root, source: join(root, 'examples.json'), fetchFolder }), /no such example/);
-  /* from a repository: fetched once, then the copy kept */
-  let fetched = 0;
   const index = 'https://index.test/examples.json';
-  const fetchImpl = async () => ({ ok: true, json: async () => ({ repo: 'https://github.com/a/b', examples: [{ folder: 'intro', title: 'Intro' }] }) });
+  const fetchImpl = /** @type {any} */ (async () => ({ ok: true, json: async () => ({ examples: [hosted('intro')] }) }));
   await listExamples({ source: index, fetchImpl });
-  const fromRepo = async (url, into) => { fetched++; assert.equal(url, 'https://github.com/a/b/tree/main/intro'); const d = join(into, 'intro'); mkdirSync(d); writeFileSync(join(d, 'film.html'), 'x'); return d; };
+  let fetched = 0;
+  const fromService = async (/** @type {string} */ url, /** @type {string} */ into) => {
+    fetched++;
+    assert.equal(url, hostedAddress('openfilm', 'intro', 'b'.repeat(64)));
+    const d = join(into, 'intro');
+    mkdirSync(d);
+    writeFileSync(join(d, 'film.html'), 'x');
+    return d;
+  };
   const home = join(root, 'home');
-  const dir = await exampleFolder('intro', { home, source: index, fetchFolder: fromRepo });
-  assert.equal(dir, join(home, 'cache', 'examples', 'intro'));
+  const dir = await exampleFolder('openfilm.intro', { home, source: index, fetchFolder: fromService });
+  assert.equal(dir, join(home, 'cache', 'examples', 'openfilm.intro'));
   assert.ok(existsSync(join(dir, 'film.html')));
-  await exampleFolder('intro', { home, source: index, fetchFolder: fromRepo });
+  await exampleFolder('openfilm.intro', { home, source: index, fetchFolder: fromService });
   assert.equal(fetched, 1, 'kept');
-  await exampleFolder('intro', { home, source: index, fetchFolder: fromRepo, now: () => Date.now() + 2 * 24 * 3600 * 1000 });
+  await exampleFolder('openfilm.intro', { home, source: index, fetchFolder: fromService, now: () => Date.now() + 2 * 24 * 3600 * 1000 });
   assert.equal(fetched, 2, 'a day on: fetched again');
+  await assert.rejects(exampleFolder('../intro', { home, source: index, fetchFolder: fromService }), /no such example/);
+  await assert.rejects(exampleFolder('openfilm.other', { home, source: index, fetchFolder: fromService }), /no such example/);
+  assert.equal(fetched, 2);
 });
-
-/** a film shared in the Community, as its index lists one */
-const hosted = (/** @type {string} */ name) => ({ kind: 'example', name, owner: 'openfilm', via: 'openfilm', title: name, duration: 60, hosted: { manifest: 'b'.repeat(64) } });
-/** a home whose Studio read the Community's index before, listing these films */
-function homeThatRead(/** @type {string[]} */ films) {
-  const home = mkdtempSync(join(tmpdir(), 'of-examples-home-'));
-  mkdirSync(join(home, 'cache'));
-  writeFileSync(join(home, 'cache', 'examples-index.json'), JSON.stringify({ version: 1, skills: [], examples: films.map(hosted) }));
-  return home;
-}
 
 test('the Community\'s index read last shows at once, while OpenFilm\'s service is asked; what it says then is kept for the next start', async () => {
   /* a module of its own: no other test's read in its cache */
