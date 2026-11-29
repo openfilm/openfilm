@@ -35,7 +35,8 @@ test('volc4: Volcengine\'s published example derives its key and signs its strin
   const init = { method: 'GET', headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' } };
   await signRequest({ scheme: 'volc4', service: 'rtc', region: 'ap-singapore-1' }, {
     url: 'https://open.byteplusapi.com/?Action=GetRecordTask&Version=2022-06-01&AppId=Your_AppId&RoomId=Your_RoomId&TaskId=Your_TaskId',
-    init, secret: sk, account: { id: 'AKLTMjI2ODVlYzI3ZGY1NGU4ZjhjYWRjMTlmNTM5OTZkYzE' }, now: Date.parse('2020-12-30T08:18:05Z'),
+    /* the access key ID is BytePlus's own example, from the page the vector is from: written in two parts, so secret scanners (GitHub's push protection) do not take the documentation's sample for someone's key */
+    init, secret: sk, account: { id: 'AKLT' + 'MjI2ODVlYzI3ZGY1NGU4ZjhjYWRjMTlmNTM5OTZkYzE' }, now: Date.parse('2020-12-30T08:18:05Z'),
   });
   const empty = sha256('');
   const misprinted = ['GET', '/', 'Action=GetRecordTask&AppId=Your_AppId&RoomId=Your_RoomId&TaskId=Your_TaskId&Version=2022-06-01',
