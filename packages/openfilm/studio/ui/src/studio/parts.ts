@@ -31,7 +31,7 @@ export interface Parts {
   'settings': React.ComponentType;
   'drawer.captions': React.ComponentType<{ actions: unknown; source: string }>;
   'drawer.covers': React.ComponentType<{ actions: unknown; category: 'cover' | 'coverPicture'; line: string }>;
-  'library.textSample': React.ComponentType<{ vars?: Record<string, string>; lang: string; words?: string }>;
+  'library.textSample': React.ComponentType<{ vars?: Record<string, string>; lang: string; words?: string; /** a text motion's variables, played on the words while `playing` */ moving?: Record<string, string>; playing?: boolean }>;
   'library.lookFilter': (item: { id: string; grade?: unknown }) => string | undefined;
   'library.onPicture': React.ComponentType<{ item: unknown; picture?: string; playing: boolean; live?: boolean; blur?: number; onEnded?: () => void }>;
   'project.create': () => Record<string, unknown>;

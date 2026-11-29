@@ -1,0 +1,73 @@
+/* The Community's assets as places of their own (CommunityAssets.tsx): the assets' page, a kind's page, a pack's card,
+   sounds and music as rows. Sizes as the Community's home has them (CommunityHome.module.css): 17px shelf names, 12px
+   between cards' rows of words. */
+
+/* a pack's face: four of its things, each whole in its quarter, a hair between them */
+.face { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1px; background: color-mix(in srgb, var(--text) 10%, var(--bg-field)); }
+.face > span { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-field); }
+
+/* a pack's card, one shape wherever it is listed */
+.packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 22px 16px; }
+.pack { min-width: 0; cursor: pointer; outline: none; }
+.packFace { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); transition: transform .2s ease, box-shadow .2s ease; }
+.packFace::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); pointer-events: none; }
+.pack:hover .packFace { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0, 0, 0, .28); }
+.pack:focus-visible .packFace { box-shadow: 0 0 0 2px var(--accent); }
+.newer { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 2px 8px; border-radius: 999px; background: var(--text); color: var(--bg-raised); font-size: 11px; font-weight: 650; }
+.packFoot { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-width: 0; }
+.packWords { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.packWords b { overflow: hidden; color: var(--text); font-size: 14px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.packWords span { overflow: hidden; color: var(--text-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the assets' page: its kinds, each the way to its page */
+.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.kinds button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 10px; color: var(--text); font-size: 13.5px; font-weight: 500; transition: background .15s ease, border-color .15s ease; }
+.kinds button:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: var(--bg-hover); }
+.kinds button svg { color: var(--text-muted); }
+
+/* a part of a page: its name (the way to all of it), how many, what it holds */
+.part { margin-top: 36px; }
+.part > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.part h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; line-height: 24px; }
+.part h2 button { display: inline-flex; align-items: center; gap: 6px; border-radius: 4px; }
+.part h2 button span { color: var(--text-muted); font-size: 19px; font-weight: 400; line-height: 1; transition: transform .15s ease; }
+.part h2 button:hover span { transform: translateX(2px); color: var(--text); }
+.part h2 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.part > header small { color: var(--text-faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* a kind's sections */
+.sections { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.sections button { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 9px; color: var(--text); font-size: 13px; transition: background .15s ease, border-color .15s ease; }
+.sections button:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.sections button[aria-selected='true'] { border-color: color-mix(in srgb, var(--text) 32%, transparent); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.sections button small { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sections button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* a kind's things: found, of a pack, sorted */
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.find { display: flex; align-items: center; gap: 8px; width: min(100%, 280px); height: 34px; padding: 0 11px; border-radius: 9px; background: var(--bg-field); color: var(--text-faint); }
+.find:focus-within { box-shadow: 0 0 0 1px var(--accent); }
+.find input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: 13px; outline: none; }
+.find input::placeholder { color: var(--text-faint); }
+.none { margin: 8px 0 0; color: var(--text-muted); font-size: 13.5px; }
+
+/* sounds and music, a row each */
+.audio { display: flex; flex-direction: column; gap: 2px; }
+.row { display: grid; grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 2fr) 52px auto; align-items: center; gap: 14px; min-height: 60px; padding: 6px 10px; border-radius: 10px; transition: background .15s ease; }
+.rowMusic { grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 2fr) 52px 70px auto; }
+.row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.rowOn, .rowOn:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.rowPlay { display: block; border-radius: 8px; }
+.rowPlay:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rowWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: start; }
+.rowWords b { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.rowWords b.lit { color: var(--accent); }
+.rowWords span { overflow: hidden; color: var(--text-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.rowWave { display: block; min-width: 0; cursor: pointer; }
+.rowFact { color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rowSave { justify-self: end; }
+.player { position: sticky; bottom: 0; z-index: 10; margin-top: 14px; overflow: hidden; border-radius: 12px; background: var(--dialog-main); box-shadow: 0 -8px 24px rgba(0, 0, 0, .25), 0 0 0 1px var(--border); }
+@media (max-width: 760px) {
+  .row, .rowMusic { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .rowWave, .rowFact { display: none; }
+}

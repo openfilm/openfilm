@@ -1,0 +1,374 @@
+/**
+ * The Community's assets as places of their own (River, 2026-11-29: the assets' redesign, step 1). What one looks for is
+ * a thing (an arrow sticker, a whoosh, a warm piece of music), not a pack, so a kind's page shows every one of its
+ * things, as CapCut's panels, Envato and Flaticon do; a pack is where a thing comes from and what is saved.
+ *
+ *   AssetsPlace  the assets' page: its kinds, the packs (those not saved yet first), then a row of each kind's things
+ *   KindPlace    a kind's page: its sections as chips (its packs' sections, by name), its packs, then all its things,
+ *                searched, by pack, sorted, a page at a time
+ *   PackCard     a pack wherever it is listed: 16:9, its own picture or four of its things, its name, whose, how many,
+ *                Save or saved
+ *   AudioRows    sounds and music, a row each: heard on a click, its waveform played through and pointed into, its pack
+ *                and section, its length (and tempo), Save or saved
+ *
+ * What it is to save a pack, open one or open a thing is the Community pane's (library/PluginsPane), handed in.
+ */
+import * as React from 'react';
+import { Search } from 'lucide-react';
+import { useT, type Language } from '@/i18n';
+import { fetchLibraryItem, isLibraryItemReady, libraryUrl, makerName, nameOf, packItems, packOf, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
+import { KindIcon, type FeatureKind } from '../feature-kinds';
+import { MenuSelect } from '../MenuSelect';
+import { MiniPlayer, Tile, usePlayer, Wave } from './AudioList';
+import { AddButton, ASSET_GRID, AssetCover, AssetTile, CoverPicture, InMark, KindCover, opener, Own, shapeOf } from './CommunityViews';
+import { Pager } from './Store';
+import { GhostPacks, GhostThings } from './StorePlaceholders';
+import styles from './CommunityAssets.module.css';
+
+/** What the Community pane does for these places: saving and opening a pack, opening a thing among others. */
+export interface AssetsHands {
+  lang: Language;
+  /** saved into the Library */
+  packIn: (pack: LibraryPack) => boolean;
+  /** saved, and the Community has a newer version */
+  packNewer: (pack: LibraryPack) => boolean;
+  onSave: (pack: LibraryPack) => void;
+  onPack: (pack: LibraryPack) => void;
+  /** a thing opened large over the page, among `list` (stepped through by arrows) */
+  onItem: (list: readonly LibraryItem[], at: number) => void;
+  kindName: (kind: FeatureKind) => string;
+  /** how many saved it, as the Community counts (null: not known) */
+  saves: (pack: LibraryPack) => number | null;
+}
+
+/** A length as a player says it: 0:30, 1:00 (a sound under ten seconds in tenths: 0.3 s, as a sound's list says it). */
+const clock = (ms: number) => { const sec = Math.max(1, Math.round(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+
+/** A piece of music's tempo, as the Community lists it (the library's item type does not name it yet). */
+const bpmOf = (it: LibraryItem): number | undefined => (it as LibraryItem & { bpm?: number }).bpm;
+
+/** How many a pack holds, in its kind's words (698 首音乐, 42 个音效, 61 个). */
+function useCount() {
+  const t = useT();
+  return (cat: string, n: number) => {
+    const key = `assetDrawer.packCount_${cat}`;
+    const said = t(key);
+    return (said === key ? t('assetDrawer.countItems') : said).replace('{n}', n.toLocaleString());
+  };
+}
+
+/** The Community's packs of a kind, as listed (none taken out of it). */
+const packsOfKind = (packs: readonly LibraryPack[], kind: FeatureKind) => packs.filter((p) => !p.retired && (p.cats as readonly string[]).includes(kind));
+
+/** A kind's things: those of its packs, in the packs' order, and those listed alone. */
+function thingsOfKind(library: ReturnType<typeof useLibraryIndex>, packs: readonly LibraryPack[], kind: FeatureKind): LibraryItem[] {
+  const seen = new Set<string>();
+  const out: LibraryItem[] = [];
+  for (const pack of packs) for (const it of packItems(library, pack)) if (it.cat === kind && !seen.has(it.id)) { seen.add(it.id); out.push(it); }
+  return out;
+}
+
+/** Some of a list, taken in turns from each of its groups (a pack's sections, a kind's packs), so a row shows the range. */
+function inTurns<T>(groups: readonly (readonly T[])[], n: number): T[] {
+  const out: T[] = [];
+  const taken = new Set<T>();
+  for (let i = 0; out.length < n && groups.some((g) => i < g.length); i += 1) {
+    for (const g of groups) if (i < g.length && out.length < n && !taken.has(g[i]!)) { taken.add(g[i]!); out.push(g[i]!); }
+  }
+  return out;
+}
+
+/**
+ * A pack's face, 16:9: its own picture, else four of its things, one from each of its sections first, each whole in its
+ * quarter (stickers whole on the field, moving pictures and covers in 16:9); sounds with no picture a waveform of its own.
+ */
+export function PackFace({ pack, lang }: { pack: LibraryPack; lang: Language }) {
+  const library = useLibraryIndex();
+  const cat = pack.cats[0] ?? '';
+  if (pack.cover) return <CoverPicture src={libraryUrl(pack.cover)} cat={cat} />;
+  const things = packItems(library, pack);
+  const shape = shapeOf(cat);
+  const bySection = (pack.sections ?? []).map((s) => things.filter((it) => s.items.includes(it.id)));
+  const four = inTurns(bySection.some((g) => g.length) ? [...bySection, things] : [things], 4);
+  if (shape === 'sound' && !four.some((it) => it.cover)) return <KindCover cat={cat} seed={pack.id} />;
+  if (four.length < 4) return four[0] ? <AssetCover item={four[0]} lang={lang} frame={16 / 9} /> : <KindCover cat={cat} seed={pack.id} />;
+  return (
+    <span className={styles.face} data-pack-face={shape}>
+      {four.map((it) => <span key={it.id}><AssetCover item={it} lang={lang} frame={16 / 9} /></span>)}
+    </span>
+  );
+}
+
+/** A pack wherever one is listed, always the same card: its face, its name, whose and how many; Save, or said saved. */
+export function PackCard({ pack, hands }: { pack: LibraryPack; hands: AssetsHands }) {
+  const t = useT();
+  const count = useCount();
+  const cat = pack.cats[0] ?? '';
+  const name = nameOf(pack.name, hands.lang);
+  const by = pack.by ? makerName(pack.by) : 'OpenFilm';
+  return (
+    <div {...opener(() => hands.onPack(pack))} className={styles.pack} data-pack-card={pack.id} aria-label={name}>
+      <div className={styles.packFace}>
+        <PackFace pack={pack} lang={hands.lang} />
+        {hands.packNewer(pack) ? <span className={styles.newer}>{t('assetDrawer.packNewer')}</span> : null}
+      </div>
+      <div className={styles.packFoot}>
+        <div className={styles.packWords}>
+          <b title={name}>{name}</b>
+          <span>{by} · {count(cat, pack.count)}</span>
+        </div>
+        <Own className="shrink-0">{hands.packIn(pack) ? <InMark label={t('assetDrawer.stateGot')} />
+          : <AddButton label={t('assetDrawer.getNamed').replace('{name}', name)} onClick={() => hands.onSave(pack)} />}</Own>
+      </div>
+    </div>
+  );
+}
+
+/** Packs in a row of their cards, as many across as the page has room for. */
+export function PackCards({ packs, hands }: { packs: readonly LibraryPack[]; hands: AssetsHands }) {
+  return <div className={styles.packs}>{packs.map((p) => <PackCard key={p.id} pack={p} hands={hands} />)}</div>;
+}
+
+/**
+ * Sounds and music, a row each, as music libraries list them (Artlist, Epidemic Sound, Envato): its picture with the
+ * way to hear it, its name, its pack and its section (`inPack`: its section alone), its waveform lit as far as it has
+ * played and pointed into to go there, its length, a piece of music's tempo, its pack's Save. One plays at a time; the
+ * player bar is held at the foot of the page while one is chosen. The page's sounds are fetched a couple at a time as it
+ * opens, so a click is heard at once; music streams as it is fetched.
+ */
+export function AudioRows({ items, hands, inPack = false }: { items: readonly LibraryItem[]; hands: AssetsHands; inPack?: boolean }) {
+  const t = useT();
+  const count = useCount();
+  const library = useLibraryIndex();
+  const player = usePlayer<LibraryItem>(() => {});
+  const music = items.some((it) => it.cat === 'music');
+  const ids = items.filter((it) => it.cat === 'sound').map((it) => it.id).join('\n');
+  React.useEffect(() => {
+    let live = true;
+    const queue = ids ? ids.split('\n').filter((id) => !isLibraryItemReady(id)) : [];
+    const next = async (): Promise<void> => {
+      const id = queue.shift();
+      if (!id || !live) return;
+      await fetchLibraryItem(id);
+      return next();
+    };
+    for (let i = 0; i < 2; i += 1) void next();
+    return () => { live = false; };
+  }, [ids]);
+  React.useEffect(() => player.close, [player.close]);
+  const playing = player.item;
+  /* a press on the waveform: the one playing goes there; another starts */
+  const into = (it: LibraryItem, e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (playing?.id !== it.id || !player.duration) { player.toggle(it); return; }
+    const box = e.currentTarget.getBoundingClientRect();
+    player.seek(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * player.duration);
+  };
+  return (
+    <div className={styles.audio} data-audio-rows={music ? 'music' : 'sound'}>
+      {items.map((it) => {
+        const mine = playing?.id === it.id;
+        const busy = mine && (player.playing || player.loading);
+        const name = nameOf(it.name, hands.lang);
+        const pack = packOf(library, it);
+        const section = pack?.sections?.find((s) => s.items.includes(it.id));
+        const from = [inPack ? null : pack ? nameOf(pack.name, hands.lang) : null, section ? nameOf(section.name, hands.lang) : null].filter(Boolean).join(' · ');
+        const length = it.durationMs ? (it.cat === 'music' || it.durationMs >= 10_000 ? clock(it.durationMs) : t('assetDrawer.seconds').replace('{s}', String(Math.round(it.durationMs / 100) / 10))) : '';
+        return (
+          <div key={it.id} className={`${styles.row} ${mine ? styles.rowOn : ''} ${music ? styles.rowMusic : ''}`} data-library-audio={it.id} data-audio-preview={mine ? player.status : undefined}>
+            <button type="button" className={`group ${styles.rowPlay}`} onClick={() => player.toggle(it)} aria-label={name} aria-pressed={mine && player.playing}>
+              <Tile item={it} playing={busy} loading={mine && player.loading} size={44} cover={it.cat === 'music'} />
+            </button>
+            <button type="button" className={styles.rowWords} onClick={() => player.toggle(it)} tabIndex={-1}>
+              <b className={mine ? styles.lit : ''}>{name}</b>
+              {from ? <span>{from}</span> : null}
+            </button>
+            <span className={styles.rowWave} onClick={(e) => into(it, e)} aria-hidden>
+              <Wave item={it} played={mine && player.duration ? player.time / player.duration : 0} className="h-7" />
+            </span>
+            <span className={styles.rowFact}>{length}</span>
+            {music ? <span className={styles.rowFact}>{bpmOf(it) ? t('communityAssets.bpm').replace('{n}', String(bpmOf(it))) : ''}</span> : null}
+            {pack ? (
+              <Own className={styles.rowSave}>{hands.packIn(pack) ? <InMark label={t('assetDrawer.stateGot')} />
+                : <AddButton label={t('communityAssets.savePack').replace('{name}', nameOf(pack.name, hands.lang)).replace('{n}', count(pack.cats[0] ?? '', pack.count))} onClick={() => hands.onSave(pack)} />}</Own>
+            ) : <span />}
+          </div>
+        );
+      })}
+      {playing ? (
+        <div className={styles.player}>
+          <MiniPlayer target={null} player={player} name={nameOf(playing.name, hands.lang)} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A part of a page, as the Community's home has its shelves: its name (the way to all of it), how many, what it holds. */
+function Part({ title, count, onAll, children, data }: { title: string; count?: string; onAll?: () => void; children: React.ReactNode; data?: string }) {
+  return (
+    <section className={styles.part} data-assets-part={data ?? title}>
+      <header>
+        <h2>{onAll ? <button type="button" onClick={onAll}>{title}<span aria-hidden>›</span></button> : title}</h2>
+        {count ? <small>{count}</small> : null}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** A kind's things in their shape: sounds and music in rows, the rest in a grid of tiles. */
+function Things({ items, all, from, hands, fromPack = true }: { items: readonly LibraryItem[]; all: readonly LibraryItem[]; from: number; hands: AssetsHands; fromPack?: boolean }) {
+  const library = useLibraryIndex();
+  const shape = shapeOf(items[0]?.cat ?? '');
+  if (shape === 'sound') return <AudioRows items={items} hands={hands} />;
+  return (
+    <div className={ASSET_GRID[shape]}>
+      {items.map((it, i) => {
+        const pack = packOf(library, it);
+        return <AssetTile key={it.id} item={it} lang={hands.lang} onOpen={() => hands.onItem(all, from + i)} maker={false}
+          {...(fromPack && pack ? { from: nameOf(pack.name, hands.lang) } : {})} saved={pack ? hands.packIn(pack) : false} />;
+      })}
+    </div>
+  );
+}
+
+/** How many of a kind's things a row of the assets' page shows: more where they are small. */
+const ROW: Record<ReturnType<typeof shapeOf>, number> = { sticker: 8, video: 4, words: 4, sound: 3 };
+
+/**
+ * The assets' page: its kinds (each the way to its page), the packs (those not saved yet first: the ones to find), then
+ * each kind that has some, a row of its things, taken in turns from its packs. Searched: the packs and things whose
+ * names or tags have the words.
+ */
+export function AssetsPlace({ hands, kinds, query, onKind }: { hands: AssetsHands; kinds: readonly FeatureKind[]; query: string; onKind: (kind: FeatureKind) => void }) {
+  const t = useT();
+  const library = useLibraryIndex();
+  const all = (library?.packs ?? []).filter((p) => !p.retired && !p.lone);
+  const words = query.trim().toLowerCase();
+  const said = (it: { name: Record<string, string | undefined>; tags?: readonly string[] | undefined }) => !words || [...Object.values(it.name), ...(it.tags ?? [])].some((w) => typeof w === 'string' && w.toLowerCase().includes(words));
+  const packs = all.filter((p) => said(p) || (p.by ?? '').toLowerCase().includes(words))
+    .sort((a, b) => Number(hands.packIn(a)) - Number(hands.packIn(b)) || (hands.saves(b) ?? 0) - (hands.saves(a) ?? 0));
+  const rows = kinds.map((kind) => {
+    const of = packsOfKind(all, kind);
+    const things = thingsOfKind(library, of, kind).filter(said);
+    const groups = of.map((p) => things.filter((it) => packOf(library, it)?.id === p.id));
+    return { kind, count: things.length, shown: inTurns(groups, ROW[shapeOf(kind)]) };
+  }).filter((r) => r.shown.length);
+  return (
+    <div data-assets-place="">
+      {words ? null : (
+        <nav className={styles.kinds} aria-label={t('communityAssets.title')}>
+          {kinds.map((k) => <button key={k} type="button" onClick={() => onKind(k)} data-assets-kind={k}><KindIcon kind={k} size={16} />{hands.kindName(k)}</button>)}
+        </nav>
+      )}
+      {packs.length ? (
+        <Part title={t('communityAssets.packs')} data="packs">
+          <PackCards packs={packs.slice(0, words ? 8 : 4)} hands={hands} />
+        </Part>
+      ) : null}
+      {rows.map((r) => (
+        <Part key={r.kind} title={hands.kindName(r.kind)} count={t('assetDrawer.countItems').replace('{n}', r.count.toLocaleString())} onAll={() => onKind(r.kind)} data={r.kind}>
+          <Things items={r.shown} all={r.shown} from={0} hands={hands} />
+        </Part>
+      ))}
+      {words && !packs.length && !rows.length ? <p className={styles.none}>{t('communityAssets.noMatch')}</p> : null}
+    </div>
+  );
+}
+
+/** How a kind's things are put in order: as the Community lists them, or the most saved packs' first. */
+type Order = 'picks' | 'saved';
+
+/** How many of a kind's things a page shows: small squares more, a list of sounds fewer. */
+const PAGE: Record<ReturnType<typeof shapeOf>, number> = { sticker: 120, video: 48, words: 48, sound: 50 };
+
+/**
+ * A kind's page: its sections as chips (its packs' sections, one chip for a name two packs share), its packs, then every
+ * one of its things: searched, of one pack or all, sorted, a page at a time, each opening among all that are found. A
+ * kind with nothing yet: its packs and things drawn empty, in its own shape.
+ */
+export function KindPlace({ kind, hands, query }: { kind: FeatureKind; hands: AssetsHands; query: string }) {
+  const t = useT();
+  const library = useLibraryIndex();
+  const packs = packsOfKind((library?.packs ?? []).filter((p) => !p.lone), kind);
+  const things = React.useMemo(() => thingsOfKind(library, packs, kind), [library, packs, kind]);
+  const shape = shapeOf(kind);
+  /* its sections by name, as the person reads them: one chip for 光效 though two packs each have one */
+  const sections = React.useMemo(() => {
+    const byName = new Map<string, Set<string>>();
+    for (const p of packs) for (const s of p.sections ?? []) {
+      const name = nameOf(s.name, hands.lang).trim();
+      if (!name) continue;
+      const ids = byName.get(name) ?? new Set<string>();
+      for (const id of s.items) ids.add(id);
+      byName.set(name, ids);
+    }
+    const held = new Set(things.map((it) => it.id));
+    return [...byName].map(([name, ids]) => ({ name, ids: new Set([...ids].filter((id) => held.has(id))) })).filter((s) => s.ids.size);
+  }, [packs, things, hands.lang]);
+  const [section, setSection] = React.useState<string | null>(null);
+  const [pack, setPack] = React.useState<string>('');
+  const [words, setWords] = React.useState('');
+  const [order, setOrder] = React.useState<Order>('picks');
+  const [page, setPage] = React.useState(0);
+  const top = React.useRef<HTMLDivElement>(null);
+  const asked = `${words} ${query}`.trim().toLowerCase();
+  const ids = section ? sections.find((s) => s.name === section)?.ids : undefined;
+  const packId = (it: LibraryItem) => packOf(library, it)?.id ?? '';
+  const found = things.filter((it) => (!ids || ids.has(it.id)) && (!pack || packId(it) === pack)
+    && (!asked || asked.split(/\s+/).every((w) => [...Object.values(it.name), ...(it.tags ?? [])].some((x) => typeof x === 'string' && x.toLowerCase().includes(w)))));
+  const savesOf = new Map(packs.map((p) => [p.id, hands.saves(p) ?? 0]));
+  const shown = order === 'saved' ? [...found].sort((a, b) => (savesOf.get(packId(b)) ?? 0) - (savesOf.get(packId(a)) ?? 0)) : found;
+  const size = PAGE[shape];
+  const pages = Math.max(1, Math.ceil(shown.length / size));
+  const at = Math.min(page, pages - 1);
+  const go = (n: number) => { setPage(n); top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const kindName = hands.kindName(kind);
+  if (!packs.length) {
+    return (
+      <div data-kind-place={kind}>
+        <Part title={t('assetDrawer.packs')}><GhostPacks kind={kind} count={4} /></Part>
+        <Part title={t('assetDrawer.allItems')}><GhostThings kind={kind} count={shape === 'sound' ? 8 : shape === 'sticker' ? 14 : 8} /></Part>
+      </div>
+    );
+  }
+  const chip = (name: string | null, label: string, n: number) => (
+    <button key={name ?? ''} type="button" role="tab" aria-selected={section === name} onClick={() => { setSection(name); setPage(0); }} data-kind-section={name ?? ''}>
+      {label}<small>{n.toLocaleString()}</small>
+    </button>
+  );
+  return (
+    <div data-kind-place={kind}>
+      {sections.length > 1 ? (
+        <div role="tablist" aria-label={t('communityAssets.sections')} className={styles.sections}>
+          {[chip(null, t('assetDrawer.all'), things.length), ...sections.map((s) => chip(s.name, s.name, s.ids.size))]}
+        </div>
+      ) : null}
+      <Part title={t('assetDrawer.kindPacks').replaceAll('{kind}', kindName)} count={t('assetDrawer.countItems').replace('{n}', packs.length.toLocaleString())} data="packs">
+        <PackCards packs={packs} hands={hands} />
+      </Part>
+      <div ref={top} className="scroll-mt-4">
+        <Part title={t('communityAssets.allOfKind').replaceAll('{kind}', kindName)} count={t('assetDrawer.countItems').replace('{n}', found.length.toLocaleString())} data="things">
+          <div className={styles.tools}>
+            <label className={styles.find}>
+              <Search size={15} aria-hidden />
+              <input value={words} onChange={(e) => { setWords(e.target.value); setPage(0); }} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', kindName)}
+                aria-label={t('desktopNavigation.libSearchKind').replace('{name}', kindName)} spellCheck={false} data-kind-search="" />
+            </label>
+            {packs.length > 1 ? (
+              <MenuSelect label={t('assetDrawer.packs')} value={pack} size="md" block={false} menuWidth="content" onPick={(v) => { setPack(v); setPage(0); }}
+                groups={[{ choices: [{ value: '', label: t('desktopNavigation.libAllPacks') }, ...packs.map((p) => ({ value: p.id, label: nameOf(p.name, hands.lang) }))] }]} />
+            ) : null}
+            <span className="flex-1" />
+            <MenuSelect label={t('communityAssets.order')} value={order} size="md" block={false} menuWidth="content" onPick={(v) => { setOrder(v as Order); setPage(0); }}
+              groups={[{ choices: [{ value: 'picks', label: t('communityAssets.orderPicks') }, { value: 'saved', label: t('communityAssets.orderSaved') }] }]} />
+          </div>
+          {shown.length ? <Things items={shown.slice(at * size, at * size + size)} all={shown} from={at * size} hands={hands} fromPack={packs.length > 1} />
+            : <p className={styles.none}>{t('communityAssets.noMatch')}</p>}
+          <Pager page={at} pages={pages} onPage={go} />
+        </Part>
+      </div>
+    </div>
+  );
+}

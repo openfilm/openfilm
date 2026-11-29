@@ -16,6 +16,7 @@ import { ItemStage } from '../viewer/AssetViewer';
 import type { FeatureKind } from '../feature-kinds';
 import { KindIcon } from '../feature-kinds';
 import { MakerMark } from './CommunityHome';
+import { AssetCover, shapeOf } from './CommunityViews';
 import { MakerPicture, SideRows } from './WorkPage';
 import { ReportButton } from './ReportDialog';
 import { packEntry } from '@/lib/community-social';
@@ -42,8 +43,11 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose, step]);
+  const [ground, setGround] = React.useState<Ground>(readGround);
   if (!item) return null;
   const name = nameOf(item.name, lang);
+  /* the things it was opened among are of one pack (its page): the strip under it says so */
+  const samePack = items.length > 1 && items.every((it) => it.group === item.group);
   const pack = packOf(item);
   const got = pack ? packIn(pack) : false;
   const by = item.by ?? pack?.by;
@@ -67,13 +71,25 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
   return createPortal(
     <div className={styles.back} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} data-asset-detail={item.id}>
       <div role="dialog" aria-modal="true" aria-label={name} className={styles.panel}>
-        <div className={styles.stage}>
-          {items.length > 1 ? <span className={styles.count}>{at + 1} / {items.length}</span> : null}
-          <div className={styles.room}><Stage key={item.id} item={item} lang={lang} /></div>
-          {items.length > 1 ? <>
-            <button type="button" className={`${styles.arrow} ${styles.left}`} aria-label={t('assetDrawer.previous')} onClick={() => step(-1)}><ChevronLeft size={22} aria-hidden /></button>
-            <button type="button" className={`${styles.arrow} ${styles.right}`} aria-label={t('assetDrawer.next')} onClick={() => step(1)}><ChevronRight size={22} aria-hidden /></button>
-          </> : null}
+        <div className={styles.look}>
+          <div className={styles.stage}>
+            {items.length > 1 ? <span className={styles.count}>{at + 1} / {items.length}</span> : null}
+            {/* a sticker or a text drawn by its page: seen on a dark, a light or no ground (LottieFiles' backgrounds) */}
+            {drawnByPage(item) ? (
+              <div role="radiogroup" aria-label={t('communityAssets.backdrop')} className={styles.grounds}>
+                {GROUNDS.map((g) => (
+                  <button key={g} type="button" role="radio" aria-checked={ground === g} title={t(`communityAssets.bg${g[0]!.toUpperCase()}${g.slice(1)}`)} aria-label={t(`communityAssets.bg${g[0]!.toUpperCase()}${g.slice(1)}`)}
+                    onClick={() => { setGround(g); keepGround(g); }} data-ground-pick={g}><i data-ground={g} /></button>
+                ))}
+              </div>
+            ) : null}
+            <div className={styles.room}><Stage key={item.id} item={item} lang={lang} ground={ground} /></div>
+            {items.length > 1 ? <>
+              <button type="button" className={`${styles.arrow} ${styles.left}`} aria-label={t('assetDrawer.previous')} onClick={() => step(-1)}><ChevronLeft size={22} aria-hidden /></button>
+              <button type="button" className={`${styles.arrow} ${styles.right}`} aria-label={t('assetDrawer.next')} onClick={() => step(1)}><ChevronRight size={22} aria-hidden /></button>
+            </> : null}
+          </div>
+          {items.length > 1 ? <Strip items={items} at={at} lang={lang} onAt={onAt} label={samePack ? t('communityAssets.samePack') : null} /> : null}
         </div>
         <aside className={styles.side}>
           <header className={styles.head}>
@@ -131,7 +147,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
  * rest that moves or is a picture fills a 16:9 frame (its preview is a film's picture, drawn on one); a sound, a look
  * (before and after) and a text style as the viewer shows them (components/viewer ItemStage).
  */
-function Stage({ item, lang }: { item: LibraryItem; lang: Language }) {
+function Stage({ item, lang, ground }: { item: LibraryItem; lang: Language; ground: Ground }) {
   const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
   const [drawn, setDrawn] = React.useState(false);
   const seen = React.useRef<ResizeObserver | null>(null);
@@ -147,10 +163,10 @@ function Stage({ item, lang }: { item: LibraryItem; lang: Language }) {
   if (own) return <ItemStage item={item} lang={lang} />;
   /* a sticker or a text drawn by a page is drawn by that page, sharp and moving, its files fetched as it opens (got or not:
      Studio fetches a Community thing's files when they are asked for), its picture held in its place until then */
-  if (item.kind === 'page' && item.src && (item.cat === 'sticker' || item.cat === 'text')) {
+  if (drawnByPage(item)) {
     const box = size ? libraryBox({ ...item, fit: 0.6, low: false }, size) ?? { x: 0, y: 0, ...size } : null;
     return (
-      <div ref={measure} className={`${styles.frame} ${styles.ground}`} data-asset-stage="live">
+      <div ref={measure} className={`${styles.frame} ${styles.ground}`} data-asset-stage="live" data-ground={ground}>
         {/* its picture at once, where its page will draw it, until the page has drawn (a second or more the first time) */}
         {drawn || !box ? null : <Waiting item={item} box={box} />}
         {box ? <iframe title={nameOf(item.name, lang)} src={pageUrl(item)} tabIndex={-1} onLoad={() => window.setTimeout(() => setDrawn(true), 120)}
@@ -184,5 +200,44 @@ function Waiting({ item, box }: { item: LibraryItem; box: { x: number; y: number
     <span aria-hidden className={styles.waiting} style={{ ...place, overflow: 'hidden', mixBlendMode: 'lighten' }}>
       <img src={posterUrl(item)} alt="" style={{ position: 'absolute', left: -(at.x / 1600) * w, top: -(at.y / 900) * h, width: w, height: h, maxWidth: 'none' }} />
     </span>
+  );
+}
+
+/** A sticker or a text a page draws (its own page, live on the stage, its ground the person's to choose). */
+const drawnByPage = (item: LibraryItem) => item.kind === 'page' && Boolean(item.src) && (item.cat === 'sticker' || item.cat === 'text');
+
+/** The grounds a sticker is seen on: the stage's dark, a light one, none (a checkerboard), kept on this computer. */
+type Ground = 'dark' | 'light' | 'clear';
+const GROUNDS: readonly Ground[] = ['dark', 'light', 'clear'];
+const GROUND_KEY = 'openfilm.assetGround';
+function readGround(): Ground {
+  try { const g = localStorage.getItem(GROUND_KEY); return g === 'light' || g === 'clear' ? g : 'dark'; } catch { return 'dark'; }
+}
+function keepGround(g: Ground) { try { localStorage.setItem(GROUND_KEY, g); } catch { /* not kept: dark next time */ } }
+
+/**
+ * The things it was opened among, small in a strip under the stage (Flaticon's and Pinterest's "more of these"): the one
+ * shown marked and kept in view, a click shows another. A window of them around the one shown, so a pack of 1,587 draws
+ * some thirty.
+ */
+function Strip({ items, at, lang, onAt, label }: { items: readonly LibraryItem[]; at: number; lang: Language; onAt: (at: number) => void; label: string | null }) {
+  const here = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => { here.current?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [at]);
+  const from = Math.max(0, Math.min(at - 15, items.length - 31));
+  const shown = items.slice(from, from + 31);
+  return (
+    <div className={styles.strip} data-asset-strip="">
+      {label ? <small>{label}</small> : null}
+      {shown.map((it, i) => {
+        const n = from + i;
+        const wide = shapeOf(it.cat) !== 'sticker';
+        return (
+          <button key={it.id} ref={n === at ? here : undefined} type="button" aria-current={n === at} aria-label={nameOf(it.name, lang)} title={nameOf(it.name, lang)}
+            className={`${styles.thumb} ${wide ? styles.wide : ''}`} onClick={() => onAt(n)}>
+            <AssetCover item={it} lang={lang} frame={wide ? 16 / 9 : 1} />
+          </button>
+        );
+      })}
+    </div>
   );
 }

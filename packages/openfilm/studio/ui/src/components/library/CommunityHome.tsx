@@ -178,35 +178,6 @@ function FeaturedCreatorCard({ name, count }: { name: string; count: number }) {
   );
 }
 
-function AssetPanels({ stickers, track }: { stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null }) {
-  const t = useT();
-  const half = Math.ceil(stickers.length / 2);
-  return (
-    <div className={styles.panels}>
-      <button type="button" className={`${styles.panel} ${styles.panelAssets}`} onClick={() => showPluginsLine('assets')}>
-        <span className={styles.panelTitle}>{t('communityHome.catAssets')}</span>
-        {stickers.length ? <span className={styles.stickers} aria-hidden>
-          <span>{stickers.slice(0, half).map((s, i) => <span key={i} className={styles.sticker}>{s}</span>)}</span>
-          <span>{stickers.slice(half).map((s, i) => <span key={i} className={styles.sticker}>{s}</span>)}</span>
-        </span> : <Shapes size={64} strokeWidth={1.2} className={styles.assetFallback} aria-hidden />}
-      </button>
-      <button type="button" className={`${styles.panel} ${styles.panelMusic}`} onClick={() => showPluginsLine('kind:music')}>
-        <span className={styles.panelTitle}>{t('communityHome.catMusic')}</span>
-        <span className={styles.trackBack} aria-hidden />
-        <span className={styles.track} aria-hidden>
-          <span className={styles.trackHead}>
-            <span className={styles.trackPlay}><Play size={12} fill="currentColor" /></span>
-            <span><b>{track?.title ?? t('communityHome.music')}</b><small>{track?.by ?? 'OpenFilm'}</small></span>
-          </span>
-          <span className={styles.wave}>{WAVE.map((h, i) => <i key={i} style={{ height: h }} data-played={i < 12 || undefined} />)}</span>
-        </span>
-      </button>
-    </div>
-  );
-}
-/* a sound's shape, drawn the same every time (the panel stands for music, it plays nothing) */
-const WAVE = [6, 10, 16, 12, 22, 18, 26, 14, 9, 20, 24, 12, 18, 26, 16, 10, 22, 14, 8, 18, 24, 12, 16, 22, 10, 6, 14, 20, 12, 8, 16, 10, 6, 4];
-
 /** The way to publish, at the page's foot. */
 function PublishBand({ onPublish }: { onPublish: () => void }) {
   const t = useT();
@@ -219,10 +190,11 @@ function PublishBand({ onPublish }: { onPublish: () => void }) {
   );
 }
 
-export function CommunityHome({ status, heroTiles, films, plugins, skills, stickers, track, makers }: {
+export function CommunityHome({ status, heroTiles, films, plugins, skills, assets, makers }: {
   status: React.ReactNode; heroTiles: readonly HeroTile[]; films: readonly React.ReactNode[];
   plugins: readonly React.ReactNode[]; skills: readonly React.ReactNode[];
-  stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null;
+  /** packs, as every place lists them (library/CommunityAssets PackCard) */
+  assets: readonly React.ReactNode[];
   makers: ReadonlyArray<{ name: string; count: number }>;
 }) {
   const t = useT();
@@ -244,7 +216,7 @@ export function CommunityHome({ status, heroTiles, films, plugins, skills, stick
           <ShelfCards grid={styles.gridRows} cards={skills} />
         </Shelf>
         <Shelf title={t('communityHome.assets')} all={() => showPluginsLine('assets')}>
-          <AssetPanels stickers={stickers} track={track} />
+          <ShelfCards grid={styles.gridFilms} cards={assets} />
         </Shelf>
         <Shelf title={t('communityHome.creators')} all={() => showPluginsLine('creators')}>
           <ShelfCards grid={styles.gridCreators} cards={makers.slice(0, 6).map(m => <FeaturedCreatorCard key={m.name} {...m} />)} />

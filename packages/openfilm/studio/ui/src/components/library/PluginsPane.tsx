@@ -42,9 +42,7 @@ import {
 } from '../SkillPage';
 import { CATEGORIES, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { Meter } from './PluginProfile';
-import { GhostPacks, GhostThings, SoonPill } from './StorePlaceholders';
-import { StoreAudio } from './StoreAudio';
-import { KindTile } from './StoreKinds';
+import { AssetsPlace, AudioRows, KindPlace, PackCard, type AssetsHands } from './CommunityAssets';
 import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './DocSections';
 import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
@@ -72,7 +70,7 @@ import { LocalModelPage, MODEL_PAGE } from './LocalModelPage';
 import { sizeText, useLocalModels, type LocalModel } from '@/lib/local-models';
 import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
-import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, StoreSection, WorkTabs } from './Store';
+import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, WorkTabs } from './Store';
 import detail from './DetailPage.module.css';
 import { GUIDE_KINDS, PublishGuide, type GuideKind } from './PublishGuide';
 import { ReportDialog } from './ReportDialog';
@@ -92,7 +90,7 @@ import { compactCount, MakerPicture, MediaGallery, MediaStage, PluginPoster, Qui
 import { workUrl } from '@/lib/work-links';
 import { CommentsSection, SaidIn } from './CommunitySocial';
 import { wordIn } from '@/lib/community-words';
-import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackSheet, PackTile, packGrid, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackSheet, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
 import { licenseNote } from './AssetDetail';
 import { Toast, useToast } from '../Toast';
 
@@ -664,12 +662,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const said = t(key);
     return (said === key ? t('assetDrawer.countItems') : said).replace('{n}', n.toLocaleString());
   };
-  /* a pack among its kind's things: its picture, its name, how many it holds; added whole to the library from here */
-  const packTile = (p: LibraryPack) => (
-    <PackTile key={p.id} cat={p.cats[0] ?? 'sound'} name={nameOf(p.name, lang)} count={packCount(p.cats[0] ?? '', p.count)} by={p.by ? makerName(p.by) : t('assetDrawer.skillsOfficial')}
-      cover={<PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />} here={packIn(p)} newer={packNewer(p)}
-      onOpen={() => open(`${PACK_PAGE}${p.id}`)} onAdd={() => addPack(p)} />
-  );
   /* one of the library's things large over the page: what to do with it is its pack's, got whole */
   const lightbox = <>{preview ? (
     <AssetDetail items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
@@ -735,6 +727,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       by={it.by ? makerName(it.by) : undefined} meta={kindName(it.cat as FeatureKind)} onOpen={() => setPreview({ items: [it], at: 0 })} />;
   };
 
+  /* what the assets' places do (library/CommunityAssets): save and open a pack, open a thing among others */
+  const hands: AssetsHands = {
+    lang, packIn, packNewer, onSave: addPack, onPack: (p) => open(`${PACK_PAGE}${p.id}`), onItem: (list, at) => setPreview({ items: list, at }),
+    kindName, saves: (p) => stats[p.id]?.installs ?? null,
+  };
   /* a pack: what it holds, each seen or heard large; got whole, removed, or got again when the Community has a newer one (`pack:<id>`) */
   const packPage = opened?.startsWith(PACK_PAGE) ? library?.packs?.find((p) => p.id === opened.slice(PACK_PAGE.length)) : undefined;
   if (packPage) {
@@ -745,7 +742,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     return (
       <>
         <PackPage pack={packPage} items={things} lang={lang} here={packIn(packPage)} newer={packNewer(packPage)} own={Boolean(myName && packPage.by?.toLowerCase() === myName.toLowerCase())}
-          shape={shape} view={(shown, all, from) => (shape === 'sound' ? <StoreAudio items={shown} lang={lang} />
+          shape={shape} view={(shown, all, from) => (shape === 'sound' ? <AudioRows items={shown} hands={hands} inPack />
             : <div className={ASSET_GRID[shape]}>{shown.map((it, i) => assetTile(it, from + i, all, false))}</div>)}
           onBack={() => open(null)}
           onAdd={() => addPack(packPage)} onRemove={() => removePack(packPage)} onUpdate={() => updatePack(packPage)}
@@ -1233,8 +1230,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const tiles = Array.from({ length: Math.max(filmTiles.length, packTiles.length) }, (_, i) => [filmTiles[i], packTiles[i]])
       .flat().filter(tile => tile !== undefined);
     const sortedSkills = featuredFirst(byInstalls(catalogSkills), skill => `skill:${skill.uid}`);
-    const items = library?.items ?? [];
-    const music = items.find(it => it.cat === 'music');
     const makers = creatorsOf();
     const allMakers = new Map((featured?.makers ?? []).map(name => [name, { name, count: 0 }]));
     for (const maker of makers) allMakers.set(maker.name, maker);
@@ -1245,8 +1240,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           films={films.slice(0, 4).map(film => <ExampleTile key={film.id} example={film} kind={exampleKind(film.category)} />)}
           plugins={someOfEach(pluginGroups(ownPlugins.filter(p => !p.soon)), 6)}
           skills={sortedSkills.slice(0, 6).map(catalogCard)}
-          stickers={items.filter(it => it.cat === 'sticker').slice(0, 16).map(it => <AssetCover key={it.id} item={it} lang={lang} />)}
-          track={music ? { title: nameOf(music.name, lang), by: music.by ? makerName(music.by) : 'OpenFilm' } : null}
+          assets={[...packList].sort((a, b) => Number(packIn(a)) - Number(packIn(b))).slice(0, 4).map(p => <PackCard key={p.id} pack={p} hands={hands} />)}
           makers={[...allMakers.values()]} />
         {lightbox}
       </>
@@ -1309,65 +1303,24 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     );
   }
 
-  /* The library's things there are to get, a kind at a time or all of them: packs are what is got (and kept in step
-     with the Community), each thing seen large over the page and stepped through. All: each kind's packs, a row each;
-     one kind (`kind:<kind>`): its packs, then every one of its things. No banner, no coloured tiles: their own pictures */
+  /* The library's things there are to get (library/CommunityAssets): the assets' page, a row of each kind's things; a
+     kind's page, its sections, its packs, then every one of its things. A pack is what is saved, and kept in step */
   const kind = line.startsWith('kind:') ? line.slice('kind:'.length) as FeatureKind : null;
-  /* every kind of the library, each with its place: what the Community has of it, else its place drawn empty (each kind's
-     way in and way to publish are still being settled) */
-  const kinds: readonly FeatureKind[] = inPage ? IN_PAGE_KINDS : ASSET_KINDS;
-  /* a kind's packs by name (音效包, Sound packs) */
-  const kindPacks = (k: FeatureKind) => t('assetDrawer.kindPacks').replaceAll('{kind}', kindName(k));
-  /* how many packs a row shows: more where their pictures are square */
-  const rowOf = (k: FeatureKind) => (k !== 'music' && (shapeOf(k) === 'sound' || shapeOf(k) === 'sticker') ? 6 : 4);
   if (!kind) {
-    /* the home: every kind a card of its own, then the packs of each kind that has some */
-    const rows = kinds.map((k) => ({ k, packs: packsOf(k) })).filter((x) => x.packs.length);
     return (
       <PluginsPage key={line} title={t('communityAssets.title')} note={q ? undefined : t('communityAssets.note')}>
         {status}
-        {q ? null : (
-          <div className="mb-12 grid grid-cols-1 gap-3 min-[720px]:grid-cols-2 min-[1040px]:grid-cols-3" data-store-kinds="">
-            {kinds.map((k) => {
-              const list = packsOf(k);
-              /* the covers of its packs, the first three that have one */
-              const covers = list.flatMap((p) => (p.cover ? [libraryUrl(p.cover)] : [])).slice(0, 3);
-              return <KindTile key={k} kind={k} name={kindName(k)} packs={list.length} covers={covers} onOpen={() => showPluginsLine(`kind:${k}`)} />;
-            })}
-          </div>
-        )}
-        {rows.map(({ k, packs }) => (
-          <StoreSection key={k} title={kindPacks(k)} note={t(`assetDrawer.kindAbout_${k}`)} all={() => showPluginsLine(`kind:${k}`)}>
-            <div className={packGrid(k)}>{packs.slice(0, rowOf(k)).map(packTile)}</div>
-          </StoreSection>
-        ))}
-        {q && !rows.length ? <Empty text={t('assetDrawer.noSkillsFound')} /> : null}
+        <AssetsPlace hands={hands} kinds={inPage ? IN_PAGE_KINDS : ASSET_KINDS} query={q} onKind={(k) => showPluginsLine(`kind:${k}`)} />
         {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', t('communityAssets.title')))}
         {lightbox}
       </PluginsPage>
     );
   }
-  const packs = packsOf(kind);
   return (
     <PluginsPage key={line} title={kindName(kind)} note={q ? undefined : t('communityAssets.kindNote').replaceAll('{kind}', kindName(kind))}>
       {status}
-      {packs.length ? (
-        <StoreSection title={kindPacks(kind)} note={t('assetDrawer.kindPacksCount').replace('{n}', packs.length.toLocaleString()).replaceAll('{kind}', kindName(kind))}>
-          <div className={packGrid(kind)}>{packs.map(packTile)}</div>
-        </StoreSection>
-      ) : q ? <Empty text={t('assetDrawer.noSkillsFound')} />
-        : (
-          <>
-            {/* nothing of it yet: its packs and its things drawn empty, in its own shape */}
-            <StoreSection title={t('assetDrawer.packs')} badge={<SoonPill />} note={t(`assetDrawer.kindAbout_${kind}`)}>
-              <GhostPacks kind={kind} count={rowOf(kind)} />
-            </StoreSection>
-            <StoreSection title={t('assetDrawer.allItems')} badge={<SoonPill />} note={t('assetDrawer.kindPlaceholder').replaceAll('{kind}', kindName(kind))}>
-              <GhostThings kind={kind} count={shapeOf(kind) === 'sound' ? 8 : shapeOf(kind) === 'sticker' ? 14 : 8} />
-            </StoreSection>
-            {publishCall(t('communityAssets.publishCall').replaceAll('{kind}', kindName(kind)))}
-          </>
-        )}
+      <KindPlace key={kind} kind={kind} hands={hands} query={q} />
+      {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', kindName(kind)))}
       {lightbox}
     </PluginsPage>
   );

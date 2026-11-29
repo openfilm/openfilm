@@ -280,7 +280,7 @@ function Picture({ src, cat, className = 'object-cover', style, idle }: { src: s
  * of the app's language, a sticker whole, a piece of music by its cover (a sound, or music with none, by a waveform of
  * its own), a page by its poster drawn large in `frame` (framedPoster), the rest by its poster.
  */
-export function AssetCover({ item, lang, frame }: { item: LibraryItem; lang: Lang; /** the frame it fills, its width for its height */ frame?: number }) {
+export function AssetCover({ item, lang, frame, live = false }: { item: LibraryItem; lang: Lang; /** the frame it fills, its width for its height */ frame?: number; /** pointed at: a text animation plays its motion */ live?: boolean }) {
   const TextStyleSample = usePart('library.textSample');
   if (item.kind === 'sound' || (item.kind === 'file' && item.media === 'audio')) {
     return item.cover ? <Picture key={item.cover} src={libraryUrl(item.cover)} cat={item.cat} /> : <SoundCover cat={item.cat === 'music' ? 'music' : 'sound'} seed={item.id} />;
@@ -290,6 +290,9 @@ export function AssetCover({ item, lang, frame }: { item: LibraryItem; lang: Lan
     return <Picture key={src} src={src} cat={item.cat} style={item.filter ? { inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: item.filter } : null} />;
   }
   if (item.kind === 'textstyle' || item.id === TEXT_COMPONENT) return TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: nameOf(item.name, lang) } : {})} /> : null;
+  /* a text animation: the words drawn as the text sample draws them (not its poster, the same words in each, blurred at
+     320 px), its motion played on them while pointed at */
+  if (item.kind === 'textmotion' && TextStyleSample) return <TextStyleSample lang={lang} {...(item.vars ? { moving: item.vars } : {})} playing={live} />;
   const src = posterUrl(item);
   const framed = frame ? framedPoster(item, frame) : null;
   return <Picture key={src} src={src} cat={item.cat} idle={item.idle} style={framed} className={item.cat === 'sticker' ? 'object-contain p-3' : 'object-cover'} />;
@@ -311,13 +314,23 @@ export function GradientCover({ Icon }: { hue?: number; Icon: LucideIcon }) {
  */
 export const movingOf = (item: LibraryItem): string | null => (item.kind === 'file' ? (item.media === 'video' ? libraryUrl(item.id) : null) : item.kind === 'group' ? templatePreviewUrl(item)
   : item.cat === 'effect' || item.cat === 'transition' ? previewUrl(item)
-    : (item.cat === 'text' && (item.kind === 'textmotion' || item.kind === 'page')) || (item.cat === 'sticker' && item.kind === 'page' && !item.still && /\/poster\.jpe?g$/.test(item.poster ?? '')) ? previewUrl(item) : null);
+    : (item.cat === 'text' && item.kind === 'page') || (item.cat === 'sticker' && item.kind === 'page' && !item.still && /\/poster\.jpe?g$/.test(item.poster ?? '')) ? previewUrl(item) : null);
 
 /**
- * One of the library's things in a grid: its picture (moving while pointed at, when it moves), its name and, when
- * someone sent it, whose. A click opens its page.
+ * One of the library's things in a grid: its picture (moving while pointed at, when it moves; a filter, the picture as it
+ * was beside it with the filter on), its name and, when someone sent it, whose, or the pack it is from; a tick at its
+ * corner once its pack is saved (it is in the person's Library). A click opens its page.
  */
-export function AssetTile({ item, lang, onOpen, maker = true }: { item: LibraryItem; lang: Lang; onOpen: () => void; /** its maker's name under it (not on its pack's own page) */ maker?: boolean }) {
+export function AssetTile({ item, lang, onOpen, maker = true, from, saved = false }: {
+  item: LibraryItem; lang: Lang; onOpen: () => void;
+  /** its maker's name under it (not on its pack's own page) */
+  maker?: boolean;
+  /** the pack it is from, under its name (a kind's page, where its things come from several) */
+  from?: string | undefined;
+  /** its pack is saved: in the person's Library */
+  saved?: boolean;
+}) {
+  const t = useT();
   const [near, setNear] = React.useState(false);
   const [still, setStill] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
@@ -333,12 +346,22 @@ export function AssetTile({ item, lang, onOpen, maker = true }: { item: LibraryI
     <div {...opener(onOpen)} data-store-card={name} className="group min-w-0 cursor-pointer outline-none"
       onMouseEnter={() => setNear(true)} onMouseLeave={away} onFocus={() => setNear(true)} onBlur={away}>
       <div className={`relative overflow-hidden rounded-[14px] bg-[var(--bg-field)] ring-1 ring-[var(--border)] transition duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)] group-hover:ring-[var(--border-strong)] group-focus-visible:ring-[var(--accent)] ${shape === 'sticker' ? 'aspect-square' : shape === 'words' ? 'aspect-[2/1]' : 'aspect-video'}`}>
-        <AssetCover item={item} lang={lang} frame={frame} />
+        <AssetCover item={item} lang={lang} frame={frame} live={near} />
         {moving ? <video key={moving} src={moving} autoPlay muted loop playsInline onPlaying={() => setPlaying(true)} onError={() => setStill(true)}
           className={`absolute ${framed ? '' : 'inset-0 h-full w-full object-cover'} transition-opacity duration-200 ${playing ? 'opacity-100' : 'opacity-0'}`} style={framed ?? undefined} /> : null}
+        {/* a filter pointed at: its picture as it was on the left half, the filter on the right, each said */}
+        {near && item.kind === 'look' && item.sample && item.filter ? (
+          <span aria-hidden data-look-compare="" className="pointer-events-none absolute inset-0">
+            <img src={libraryUrl(item.sample)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ clipPath: 'inset(0 50% 0 0)' }} />
+            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/85 shadow-[0_0_6px_rgba(0,0,0,0.5)]" />
+            <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/55 px-1.5 py-px text-[10.5px] font-medium text-white">{t('assetDrawer.lookBefore')}</span>
+          </span>
+        ) : null}
+        {saved ? <span title={t('assetDrawer.stateGot')} data-tile-saved="" className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/55 text-white backdrop-blur-[6px]"><Check size={11} strokeWidth={3} aria-hidden /></span> : null}
       </div>
       <div className={`mt-1.5 truncate text-[13px] text-[var(--text)] ${shape === 'sticker' ? 'text-center text-[12px]' : ''}`}>{name}</div>
-      {maker && item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}</div> : null}
+      {from && shape !== 'sticker' ? <div className="truncate text-[11.5px] text-[var(--text-faint)]">{from}</div>
+        : maker && item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}</div> : null}
     </div>
   );
 }
