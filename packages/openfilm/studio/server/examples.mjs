@@ -57,7 +57,8 @@ const savedIndex = (/** @type {string} */ home) => join(home, 'cache', 'examples
  * @typedef {{ title: string, from: number, to: number }} ExampleSegment
  * @typedef {{ id: string, title: string, description: string, words?: import('./community-words.mjs').Words, poster: string | null, video: string | null,
  *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true,
- *   contents?: { parts: string[], files: number | null, bytes: number | null } }} Example
+ *   contents?: { parts: string[], files: number | null, bytes: number | null },
+ *   playback?: { master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } } }} Example
  *   `shared`: someone shared it from OpenFilm (its `owner` is their name in the Community, not a GitHub login);
  *   `contents`: what one shared so holds, as its page says before it is copied (the parts it was shared with, the edit
  *   always; how many files; how large)
@@ -69,6 +70,22 @@ const savedIndex = (/** @type {string} */ home) => join(home, 'cache', 'examples
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, items: FeaturedItem[] }} FeaturedShelf
  * @typedef {{ shelves: FeaturedShelf[], makers: string[] }} Featured
  */
+
+/**
+ * Where a film shared from OpenFilm is played, as the index says it (http(s) addresses only), or null.
+ * @param {unknown} raw
+ * @returns {{ master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } } | null}
+ */
+function playbackOf(raw) {
+  const p = /** @type {Record<string, any> | null} */ (raw && typeof raw === 'object' ? raw : null);
+  const https = (/** @type {unknown} */ v) => typeof v === 'string' && /^https?:\/\/\S+$/.test(v) && v.length <= 2000;
+  if (!p || !https(p.master) || !/\.m3u8(\?|$)/.test(p.master)) return null;
+  const f = p.frames && typeof p.frames === 'object' ? p.frames : null;
+  const n = (/** @type {unknown} */ v, /** @type {number} */ max) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max;
+  const frames = f && https(f.url) && n(f.step, 600) && n(f.width, 640) && n(f.height, 640) && n(f.columns, 100) && n(f.count, 10_000)
+    ? { url: f.url, step: f.step, width: f.width, height: f.height, columns: f.columns, count: f.count } : null;
+  return { master: p.master, ...(https(p.preview) ? { preview: p.preview } : {}), ...(frames ? { frames } : {}) };
+}
 
 /** "1:29" or 89 → 89; anything else → null. @param {unknown} value */
 export function exampleSeconds(value) {
@@ -115,13 +132,15 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
       const parts = Array.isArray(hosted.parts) ? hosted.parts.filter((/** @type {unknown} */ p) => typeof p === 'string' && /^[a-z][\w-]{0,40}$/.test(p)).slice(0, 12) : [];
       const count = (/** @type {unknown} */ n) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null);
       const contents = parts.length || count(hosted.files) != null ? { parts, files: count(hosted.files), bytes: count(hosted.bytes) } : null;
+      /* where anyone plays it, once the Community put it there (its HLS, a preview for its card, its frames for the bar) */
+      const playback = playbackOf(entry.playback);
       out.push({
         id: `${owner}.${name}`,
         title: entry.title.trim().slice(0, 80),
         description: typeof entry.description === 'string' ? entry.description.trim().slice(0, 300) : '',
         ...(wordsOf(entry.words) ? { words: wordsOf(entry.words) } : {}),
         poster,
-        video: null,
+        video: playback?.preview ?? null,
         duration: exampleSeconds(entry.duration),
         url: hostedAddress(owner, name, manifest),
         category: typeof entry.category === 'string' && /^[\w-]{1,30}$/.test(entry.category) ? entry.category : null,
@@ -129,6 +148,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
         owner,
         shared: true,
         ...(contents ? { contents } : {}),
+        ...(playback ? { playback } : {}),
       });
       continue;
     }

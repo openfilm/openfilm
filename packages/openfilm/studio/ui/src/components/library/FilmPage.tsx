@@ -242,16 +242,18 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   React.useEffect(() => { if (shownKept) player.current?.pause(); }, [shownKept]);
   const fileUrl = React.useCallback((path: string) => sourcesApi.exampleFileUrl(film.id, path), [film.id]);
 
-  /* the film it plays: the index's video, else (one shared from OpenFilm) the render kept in its folder; undefined while asked */
-  const [rendered, setRendered] = React.useState<string | null | undefined>(film.video ? null : undefined);
+  /* the film it plays: streamed from where the Community put it (its sizes picked as it plays); else the index's video;
+     else (one shared from OpenFilm before it was streamed) the render kept in its folder; undefined while asked */
+  const streamed = film.playback?.master ?? null;
+  const [rendered, setRendered] = React.useState<string | null | undefined>(streamed || film.video ? null : undefined);
   React.useEffect(() => {
     let live = true;
-    if (film.video) { setRendered(null); return undefined; }
+    if (streamed || film.video) { setRendered(null); return undefined; }
     setRendered(undefined);
     sourcesApi.exampleVideo(film.id).then((url) => { if (live) setRendered(url); }, () => { if (live) setRendered(null); });
     return () => { live = false; };
-  }, [film.id, film.video]);
-  const playable = film.video ?? rendered ?? null;
+  }, [film.id, film.video, streamed]);
+  const playable = streamed ?? film.video ?? rendered ?? null;
   const player = React.useRef<FilmPlayerHandle>(null);
   const [chapter, setChapter] = React.useState<FilmChapter | null>(null);
   const chapters = film.segments;
@@ -374,7 +376,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           {onBack ? <button type="button" className={styles.back} onClick={onBack}><ArrowLeft size={15} aria-hidden />{t('gallery.back')}</button> : null}
           <div className={styles.stage}>
             <FilmPlayer ref={player} src={playable} poster={film.poster} duration={film.duration} chapters={chapters} label={title}
-              top={switcher} empty={empty} onChapter={setChapter} />
+              top={switcher} empty={empty} onChapter={setChapter} frames={film.playback?.frames} />
             {shownKept ? (
               <div className={styles.board} data-film-board={shownKept.plugin}>
                 <FilePreview path={shownKept.path} content={shownKept.content} fileUrl={fileUrl} />

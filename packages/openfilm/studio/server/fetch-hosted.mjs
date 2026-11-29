@@ -75,7 +75,7 @@ function freeFolder(/** @type {string} */ root, /** @type {string} */ name) {
  * @param {{ library: string, onProgress?: (p: { phase: 'lookup' | 'download', percent: number | null, bytes: number, total: number | null }) => void,
  *   signal?: AbortSignal, maxBytes?: number, fetch?: typeof fetch }} options
  */
-export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 500 * 1024 * 1024, fetch: get = fetch }) {
+export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 1100 * 1024 * 1024, fetch: get = fetch }) {
   try { requireOutsideInstallation(library); }
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
@@ -102,6 +102,9 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
   if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm project.', 422, 'not-a-project');
   /* the files the Community's maintainers reviewed, and no others */
   if (film.manifest && manifestOf(files) !== film.manifest) throw new FetchError('This film is not the one the Community lists. It was not opened.', 502, 'failed');
+  /* its render is not fetched: the film plays and renders again in the project, and it is up to a gigabyte more to wait for */
+  const render = typeof listed.render === 'string' && /^[^/]+\.(mp4|webm|mov|m4v)$/i.test(listed.render) ? listed.render : null;
+  if (render) files.splice(files.findIndex((f) => f.path === render) >>> 0, files.some((f) => f.path === render) ? 1 : 0);
   const total = files.reduce((n, f) => n + f.bytes, 0);
   if (total > maxBytes) throw new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
 

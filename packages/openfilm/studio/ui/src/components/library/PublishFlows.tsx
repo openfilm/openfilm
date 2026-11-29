@@ -170,6 +170,16 @@ function Progress({ sharing, idle }: { sharing: ReturnType<typeof useSharing>; i
   const { job, busy, error } = sharing;
   if (error) return <p role="alert" className="min-w-0 flex-1 truncate text-[13px] text-[var(--warn)]">{error}</p>;
   if (!busy) return <p className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--text-faint)]">{idle}</p>;
+  /* a film's render being cut for streaming, before anything is sent (community-playback.mjs) */
+  const encoding = (job as { encoding?: number } | null)?.encoding;
+  if (job?.state === 'preparing' && typeof encoding === 'number') {
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-3" data-share-progress="encoding">
+        <span className="h-1.5 w-40 overflow-hidden rounded-full bg-[var(--bg-field)]"><span className="block h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.max(4, Math.round(encoding * 100))}%` }} /></span>
+        <span className="truncate text-[13px] tabular-nums text-[var(--text-muted)]">{t('film.encoding').replace('{n}', String(Math.round(encoding * 100)))}</span>
+      </div>
+    );
+  }
   const percent = job?.state === 'uploading' && job.total ? Math.min(100, Math.round((job.sent / job.total) * 100)) : null;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3" data-share-progress={job?.state ?? 'preparing'}>
@@ -540,8 +550,12 @@ export function FilmPublish({ projectId, onClose, onDone }: { projectId: string;
     } catch (e) { setRendering(null); setRenderError((e as { code?: string }).code === 'stopped' ? t('publish.renderStopped') : e instanceof Error ? e.message : String(e)); }
   };
   const parts: FilmPart[] = film ? film.parts.filter((part) => part.always || chosen[part.id]).map((part) => part.id) : [];
-  const total = film ? film.parts.filter((part) => parts.includes(part.id)).reduce((n, part) => ({ files: n.files + part.files, bytes: n.bytes + part.bytes }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
-  const over = Boolean(film) && (total.bytes > (film?.limits.bytes ?? Infinity) || total.files > (film?.limits.files ?? Infinity));
+  /* its files besides its render (which has a gigabyte of its own): what the bar and the limit count */
+  const chosenTotal = film ? film.parts.filter((part) => parts.includes(part.id)).reduce((n, part) => ({ files: n.files + part.files, bytes: n.bytes + part.bytes }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
+  const renderBytes = film?.render?.bytes ?? 0;
+  const total = { files: chosenTotal.files, bytes: Math.max(0, chosenTotal.bytes - renderBytes) };
+  const renderMax = (film?.limits as { renderBytes?: number } | undefined)?.renderBytes ?? Infinity;
+  const over = Boolean(film) && (total.bytes > (film?.limits.bytes ?? Infinity) || total.files > (film?.limits.files ?? Infinity) || renderBytes > renderMax);
   /* a film goes with its render, the film its Community page plays: without one, there would be nothing to watch */
   const ok = { content: Boolean(film) && !film?.problem && !over && Boolean(film?.render) && !rendering, title: title.trim().length > 0, about: about.trim().length >= 10 && about.trim().length <= 300 };
   const share = () => {

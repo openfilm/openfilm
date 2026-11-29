@@ -7,9 +7,11 @@
  * answer it (plugins/film/server.mjs).
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { filmPlayback } from './community-playback.mjs';
 import { filmClosure, folderView } from './closure.mjs';
 import { projectFiles } from './exports.mjs';
 import { sharedParts, sharesOf } from 'openfilm/kernel/project-folder';
@@ -27,8 +29,16 @@ const FILM_SHARED_AS = '.openfilm/community.json';
 const OWN = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8')).name;
 /** A part's name: `edit`, `media`, or the plugin's whose it is. */
 const PART = /^[a-z][a-z0-9-]{0,39}$/;
-/** What the Community takes as a film (its scripts/check.mjs): how many files, how much in all and each. */
-export const FILM_LIMITS = { files: 1500, bytes: 500 * MIB, fileBytes: 200 * MIB };
+/**
+ * What the Community takes as a film (@openfilm/core communityFilmProblem): how many files, how much in all besides its
+ * render, each, and its render (River 2026-11-28: "成片最大支持1GB，相关文件最大支持1GB").
+ */
+export const FILM_LIMITS = { files: 1500, bytes: 1024 * MIB, fileBytes: 1024 * MIB, renderBytes: 1024 * MIB };
+/** Its render: `<folder>.mp4` beside film.html, as `openfilm render` and Publish write it. */
+const isRenderOf = (/** @type {string} */ root, /** @type {string} */ name) => !name.includes('/') && /\.(mp4|webm|mov|m4v)$/i.test(name) && name.replace(/\.[^.]+$/, '') === basename(root);
+/** A part of a large file, and how many go at once. */
+const PART_TRIES = [1000, 3000, 8000, 15000, 30000];
+const PARTS_AT_ONCE = 3;
 /* text a person may have left a key in: read before it is sent anywhere */
 const TEXT = /\.(?:html?|m?js|cjs|css|json|svg|md|txt|vtt|srt|csv)$/i;
 const SECRETS = [/\bofk_[A-Za-z0-9_-]{16,}/, /\bsk-[A-Za-z0-9_-]{20,}/, /\bAKIA[0-9A-Z]{16}\b/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bgh[pousr]_[A-Za-z0-9]{36,}/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /\bAIza[0-9A-Za-z_-]{35}\b/];
@@ -156,7 +166,7 @@ export async function filmShareable(root) {
      the film would not play, so it is said before anything is sent, with the file */
   const played = left.find((file) => file.part === 'edit');
   if (played) return { ...out, problem: `left-${played.why}`, file: played.path };
-  if (edit.bytes > FILM_LIMITS.bytes) return { ...out, problem: 'too-big' };
+  if (edit.bytes - (made?.size ?? 0) > FILM_LIMITS.bytes || (made?.size ?? 0) > FILM_LIMITS.renderBytes) return { ...out, problem: 'too-big' };
   if (edit.files > FILM_LIMITS.files) return { ...out, problem: 'too-many' };
   const secret = await secretIn(parts.edit);
   return secret ? { ...out, problem: 'secret', file: secret } : out;
@@ -178,6 +188,32 @@ function readFilmRequest(/** @type {unknown} */ raw) {
   if (!parts.includes('edit') || !parts.every(isPart)) throw wrong('parts: edit, and the others chosen (a plugin\'s, media)');
   const notes = text(r.notes, 1, 500);
   return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: /** @type {string[]} */ (parts), ...(notes ? { notes } : {}) };
+}
+
+/**
+ * One part of a large file PUT to its address (signed for its size): read from `abs` at `start`; tried again a few
+ * times when it breaks off, alone. Resolves to what the storage answered for it (its ETag).
+ * @param {{ url: string, headers: Record<string, string> }} part @param {string} abs @param {number} start
+ * @param {typeof fetch} get @param {(n: number) => void} sent
+ */
+async function putPart(part, abs, start, get, sent) {
+  const length = Number(part.headers['content-length']);
+  for (let attempt = 0; ; attempt += 1) {
+    let moved = 0;
+    try {
+      const source = /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(abs, { start, end: start + length - 1 })));
+      const body = source.pipeThrough(new TransformStream({ transform(chunk, controller) { moved += chunk.byteLength; sent(chunk.byteLength); controller.enqueue(chunk); } }));
+      const res = await get(part.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: part.headers, body, duplex: 'half', signal: AbortSignal.timeout(20 * 60_000) }));
+      await res.body?.cancel();
+      const etag = res.headers.get('etag');
+      if (!res.ok || !etag) throw new Error(`The upload answered ${res.status}.`);
+      return etag.replace(/"/g, '');
+    } catch {
+      sent(-moved);
+      if (attempt >= PART_TRIES.length) throw new HttpError(502, 'A part of a file could not be uploaded. Check your connection and share it again.', { code: 'network' });
+      await new Promise((r) => setTimeout(r, PART_TRIES[attempt]));
+    }
+  }
 }
 
 /**
@@ -204,8 +240,10 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     const order = Object.keys(parts).filter((part) => asked.parts.includes(part));
     const chosen = order.flatMap((part) => parts[part] ?? []);
     if (!chosen.some((file) => file.name === 'film.html')) throw new HttpError(422, 'There is no film here to share.', { code: 'no-film' });
-    const bytes = chosen.reduce((n, file) => n + file.size, 0);
-    if (bytes > FILM_LIMITS.bytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' });
+    /* its render, held apart: the film its Community page plays, cut there for streaming */
+    const rendered = chosen.find((file) => isRenderOf(root, file.name)) ?? null;
+    const bytes = chosen.reduce((n, file) => n + file.size, 0) - (rendered?.size ?? 0);
+    if (bytes > FILM_LIMITS.bytes || (rendered?.size ?? 0) > FILM_LIMITS.renderBytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' });
     if (chosen.length > FILM_LIMITS.files) throw new HttpError(422, 'It has more files than a shared film may have. Share less of it.', { code: 'too-many' });
     const secret = await secretIn(chosen);
     if (secret) throw new HttpError(422, `${secret} holds what looks like a key. Take it out, then share the film.`, { code: 'secret', item: secret });
@@ -216,6 +254,24 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
       const sha256 = await sha256OfFile(file.file);
       local.set(sha256, { abs: file.file, bytes: file.size });
       files.push({ path: file.name, bytes: file.size, sha256 });
+    }
+    /* what it is played from in the Community, made here from its render (kept, so sharing it again makes nothing anew) */
+    /** @type {Record<string, unknown> | null} */
+    let playback = null;
+    if (rendered) {
+      const renderSha = files.find((f) => f.path === rendered.name)?.sha256;
+      if (renderSha) {
+        Object.assign(job, { encoding: 0 });
+        const made = await filmPlayback(root, rendered.file, renderSha, { onProgress: (p) => { Object.assign(job, { encoding: p }); } });
+        const played = [];
+        for (const file of made.files) {
+          const sha256 = await sha256OfFile(file.abs);
+          local.set(sha256, { abs: file.abs, bytes: file.bytes });
+          played.push({ path: file.path, bytes: file.bytes, sha256 });
+        }
+        playback = { files: played, master: made.master, preview: made.preview, frames: made.frames };
+        Object.assign(job, { encoding: undefined });
+      }
     }
     const picture = await poster();
     if (!picture) throw new HttpError(422, 'The film\'s poster could not be drawn. Open the film, then share it again.', { code: 'poster' });
@@ -228,13 +284,15 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     if (!(durationMs >= 1)) throw new HttpError(422, 'The film has no length yet: play it once, then share it.', { code: 'no-film' });
     /* a part with nothing chosen from it is not said: a film that holds no board says no canvas */
     const held = order.filter((part) => part === 'edit' || parts[part]?.length);
-    const body = { ...asked, parts: held, agreed: true, durationMs, poster: posterFile, files };
+    const body = { ...asked, parts: held, agreed: true, durationMs, poster: posterFile, files, ...(rendered ? { render: rendered.name } : {}), ...(playback ? { playback } : {}), multipart: true };
     const made = await ask('POST', '/v1/community/films', { key, body, fetch: get, timeoutMs: 120_000 });
     job.submission = made.submission;
     /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
     const uploads = Array.isArray(made.uploads) ? made.uploads : [];
+    /** @type {{ sha256: string, uploadId: string, partBytes: number, parts: { n: number, url: string, headers: Record<string, string> }[] }[]} */
+    const multipart = Array.isArray(made.multipart) ? made.multipart : [];
     job.state = 'uploading';
-    job.total = uploads.reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
+    job.total = [...uploads, ...multipart].reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
     const pending = [...uploads];
     await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
       for (let to = pending.shift(); to; to = pending.shift()) {
@@ -243,6 +301,21 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
         await put(to, file.data ? { bytes: file.data } : { abs: file.abs }, get, (n) => { job.sent += n; });
       }
     }));
+    /* large files in parts: a part that breaks off is sent again alone, then the whole said done */
+    for (const large of multipart) {
+      const file = local.get(large.sha256);
+      if (!file?.abs) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+      const abs = file.abs;
+      /** @type {{ n: number, etag: string }[]} */
+      const done = [];
+      const parts = [...large.parts];
+      await Promise.all(Array.from({ length: Math.min(PARTS_AT_ONCE, parts.length) }, async () => {
+        for (let part = parts.shift(); part; part = parts.shift()) {
+          done.push({ n: part.n, etag: await putPart(part, abs, (part.n - 1) * large.partBytes, get, (n) => { job.sent += n; }) });
+        }
+      }));
+      await ask('POST', `/v1/community/uploads/${large.sha256}/complete`, { key, body: { uploadId: large.uploadId, parts: done.sort((a, b) => a.n - b.n) }, fetch: get, timeoutMs: 180_000 });
+    }
     job.state = 'handing';
     job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: get, timeoutMs: 180_000 })).submission;
     /* the name it went out under, kept in the project (its next share, from any computer, is its next version) */

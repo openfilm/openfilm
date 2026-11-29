@@ -37,9 +37,12 @@
 .stretch i { position: absolute; inset: 0 auto 0 0; display: block; background: #fff; }
 .knob { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%; translate: -50% -50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .5); opacity: 0; transform: scale(.6); transition: opacity .12s ease, transform .12s ease; pointer-events: none; }
 .bar:hover .knob, .player:not([data-playing]) .knob { opacity: 1; transform: none; }
-.tip { position: absolute; bottom: 22px; display: flex; align-items: baseline; gap: 6px; padding: 5px 10px; translate: -50% 0; border-radius: 8px; background: rgb(18 18 18 / .92); box-shadow: 0 0 0 1px rgb(255 255 255 / .1); font-size: 12.5px; font-style: normal; white-space: nowrap; pointer-events: none; }
+.tip { position: absolute; bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 5px 10px; translate: -50% 0; border-radius: 8px; background: rgb(18 18 18 / .92); box-shadow: 0 0 0 1px rgb(255 255 255 / .1); font-size: 12.5px; font-style: normal; white-space: nowrap; pointer-events: none; }
+.tip[data-framed] { padding: 4px 4px 6px; }
+.tipWords { display: flex; align-items: baseline; gap: 6px; }
 .tip b { font-weight: 600; }
-.tip span { color: rgb(255 255 255 / .72); font-variant-numeric: tabular-nums; }
+.tip .tipWords > span { color: rgb(255 255 255 / .72); font-variant-numeric: tabular-nums; }
+.frame { display: block; border-radius: 5px; background-color: #000; background-repeat: no-repeat; }
 
 .row { display: flex; align-items: center; gap: 2px; height: 40px; margin-top: 2px; }
 .button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: #fff; transition: background .12s ease; }

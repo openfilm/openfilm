@@ -6,11 +6,15 @@
  * chapter playing (its list), and at the right the settings (speed, loop, playing as the page opens) and full screen.
  * Space or K plays and pauses, ← → go 5 seconds, J L 10, F is full screen, M the sound, 0–9 a tenth of the way each.
  * It stops when the window is put away. With no video, its poster and what `empty` says.
+ *
+ * A film the Community streams (`src` an HLS playlist, `.m3u8`) is played by hls.js (loaded when one is), which picks
+ * the size the connection carries piece by piece; the settings say the size playing and let one be held. With its
+ * frames (`frames`), the bar's pointer shows the frame at that moment.
  */
 import * as React from 'react';
 import { Loader2, Maximize, Minimize, Pause, Play, RotateCcw, Settings, SkipForward, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useT } from '@/i18n';
-import { timeOf, type FilmChapter } from '@/lib/film-pages';
+import { timeOf, type FilmChapter, type FilmFrames } from '@/lib/film-pages';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import styles from './FilmPlayer.module.css';
 
@@ -33,6 +37,9 @@ const keepHabits = (patch: Partial<Habits>) => {
 };
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const IDLE_MS = 2500;
+/** A stream's playlist: played by hls.js (or by the browser itself where it can) */
+const isStream = (src: string | null) => Boolean(src && /\.m3u8(\?|#|$)/i.test(src));
+type HlsLike = import('hls.js').default;
 
 /* a key pressed where words are typed, or on a button or link, is theirs */
 const theirs = (target: EventTarget | null) => target instanceof HTMLElement
@@ -46,6 +53,17 @@ function stretchesOf(chapters: readonly FilmChapter[], duration: number): FilmCh
   return sorted.map((c, i) => ({ title: c.title, from: i === 0 ? 0 : c.from, to: i === sorted.length - 1 ? duration : sorted[i + 1]!.from }));
 }
 
+/** The frame of `frames` nearest moment `t`, as a picture's part (its place in the one picture of them all). */
+function frameStyle(frames: FilmFrames, t: number): React.CSSProperties {
+  const i = Math.max(0, Math.min(frames.count - 1, Math.floor(t / frames.step)));
+  const rows = Math.ceil(frames.count / frames.columns);
+  return {
+    width: frames.width, height: frames.height, backgroundImage: `url("${frames.url}")`,
+    backgroundSize: `${frames.columns * frames.width}px ${rows * frames.height}px`,
+    backgroundPosition: `-${(i % frames.columns) * frames.width}px -${Math.floor(i / frames.columns) * frames.height}px`,
+  };
+}
+
 export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
   src: string | null; poster: string | null; duration: number | null; chapters: readonly FilmChapter[];
   /** its name, for those who hear the page read */
@@ -56,7 +74,9 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
   empty?: React.ReactNode;
   /** told each time another chapter starts playing (null: it has none) */
   onChapter?: (chapter: FilmChapter | null) => void;
-}>(function FilmPlayer({ src, poster, duration: given, chapters, label, top, empty, onChapter }, ref) {
+  /** its frames in one picture, for the bar's pointer */
+  frames?: FilmFrames | undefined;
+}>(function FilmPlayer({ src, poster, duration: given, chapters, label, top, empty, onChapter, frames }, ref) {
   const t = useT();
   const root = React.useRef<HTMLDivElement>(null);
   const video = React.useRef<HTMLVideoElement>(null);
@@ -79,6 +99,40 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
   const [hover, setHover] = React.useState<{ x: number; t: number } | null>(null);
   const [dragging, setDragging] = React.useState(false);
   const [menu, setMenu] = React.useState<{ kind: 'settings' | 'chapters'; x: number; y: number; top: number } | null>(null);
+  /* a stream: its sizes (by height), the one playing, the one held (-1: chosen as it plays) */
+  const hls = React.useRef<HlsLike | null>(null);
+  const [sizes, setSizes] = React.useState<number[]>([]);
+  const [size, setSize] = React.useState(-1);
+  const [held, setHeld] = React.useState(-1);
+  const stream = isStream(src);
+  React.useEffect(() => {
+    const v = video.current;
+    setSizes([]); setSize(-1); setHeld(-1);
+    if (!stream || !src || !v || failed) return undefined;
+    /* the browser plays it itself where it can (Safari); else hls.js, loaded as the first stream is played */
+    if (v.canPlayType('application/vnd.apple.mpegurl') && !/Chrome|Electron/.test(navigator.userAgent)) { v.src = src; return undefined; }
+    let gone = false;
+    void import('hls.js').then(({ default: Hls }) => {
+      if (gone) return;
+      if (!Hls.isSupported()) { setFailed(true); return; }
+      const h = new Hls({ capLevelToPlayerSize: true, startLevel: -1, maxBufferLength: 30 });
+      hls.current = h;
+      h.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        setSizes(data.levels.map((level) => level.height));
+        if (habits.autoplay) void v.play().catch(() => {});
+      });
+      h.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => setSize(data.level));
+      h.on(Hls.Events.ERROR, (_e, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) h.recoverMediaError();
+        else { setFailed(true); setWaiting(false); }
+      });
+      h.loadSource(src);
+      h.attachMedia(v);
+    }, () => setFailed(true));
+    return () => { gone = true; hls.current?.destroy(); hls.current = null; };
+  }, [src, stream, attempt, failed]);
+  const hold = (level: number) => { const h = hls.current; if (!h) return; h.currentLevel = level; setHeld(level); };
 
   /* another film: from its start */
   React.useEffect(() => {
@@ -195,7 +249,11 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
 
   const vol = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const next = current >= 0 && current < stretches.length - 1 ? stretches[current + 1]! : null;
+  const sizeWord = (h: number) => `${h}p`;
   const settings: ContextMenuEntry[] = [
+    ...(sizes.length > 1 ? [{ id: 'size', label: `${t('film.quality')} · ${held >= 0 ? sizeWord(sizes[held] ?? 0) : `${t('film.qualityAuto')}${size >= 0 && sizes[size] ? ` (${sizeWord(sizes[size]!)})` : ''}`}`,
+      submenu: [{ id: 'size-auto', label: t('film.qualityAuto'), checked: held < 0, onSelect: () => hold(-1) },
+        ...sizes.map((h, i) => ({ id: `size-${i}`, label: sizeWord(h), checked: held === i, onSelect: () => hold(i) })).sort((a, b) => Number(b.label.replace('p', '')) - Number(a.label.replace('p', '')))] } as ContextMenuEntry] : []),
     { id: 'speed', label: `${t('film.speed')} · ${rate === 1 ? t('film.speedNormal') : `${rate}×`}`, submenu: RATES.map((r) => ({ id: `rate-${r}`, label: r === 1 ? t('film.speedNormal') : `${r}×`, checked: r === rate,
       onSelect: () => { if (video.current) video.current.playbackRate = r; setRate(r); keepHabits({ rate: r }); } })) },
     { id: 'loop', label: t('film.loop'), checked: loop, onSelect: () => { setLoop(!loop); keepHabits({ loop: !loop }); } },
@@ -213,8 +271,8 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
       role="region" aria-label={label} onPointerMove={poke} onPointerLeave={() => setIdle(true)}>
       {poster ? <img className={styles.backdrop} src={poster} alt="" draggable={false} aria-hidden /> : null}
       {src && !failed ? (
-        <video key={`${src}#${attempt}`} ref={video} className={styles.video} src={src} poster={poster ?? undefined} playsInline preload="metadata"
-          autoPlay={habits.autoplay} loop={loop} muted={muted}
+        <video key={`${src}#${attempt}`} ref={video} className={styles.video} src={stream ? undefined : src} poster={poster ?? undefined} playsInline preload="metadata"
+          autoPlay={!stream && habits.autoplay} loop={loop} muted={muted}
           onLoadedMetadata={(e) => { const v = e.currentTarget; v.volume = volume; v.playbackRate = rate; if (Number.isFinite(v.duration) && v.duration > 0) setLength(v.duration); }}
           onPlay={() => { setPlaying(true); setStarted(true); setEnded(false); poke(); }}
           onPause={(e) => { setPlaying(false); setTime(e.currentTarget.currentTime); }}
@@ -254,8 +312,9 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
             ))}
             <b className={styles.knob} style={{ left: `${length ? (time / length) * 100 : 0}%` }} aria-hidden />
             {hover ? (
-              <em className={styles.tip} style={{ left: hover.x }} aria-hidden>
-                {hoverStretch >= 0 && stretches[hoverStretch]?.title ? <b>{stretches[hoverStretch]!.title}</b> : null}<span>{timeOf(hover.t)}</span>
+              <em className={styles.tip} style={{ left: hover.x }} aria-hidden data-framed={frames ? '' : undefined}>
+                {frames ? <i className={styles.frame} style={frameStyle(frames, hover.t)} /> : null}
+                <span className={styles.tipWords}>{hoverStretch >= 0 && stretches[hoverStretch]?.title ? <b>{stretches[hoverStretch]!.title}</b> : null}<span>{timeOf(hover.t)}</span></span>
               </em>
             ) : null}
           </div>

@@ -11,7 +11,11 @@ import { seenExamples, sourcesApi, type Example } from './project-sources';
 
 /** What a film shared from OpenFilm holds (studio/server/examples.mjs): its parts (`edit` always), files and bytes. */
 export interface FilmContents { parts: string[]; files: number | null; bytes: number | null }
-export type FilmExample = Example & { contents?: FilmContents };
+/** Its frames in one picture (every `step` seconds a `width`×`height` frame, `columns` across), for the bar's pointer. */
+export interface FilmFrames { url: string; step: number; width: number; height: number; columns: number; count: number }
+/** Where the Community plays it: its HLS (the sizes it comes in), a few seconds for its card, its frames. */
+export interface FilmPlayback { master: string; preview?: string; frames?: FilmFrames }
+export type FilmExample = Example & { contents?: FilmContents; playback?: FilmPlayback };
 
 /** Its chapters, as the index names its segments. */
 export type FilmChapter = { title: string; from: number; to: number };

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -159,6 +160,8 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   assert.deepEqual({ ...seen.asked, files: undefined }, {
     language: 'zh-CN', name: 'rain-night', title: '雨夜', about: 'Rain on a window, then the street outside.', category: 'music-video', parts: ['edit'], agreed: true,
     durationMs: 42_340, poster: { bytes: JPEG.length, sha256: sha(JPEG) }, files: undefined,
+    /* large files may go in parts (it has no render, so nothing is made to play it) */
+    multipart: true,
   });
   /* nothing of where it is on this computer, and nothing Studio keeps of its own beside the film */
   assert.ok(!JSON.stringify(seen.asked).includes(root));
@@ -293,4 +296,70 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   /* the address it is fetched at is one a fetch takes as a listed film's */
   assert.deepEqual(parseHosted(examples[1].url), { owner: 'mika', name: 'rain-night', manifest: digest });
   assert.equal(examples[0].shared, undefined);
+});
+
+test('with its render, a film is shared with what it is played from (made here once), its render said, large files in parts', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
+  const { root } = project(t);
+  /* its render: `<folder>.mp4` beside film.html, three seconds with sound */
+  const render = join(root, 'Rain Night.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', render]);
+  const seen = {};
+  const parts = new Map();
+  let completed = null;
+  const cloud = service({
+    'POST /v1/community/films': (call) => {
+      seen.asked = call.body;
+      const all = [call.body.poster, ...call.body.files, ...(call.body.playback?.files ?? [])];
+      const large = call.body.files.find((f) => f.path === call.body.render);
+      /* its render in two parts, the rest whole */
+      return {
+        submission: submission('uploading'),
+        uploads: [...new Map(all.filter((f) => f !== large).map((f) => [f.sha256, f])).values()].map((f) => ({ sha256: f.sha256, url: `https://storage.test/${f.sha256}`, headers: { 'content-length': String(f.bytes) } })),
+        multipart: [{ sha256: large.sha256, uploadId: 'up-1', partBytes: Math.ceil(large.bytes / 2), parts: [1, 2].map((n) => ({ n, url: `https://parts.test/${n}`, headers: { 'content-length': String(n === 1 ? Math.ceil(large.bytes / 2) : large.bytes - Math.ceil(large.bytes / 2)) } })) }],
+      };
+    },
+    [`POST /v1/community/uploads/${sha(readFileSync(render))}/complete`]: (call) => { completed = call.body; return { sha256: 'x' }; },
+    'POST /v1/community/submissions/sub-9/commit': { submission: submission('reviewing') },
+  });
+  const get = async (url, init = {}) => {
+    if (String(url).startsWith('https://parts.test/')) {
+      parts.set(Number(String(url).split('/').pop()), Buffer.from(await new Response(init.body).arrayBuffer()));
+      return new Response(null, { status: 200, headers: { etag: `"etag-${String(url).split('/').pop()}"` } });
+    }
+    return cloud.get(url, init);
+  };
+  const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: get })).job);
+  assert.deepEqual([ended.state, ended.error], ['done', undefined]);
+  assert.equal(seen.asked.render, 'Rain Night.mp4');
+  assert.equal(seen.asked.multipart, true);
+  const played = seen.asked.playback;
+  assert.deepEqual([played.master, played.preview, played.frames.path, played.frames.columns], ['master.m3u8', 'preview.mp4', 'frames.jpg', 10]);
+  /* a 360p render comes in 360p alone */
+  assert.deepEqual(played.files.map((f) => f.path).filter((p) => p.endsWith('.m3u8')).sort(), ['master.m3u8', 'v0/index.m3u8']);
+  assert.ok(played.files.every((f) => f.bytes > 0 && /^[a-f0-9]{64}$/.test(f.sha256)));
+  /* each part what it is of the render, the whole said done with what the storage answered */
+  assert.ok(Buffer.concat([parts.get(1), parts.get(2)]).equals(readFileSync(render)));
+  assert.deepEqual(completed, { uploadId: 'up-1', parts: [{ n: 1, etag: 'etag-1' }, { n: 2, etag: 'etag-2' }] });
+  /* what it is played from is kept in Studio's folder of the project, never one of its files */
+  assert.ok(!seen.asked.files.some((f) => f.path.startsWith('.openfilm/community/')));
+  assert.ok(existsSync(join(root, '.openfilm', 'community', 'playback')));
+});
+
+test('making a film one\'s own does not fetch its render: it plays and renders again there', async (t) => {
+  const { root } = project(t);
+  const library = join(dirname(root), 'library');
+  mkdirSync(library, { recursive: true });
+  const body = (text) => Buffer.from(text);
+  const files = [{ path: 'film.html', data: body('<html></html>') }, { path: 'assets/a.png', data: body('a picture') }, { path: 'Rain Night.mp4', data: body('the render') }];
+  const listed = files.map((f) => ({ path: f.path, bytes: f.data.length, sha256: sha(f.data), url: `https://files.test/${f.path}` }));
+  const fetched = [];
+  const get = async (url) => {
+    if (String(url).includes('/v1/community/films/mika/rain-night')) return Response.json({ film: { title: 'Rain Night', files: listed, render: 'Rain Night.mp4' } });
+    fetched.push(String(url));
+    return new Response(files.find((f) => `https://files.test/${f.path}` === String(url)).data);
+  };
+  const folder = await fetchHostedProject({ owner: 'mika', name: 'rain-night', manifest: manifestOf(listed.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 }))) }, { library, fetch: get });
+  assert.deepEqual(fetched.sort(), ['https://files.test/assets/a.png', 'https://files.test/film.html']);
+  assert.ok(existsSync(join(folder, 'film.html')));
+  assert.ok(!existsSync(join(folder, 'Rain Night.mp4')));
 });
