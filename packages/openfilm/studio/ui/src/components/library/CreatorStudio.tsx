@@ -23,7 +23,7 @@ import { MenuSelect } from '../MenuSelect';
 import { ago } from './CommunitySocial';
 import { Card, CommentThreads, Metrics, Quiet, answered, compact, useCommentsOn } from './StudioParts';
 import { Toast, useToast } from '../Toast';
-import { FirstWork, TONE, readDrafts, useMyWorks, type WorkLook } from './MyWorks';
+import { FirstWork, TONE, readDrafts, useGets, useMyWorks, type WorkLook } from './MyWorks';
 import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
@@ -122,7 +122,8 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
 
   const likes = live.reduce((n, w) => n + counts(w).likes, 0);
   const comments = live.reduce((n, w) => n + counts(w).comments, 0);
-  const gets = live.reduce((n, w) => n + (look(w).gets ?? 0), 0);
+  const getsOf = useGets();
+  const gets = live.reduce((n, w) => n + (getsOf(w, look(w)) ?? 0), 0);
   /* what needs the person first: changes asked for, then reviews under way */
   const asked = works.filter((w) => w.state === 'changes' || w.pending === 'changes');
   const waiting = works.filter((w) => !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'));
@@ -195,7 +196,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
                   <dl className={styles.numbers}>
                     <div><dt>{t('works.likes')}</dt><dd>{listed ? compact(c.likes, language) : '—'}</dd></div>
                     <div><dt>{t('works.comments')}</dt><dd>{listed ? compact(c.comments, language) : '—'}</dd></div>
-                    <div><dt>{t('works.gets')}</dt><dd>{listed && l.gets != null ? compact(l.gets, language) : '—'}</dd></div>
+                    <div><dt>{t('works.gets')}</dt><dd>{listed && getsOf(latest, l) != null ? compact(getsOf(latest, l) ?? 0, language) : '—'}</dd></div>
                   </dl>
                 </div>
               );

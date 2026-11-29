@@ -18,6 +18,7 @@ import { MARKERS_FILE, parseMarkers } from '../markers.mjs';
 import { projectFiles } from './exports.mjs';
 import { sharedParts, sharesOf } from 'openfilm/kernel/project-folder';
 import { HttpError } from 'openfilm/kernel/server/http';
+import { forgetIndex } from 'openfilm/kernel/server/examples';
 import {
   JOB_KEPT_MS, LANGUAGES, MIB, README, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, jobs, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, wrong,
 } from 'openfilm/kernel/server/community-share';
@@ -418,6 +419,8 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     /* the name it went out under, kept in the project (its next share, from any computer, is its next version) */
     await mkdir(join(root, '.openfilm'), { recursive: true }).then(() => writeFile(join(root, FILM_SHARED_AS), `${JSON.stringify({ name: asked.name }, null, 2)}\n`)).catch(() => {});
     job.state = 'done';
+    /* the Community's index read anew: what went out shows in the next list once it is listed (examples.mjs) */
+    forgetIndex();
   })().catch((e) => {
     job.state = 'failed';
     job.error = e instanceof Error ? e.message : String(e);

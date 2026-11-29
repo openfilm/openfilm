@@ -238,6 +238,20 @@ function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; titl
   return { can, start, listed, link };
 }
 
+/**
+ * How many got a work: a plugin's, a skill's or a pack's installs (its look's), a film's how many made it their own
+ * (做同款), as the Community counts it now; null when it is not counted.
+ */
+export function useGets(): (work: Work, look: WorkLook) => number | null {
+  const social = useSocial();
+  return (work, look) => {
+    if (look.gets != null) return look.gets;
+    if (work.kind !== 'film') return null;
+    const entry = (look.entry ?? work.entry ?? '').toLowerCase();
+    return entry ? social.counts[entry]?.remixes ?? 0 : null;
+  };
+}
+
 /* a work's likes and comments as its page in the Community counts them (a pack shared as its things: its pack's) */
 function useCounted(work: Work, look: WorkLook): Work {
   const social = useSocial();
@@ -250,6 +264,7 @@ function WorkRow({ work: given, look, when, onOpen, onChanged, ownSkills, onShar
   work: Work; look: WorkLook; when: (iso: string) => string; onOpen: () => void; onChanged: () => void;
   ownSkills: Array<{ uid: string; name: string; title: string }>; onShareSkill: (uid: string) => void;
 }) {
+  const gets = useGets()(given, look);
   const t = useT();
   const work = useCounted(given, look);
   const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
@@ -287,7 +302,7 @@ function WorkRow({ work: given, look, when, onOpen, onChanged, ownSkills, onShar
           v{work.version}{work.pending ? <span className={`ml-1.5 text-[12px] ${work.pending === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--accent)]'}`}>· v{work.versions[0]?.version ?? ''} {t(`works.${work.pending}`)}</span> : null}
         </span>
         <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{when(work.at)}</span>
-        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' && look.gets != null ? look.gets.toLocaleString() : '—'}</span>
+        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' && gets != null ? gets.toLocaleString() : '—'}</span>
         <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' ? work.likes : '—'}</span>
         <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' ? work.comments : '—'}</span>
       </div>
@@ -337,6 +352,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
 }) {
   const t = useT();
   const counted = useCounted(work, look);
+  const gets = useGets()(work, look);
   const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
   const [tab, setTab] = React.useState<'overview' | 'versions' | 'words' | 'comments'>('overview');
   /* the work as the Community's pages name it: its words are written there */
@@ -414,7 +430,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
             <Metrics label={t('works.tab_overview')} items={[
               { key: 'likes', label: t('works.likes'), value: listed ? counted.likes : null },
               { key: 'comments', label: t('works.comments'), value: listed ? counted.comments : null, ...(listed && entry ? { go: () => setTab('comments') } : {}) },
-              { key: 'gets', label: t('works.gets'), value: listed && look.gets != null ? look.gets : null },
+              { key: 'gets', label: t('works.gets'), value: listed && gets != null ? gets : null },
             ]} />
             <div className={studio.columns}>
               <Card title={t('studio.workInfo')} data="info">
