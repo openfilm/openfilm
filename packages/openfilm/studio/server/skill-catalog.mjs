@@ -31,6 +31,7 @@ import { basename, dirname, join } from 'node:path';
 import { setSharedPref, setSharedPrefs, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn, trustedUids } from '../../src/skills.mjs';
 import { communityService, fetchCommunityIndex } from './community-index.mjs';
+import { approvedByOpenFilm, trustedSigned } from '../../src/trust.mjs';
 import { downloadFiles, listFiles } from './fetch-github.mjs';
 import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
@@ -47,7 +48,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export const REFRESH_TIMEOUT_MS = 15_000;
 
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
-/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, notes?: string, minOpenFilm?: string }} IndexEntry
+/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, notes?: string, minOpenFilm?: string, approval?: { signature: string } }} IndexEntry
  *  `notes`: what changed in this version, in its author's words; `minOpenFilm`: the oldest OpenFilm it works in
  *  `from`: the address of the other community index it came from (none: OpenFilm's own). `via`: shared
  *  from OpenFilm, its files OpenFilm's service serves; `owner` its account in the Community, `repo` that account's page,
@@ -86,6 +87,13 @@ const repoOf = (repo) => {
 /** Where a skill of the index is kept in the catalog. */
 const catalogFolder = discoverFolder;
 const uidOf = (/** @type {IndexEntry} */ e) => skillUid('official', e.name, { from: 'link', address: e.repo });
+
+/** The list of the plugins OpenFilm trusts last taken, signed (src/trust.mjs), beside trusted.json. */
+const TRUST_SIGNED_FILE = 'trusted-signed.json';
+/** That list as it was kept, still OpenFilm's signature, or null. */
+function readTrustSigned() {
+  try { return trustedSigned(JSON.parse(readFileSync(join(catalogDir(), TRUST_SIGNED_FILE), 'utf8'))); } catch { return null; }
+}
 
 /** A pinned file manifest avoids GitHub's anonymous tree API and detects incomplete downloads. @param {unknown} value @returns {CatalogFile[] | null} */
 export function manifestFiles(value) {
@@ -132,6 +140,8 @@ export function indexEntries(index) {
     ...(typeof e.from === 'string' && SOURCE_ADDRESS.test(e.from) ? { from: e.from } : {}),
     ...(typeof e.notes === 'string' && e.notes.trim() ? { notes: e.notes.trim().slice(0, 500) } : {}),
     ...(typeof e.minOpenFilm === 'string' && /^\d+\.\d+\.\d+$/.test(e.minOpenFilm) ? { minOpenFilm: e.minOpenFilm } : {}),
+    /* OpenFilm's signature on this version, for one that runs outside a page's sandbox (src/trust.mjs) */
+    ...(typeof e.approval?.signature === 'string' ? { approval: { signature: e.approval.signature } } : {}),
   });
   return skills.flatMap((e) => {
     if (!known(e)) return [];
@@ -301,9 +311,20 @@ async function refresh({ signal, hosts, get }) {
   const withdrawn = `${join(catalogDir(), REVOKED_FILE)}.${randomUUID()}.tmp`;
   await writeFile(withdrawn, `${JSON.stringify(revocations(index.revoked), null, 2)}\n`);
   await rename(withdrawn, join(catalogDir(), REVOKED_FILE));
-  /* what OpenFilm trusts, kept as its own index said it (src/skills.mjs pluginTrusted): one installed runs from the start */
+  /* what OpenFilm trusts (src/skills.mjs pluginTrusted: one installed runs from the start), as its index carries it
+     signed with OpenFilm's key (src/trust.mjs): a list not signed so is not taken, and one older than the list taken
+     before leaves that one as it was, so an old list sent again cannot trust again a plugin OpenFilm no longer trusts */
+  const trustKept = readTrustSigned();
+  const signed = trustedSigned(/** @type {any} */ (index).trustedSigned, { after: trustKept?.at ?? null });
+  const stale = !signed && trustKept && trustedSigned(/** @type {any} */ (index).trustedSigned);
+  const trustedList = signed ? trustedUids(signed.trusted) : stale && trustKept ? trustedUids(trustKept.trusted) : [];
+  if (signed) {
+    const signing = `${join(catalogDir(), TRUST_SIGNED_FILE)}.${randomUUID()}.tmp`;
+    await writeFile(signing, `${JSON.stringify(signed, null, 2)}\n`);
+    await rename(signing, join(catalogDir(), TRUST_SIGNED_FILE));
+  }
   const trusting = `${join(catalogDir(), TRUSTED_FILE)}.${randomUUID()}.tmp`;
-  await writeFile(trusting, `${JSON.stringify(trustedUids(index.trusted), null, 2)}\n`);
+  await writeFile(trusting, `${JSON.stringify(trustedList, null, 2)}\n`);
   await rename(trusting, join(catalogDir(), TRUSTED_FILE));
   const temporary = `${indexFile()}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(catalog, null, 2)}\n`);
@@ -375,7 +396,8 @@ export function updateAdds(now, next) {
  * How each installed skill stands against the index, by uid: a newer commit there (`update`, with what it brings
  * more: updateAdds), or none at all (`retired`). Nothing is said before the index was ever read. @param {Catalog | null} [catalog]
  * `notes`: what changed, as its author said; `needsOpenFilm`: the newer OpenFilm it needs, which this one is not.
- * @returns {Map<string, { update?: { version: string, commit: string, adds?: ReturnType<typeof updateAdds>, notes?: string, needsOpenFilm?: string }, retired?: true }>}
+ * `unsigned`: it runs outside a page's sandbox and OpenFilm did not sign its approval, so it waits for the person.
+ * @returns {Map<string, { update?: { version: string, commit: string, adds?: ReturnType<typeof updateAdds>, unsigned?: true, notes?: string, needsOpenFilm?: string }, retired?: true }>}
  */
 export function installedStanding(catalog = readCatalog()) {
   const out = new Map();
@@ -387,8 +409,13 @@ export function installedStanding(catalog = readCatalog()) {
     const entry = offered.get(skill.uid);
     if (!entry) out.set(skill.uid, { retired: true });
     else if (entry.commit !== source.commit) {
-      const adds = updateAdds(skill, readSkill(catalogFolder(entry), 'official'));
-      out.set(skill.uid, { update: { version: entry.version, commit: entry.commit, ...(adds ? { adds } : {}), ...(entry.notes ? { notes: entry.notes } : {}),
+      const next = readSkill(catalogFolder(entry), 'official');
+      const adds = updateAdds(skill, next);
+      /* a version that runs outside a page's sandbox (a program, an element in the editor, scripts an agent runs)
+         updates by itself only when OpenFilm signed its approval (src/trust.mjs); one not signed waits for the person */
+      const outside = Boolean(next && (next.program || next.element || next.scripts.length));
+      const unsigned = outside && !approvedByOpenFilm(skill.uid, entry.version, entry.commit, entry.approval);
+      out.set(skill.uid, { update: { version: entry.version, commit: entry.commit, ...(adds ? { adds } : {}), ...(unsigned ? { unsigned: /** @type {const} */ (true) } : {}), ...(entry.notes ? { notes: entry.notes } : {}),
         ...(openFilmMeets(entry.minOpenFilm) ? {} : { needsOpenFilm: /** @type {string} */ (entry.minOpenFilm) }) } });
     }
   }
@@ -564,7 +591,7 @@ export async function autoUpdateSkills(catalog = readCatalog()) {
   const others = entrySources(catalog);
   for (const [uid, standing] of installedStanding(catalog)) {
     const next = standing.update;
-    if (!next || next.adds || next.needsOpenFilm || others.has(uid) || !autoUpdates(uid)) continue;
+    if (!next || next.adds || next.unsigned || next.needsOpenFilm || others.has(uid) || !autoUpdates(uid)) continue;
     try {
       const made = await installSkill(uid);
       done.push({ uid, version: made.version ?? next.version, ...(next.notes ? { notes: next.notes } : {}), at: new Date().toISOString() });

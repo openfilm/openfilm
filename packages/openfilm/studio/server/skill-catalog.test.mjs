@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { approvedWords, trustKeysForTests, trustedWords } from '../../src/trust.mjs';
 import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, trustedNow, usableSkills } from '../../src/skills.mjs';
 import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
@@ -188,9 +189,53 @@ test('the index\'s revoked list is kept as read, so a withdrawal holds offline, 
   assert.deepEqual(revokedNow(), []);
 });
 
+/** A key of the test's own taken as OpenFilm's (src/trust.mjs), and what it signs. */
+function signer(t) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  trustKeysForTests([publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('base64url')]);
+  t.after(() => trustKeysForTests(null));
+  const signed = (/** @type {string} */ words) => sign(null, Buffer.from(words, 'utf8'), privateKey).toString('base64url');
+  return {
+    trusted: (/** @type {string[]} */ trusted, at = new Date().toISOString()) => ({ trusted, at, signature: signed(trustedWords(trusted, at)) }),
+    approval: (/** @type {string} */ uid, /** @type {string} */ version, /** @type {string} */ commit) => ({ signature: signed(approvedWords(uid, version, commit)) }),
+  };
+}
+
+test('the plugins OpenFilm trusts are taken only as its key signed them: not unsigned, not by another key, not an older list sent again', async (t) => {
+  const root = isolated(t);
+  const openfilm = signer(t);
+  const index = (/** @type {object} */ more) => writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [], ...more }));
+  /* the unsigned list OpenFilm 0.4 reads, alone: nothing trusted */
+  index({ trusted: ['riverisbuilding/screening'] });
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), []);
+  /* signed by a key that is not OpenFilm's: nothing trusted */
+  const { privateKey: other } = generateKeyPairSync('ed25519');
+  const at = '2026-11-29T10:00:00.000Z';
+  index({ trustedSigned: { trusted: ['riverisbuilding/screening'], at, signature: sign(null, Buffer.from(trustedWords(['riverisbuilding/screening'], at)), other).toString('base64url') } });
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), []);
+  /* one name more than was signed: nothing trusted */
+  index({ trustedSigned: { ...openfilm.trusted(['riverisbuilding/screening'], at), trusted: ['riverisbuilding/screening', 'someone/notes'] } });
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), []);
+  /* OpenFilm's: taken */
+  index({ trustedSigned: openfilm.trusted(['riverisbuilding/screening'], at) });
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), ['riverisbuilding/screening']);
+  /* a newer one without it, then the older one sent again: the newer stands */
+  index({ trustedSigned: openfilm.trusted([], '2026-11-29T11:00:00.000Z') });
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), []);
+  index({ trustedSigned: openfilm.trusted(['riverisbuilding/screening'], at) });
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), []);
+});
+
 test('the index\'s trusted list is kept as read: a plugin it names, installed from Discover, runs until the person turns it off', async (t) => {
   const root = isolated(t);
-  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [], trusted: ['riverisbuilding/screening', 'riverisbuilding/screening', 'Not A Uid', 3] }));
+  const openfilm = signer(t);
+  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [], trustedSigned: openfilm.trusted(['riverisbuilding/screening']) }));
   await refreshCatalog();
   assert.deepEqual(trustedNow(), ['riverisbuilding/screening']);
   const trusted = { uid: 'riverisbuilding/screening', source: 'official' }, other = { uid: 'someone/notes', source: 'official' };
@@ -355,6 +400,37 @@ test('an update goes in by itself unless turned off or gone back from; earlier v
   const told = await skillVersions('openfilm/demo', { get });
   assert.deepEqual([told.installed, told.auto, told.pinned], ['1.2.0-beta.1', false, null]);
   assert.deepEqual(told.versions.map((v) => [v.version, v.here, v.meets]), [['2.0.0', false, false], ['1.1.0', true, true], ['1.0.0', true, true]]);
+});
+
+test('a version that runs outside a page\'s sandbox updates by itself only with OpenFilm\'s signature on its approval; one without waits for the person', async (t) => {
+  const root = isolated(t);
+  const openfilm = signer(t);
+  /* scripts an agent runs: code on the person's computer */
+  const coded = (/** @type {string} */ version, /** @type {string} */ words) => ({ ...skill(version, words), 'skills/demo/scripts/cut.sh': `#!/bin/sh\necho ${version}\n` });
+  const versions = { [A]: coded('1.0.0', 'One.'), [B]: coded('1.1.0', 'Two.') };
+  const gh = await github(versions); t.after(gh.close);
+  const index = (/** @type {string} */ commit, /** @type {string} */ version, more = {}) => writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ ...entry(commit, version), files: manifest(versions[commit]), ...more }] }));
+  const read = () => refreshCatalog({ hosts: { ...gh.hosts, api: 'http://127.0.0.1:1' } });
+  const installed = () => listSkills().find((k) => k.uid === 'openfilm/demo')?.version;
+  index(A, '1.0.0');
+  await read();
+  await installSkill('openfilm/demo');
+  /* not signed: said, waiting for the person */
+  index(B, '1.1.0');
+  let catalog = await read();
+  assert.equal(installedStanding(catalog).get('openfilm/demo')?.update?.unsigned, true);
+  assert.deepEqual(await autoUpdateSkills(catalog), []);
+  assert.equal(installed(), '1.0.0');
+  /* signed for another version: still waiting */
+  index(B, '1.1.0', { approval: openfilm.approval('openfilm/demo', '1.0.9', B) });
+  catalog = await read();
+  assert.deepEqual(await autoUpdateSkills(catalog), []);
+  /* OpenFilm's signature on this version: in by itself */
+  index(B, '1.1.0', { approval: openfilm.approval('openfilm/demo', '1.1.0', B) });
+  catalog = await read();
+  assert.equal(installedStanding(catalog).get('openfilm/demo')?.update?.unsigned, undefined);
+  assert.deepEqual((await autoUpdateSkills(catalog)).map((d) => [d.uid, d.version]), [['openfilm/demo', '1.1.0']]);
+  assert.equal(installed(), '1.1.0');
 });
 
 test('versions compare as numbers, a prerelease before its release', () => {

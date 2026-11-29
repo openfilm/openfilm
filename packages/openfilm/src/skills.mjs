@@ -754,9 +754,10 @@ export function revokedNow() {
 }
 
 /**
- * What OpenFilm trusts, by its index's `trusted` (studio/server/skill-catalog.mjs keeps the last one read beside the
- * index, as it keeps `revoked`): plugins by uid, each one its reviewers vouch for. One of them installed from Discover
- * runs from the start, as OpenFilm's own do, until the person turns it off (pluginRuns).
+ * What OpenFilm trusts, by its index's `trustedSigned`, the list signed with OpenFilm's own key (src/trust.mjs;
+ * studio/server/skill-catalog.mjs keeps the last one taken beside the index, as it keeps `revoked`): plugins by uid,
+ * each one OpenFilm vouches for. One of them installed from Discover runs from the start, as OpenFilm's own do, until the
+ * person turns it off (pluginRuns). A list the index carries unsigned (`trusted`, for OpenFilm 0.4) is not taken.
  */
 export const TRUSTED_FILE = 'trusted.json';
 
