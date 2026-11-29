@@ -2472,5 +2472,7 @@ export const en = {
     bgDark: 'Dark',
     bgLight: 'Light',
     bgClear: 'Transparent',
+    useInFilm: 'Use in this film',
+    moreBy: 'More packs by {name}',
   },
 };

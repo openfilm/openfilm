@@ -42,7 +42,8 @@ import {
 } from '../SkillPage';
 import { CATEGORIES, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { Meter } from './PluginProfile';
-import { AssetsPlace, AudioRows, KindPlace, PackCard, type AssetsHands } from './CommunityAssets';
+import { AssetsPlace, AudioRows, KindPlace, MakerPacks, PackCard, type AssetsHands } from './CommunityAssets';
+import { openInAssets } from './LibraryKind';
 import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './DocSections';
 import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
 import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
@@ -237,15 +238,21 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* the community's packs and things added to the library; OpenFilm's own are in it unless taken out of the drawer */
   const added = useLibraryAdded();
   const packIn = (p: LibraryPack) => added.includes(p.id);
+  /* a pack used in the film underneath, the Community opened over a project: saved if it is not, then the project's
+     Assets opened on it (library/LibraryKind openInAssets, as the Library's 在素材中使用), the Community put away */
+  const putInFilm = projectId && studioHost?.conversations ? (p: LibraryPack) => {
+    if (!packIn(p)) { setAdded(p.id, true); seePackVersion(p); }
+    openInAssets(p.cats[0] ?? '', p.group, packItems(library, p)[0]?.kind);
+  } : null;
   /* a pack saved into the Library: said at the window's foot, with where it is used now and the way to it (Saved, and
-     nothing else, was all the button said before) */
+     nothing else, was all the button said before); over a project, the way to use it in the film */
   const savedNote = useToast();
   const addPack = (p: LibraryPack) => {
     setAdded(p.id, true); seePackVersion(p);
     const cat: string = p.cats[0] ?? '';
     const where = seeInLibraryOf(p);
     savedNote.show(t('communityAssets.saved').replace('{name}', nameOf(p.name, lang)).replace('{kind}', cat === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${cat}`)),
-      where ? { label: t('desktopNavigation.libSeeInLibrary'), run: where } : undefined);
+      putInFilm ? { label: t('communityAssets.useInFilm'), run: () => putInFilm(p) } : where ? { label: t('desktopNavigation.libSeeInLibrary'), run: where } : undefined);
   };
   /* a thing alone got: in the library under 社区 */
   /* a pack taken out of the library: let go (media saved into a folder of the person's stay theirs) */
@@ -668,7 +675,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       packOf={(it) => packOf(library, it)} packIn={packIn} packCover={(p) => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />}
       onGetPack={addPack} onPack={(p) => { setPreview(null); open(`${PACK_PAGE}${p.id}`); }}
       onAuthor={(who) => { setPreview(null); showPluginsLine(`author:${who.toLowerCase()}`); }}
-      {...(studioHost?.conversations ? { onSeeInLibrary: (p: LibraryPack) => { setPreview(null); seeInLibraryOf(p)?.(); } } : {})} />
+      {...(studioHost?.conversations ? { onSeeInLibrary: (p: LibraryPack) => { setPreview(null); seeInLibraryOf(p)?.(); } } : {})}
+      {...(putInFilm ? { onUse: (p: LibraryPack) => { setPreview(null); putInFilm(p); } } : {})} />
   ) : null}<Toast toast={savedNote.current} /></>;
   /* the Community's packs of a kind (none: of every kind); a thing listed alone is among the things, not here */
   const packsOf = (kind: FeatureKind | null) => (library?.packs ?? [])
@@ -746,6 +754,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             : <div className={ASSET_GRID[shape]}>{shown.map((it, i) => assetTile(it, from + i, all, false))}</div>)}
           onBack={() => open(null)}
           onAdd={() => addPack(packPage)} onRemove={() => removePack(packPage)} onUpdate={() => updatePack(packPage)}
+          {...(putInFilm ? { onUse: () => putInFilm(packPage) } : {})}
+          more={<MakerPacks pack={packPage} hands={hands} {...(packPage.by ? { onMaker: () => showPluginsLine(`author:${(packPage.by ?? '').toLowerCase()}`) } : {})} />}
           {...(packPage.by ? { onAuthor: () => showPluginsLine(`author:${(packPage.by ?? '').toLowerCase()}`) } : {})} />
         {lightbox}
       </>
@@ -1722,12 +1732,16 @@ function PackItems({ pack, items, shape, lang, view }: {
  * version and licence; what to do (Get; once got, where it is in the Library and Remove; Get the new version when the
  * Community has one), liking and saving it; then its parts as tabs: what it holds (PackItems), and what people said.
  */
-function PackPage({ pack, items, shape, view, lang, here, newer, own = false, onBack, onAdd, onRemove, onUpdate, onAuthor }: {
+function PackPage({ pack, items, shape, view, lang, here, newer, own = false, onBack, onAdd, onRemove, onUpdate, onAuthor, onUse, more }: {
   pack: LibraryPack; items: LibraryItem[]; shape: ReturnType<typeof shapeOf>; view: (shown: LibraryItem[], all: LibraryItem[], from: number) => React.ReactNode;
   lang: ReturnType<typeof useLanguage>; here: boolean; newer: boolean;
   /** the person's own pack: what its maker does in place of what a visitor does (OwnWorkActions) */
   own?: boolean;
   onBack: () => void; onAdd: () => void; onRemove: () => void; onUpdate: () => void; onAuthor?: () => void;
+  /** opened over a project: used in its film (saved first), its Assets opened on it */
+  onUse?: (() => void) | undefined;
+  /** under its things: its maker's other packs */
+  more?: React.ReactNode;
 }) {
   const t = useT();
   const inPage = useInSidePage();
@@ -1739,12 +1753,15 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
   const [reporting, setReporting] = React.useState(false);
   const tabsAt = React.useRef<HTMLDivElement>(null);
   const seeInLibrary = seeInLibraryOf(pack);
-  /* what to do: get it into the Library; once there, see it there, and its update */
-  const main = !here ? <WorkButton onClick={onAdd}>{t('assetDrawer.get')}</WorkButton>
-    : newer ? <WorkButton onClick={onUpdate}><RefreshCw size={14} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</WorkButton>
+  /* what to do: over a project, use it in the film (saving it is beside it until it is saved); else get it into the
+     Library; once there, see it there, and its update */
+  const update = newer ? <WorkButton kind={onUse ? 'secondary' : 'primary'} onClick={onUpdate}><RefreshCw size={14} aria-hidden />{t('assetDrawer.packUpdate').replace('{v}', String(pack.version ?? ''))}</WorkButton> : null;
+  const main = onUse ? <><WorkButton onClick={onUse} data-pack-use=""><Clapperboard size={15} aria-hidden />{t('communityAssets.useInFilm')}</WorkButton>{!here ? <WorkButton kind="secondary" onClick={onAdd}>{t('assetDrawer.get')}</WorkButton> : update}</>
+    : !here ? <WorkButton onClick={onAdd}>{t('assetDrawer.get')}</WorkButton>
+    : newer ? update
     : seeInLibrary ? <WorkButton onClick={seeInLibrary}><ArrowUpRight size={15} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</WorkButton> : null;
-  const more: ContextMenuEntry[] = [
-    ...(here && newer && seeInLibrary ? [{ id: 'library', label: t('desktopNavigation.libSeeInLibrary'), icon: <ArrowUpRight size={15} />, onSelect: seeInLibrary }] : []),
+  const menu: ContextMenuEntry[] = [
+    ...(here && (newer || onUse) && seeInLibrary ? [{ id: 'library', label: t('desktopNavigation.libSeeInLibrary'), icon: <ArrowUpRight size={15} />, onSelect: seeInLibrary }] : []),
     ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <Boxes size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
     ...(entry && !own ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
     ...(here ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('assetDrawer.packRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : []),
@@ -1763,7 +1780,7 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
           likes ? { key: 'likes', icon: Heart, text: compactCount(likes, lang) } : null,
         ],
         maker: <WorkMaker name={pack.by ?? 'openfilm'} mark={<MakerMark name={pack.by ?? 'openfilm'} size={24} />} {...(onAuthor ? { onOpen: onAuthor } : {})} />,
-        actions: <>{main}{entry && !own ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
+        actions: <>{main}{entry && !own ? <WorkSocial entry={entry} /> : null}<WorkMore items={menu} /></>,
         status: here && own ? t('ownWork.yours') : undefined,
         notice: pack.about ? <p className="max-w-[760px] text-[15px] leading-[1.7] text-[var(--text)]"><SaidIn words={pack.words} field="about" text={pack.about} /></p> : undefined,
       }}
@@ -1785,6 +1802,7 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
         </>
       }>
       {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : <PackItems pack={pack} items={items} shape={shape} lang={lang} view={view} />}
+      {more}
       {reporting && entry ? <ReportDialog entry={entry} onClose={() => setReporting(false)} /> : null}
     </WorkPage>
   );

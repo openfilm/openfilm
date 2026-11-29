@@ -2439,5 +2439,7 @@ export const ko: Words = {
     bgDark: '어둡게',
     bgLight: '밝게',
     bgClear: '투명',
+    useInFilm: '이 작품에 쓰기',
+    moreBy: '{name}의 다른 소재 팩',
   },
 };

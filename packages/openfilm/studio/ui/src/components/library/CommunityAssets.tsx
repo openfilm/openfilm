@@ -233,6 +233,26 @@ function Things({ items, all, from, hands, fromPack = true }: { items: readonly 
   );
 }
 
+/**
+ * A pack's maker's other packs, under its things (Figma's "More by"): those of its kind first, then those not saved yet,
+ * then the most saved; the maker's name the way to their page. None when they have no other.
+ */
+export function MakerPacks({ pack, hands, onMaker }: { pack: LibraryPack; hands: AssetsHands; onMaker?: () => void }) {
+  const t = useT();
+  const library = useLibraryIndex();
+  const who = (pack.by ?? 'openfilm').toLowerCase();
+  const kind = pack.cats[0];
+  const others = (library?.packs ?? [])
+    .filter((p) => p.id !== pack.id && !p.retired && !p.lone && (p.by ?? 'openfilm').toLowerCase() === who)
+    .sort((a, b) => Number(b.cats[0] === kind) - Number(a.cats[0] === kind) || Number(hands.packIn(a)) - Number(hands.packIn(b)) || (hands.saves(b) ?? 0) - (hands.saves(a) ?? 0));
+  if (!others.length) return null;
+  return (
+    <Part title={t('communityAssets.moreBy').replace('{name}', makerName(pack.by ?? 'openfilm'))} {...(onMaker ? { onAll: onMaker } : {})} data="more-by">
+      <PackCards packs={others.slice(0, 4)} hands={hands} />
+    </Part>
+  );
+}
+
 /** How many of a kind's things a row of the assets' page shows: more where they are small. */
 const ROW: Record<ReturnType<typeof shapeOf>, number> = { sticker: 8, video: 4, words: 4, sound: 3 };
 

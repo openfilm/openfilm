@@ -2471,5 +2471,7 @@ export const zhCN: Words = {
     bgDark: '深色',
     bgLight: '浅色',
     bgClear: '透明',
+    useInFilm: '用到本片',
+    moreBy: '{name} 的其他素材包',
   },
 };

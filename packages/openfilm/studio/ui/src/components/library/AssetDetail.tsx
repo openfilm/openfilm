@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
 import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, posterUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
@@ -22,7 +22,7 @@ import { ReportButton } from './ReportDialog';
 import { packEntry } from '@/lib/community-social';
 import styles from './AssetDetail.module.css';
 
-export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, packCover, onGetPack, onPack, onAuthor, onSeeInLibrary }: {
+export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, packCover, onGetPack, onPack, onAuthor, onSeeInLibrary, onUse }: {
   items: readonly LibraryItem[]; at: number; lang: Language; onAt: (at: number) => void; onClose: () => void;
   packOf: (item: LibraryItem) => LibraryPack | undefined; packIn: (pack: LibraryPack) => boolean;
   /** a pack's picture, small */
@@ -31,6 +31,8 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
   onAuthor?: (name: string) => void;
   /** got: where it is in the Library */
   onSeeInLibrary?: (pack: LibraryPack) => void;
+  /** opened over a project: its pack used in the film (saved first), the project's Assets opened on it */
+  onUse?: (pack: LibraryPack) => void;
 }) {
   const t = useT();
   const item = items[Math.min(at, items.length - 1)];
@@ -104,12 +106,13 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
           ) : null}
           {pack ? (
             <div className={styles.actions}>
+              {onUse ? <button type="button" className={styles.primary} onClick={() => onUse(pack)} data-asset-use=""><Clapperboard size={15} aria-hidden />{t('communityAssets.useInFilm')}</button> : null}
               {got ? (
                 <>
                   <span className={styles.got}><Check size={15} aria-hidden />{t('assetDrawer.stateGot')}</span>
                   {onSeeInLibrary ? <button type="button" className={styles.ghost} onClick={() => onSeeInLibrary(pack)}><ArrowUpRight size={14} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</button> : null}
                 </>
-              ) : <button type="button" className={styles.primary} onClick={() => onGetPack(pack)} data-asset-get-pack="">{t('assetDrawer.getPack')}</button>}
+              ) : <button type="button" className={onUse ? styles.secondary : styles.primary} onClick={() => onGetPack(pack)} data-asset-get-pack="">{t('assetDrawer.getPack')}</button>}
             </div>
           ) : null}
           {pack ? (

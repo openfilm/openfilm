@@ -2445,5 +2445,7 @@ export const es: Words = {
     bgDark: 'Oscuro',
     bgLight: 'Claro',
     bgClear: 'Transparente',
+    useInFilm: 'Usar en esta película',
+    moreBy: 'Más paquetes de {name}',
   },
 };

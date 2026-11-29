@@ -2445,5 +2445,7 @@ export const ja: Words = {
     bgDark: '暗い',
     bgLight: '明るい',
     bgClear: '透明',
+    useInFilm: 'この作品で使う',
+    moreBy: '{name} のほかの素材パック',
   },
 };
