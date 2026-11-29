@@ -38,7 +38,6 @@
 .rowActions { display:none; flex-shrink:0; align-items:center; }
 .row:hover .rowActions,.row:has(:focus-visible) .rowActions { display:flex; }
 .editing { box-shadow:inset 0 0 0 1px var(--border-strong); }
-.chatMenu { width:300px; }
 .chatTop { display:flex; flex-direction:column; gap:2px; flex-shrink:0; padding:8px 8px 6px; border-bottom:1px solid var(--border); }
 .newButton { display:flex; align-items:center; gap:8px; width:100%; height:32px; padding:0 8px; border-radius:6px; color:var(--text); background:var(--bg-hover); font-size:12px; font-weight:500; white-space:nowrap; outline:none; }
 .newButton:hover { background:var(--bg-pressed); }
@@ -48,3 +47,16 @@
 .search input { flex:1; min-width:0; outline:none; background:transparent; color:var(--text); font-size:12px; }
 .search input::placeholder { color:var(--text-faint); }
 .history { display:flex; flex-direction:column; gap:1px; min-height:0; max-height:340px; overflow-y:auto; overscroll-behavior:contain; padding:6px 8px 8px; scrollbar-width:none; }
+
+/* the chat's More (apps/desktop chat ConversationTitle): the popup menu (globals.css .of-menu); its lines are
+   .of-menu-item */
+.chatMenu { composes: of-menu from global; display: flex; flex-direction: column; min-width: 165px; max-width: calc(100vw - 24px); outline: none; }
+/* the chat's conversations (ConversationManager): the popup menu's card, the search and the list padding themselves;
+   the list's lines as the menu's */
+.historyMenu { composes: of-menu from global; display: flex; flex-direction: column; width: 300px; max-width: calc(100vw - 24px); max-height: var(--popover-max-h,80vh); overflow: hidden; padding: 0; }
+.historyMenu .history { padding: 6px var(--menu-pad) var(--menu-pad); }
+.historyMenu .history .row { height: var(--menu-row-h); padding: 0 var(--menu-row-px); border-radius: var(--menu-row-radius); }
+.historyMenu .history .row:not(.active) { color: var(--menu-text); }
+.historyMenu .history .row:not(.active) .rowIcon { color: currentColor; }
+.historyMenu .history .row:hover { background: var(--menu-hover); }
+.historyMenu .history .row.archivedToggle { color: var(--menu-muted); font-size: var(--menu-font-small); }

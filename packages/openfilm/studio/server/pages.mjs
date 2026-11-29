@@ -1,90 +1,42 @@
 // @ts-check
 /**
- * The film's origin: the projects' files, read only, on a port of their own. The preview's pages, pictures and sounds
- * load from here, so a web page (code an agent wrote) runs on another origin than the editor: it cannot read the
- * editor, its cookie or its API. Every project shares this one origin, each under a token of its own (`/p/<token>/…`).
- * The token is the project's id signed with Studio's key: a page cannot work out another project's address, and it is
- * the same after Studio restarts (with the machine's key, see studioKey), so a page left open keeps drawing its film
- * from the address it has. That is all that keeps projects apart: they are not isolated from each other. Pages of
- * every project share the origin's storage (localStorage, IndexedDB, caches), and a page can reach another project's
- * pages open at the same time (and learn its address from them).
+ * The projects' origin: their files, read only, on a port of their own. A project's pages (an agent's web page, the
+ * film's preview), pictures and sounds load from here, so code an agent wrote runs on another origin than the editor:
+ * it cannot read the editor, its cookie or its API. Every project shares this one origin, each under a token of its own
+ * (`/p/<token>/…`). The token is the project's id signed with Studio's key: a page cannot work out another project's
+ * address, and it is the same after Studio restarts (with the machine's key, see studioKey), so a page left open keeps
+ * drawing from the address it has. That is all that keeps projects apart: they are not isolated from each other. Pages
+ * of every project share the origin's storage (localStorage, IndexedDB, caches), and a page can reach another
+ * project's pages open at the same time (and learn its address from them).
  *
- * Only the film's own files are served: no dot file or folder (`.film/`, `.git/`, `.env`), no name with a `:` (a
+ * Only the project's own files are served: no dot file or folder (`.openfilm/`, `.git/`, `.env`), no name with a `:` (a
  * Windows stream), nothing a link leads to out of the folder. Only requests addressed to 127.0.0.1, localhost or
  * [::1] at this port are answered (ownHost).
  *
- * Pages get the host flag (the film's clock, see src/host.mjs) before any of their scripts, as `look` and `render`
- * give it, so a film draws here exactly as it renders. Everything may be read by the editor's origin (its sound mixer
- * fetches the media), which frames the pages. A media file asked for with `?film-sound` is its sound,
- * small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it has none.
+ * What a plugin serves of a project beside, it says by its server code's `pages` (plugin-hooks.mjs), a page source
+ * (PageSource): the film library's puts the film's clock and Studio's bridge in its pages, plays heavy footage from its
+ * proxies and serves the preview's renders. Without one, a folder's files are served as they are. Everything may be
+ * read by the editor's origin (its sound mixer fetches the media), which frames the pages. A media file asked for with
+ * `?sound` is its sound, small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it
+ * has none. `?sound=2` is its second sound, and so on; `=1`, its first; `&sound-copy` a copy of it whatever the file
+ * is (the mixer asks for one when its browser did not decode the file). A sound file a browser does not play (AIFF,
+ * CAF, Apple Lossless: derived.mjs playsAsIs) is played from a WAV of it, made once.
  */
-import { execFile } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
-import { HOST_FLAG, folderFiles } from '../../src/host.mjs';
-import { readableLink, referenceSource } from '../../src/media-links.mjs';
-import { clipKind } from '../../src/film-doc.mjs';
-import { readPrefs } from './prefs.mjs';
-import { onUndecoded, readyProxy, undecodable, undecodedNow } from './proxies.mjs';
-import { gradedCopy, gradeSoon, madeCopy } from '../../src/seekable.mjs';
-import { isPreviewKey, previewDir } from './preview-cache.mjs';
-import { probe, soundOf } from './derived.mjs';
-import { compoundOuter } from './parts.mjs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { folderServer } from '../../src/folder-server.mjs';
+import { readableLink } from '../../src/media-links.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
+import { recordProblem } from '../../src/problems.mjs';
+import { onUndecoded, undecodedNow } from './proxies.mjs';
+import { MediaError, playableSound, playsAsIs, probe, soundOf } from './derived.mjs';
+import { FileError } from './files.mjs';
 
-const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
-
-/** The header a file's sound (`?film-sound`) tells its length in (s): the editor's mixer decodes only short ones. */
-export const SOUND_LENGTH = 'x-film-sound-length';
-
-/* sounds a browser cannot play (AIFF, which macOS's `say` writes): the preview gets a WAV of each, made once */
-const UNPLAYABLE = /\.(aif|aiff|aifc)$/i;
-const PLAYABLE_DIR = join('.film', 'cache', 'playable');
-/** @type {Map<string, Promise<string | null>>} copies being made, by where they go */
-const making = new Map();
-
-/**
- * The playable copy of the project file `rel` (a WAV in .film/cache/playable, named by the file's version), or null
- * when it is not a file inside `root` or ffmpeg cannot read it.
- * @param {string} root @param {string} rel
- */
-async function playableCopy(root, rel) {
-  const asked = normalize(join(root, rel));
-  if (!asked.startsWith(root + sep)) return null;
-  const linked = referenceSource(root, asked);
-  const file = linked ?? asked;
-  let info;
-  try {
-    info = statSync(file);
-    if (!linked && !realpathSync(file).startsWith(realpathSync(root) + sep) && !readableLink(root, file)) return null;
-  } catch { return null; }
-  const name = `${createHash('sha1').update(`${rel}\0${info.size}\0${info.mtimeMs}`).digest('hex').slice(0, 20)}.wav`;
-  const out = join(root, PLAYABLE_DIR, name);
-  try { statSync(out); return name; } catch { /* not made yet */ }
-  let made = making.get(out);
-  if (!made) {
-    made = (async () => {
-      await mkdir(join(root, PLAYABLE_DIR), { recursive: true });
-      const part = `${out}.part.wav`;
-      const ok = await new Promise((done) => execFile('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', file, '-vn', '-c:a', 'pcm_s16le', part], { windowsHide: true }, (e) => done(!e)));
-      if (!ok) return null;
-      await rename(part, out);
-      return name;
-    })().finally(() => making.delete(out));
-    making.set(out, made);
-  }
-  return made;
-}
-const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
-/*
- * A page in the preview's film draws at the pixels the viewer shows it at: its devicePixelRatio is the one the editor
- * put in the film's address (`film-dpr`, editor/Preview.tsx), so a canvas sized by it (SPEC §3) is no larger than what is
- * seen. The film's own videos and pictures, and every page drawn for an export, are as the screen is.
- */
-const PAGE_SCALE = `(()=>{try{if(parent===window)return;const k=Number(new URL(parent.location.href).searchParams.get('film-dpr'));if(k>0)Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>k})}catch{}})();`;
+/** The header a file's sound (`?sound`) tells its length in (s): the editor's mixer decodes only short ones. */
+export const SOUND_LENGTH = 'x-sound-length';
 
 /**
  * Whether a request was addressed to this machine at `port` by name (its Host): another site whose name is made to
@@ -100,8 +52,8 @@ export function ownHost(req, port) {
 }
 
 /**
- * Whether the decoded path `plain` of a project folder may be served: no part of it hidden (`.film`, `.git`, `.env`,
- * `..`) or with a `:` (on Windows `name::$DATA` is the file `name`, and `.film:` the folder), and the file it names,
+ * Whether the decoded path `plain` of a project folder may be served: no part of it hidden (`.openfilm`, `.git`, `.env`,
+ * `..`) or with a `:` (on Windows `name::$DATA` is the file `name`, and `.openfilm:` the folder), and the file it names,
  * when there is one, really in the folder (not through a link out of it, but for media the person linked:
  * src/media-links.mjs) and not hidden by its real name either (on Windows `ENV~1` is the short name of `.env`).
  * @param {string} root @param {string} plain
@@ -119,11 +71,25 @@ export function servable(root, plain) {
 }
 
 /**
- * The film origin's server, not listening yet: the files of the folder each token reaches (`rootOf`, null for none),
- * answered as the module's head says. `editorOrigin`: the only origin its pages answer, and that may read them.
- * @param {{ editorOrigin: string, rootOf: (token: string) => string | null | Promise<string | null> }} options
+ * What a plugin serves of the projects on their origin: its server code's `pages` is the module making it (a URL), whose
+ * `pageSource({ editorOrigin, policy })` returns it (`policy()`: the headers every answer has). `files(root)`: the
+ * handler serving a folder's files as it would (folder-server.mjs's, with hooks of its own); the first source that has
+ * it serves them. `route`: an address of its own it answers before the folder's files (true when it did).
+ * @typedef {import('node:http').IncomingMessage} Req
+ * @typedef {import('node:http').ServerResponse} Res
+ * @typedef {{
+ *   files?: (root: string) => (req: Req, res: Res, path: string, query?: URLSearchParams) => boolean,
+ *   route?: (o: { root: string, plain: string, req: Req, res: Res, query: URLSearchParams }) => boolean | Promise<boolean>,
+ * }} PageSource
  */
-export function filmServer({ editorOrigin, rootOf }) {
+
+/**
+ * The projects' origin's server, not listening yet: the files of the folder each token reaches (`rootOf`, null for
+ * none), answered as the module's head says. `editorOrigin`: the only origin its pages answer, and that may read them.
+ * `sources`: the modules of the page sources there are now (PageSource), each made once.
+ * @param {{ editorOrigin: string, rootOf: (token: string) => string | null | Promise<string | null>, sources?: () => readonly string[] }} options
+ */
+export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
   /* read by the editor (its mixer fetches the media). Framed by it with no frame-ancestors rule: that rule is checked
      against every frame up to the window, so Studio shown inside another app's frame (an agent's preview pane) would
      lose its picture; a page is reached only through its project's token, which only the editor has */
@@ -131,41 +97,34 @@ export function filmServer({ editorOrigin, rootOf }) {
     'access-control-allow-origin': editorOrigin,
     'x-content-type-options': 'nosniff',
   });
-  /* Studio's scripts, told the editor's origin (the only one they answer) */
-  const scripts = (/** @type {string[]} */ ...list) => list.map((js) => `<script>${js.replaceAll('__EDITOR__', JSON.stringify(editorOrigin))}</script>`).join('');
-  /* the timeline page (the preview) gets the bridge and the stage; a web page gets the bridge too, so the editor can
-     play one on its own (the media pane's viewer) — inside the timeline it stays quiet: its parent is not the editor */
-  const filesOf = (/** @type {string} */ root) => folderFiles(root, {
-    inject: `<script>${HOST_FLAG}${PAGE_SCALE}</script>${scripts(BRIDGE)}`,
-    timelineInject: `<script>${HOST_FLAG}</script>${scripts(BRIDGE, STAGE)}`,
-    staleRevisionPage: `<!doctype html>${scripts("parent.postMessage({ source: 'openfilm-film', type: 'revision-stale' }, __EDITOR__);")}`,
-    headers: policy(),
-    /* heavy footage is played from its proxy once it is made, while proxies are on, and footage the editor's browser
-       does not decode whether they are or not (proxies.mjs); else from a copy made for footage a render's browser does
-       not decode, or that seeks slowly (src/seekable.mjs), when there is one (looked for again each time: copies are
-       made on Studio's thread, not this one). A video graded by LUTs is played from its graded copy, the one an export
-       draws, asked for by its key (`?of-grade`), proxies on or off */
-    swap: (file, query) => {
-      if (clipKind(file) !== 'video') return null;
-      const graded = gradedCopy(root, query?.get('of-grade') ?? '');
-      if (graded) return graded;
-      const { proxies } = readPrefs();
-      const rel = relative(root, file).split(sep).join('/');
-      return (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
-    },
-    /* a video graded by LUTs: its graded copy begun in the project's cache, the preview playing it as it is meanwhile */
-    grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time) => gradeSoon(file, luts, root, time),
-  });
 
-  /** a project's playable copies (UNPLAYABLE), served as its files are */
-  const copiesOf = (/** @type {string} */ root) => folderFiles(join(root, PLAYABLE_DIR), { headers: policy() });
+  /** a project's playable copies of the sound files a browser does not play (derived.mjs playableSound), served as
+      its files are */
+  const copiesOf = (/** @type {string} */ root) => folderServer(join(root, '.openfilm', 'cache', 'playable'), { headers: policy() });
 
-  /** each token's folder and its files, as last reached @type {Map<string, { root: string, files: ReturnType<typeof folderFiles> }>} */
+  /** each page source, made once of its module @type {Map<string, Promise<PageSource | null>>} */
+  const made = new Map();
+  /** the page sources there are now, in the plugins' order */
+  const sourcesNow = async () => (await Promise.all(sources().map((url) => {
+    let source = made.get(url);
+    if (!source) {
+      source = import(url).then(
+        (m) => /** @type {PageSource} */ (m.pageSource({ editorOrigin, policy })),
+        (e) => { console.error(`a plugin's page source did not load (${url}):`, e); return null; });
+      made.set(url, source);
+    }
+    return source;
+  }))).flatMap((source) => (source ? [source] : []));
+
+  /** each token's folder and its files, as last reached (and who served them) @type {Map<string, { root: string, by: PageSource | null, files: ReturnType<typeof folderServer> }>} */
   const byToken = new Map();
   const entryOf = async (/** @type {string} */ token) => {
     const root = await rootOf(token);
     if (!root) return null;
-    if (byToken.get(token)?.root !== root) byToken.set(token, { root, files: filesOf(root) });
+    /* the first source that serves a folder's files serves them; with none, they are served as they are */
+    const by = (await sourcesNow()).find((source) => typeof source.files === 'function') ?? null;
+    const known = byToken.get(token);
+    if (known?.root !== root || known.by !== by) byToken.set(token, { root, by, files: by?.files ? by.files(root) : folderServer(root, { headers: policy() }) });
     return byToken.get(token) ?? null;
   };
 
@@ -181,31 +140,52 @@ export function filmServer({ editorOrigin, rootOf }) {
     /* what the address names once decoded (an escaped dot or `\` is the same name): never a hidden file or folder, a
        Windows stream, or a file out of the folder */
     let plain = path;
-    try { plain = decodeURIComponent(path); } catch { /* folderFiles refuses it */ }
+    try { plain = decodeURIComponent(path); } catch { /* the folder's server refuses it */ }
     if (!servable(entry.root, plain)) { res.writeHead(404, headers).end('not found'); return; }
-    if (url.searchParams.has('film-sound')) {
+    if (url.searchParams.has('sound')) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
-      const file = await soundOf(entry.root, plain.replace(/^\/+/, '')).catch((/** @type {any} */ e) => (e?.status === 404 ? undefined : null));
-      if (file === undefined) { res.writeHead(404, headers).end('not found'); return; }
+      const source = plain.replace(/^\/+/, '');
+      const stream = Number(url.searchParams.get('sound'));
+      const bounds = url.searchParams.get('sound-reverse');
+      /** @type {[number, number] | undefined} */
+      let reverse;
+      if (bounds !== null) {
+        const match = /^(\d+(?:\.\d{1,3})?),(\d+(?:\.\d{1,3})?)$/.exec(bounds);
+        const from = Number(match?.[1]), to = Number(match?.[2]);
+        if (!Number.isFinite(to) || !(to > from)) {
+          res.writeHead(400, headers).end('invalid reversed sound interval');
+          return;
+        }
+        reverse = [from, to];
+      }
+      let file;
+      try {
+        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1, reverse, { copy: url.searchParams.has('sound-copy') });
+      } catch (e) {
+        const status = e instanceof MediaError || e instanceof FileError ? e.status : 500;
+        if (status >= 422) {
+          recordProblem({ area: 'studio', step: 'preview sound', project: entry.root,
+            what: `${source}: ${e instanceof Error ? e.message : e}`, code: String(status) });
+        }
+        res.writeHead(status, { ...headers, 'cache-control': 'no-store' }).end(status === 404 ? 'not found' : 'could not read sound');
+        return;
+      }
       if (!file) { res.writeHead(204, headers).end(); return; }
       /* its length (s), known from the file's probe: a long one is played as it streams, never decoded whole */
-      const length = (await probe(entry.root, plain.replace(/^\/+/, '')).catch(() => null))?.duration;
+      const length = reverse ? reverse[1] - reverse[0] : (await probe(entry.root, source).catch(() => null))?.duration;
       /** @type {Record<string, string>} */
       const told = Number.isFinite(length) ? { [SOUND_LENGTH]: String(length), 'access-control-expose-headers': SOUND_LENGTH } : {};
-      if (!folderFiles(dirname(file), { headers: { ...policy(), ...told } })(req, res, `/${basename(file)}`, url.searchParams)) res.writeHead(403, headers).end();
+      if (!folderServer(dirname(file), { headers: { ...policy(), ...told } })(req, res, `/${basename(file)}`, url.searchParams)) res.writeHead(403, headers).end();
       return;
     }
-    /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the
-       project's files */
-    const render = /^\/__film\/preview\/([0-9a-f]+)\.mp4$/.exec(plain);
-    if (render && isPreviewKey(render[1])) {
-      if (!folderFiles(previewDir(entry.root), { headers: policy() })(req, res, `/${render[1]}.mp4`, url.searchParams)) res.writeHead(403, headers).end();
-      return;
-    }
-    if (UNPLAYABLE.test(plain)) {
-      const copy = await playableCopy(entry.root, plain.replace(/^\/+/, ''));
+    /* an address a page source answers itself (the film's: the preview's renders) */
+    for (const source of await sourcesNow()) if (source.route && await source.route({ root: entry.root, plain, req, res, query: url.searchParams })) return;
+    /* a sound file a browser does not play as it is (AIFF, CAF, Apple Lossless): its WAV, made once */
+    const asked = plain.replace(/^\/+/, '');
+    if (!(await playsAsIs(entry.root, asked).catch(() => true))) {
+      const copy = await playableSound(entry.root, asked).catch(() => null);
       if (!copy) { res.writeHead(404, headers).end('not found'); return; }
-      if (!copiesOf(entry.root)(req, res, `/${copy}`, url.searchParams)) res.writeHead(403, headers).end();
+      if (!copiesOf(entry.root)(req, res, `/${basename(copy)}`, url.searchParams)) res.writeHead(403, headers).end();
       return;
     }
     if (!entry.files(req, res, path, url.searchParams)) res.writeHead(403, headers).end();
@@ -213,39 +193,41 @@ export function filmServer({ editorOrigin, rootOf }) {
   return server;
 }
 
-/** How long the film origin's thread may take to come up (ms). */
+/** How long the origin's thread may take to come up (ms). */
 const START_MS = 20_000;
 
 /**
- * The film origin, served in a thread of its own (pages-worker.mjs), so footage and pages load while Studio is busy
+ * The projects' origin, served in a thread of its own (pages-worker.mjs), so footage and pages load while Studio is busy
  * (a film read, a waveform made, an export prepared): served on Studio's own thread, every range request of a video
  * waited behind that work, and the preview stood still. Studio keeps the tokens: the thread is told each folder as
  * it is given an address, and asks for a token it was not told of. A thread that stops is started again on its port.
  *
  * `secret`: what tokens are signed with (Studio's key). `projects`: the projects there are, for a token not seen since
- * this launch (a page open from before Studio restarted).
- * @param {{ port: number, editorOrigin: () => string, secret: string, projects: () => Promise<{ id: string, path: string }[]> }} options
+ * this launch (a page open from before Studio restarted). `sources`: the modules of the page sources of the plugins on
+ * (PageSource), read again when one is turned on or off (`sourcesChanged`).
+ * @param {{ port: number, editorOrigin: () => string, secret: string, projects: () => Promise<{ id: string, path: string }[]>, sources?: () => Promise<readonly string[]> }} options
  */
-export async function startPages({ port, editorOrigin, secret, projects }) {
+export async function startPages({ port, editorOrigin, secret, projects, sources = async () => [] }) {
   /** each token's folder, as given out @type {Map<string, string>} */
   const byToken = new Map();
-  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`film origin\0${id}`).digest().subarray(0, 18).toString('base64url');
+  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`pages origin\0${id}`).digest().subarray(0, 18).toString('base64url');
   /** @type {Worker | null} */
   let worker = null;
   let closing = false;
   /**
-   * The project's token, pointing at its folder as it is now (a renamed folder keeps its token). A compound clip's film
-   * (parts.mjs) is served from the project it is in, whose files it names (`../../assets/a.mp4`).
+   * The project's token, pointing at its folder as it is now (a renamed folder keeps its token). A project that is a
+   * part of another (src/project-folder.mjs outerProject: a compound clip's film) is served from the one it is in,
+   * whose files it names (`../../assets/a.mp4`).
    */
   const serve = (/** @type {{ id: string, path: string }} */ project) => {
     const token = tokenOf(project.id);
-    const root = compoundOuter(project.path);
+    const root = outerProject(project.path);
     if (byToken.get(token) !== root) { byToken.set(token, root); worker?.postMessage({ token, root }); }
     return token;
   };
-  /** Where the project's folder is in what its token serves: nothing, or a compound clip's `parts/<name>/`. */
+  /** Where the project's folder is in what its token serves: nothing, or a part's folder (`parts/<name>/`). */
   const within = (/** @type {string} */ path) => {
-    const sub = relative(compoundOuter(path), resolve(path)).split(sep).join('/');
+    const sub = relative(outerProject(path), resolve(path)).split(sep).join('/');
     return sub ? `${sub}/` : '';
   };
   /** The folder a token reaches: one given out since this launch, else the listed project it is the token of. */
@@ -262,9 +244,9 @@ export async function startPages({ port, editorOrigin, secret, projects }) {
 
   /** The thread, listening on `at` (0: any port); resolves to its port. */
   const start = (/** @type {number} */ at) => new Promise((resolveStart, failStart) => {
-    const w = new Worker(new URL('./pages-worker.mjs', import.meta.url), { workerData: { port: at, editorOrigin: editorOrigin(), roots: [...byToken] } });
+    const w = new Worker(new URL('./pages-worker.mjs', import.meta.url), { workerData: { port: at, editorOrigin: editorOrigin(), roots: [...byToken], sources: told } });
     let up = false;
-    const timer = setTimeout(() => { if (!up) { void w.terminate(); failStart(new Error('the film origin did not start')); } }, START_MS);
+    const timer = setTimeout(() => { if (!up) { void w.terminate(); failStart(new Error('the projects\' origin did not start')); } }, START_MS);
     w.on('message', (/** @type {any} */ m) => {
       if (m.listening) {
         up = true;
@@ -277,27 +259,36 @@ export async function startPages({ port, editorOrigin, secret, projects }) {
       if (m.failed) { clearTimeout(timer); failStart(Object.assign(new Error(m.failed), m.code ? { code: m.code } : {})); return; }
       if (m.find) void rootOf(m.token).then((root) => w.postMessage({ found: m.find, root }));
     });
-    w.on('error', (e) => { if (!up) { clearTimeout(timer); failStart(e); } else console.error('film origin:', e); });
+    w.on('error', (e) => { if (!up) { clearTimeout(timer); failStart(e); } else console.error('projects\' origin:', e); });
     w.on('exit', () => {
       if (worker !== w) return;
       worker = null;
       tell = null;
       /* stopped by itself: started again on its port, so the pages open keep their address */
-      if (!closing) void start(listening).catch((e) => console.error('film origin did not start again:', e));
+      if (!closing) void start(listening).catch((e) => console.error('the projects\' origin did not start again:', e));
     });
     /* the thread keeps Studio's process up only through Studio (its own servers): stopping Studio stops it */
     w.unref();
     for (const file of undecodedNow()) w.postMessage({ undecoded: file });
   });
+  /** the page sources the thread was told */
+  let told = [...await sources().catch(() => [])];
   const listening = /** @type {number} */ (await start(port));
   /* named `localhost`, not 127.0.0.1 as the editor is: another site to the browser, not only another origin, so it puts
-     the film (footage decoding, pages drawing) in a process of its own, away from the editor's */
+     the projects' pages (footage decoding, pages drawing) in a process of its own, away from the editor's */
   const origin = `http://localhost:${listening}`;
 
   return {
     origin,
-    /** The address of a project's folder on the film's origin; a renamed folder keeps it (pass the project as it is now). */
+    /** The address of a project's folder on the projects' origin; a renamed folder keeps it (pass the project as it is now). */
     folderUrl: (/** @type {{ id: string, path: string }} */ project) => `${origin}/p/${serve(project)}/${within(project.path)}`,
+    /** A plugin was turned on or off: the thread told the page sources there are now. */
+    sourcesChanged: async () => {
+      const now = [...await sources().catch(() => told)];
+      if (now.join('\n') === told.join('\n')) return;
+      told = now;
+      worker?.postMessage({ sources: now });
+    },
     close: async () => {
       closing = true;
       const w = worker;

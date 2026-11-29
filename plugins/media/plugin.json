@@ -1,0 +1,101 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "media",
+  "description": "Media for a project: the person's own, OpenFilm's free library and the services they connect; what `openfilm get` brings. The editors that use media build on it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/media",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "library": true,
+      "order": 1,
+      "icon": "music",
+      "title": {
+        "en": "Media",
+        "zh-CN": "素材",
+        "ja": "素材",
+        "ko": "소재",
+        "es": "Medios"
+      },
+      "summary": {
+        "en": "Media for a project: the person's own, OpenFilm's free library, and the services they connect.",
+        "zh-CN": "项目的素材：你自己的、OpenFilm 的免费素材库，以及你连接的服务。",
+        "ja": "プロジェクトの素材：あなた自身のもの、OpenFilm の無料ライブラリ、つないだサービス。",
+        "ko": "프로젝트의 소재: 내 것, OpenFilm 무료 라이브러리, 연결한 서비스.",
+        "es": "Medios para un proyecto: los tuyos, la biblioteca gratuita de OpenFilm y los servicios que conectes."
+      },
+      "about": "media for a project: the person's own, OpenFilm's free library and the services they connect",
+      "actions": {
+        "get": {
+          "title": {
+            "en": "Get media",
+            "zh-CN": "找素材",
+            "ja": "素材を入手",
+            "ko": "미디어 가져오기",
+            "es": "Conseguir medios"
+          },
+          "description": "Media for the project: the person's own media and OpenFilm's free library (music, sound effects, stickers) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
+          "effects": "write",
+          "command": "get",
+          "args": [
+            "what"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "what": {
+                "description": "The kind of media (music, sfx, sticker, image, video, voice…); without it, what there is.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "via": {
+                "description": "A service to make it with this once (elevenlabs…), over the person's choice.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "model": {
+                "description": "A model to make it with this once, over the person's choice.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "yes": {
+                "description": "The person agreed to what it costs.",
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "run": "actions.mjs#get"
+        }
+      }
+    }
+  }
+}

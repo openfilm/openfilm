@@ -7,19 +7,20 @@
  * Rules: a project is in one tab at most; a tab is always a project's (a project is picked first, in the projects
  * window, and its tab opens); with none open, the window shows the projects; a tab closed can be opened again, last
  * closed first. A project gone (deleted, its folder gone) takes its tabs with it at once, all of them together, and
- * none of them can be opened again (`closeProjects`). A project missing only its film.html is not gone (`projectGone`).
+ * none of them can be opened again (`closeProjects`). A project is gone when Studio says so (`projectGone`).
  */
 import { randomUUID } from 'node:crypto';
 
 /**
- * Whether the project `projectId` is gone, by Studio's list of projects (`/api/projects`): off the list (deleted), or
- * its folder missing. One whose folder is there but film.html is not stays: an agent at work in it may be writing the
- * film again (a tool that deletes the file, then adds it whole), and closing its tab would stop that agent for good.
- * @param {Array<{ id: string, missing?: boolean, missingReason?: string }>} projects @param {string} projectId
+ * Whether the project `projectId` is gone, by every project Studio knows (`/api/projects?all=1`, those taken off the
+ * projects list too): not there (deleted), or its folder missing. A file of it gone is not the project gone: an agent at
+ * work in it may be writing that file again (a tool that deletes it, then adds it whole), and closing its tab would
+ * stop that agent for good.
+ * @param {Array<{ id: string, missing?: boolean }>} projects @param {string} projectId
  */
 export function projectGone(projects, projectId) {
   const found = projects.find((p) => p.id === projectId);
-  return !found || (Boolean(found.missing) && found.missingReason !== 'film');
+  return !found || Boolean(found.missing);
 }
 
 /**
@@ -174,12 +175,14 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
     },
     /**
      * Tabs behind for `ms` or more whose pages may be let go (they come back when shown): none with an agent working
-     * or an export or generation running.
-     * @param {number} ms
+     * or an export or generation running, nor the `keep` shown most lately behind the one in front (going back to one
+     * of them is never a page loaded again).
+     * @param {number} ms @param {number} [keep]
      */
-    idle(ms) {
+    idle(ms, keep = 0) {
       const t0 = now();
-      return tabs.filter((t) => t.id !== active && t0 - t.shown >= ms && !t.working && !t.generating && t.exporting == null).map((t) => t.id);
+      const kept = new Set(tabs.filter((t) => t.id !== active).sort((a, b) => b.shown - a.shown).slice(0, Math.max(0, keep)).map((t) => t.id));
+      return tabs.filter((t) => t.id !== active && !kept.has(t.id) && t0 - t.shown >= ms && !t.working && !t.generating && t.exporting == null).map((t) => t.id);
     },
     /** As kept for next time. @returns {SavedTabs} */
     saved: () => ({ tabs: tabs.map((t) => ({ projectId: t.projectId, title: t.title })), active: tabs.length ? indexOf(active ?? '') : 0 }),

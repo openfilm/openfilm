@@ -1,0 +1,68 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "types": [
+      "../packages/openfilm/node_modules/vite/client"
+    ],
+    "allowJs": true,
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": [
+        "../packages/openfilm/studio/ui/src/*"
+      ],
+      "openfilm/studio": [
+        "../packages/openfilm/studio/ui/src/studio/index.ts"
+      ],
+      "openfilm/studio/base": [
+        "../packages/openfilm/studio/ui/src/studio/base.ts"
+      ],
+      "openfilm/studio/react": [
+        "../packages/openfilm/studio/ui/src/studio/react.ts"
+      ],
+      "@openfilm/film/page": [
+        "./film/src/index.ts"
+      ],
+      "openfilm/color": [
+        "../packages/openfilm/src/color/index.mjs"
+      ],
+      "openfilm/make": [
+        "../packages/openfilm/studio/ui/src/lib/make.ts"
+      ],
+      "openfilm/studio/ui": [
+        "../packages/openfilm/studio/ui/src/studio/ui.ts"
+      ],
+      "react": [
+        "../packages/openfilm/node_modules/@types/react"
+      ],
+      "react/*": [
+        "../packages/openfilm/node_modules/@types/react/*"
+      ],
+      "react-dom": [
+        "../packages/openfilm/node_modules/@types/react-dom"
+      ],
+      "react-dom/*": [
+        "../packages/openfilm/node_modules/@types/react-dom/*"
+      ]
+    }
+  },
+  "include": [
+    "*/src"
+  ],
+  "exclude": [
+    "*/src/**/*.test.ts"
+  ]
+}

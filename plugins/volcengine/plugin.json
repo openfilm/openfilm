@@ -1,0 +1,86 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "volcengine",
+  "description": "ByteDance's own models on Volcano Engine Ark: Seedance video with sound (2.0 Fast, Mini, 2.0, 2.5 Flash and 2.5, up to 30 s) and Seedream 5.5 pictures. Use an Ark API key.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/volcengine",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 108,
+      "title": {
+        "en": "Volcengine",
+        "zh-CN": "火山引擎",
+        "ja": "Volcengine",
+        "ko": "Volcengine",
+        "es": "Volcengine"
+      },
+      "summary": {
+        "en": "ByteDance's own models on Volcano Engine Ark: Seedance video with sound (2.0 Fast, Mini, 2.0, 2.5 Flash and 2.5, up to 30 s) and Seedream 5.5 pictures. Use an Ark API key.",
+        "zh-CN": "字节跳动在火山方舟上的官方模型：Seedance 有声视频（2.0 Fast、Mini、2.0、2.5 Flash 和 2.5，最长 30 秒）和 Seedream 5.5 图片。使用方舟 API Key。",
+        "ja": "Volcano Engine Ark 上の ByteDance 公式モデル：音声付きの Seedance 動画（2.0 Fast、Mini、2.0、2.5 Flash、2.5、最長 30 秒）と Seedream 5.5 の画像。Ark の API キーを使います。",
+        "ko": "Volcano Engine Ark에서 제공하는 ByteDance 공식 모델: 소리가 있는 Seedance 영상(2.0 Fast, Mini, 2.0, 2.5 Flash, 2.5, 최대 30초)과 Seedream 5.5 이미지. Ark API 키를 사용합니다.",
+        "es": "Los modelos propios de ByteDance en Volcano Engine Ark: vídeo con sonido de Seedance (2.0 Fast, Mini, 2.0, 2.5 Flash y 2.5, hasta 30 s) e imágenes de Seedream 5.5. Usa una clave de API de Ark."
+      },
+      "about": "Volcengine, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Volcengine",
+        "verbs": [
+          "video",
+          "image"
+        ],
+        "models": {
+          "video": [
+            {
+              "id": "doubao-seedance-2-0-fast-260128",
+              "name": "Seedance 2.0 Fast"
+            },
+            {
+              "id": "doubao-seedance-2-0-mini-260615",
+              "name": "Seedance 2.0 Mini"
+            },
+            {
+              "id": "doubao-seedance-2-0-260128",
+              "name": "Seedance 2.0"
+            },
+            {
+              "id": "doubao-seedance-2-5-flash-261115",
+              "name": "Seedance 2.5 Flash"
+            },
+            {
+              "id": "doubao-seedance-2-5-260628",
+              "name": "Seedance 2.5"
+            }
+          ],
+          "image": [
+            {
+              "id": "doubao-seedream-5-5-261028",
+              "name": "Seedream 5.5"
+            }
+          ]
+        },
+        "key": {
+          "env": "ARK_API_KEY",
+          "hosts": [
+            "ark.cn-beijing.volces.com",
+            "ark.cn-shanghai.volces.com"
+          ],
+          "urls": [
+            "OPENFILM_ARK_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
+          "billing": "https://console.volcengine.com/finance/account-overview",
+          "pricing": "https://www.volcengine.com/docs/82379/1544106"
+        },
+        "site": "volcengine.com"
+      }
+    }
+  }
+}

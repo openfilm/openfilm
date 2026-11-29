@@ -87,7 +87,7 @@ async function takeOver(home, log) {
  * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, onOpen: (url: string) => void,
  *           onBrowser: (state: { state: string, message?: string }) => void, onAsk?: AskHandler,
  *           onRelease?: (folder: string) => Promise<void> | void, log: (line: string) => void }} options
- * @returns {Promise<{ origin: string, filmOrigin: string, key: string, child: Electron.UtilityProcess, readAccount: (options?: { fresh?: boolean }) => Promise<any> }>}
+ * @returns {Promise<{ origin: string, pagesOrigin: string, key: string, child: Electron.UtilityProcess, readAccount: (options?: { fresh?: boolean }) => Promise<any> }>}
  */
 function fork({ port, env, secrets = null, onOpen, onBrowser, onAsk, onRelease, log }) {
   return new Promise((resolve, reject) => {
@@ -110,7 +110,7 @@ function fork({ port, env, secrets = null, onOpen, onBrowser, onAsk, onRelease, 
       if (message?.type === 'ready' && !settled) {
         settled = true;
         clearTimeout(timer);
-        resolve({ origin: message.origin, filmOrigin: message.filmOrigin, key: message.key, child, readAccount: (options) => readAccount(child, options) });
+        resolve({ origin: message.origin, pagesOrigin: message.pagesOrigin, key: message.key, child, readAccount: (options) => readAccount(child, options) });
       } else if (message?.type === 'failed' && !settled) {
         settled = true;
         clearTimeout(timer);

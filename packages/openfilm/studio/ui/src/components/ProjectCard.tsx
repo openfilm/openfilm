@@ -1,7 +1,7 @@
 /**
  * The project in front, named in the middle of the top bar, and its card, opened by clicking the
  * name or its arrow (lib/click-open): the film's picture, its name and folder, what it is (its length, frame,
- * rate, clips), what can be done to it (rename, cover from this frame, show its folder), then the other projects. In an
+ * rate, clips), what can be done to it (rename, show its folder), then the other projects. In an
  * app that keeps several open (lib/host.ts `tabs`) they come first, each with its light while it has something to
  * say: breathing while its agent works, amber while it waits for an answer, its percent while it exports; the name has
  * a dot while another one waits or works. All projects (`onAll`) keeps the recent projects.
@@ -9,15 +9,13 @@
  * Rename stays in the card's actions; All projects opens the complete project library.
  */
 import React from 'react';
-import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Image as ImageIcon, LayoutGrid, Pencil, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, LayoutGrid, Pencil, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
-import { formatDuration } from '@/lib/export-jobs';
 import { useClickOpen } from '@/lib/click-open';
-import { posterRetryDelay, posterTry } from '@/lib/projects-page';
+import { onProjectCoverChange, posterRetryDelay, posterTry, posterUrl } from '@/lib/projects-page';
 import { studioHost, type HostTab } from '@/lib/host';
 import { Popover } from './Popover';
-import { posterUrl } from './ProjectCover';
 import { Tooltip } from './Tooltip';
 import menu from './WorkspaceMenu.module.css';
 
@@ -48,13 +46,18 @@ function Light({ tab }: { tab: HostTab }) {
 /** What the card says about the project in front. */
 export interface ProjectFacts {
   project: Project;
-  /** what the workbench shown knows of the film (none shown: the project alone is said) */
-  film?: { durationMs: number; stage: { w: number; h: number }; fps: number; clips: number };
+  /** what the workbench shown knows of the project (none shown: the project alone is said) */
+  about?: ProjectAbout;
 }
+
+/**
+ * What a workbench knows of its project, said on the project's card: the shape of its picture (the cover's box), a few
+ * facts in the person's words (`0:32`, `1920 × 1080`).
+ */
+export interface ProjectAbout { shape?: { w: number; h: number }; facts: readonly string[] }
 
 export interface ProjectActions {
   onRename?: () => void;
-  onCoverFromFrame?: () => void;
   onReveal?: () => void;
 }
 
@@ -72,7 +75,10 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
   const { tabs, self } = useHostTabs();
   const popup = useClickOpen();
   React.useEffect(() => { if (disabled) popup.dismiss(); }, [disabled, popup.dismiss]);
-  const cover = facts ? posterUrl(facts.project) : null;
+  const [projects, setProjects] = React.useState<Project[] | null>(null);
+  const projectId = facts?.project.id;
+  const listedProject = projects?.find((project) => project.id === projectId);
+  const cover = listedProject && posterUrl(listedProject);
   const [coverAttempt, setCoverAttempt] = React.useState<{ url: string; n: number; failed: boolean } | null>(null);
   const tried = coverAttempt && coverAttempt.url === cover ? coverAttempt : { url: cover ?? '', n: 0, failed: false };
   const again = tried.failed ? posterRetryDelay(tried.n) : null;
@@ -81,15 +87,20 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
     const timer = setTimeout(() => setCoverAttempt({ url: tried.url, n: tried.n + 1, failed: false }), again);
     return () => clearTimeout(timer);
   }, [popup.open, again, tried.url, tried.n]);
-  const film = facts?.film;
-  const hasCover = facts && (facts.project.cover != null || Boolean(film && film.clips > 0 && film.durationMs > 0));
-  /* the cover's box, in the film's shape (not known: wide) */
-  const shape = film?.stage ?? { w: 16, h: 9 };
-  const [projects, setProjects] = React.useState<Project[] | null>(null);
+  const about = facts?.about;
+  /* the cover's box, in the picture's shape (not known: wide) */
+  const shape = about?.shape ?? { w: 16, h: 9 };
   React.useEffect(() => {
     if (!popup.open) return;
-    void api.projects().then(setProjects, () => setProjects([]));
-  }, [popup.open]);
+    let request = 0;
+    const read = () => {
+      const started = ++request;
+      void api.projects(true).then((list) => { if (started === request) setProjects(list); }, () => {});
+    };
+    read();
+    const stop = onProjectCoverChange((changed) => { if (changed === projectId) read(); });
+    return () => { request++; stop(); };
+  }, [popup.open, projectId]);
 
   const names = new Map((projects ?? []).map((p) => [p.id, p.name]));
   const titleOf = (tab: HostTab) => tab.title || names.get(tab.projectId) || t('project.untitled');
@@ -126,28 +137,24 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
           <>
             <div className={menu.summary}>
               <div className={menu.thumbnail} style={{ width: Math.min(72, 64 * shape.w / shape.h), height: Math.min(64, 72 * shape.h / shape.w) }}>
-                {hasCover && (!tried.failed || again != null) ? <img
+                {cover && (!tried.failed || again != null) ? <img
                   src={posterTry(tried.url, tried.n)} alt="" draggable={false}
                   style={tried.failed ? { display: 'none' } : undefined}
                   onLoad={() => setCoverAttempt({ url: tried.url, n: tried.n, failed: false })}
                   onError={() => setCoverAttempt({ url: tried.url, n: tried.n, failed: true })}
                 /> : null}
-                {!hasCover || tried.failed ? <Clapperboard size={22} strokeWidth={1.5} /> : null}
+                {!cover || tried.failed ? <Clapperboard size={22} strokeWidth={1.5} /> : null}
               </div>
               <div className={menu.summaryText}>
                 <div className={menu.title} title={facts.project.name}>{facts.project.name || t('project.untitled')}</div>
-                {film ? <div className={menu.metadata}>
-                  <span>{formatDuration(film.durationMs)}</span><span aria-hidden className={menu.separator}>·</span>
-                  <span>{film.stage.w} × {film.stage.h}</span><span aria-hidden className={menu.separator}>·</span>
-                  <span>{Math.round(film.fps * 100) / 100} fps</span><span aria-hidden className={menu.separator}>·</span>
-                  <span>{film.clips === 1 ? t('switcher.oneClip') : t('switcher.clips').replace('{n}', String(film.clips))}</span>
+                {about?.facts.length ? <div className={menu.metadata}>
+                  {about.facts.map((fact, i) => <React.Fragment key={i}>{i ? <span aria-hidden className={menu.separator}>·</span> : null}<span>{fact}</span></React.Fragment>)}
                 </div> : null}
                 <div className={menu.path} title={facts.project.path}><bdi dir="ltr">{facts.project.path}</bdi></div>
               </div>
             </div>
             <div className={`${menu.actions} ${menu.projectActions}`}>
               {actions.onRename ? <button type="button" className={menu.action} onClick={() => go(actions.onRename!)}><Pencil size={12} /><span>{t('projectMenu.rename')}</span></button> : null}
-              {actions.onCoverFromFrame ? <button type="button" className={menu.action} title={t('switcher.cover')} aria-label={t('switcher.cover')} onClick={() => go(actions.onCoverFromFrame!)}><ImageIcon size={12} /><span>{t('switcher.coverShort')}</span></button> : null}
               {actions.onReveal ? <button type="button" className={menu.action} onClick={() => go(actions.onReveal!)}><FolderOpen size={12} /><span>{t('switcher.reveal')}</span></button> : null}
             </div>
           </>

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { systemPrompt } from './system-prompt.mjs';
+import { join } from 'node:path';
+import { PLUGINS } from './plugins.mjs';
+import { readManifest } from './plugin-manifest.mjs';
+import { pluginsDir } from './plugins-dir.mjs';
 
 test('the system prompt is a few lines: where the agent is, that skills say how, and in the app how to be with the person', () => {
   for (const where of ['terminal', 'app']) {
@@ -15,10 +19,13 @@ test('the system prompt is a few lines: where the agent is, that skills say how,
   }
 });
 
-test('it holds nothing of any one kind of work: no film, no page, no command but the ones that reach the skills and Studio', () => {
+test('it holds nothing of any one kind of work: no plugin\'s file, command or name, no command but the ones that reach the skills and Studio', () => {
+  /* what the plugins here declare (their manifests): the files they open, their actions' command words, their ids */
+  const said = PLUGINS.flatMap((p) => [`\`${p.id}\``, `openfilm ${p.id}`, ...(p.opens ?? []).filter((f) => !/[*?]/.test(f)),
+    ...Object.entries(readManifest(join(pluginsDir(), p.id))?.manifest?.openfilm?.actions ?? {}).flatMap(([name, a]) => [`openfilm ${a?.command ?? name}`])]);
   for (const where of ['terminal', 'app']) {
     const prompt = systemPrompt(where);
-    for (const word of ['film.html', 'window.film', 'openfilm look', 'openfilm render', 'openfilm get', 'openfilm canvas', '`edit`', '`media`']) {
+    for (const word of said) {
       assert.ok(!prompt.includes(word), `${where}: ${word}`);
     }
     assert.deepEqual([...new Set(prompt.match(/`openfilm[^`]*`/g))].sort(), [
@@ -56,7 +63,9 @@ test("`openfilm --help` in the app leaves out what is never run there: opening S
     assert.ok(!app.includes(command), `app: ${command}`);
   }
   for (const text of [app, terminal]) {
-    assert.match(text, /openfilm get .*music, sound effects, stickers/);
-    assert.ok(!/openfilm canvas|transition/.test(text), 'a plugin\'s command is its skill\'s to say; no transitions');
+    /* the film's and the media's words, theirs while a plugin on uses them (their actions' `command`) */
+    assert.match(text, /openfilm look \[target\] +look at the film \(the film's\)/);
+    assert.match(text, /openfilm get \[what\] +get media \(the media's\)/);
+    assert.ok(!/openfilm canvas|transition/.test(text), 'a plugin\'s actions are its own to say; no transitions');
   }
 });

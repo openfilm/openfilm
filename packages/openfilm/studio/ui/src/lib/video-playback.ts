@@ -1,5 +1,6 @@
 import React from 'react';
-import { proxyText, type MediaProxy, type MediaSources, type WorkspaceResource } from './workspace-resources';
+import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { proxyText, type MediaProxy } from './workspace-resources';
 
 export function cannotDecode(media: HTMLVideoElement) {
   const code = media.error?.code;

@@ -56,7 +56,7 @@
 
 ### التثبيت
 
-**تطبيق سطح المكتب.** [نزّله لنظام macOS أو Windows](https://github.com/openfilm/openfilm/releases/latest). يأتي ومعه كل ما تحتاجه، حتى وكيل مدمج، ويعمل مع Claude Code أو Codex إن كنت تستخدمهما بالفعل.
+**تطبيق سطح المكتب.** [نزّله لنظام macOS أو Windows](https://openfilm.dev/). يأتي ومعه كل ما تحتاجه، حتى وكيل مدمج، ويعمل مع Claude Code أو Codex إن كنت تستخدمهما بالفعل.
 
 **وكيل البرمجة الخاص بك.** أضِف المهارة (تتطلب Node 22.2+ و ffmpeg)، ثم اطلب فيلمًا:
 
@@ -86,7 +86,7 @@ npx skills add openfilm/openfilm
 - **الموارد** هي الموسيقى والمؤثرات الصوتية والانتقالات والمؤثرات وأنماط النصوص والملصقات والقوالب.
 - **الأمثلة** مشاريع كاملة تتعلّم منها وتعيد مزجها.
 
-كلٌّ منها مجلد عادي. أضِف واحدًا من نافذة المجتمع في OpenFilm، أو اصنع خاصتك: [اصنع إضافة](packages/openfilm/plugins/README.md)، [اكتب مهارة](https://github.com/openfilm/community/blob/main/SPEC.md)، [شارك موارد](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md)، أو شارك فيلمًا مكتملًا كمثال، ثم أدرجه في [openfilm/community](https://github.com/openfilm/community).
+كلٌّ منها مجلد عادي. أضِف واحدًا من نافذة المجتمع في OpenFilm، أو اصنع خاصتك: [اصنع إضافة](plugins/README.md)، [اكتب مهارة](https://openfilm.dev/docs/community/skills/)، [شارك موارد](https://openfilm.dev/docs/community/)، أو شارك فيلمًا مكتملًا كمثال، ثم أدرجه في [مجتمع OpenFilm](https://openfilm.dev/community/).
 
 ### كيف يعمل
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**تعديلاتك تبقى لك.** عندما تغيّر بيدك شيئًا داخل لقطة، مثل نصّه أو لونه أو موضعه أو حجمه، يحفظه OpenFilm في `overrides` الخاصة بالمقطع بدلًا من شيفرة الصفحة. يمكن للوكيل أن يعيد كتابة الصفحة وتبقى تعديلاتك سارية. الصيغة الكاملة في [SPEC.md](packages/openfilm/SPEC.md).
+**تعديلاتك تبقى لك.** عندما تغيّر بيدك شيئًا داخل لقطة، مثل نصّه أو لونه أو موضعه أو حجمه، يحفظه OpenFilm في `overrides` الخاصة بالمقطع بدلًا من شيفرة الصفحة. يمكن للوكيل أن يعيد كتابة الصفحة وتبقى تعديلاتك سارية. الصيغة الكاملة في [SPEC.md](plugins/film/SPEC.md).
 
 ### المساهمة
 

@@ -20,9 +20,11 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import { Check, ChevronRight } from 'lucide-react';
 
-import { MENU_EDGE, menuPosition, menuStep } from '@/lib/menu-position';
-import { tidySeparators } from '@/lib/menu-separators';
+import { MENU_EDGE, menuPosition, menuStep } from '../lib/menu-position';
+import { tidySeparators } from '../lib/menu-separators';
+import { keyedLine } from '../lib/menu-keys';
 
 export interface ContextMenuItem {
   id: string;
@@ -51,6 +53,9 @@ export interface ContextMenuSeparator {
 
 export type ContextMenuEntry = ContextMenuItem | ContextMenuSeparator;
 
+/* The tick on what is chosen, at the line's end (globals.css .of-menu .lucide-check). */
+const Tick = () => <Check aria-hidden />;
+
 function isItem(e: ContextMenuEntry): e is ContextMenuItem {
   return !('separator' in e);
 }
@@ -61,6 +66,7 @@ export function ContextMenu({
   items: given,
   onClose,
   dense = false,
+  className = '',
   canvas = false,
   align = 'start',
   flipTo,
@@ -70,17 +76,16 @@ export function ContextMenu({
   x: number;
   y: number;
   items: readonly ContextMenuEntry[];
-  onClose: () => void;
+  /** The keyboard event is supplied when Escape dismisses the menu. */
+  onClose: (escape?: KeyboardEvent) => void;
   /**
-   * One step tighter.
-   *
-   * A context menu answers "what can I do with this big area", with many items and long
-   * labels, so roomy spacing is right. The toolbar buttons instead open a short single-choice
-   * list (sort order, filter by type); at the same size, three or four short words would pop
-   * up something several times larger than the button itself, which looks like a misclick.
+   * A short single-choice list off a toolbar button (sort order, filter by type): narrower at least. Its lines are the
+   * popup menu's (globals.css .of-menu), as every menu's are.
    */
   dense?: boolean;
-  /** Drawn as the canvas's own menus are (its add menu): its card, rows and type. */
+  /** Optional styling for the root menu surface. */
+  className?: string;
+  /** Opened on the canvas. Drawn as every popup menu is (globals.css .of-menu); kept so callers need not change. */
   canvas?: boolean;
   /** 'end': its right edge at `x` (a "⋯" at the right of a card); see menuPosition. */
   align?: 'start' | 'end';
@@ -137,9 +142,13 @@ export function ContextMenu({
       flipTo,
     });
     setPos({ left: at.left, top: at.top });
-    /* Pull focus in so arrow keys drive this menu rather than the timeline underneath. */
-    el.focus({ preventScroll: true });
-  }, [x, y, items, align, flipTo]);
+  }, [x, y, items, align, flipTo, className, dense]);
+  /* Pull focus in so arrow keys and the lines' letters drive this menu rather than the timeline underneath: once it is
+     shown, for an element still hidden (until measured, above) cannot take focus. */
+  const shown = pos !== null;
+  React.useLayoutEffect(() => {
+    if (shown) ref.current?.focus({ preventScroll: true });
+  }, [shown]);
 
   React.useLayoutEffect(() => {
     if (!openSub || !subRef.current) {
@@ -170,7 +179,7 @@ export function ContextMenu({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
   React.useEffect(() => {
-    const onClose = (): void => onCloseRef.current();
+    const onClose = (escape?: KeyboardEvent): void => onCloseRef.current(escape);
     const close = (e: Event): void => {
       /* A press inside the menu itself is not an outside click. Scrolling closes it (except the
          menu's own, when it is taller than the window): the menu is pinned to screen coordinates,
@@ -190,7 +199,7 @@ export function ContextMenu({
       e.preventDefault();
       e.stopPropagation();
       if (openSubRef.current) { showSub(null); ref.current?.focus({ preventScroll: true }); }
-      else onClose();
+      else onClose(e);
     };
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('scroll', close, true);
@@ -214,6 +223,9 @@ export function ContextMenu({
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
     if (!usable.length) return;
+    /* the letter written at a line's right runs it (lib/menu-keys) */
+    const keyed = keyedLine(usable.filter((item) => !item.submenu), { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, isComposing: e.nativeEvent.isComposing });
+    if (keyed) { e.preventDefault(); e.stopPropagation(); run(keyed); return; }
     const step = (d: number): void => {
       e.preventDefault();
       setActive((i) => {
@@ -276,18 +288,11 @@ export function ContextMenu({
   const activeId = active >= 0 && usable[active] ? `ctxmenu-${usable[active]!.id}` : undefined;
   const subActiveId = subActive >= 0 && subUsable[subActive] ? `ctxmenu-sub-${subUsable[subActive]!.id}` : undefined;
 
-  const panel = canvas
-    ? 'min-w-[200px] rounded-[14px] bg-[var(--cv-float)] p-1.5 shadow-[var(--cv-float-shadow)]'
-    : `border border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)] ${dense ? 'min-w-[136px] rounded-lg py-[3px]' : 'min-w-[184px] rounded-xl py-1'}`;
-  const row = canvas
-    ? 'h-9 gap-2.5 rounded-[10px] px-2.5 text-[14px]'
-    : dense
-      ? 'gap-2 px-2.5 py-[5px] text-[12px]'
-      : 'gap-2.5 px-3 py-[7px] text-[13px]';
-  const lit = canvas ? 'bg-[var(--cv-float-hover)]' : 'bg-[var(--bg-hover)]';
-  const ink = canvas ? 'text-[var(--cv-ink)]' : 'text-[var(--text)]';
-  const line = canvas ? 'my-1.5 h-px bg-[var(--cv-float-line)]' : `h-px bg-[var(--border)] ${dense ? 'my-[3px]' : 'my-1'}`;
-
+  /* the popup menu's pattern (globals.css .of-menu): the same card, lines and type everywhere, the canvas's too */
+  void canvas;
+  /* where one line has an icon, every line keeps its place: the words of all of them start at one edge */
+  const iconPlace = items.some((e) => isItem(e) && e.icon);
+  const subIconPlace = Boolean(subItems?.some((e) => isItem(e) && e.icon));
   return createPortal(
     <>
       <div
@@ -298,7 +303,7 @@ export function ContextMenu({
         {...(activeId ? { 'aria-activedescendant': activeId } : {})}
         onKeyDown={onKeyDown}
         /* above every dialog it can be opened in (the Projects window is z-10050); taller than the window, it scrolls */
-        className={`fixed z-[10060] overflow-y-auto overflow-x-hidden outline-none ${panel}`}
+        className={`of-menu fixed z-[10060] overflow-y-auto overflow-x-hidden outline-none ${dense ? 'min-w-[136px]' : 'min-w-[165px]'} ${className}`}
         style={{
           left: pos?.left ?? x,
           top: pos?.top ?? y,
@@ -310,10 +315,9 @@ export function ContextMenu({
       >
         {items.map((entry) => {
           if (!isItem(entry)) {
-            return <div key={entry.id} className={line} />;
+            return <div key={entry.id} role="separator" className="of-menu-sep" />;
           }
           const idx = usable.indexOf(entry);
-          const hasCheck = entry.checked !== undefined;
           return (
             <button
               key={entry.id}
@@ -343,42 +347,23 @@ export function ContextMenu({
                 if (entry.submenu) showSub(entry.id);
                 else run(entry);
               }}
-              className={`flex w-full items-center text-left transition ${row} ${
-                entry.disabled
-                  ? 'cursor-default text-[var(--text-faint)]'
-                  : entry.danger
-                    ? 'text-[var(--err)]'
-                    : ink
-              } ${idx >= 0 && idx === active && !entry.disabled ? lit : ''}`}
+              data-active={idx >= 0 && idx === active && !entry.disabled ? '' : undefined}
+              data-danger={entry.danger ? '' : undefined}
+              data-two-line={entry.note ? '' : undefined}
+              className="of-menu-item"
             >
-              {hasCheck ? (
-                <span
-                  className={`flex shrink-0 justify-center text-[var(--brand-wind-mid)] ${
-                    dense ? 'w-[11px] text-[11px]' : 'w-[14px] text-[12px]'
-                  }`}
-                  aria-hidden
-                >
-                  {entry.checked ? '✓' : ''}
-                </span>
-              ) : entry.icon ? (
-                <span className={`flex shrink-0 justify-center ${canvas ? 'w-[17px] [&_svg]:size-[17px]' : dense ? 'w-[13px]' : 'w-[15px]'}`}>
-                  {entry.icon}
-                </span>
-              ) : null}
+              {entry.icon || iconPlace ? <span className="of-menu-icon" aria-hidden={!entry.icon || undefined}>{entry.icon}</span> : null}
               {entry.note ? (
                 <span className="flex min-w-0 max-w-[260px] flex-1 flex-col">
                   <span className="truncate">{entry.label}</span>
-                  <span className="mt-0.5 whitespace-normal text-[11.5px] leading-snug text-[var(--text-faint)]">{entry.note}</span>
+                  <span className="of-menu-sub whitespace-normal">{entry.note}</span>
                 </span>
               ) : (
                 <span className="min-w-0 flex-1 truncate">{entry.label}</span>
               )}
-              {entry.shortcut ? (
-                <span className="shrink-0 text-[11px] text-[var(--text-faint)]">{entry.shortcut}</span>
-              ) : null}
-              {entry.submenu ? (
-                <span className="shrink-0 text-[12px] text-[var(--text-faint)]" aria-hidden>›</span>
-              ) : null}
+              {entry.shortcut ? <span className="of-menu-hint">{entry.shortcut}</span> : null}
+              {entry.checked ? <Tick /> : null}
+              {entry.submenu ? <ChevronRight aria-hidden /> : null}
             </button>
           );
         })}
@@ -391,7 +376,7 @@ export function ContextMenu({
           aria-orientation="vertical"
           {...(subActiveId ? { 'aria-activedescendant': subActiveId } : {})}
           onKeyDown={onSubKeyDown}
-          className={`fixed z-[10061] overflow-hidden outline-none ${canvas ? panel : 'min-w-[168px] rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] py-1 shadow-[var(--shadow-lg)]'}`}
+          className="of-menu fixed z-[10061] min-w-[165px] overflow-hidden outline-none"
           style={{
             left: subPos?.left ?? 0,
             top: subPos?.top ?? 0,
@@ -400,7 +385,7 @@ export function ContextMenu({
         >
           {subItems.map((entry) => {
             if (!isItem(entry)) {
-              return <div key={entry.id} className={canvas ? line : 'my-1 h-px bg-[var(--border)]'} />;
+              return <div key={entry.id} role="separator" className="of-menu-sep" />;
             }
             const idx = subUsable.indexOf(entry);
             return (
@@ -413,21 +398,14 @@ export function ContextMenu({
                 title={entry.disabled ? entry.hint : undefined}
                 onPointerEnter={() => { if (inSub && idx >= 0) setSubActive(idx); }}
                 onClick={() => run(entry)}
-                className={`flex w-full items-center text-left transition ${canvas ? row : 'gap-2.5 px-3 py-[7px] text-[13px]'} ${
-                  entry.disabled
-                    ? 'cursor-default text-[var(--text-faint)]'
-                    : `${ink} ${canvas ? 'hover:bg-[var(--cv-float-hover)]' : 'hover:bg-[var(--bg-hover)]'}`
-                } ${inSub && idx >= 0 && idx === subActive ? lit : ''}`}
+                data-active={inSub && idx >= 0 && idx === subActive && !entry.disabled ? '' : undefined}
+                data-danger={entry.danger ? '' : undefined}
+                className="of-menu-item"
               >
-                {entry.checked !== undefined ? (
-                  <span
-                    className="flex w-[14px] shrink-0 justify-center text-[12px] text-[var(--brand-wind-mid)]"
-                    aria-hidden
-                  >
-                    {entry.checked ? '✓' : ''}
-                  </span>
-                ) : null}
+                {entry.icon || subIconPlace ? <span className="of-menu-icon" aria-hidden={!entry.icon || undefined}>{entry.icon}</span> : null}
                 <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                {entry.shortcut ? <span className="of-menu-hint">{entry.shortcut}</span> : null}
+                {entry.checked ? <Tick /> : null}
               </button>
             );
           })}

@@ -1,22 +1,21 @@
 // @ts-check
 /**
- * A project's version history: a git repository of its own in `.film/history`. It never touches a `.git` the folder
+ * A project's version history: a git repository of its own in `.openfilm/history`. It never touches a `.git` the folder
  * may have (the person's or the agent's own repository): every call names this one explicitly.
  *
- * A version holds the project: film.html and every file it uses (closure.mjs), and every other file of the folder
- * that is not a video, a sound or a picture the film does not use, nor larger than UNUSED_MAX (versionFiles). So the
+ * A version holds the project: every file of the folder that is not a video, a sound or a picture, nor larger than
+ * UNUSED_MAX, the plugins' state in Studio's folder (a board), and what the plugins on keep (plugin-hooks.mjs `kept`:
+ * the film library's film.html and every file it uses, media too) (versionFiles). So the
  * pages, their code, data and fonts, Studio's settings and markers of the film, and the agent's notes and scripts are
  * all kept, however a page names them; renders, frames and other takes are not, and history never writes, moves or
  * deletes them. Media is kept by its content outside git, as clones where the disk can (history-store.mjs), so keeping
  * a version of a large project takes moments and no space.
  *
  * It is git as VS Code's Source Control shows it: the folder's changes against the version checked out, committed
- * as a version (with the person's message, or on its own while they work when they asked for that:
- * auto-versions.mjs), and every version drawn as a graph. Checking one out makes the folder hold its files, as git
+ * as a version when the person saves, and every version drawn as a graph. Checking one out makes the folder hold its files, as git
  * does, and makes no version of its own; with changes it is refused unless they are discarded. A commit on a version
  * checked out on its own goes on main from there; main's later versions stay, on a line of their own. What a version
- * changed is also told in the film's terms (scenes and sounds added, removed, edited: `summary`), which decides
- * whether one is saved on its own.
+ * changed is also told in the film's terms (scenes and sounds added, removed, edited: `summary`).
  *
  * Each version is a commit. Its message is the person's (or what kind of version it is) and a trailer saying its
  * kind: `Openfilm-Version: named` and so on (Kind). Histories of earlier editions had branches, names as tags and
@@ -28,8 +27,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FILM_FILE, kindOf, readFilmFile } from '../../src/film-doc.mjs';
-import { STUDIO_STATE, clipFile, filmClosure, folderView, isMediaFile, projectFiles } from './closure.mjs';
+import { filesOf, namedIn, projectState } from '../../src/project-folder.mjs';
+import { isMediaFile, projectFiles } from './folder-files.mjs';
+import { historyHooks } from './plugin-hooks.mjs';
 import { FORMAT, formatOf, markFormat, migrateHistory, upgradeHistory } from './history-migrate.mjs';
 import {
   HistoryError, gitRun, keepFiles, openRepo, readVersion, sameAs, writeFiles, writeTree,
@@ -50,7 +50,7 @@ const historyDir = (/** @type {string} */ root) => join(root, TOOL_DIR, 'history
  * taken from the history's settings (its `core.worktree` is where the folder was when the history was made, and a
  * project moved or renamed since would have every call fail). Its hooks are never run (history-store.mjs gitRun).
  */
-async function git(/** @type {string} */ root, /** @type {string[]} */ args, /** @type {{ input?: string | Buffer }} */ o = {}) {
+export async function git(/** @type {string} */ root, /** @type {string[]} */ args, /** @type {{ input?: string | Buffer }} */ o = {}) {
   const gitDir = historyDir(root);
   if (!ownHistory(gitDir)) throw new HistoryError('this project\'s version history was not made by Studio, so Studio does not use it', 409);
   /* a history being made has no settings of its own to put right yet */
@@ -60,7 +60,7 @@ async function git(/** @type {string} */ root, /** @type {string[]} */ args, /**
 
 /**
  * The settings a history Studio made has: the ones `git init` and `ready` write. A folder from elsewhere (a film
- * downloaded or cloned) can bring a `.film/history` of its own, whose settings would have git run its commands (an
+ * downloaded or cloned) can bring a `.openfilm/history` of its own, whose settings would have git run its commands (an
  * fsmonitor, a filter, an include of other settings…). git is never run on such a history; `ready` puts it aside.
  */
 const OWN_SETTINGS = new Set(['core.repositoryformatversion', 'core.filemode', 'core.bare', 'core.logallrefupdates', 'core.worktree',
@@ -103,7 +103,7 @@ async function followMove(/** @type {string} */ root, /** @type {string} */ gitD
  * brought up to date when an earlier Studio made it. Returns it, open.
  * @param {string} root @param {Progress} [progress]
  */
-async function ready(root, progress) {
+export async function ready(root, progress) {
   if (!existsSync(root)) throw new HistoryError('the project\'s folder is not there', 404, 'none');
   const gitDir = historyDir(root);
   if (existsSync(gitDir) && !ownHistory(gitDir)) await rename(gitDir, `${gitDir}-from-elsewhere-${Date.now()}`);
@@ -157,7 +157,7 @@ const queues = new Map();
  * read in the middle of a switch sees half of it.
  * @template T @param {string} root @param {() => Promise<T>} job @returns {Promise<T>}
  */
-function queued(root, job) {
+export function queued(root, job) {
   const next = (queues.get(root) ?? Promise.resolve()).then(job);
   const settled = next.then(() => {}, () => {});
   queues.set(root, settled);
@@ -179,17 +179,37 @@ export const UNUSED_MAX = 50 << 20;
 const NOT_KEPT = /(^|\/)(\.[^/]*|node_modules|dist|build)(\/|$)/;
 
 /**
- * The files a version of the folder at `root` holds: path → size. The film's (filmClosure), and the folder's others
- * but videos, sounds and pictures, files over UNUSED_MAX, and what NOT_KEPT says. None without a film.html.
+ * The files a version of the folder at `root` holds: path → size. What the plugins on keep (plugin-hooks.mjs `kept`:
+ * the film library's film and every file it uses, media too); the folder's others but videos, sounds and pictures,
+ * files over UNUSED_MAX, and what NOT_KEPT says; and what the workbenches show (workbenchState: their state in
+ * .openfilm/, with the files it names). A project with no film yet (src/project-folder.mjs) is kept all the same.
  * @param {string} root @returns {Promise<Map<string, number>>}
  */
 export async function versionFiles(root) {
-  const held = await filmClosure(folderView(root));
-  if (!held.size) return held;
+  /** @type {Map<string, number>} */
+  const held = new Map();
+  for (const hooks of await historyHooks()) {
+    if (!hooks.kept) continue;
+    for (const [path, size] of await hooks.kept(root)) held.set(path, size);
+  }
   for (const [path, size] of await projectFiles(root)) {
     if (!held.has(path) && !isMediaFile(path) && size <= UNUSED_MAX && !NOT_KEPT.test(path)) held.set(path, size);
   }
+  for (const [path, size] of await workbenchState(root)) if (!held.has(path)) held.set(path, size);
   return held;
+}
+
+/**
+ * What the workbenches show of the folder at `root` that a version would otherwise leave out, as it is in Studio's
+ * folder (the plugins' `opens` there, project-folder.mjs projectState: a board), and every file of the project such a
+ * file names (namedIn: the pictures and videos a board shows), media too. So a version is the boards as they were, with
+ * what is on them. path → size.
+ * @param {string} root @returns {Promise<Map<string, number>>}
+ */
+export async function workbenchState(root) {
+  const out = new Map(filesOf(root, projectState()).map((f) => [f.name, f.size]));
+  for (const [path, size] of await namedIn(root, [...out.keys()])) if (!out.has(path) && !NOT_KEPT.test(path)) out.set(path, size);
+  return out;
 }
 
 /** @typedef {{ path: string, change: 'added' | 'modified' | 'deleted' }} Change */
@@ -218,71 +238,33 @@ async function changesNow(repo, head, progress) {
   return { changes, closure };
 }
 
-/** film.html as it is at `rev` ('' when there is none); `null`: as it is in the folder now. */
-async function filmAt(/** @type {string} */ root, /** @type {string | null} */ rev) {
-  if (rev == null) return readFile(join(root, FILM_FILE), 'utf8').catch(() => '');
-  return git(root, ['show', `${rev}:${FILM_FILE}`]).catch(() => '');
-}
-
-/** The clips of a film.html text by id: what each is (a picture or a sound), its file, and all it says, to compare. */
-function clipsOf(/** @type {string} */ text) {
-  /** @type {Map<string, { sound: boolean, file: string, said: string }>} */
-  const clips = new Map();
-  const doc = text.trim() ? readFilmFile(text).doc : null;
-  for (const track of doc?.tracks ?? []) {
-    for (const clip of track.clips) {
-      const src = String(clip.src);
-      clips.set(clip.id, { sound: kindOf(clip) === 'sound', file: clipFile(src) ?? src, said: JSON.stringify(clip) });
-    }
-  }
-  return { clips, stage: doc ? `${doc.stage.w}x${doc.stage.h}` : '' };
-}
-
-/**
- * @typedef {{ added: number, removed: number, edited: number }} Counts
- * @typedef {{ scenes: Counts, sounds: Counts, stage: boolean, other: boolean }} Summary
- *   what changed, as the film tells it: its scenes (the clips with a picture) and its sounds, each added, removed or
- *   edited (moved, trimmed, restyled, or its file changed); `stage`: the picture's size; `other`: files no clip names
- *   changed that a page may draw with (its shared code, a font, a picture): the picture may look different though no
- *   clip did. Notes, scripts and Studio's markers change nothing of the picture.
- */
-
-/* what a page may draw with */
-const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
-
 /**
  * What changed from `from` (a commit; null: nothing, the start) to `to` (a commit; null: the folder now), `paths` being
- * the files that changed between them.
- * @param {string} root @param {string | null} from @param {string | null} to @param {string[]} paths @returns {Promise<Summary>}
+ * the files that changed between them, in the terms of the plugins on (plugin-hooks.mjs `summary`: the film's scenes
+ * and sounds), and whether any of them says that is worth a version of its own (`changed`); with none to say, any
+ * change is.
+ * @param {string} root @param {string | null} from @param {string | null} to @param {string[]} paths
+ * @returns {Promise<{ summary: Record<string, unknown>, changed: boolean }>}
  */
 async function summarize(root, from, to, paths) {
-  const before = clipsOf(from ? await filmAt(root, from) : '');
-  const after = clipsOf(await filmAt(root, to));
-  const changed = new Set(paths);
-  const counts = () => ({ added: 0, removed: 0, edited: 0 });
-  /** @type {Summary} */
-  const summary = { scenes: counts(), sounds: counts(), stage: Boolean(from) && before.stage !== after.stage, other: false };
-  const files = new Set();
-  for (const [id, clip] of after.clips) {
-    files.add(clip.file);
-    const was = before.clips.get(id);
-    const tally = clip.sound ? summary.sounds : summary.scenes;
-    if (!was) tally.added += 1;
-    else if (was.said !== clip.said || changed.has(clip.file)) tally.edited += 1;
+  const at = (/** @type {string | null} */ rev) => async (/** @type {string} */ path) => {
+    if (rev == null) return readFile(join(root, path), 'utf8').catch(() => null);
+    return git(root, ['show', `${rev}:${path}`]).catch(() => null);
+  };
+  const said = [];
+  for (const hooks of await historyHooks()) {
+    if (!hooks.summary) continue;
+    const told = await hooks.summary({ before: from ? at(from) : async () => null, after: at(to), paths });
+    if (told) said.push(told);
   }
-  for (const [id, clip] of before.clips) {
-    if (!after.clips.has(id)) (clip.sound ? summary.sounds : summary.scenes).removed += 1;
-  }
-  summary.other = paths.some((path) => path !== FILM_FILE && !files.has(path) && PICTURE.test(path) && !path.startsWith(`${TOOL_DIR}/`));
-  return summary;
+  /** @type {Record<string, unknown>} */
+  const summary = {};
+  for (const { changed: _changed, ...told } of said) Object.assign(summary, told);
+  return { summary, changed: said.length ? said.some((told) => told.changed === true) : paths.length > 0 };
 }
 
-/** Whether `summary` changes the film: a scene or a sound, the picture's size, or a file its pages draw with. */
-const filmChanged = (/** @type {Summary} */ summary) => summary.stage || summary.other
-  || [summary.scenes, summary.sounds].some((c) => c.added || c.removed || c.edited);
-
 /**
- * @typedef {{ head: string | null, branch: string | null, changes: { count: number, summary: Summary, files: Change[] } | null, filmMissing?: boolean }} Status
+ * @typedef {{ head: string | null, branch: string | null, changes: { count: number, summary: Record<string, unknown>, files: Change[] } | null, lost?: string[] }} Status
  *   `branch`: the branch checked out (null: a version checked out on its own, as git's detached HEAD)
  */
 
@@ -291,9 +273,10 @@ const LISTED = 500;
 
 /**
  * Where the history is: the version checked out (null: none yet), and what the folder holds that it does not: the
- * files added, modified and deleted, and what that does to the film (null: nothing). A project never saved holds all
- * it has as changes. `filmMissing`: the folder has no film.html, so all the version holds counts as deleted, and
- * restoreFilm is how it comes back.
+ * files added, modified and deleted, and what that does in the plugins' terms (`summary`: the film's scenes and
+ * sounds; null: nothing). A project never saved holds all it has as changes. `lost`: the files a plugin needs that are
+ * gone though the version checked out holds it (lostNow: the film library's film.html), and restoreLost is how it
+ * comes back; a project with no film yet has none to lose.
  * @param {string} root @param {Options} [o] @returns {Promise<Status>}
  */
 export function status(root, { onProgress } = {}) {
@@ -302,14 +285,27 @@ export function status(root, { onProgress } = {}) {
     const head = await headOf(root);
     const { changes: files } = await changesNow(repo, head);
     const changes = files.length
-      ? { count: files.length, summary: await summarize(root, head, null, files.map((p) => p.path)), files: files.slice(0, LISTED) }
+      ? { count: files.length, summary: (await summarize(root, head, null, files.map((p) => p.path))).summary, files: files.slice(0, LISTED) }
       : null;
-    return { head, branch: head ? (await currentBranch(root)) || null : 'main', changes, ...(filmIsMissing(root) ? { filmMissing: true } : {}) };
+    const lost = await lostNow(root);
+    return { head, branch: head ? (await currentBranch(root)) || null : 'main', changes, ...(lost.length ? { lost } : {}) };
   });
 }
 
-/** Whether the folder at `root` has no film.html (a version then holds none of its files: versionFiles). */
-const filmIsMissing = (/** @type {string} */ root) => !statSync(join(root, FILM_FILE), { throwIfNoEntry: false })?.isFile();
+/**
+ * What a plugin needs that is gone from the folder though the version checked out holds it (plugin-hooks.mjs `lost`:
+ * the film library's film.html): a version saved now would lose it. A project with no film yet has none to lose.
+ * @param {string} root @returns {Promise<string[]>}
+ */
+async function lostNow(root) {
+  const head = await headOf(root);
+  const held = async (/** @type {string} */ path) => Boolean(head && (await git(root, ['ls-tree', '--name-only', head, '--', path]).catch(() => '')).trim());
+  const out = [];
+  for (const hooks of await historyHooks()) {
+    if (hooks.lost && await hooks.lost(root, { held })) out.push(...(hooks.restorable ?? [hooks.id]));
+  }
+  return out;
+}
 
 /**
  * What a version is, as its trailer says: `named` (saved by the person with a message), `saved` (by the person,
@@ -522,25 +518,27 @@ async function commitFolder(repo, kind, text, progress) {
 
 /**
  * Commit the folder as a version. By the person: `message` is theirs (none: 'saved'); with nothing changed it is
- * refused ('nothing'). On its own (`kind` 'auto' or 'agent'): null unless the film changed (filmChanged). Returns the
- * version. Without film.html there is none to save (it would hold nothing: versionFiles): refused ('missing-film'), and
- * on its own, null.
+ * refused ('nothing'). On its own (`kind` 'auto' or 'agent'): null unless a plugin says what changed is worth one
+ * (summarize `changed`: the film's picture or sound, not notes alone). Returns the version. Without a file a plugin
+ * needs that the version checked out holds (lostNow: the film library's film.html), refused ('lost'), and on
+ * its own, null: restoreLost brings it back first. A project with no film yet is saved as it is.
  * @param {string} root @param {{ message?: string, kind?: 'auto' | 'agent' } & Options} [o] @returns {Promise<string | null>}
  */
 export function saveVersion(root, { message = '', kind, onProgress } = {}) {
   return queued(root, async () => {
-    if (filmIsMissing(root)) {
+    const lost = await lostNow(root);
+    if (lost.length) {
       if (kind) return null;
-      throw new HistoryError('film.html is missing, so there is nothing to save: restore it first', 409, 'missing-film');
+      throw new HistoryError(`${lost.join(', ')} is missing, so there is nothing to save: restore it first`, 409, 'lost');
     }
     const text = String(message ?? '').trim().replace(/\s+/g, ' ').slice(0, 200);
     const repo = await ready(root, throttled(onProgress));
-    /* on its own, only when the film changed: notes, logs and scripts an agent writes, or markers, are kept with the
-       next version, not one of their own */
+    /* on its own, only when the plugins say it changed what they make (the film's picture or sound): notes, logs and
+       scripts an agent writes, or markers, are kept with the next version, not one of their own */
     if (kind) {
       const head = await headOf(root);
       const { changes } = await changesNow(repo, head);
-      if (!changes.length || !filmChanged(await summarize(root, head, null, changes.map((c) => c.path)))) return null;
+      if (!changes.length || !(await summarize(root, head, null, changes.map((c) => c.path))).changed) return null;
     }
     const saved = await commitFolder(repo, kind ?? (text ? 'named' : 'saved'), kind ? '' : text, throttled(onProgress));
     if (!saved && !kind) throw new HistoryError('nothing changed since the version checked out', 409, 'nothing');
@@ -561,7 +559,7 @@ export function saveVersion(root, { message = '', kind, onProgress } = {}) {
  * in the folder still, so it counts as a change until the person deletes it (Studio says so).
  * @param {string} root @param {string} path @param {Kept[]} kept
  */
-async function toTrash(root, path, kept) {
+export async function toTrash(root, path, kept) {
   try { await moveToTrash(join(root, path)); } catch (e) {
     const { message, extra } = /** @type {Error & { extra?: Record<string, unknown> }} */ (e);
     kept.push({ path, error: message, ...(extra?.code === 'recycle' ? { recycle: extra } : {}) });
@@ -583,8 +581,10 @@ async function putBack(repo, version, changes, progress) {
   for (const { path, change } of changes) {
     if (change === 'added' && !version.has(path) && existsSync(join(repo.root, path))) await toTrash(repo.root, path, kept);
   }
-  /* Studio's state of the film (markers, settings, subtitle style) the version did not have: it had none */
-  for (const path of STUDIO_STATE) if (!version.has(path) && existsSync(join(repo.root, path))) await toTrash(repo.root, path, kept);
+  /* the plugins' own state (the film's markers, settings, subtitle style) the version did not have: it had none */
+  for (const hooks of await historyHooks()) {
+    for (const path of hooks.state ?? []) if (!version.has(path) && existsSync(join(repo.root, path))) await toTrash(repo.root, path, kept);
+  }
   return { missing, kept };
 }
 
@@ -636,20 +636,24 @@ export function checkoutVersion(root, commit, { discard = false, onProgress } = 
 }
 
 /**
- * film.html missing: put back only film.html, as version `commit` has it. Every other file stays as it is (none written
- * over, none to the trash: an agent's other work is kept), and the version checked out does not change. Refused when
- * film.html is there again ('dirty': restoring the version is then the way) or the version has none ('no-film').
+ * What a plugin needs is gone (lostNow: the film library's film.html): put back only that, as version `commit` has it.
+ * Every other file stays as it is (none written over, none to the trash: an agent's other work is kept), and the
+ * version checked out does not change. Refused when nothing such is missing ('dirty': restoring the version is then
+ * the way) or the version has none of it ('not-in-version').
  * @param {string} root @param {string} commit @param {Options} [o]
  */
-export function restoreFilm(root, commit, { onProgress } = {}) {
+export function restoreLost(root, commit, { onProgress } = {}) {
   return queued(root, async () => {
     const progress = throttled(onProgress);
     const repo = await ready(root, progress);
     const full = await resolveCommit(root, commit);
-    if (!filmIsMissing(root)) throw new HistoryError('film.html is there: restore the whole version instead', 409, 'dirty');
+    const restorable = (await historyHooks()).flatMap((hooks) => hooks.restorable ?? []);
+    const gone = restorable.filter((path) => !statSync(join(root, path), { throwIfNoEntry: false })?.isFile());
+    if (!gone.length) throw new HistoryError(`${restorable.join(', ') || 'nothing'} is there: restore the whole version instead`, 409, 'dirty');
     const version = await readVersion(repo, full);
-    if (!version.has(FILM_FILE)) throw new HistoryError('that version has no film.html', 409, 'no-film');
-    await writeFiles(repo, version, { paths: [FILM_FILE], progress });
+    const back = gone.filter((path) => version.has(path));
+    if (!back.length) throw new HistoryError(`that version has no ${gone.join(', ')}`, 409, 'not-in-version');
+    await writeFiles(repo, version, { paths: back, progress });
     return { commit: full };
   });
 }
@@ -663,7 +667,7 @@ export const MERGES_KEPT = 50;
  * Keep `files` (a name and its text or bytes each) aside in the history, out of every list of versions: a commit of its own
  * with `message`, under MERGES_REFS by the time it was made, the last MERGES_KEPT kept. What a merge of the person's
  * edits over an agent's write read and wrote (person-edits.mjs), so a merge can always be undone by hand:
- * `git --git-dir .film/history for-each-ref refs/openfilm/merges`, then `git show <ref>:agent.html`. It waits for no
+ * `git --git-dir .openfilm/history for-each-ref refs/openfilm/merges`, then `git show <ref>:agent.html`. It waits for no
  * history action (git writes objects and refs of its own safely beside one); a history not made yet is made first,
  * in turn, as opening the project's versions would.
  * @param {string} root @param {Record<string, string | Buffer>} files @param {string} message

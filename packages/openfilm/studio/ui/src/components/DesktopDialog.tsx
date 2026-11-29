@@ -1,31 +1,38 @@
 /**
- * What the desktop app adds, opened from the top bar's Desktop button (never on its own). Two halves: on the left a
- * picture of its window (Studio with the person's agent beside the film) over the agents it works with; on the right
- * what it does, in eight points, and the download for this computer's system and chip (lib/desktop-build), beside
- * the version. "Download"
+ * What the desktop app adds, opened from the top bar's Desktop button, and from every way into what Studio in a
+ * browser does not have (the Community, lib/plugins-window). Two halves: on the left a picture of its window (Studio
+ * with the person's agent beside the film) over the agents it works with; on the right that the browser is the lite
+ * edition (the edit and the canvas alone), the two side by side, what only the app has (the newest first, marked New),
+ * and the download for this computer's system and chip (lib/desktop-build), beside the version. "Download"
  * has Studio open the installer in the person's browser (the website when this build names no place for
  * installers); Studio sends nothing else.
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeftRight, Bot, FileDown, Gauge, History, MonitorPlay, PackageCheck, RefreshCw, X } from 'lucide-react';
+import { ArrowLeftRight, Bot, Check, Folders, Gauge, LibraryBig, Minus, PackageCheck, Palette, Users, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { desktopBuild, desktopSystem } from '@/lib/desktop-build';
 import { BrandLogo } from './BrandLogo';
 import { ProviderMark } from './settings/ProviderMark';
 import { Tooltip } from './Tooltip';
 
-/* what the app does: the chat and the editor together, the agents, the engine, no setup, and staying current */
-const FEATURES: { key: string; icon: React.ReactNode }[] = [
+/* what only the app has: the newest first (the Community, the projects' home, the library, every workbench), then the
+   chat and the editor together, the agents, the engine, no setup */
+const FEATURES: { key: string; icon: React.ReactNode; fresh?: boolean }[] = [
+  { key: 'community', icon: <Users size={15} strokeWidth={1.75} />, fresh: true },
+  { key: 'projects', icon: <Folders size={15} strokeWidth={1.75} />, fresh: true },
+  { key: 'library', icon: <LibraryBig size={15} strokeWidth={1.75} />, fresh: true },
+  { key: 'workbenches', icon: <Palette size={15} strokeWidth={1.75} />, fresh: true },
   { key: 'sync', icon: <ArrowLeftRight size={15} strokeWidth={1.75} /> },
-  { key: 'live', icon: <MonitorPlay size={15} strokeWidth={1.75} /> },
-  { key: 'drop', icon: <FileDown size={15} strokeWidth={1.75} /> },
   { key: 'agents', icon: <Bot size={15} strokeWidth={1.75} /> },
   { key: 'speed', icon: <Gauge size={15} strokeWidth={1.75} /> },
   { key: 'setup', icon: <PackageCheck size={15} strokeWidth={1.75} /> },
-  { key: 'updates', icon: <RefreshCw size={15} strokeWidth={1.75} /> },
-  { key: 'history', icon: <History size={15} strokeWidth={1.75} /> },
 ];
+/* the browser and the app side by side: the browser has the first alone */
+const COMPARE = ['edit', 'chat', 'community', 'library', 'benches', 'projects', 'engine', 'setup'] as const;
+const COMPARE_COLUMNS: React.CSSProperties = { gridTemplateColumns: 'minmax(0, 1fr) 72px 72px' };
+/** The brand's colours as a fill, with the dark ink that reads on them (the New mark; the browser's way to the app). */
+export const BRAND_FILL: React.CSSProperties = { background: 'linear-gradient(90deg, var(--brand-wind-from), var(--brand-wind-to))', color: '#06231a' };
 
 /** The agents it finds on the computer, by their marks (Codex's is OpenAI's). */
 const AGENTS: { id: string; name: string }[] = [
@@ -39,6 +46,13 @@ const AGENTS: { id: string; name: string }[] = [
   { id: 'minimax', name: 'MiniMax Code' },
   { id: 'deepseek', name: 'DeepSeek Harness' },
   { id: 'antigravity', name: 'Google Antigravity' },
+  { id: 'qoder', name: 'Qoder' },
+  { id: 'grok', name: 'Grok Build' },
+  { id: 'kiro', name: 'Kiro' },
+  { id: 'mimo', name: 'MiMo Code' },
+  { id: 'devin', name: 'Devin' },
+  { id: 'meta', name: 'Muse Code' },
+  { id: 'nousresearch', name: 'Hermes Agent' },
 ];
 
 const SYSTEM_NAMES = { mac: 'macOS', win: 'Windows' } as const;
@@ -92,7 +106,8 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
   React.useEffect(() => {
     if (!open) return;
     const previousFocus = document.activeElement as HTMLElement | null;
-    download.current?.focus();
+    /* the download has the focus, without scrolling the dialog to it: it opens on its title */
+    download.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); close.current(); return; }
       if (e.key !== 'Tab' || !dialog.current) return;
@@ -130,7 +145,7 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
         role="dialog"
         aria-modal="true"
         aria-labelledby="desktop-title"
-        className="relative grid max-h-[calc(100vh-32px)] w-full max-w-[1040px] overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--bg-topbar-popover)] shadow-[0_32px_80px_-24px_rgba(0,0,0,0.6)] md:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)]"
+        className="openfilm-desktop-dialog relative grid max-h-[calc(100vh-32px)] w-full max-w-[1040px] overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--bg-topbar-popover)] shadow-[0_32px_80px_-24px_rgba(0,0,0,0.6)] md:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)]"
       >
         <button
           type="button"
@@ -173,8 +188,27 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
             </h2>
             <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{t('desktop.intro')}</p>
 
-            <ul className="mt-6 grid gap-x-6 gap-y-5 sm:grid-cols-2">
-              {FEATURES.map(({ key, icon }) => (
+            {/* the browser and the app side by side */}
+            <div className="mt-5 overflow-hidden rounded-[12px] border border-[var(--border)]" data-desktop-compare="">
+              <div className="grid items-center bg-[var(--bg-field)] px-4 py-2 text-[11.5px] font-medium text-[var(--text-muted)]" style={COMPARE_COLUMNS}>
+                <span>{t('desktop.compare.title')}</span>
+                <span className="text-center">{t('desktop.compare.web')}</span>
+                <span className="text-center" style={{ color: 'var(--brand-wind-from)' }}>{t('desktop.compare.app')}</span>
+              </div>
+              {COMPARE.map((key) => (
+                <div key={key} className="grid items-center border-t border-[var(--border)] px-4 py-[7px] text-[12.5px] text-[var(--text)]" style={COMPARE_COLUMNS}>
+                  <span className="min-w-0">{t(`desktop.compare.rows.${key}`)}</span>
+                  <span className="grid place-items-center">{key === 'edit'
+                    ? <Check size={15} strokeWidth={2.2} className="text-[var(--text-muted)]" aria-label="✓" />
+                    : <Minus size={14} strokeWidth={2} className="text-[var(--text-faint)] opacity-60" aria-label="—" />}</span>
+                  <span className="grid place-items-center"><Check size={15} strokeWidth={2.4} style={{ color: 'var(--brand-wind-from)' }} aria-label="✓" /></span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-faint)]">{t('desktop.uniqueTitle')}</div>
+            <ul className="mt-3 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+              {FEATURES.map(({ key, icon, fresh }) => (
                 <li key={key} className="min-w-0">
                   <span className="flex items-center gap-2.5">
                     <span
@@ -184,6 +218,9 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
                       {icon}
                     </span>
                     <span className="min-w-0 text-[13.5px] font-medium leading-snug text-[var(--text)]">{t(`desktop.features.${key}.title`)}</span>
+                    {fresh ? (
+                      <span className="shrink-0 rounded-full px-1.5 text-[10.5px] font-semibold leading-[17px]" style={BRAND_FILL}>{t('desktop.newBadge')}</span>
+                    ) : null}
                   </span>
                   <span className="mt-1.5 block text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t(`desktop.features.${key}.body`)}</span>
                 </li>

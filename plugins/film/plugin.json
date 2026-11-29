@@ -1,0 +1,182 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "film",
+  "description": "The film itself: how film.html is written, read and changed, played and rendered. The editors build on it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/film",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "library": true,
+      "parts": [
+        "parts/*",
+        "covers/*"
+      ],
+      "shares": [
+        ".openfilm/settings.json",
+        ".openfilm/subtitles.json"
+      ],
+      "order": 0,
+      "icon": "film",
+      "title": {
+        "en": "Film",
+        "zh-CN": "影片",
+        "ja": "映像",
+        "ko": "영상",
+        "es": "Película"
+      },
+      "summary": {
+        "en": "The film itself: its format, its player and its engine, which the editors build on.",
+        "zh-CN": "影片本身：它的写法、播放器和引擎，各个编辑器都基于它。",
+        "ja": "映像そのもの：書き方、プレーヤー、エンジン。各エディターの土台です。",
+        "ko": "영상 그 자체: 작성 방식, 플레이어, 엔진. 모든 에디터의 기반이에요.",
+        "es": "La película en sí: su formato, su reproductor y su motor, en los que se basan los editores."
+      },
+      "about": "the film's format, player and engine, which the editors build on",
+      "actions": {
+        "look": {
+          "title": {
+            "en": "Look at the film",
+            "zh-CN": "看片子",
+            "ja": "映像を確認",
+            "ko": "영상 확인",
+            "es": "Mirar el vídeo"
+          },
+          "description": "Check the film and draw it, to see what it looks like and catch what is wrong. Without a time: a contact sheet of the whole film with its sound and loudness, and a check that the same t draws the same picture. A time (4.5): that frame. A stretch (3-6): a dense sheet of it. Several (8.4-8.8 26.5): one sheet of them all, every cut checked at once. What is looked at is the project's film unless a web page (.html) or a media file is named first. Writes pictures under the project's .openfilm/cache/look/ and says their paths: read them to see. A project Studio has not shown yet is shown first, so the person watches.",
+          "effects": "read",
+          "command": "look",
+          "args": [
+            "target"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "description": "What and when: a web page or a media file first (the project's film without one), then times (4.5) and stretches (3-6).",
+                "type": "array",
+                "maxItems": 24,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "count": {
+                "description": "Frames in a sheet (12), or across each stretch of several (3).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "full": {
+                "description": "Watch every frame of the rendered film (what render wrote beside film.html), or of a video named: white flashes, frames unlike those on both sides, still pictures (6 s or more) and black, each with its time.",
+                "type": "boolean"
+              },
+              "loudness": {
+                "description": "Say how far the mix is from this many LUFS and -1 dBTP, the target render --loudness brings it to.",
+                "type": "number",
+                "minimum": -70,
+                "maximum": -5
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#look"
+        },
+        "render": {
+          "title": {
+            "en": "Render the film",
+            "zh-CN": "导出成片",
+            "ja": "映像を書き出す",
+            "ko": "영상 내보내기",
+            "es": "Exportar el vídeo"
+          },
+          "description": "Render the project's film to video. The whole film goes to <project>/<folder name>.mp4, beside film.html; a stretch (a-b) goes to .openfilm/cache/render/. A project Studio has not shown yet is shown first. Says where the file is.",
+          "effects": "write",
+          "command": "render",
+          "args": [
+            "target"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "description": "A stretch to render (3-6); the whole film without one.",
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "out": {
+                "description": "Another path for it; .webm or .mov with alpha.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "fps": {
+                "description": "Frame rate, decimals too (29.97); 30 without it.",
+                "type": "number",
+                "minimum": 1,
+                "maximum": 240
+              },
+              "4k": {
+                "description": "3840 px wide.",
+                "type": "boolean"
+              },
+              "scale": {
+                "description": "Any device pixel ratio.",
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 8
+              },
+              "blur": {
+                "description": "Motion blur (8 samples).",
+                "type": "boolean"
+              },
+              "samples": {
+                "description": "Motion blur samples.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "shutter": {
+                "description": "Motion blur shutter, 0 to 1.",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "alpha": {
+                "description": "A transparent background.",
+                "type": "boolean"
+              },
+              "workers": {
+                "description": "Browsers drawing at once.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "subtitles": {
+                "description": "Burn in a project's subtitles from before caption tracks.",
+                "type": "boolean"
+              },
+              "loudness": {
+                "description": "The sound at this many LUFS (-14 for online video), true peaks under -1 dBTP; the picture is not touched. Without it, the sound as mixed, its peaks caught so it never clips.",
+                "type": "number",
+                "minimum": -70,
+                "maximum": -5
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#render"
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Read-only copies of saved versions on the film origin. Previews never check out the working project or borrow its
+ * Read-only copies of saved versions on the projects' origin. Previews never check out the working project or borrow its
  * current media. Repeated requests share a preparation; failed copies can be retried. Copies live outside the
  * project, so its watcher never sees them; the last KEPT are kept, and they are removed when Studio closes.
  */

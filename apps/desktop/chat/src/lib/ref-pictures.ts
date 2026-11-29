@@ -1,9 +1,9 @@
 /**
  * The pictures of a message's references, for its agent: each the frame Studio gave the reference (only the part
- * pointed at, for a region or a layer), as a JPEG kept in the project (.film/refs/<turn>-<n>.jpg, which the message
+ * pointed at, for a region or a layer), as a JPEG kept in the project (.openfilm/refs/<turn>-<n>.jpg, which the message
  * names) and, for an agent that takes pictures, sent with the message.
  */
-import { app, type StudioRef, type StudioRefImage } from '@/app-bridge';
+import { app, type Reference, type ReferenceImage } from '@/app-bridge';
 import type { PromptImage } from '@/lib/desktop-bridge';
 
 /** at most this many pictures a message, each at most this wide: enough to see, little enough to send */
@@ -13,7 +13,7 @@ const MAX_WIDTH = 1280;
 const LOAD_TIMEOUT_MS = 15_000;
 
 /** The reference's picture as a JPEG: fetched from Studio, cut to its crop (stage px, scaled to the picture's). */
-async function encode(image: StudioRefImage): Promise<Blob> {
+async function encode(image: ReferenceImage): Promise<Blob> {
   if (!image.src) throw new Error('no picture was taken');
   const res = await fetch(image.src, { signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Studio answered ${res.status}`);
@@ -57,7 +57,7 @@ function base64(bytes: ArrayBuffer): string {
  * [i + 1]'s was kept in the project (none when it has none, or it did not load or could not be kept), `images` what
  * the agent is sent. Never throws: a picture that fails only leaves its line without one.
  */
-export async function referencePictures(refs: StudioRef[], { project, turnId }: { project: string; turnId: string }): Promise<{
+export async function referencePictures(refs: Reference[], { project, turnId }: { project: string; turnId: string }): Promise<{
   pictures: Array<string | undefined>;
   images: PromptImage[];
 }> {

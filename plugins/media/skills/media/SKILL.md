@@ -1,0 +1,20 @@
+---
+name: media
+description: Media for an OpenFilm film. Read it before you add music, a sound effect or a sticker, and before you make voice-over, pictures, video or transcripts, or search the web.
+---
+
+# Media
+
+`openfilm get` brings media into the project, under `assets/`. Alone it lists what works now; `openfilm get <what> --help` says what one takes. Look in this order:
+
+1. The person's own: `get my-media --prompt "<words>"` searches what they keep for every film and what they linked in from this computer (`--kind video|image|audio`; without words, the newest). What they shot or already paid for comes before anything new.
+2. The library, free: OpenFilm's own packs and others' from the Community, what is on this computer offline too: `get music-search`, `get sfx-search` and `get sticker`, each with `--prompt "<what>"` in any words and language. Each match says what of the prompt it has and lacks. Most are CC0; one whose licence asks for credit is credited in the film's CREDITS.md as it goes in.
+3. A service the person connected in Studio: voice-over, music and sound effects made to your prompt and length (`get music`, `get sfx`), a voice in a recording changed for another's with its delivery kept (`get sts`, as long as what it changes, so it takes that part's place), transcripts, images, image and video search, video, and web search. Make music or a sound when the person asks for something original, when it must fit the picture exactly, or when the library lacks it. A video costs a lot: the person confirms it in Studio first. For a kind nothing makes yet, `get` names the services that do: tell the person.
+
+`--take <id>` brings the match you chose into the project and says how to use it. Media can also come from any service the person has a key for (with its API docs), or from your own code. A service not built in can be added as a provider: `openfilm get` ends by saying how.
+
+The services and models are the person's choice: `get` uses the one they chose for each kind. Name another with `--via` or `--model` only when they ask, or when theirs cannot do the job (a picture changed in part needs a model that redraws where a mask says), and say which you used and why. Services, their keys, and which plugins and skills are on are theirs to change in Studio: tell them what to change.
+
+Music and sound effect generation can use the selected service's credits. If the person sets that kind to None in Studio, use existing audio or the free library. If a generation fails, tell the person what happened and wait before making another request or changing services. If the result is uncertain, collect the original job when recovery is available. Otherwise check the original request with the provider before trying again.
+
+To recover a paid job that supports recovery, use the exact same command (the same output, prompt, model and files). Use `--fresh` only when the person explicitly wants to pay for another take.

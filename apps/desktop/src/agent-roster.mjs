@@ -4,15 +4,17 @@
  *   · openfilm — the app's own agent (Pi), using the same OpenFilm account as Settings → Services. The cloud offers
  *     its model menu and relays requests to OpenRouter; signing out or switching accounts applies to both places.
  *
- *   · codex, claude, copilot, cursor, opencode, codebuddy, qwen, kimi, minimax, deepseek, antigravity — the person's own agents
- *     (agents.mjs): Codex, Claude Code, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code,
- *     DeepSeek Harness and Google Antigravity. Each uses the account its own program is signed in to: connecting opens Terminal for its own
- *     sign-in command only when it is signed out (never Codex's or DeepSeek Harness's: each is signed in in its own
- *     app, so one found is connected), disconnecting only stops OpenFilm using it, and connecting again uses whichever
- *     account is signed in then. `account` says whose it is. One with a sign-out command (`signOut`) switches account
- *     here (`switchAccount`): signed out, its sessions closed, its sign-in opened and waited for. Codex and
- *     Claude Code are shown in the chat's menu from the start; the others once the person connects one or switches it
- *     on. Codex is connected from the start, Claude Code once the person connects it.
+ *   · codex, claude, copilot, cursor, opencode, codebuddy, qwen, kimi, minimax, deepseek, antigravity, qoder, grok, kiro,
+ *     mimo, devin, muse, hermes — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot, Cursor,
+ *     OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build,
+ *     Kiro, MiMo Code, Devin, Muse Code and Hermes Agent. Each uses the account its own program is signed in
+ *     to: connecting opens Terminal for its own sign-in command only when it is signed out (never Codex's or DeepSeek
+ *     Harness's: each is signed in in its own app, so one found is connected), disconnecting only stops OpenFilm
+ *     using it, and connecting again uses whichever account is signed in then. `account` says whose it is. One with a
+ *     sign-out command (`signOut`) switches account here (`switchAccount`): signed out, its sessions closed, its
+ *     sign-in opened and waited for. Codex and Claude Code are shown in the chat's menu from the start; the others
+ *     once the person connects one or switches it on. Codex is connected from the start, Claude Code once the person
+ *     connects it.
  *   · byok — the app's own agent (Pi, pi-agent.mjs) on the person's own models, each set up on its own: the name the
  *     chat's menu shows, its service (an address on a standard API in one of three formats: the OpenAI Responses API
  *     (…/v1/responses), the OpenAI Chat Completions API (…/v1/chat/completions) or the Anthropic Messages API

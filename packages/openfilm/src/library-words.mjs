@@ -6,8 +6,8 @@
  * a tag when it holds one of its words: a word of letters as a whole word (`calm piano` says calm and piano; `rising`
  * and `rise` alike), one of CJK characters anywhere in it (`适合早晨的钢琴` says morning and piano).
  *
- * The things of the library carry their tags (`tags`, written once: scripts/library-describe.mjs for the sounds and
- * music, by hand for the rest); a thing's names say more of them, found as it is searched (src/library-search.mjs).
+ * The things of the library carry their tags (`tags`, as their makers gave them in the Community); a thing's names say
+ * more of them, found as it is searched (src/library-search.mjs).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ export const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
 export const fold = (text) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
 
 /* words that only look plural */
-const WHOLE = new Set(['news', 'bass', 'lens', 'chaos', 'series', 'canvas', 'christmas', 'xmas', 'bonus', 'status', 'cute']);
+const WHOLE = /^(?:news|bass|lens|chaos|series|canvas|christmas|xmas|bonus|status|cute)$/;
 
 /**
  * A word as it is compared: its plural and its -ing, -ed and final e taken off, so `pads` is `pad`, and `rising`,
@@ -29,7 +29,7 @@ const WHOLE = new Set(['news', 'bass', 'lens', 'chaos', 'series', 'canvas', 'chr
  * @param {string} word
  */
 export function stem(word) {
-  if (WHOLE.has(word)) return word;
+  if (WHOLE.test(word)) return word;
   let w = word;
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
   else if (w.length > 4 && /(ss|x|ch|sh)es$/.test(w)) w = w.slice(0, -2);

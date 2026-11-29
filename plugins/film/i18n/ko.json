@@ -1,0 +1,174 @@
+{
+  "assetDrawer": {
+    "captionsAddOne": "또는 재생 헤드에 자막 추가",
+    "captionsAddOneOn": "또는 재생 헤드에서 {track}에 자막 추가",
+    "captionsAutoOff": "{track}의 자막은 직접 수정되어 자동으로 갱신되지 않습니다. 아래에서 다시 만들 수 있습니다.",
+    "captionsAutoOn": "{track}에 자막이 자동으로 만들어졌습니다. 편집에 맞춰 갱신됩니다.",
+    "captionsConnect": "서비스 연결",
+    "captionsFile": "자막 가져오기",
+    "captionsFileDrop": "또는 SRT / VTT 파일을 여기에 놓기",
+    "captionsFileGo": "파일 선택…",
+    "captionsFileOther": "다른 파일 선택…",
+    "captionsFileText": "SRT 또는 WebVTT 파일을 그 시간 그대로 새 자막 트랙에 놓습니다. 타임라인에 놓으면 놓은 위치부터 시작합니다.",
+    "captionsGo": "자막 만들기",
+    "captionsIntoNew": "새 트랙",
+    "captionsIntoTrack": "{track} 업데이트",
+    "captionsMakeWhat": "만들 것",
+    "captionsNoSpeech": "아직 말하는 내용이 없습니다",
+    "captionsNoTranscriber": "받아쓰기가 없는 클립은 받아쓰기 서비스가 필요합니다. 나머지는 먼저 자막으로 만듭니다.",
+    "captionsNoneWanting": "인식할 소리가 없어요.",
+    "captionsOriginal": "원문 자막",
+    "captionsPlanAnd": ", ",
+    "captionsPlanEnd": "",
+    "captionsPlanLead": "실행 내용: ",
+    "captionsPlanNew": "새 자막 트랙 만들기",
+    "captionsPlanTranslate": "새 {lang} 자막 트랙 만들기",
+    "captionsPlanUpdate": "{track} 자막 다시 만들기",
+    "captionsReady": "대본 있음",
+    "captionsReadyNote": "그대로 쓰고 다시 인식하지 않아요(음성 합성에는 대본이 함께 있어요).",
+    "captionsTranslateTo": "번역 언어",
+    "captionsTranslated": "번역",
+    "captionsWanting": "인식 필요",
+    "captionsWantingNote": "체크한 것만 먼저 텍스트로 인식해요. 타임라인에서 클립 오른쪽 위를 눌러도 체크할 수 있어요.",
+    "captionLook_outline": "흰 테두리",
+    "captionLook_bar": "검은 띠",
+    "captionLook_bold": "굵은 테두리",
+    "captionLook_yellow": "노랑",
+    "captionLook_clean": "깔끔",
+    "captionLook_soft-box": "부드러운 상자",
+    "captionLook_white-box": "흰 상자",
+    "captionLook_yellow-box": "노란 상자",
+    "captionLook_news": "뉴스",
+    "captionLook_variety": "예능",
+    "captionLook_pink": "핑크",
+    "captionLook_blue-edge": "파란 테두리",
+    "captionLook_gold": "골드",
+    "captionLook_block": "블록",
+    "captionLook_neon": "네온",
+    "captionLook_cinema": "시네마",
+    "captionLook_type": "타자기",
+    "captionLook_thin": "가는 글씨",
+    "shareFilmParts": {
+      "edit": {
+        "title": "편집",
+        "note": "필름 자체와 재생에 쓰는 모든 파일. 항상 공유됩니다."
+      },
+      "media": {
+        "title": "나머지 소재",
+        "note": "프로젝트에 있지만 필름에서 쓰지 않는 파일."
+      }
+    }
+  },
+  "captionTrack": {
+    "multiTrackHint": "트랙을 추가해 여러 자막을 동시에 표시하세요. 자막을 트랙 사이로 드래그하고 화면에서 위치를 옮겨 여러 줄로 배치할 수 있어요.",
+    "savedLook": "내 프리셋",
+    "savedLookDrop": "프리셋 삭제",
+    "stepNew": "새 자막 트랙"
+  },
+  "covers": {
+    "aiMade": "만든 이미지 (클릭해서 사용)",
+    "aiOpen": "AI 이미지 열기",
+    "colorsNote": "처음부터 디자인하는 커버를 위한 색과 그라데이션.",
+    "localDrop": "또는 이미지를 여기로 끌어다 놓기",
+    "localGo": "이미지 선택…",
+    "lookDefault": "기본",
+    "lookNone": "레이아웃 없음",
+    "lookNoneTip": "화면만, 레이아웃 없이",
+    "lookTry": "레이아웃 · 포인터를 올리면 커버에서 미리 봅니다",
+    "makeNote": "연결한 이미지 서비스로 한 번에 한 장 그립니다. 글자는 그림에 넣지 않고, 제목은 나중에 바꿀 수 있는 글자입니다.",
+    "makingPicture": "그리는 중…",
+    "noShots": "영상에 아직 화면이 없습니다.",
+    "shot": "장면 {n}",
+    "shotsNote": "영상 각 장면의 한 프레임. 클릭해서 씁니다. 정확한 프레임은 화면 아래 스트립에서.",
+    "working": "처리 중…"
+  },
+  "exportTray": {
+    "cancelledAll": "내보내기가 모두 취소되었습니다",
+    "cancelledOne": "내보내기가 취소되었습니다",
+    "countCancelled": "{n}개 취소됨",
+    "countDone": "{n}개 완료",
+    "countFailed": "{n}개 실패",
+    "failedAll": "내보내기에 모두 실패했습니다",
+    "failedOne": "내보내기에 실패했습니다",
+    "finished": "내보내기 완료"
+  },
+  "player": {
+    "captionsTitle": "자막 (c)",
+    "exitFullscreenTitle": "전체 화면 종료 (f)",
+    "muteTitle": "음소거 (m)",
+    "seek": "탐색",
+    "settings": "설정",
+    "speed": "재생 속도",
+    "speedNormal": "보통",
+    "unmuteTitle": "음소거 해제 (m)",
+    "volume": "볼륨"
+  },
+  "project": {
+    "previewBrowser": "이 페이지는 현재 브라우저가 지원하지 않는 기능을 사용합니다. 영상은 Chromium으로 그리고 내보내므로 Studio를 Chrome이나 Edge에서 여세요.",
+    "previewDetails": "자세히",
+    "previewFailed": "지금 이 순간 영상에 표시할 수 없는 것이 있습니다.",
+    "previewPrevious": "마지막으로 표시할 수 있었던 버전입니다",
+    "previewStageMount": "첫 프레임을 그리는 중"
+  },
+  "settings": {
+    "advanced": {
+      "fitPages": "웹 페이지를 뷰어 크기로 그리기",
+      "fitPagesHint": "웹 페이지의 Canvas와 3D를 뷰어에 보이는 크기로 그립니다. 보기에는 같고 더 부드럽게 재생됩니다. 끄면 영상의 전체 크기로 그립니다. 내보내기는 항상 전체 크기입니다.",
+      "renders": "느리게 재생되는 구간 렌더링",
+      "rendersHint": "뷰어가 제 속도로 재생하지 못하는 구간은 재생을 멈춘 뒤 백그라운드에서 렌더링되고, 그 뒤로는 부드럽게 재생됩니다."
+    },
+    "developer": {
+      "playbackStats": "재생 통계 표시",
+      "playbackStatsHint": "재생 중 뷰어 모서리에 초당 그린 영상 프레임 수, 화면이 새 프레임을 받지 못한 횟수, 렌더링된 구간을 재생 중인지를 표시합니다."
+    },
+    "playbackGroup": "재생"
+  },
+  "textInspector": {
+    "none": "없음"
+  },
+  "timeline": {
+    "captionsMaking": "자막 생성 중…",
+    "subtitlesFailed": "자막을 만들지 못했습니다: {error}"
+  },
+  "versions": {
+    "mute": "음소거",
+    "pause": "일시정지",
+    "play": "재생",
+    "previewFailed": "이 버전을 미리 볼 수 없습니다. 다시 시도하세요.",
+    "previewLoading": "이 버전을 불러오는 중…",
+    "previewMissing": "이 버전에서 미디어 파일 {n}개가 없습니다. 나머지는 미리 볼 수 있습니다.",
+    "retry": "다시 시도",
+    "seek": "재생 위치",
+    "unmute": "음소거 해제",
+    "videoPreview": "버전 동영상 미리보기"
+  },
+  "viewer": {
+    "pause": "일시 정지",
+    "play": "재생"
+  },
+  "references": {
+    "at": "시점",
+    "box": "위치",
+    "clip": "클립",
+    "clips": "클립",
+    "file": "파일",
+    "in": "시작점",
+    "line": "줄",
+    "source": "소스",
+    "span": "구간",
+    "speed": "속도",
+    "tag": "요소",
+    "title": {
+      "clip": "클립",
+      "layer": "레이어",
+      "range": "구간",
+      "region": "화면 영역",
+      "subtitle": "자막",
+      "time": "시점",
+      "track": "트랙"
+    },
+    "track": "트랙",
+    "language": "언어",
+    "words": "텍스트"
+  }
+}

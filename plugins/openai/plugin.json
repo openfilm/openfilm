@@ -1,0 +1,97 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "openai",
+  "description": "The maker of ChatGPT. Its API makes pictures with GPT Image, speaks in its own voices and transcribes speech word by word.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/openai",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 104,
+      "title": {
+        "en": "OpenAI",
+        "zh-CN": "OpenAI",
+        "ja": "OpenAI",
+        "ko": "OpenAI",
+        "es": "OpenAI"
+      },
+      "summary": {
+        "en": "The maker of ChatGPT. Its API makes pictures with GPT Image, speaks in its own voices and transcribes speech word by word.",
+        "zh-CN": "ChatGPT 的开发者。它的 API 能用 GPT Image 生成图片，用自己的音色配音，并逐词转写语音。",
+        "ja": "ChatGPT の開発元。API で GPT Image による画像生成、独自の音声によるナレーション、単語単位の書き起こしができます。",
+        "ko": "ChatGPT를 만든 회사입니다. API로 GPT Image 이미지를 만들고, 자체 음성으로 내레이션하며, 음성을 단어 단위로 받아씁니다.",
+        "es": "Los creadores de ChatGPT. Su API crea imágenes con GPT Image, habla con sus propias voces y transcribe palabra por palabra."
+      },
+      "about": "OpenAI, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "OpenAI",
+        "verbs": [
+          "image",
+          "asr",
+          "translate"
+        ],
+        "models": {
+          "image": [
+            {
+              "id": "gpt-image-2.6-flare",
+              "name": "GPT Image 2.6 Flare"
+            },
+            {
+              "id": "gpt-image-2.6-sunburst",
+              "name": "GPT Image 2.6 Sunburst"
+            },
+            {
+              "id": "gpt-image-2.5-flare",
+              "name": "GPT Image 2.5 Flare"
+            },
+            {
+              "id": "gpt-image-2.5-sunburst",
+              "name": "GPT Image 2.5 Sunburst"
+            }
+          ],
+          "asr": [
+            {
+              "id": "whisper-1",
+              "name": "Whisper"
+            }
+          ],
+          "translate": [
+            {
+              "id": "gpt-6-luna",
+              "name": "GPT-6 Luna"
+            },
+            {
+              "id": "gpt-6.2-sol",
+              "name": "GPT-6.2 Sol"
+            },
+            {
+              "id": "gpt-6.2-astra",
+              "name": "GPT-6.2 Astra"
+            }
+          ]
+        },
+        "key": {
+          "env": "OPENAI_API_KEY",
+          "hosts": [
+            "api.openai.com"
+          ],
+          "urls": [
+            "OPENFILM_OPENAI_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://platform.openai.com/api-keys",
+          "billing": "https://platform.openai.com/settings/organization/billing",
+          "pricing": "https://developers.openai.com/api/docs/pricing"
+        },
+        "site": "openai.com",
+        "comesWith": true
+      }
+    }
+  }
+}

@@ -2,14 +2,17 @@
  * The parts of `window.openfilmDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { CommunityItem, HostWorkbench, StudioRef, StudioSelection } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
-/* what Studio and the chat say to each other about the film is Studio's own contract (its lib/host.ts) */
-export type { StageBox, StudioCommand, StudioRef, StudioRefImage, StudioSelection } from 'openfilm/studio-ui/lib/host.ts';
+/* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
+   lib/references): references, whoever's things they are */
+export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection, StudioCommand } from 'openfilm/studio-ui/lib/host.ts';
 
 export type Theme = 'light' | 'dark';
 export interface Project { id: string; name: string; path: string }
+/** The chat's column: its side of the window, and the assets over it (`chat`) or above it, the column split (`top`). */
+export interface ChatPlacement { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }
 /** Whether Studio has ffmpeg: the app downloads its own when the computer has none (null: not known yet). */
 export type FfmpegState = boolean | null | { state: 'downloading'; progress?: number } | { state: 'failed'; message?: string };
 /**
@@ -17,23 +20,38 @@ export type FfmpegState = boolean | null | { state: 'downloading'; progress?: nu
  * (`error`: 'agent-busy' | 'exporting' | 'install-failed'); a failed check is the menu's to say.
  */
 interface AppBridge {
-  hello(): Promise<{ platform: string; flavor: string; theme: Theme; language: string; chatOpen: boolean; project: Project | null; selection: StudioSelection | null; ffmpeg: FfmpegState; version: string; chatMin: number }>;
+  hello(): Promise<{ platform: string; flavor: string; theme: Theme; language: string; chatOpen: boolean; project: Project | null; selection: ReferenceSelection | null; ffmpeg: FfmpegState; version: string; chatMin: number }>;
   onTheme(listener: (theme: Theme) => void): () => void;
   /** Studio's language (its <html lang>) */
   onLanguage(listener: (language: string) => void): () => void;
   onProject(listener: (project: Project) => void): () => void;
+  publishConversations: (current: HostProjectConversations | null) => void;
+  conversationManagerSlot: () => ConversationManagerSlot | null;
+  onConversationManagerSlot: (listener: () => void) => () => void;
+  conversationTitleSlot: () => HTMLElement | null;
+  onConversationTitleSlot: (listener: () => void) => () => void;
+  /** the sidebar shows a conversation of this project (null: a new one, `message` its first, which the chat sends) */
+  onSelectConversation: (projectId: string, select: (sessionId: string | null, message?: string) => void) => () => void;
+  /**
+   * Show a conversation of a project in its tab (null: a new one), from where no project is open: `message`, a new
+   * one's first message, sent by that project's chat as it opens (the chat at home, HomeChat).
+   */
+  openConversation?(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+  /** the sidebar changes a conversation of this project: false when it cannot (archived while it works) */
+  onEditConversation: (projectId: string, edit: (sessionId: string, edit: HostConversationEdit) => boolean) => () => void;
   workbench(): HostWorkbench | null;
   onWorkbench(listener: (state: HostWorkbench | null) => void): () => void;
   showWorkbench(projectId: string, workbench: string): void;
+  setEditorHidden?(projectId: string, hidden: boolean): void;
   onChatOpen(listener: (open: boolean) => void): () => void;
   onStudioBrowser(listener: (state: { state: 'downloading' | 'ready' | 'failed'; message?: string }) => void): () => void;
   onStudioFailed(listener: (message: string) => void): () => void;
-  onRefer(listener: (ref: StudioRef) => void): () => void;
+  onRefer(listener: (reference: Reference) => void): () => void;
   /** a reference Studio takes out of the message being written again */
-  onUnrefer?(listener: (ref: StudioRef) => void): () => void;
+  onUnrefer?(listener: (reference: Reference) => void): () => void;
   onFfmpeg(listener: (state: FfmpegState) => void): () => void;
   /** take the person to a reference in Studio */
-  showInStudio(ref: StudioRef): void;
+  showInStudio(reference: Reference): void;
   /** take the person to what a link of the project names (`film.html#<clip>`, `film.html#t=12.5`, a file), in Studio */
   openInStudio?(link: string): void;
   /** an example's folder on this computer, fetched when needed (a reference to one, as its message is sent) */
@@ -47,23 +65,27 @@ interface AppBridge {
   /** a skill picked or tried in Studio's skills: named in the message being written (`newConversation`: in a new one) */
   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void): () => void;
   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
-  onAsk?(listener: (request: { text: string; refs: StudioRef[] }) => void): () => void;
+  onAsk?(listener: (request: { text: string; refs: Reference[] }) => void): () => void;
   /** "Add a skill" in the examples */
   onAddSkill?(listener: () => void): () => void;
   /** name a skill in the message being written (as one picked in the examples) */
   useSkill?(skill: { name: string; description: string }): void;
-  /** the reference with its picture: the viewer as it is now, for one that shows it (lib/host.ts StudioRefImage) */
-  withPicture(ref: StudioRef): Promise<StudioRef>;
+  /** the reference with its picture: what its workbench shows now, for one that asks for it (lib/references `viewer`) */
+  withPicture(reference: Reference): Promise<Reference>;
+  /** what each link names, as Studio's workbenches describe it (null: none does), for the agent's links in its reply */
+  describeInStudio?(links: string[]): Promise<Array<Reference | null>>;
+  /** the references of a message about to be sent, finished by their workbenches (what is fetched only then) */
+  completeInStudio?(references: Reference[]): Promise<Reference[]>;
   /** light in Studio what a hovered pill points at, without moving there (null: the pointer left it) */
-  highlightInStudio(ref: StudioRef | null): void;
+  highlightInStudio(reference: Reference | null): void;
   /** the references of the message being written, in its order: Studio marks them with their numbers ([] once sent) */
-  draftRefsInStudio(refs: StudioRef[]): void;
+  draftRefsInStudio(references: Reference[]): void;
   /** what the pointer is over in Studio (null: nothing it points at): pills pointing at the same thing light up */
-  onStudioHover(listener: (ref: StudioRef | null) => void): () => void;
+  onStudioHover(listener: (reference: Reference | null) => void): () => void;
   /** the skills an empty conversation offers (Studio's, with a cover, not turned off), in their order */
   /** the project's files (Studio's listing), for the @ menu */
   projectFiles(): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
-  onSelection(listener: (selection: StudioSelection) => void): () => void;
+  onSelection(listener: (selection: ReferenceSelection) => void): () => void;
   setChatWidth(width: number, done?: boolean): void;
   setChatOpen(open: boolean): void;
   /** the project's assets, drawn by Studio over this column while open (main.mjs `assets`) */
@@ -72,31 +94,40 @@ interface AppBridge {
   onAssetsOverlay?(listener: (open: boolean) => void): () => void;
   setAssetsOpen(open: boolean): void;
   onAssets(listener: (open: boolean) => void): () => void;
+  /** this column's side and where the assets go (in the column, or docked beside it), set from its … menu and kept by
+      Studio for every editor */
+  placement?(): ChatPlacement;
+  onPlacement?(listener: (placement: ChatPlacement) => void): () => void;
+  setPlacement?(placement: ChatPlacement): void;
   /** while the assets are open: the composer's height (all the view keeps), and the height beside the way back to the
       chat (over the drawer's middle only); and a menu of ours open (it needs the column) */
   setComposerHeight(px: number, beside?: number): void;
   setMenuOpen(open: boolean): void;
-  /** the project's chat record, in its folder: conversations and finished turns (.film/chat), each turn's log (.film/logs) */
+  /** the project's chat record, in its folder: conversations and finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
   chat: {
     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+    /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
+    deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
     saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
     log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;
     reveal(project: string, turnId?: string): Promise<unknown>;
-    /** a picture a message's reference points at, kept for its agent: .film/refs/<turn>-<n>.jpg (its path in the project) */
+    /** a picture a message's reference points at, kept for its agent: .openfilm/refs/<turn>-<n>.jpg (its path in the project) */
     saveRefImage(project: string, turnId: string, n: number, bytes: ArrayBuffer): Promise<{ path: string }>;
-    /** a file pasted into a message (it has no path of its own), kept for its agent: .film/attachments/<name> */
+    /** a file pasted into a message (it has no path of its own), kept for its agent: .openfilm/attachments/<name> */
     saveAttachment(project: string, name: string, bytes: ArrayBuffer): Promise<{ path: string }>;
     /** what each path dragged into a message is, where it is (nothing is copied) */
     describePaths(paths: string[]): Promise<Array<{ path: string; folder: boolean; size?: number } | { path: string; error: string }>>;
     /** the turns with a log and no saved record (src/chat-store.mjs unsavedTurns), but those of `except` */
     unsaved?(project: string, except?: string[]): Promise<Array<{ turnId: string; events: TurnLog['events'] }>>;
-    /** the project's files as a turn starts, kept by the app; then what the turn changed in them (src/file-changes.mjs).
-        `undoable`: the app keeps how the turn found them, which `undo` puts back (while it runs) */
+    /** the project's files as a turn starts, kept by the app; then what the turn changed in them (src/file-changes.mjs),
+        `by` the turn's agent and conversation. `undoable`: Studio keeps how the turn found them in the project's history
+        (history-turns.mjs), which `undo` takes back whenever, keeping what changed since (`kept`: files whose changes
+        made since stand) */
     snapshot(project: string, turnId: string, recover?: boolean): Promise<unknown>;
-    changes(project: string, turnId: string): Promise<{ files: FileChange[]; cut: boolean; undoable?: boolean } | null>;
-    undo?(project: string, turnId: string): Promise<{ ok: true; restored: number; missed: string[] } | { ok: false; code: 'gone' }>;
+    changes(project: string, turnId: string, by?: { agent?: string; session?: string }): Promise<{ files: FileChange[]; cut: boolean; undoable?: boolean } | null>;
+    undo?(project: string, turnId: string): Promise<{ ok: true; restored: number; missed: string[]; kept: string[] } | { ok: false; code: 'gone' | 'failed'; error?: string }>;
   };
   /** what an agent's command asks before it spends (a video clip), and what it tells the person (a provider with no
       balance left), worded by Studio: shown above the composer until answered; the command waits for a question */

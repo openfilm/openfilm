@@ -1,24 +1,25 @@
 /**
  * Settings → General → Account, at the top: the person's OpenFilm account, the one the OpenFilm service signs in to
  * (lib/providers `openfilm`). Not signed in is a local account where everything works, and only the OpenFilm service
- * waits for a sign-in. Signing in opens the website in the browser; signed in shows the account's picture, name and
- * email as the website has them (studio/server/account-profile.mjs; the email and its initial until the service
- * says), a way to the website's account page, where they are changed (the app changes nothing of the account), and
+ * waits for a sign-in. Signing in opens the website in the browser; signed in shows the current account's Community
+ * picture or its login picture, name and email, a way to the website's account page, and
  * Sign out (the service is disconnected with it). A key in the environment shows as such and stays there.
  */
 import React from 'react';
 import { ExternalLink, User } from 'lucide-react';
 import { useT } from '@/i18n';
-import { accountState } from '@/lib/account';
+import { accountOf, accountState } from '@/lib/account';
+import { useOwnCommunityProfile } from '@/lib/community-profiles';
 import { useOpenFilmAccount } from '@/lib/providers';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsLinkButton, settingsError } from './ui';
 
 /** The account's picture, else the first letter of its name on the app's color. */
-export function Avatar({ src, name, size = 40 }: { src: string | null | undefined; name: string; size?: number }) {
-  const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => setFailed(false), [src]);
-  if (src && !failed) {
-    return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover" />;
+export function Avatar({ src, fallbackSrc, name, size = 40 }: { src: string | null | undefined; fallbackSrc?: string | null; name: string; size?: number }) {
+  const [failed, setFailed] = React.useState<string[]>([]);
+  React.useEffect(() => setFailed([]), [src, fallbackSrc]);
+  const picture = [src, fallbackSrc].find((url) => url && !failed.includes(url));
+  if (picture) {
+    return <img key={picture} src={picture} alt="" referrerPolicy="no-referrer" onError={() => setFailed((urls) => [...urls, picture])} style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover" />;
   }
   return (
     <span style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }} className="flex shrink-0 items-center justify-center rounded-full bg-[var(--primary)] font-semibold uppercase text-[var(--on-primary)]">
@@ -31,8 +32,11 @@ export function AccountGroup() {
   const t = useT();
   const hook = useOpenFilmAccount();
   const { own, signingIn: signing } = hook;
+  const profile = useOwnCommunityProfile(accountOf(own));
   const busy = hook.busy === 'openfilm';
-  const problem = (hook.problemFor === 'openfilm' ? hook.problem : null) ?? (signing?.errorFor === 'openfilm' ? signing.error : null) ?? own?.connectionError;
+  const problem = (hook.problemFor === 'openfilm' ? hook.problem : null)
+    ?? (!own?.source && signing?.errorFor === 'openfilm' ? signing.error : null)
+    ?? own?.connectionError;
 
   if (!own) return (
     <SettingsGroup title={t('settings.account.group')}>
@@ -54,7 +58,7 @@ export function AccountGroup() {
   return (
     <SettingsGroup title={t('settings.account.group')}>
       <div className="flex items-center gap-4 py-4">
-        {signedIn ? <Avatar src={own.profile?.avatar} name={name} /> : (
+        {signedIn ? <Avatar src={profile?.avatar} fallbackSrc={own.profile?.avatar} name={name} /> : (
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]"><User size={19} strokeWidth={1.75} /></span>
         )}
         <div className="min-w-0 flex-1">

@@ -2,12 +2,12 @@
  * The chat's record of a project, kept in the project's own folder, so it goes where the project goes and is there
  * whatever the window's address. Two parts, each its own folder (a project's export takes or leaves each one):
  *
- * the conversations, `.film/chat/`:
+ * the conversations, `.openfilm/chat/`:
  *   sessions.json          the conversations (the session bar's list) and the one shown last
  *   turns/<turn>.json      each finished turn: what was asked and how it ended, and what the chat shows of it
  *   agent/                 the app's own agent's sessions (pi-agent.mjs), so a conversation goes on where it stopped
  *
- * the debug logs, `.film/logs/`:
+ * the debug logs, `.openfilm/logs/`:
  *   <turn>.jsonl           each turn as it happened, one event a line: the prompt and its settings, every
  *                          update the agent sent (what it said and thought, each tool call with its input and output),
  *                          every question and permission and the answer, how it ended; for whoever needs every detail.
@@ -23,21 +23,25 @@
  *   images/<sha1>.<ext>    each picture a message carried to its agent or a tool gave back, by its content (the log
  *                          names the file)
  *
- * the pictures a message's references point at, `.film/refs/`:
+ * the pictures a message's references point at, `.openfilm/refs/`:
  *   <turn>-<n>.jpg         the picture of the message's reference [n] (a frame, or the part of it pointed at), for its
  *                          agent to look at: the message names the path
  *
- * the files pasted into a message, `.film/attachments/`:
+ * the files pasted into a message, `.openfilm/attachments/`:
  *   <name>                 a file with no place on the disk of its own (a screenshot, a picture copied from a page),
  *                          kept for the agent: the message names the path. A file or folder dragged in from the disk
  *                          stays where it is, and the message names that path instead
  *
- * `.film/` is Studio's own (its projects.mjs says what else is there): a film never reads it, and nothing in it is
+ * A conversation deleted takes its own files of these to the system's trash, and leaves those another may share
+ * (conversationFiles says which).
+ *
+ * `.openfilm/` is Studio's own (its projects.mjs says what else is there): a film never reads it, and nothing in it is
  * served. Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { PROJECT_DIR, settleEarlierDir } from 'openfilm/kernel/project-folder';
 
 /** a turn's id (`local:…`) and the file it names (no `:`, which Windows does not allow in a name) */
 const ID = /^[\w:-]{1,120}$/;
@@ -57,10 +61,11 @@ const PICTURES_FROM = 16 * 1024;
 const LINE_MAX = 1024 * 1024;
 const STRING_MAX = 64 * 1024;
 
-export const chatDir = (project) => join(project, '.film', 'chat');
-export const logsDir = (project) => join(project, '.film', 'logs');
-export const refsDir = (project) => join(project, '.film', 'refs');
-export const attachmentsDir = (project) => join(project, '.film', 'attachments');
+/* a project of an earlier OpenFilm keeps its conversations in `.film/` until it is moved (settleEarlierDir) */
+export const chatDir = (project) => { settleEarlierDir(project); return join(project, PROJECT_DIR, 'chat'); };
+export const logsDir = (project) => join(project, PROJECT_DIR, 'logs');
+export const refsDir = (project) => join(project, PROJECT_DIR, 'refs');
+export const attachmentsDir = (project) => join(project, PROJECT_DIR, 'attachments');
 /** a reference's picture: a JPEG, of a frame at most 1280 px wide (the page makes it so) */
 const REF_IMAGE_MAX = 8 * 1024 * 1024;
 const REF_MAX = 64;
@@ -77,11 +82,16 @@ function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+/** The navigation needs only this small index, even for a project with many large transcripts. */
+export function readSessions(project) {
+  const kept = readJson(join(chatDir(project), 'sessions.json'), {}) ?? {};
+  const sessions = Array.isArray(kept.sessions) ? kept.sessions.filter((s) => s && typeof s.id === 'string') : [];
+  return { sessions, last: typeof kept.last === 'string' ? kept.last : null };
+}
+
 /** The project's conversations and finished turns, as the chat shows them. */
 export function loadChat(project) {
   const dir = chatDir(project);
-  const kept = readJson(join(dir, 'sessions.json'), {});
-  const sessions = Array.isArray(kept.sessions) ? kept.sessions.filter((s) => s && typeof s.id === 'string') : [];
   const turns = [];
   let names = [];
   try { names = readdirSync(join(dir, 'turns')).filter((n) => n.endsWith('.json')); } catch { /* none yet */ }
@@ -90,7 +100,7 @@ export function loadChat(project) {
     if (entry?.turn?.id && Array.isArray(entry.items)) turns.push(entry);
   }
   turns.sort((a, b) => String(a.turn.createdAt).localeCompare(String(b.turn.createdAt)));
-  return { sessions, last: typeof kept.last === 'string' ? kept.last : null, turns };
+  return { ...readSessions(project), turns };
 }
 
 export function saveSessions(project, { sessions, last }) {
@@ -108,7 +118,7 @@ export function saveTurn(project, entry) {
 }
 
 /**
- * Keep the picture of reference [n] of a turn; → its path in the project (`.film/refs/<turn>-<n>.jpg`). The name is
+ * Keep the picture of reference [n] of a turn; → its path in the project (`.openfilm/refs/<turn>-<n>.jpg`). The name is
  * made here from the turn's id and the number, both checked, so the page cannot write anywhere else, nor anything but a
  * JPEG of a sensible size.
  */
@@ -122,11 +132,11 @@ export function saveRefImage(project, turnId, n, bytes) {
   const dir = refsDir(project);
   mkdirSync(dir, { recursive: true });
   writeAtomic(join(dir, name), data);
-  return { path: `.film/refs/${name}` };
+  return { path: `.openfilm/refs/${name}` };
 }
 
 /**
- * Keep a file pasted into a message; → its path in the project (`.film/attachments/<name>`). The name is cut to its last
+ * Keep a file pasted into a message; → its path in the project (`.openfilm/attachments/<name>`). The name is cut to its last
  * part and cleaned here, so the page cannot write anywhere else; a name already there gets ` 2`, ` 3`… before its ending.
  */
 export function saveAttachment(project, name, bytes) {
@@ -142,7 +152,7 @@ export function saveAttachment(project, name, bytes) {
     const file = n === 1 ? clean : `${stem.slice(0, 200 - ending.length - String(n).length - 1)} ${n}${ending}`;
     if (existsSync(join(dir, file))) continue;
     writeAtomic(join(dir, file), data);
-    return { path: `.film/attachments/${file}` };
+    return { path: `.openfilm/attachments/${file}` };
   }
 }
 
@@ -331,7 +341,7 @@ export function readLog(project, turnId, { since = null, calls: withCalls = true
 const UNSAVED_MAX = 20;
 
 /**
- * The turns that have a log and no saved record (`.film/chat/turns`): ones the app closed on, or crashed in, before it
+ * The turns that have a log and no saved record (`.openfilm/chat/turns`): ones the app closed on, or crashed in, before it
  * kept them. Each with its events, for the chat to make what it shows of it again; the newest first, at most
  * UNSAVED_MAX. `except`: turn ids not to read (running now).
  */
@@ -356,11 +366,106 @@ export function unsavedTurns(project, { except = [] } = {}) {
   return out;
 }
 
+/** the most of a session file of the app's own agent read for its first line (which session it is) */
+const HEADER_MAX = 64 * 1024;
+
+/** The first line of `file`, parsed, read alone; null: no file, no whole line in its first `max` bytes, not JSON. */
+function firstLine(file, max) {
+  const found = statOf(file);
+  if (!found?.isFile()) return null;
+  let first = null;
+  eachLine(file, 0, Math.min(found.size, max), (text) => { first ??= text; });
+  try { return first === null ? null : JSON.parse(first); } catch { return null; }
+}
+
+/** Each agent's own id of a conversation (its `agentSessions`), as the list keeps it. */
+const agentIdsOf = (session) => (session?.agentSessions && typeof session.agentSessions === 'object'
+  ? Object.values(session.agentSessions).filter((id) => typeof id === 'string' && id)
+  : []);
+
+/**
+ * The files of the conversation `sessionId` that are there now (their paths), to go with it when it is deleted: its
+ * finished turns (`.openfilm/chat/turns`), each turn's logs (`.openfilm/logs`) and the pictures its references point at
+ * (`.openfilm/refs`); a turn with a log and no saved record (the app closed on it) is its own when the log's first line
+ * (its prompt) names the conversation. And the app's own agent's sessions (`.openfilm/chat/agent`) it records as its own
+ * (`agentSessions`), each found by its first line as Pi finds it, unless another conversation records the same one.
+ *
+ * Left where they are: the pictures in `.openfilm/logs/images` (named by their content: another turn's log may name the
+ * same one), the files pasted into its messages (`.openfilm/attachments`: another message may name the same path), and
+ * what another agent (Claude Code, Codex…) keeps of it in its own folder, outside the project.
+ */
+export function conversationFiles(project, sessionId) {
+  if (typeof sessionId !== 'string' || !sessionId) return [];
+  const list = (dir) => { try { return readdirSync(dir); } catch { return []; } };
+  const files = [];
+  /* its turns, by the name each one's files share (the turn's id, fileOf) */
+  const turnsDir = join(chatDir(project), 'turns');
+  const saved = new Set();
+  const own = new Set();
+  for (const name of list(turnsDir)) {
+    if (!name.endsWith('.json')) continue;
+    const base = name.slice(0, -'.json'.length);
+    saved.add(base);
+    if (readJson(join(turnsDir, name), null)?.turn?.sessionId !== sessionId) continue;
+    own.add(base);
+    files.push(join(turnsDir, name));
+  }
+  const logs = list(logsDir(project));
+  for (const name of logs) {
+    if (!name.endsWith('.jsonl') || name.endsWith('.model.jsonl')) continue;
+    const base = name.slice(0, -'.jsonl'.length);
+    if (!saved.has(base) && logPrompt(project, base)?.meta?.sessionId === sessionId) own.add(base);
+  }
+  for (const name of logs) {
+    const base = name.endsWith('.model.jsonl') ? name.slice(0, -'.model.jsonl'.length)
+      : name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : null;
+    if (base !== null && own.has(base)) files.push(join(logsDir(project), name));
+  }
+  for (const name of list(refsDir(project))) {
+    const ref = /^(.+)-\d+\.jpg$/.exec(name);
+    if (ref && own.has(ref[1])) files.push(join(refsDir(project), name));
+  }
+  const { sessions } = readSessions(project);
+  const others = new Set(sessions.filter((s) => s.id !== sessionId).flatMap(agentIdsOf));
+  const agentIds = new Set(agentIdsOf(sessions.find((s) => s.id === sessionId)).filter((id) => !others.has(id)));
+  if (agentIds.size) {
+    const dir = agentSessionsDir(project);
+    for (const name of list(dir)) {
+      if (!name.endsWith('.jsonl')) continue;
+      const header = firstLine(join(dir, name), HEADER_MAX);
+      if (header?.type === 'session' && agentIds.has(header.id)) files.push(join(dir, name));
+    }
+  }
+  return files;
+}
+
+/** The list of conversations without `sessionId` (none shown last, if it was the one); false: it was not there. */
+export function dropSession(project, sessionId) {
+  const { sessions, last } = readSessions(project);
+  const kept = sessions.filter((s) => s.id !== sessionId);
+  if (kept.length === sessions.length && last !== sessionId) return false;
+  saveSessions(project, { sessions: kept, last: last === sessionId ? null : last });
+  return true;
+}
+
+/**
+ * Delete the conversation `sessionId`: each of its files (conversationFiles) to the system's trash, where it can be
+ * restored, by `trash(path)` (Electron's shell.trashItem); then it off the list (dropSession). A file the trash does
+ * not take stays where it is and is said (`failed`); the others still go. → { ok, trashed, failed }
+ */
+export async function deleteConversation(project, sessionId, trash) {
+  const files = conversationFiles(project, sessionId);
+  const done = await Promise.all(files.map((file) => Promise.resolve().then(() => trash(file)).then(() => true, () => false)));
+  dropSession(project, sessionId);
+  const failed = files.filter((_, i) => !done[i]);
+  return { ok: failed.length === 0, trashed: files.filter((_, i) => done[i]), failed };
+}
+
 const IMAGE_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 
 /**
  * Keep a picture a message carried (base64) in the logs, named by its content, so a turn's log can say which picture
- * went without carrying its bytes; → its path in the project (`.film/logs/images/<sha1>.<ext>`), or null.
+ * went without carrying its bytes; → its path in the project (`.openfilm/logs/images/<sha1>.<ext>`), or null.
  */
 export function saveLogImage(project, data, mimeType) {
   try {
@@ -370,7 +475,7 @@ export function saveLogImage(project, data, mimeType) {
     const dir = join(logsDir(project), 'images');
     mkdirSync(dir, { recursive: true });
     if (!existsSync(join(dir, name))) writeAtomic(join(dir, name), bytes);
-    return `.film/logs/images/${name}`;
+    return `.openfilm/logs/images/${name}`;
   } catch { return null; }
 }
 

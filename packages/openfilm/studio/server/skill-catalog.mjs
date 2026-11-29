@@ -1,37 +1,46 @@
 // @ts-check
 /**
- * The skills Discover shows: the current openfilm/community index on GitHub. An offline snapshot of official skills is
- * used only until a live index has been read. The index names each skill's repository, its folder there and the commit
- * it is pinned to (its index.json);
+ * The skills Discover shows: the Community's index, read from OpenFilm's service (community-index.mjs). The index names
+ * each skill: one shared from OpenFilm by its account and its files, one listed from a repository by that repository,
+ * its folder there and the commit it is pinned to;
  * each skill at that commit is kept here so Discover shows its picture and words without asking again, and works
- * offline with what it last read.
+ * offline with what it last read. Discover is empty until the index has been read once: OpenFilm comes with no copy.
  *
  * Installing one copies it, at the commit Discover shows, among the installed skills (src/skills.mjs officialSkillsDir),
  * with where it came from (`.source.json`): it stays that commit, offline too, until the person updates it. When the
- * index pins a newer commit, it says so (`update`); updating puts the old one in the trash. One the index no longer has
+ * index pins a newer commit, it says so (`update`, with what changed and the oldest OpenFilm it works in), and it updates
+ * by itself unless the person turned that off for it, went back to an earlier version of it, or the update would take
+ * more than it has (`adds`: then it asks) or needs a newer OpenFilm (autoUpdateSkills). The versions it had are kept
+ * beside it (skills-previous/), and any version the Community keeps can be put back (rollbackSkill). One the index no longer has
  * stays installed and works, said to be retired (`retired`); one not installed is gone from Discover. One the index
  * withdraws (its `revoked`: malware, impersonation, rights…) stops, wherever a copy of it is (src/skills.mjs revocationOf).
  *
  *   ~/.openfilm/skill-catalog/index.json                       what the index said, and when it was read
  *   ~/.openfilm/skill-catalog/<owner>/<name>@<commit>/         a skill at the commit it named
  *   ~/.openfilm/skills-installed/<owner>-<name>/               an installed one, its `.source.json` beside it
+ *   ~/.openfilm/skills-previous/<owner>-<name>/<version>-<commit>/   the versions it had before, the newest three
  *
  * OPENFILM_SKILLS_INDEX names another index: an https address, or a file on this computer.
  */
+import { VERSION } from '../../src/plugin-rules.mjs';
+import { assertInstallable } from '../../src/plugin-check.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
-import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
-import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, discoverDir, discoverFolder, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn } from '../../src/skills.mjs';
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { setSharedPref, setSharedPrefs, sharedHome, sharedPref } from '../../src/locations.mjs';
+import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn, trustedUids } from '../../src/skills.mjs';
+import { communityService, fetchCommunityIndex } from './community-index.mjs';
+import { approvedByOpenFilm, trustedSigned } from '../../src/trust.mjs';
 import { downloadFiles, listFiles } from './fetch-github.mjs';
 import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
 
-/** The index Discover reads. */
-/* the community's repository, renamed from openfilm/skills (its old address still answers, through GitHub's redirect,
-   for the OpenFilm that read it there) */
-export const INDEX_URL = 'https://raw.githubusercontent.com/openfilm/community/main/index.json';
+/**
+ * OpenFilm's own index, the one Discover reads, from OpenFilm's service (community-index.mjs). This word names it where
+ * the other indexes a person adds are named by their addresses.
+ */
+export const OWN_INDEX = 'openfilm';
 /** How long what the index said is fresh enough not to read it again when Discover opens. */
 export const FRESH_MS = 10 * 60 * 1000;
 /** The largest skill fetched for the catalog. */
@@ -39,11 +48,35 @@ const MAX_BYTES = 20 * 1024 * 1024;
 export const REFRESH_TIMEOUT_MS = 15_000;
 
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
-/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string }} IndexEntry
- *  `from`: the address of the other community index it came from (none: OpenFilm's own, openfilm/community) */
+/** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'openfilm', owner?: string, notes?: string, minOpenFilm?: string, approval?: { signature: string } }} IndexEntry
+ *  `notes`: what changed in this version, in its author's words; `minOpenFilm`: the oldest OpenFilm it works in
+ *  `from`: the address of the other community index it came from (none: OpenFilm's own). `via`: shared
+ *  from OpenFilm, its files OpenFilm's service serves; `owner` its account in the Community, `repo` that account's page,
+ *  `commit` the digest of its files (hostedCommit) */
 /** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[] }} Catalog usable entries, the current index, and failed downloads */
 
 export const catalogDir = discoverDir;
+
+/** This OpenFilm's version: a skill whose `minOpenFilm` is above it is not installed nor updated here. */
+export const OPENFILM_VERSION = /** @type {string} */ (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version);
+/** A version as a skill gives it: `1.2.0`, maybe with a prerelease or build after it. */
+/* a version, as every version is (src/plugin-rules.mjs) */
+const SEMVER = VERSION;
+
+/** a against b, as versions: negative when a is older; a prerelease is older than its release, a build is ignored.
+ * @param {string} a @param {string} b */
+export function compareVersions(a, b) {
+  const split = (/** @type {string} */ v) => { const [core = '', pre = ''] = (v.split('+')[0] ?? '').split(/-(.*)/s); return { core: core.split('.').map(Number), pre }; };
+  const x = split(a), y = split(b);
+  for (let i = 0; i < 3; i += 1) if ((x.core[i] ?? 0) !== (y.core[i] ?? 0)) return (x.core[i] ?? 0) - (y.core[i] ?? 0);
+  if (x.pre === y.pre) return 0;
+  if (!x.pre) return 1;
+  if (!y.pre) return -1;
+  return x.pre.localeCompare(y.pre, 'en', { numeric: true });
+}
+
+/** Whether this OpenFilm is new enough for what needs `min` (none: any). @param {string | undefined} min */
+export const openFilmMeets = (min, version = OPENFILM_VERSION) => !min || compareVersions(version, min) >= 0;
 const indexFile = () => join(catalogDir(), 'index.json');
 
 /** The account and repository of a GitHub address. @param {string} repo */
@@ -54,49 +87,12 @@ const repoOf = (repo) => {
 /** Where a skill of the index is kept in the catalog. */
 const catalogFolder = discoverFolder;
 const uidOf = (/** @type {IndexEntry} */ e) => skillUid('official', e.name, { from: 'link', address: e.repo });
-/** @type {Map<string, Promise<Catalog | null>>} */
-const seeding = new Map();
 
-/** Populate a new user's Discover without waiting on the network. Never changes an existing catalog or installs a skill.
- * @param {{ file?: string | URL }} [options] @returns {Promise<Catalog | null>} */
-export async function seedCatalog({ file } = {}) {
-  if ((!file && process.env.OPENFILM_SKILLS_INDEX) || readCatalog()) return readCatalog();
-  const key = indexFile();
-  let work = seeding.get(key);
-  if (!work) {
-    work = (async () => {
-      const raw = JSON.parse(await readFile(file ?? new URL('../../skill-catalog-seed.json', import.meta.url), 'utf8'));
-      const entries = indexEntries(raw);
-      if (!entries.length || typeof raw.read !== 'string') throw new Error('The offline skill snapshot is invalid.');
-      for (const entry of entries) {
-        if (!entry.files) throw new Error('The offline skill snapshot has no file manifest.');
-        const source = raw.skills.find((/** @type {IndexEntry} */ e) => e.repo === entry.repo && e.commit === entry.commit && e.name === entry.name);
-        const folder = catalogFolder(entry), staging = `${folder}.seeding-${randomUUID()}`;
-        try {
-          await mkdir(staging, { recursive: true });
-          for (const part of entry.files) {
-            const data = source.files.find((/** @type {CatalogFile} */ f) => f.path === part.path)?.data;
-            if (typeof data !== 'string') throw new Error('An offline skill file is missing.');
-            const bytes = Buffer.from(data, 'base64');
-            if (bytes.length !== part.size || createHash('sha256').update(bytes).digest('hex') !== part.sha256) throw new Error('An offline skill file is damaged.');
-            const parts = part.path.split('/');
-            await mkdir(join(staging, ...parts.slice(0, -1)), { recursive: true });
-            await writeFile(join(staging, ...parts), bytes);
-          }
-          await writeFile(join(staging, SOURCE_FILE), JSON.stringify({ repo: entry.repo, path: entry.path, commit: entry.commit, version: entry.version }));
-          if (!complete(entry, staging)) throw new Error('The offline skill is incomplete.');
-          if (!complete(entry, folder)) { await rm(folder, { recursive: true, force: true }); await rename(staging, folder); }
-        } finally { await rm(staging, { recursive: true, force: true }); }
-      }
-      if (readCatalog()) return readCatalog();
-      const catalog = { read: raw.read, entries };
-      await mkdir(catalogDir(), { recursive: true });
-      await writeFile(key, JSON.stringify(catalog));
-      return catalog;
-    })().finally(() => seeding.delete(key));
-    seeding.set(key, work);
-  }
-  return work;
+/** The list of the plugins OpenFilm trusts last taken, signed (src/trust.mjs), beside trusted.json. */
+const TRUST_SIGNED_FILE = 'trusted-signed.json';
+/** That list as it was kept, still OpenFilm's signature, or null. */
+function readTrustSigned() {
+  try { return trustedSigned(JSON.parse(readFileSync(join(catalogDir(), TRUST_SIGNED_FILE), 'utf8'))); } catch { return null; }
 }
 
 /** A pinned file manifest avoids GitHub's anonymous tree API and detects incomplete downloads. @param {unknown} value @returns {CatalogFile[] | null} */
@@ -110,25 +106,75 @@ export function manifestFiles(value) {
     seen.add(file.path);
     total += file.size;
   }
-  if (!seen.has('SKILL.md') || total > MAX_BYTES) return null;
+  /* a skill's SKILL.md, or a plugin's manifest (src/plugin-manifest.mjs) */
+  if (!(seen.has('SKILL.md') || seen.has('plugin.json')) || total > MAX_BYTES) return null;
   return value.map(({ path, size, sha256 }) => ({ path, size, sha256 }));
 }
 
 const KNOWN_KINDS = new Set(['skill', 'workbench']);
+/* a folder of a repository: names joined by slashes, none of them `.` or `..`; or the repository's top */
+const REPO_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
+const ACCOUNT = /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/;
 
 /**
- * The entries of an index that are well formed (as openfilm/community checks them); the rest are left out.
+ * A skill shared from OpenFilm stands at the digest of its files, as one from GitHub stands at a commit: the SHA-256 of
+ * the JSON of `[path, size, sha256]` for each file in the order of their paths, its first 40 hex digits.
+ * @param {CatalogFile[]} files
+ */
+export function hostedCommit(files) {
+  const rows = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((f) => [f.path, f.size, f.sha256]);
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 40);
+}
+
+/**
+ * The entries of an index that are well formed (as openfilm/community checks them); the rest are left out. A skill
+ * shared from OpenFilm (`via: openfilm`: its account, its version and every file) is one too.
  * @param {unknown} index @returns {IndexEntry[]}
  */
 export function indexEntries(index) {
   const skills = /** @type {any} */ (index)?.version === 1 && Array.isArray(/** @type {any} */ (index).skills) ? /** @type {any[]} */ (/** @type {any} */ (index).skills) : [];
   /* the kinds this app adds (a workbench is a skill with a page); a kind listed later (a connector…) waits for an app that knows it */
-  return skills.filter((e) => (e?.kind === undefined || KNOWN_KINDS.has(e.kind)) && typeof e?.name === 'string' && SKILL_NAME.test(e.name)
-    && typeof e.repo === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(e.repo)
-    && e.path === `skills/${e.name}` && typeof e.version === 'string' && /^\d+\.\d+\.\d+$/.test(e.version)
-    && typeof e.commit === 'string' && /^[0-9a-f]{40}$/.test(e.commit) && (e.files === undefined || manifestFiles(e.files)))
-    .map((e) => ({ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}),
-      ...(typeof e.from === 'string' && SOURCE_ADDRESS.test(e.from) ? { from: e.from } : {}) }));
+  const known = (/** @type {any} */ e) => (e?.kind === undefined || KNOWN_KINDS.has(e.kind)) && typeof e?.name === 'string' && SKILL_NAME.test(e.name)
+    && typeof e.version === 'string' && SEMVER.test(e.version);
+  const from = (/** @type {any} */ e) => ({
+    ...(typeof e.from === 'string' && SOURCE_ADDRESS.test(e.from) ? { from: e.from } : {}),
+    ...(typeof e.notes === 'string' && e.notes.trim() ? { notes: e.notes.trim().slice(0, 500) } : {}),
+    ...(typeof e.minOpenFilm === 'string' && /^\d+\.\d+\.\d+$/.test(e.minOpenFilm) ? { minOpenFilm: e.minOpenFilm } : {}),
+    /* OpenFilm's signature on this version, for one that runs outside a page's sandbox (src/trust.mjs) */
+    ...(typeof e.approval?.signature === 'string' ? { approval: { signature: e.approval.signature } } : {}),
+  });
+  return skills.flatMap((e) => {
+    if (!known(e)) return [];
+    if (e.via === 'openfilm') {
+      const files = typeof e.owner === 'string' && ACCOUNT.test(e.owner) ? manifestFiles(e.files) : null;
+      return files ? [{ name: e.name, repo: hostedRepo(e.owner), path: '', version: e.version, commit: hostedCommit(files), files, via: /** @type {const} */ ('openfilm'), owner: e.owner, ...from(e) }] : [];
+    }
+    if (typeof e.repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(e.repo) || typeof e.path !== 'string' || !REPO_PATH.test(e.path)
+      || e.path.split('/').some((/** @type {string} */ p) => p === '.' || p === '..') || typeof e.commit !== 'string' || !/^[0-9a-f]{40}$/.test(e.commit)
+      || (e.files !== undefined && !manifestFiles(e.files))) return [];
+    return [{ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}), ...from(e) }];
+  });
+}
+
+/**
+ * A skill shared from OpenFilm, its files fetched from OpenFilm's service into `dir`, each the size and SHA-256 its
+ * entry says. @param {IndexEntry} e @param {string} dir @param {{ signal: AbortSignal, get: typeof fetch }} options
+ */
+async function downloadHosted(e, dir, { signal, get }) {
+  const res = await get(`${communityService()}/v1/community/skills/${e.owner}/${e.name}`, { signal, headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`OpenFilm's service answered ${res.status} for ${e.owner}/${e.name}.`);
+  const served = /** @type {{ skill?: { files?: Array<{ path: string, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
+  for (const file of e.files ?? []) {
+    const at = served.find((f) => f.path === file.path && f.sha256 === file.sha256)?.url;
+    if (typeof at !== 'string' || !/^https?:\/\//.test(at)) throw new Error(`${file.path} is not served.`);
+    const got = await get(at, { signal });
+    if (!got.ok) throw new Error(`${file.path}: ${got.status}`);
+    const bytes = Buffer.from(await got.arrayBuffer());
+    if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
+    const parts = file.path.split('/');
+    await mkdir(join(dir, ...parts.slice(0, -1)), { recursive: true });
+    await writeFile(join(dir, ...parts), bytes);
+  }
 }
 
 /**
@@ -146,7 +192,7 @@ export function communitySources(/** @type {string} */ home = sharedHome()) {
 export function setCommunitySources(list, home = sharedHome()) {
   const bad = list.find((a) => typeof a !== 'string' || !SOURCE_ADDRESS.test(a));
   if (bad !== undefined) throw new Error(`Not an index address: ${String(bad)} (an https address, or a file on this computer).`);
-  if (list.includes(INDEX_URL)) throw new Error('OpenFilm\'s own community is always read.');
+  if (list.some((a) => a.replace(/\/+$/, '') === `${communityService()}/v1/community/index`)) throw new Error('OpenFilm\'s own community is always read.');
   setSharedPref('communitySources', [...new Set(list)].slice(0, 10), home);
 }
 /** Where each listed skill came from, by uid: the other index's address (none: OpenFilm's own). @param {Catalog | null} [catalog] */
@@ -185,12 +231,14 @@ export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEO
 /** @param {{ signal: AbortSignal, hosts?: import('./fetch-github.mjs').GitHubHosts, get: typeof fetch }} options @returns {Promise<Catalog>} */
 async function refresh({ signal, hosts, get }) {
   const before = readCatalog();
-  const from = process.env.OPENFILM_SKILLS_INDEX || INDEX_URL;
+  const from = process.env.OPENFILM_SKILLS_INDEX || OWN_INDEX;
   /** @param {string} at */
   const readIndex = async (at) => {
+    /* OpenFilm's own: its service */
+    if (at === OWN_INDEX) return (await fetchCommunityIndex(get, { signal })).raw;
     let read;
     if (/^https:\/\//.test(at)) {
-      /* asked past any cache between (GitHub's raw files are cached for minutes): what the index says now */
+      /* asked past any cache between (a file host may keep one for minutes): what the index says now */
       const url = new URL(at);
       url.searchParams.set('read', String(Date.now()));
       const res = await get(url, { signal, headers: { accept: 'application/json' }, cache: 'no-store' });
@@ -226,11 +274,17 @@ async function refresh({ signal, hosts, get }) {
     const at = repoOf(e.repo);
     const work = `${folder}.fetching-${process.pid}-${randomUUID()}`;
     try {
-      const files = e.files ?? await listFiles(at, e.commit, e.path.split('/'), { signal, hosts });
-      if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
-      await mkdir(work, { recursive: true });
-      await downloadFiles(at, e.commit, e.path.split('/'), files, { dir: work, signal, hosts });
-      await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+      if (e.via === 'openfilm') {
+        await mkdir(work, { recursive: true });
+        await downloadHosted(e, work, { signal, get });
+        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ via: 'openfilm', owner: e.owner, commit: e.commit, version: e.version }, null, 2)}\n`);
+      } else {
+        const files = e.files ?? await listFiles(at, e.commit, e.path ? e.path.split('/') : [], { signal, hosts });
+        if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
+        await mkdir(work, { recursive: true });
+        await downloadFiles(at, e.commit, e.path ? e.path.split('/') : [], files, { dir: work, signal, hosts });
+        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+      }
       if (!complete(e, work)) throw new Error('The skill download is incomplete.');
       await rm(folder, { recursive: true, force: true });
       await rename(work, folder);
@@ -257,6 +311,21 @@ async function refresh({ signal, hosts, get }) {
   const withdrawn = `${join(catalogDir(), REVOKED_FILE)}.${randomUUID()}.tmp`;
   await writeFile(withdrawn, `${JSON.stringify(revocations(index.revoked), null, 2)}\n`);
   await rename(withdrawn, join(catalogDir(), REVOKED_FILE));
+  /* what OpenFilm trusts (src/skills.mjs pluginTrusted: one installed runs from the start), as its index carries it
+     signed with OpenFilm's key (src/trust.mjs): a list not signed so is not taken, and one older than the list taken
+     before leaves that one as it was, so an old list sent again cannot trust again a plugin OpenFilm no longer trusts */
+  const trustKept = readTrustSigned();
+  const signed = trustedSigned(/** @type {any} */ (index).trustedSigned, { after: trustKept?.at ?? null });
+  const stale = !signed && trustKept && trustedSigned(/** @type {any} */ (index).trustedSigned);
+  const trustedList = signed ? trustedUids(signed.trusted) : stale && trustKept ? trustedUids(trustKept.trusted) : [];
+  if (signed) {
+    const signing = `${join(catalogDir(), TRUST_SIGNED_FILE)}.${randomUUID()}.tmp`;
+    await writeFile(signing, `${JSON.stringify(signed, null, 2)}\n`);
+    await rename(signing, join(catalogDir(), TRUST_SIGNED_FILE));
+  }
+  const trusting = `${join(catalogDir(), TRUSTED_FILE)}.${randomUUID()}.tmp`;
+  await writeFile(trusting, `${JSON.stringify(trustedList, null, 2)}\n`);
+  await rename(trusting, join(catalogDir(), TRUSTED_FILE));
   const temporary = `${indexFile()}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(catalog, null, 2)}\n`);
   await rename(temporary, indexFile());
@@ -282,7 +351,6 @@ let reading = null;
  * @param {{ fresh?: number }} [options] @returns {Promise<Catalog>}
  */
 export async function readDiscover({ fresh = 0 } = {}) {
-  await seedCatalog().catch(() => null);
   const now = readCatalog();
   if (now && !now.incomplete?.length && Date.now() - Date.parse(now.read) < fresh) return Promise.resolve(now);
   reading ??= refreshCatalog().finally(() => { reading = null; });
@@ -327,7 +395,9 @@ export function updateAdds(now, next) {
 /**
  * How each installed skill stands against the index, by uid: a newer commit there (`update`, with what it brings
  * more: updateAdds), or none at all (`retired`). Nothing is said before the index was ever read. @param {Catalog | null} [catalog]
- * @returns {Map<string, { update?: { version: string, commit: string, adds?: ReturnType<typeof updateAdds> }, retired?: true }>}
+ * `notes`: what changed, as its author said; `needsOpenFilm`: the newer OpenFilm it needs, which this one is not.
+ * `unsigned`: it runs outside a page's sandbox and OpenFilm did not sign its approval, so it waits for the person.
+ * @returns {Map<string, { update?: { version: string, commit: string, adds?: ReturnType<typeof updateAdds>, unsigned?: true, notes?: string, needsOpenFilm?: string }, retired?: true }>}
  */
 export function installedStanding(catalog = readCatalog()) {
   const out = new Map();
@@ -339,8 +409,14 @@ export function installedStanding(catalog = readCatalog()) {
     const entry = offered.get(skill.uid);
     if (!entry) out.set(skill.uid, { retired: true });
     else if (entry.commit !== source.commit) {
-      const adds = updateAdds(skill, readSkill(catalogFolder(entry), 'official'));
-      out.set(skill.uid, { update: { version: entry.version, commit: entry.commit, ...(adds ? { adds } : {}) } });
+      const next = readSkill(catalogFolder(entry), 'official');
+      const adds = updateAdds(skill, next);
+      /* a version that runs outside a page's sandbox (a program, an element in the editor, scripts an agent runs)
+         updates by itself only when OpenFilm signed its approval (src/trust.mjs); one not signed waits for the person */
+      const outside = Boolean(next && (next.program || next.element || next.scripts.length));
+      const unsigned = outside && !approvedByOpenFilm(skill.uid, entry.version, entry.commit, entry.approval);
+      out.set(skill.uid, { update: { version: entry.version, commit: entry.commit, ...(adds ? { adds } : {}), ...(unsigned ? { unsigned: /** @type {const} */ (true) } : {}), ...(entry.notes ? { notes: entry.notes } : {}),
+        ...(openFilmMeets(entry.minOpenFilm) ? {} : { needsOpenFilm: /** @type {string} */ (entry.minOpenFilm) }) } });
     }
   }
   return out;
@@ -357,6 +433,9 @@ export async function installSkill(uid) {
   if (readCatalog()?.incomplete?.includes(uid)) throw Object.assign(new Error('This skill could not be refreshed. Try Discover again before installing it.'), { status: 503 });
   const from = catalogSkills().find((k) => k.uid === uid);
   if (!from) throw Object.assign(new Error('Discover has no such skill: read the index again.'), { status: 404 });
+  if (!openFilmMeets(from.entry.minOpenFilm)) throw Object.assign(new Error(`This version needs OpenFilm ${from.entry.minOpenFilm} or later: update OpenFilm first.`), { status: 409, needsOpenFilm: from.entry.minOpenFilm });
+  /* checked by the one standard before it is put in place (src/plugin-check.mjs) */
+  assertInstallable(from.folder, uid);
   const dir = officialSkillsDir();
   await mkdir(dir, { recursive: true });
   const there = installedOne(uid);
@@ -364,11 +443,162 @@ export async function installSkill(uid) {
   const staging = `${to}.installing-${process.pid}`;
   await rm(staging, { recursive: true, force: true });
   await cp(from.folder, staging, { recursive: true });
-  if (existsSync(to)) await moveToTrash(to);
+  await keepPrevious(uid, to);
   await rename(staging, to);
   const made = readSkill(to, 'official');
   if (!made) throw new Error(`${basename(to)} is not a skill.`);
   return made;
+}
+
+/** Where the versions a skill had are kept, by uid. @param {string} uid */
+const previousDir = (uid) => join(dirname(officialSkillsDir()), 'skills-previous', uid.replace('/', '-'));
+/** How many earlier versions of a skill are kept on this computer. */
+const PREVIOUS_KEPT = 3;
+
+/**
+ * The installed one put aside as an earlier version (`<version>-<commit>`), the newest three kept and older ones to
+ * the trash; none installed, nothing. @param {string} uid @param {string} folder
+ */
+async function keepPrevious(uid, folder) {
+  if (!existsSync(folder)) return;
+  const source = skillSource(folder);
+  if (!source) { await moveToTrash(folder); return; }
+  const dir = previousDir(uid);
+  await mkdir(dir, { recursive: true });
+  const name = `${String(source.version ?? 'unknown').replace(/[^\w.+-]/g, '_')}-${source.commit.slice(0, 12)}`;
+  if (existsSync(join(dir, name))) await moveToTrash(join(dir, name));
+  await rename(folder, join(dir, name));
+  const kept = await Promise.all(safeList(dir).map(async (n) => ({ n, at: (await stat(join(dir, n)).catch(() => null))?.mtimeMs ?? 0 })));
+  for (const old of kept.sort((a, b) => b.at - a.at).slice(PREVIOUS_KEPT)) await moveToTrash(join(dir, old.n));
+}
+
+/** An earlier version of a skill kept on this computer, by its version: its folder, or null. @param {string} uid @param {string} version */
+function previousKept(uid, version) {
+  const dir = previousDir(uid);
+  for (const n of safeList(dir)) if (skillSource(join(dir, n))?.version === version && readSkill(join(dir, n), 'official')) return join(dir, n);
+  return null;
+}
+
+/* the Community's id of a skill of OpenFilm's index (cloud community-catalog.ts uidOf): its account's, or its repository owner's */
+const entryIdOf = (/** @type {IndexEntry} */ e) => `skill:${e.via === 'openfilm' ? e.owner : (repoOf(e.repo).owner ?? '').toLowerCase()}/${e.name}`;
+
+/**
+ * Every version of an installed skill the Community keeps, newest first, with what changed in each; and how it updates
+ * here: by itself (`auto`), or held at the version the person went back to (`pinned`). Not asked of another index.
+ * @param {string} uid @param {{ get?: typeof fetch }} [options]
+ * @returns {Promise<{ installed: string | null, auto: boolean, pinned: string | null, versions: Array<{ version: string, at: string, notes?: string, minOpenFilm?: string, commit?: string, here: boolean, meets: boolean }> }>}
+ */
+export async function skillVersions(uid, { get = fetch } = {}) {
+  const there = installedOne(uid);
+  const installed = there ? skillSource(there.folder)?.version ?? null : null;
+  const pinned = /** @type {Record<string, string>} */ (sharedPref('skillPinned') ?? {})[uid] ?? null;
+  const entry = (readCatalog()?.listed ?? readCatalog()?.entries ?? []).find((e) => uidOf(e) === uid);
+  /** @type {Array<{ version: string, at: string, notes?: string, minOpenFilm?: string, commit?: string }>} */
+  let versions = [];
+  if (entry && !entry.from) {
+    const res = await get(`${communityService()}/v1/community/versions?entry=${encodeURIComponent(entryIdOf(entry))}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) });
+    if (res.ok) versions = (/** @type {{ versions?: any[] }} */ (await res.json()).versions ?? []).filter((v) => typeof v?.version === 'string' && typeof v?.at === 'string');
+  }
+  return {
+    installed, auto: autoUpdates(uid), pinned,
+    versions: versions.map((v) => ({ version: v.version, at: v.at, ...(v.notes ? { notes: v.notes } : {}), ...(v.minOpenFilm ? { minOpenFilm: v.minOpenFilm } : {}), ...(v.commit ? { commit: v.commit } : {}),
+      here: Boolean(previousKept(uid, v.version)) || v.version === installed, meets: openFilmMeets(v.minOpenFilm) })),
+  };
+}
+
+/** Whether a skill updates by itself: unless the person turned that off for it, or went back to an earlier version. @param {string} uid */
+export const autoUpdates = (uid) => !(/** @type {Record<string, boolean>} */ (sharedPref('skillAutoUpdateOff') ?? {}))[uid] && !(/** @type {Record<string, string>} */ (sharedPref('skillPinned') ?? {}))[uid];
+
+/** Turn a skill's updating by itself on or off; on again, it is no longer held at a version gone back to. @param {string} uid @param {boolean} on */
+export function setAutoUpdate(uid, on) {
+  const off = { .../** @type {Record<string, boolean>} */ (sharedPref('skillAutoUpdateOff') ?? {}) };
+  const pinned = { .../** @type {Record<string, string>} */ (sharedPref('skillPinned') ?? {}) };
+  if (on) { delete off[uid]; delete pinned[uid]; } else off[uid] = true;
+  setSharedPrefs({ skillAutoUpdateOff: off, skillPinned: pinned });
+}
+
+/**
+ * Put an earlier version of an installed skill back: the one kept here, else the Community's (OpenFilm's service for
+ * one shared from OpenFilm, its repository at that version's commit for one from GitHub). The one installed is kept
+ * as an earlier version; the skill then stays at this one, not updating by itself, until the person turns that on
+ * again. → the skill as it is now. @param {string} uid @param {string} version
+ * @param {{ get?: typeof fetch, hosts?: import('./fetch-github.mjs').GitHubHosts }} [options]
+ */
+export async function rollbackSkill(uid, version, { get = fetch, hosts } = {}) {
+  if (!SEMVER.test(version)) throw Object.assign(new Error('version: as the skill gives it, 1.2.0'), { status: 400 });
+  const there = installedOne(uid);
+  if (!there) throw Object.assign(new Error('That skill is not installed.'), { status: 404 });
+  const to = there.folder;
+  const staging = `${to}.installing-${process.pid}`;
+  await rm(staging, { recursive: true, force: true });
+  const kept = previousKept(uid, version);
+  try {
+    if (kept) await cp(kept, staging, { recursive: true });
+    else {
+      const entry = (readCatalog()?.listed ?? readCatalog()?.entries ?? []).find((e) => uidOf(e) === uid);
+      if (!entry || entry.from) throw Object.assign(new Error('Only versions OpenFilm\'s Community keeps can be put back.'), { status: 404 });
+      const { versions } = await skillVersions(uid, { get });
+      const asked = versions.find((v) => v.version === version);
+      if (!asked) throw Object.assign(new Error(`The Community keeps no version ${version} of it.`), { status: 404 });
+      if (!asked.meets) throw Object.assign(new Error(`Version ${version} needs OpenFilm ${asked.minOpenFilm} or later.`), { status: 409 });
+      await mkdir(staging, { recursive: true });
+      if (entry.via === 'openfilm') {
+        const res = await get(`${communityService()}/v1/community/skills/${entry.owner}/${entry.name}?version=${encodeURIComponent(version)}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) throw Object.assign(new Error(`OpenFilm's service has no version ${version} of it (${res.status}).`), { status: 404 });
+        const served = /** @type {{ skill?: { files?: Array<{ path: string, bytes: number, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
+        const files = served.map((f) => ({ path: f.path, size: f.bytes, sha256: f.sha256 }));
+        if (!manifestFiles(files)) throw new Error('OpenFilm\'s service named files no skill holds.');
+        for (const file of served) {
+          const got = await get(file.url, { signal: AbortSignal.timeout(60_000) });
+          const bytes = Buffer.from(await got.arrayBuffer());
+          if (!got.ok || bytes.length !== file.bytes || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
+          const parts = file.path.split('/');
+          await mkdir(join(staging, ...parts.slice(0, -1)), { recursive: true });
+          await writeFile(join(staging, ...parts), bytes);
+        }
+        await writeFile(join(staging, SOURCE_FILE), `${JSON.stringify({ via: 'openfilm', owner: entry.owner, commit: hostedCommit(files), version }, null, 2)}\n`);
+      } else {
+        if (!asked.commit) throw Object.assign(new Error(`The Community does not say which commit version ${version} was.`), { status: 404 });
+        const at = repoOf(entry.repo);
+        const parts = entry.path ? entry.path.split('/') : [];
+        const files = await listFiles(at, asked.commit, parts, { signal: AbortSignal.timeout(60_000), hosts });
+        if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
+        await downloadFiles(at, asked.commit, parts, files, { dir: staging, signal: AbortSignal.timeout(120_000), hosts });
+        await writeFile(join(staging, SOURCE_FILE), `${JSON.stringify({ repo: entry.repo, path: entry.path, commit: asked.commit, version }, null, 2)}\n`);
+      }
+    }
+    if (!readSkill(staging, 'official')) throw new Error(`Version ${version} is not a skill.`);
+    await keepPrevious(uid, to);
+    await rename(staging, to);
+  } finally { await rm(staging, { recursive: true, force: true }); }
+  if (kept) await rm(kept, { recursive: true, force: true });
+  setSharedPrefs({ skillPinned: { .../** @type {Record<string, string>} */ (sharedPref('skillPinned') ?? {}), [uid]: version } });
+  const made = readSkill(to, 'official');
+  if (!made) throw new Error(`${basename(to)} is not a skill.`);
+  return made;
+}
+
+/**
+ * Each installed skill of OpenFilm's index with a newer version, put in place by itself: unless the person turned that
+ * off for it or went back to an earlier version, the update takes more than it has (it asks: `adds`), or needs a
+ * newer OpenFilm. Another index's are never updated by themselves (OpenFilm did not review them). What was updated is
+ * kept for the person to see (`skillUpdatedByItself`, the newest twenty). → what was updated.
+ * @param {Catalog | null} [catalog]
+ */
+export async function autoUpdateSkills(catalog = readCatalog()) {
+  /** @type {Array<{ uid: string, version: string, notes?: string, at: string }>} */
+  const done = [];
+  const others = entrySources(catalog);
+  for (const [uid, standing] of installedStanding(catalog)) {
+    const next = standing.update;
+    if (!next || next.adds || next.unsigned || next.needsOpenFilm || others.has(uid) || !autoUpdates(uid)) continue;
+    try {
+      const made = await installSkill(uid);
+      done.push({ uid, version: made.version ?? next.version, ...(next.notes ? { notes: next.notes } : {}), at: new Date().toISOString() });
+    } catch { /* tried again the next time the index is read */ }
+  }
+  if (done.length) setSharedPref('skillUpdatedByItself', [...done, .../** @type {any[]} */ (sharedPref('skillUpdatedByItself') ?? [])].slice(0, 20));
+  return done;
 }
 
 /** Uninstall a skill: its folder to the recycle bin. → whether it was installed. @param {string} uid */

@@ -1,0 +1,85 @@
+/* Publishing a film (library/FilmPublishPage): its bar and settings panel are the article page's (ArticleWritePage.module.css);
+   these are its column, its render, its cover, its chapters, its 说明, and what is said over its page once it is shown. */
+
+.column { width: 100%; max-width: 1000px; margin: 0 auto; padding: 28px 40px 160px; display: flex; flex-direction: column; gap: 28px; }
+@container (max-width: 760px) { .column { padding: 20px 18px 120px; } }
+
+/* its render, as its page plays it; what is said when it has none or the film changed since */
+.stage { position: relative; }
+.renderNote { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.renderNote p { margin: 0; }
+.renderNote button { display: inline-flex; align-items: center; gap: 6px; }
+.progress { display: block; width: min(320px, 70%); height: 4px; overflow: hidden; border-radius: 2px; background: rgb(255 255 255 / .2); }
+.progress i { display: block; height: 100%; border-radius: 2px; background: #fff; transition: width .3s ease; }
+.renderLine { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -16px 0 0; color: var(--text-faint); font-size: 12.5px; }
+.renderLine button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
+.renderLine button:hover { background: var(--bg-hover); color: var(--text); }
+.warn { margin: 0; color: var(--warn, #ff8a4c); font-size: 13px; line-height: 1.5; }
+.muted { margin: 0; color: var(--text-faint); font-size: 13px; }
+
+/* a part of the page: its name, what to do there, a line of how */
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sectionHead h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--text); font-size: 16px; font-weight: 650; }
+.sectionHead h2 small { color: var(--text-faint); font-size: 12px; font-weight: 400; }
+.sectionTools { display: inline-flex; align-items: center; gap: 4px; }
+.sectionHint { margin: 4px 0 0; color: var(--text-faint); font-size: 13px; line-height: 1.55; }
+
+/* its cover: the project's, then the render's frames, the frame playing, a picture */
+.covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin-top: 12px; }
+.coverNow, .coverPick { position: relative; margin: 0; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 9px; background: var(--bg-field); }
+.coverNow { box-shadow: 0 0 0 2px var(--accent); }
+.coverNow img, .coverPick img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.coverNow figcaption, .coverPick span { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(0 0 0 / .62); color: #fff; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.coverPick { cursor: pointer; transition: box-shadow .12s ease; }
+.coverPick:hover:not(:disabled) { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 40%, transparent); }
+.coverTool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 16 / 9; border-radius: 9px; border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); color: var(--text-muted); font-size: 12.5px; }
+.coverTool:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text); }
+.coverPick:disabled, .coverTool:disabled { opacity: .5; cursor: default; }
+
+/* its title and the line about it, each with how much is written */
+.head { display: flex; flex-direction: column; }
+.count { align-self: flex-end; margin-top: 2px; color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.count[data-short] { color: var(--warn, #ff8a4c); }
+
+/* its chapters, each its time (played from there), its name, a way to take it out */
+.chapterList { display: flex; flex-direction: column; gap: 2px; margin: 12px 0 0; padding: 0; list-style: none; }
+.chapterList li { display: grid; grid-template-columns: 64px minmax(0, 1fr) 28px; align-items: center; gap: 8px; }
+.chapterTime { height: 30px; padding: 0 8px; border-radius: 7px; color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; text-align: left; }
+.chapterTime:hover { background: var(--bg-hover); }
+.chapterList input { height: 32px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+.chapterList input:hover { background: var(--bg-hover); }
+.chapterList input:focus { background: var(--bg-field); box-shadow: 0 0 0 1.5px var(--accent); }
+.chapterRemove { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--text-faint); opacity: 0; transition: opacity .12s ease; }
+.chapterList li:hover .chapterRemove, .chapterRemove:focus-visible { opacity: 1; }
+.chapterRemove:hover { background: var(--bg-hover); color: var(--text); }
+
+/* its description */
+.readmeRead { margin-top: 14px; }
+.editor { margin: 10px -54px 0; }
+.markdown { width: 100%; margin-top: 12px; padding: 12px 14px; border: 0; border-radius: 10px; outline: 0; resize: vertical; background: var(--bg-field); color: var(--text); font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.markdown:focus { box-shadow: 0 0 0 1.5px var(--accent); }
+.readmeEmpty { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 14px 16px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); color: var(--text-muted); font-size: 13.5px; }
+.readmeEmpty:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text); }
+
+/* said over its page: a preview, or under review */
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 16px; padding: 12px 16px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised, var(--bg-app))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent); color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
+.banner b { color: var(--text); font-weight: 650; }
+.banner span { flex: 1; min-width: 200px; }
+.banner button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; white-space: nowrap; }
+.banner button:hover { background: var(--bg-hover); }
+
+/* the settings: how much goes, each part, a language, the licence */
+.total { margin-left: 6px; color: var(--text-faint); font-style: normal; font-variant-numeric: tabular-nums; }
+.total[data-over] { color: var(--warn, #ff8a4c); }
+.parts { display: flex; flex-direction: column; gap: 6px; }
+.part { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+.part[data-on] { box-shadow: inset 0 0 0 1px var(--text-muted); }
+.part input { margin-top: 3px; }
+.part > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.part b { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text); font-size: 13px; font-weight: 600; }
+.part b small { color: var(--text-faint); font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.part em { color: var(--text-muted); font-size: 12px; font-style: normal; line-height: 1.45; }
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pick em { color: var(--text-muted); font-size: 12.5px; font-style: normal; }
+.pick select { height: 30px; max-width: 60%; padding: 0 8px; border: 0; border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; }
+.license { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }

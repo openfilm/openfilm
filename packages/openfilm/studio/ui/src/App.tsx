@@ -14,14 +14,14 @@ import { useT } from './i18n';
 import { ProjectPage } from './components/ProjectPage';
 import { BrandLoadingScreen } from './components/BrandLoadingScreen';
 import { ProjectsPopover } from './components/ProjectsLibrary';
-import { Launcher } from './components/Launcher';
+import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
-import { go, openProject } from './lib/navigate';
+import { go } from './lib/navigate';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
-import { LIST_WAIT_MS, within } from './lib/projects-page';
-import { afterPaintIdle } from './lib/after-paint-idle';
-import { loadCanvas } from './components/canvas/load';
+import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
+import { useLibraries } from './lib/plugins';
+import { activatePlugin } from './components/surfaces';
 
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
@@ -33,17 +33,23 @@ export function App() {
 
   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
   useEffect(() => { sourcesApi.preload(); }, []);
+  /* the libraries on (what plugins build on: the film's): each one's page module activated as the page opens, so what
+     it fills of the editor (studio/parts: a film's version played in the history, the player's settings…) is there */
+  const libraries = useLibraries();
+  const librariesOn = JSON.stringify(libraries.flatMap((p) => (p.on && p.element ? [[p.id, p.element]] : [])));
+  useEffect(() => {
+    for (const [plugin, url] of JSON.parse(librariesOn) as [string, string][]) {
+      void activatePlugin(plugin, url).catch((e: unknown) => { console.warn(`The ${plugin} library's page module did not load: ${url}`, e); });
+    }
+  }, [librariesOn]);
   const id = projectIn(path);
-  /* The launcher is usable first. Without a project, warm the board's code for the examples' canvas previews; a
-     project's page warms its canvas itself (shell/workbenches), after the edit has loaded. */
-  const home = id == null;
-  useEffect(() => (home ? afterPaintIdle(() => { void loadCanvas().catch(() => {}); }) : undefined), [home]);
 
   useEffect(() => {
     const onPop = () => setPath(location.pathname);
     window.addEventListener('popstate', onPop);
     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
     const stop = listen('events', (event) => {
+      if (event.type === 'project-cover') { notifyProjectCoverChanged(event.projectId); return; }
       if (event.type !== 'open') return;
       if (tabs) tabs.openRequest(event.to); else go(event.to);
     }, { watch: true });
@@ -67,7 +73,7 @@ export function App() {
   }, [id]);
 
   const page = id ? <ProjectPage key={id} projectId={id} />
-    : tabs ? <Launcher onOpen={openProject} />
+    : tabs ? <DesktopHome />
     : !none ? <BrandLoadingScreen labelKey="projects.opening" />
       : (
         <div className="workspace-shell bg-[var(--bg-app)]">

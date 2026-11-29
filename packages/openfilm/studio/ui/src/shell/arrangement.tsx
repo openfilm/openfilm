@@ -7,29 +7,32 @@
  * workbench draws into it. The room the docked blocks share is measured here, and which blocks are shown is said.
  */
 import * as React from 'react';
+import { studioHost } from '@/lib/host';
 import { DOCK_GAP, DockPaneDivider, PaneDivider } from '@/components/PaneDivider';
 import { centerOf, type BlockSpec } from '@/lib/workspaces';
-import { attached, blockKey, drawingStore, mountOf, shownBlocks } from '@/studio/blocks';
+import { attached, blockKey, drawingStore, putInSlot, shownBlocks } from '@/studio/blocks';
 import type { useProjectFrame } from './ProjectFrame';
 
-/** How the arrangement among the panels is hidden while something else is shown over it (the canvas, a plugin's surface, the notice that none is on): what its blocks draw on top of themselves (the edit's marks on its picture) is not seen through. */
+/** How the arrangement among the panels is hidden while something else is shown over it (a workbench kept in a box of its own, a plugin's surface, the notice that none is on): what its blocks draw on top of themselves (the edit's marks on its picture) is not seen through. */
 const HIDDEN = { visibility: 'hidden', opacity: 0 } as const;
 const SLOT = 'relative flex min-h-0 min-w-0 flex-col';
 
 export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const { loaded, failure, arrangement, amongDrawn, places, blockBox, setBlockRoom, placeBlock, canvasOpen, noBench, away, surface, surfaceArrangement, among, drawnIn } = frame;
+  const { loaded, failure, arrangement, amongDrawn, places, blockBox, setBlockRoom, placeBlock, keptOpen, noBench, away, surface, surfaceArrangement, among, drawnIn, specs } = frame;
   const drawing = React.useSyncExternalStore(drawingStore.subscribe, drawingStore.get);
   const { spec, layout, free } = arrangement;
   const colRef = React.useRef<HTMLElement | null>(null);
   const rowRef = React.useRef<HTMLDivElement | null>(null);
-  /* the arrangement is the one shown: not under the canvas, a plugin's surface, or the notice that none is on */
-  const shown = !canvasOpen && !noBench && (surface == null || surfaceArrangement === among);
+  /* the arrangement is the one shown: not under a kept workbench, a plugin's surface, or the notice that none is on */
+  const shown = keptOpen == null && !noBench && (surface == null || surfaceArrangement === among);
   const drawable = drawnIn(spec);
   const keyOf = (block: BlockSpec) => blockKey(block.owner, block.id);
   const anyDrawn = Boolean(loaded) && !failure && spec.blocks.some((block) => drawing.has(keyOf(block)));
   const there = spec.blocks.filter((block) => drawing.has(keyOf(block)) && drawable(block.key) && amongDrawn[block.key]?.shown);
-  /* which blocks are shown now: those of this arrangement while it is, and the canvas's board while it is */
-  const shownKeys = [...(shown && anyDrawn ? there.map(keyOf) : []), ...(canvasOpen && !away ? [blockKey('canvas', 'canvas')] : [])].join('\n');
+  /* which blocks are shown now: those of this arrangement while it is, and the kept workbench's own (the canvas's
+     board) while it is */
+  const keptShown = keptOpen != null && !away ? (specs.get(keptOpen)?.blocks ?? []).filter((block) => block.owner === keptOpen).map(keyOf) : [];
+  const shownKeys = [...(shown && anyDrawn ? there.map(keyOf) : []), ...keptShown].join('\n');
   React.useLayoutEffect(() => { shownBlocks.set(new Set(shownKeys ? shownKeys.split('\n') : [])); }, [shownKeys]);
   /* the room the docked blocks share: the row's width, the column's height */
   React.useEffect(() => {
@@ -48,15 +51,18 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
     ro.observe(col);
     return () => ro.disconnect();
   }, [anyDrawn, setBlockRoom]);
-  /* each block's slot takes its place in, the same way each time */
-  const attach = React.useRef(new Map<string, (el: HTMLDivElement | null) => void>());
+  /* each block's slot takes its place in, the same way each time; moved, not taken out of the page, when the slot goes
+     (another arrangement shown): the edit's film is not loaded again for each workbench it is shown in (studio/blocks) */
+  const attach = React.useRef(new Map<string, (el: HTMLDivElement | null) => () => void>());
   const attachOf = (block: BlockSpec) => {
     const key = keyOf(block);
     let ref = attach.current.get(key);
     if (!ref) {
       ref = (el) => {
-        if (el) el.append(mountOf(block.owner, block.id));
-        attached(key, Boolean(el));
+        if (!el) return () => {};
+        const out = putInSlot(block.owner, block.id, el);
+        attached(key, true);
+        return () => { out(); attached(key, false); };
       };
       attach.current.set(key, ref);
     }
@@ -101,7 +107,7 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
   const withSeam = (block: BlockSpec, style: React.CSSProperties) => (before(block) ? [slot(block, style), seam(block)] : [seam(block), slot(block, style)]);
   return (
     <section ref={colRef} inert={!shown} aria-hidden={!shown} className="relative flex min-h-0 min-w-0 flex-col bg-[var(--dock-line)]"
-      style={{ gridArea: 'main', paddingTop: DOCK_GAP, ...places.among, ...(shown ? null : HIDDEN) }}>
+      style={{ gridArea: 'main', paddingTop: studioHost?.conversations ? 0 : DOCK_GAP, ...places.among, ...(shown ? null : HIDDEN) }}>
       <div ref={rowRef} className="relative flex min-h-0 min-w-0 flex-1 flex-row" style={{ order: 2 * tops.length }}>
         {spec.blocks.filter((block) => block === center || beside.includes(block)).flatMap((block) => (!isThere(block) ? []
           : block === center ? [slot(block, { order: 50 }, true)] : withSeam(block, { width: amongDrawn[block.key]!.size, order: order(block) })))}

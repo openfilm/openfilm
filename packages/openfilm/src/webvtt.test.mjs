@@ -1,0 +1,20 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
+
+test('a WebVTT file read and written again is the same file, laid out one way', () => {
+  const text = 'WEBVTT\n\nNOTE a note\n\nREGION\nid:low\n\nSTYLE\n::cue { color: red }\n\nc1\n00:01.000 --> 00:02.500 line:80%\nHello <b>there</b>\n';
+  const vtt = readVtt(text);
+  assert.deepEqual(vtt.cues.map((c) => [c.id, c.start, c.end, c.settings, c.text]), [['c1', 1, 2.5, 'line:80%', 'Hello <b>there</b>']]);
+  assert.deepEqual([vtt.notes, vtt.regions, vtt.styles], [['NOTE a note'], ['id:low'], ['::cue { color: red }']]);
+  assert.deepEqual(readVtt(writeVtt(vtt)), vtt);
+  assert.equal(cuePlain('Hello <b>there</b> &amp; <00:01.500>you'), 'Hello there & you');
+  assert.deepEqual(cueNodes('a<00:01.500>b').filter((n) => n.type === 'text').map((n) => n.t ?? null), [null, 1.5]);
+  assert.deepEqual([vttSeconds('1:01:02.500'), vttTime(62.5)], [3662.5, '00:01:02.500']);
+});
+
+test('a voice-over\'s transcript is said without the voice generator\'s controls', () => {
+  const body = 'WEBVTT\n\n00:00.000 --> 00:01.000\nHi &lt;break time="0.5s" /&gt; there\n';
+  assert.equal(cuePlain(readVtt(voiceTranscriptText('assets/audio/vo/a.wav.vtt', body)).cues[0].text).replace(/\s+/g, ' '), 'Hi there');
+  assert.equal(voiceTranscriptText('assets/other.vtt', body), body, 'another file\'s is left as it is');
+});

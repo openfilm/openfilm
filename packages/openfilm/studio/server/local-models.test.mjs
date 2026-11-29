@@ -98,16 +98,17 @@ test('a transcription model installed makes transcripts when nothing else was ch
     await new Promise((done) => setTimeout(done, 100));
     ({ models } = await call(''));
   }
-  assert.equal((await readSettings()).use.asr, 'local', 'the kind goes to it once it is here');
-  assert.equal((await chooseProvider('asr'))?.id, 'local');
+  /* what makes transcripts is worked out as they are made (providers/catalog.mjs), never written as the person's choice */
+  assert.equal((await chooseProvider('asr'))?.id, 'local', 'the kind goes to it once it is here');
+  assert.equal((await readSettings()).use.asr, undefined, 'and it is not chosen for the person');
   await assert.rejects(chooseProvider('cutout', { via: 'local' }), /No local model for cutout is installed/);
 
   await call('/whisper-small', 'PUT', { on: false });
-  assert.equal((await readSettings()).use.asr, undefined, 'off: it makes nothing');
+  assert.equal(await chooseProvider('asr'), null, 'off: it makes nothing');
   await call('/whisper-small', 'PUT', { on: true });
-  assert.equal((await readSettings()).use.asr, 'local');
+  assert.equal((await chooseProvider('asr'))?.id, 'local');
   await call('/whisper-small', 'DELETE');
-  assert.equal((await readSettings()).use.asr, undefined);
+  assert.equal(await chooseProvider('asr'), null);
 });
 
 test('a download process that cannot start reports failure without crashing Studio', async () => {

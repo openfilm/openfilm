@@ -1,0 +1,135 @@
+/* A work's page, one layout for every kind (WorkPage.tsx): what it is at the left and it shown large at the right,
+   then its tabs across, what the tab says beside its details; a bar at the top once its head is scrolled away. */
+.scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.page { max-width: 1280px; margin: 0 auto; padding: 28px var(--page-x, 40px) 96px; }
+
+.back { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin: 0 0 18px -8px; padding: 0 10px 0 6px; border-radius: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+.back:hover { background: var(--bg-hover); color: var(--text); }
+
+/* the head: what it is, then it large */
+.head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 56px; align-items: center; }
+.head[data-media] { grid-template-columns: minmax(280px, 372px) minmax(0, 1fr); }
+@media (max-width: 1040px) { .head[data-media] { grid-template-columns: minmax(0, 1fr); } .head[data-media] .media { order: -1; } }
+.info { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 4px 0; }
+.mark { margin-bottom: 22px; }
+.title { margin: 0; color: var(--text); font-size: 30px; font-weight: 700; line-height: 1.17; letter-spacing: -.022em; overflow-wrap: anywhere; }
+.title > :global([data-badge]), .title > span:last-child:not(:first-child) { margin-left: 10px; vertical-align: 6px; }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 12px; color: var(--text-muted); font-size: 14px; line-height: 20px; }
+.facts > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.facts > span + span::before { margin: 0 9px; color: var(--text-faint); content: '·'; }
+.facts svg { flex: none; color: var(--text-muted); }
+.maker { margin-top: 16px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 26px; }
+.status { margin: 14px 0 0; color: var(--text-faint); font-size: 13px; line-height: 18px; }
+.notice { margin-top: 20px; }
+
+/* it shown large: one picture or film at a time, the others under it to pick */
+.media { min-width: 0; }
+.stage { position: relative; aspect-ratio: var(--ratio, 16 / 10); overflow: hidden; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: 18px; background: color-mix(in srgb, var(--text) 4%, var(--bg-field)); outline: none; isolation: isolate; }
+.stage:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.stage > img, .stage > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: shown .35s ease; }
+.stage > img[data-fit='contain'], .stage > video[data-fit='contain'] { object-fit: contain; background: #000; }
+@keyframes shown { from { opacity: 0; } to { opacity: 1; } }
+.step { position: absolute; top: 50%; z-index: 2; display: grid; width: 38px; height: 38px; place-items: center; border-radius: 50%; background: color-mix(in srgb, #0c0c0e 62%, transparent); color: #fff; opacity: 0; transform: translateY(-50%); backdrop-filter: blur(10px); transition: opacity .18s ease, background .18s ease; }
+.step:hover { background: color-mix(in srgb, #0c0c0e 82%, transparent); }
+.step[data-side='prev'] { left: 14px; }
+.step[data-side='next'] { right: 14px; }
+.stage:hover .step, .stage:focus-within .step { opacity: 1; }
+.count { position: absolute; right: 14px; bottom: 12px; z-index: 2; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, #0c0c0e 62%, transparent); color: #fff; font-size: 11.5px; font-variant-numeric: tabular-nums; backdrop-filter: blur(10px); }
+.thumbs { display: flex; gap: 10px; margin-top: 12px; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.thumbs::-webkit-scrollbar { display: none; }
+.thumb { position: relative; flex: none; width: 104px; aspect-ratio: var(--ratio, 16 / 10); overflow: hidden; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: 10px; background: var(--bg-field); opacity: .62; transition: opacity .15s ease, box-shadow .15s ease; }
+.thumb:hover { opacity: .9; }
+.thumb[aria-current='true'] { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
+.thumb > img, .thumb > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.thumb > svg { position: absolute; right: 6px; bottom: 6px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+
+/* the tabs across under the head, its line the page's rule */
+.tabs { margin-top: 44px; }
+.tabs > :global([data-work-tabs]) { margin-top: 0; }
+.rule { height: 1px; margin: 44px 0 0; border: 0; background: var(--frame-line, var(--border)); }
+
+/* what the tab says, beside its details */
+.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px 64px; padding-top: 32px; }
+.body[data-side] { grid-template-columns: minmax(0, 1fr) 288px; }
+@media (max-width: 1040px) { .body[data-side] { grid-template-columns: minmax(0, 1fr); } }
+.main { min-width: 0; }
+.side { position: sticky; top: 72px; align-self: start; min-width: 0; }
+
+/* the details column: blocks under hairlines, each a heading over rows of an icon and words */
+.block { padding: 22px 0; border-top: 1px solid var(--frame-line, var(--border)); }
+.block:first-child { padding-top: 2px; border-top: 0; }
+.block h3 { margin: 0 0 14px; color: var(--text); font-size: 15px; font-weight: 650; }
+.rows { display: flex; flex-direction: column; gap: 13px; margin: 0; padding: 0; list-style: none; }
+.rows > li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; color: var(--text); font-size: 13.5px; line-height: 19px; }
+.rows > li > :first-child { display: grid; flex: none; width: 20px; height: 19px; place-items: center; color: var(--text-muted); }
+.rows > li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rows small { color: var(--text-faint); font-size: 12.5px; line-height: 17px; }
+.rows > li[data-tone='ok'] > :first-child { color: var(--ok); }
+.rows > li[data-tone='warn'] > :first-child { color: var(--warn); }
+.rows a { color: var(--text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent); text-underline-offset: 3px; }
+.rows a:hover { text-decoration-color: currentColor; }
+.more { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-size: 13.5px; }
+.more svg { color: var(--text-muted); transition: transform .15s ease; }
+.more[aria-expanded='true'] svg { transform: rotate(180deg); }
+.hosts { margin: 6px 0 0; padding: 0; list-style: none; color: var(--text-muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 18px; }
+.lines { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 13.5px; line-height: 19px; }
+.lines b { color: var(--text); font-weight: 500; }
+.share { display: flex; flex-wrap: wrap; gap: 8px; }
+.share > a, .share > button { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 10px; color: var(--text); transition: background .15s ease, border-color .15s ease; }
+.share > a:hover, .share > button:hover { border-color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--bg-hover); }
+.quiet { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: 13px; }
+.quiet:hover { color: var(--text); }
+
+/* buttons of the head: the main one filled, the square ones outlined (Figma's heart and bookmark) */
+.primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 20px; border-radius: 10px; background: var(--text); color: var(--bg-panel, var(--bg-raised)); font-size: 14px; font-weight: 650; white-space: nowrap; transition: opacity .15s ease, transform .1s ease; }
+.primary:hover:not(:disabled) { opacity: .9; }
+.primary:active:not(:disabled) { transform: scale(.97); }
+.primary:disabled { opacity: .45; }
+.secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 16px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 10px; color: var(--text); font-size: 14px; font-weight: 550; white-space: nowrap; transition: background .15s ease, border-color .15s ease; }
+.secondary:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--bg-hover); }
+.secondary:disabled { opacity: .45; }
+.secondary[data-danger]:hover:not(:disabled) { color: var(--err, #ff6b6b); }
+.square { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; height: 40px; padding: 0 11px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 10px; color: var(--text); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+.square:hover { border-color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--bg-hover); }
+.square[aria-pressed='true'][data-like] { border-color: transparent; background: color-mix(in srgb, #ff3b5c 15%, transparent); color: #ff5c76; }
+.square[aria-pressed='true'][data-save] { border-color: transparent; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.square[aria-pressed='true'] svg { animation: pop .32s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.square[aria-expanded='true'] { background: var(--bg-hover); }
+.spin { width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* the bar that comes down once the head is scrolled away: its mark, its name, what to do */
+.bar { position: sticky; top: 0; z-index: 20; height: 0; }
+.barInner { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 var(--page-x, 40px); border-bottom: 1px solid var(--frame-line, var(--border)); background: color-mix(in srgb, var(--bg-panel, var(--bg-raised)) 95%, transparent); backdrop-filter: saturate(1.2) blur(20px); transform: translateY(-102%); transition: transform .24s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
+.bar[data-shown] .barInner { transform: none; pointer-events: auto; }
+.barMark { display: inline-flex; flex: none; }
+.barMark > * { width: 30px !important; height: 30px !important; }
+.barTitle { flex: 1; min-width: 0; overflow: hidden; color: var(--text); font-size: 15px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.barActions { display: flex; flex: none; align-items: center; gap: 8px; }
+.barActions .primary, .barActions .secondary, .barActions .square { height: 34px; min-width: 34px; border-radius: 9px; }
+.barActions .primary { padding: 0 16px; font-size: 13.5px; }
+
+/* a skill's instructions as its picture: a page of them, fading at its foot */
+.paper { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; padding: 30px 34px 0; overflow: hidden; background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%), color-mix(in srgb, var(--text) 3%, var(--bg-panel, var(--bg-raised))); }
+.paperHead { display: flex; align-items: center; gap: 10px; color: var(--text-faint); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+.paper h4 { margin: 0; color: var(--text); font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+.paper pre { flex: 1; margin: 0; overflow: hidden; color: var(--text-muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 19px; white-space: pre-wrap; -webkit-mask-image: linear-gradient(#000 45%, transparent 96%); mask-image: linear-gradient(#000 45%, transparent 96%); }
+
+/* a pack's things as its picture: one large, four small */
+.mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 6px; }
+.mosaic > :first-child { grid-row: span 2; }
+.mosaic > * { position: relative; overflow: hidden; border-radius: 12px; background: var(--bg-field); }
+.mosaic > * > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mosaicAll { position: absolute; right: 16px; bottom: 16px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, #0c0c0e 70%, transparent); color: #fff; font-size: 12.5px; font-weight: 600; backdrop-filter: blur(10px); }
+.mosaicAll:hover { background: color-mix(in srgb, #0c0c0e 86%, transparent); }
+
+/* one of OpenFilm's plugins with no pictures yet: its mark large on a field of its own colours, what it does round it */
+.poster { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.posterGlow { position: absolute; inset: -20%; filter: blur(70px) saturate(1.5); opacity: .55; }
+.posterGlow > * { width: 100% !important; height: 100% !important; }
+.posterMark { position: relative; filter: drop-shadow(0 18px 40px rgba(0, 0, 0, .4)); }
+.posterMark > * { width: 128px !important; height: 128px !important; }
+.posterChips { position: absolute; right: 24px; bottom: 22px; left: 24px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.posterChips > span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid color-mix(in srgb, #fff 14%, transparent); border-radius: 999px; background: color-mix(in srgb, #0c0c0e 46%, transparent); color: #fff; font-size: 12.5px; font-weight: 500; backdrop-filter: blur(12px); }

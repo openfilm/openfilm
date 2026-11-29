@@ -1,0 +1,31 @@
+/* What every work's page shares besides its layout (WorkPage): its tabs (Store WorkTabs), the pages of a long list
+   (Store Pager), a pack's things' tools (PluginsPane PackItems). */
+/* a work page's parts as tabs (Store WorkTabs): the one shown bold with its line under it, the others keep their place */
+.tabs { display: flex; align-items: stretch; gap: 4px; margin-top: 6px; border-bottom: 1px solid var(--frame-line, var(--border)); }
+.tabs button { position: relative; display: inline-flex; flex: none; align-items: center; gap: 7px; height: 48px; padding: 0 14px; color: var(--text-muted); font-size: 15px; font-weight: 500; transition: color .15s ease; }
+.tabs button:first-child { margin-left: -14px; }
+.tabs button:hover { color: var(--text); }
+.tabs button > span { display: inline-grid; align-content: center; height: 100%; }
+.tabs button > span::before { grid-area: 1 / 1; height: 0; overflow: hidden; font-weight: 700; visibility: hidden; content: attr(data-label); }
+.tabs button > span > b { grid-area: 1 / 1; font-weight: inherit; }
+.tabs button > small { color: var(--text-faint); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tabs button[aria-selected='true'] { color: var(--text); font-weight: 700; }
+.tabs button[aria-selected='true']::after { position: absolute; right: 14px; bottom: -1px; left: 14px; height: 3px; border-radius: 999px; background: var(--accent); content: ''; }
+.tabs button:focus-visible { border-radius: 8px; outline: 2px solid var(--accent); outline-offset: -4px; }
+/* a long list's pages (Store Pager): round numbers, the one shown filled */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; margin-top: 28px; color: var(--text-faint); font-size: 13.5px; }
+.pager button { display: grid; min-width: 34px; height: 34px; padding: 0 8px; place-items: center; border-radius: 999px; color: var(--text-muted); font-variant-numeric: tabular-nums; transition: background .15s ease, color .15s ease; }
+.pager button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.pager button:disabled { opacity: .35; }
+.pager button[aria-current='page'] { background: var(--text); color: var(--bg-panel); font-weight: 650; }
+.pager button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pager > span { width: 22px; text-align: center; }
+/* a pack's things on its page (PluginsPane PackItems): its parts as chips and a search over them, the page shown, its pages */
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin: 20px 0 18px; }
+.parts { display: flex; flex: 1 1 420px; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.find { position: relative; display: flex; flex: 0 1 260px; align-items: center; }
+.find svg { position: absolute; left: 12px; color: var(--text-faint); pointer-events: none; }
+.find input { width: 100%; height: 36px; padding: 0 12px 0 34px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 999px; background: transparent; color: var(--text); font-size: 13.5px; outline: none; }
+.find input::placeholder { color: var(--text-faint); }
+.find input:focus { border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.empty { padding: 48px 0; color: var(--text-faint); font-size: 13.5px; text-align: center; }

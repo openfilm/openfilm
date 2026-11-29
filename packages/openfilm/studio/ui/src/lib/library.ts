@@ -7,9 +7,20 @@
 import React from 'react';
 import type { Language } from '../i18n';
 import type { ResourceDragItem } from './resource-drag';
-import type { TransitionKind } from './transitions';
-import { declared, withDeclarations } from './clip-look.ts';
-import { gradeFilter, gradeOf, withGrade, type Grade } from './grade.ts';
+import { onParts, partNow } from '../studio/parts.ts';
+
+/** A look's grade, as the library writes it (library/catalogs/filters.json): tables are tone curves, outputs 0–1 over even inputs. */
+export interface Grade {
+  /** Channel mix, rows red, green, blue: [r, g, b, offset] each (12 numbers). */
+  mix?: number[];
+  /** Saturation, 1 as it is. */
+  sat?: number;
+  /** A curve for every channel, then one per channel after it. */
+  all?: number[];
+  r?: number[];
+  g?: number[];
+  b?: number[];
+}
 
 /** What a path names OpenFilm's library by, as `saved/` names Saved. */
 export const BUILT_IN = 'openfilm';
@@ -22,6 +33,8 @@ export type LibraryNames = Partial<Record<Language, string>> & { en: string };
 export interface LibraryItem {
   /** Its place in the library (`effects/snow`, `sounds/whoosh.m4a`). */
   id: string;
+  /** its words in every language, as the Community translated them (lib/community-words) */
+  words?: import('./community-words').Words;
   /** its category; `media`: a file of the Community's media, kept in one of the person's folders, never in a tab of its own */
   cat: LibraryCategory | 'media';
   group: string;
@@ -39,7 +52,8 @@ export interface LibraryItem {
   low?: boolean;
   /** A transition page: its middle goes on the cut. */
   place?: 'cut';
-  /** A look: its color grade (lib/grade), and the CSS `filter` it writes at full strength (made from the grade as the index is read). */
+  /** A look: its color grade, and the CSS `filter` it writes at full strength (made from the grade as the index is read, by
+      the plugin that grades: studio/parts `library.lookFilter`). */
   grade?: Grade;
   filter?: string;
   /** A look: the picture it is shown on in the drawer, by its place in the library (its group's). */
@@ -59,16 +73,25 @@ export interface LibraryItem {
   /** A template (a group of clips): how many of its clips are places for the person's own pictures, and its music (a piece of the library's, by its id). */
   slots?: number;
   music?: string;
-  /** A motion preset (src/clip-motion.mjs withPreset): how a clip comes in, goes out, moves while shown; on a cut, the
+  /** A motion preset (plugins/film/lib/clip-motion.mjs withPreset): how a clip comes in, goes out, moves while shown; on a cut, the
    *  clip before it goes out and the one after comes in. */
   /** A Community sticker's idle movement, shown on its tile as on its page (StickerIdle). */
   idle?: StickerIdle;
   motion?: Partial<Record<'in' | 'out' | 'loop', { name: string; body: string; secs: number; ease: string }>>;
+  /** a text animation's or a clip animation's moment (入场, 循环, 出场): what the inspector lists it under (its group is
+      its pack's, `openfilm/text-motions`) */
+  slot?: 'in' | 'loop' | 'out';
   /** A transition of two shots moving at once (a push, a wipe): the incoming clip overlaps the outgoing one by its
       length, coming in by `motion.in` while that one goes out by `motion.out` (lib/clip-presets withCutMove). */
   lap?: boolean;
   /** A fade: which of the timeline's transitions. */
-  fade?: Extract<TransitionKind, 'dissolve' | 'dip-black' | 'dip-white'>;
+  fade?: 'dissolve' | 'dip-black' | 'dip-white';
+  /** A thing of the Community: its name there (`sticker/emoji-heart`, the same across its versions), its licence
+   *  (SPDX), where it came from, and what a film using it credits when its licence asks. */
+  cid?: string;
+  license?: string;
+  source?: { kind: 'own' } | { kind: 'cc0'; url: string } | { kind: 'ai'; tool: string } | { kind: 'third-party'; name: string; url: string };
+  credit?: string;
 }
 
 export interface LibraryIndex {
@@ -102,6 +125,8 @@ export interface LibraryPack {
   id: string;
   name: LibraryNames;
   about?: string;
+  /** its words in every language, as the Community translated them (lib/community-words) */
+  words?: import('./community-words').Words;
   by?: string;
   license?: string;
   version?: number;
@@ -113,6 +138,13 @@ export interface LibraryPack {
   count: number;
   official?: true;
   lone?: true;
+  /** its parts (二级), as its maker named them: each its names and the things in it, by their ids */
+  sections?: Array<{ id: string; name: LibraryNames; items: string[] }>;
+  /** when the Community first listed it (an ISO date): a kind's newest first */
+  at?: string;
+  /** installed, and its maker took it out of the Community: listed from what this computer kept; it still works, no
+      longer updates, and is found in the Community no more */
+  retired?: true;
 }
 
 /** The things of a pack, in its order (OpenFilm's: as its group lists them). */
@@ -136,13 +168,26 @@ let reading: Promise<LibraryIndex | null> | null = null;
 let readAt = 0;
 const listeners = new Set<() => void>();
 
+/* a look's CSS filter (its `grade` drawn), as the plugin that grades a film's pictures says it (studio/parts
+   `library.lookFilter`): for the index as it is read, and again once that plugin gives it */
+function withLookFilters(items: LibraryItem[]): void {
+  const filterOf = partNow('library.lookFilter');
+  if (filterOf) for (const item of items) if (item.grade && !item.filter) item.filter = filterOf(item);
+}
+onParts(() => {
+  if (!index || !partNow('library.lookFilter')) return;
+  withLookFilters(index.items);
+  index = { ...index };
+  for (const fn of listeners) fn();
+});
+
 function readIndex(): Promise<LibraryIndex | null> {
   if (index && Date.now() - readAt < 60_000) return Promise.resolve(index);
   reading ??= fetch('/api/library', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((body: LibraryIndex | null) => {
       if (body && Array.isArray(body.items)) {
-        for (const item of body.items) if (item.grade && !item.filter) item.filter = gradeFilter(item.id, item.grade);
+        withLookFilters(body.items);
         index = body;
         readAt = Date.now();
         for (const fn of listeners) fn();
@@ -172,16 +217,25 @@ export function useLibraryIndex(refresh = false): LibraryIndex | null {
 let byFolder: { of: LibraryIndex; map: Map<string, LibraryItem> } | null = null;
 
 /**
- * The thing of the library a clip is (its page under `saved/openfilm/<id as one name>/`, or a template put in as one
- * compound clip, its film under `parts/templates-<id>[-n]/`), when the index has been read: what the timeline and Layers
- * call it (every emoji's page is `emoji.html`; its name is its own).
+ * The thing of the library a project keeps in a folder of this name (its id as one name, `text-title`: a page taken
+ * from it is under `saved/openfilm/<name>/`), when the index has been read: what a workbench calls a file of it (every
+ * emoji's page is `emoji.html`; its name is its own).
  */
-export function libraryItemOfClip(src: string | undefined): LibraryItem | null {
-  const path = src?.split('#')[0] ?? '';
-  const m = /^saved\/openfilm\/([^/]+)\//.exec(path) ?? /^parts\/(templates-[^/]+?)(?:-\d+)?\/film\.html$/.exec(path);
-  if (!m || !index) return null;
+export function libraryItemByFolder(name: string): LibraryItem | null {
+  if (!index) return null;
   if (byFolder?.of !== index) byFolder = { of: index, map: new Map(index.items.map((item) => [item.id.replace(/\//g, '-'), item])) };
-  return byFolder.map.get(m[1]!) ?? null;
+  return byFolder.map.get(name) ?? null;
+}
+
+/**
+ * A thing of the library by its name in the Community (`transition/move-left`, `sticker/shape-star`): how the editor
+ * asks for one of its own uses since nothing is built in (0.5.0); null before the index is read, or when it lists none.
+ */
+let byCid: { of: LibraryIndex; map: Map<string, LibraryItem> } | null = null;
+export function itemByCid(cid: string): LibraryItem | null {
+  if (!index) return null;
+  if (byCid?.of !== index) byCid = { of: index, map: new Map(index.items.flatMap((item) => (item.cid ? [[item.cid, item] as const] : []))) };
+  return byCid.map.get(cid) ?? null;
 }
 
 /** A thing of the library by its `openfilm/` path, when the index has been read and has it. */
@@ -226,7 +280,8 @@ export function defaultTextWords(): string {
 
 /** A file of the library by its place there. */
 /* `v`: the pictures were drawn again in place (2026-10-31): a copy kept from before is not used */
-export const libraryUrl = (rel: string): string => `/api/library/file?path=${encodeURIComponent(rel)}&v=2`;
+import { libraryUrl } from './library-url.ts';
+export { libraryUrl };
 /** A page of the library, served as a page (for a try over the viewer's picture). */
 export const pageUrl = (item: LibraryItem): string => `/api/library/pages/${`${item.id}/files/${item.src ?? ''}`.split('/').map(encodeURIComponent).join('/')}`;
 /* a media picture is its own poster */
@@ -265,82 +320,6 @@ export function libraryDragItem(item: LibraryItem, name: string): ResourceDragIt
     ...(item.w && item.h ? { w: item.w, h: item.h } : { reflows: true }),
     saved,
   };
-}
-
-/** Where a template's clip goes on any picture (its `data-place`): its middle, and its height of the picture's. */
-export const PLACE_ATTR = 'data-place';
-type GroupClip = { track: number; at: number; clip: Record<string, unknown> & { attrs?: Record<string, string> } };
-
-/**
- * A template's clips (a group of the library) made for this picture: one with a place of its own (`data-place`,
- * `{"x":0.5,"y":0.82,"fit":0.18}` with its page's own `size`) gets a box there at that share of the picture's
- * height, at most as wide as the picture, so one template fits wide and tall films alike; the attribute goes.
- */
-export function placedGroup<C extends GroupClip>(clips: readonly C[], stage: { w: number; h: number }): C[] {
-  return clips.map((c) => {
-    const raw = c.clip.attrs?.[PLACE_ATTR];
-    const size = c.clip.size as { w: number; h: number } | undefined;
-    if (!raw) return c;
-    const { [PLACE_ATTR]: _place, ...attrs } = c.clip.attrs!;
-    const clip: C['clip'] = { ...c.clip };
-    if (Object.keys(attrs).length) clip.attrs = attrs; else delete clip.attrs;
-    let place: { x?: number; y?: number; fit?: number };
-    try { place = JSON.parse(raw); } catch { return { ...c, clip }; }
-    if (!size?.w || !size.h) return { ...c, clip };
-    let h = Math.round(stage.h * (place.fit ?? 0.3));
-    let w = Math.round(h * (size.w / size.h));
-    const most = Math.round(stage.w * 0.92);
-    if (w > most) { w = most; h = Math.round(w * (size.h / size.w)); }
-    const x = Math.round(stage.w * (place.x ?? 0.5) - w / 2), y = Math.round(stage.h * (place.y ?? 0.5) - h / 2);
-    return { ...c, clip: { ...clip, box: { x: Math.max(0, Math.min(stage.w - w, x)), y: Math.max(0, Math.min(stage.h - h, y)), w, h }, size: { w, h } } };
-  });
-}
-
-/** A transition page put down near a cut: its start moved so its middle is on the cut, when one is that near. */
-export function onCut(atSec: number, durationMs: number, cutsSec: readonly number[], nearSec = 0.5): number {
-  const half = durationMs / 2000;
-  let best: number | null = null;
-  for (const cut of cutsSec) {
-    /* dropped with its start on the cut (it snaps to edges), or its middle near it */
-    const off = Math.min(Math.abs(atSec - cut), Math.abs(atSec + half - cut));
-    if (off <= nearSec && (best == null || off < Math.abs(Math.min(Math.abs(atSec - best), Math.abs(atSec + half - best))))) best = cut;
-  }
-  return best == null ? atSec : Math.max(0, Math.round((best - half) * 1000) / 1000);
-}
-
-/**
- * A clip's style with a look's filter in place of the look it has (null `filter`: taken off), its own adjustments
- * kept (lib/grade). Null: no style left.
- */
-export function withLook(style: string | undefined, filter: string | null): string | null {
-  const next = withDeclarations(style ?? '', { filter: withGrade(declared(style ?? '', 'filter'), filter) });
-  return next || null;
-}
-
-/** The look a clip's style has, when it is one of the library's, and how strong (0–1). */
-export function lookOf(style: string | undefined, items: readonly LibraryItem[]): { item: LibraryItem; amount: number } | null {
-  const now = gradeOf(declared(style ?? '', 'filter'));
-  const item = now && items.find((i) => i.kind === 'look' && i.id === now.id);
-  return item && now ? { item, amount: now.amount } : null;
-}
-
-type Spans = readonly { docIndex?: number | null; blocks: readonly { clipId?: string | null; startMs: number; endMs: number }[] }[];
-
-/** Every cut and edge of the clips on the timeline, in seconds: where a transition page may go. */
-export function cutsOf(tracks: Spans): number[] {
-  return [...new Set(tracks.flatMap((tr) => tr.blocks.flatMap((b) => (b.clipId ? [b.startMs / 1000, b.endMs / 1000] : []))))];
-}
-
-/**
- * The track a transition page goes on, dropped on `track` from `atSec` for `durationMs`: that track when it has room
- * there, else a new one just above it, so it never pushes or cuts what is under it.
- */
-export function cutTrack(tracks: Spans, track: number | { insert: number } | undefined, atSec: number, durationMs: number): number | { insert: number } {
-  if (track == null) return { insert: 0 };
-  if (typeof track === 'object') return track;
-  const start = atSec * 1000, end = start + durationMs;
-  const lane = tracks.find((tr) => tr.docIndex === track);
-  return lane?.blocks.some((b) => b.clipId && b.startMs < end - 1 && b.endMs > start + 1) ? { insert: track } : track;
 }
 
 let favorites: readonly string[] | null = null;
@@ -586,40 +565,6 @@ export function coverLook(item: Pick<LibraryItem, 'id' | 'group'>): { background
 
 /** The library's text component: a line of words whose look and motion are its CSS variables. */
 export const TEXT_COMPONENT = 'text/text';
-/** Where a project keeps it once taken (server takeSaved: `saved/openfilm/<id as one name>/`). */
-const TEXT_IN_PROJECT = `saved/${BUILT_IN}/${TEXT_COMPONENT.replace('/', '-')}/`;
-
-/**
- * Whether a clip is a thing of the library (a sticker, an effect, a title, a line of words: taken into the project
- * under `saved/openfilm/`): one thing on the picture, picked and moved whole, never by the parts its page is made of.
- */
-export const isLibraryClip = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/`));
-/** Whether a clip is one of the library's stickers: drawn on the timeline by its picture. */
-export const isLibrarySticker = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/stickers-`));
-
-/**
- * A filter of the library on a track of its own: its see-through page, taken into the project under the filter's name
- * (`saved/openfilm/filters-warm-film/layer.html`, studio/server saved.mjs FILTER_LAYER), the clip's `backdrop-filter`
- * grading every layer under it while it is on.
- */
-export const isFilterLayer = (src: string | undefined): boolean => /^saved\/openfilm\/filters-[^/]+\/layer\.html$/.test(src?.split('#')[0] ?? '');
-
-/** An effect of the library (its page laid over the whole picture). */
-export const isLibraryEffect = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/effects-`));
-
-/** Whether a clip is the text component, which a text style or motion goes on. */
-export const isTextClip = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(TEXT_IN_PROJECT));
-
-/** A clip's overrides with `vars` set in its `:root` entry (the page's CSS variables), the rest as they were. */
-export function withRootVars(overrides: readonly unknown[] | undefined, vars: Record<string, string>): Record<string, unknown>[] {
-  const list = (overrides ?? []).map((o) => ({ ...(o as Record<string, unknown>) }));
-  const root = list.find((o) => o.at === ':root' && o.n === undefined);
-  const style = { ...((root?.style as Record<string, string> | undefined) ?? {}), ...vars };
-  if (root) root.style = style;
-  else list.push({ at: ':root', style });
-  return list;
-}
-
 /**
  * Where a thing of the library with a shape of its own (a sticker, a line of words) goes on the picture when put in:
  * in its middle (a line below, `low`, near the bottom), `fit` of the picture's height (a third by default), as wide as
@@ -634,3 +579,6 @@ export function libraryBox(item: Pick<LibraryItem, 'w' | 'h' | 'fit' | 'low'> | 
   const y = item.low ? Math.round(stage.h * 0.84 - h / 2) : Math.round((stage.h - h) / 2);
   return { x: Math.round((stage.w - w) / 2), y, w, h };
 }
+
+/** A thing of the library that moves a clip (its motion, which a clip takes), not one listed among the library's own. */
+export const isClipMotion = (item: { kind: string; place?: string | undefined }): boolean => item.kind === 'motion' && item.place !== 'cut';

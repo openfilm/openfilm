@@ -1,0 +1,83 @@
+/* the bell at the account's right, at the sidebar's foot */
+.bell { position: relative; display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--text-muted); outline: none; }
+.bell:hover, .bell[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.bell:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.bellDot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border: 1.5px solid var(--bg-titlebar); border-radius: 50%; background: #ff3b5c; box-sizing: content-box; }
+
+/* the panel against the sidebar (no gap: it covers the sidebar's edge), its foot on the bell's line; one height for
+   every tab (set where it is placed), so nothing moves as the tabs change. Measured from Manus's: 400 wide, 16 in, the
+   title at 20, the tabs words on a 31 pill, the things told under hair lines. */
+.panel {
+  position: fixed;
+  z-index: 10060;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  border: 1px solid var(--overlay-line);
+  border-radius: 14px;
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-lg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel { animation: rise 140ms ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+}
+.head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 12px 12px 0 16px; }
+.head h2 { margin: 0; color: var(--text); font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.allRead { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text-muted); }
+.allRead:hover { background: var(--bg-hover); color: var(--text); }
+.allRead:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+/* the tabs: words, the one shown on a raised pill */
+.tabs { display: flex; flex: none; padding: 8px 16px 6px; }
+.tabs button { height: 31px; padding: 0 15px; border-radius: 8px; color: var(--text-muted); font-size: 14px; font-weight: 500; transition: background-color 120ms ease, color 120ms ease; }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected='true'] { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.tabs button:focus-visible, .item:focus-visible, .news:focus-visible, .restart:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+/* the list fills what is left and scrolls */
+.list { position: relative; min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 12px; }
+.list ol { margin: 0; padding: 0; list-style: none; }
+.list li + li { border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
+/* nothing here: a bell and 暂无通知, in the middle */
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; padding: 0 32px 72px; color: var(--text-muted); text-align: center; }
+.empty p { max-width: 280px; margin: 0; font-size: 15px; line-height: 1.5; }
+/* read for the first time: the rows' shape, breathing */
+.ghost { display: flex; align-items: flex-start; gap: 12px; padding: 16px 0; }
+.ghost i { flex: none; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ghost span { display: flex; flex: 1; flex-direction: column; gap: 8px; padding-top: 4px; }
+.ghost b { display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ghost b + b { width: 40%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ghosts { animation: breathe 1.2s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
+}
+
+/* one thing told: who or what (a face, a mark), what happened, when; a dot while unread */
+.item { display: flex; align-items: flex-start; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 16px 8px; border-radius: 10px; text-align: start; }
+button.item:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.face, .mark { display: grid; flex: none; place-items: center; width: 34px; height: 34px; overflow: hidden; border-radius: 50%; }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.letter { display: grid; place-items: center; width: 100%; height: 100%; color: #fff; font-size: 13px; font-weight: 650; }
+.mark { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.mark[data-tone='good'] { color: var(--ok); }
+.mark[data-tone='bad'] { color: var(--err); }
+.words { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.line { color: var(--text); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.line b { font-weight: 600; }
+.excerpt { display: -webkit-box; overflow: hidden; color: var(--text-muted); font-size: 14px; line-height: 20px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.when { color: var(--text-muted); font-size: 13px; line-height: 18px; }
+.dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: #0d99ff; }
+.restart { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 28px; margin-top: 5px; padding: 0 12px; border-radius: 8px; background: var(--text); color: var(--bg-panel); font-size: 12.5px; font-weight: 600; }
+.restart:hover { opacity: .88; }
+.restart:disabled { opacity: .5; }
+
+/* OpenFilm's news, as an announcement: its title, its words, its picture, its day (as Manus's: 15 / 14, 8 between the
+   title and the words, the picture 16 under them, the day 12 under it) */
+.news { display: flex; flex-direction: column; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 16px 8px; border-radius: 10px; text-align: start; }
+.news:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.newsHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.newsHead b { color: var(--text); font-size: 15px; font-weight: 600; line-height: 20px; }
+.newsText { color: var(--text-muted); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.newsImage { display: block; width: 100%; aspect-ratio: 16 / 9; margin-top: 8px; border-radius: 12px; object-fit: cover; background: var(--bg-field); }
+.news .when { margin-top: 4px; font-size: 14px; line-height: 20px; }

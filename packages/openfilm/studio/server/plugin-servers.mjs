@@ -19,16 +19,24 @@
  *   id, folder               the plugin's id, and its folder
  *   project(id)              a project by its id: { id, name, path }; 404 when there is none, 410 when its folder is gone
  *   inside(root, rel)        the absolute path of a project's file, to write it (files.mjs): refused (400) when it is
- *                            outside the project or in its `.film/`
+ *                            outside the project or in its `.openfilm/`
  *   readable(root, rel)      the same, to read it: a linked file is followed to where it is kept
  *   emit(root, data)         told to the pages showing the project at `root`, as `{ type: 'plugin', plugin: id, data }`
+ *   projectCoverChanged(id)  tell open Studio pages to read a project's cover again
+ *   exampleFolder(id)        an example film's folder (the Community's), fetched when it is not here yet
  *                            on its stream of events (the editor's lib/plugin-api `events`)
  *   prefs()                  Studio's preferences (prefs.mjs), to read
+ *   translator(root)         words put in another language by the person's own agent, else the service set for it
+ *                            (get.mjs subtitleTranslator); null when there is none
+ *   folderOf(project)        where a project's files are served for its pages (its `{ id, path }`; pages.mjs)
+ *   open(file)               a file opened in the app the computer opens it with
+ *   transcriber()            what is said in a sound written down, by the speech service set (get.mjs
+ *                            subtitleTranscriber)
  *   log.info|warn|error      Studio's log, the plugin's id first; an error is kept with Studio's problems too
  *   HttpError, json, readJson   http.mjs: a thrown HttpError(status, message) is answered as `{ error }` with its status
  *
- * It returns its routes: `'METHOD /path'` → a handler, the path's `:name` parts given as `params.name` (decoded). A
- * handler gets `{ req, res, params, url }`, and answers itself or returns what is answered as JSON. A route that is
+ * It returns its routes: `'METHOD /path'` → a handler, the path's `:name` parts given as `params.name` (decoded), and a
+ * last part `*` any number of parts more, none too, given as `params['*']` (joined by `/`). A handler gets `{ req, res, params, url }`, and answers itself or returns what is answered as JSON. A route that is
  * not there is 404. The editor's page calls them with lib/plugin-api.
  *
  * Every route needs the key, as every `/api/` route does (server.mjs authorize), and is answered only while the
@@ -45,6 +53,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
+import { loadedServer } from './plugin-hooks.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { inside, readable } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
@@ -62,7 +71,13 @@ export const PLUGIN_SERVER = 'server.mjs';
  *   project: (id: string) => Promise<{ id: string, name: string, path: string }>,
  *   inside: typeof inside, readable: typeof readable,
  *   emit: (root: string, data: unknown) => void,
+ *   projectCoverChanged: (id: string) => void,
+ *   exampleFolder: (id: string) => Promise<string>,
  *   prefs: typeof readPrefs,
+ *   translator: (root: string) => ReturnType<typeof import('./get.mjs').subtitleTranslator>,
+ *   transcriber: typeof import('./get.mjs').subtitleTranscriber,
+ *   folderOf: (project: { id: string, path: string }) => string,
+ *   open: (file: string) => void,
  *   log: { info: (...said: unknown[]) => void, warn: (...said: unknown[]) => void, error: (...said: unknown[]) => void },
  *   HttpError: typeof HttpError, json: typeof json, readJson: typeof readJson,
  * }} PluginStudio
@@ -91,9 +106,14 @@ function routesOf(id, routes) {
 
 /**
  * Studio's side of its plugins' server code. `emit`: tell the pages showing a project (server.mjs, its watchers).
- * @param {{ emit: (root: string, event: import('./watch.mjs').FolderEvent) => void }} o
+ * `translator`, `transcriber`: the person's agent and services, as Studio's own subtitles use them (get.mjs).
+ * @param {{
+ *   emit: (root: string, event: import('./watch.mjs').FolderEvent) => void, exampleFolder: (id: string) => Promise<string>,
+ *   projectCoverChanged: PluginStudio['projectCoverChanged'], translator: PluginStudio['translator'], transcriber: PluginStudio['transcriber'],
+ *   folderOf: PluginStudio['folderOf'], open: PluginStudio['open'],
+ * }} o
  */
-export function createPluginServers({ emit }) {
+export function createPluginServers({ emit, exampleFolder, projectCoverChanged, translator, transcriber, folderOf, open }) {
   /** each plugin's routes, once its default export was called (null: it brings no server code) */
   /** @type {Map<string, Promise<PluginRoute[] | null>>} */
   const loaded = new Map();
@@ -110,7 +130,9 @@ export function createPluginServers({ emit }) {
       },
       inside, readable,
       emit: (root, data) => emit(root, { type: 'plugin', plugin: id, data }),
+      exampleFolder, projectCoverChanged,
       prefs: readPrefs,
+      translator, transcriber, folderOf, open,
       log: {
         info: (...words) => console.log(...said(words)),
         warn: (...words) => console.warn(...said(words)),
@@ -130,6 +152,7 @@ export function createPluginServers({ emit }) {
       const file = join(pluginsDir(), id, PLUGIN_SERVER);
       routes = !existsSync(file) ? Promise.resolve(null) : import(pathToFileURL(file).href).then(async (module) => {
         if (typeof module.default !== 'function') throw new Error(`its ${PLUGIN_SERVER} has no default export to call`);
+        loadedServer(file, module);
         return routesOf(id, await module.default(studioFor(id)));
       });
       /* one that did not load is tried again on the next request, saying why each time */
@@ -142,20 +165,23 @@ export function createPluginServers({ emit }) {
   return {
     /**
      * Answer `/api/plugins/<id>/<parts…>`: the route of a plugin that is on, else 404.
-     * @param {Req} req @param {Res} res @param {string} id @param {string[]} parts @param {URL} url
+     * `always`: answered whether or not it is on (a route the edit itself uses: server.mjs says which).
+     * @param {Req} req @param {Res} res @param {string} id @param {string[]} parts @param {URL} url @param {{ always?: boolean }} [how]
      */
-    async route(req, res, id, parts, url) {
-      if (!pluginStates().some((p) => p.id === id && p.on)) throw new HttpError(404, 'no such API');
+    async route(req, res, id, parts, url, { always = false } = {}) {
+      if (!always && !pluginStates().some((p) => p.id === id && p.on)) throw new HttpError(404, 'no such API');
       let routes;
       /* a 500, which Studio's log keeps (server.mjs) */
       try { routes = await load(id); } catch (e) {
         throw new HttpError(500, `The ${id} plugin's server code did not load: ${e instanceof Error ? e.message : String(e)}`);
       }
       for (const { method, path, handler } of routes ?? []) {
-        if (method !== req.method || path.length !== parts.length) continue;
+        const rest = path.at(-1) === '*';
+        if (method !== req.method || (rest ? parts.length < path.length - 1 : path.length !== parts.length)) continue;
         /** @type {Record<string, string>} */
         const params = {};
-        const fits = path.every((p, i) => {
+        if (rest) params['*'] = parts.slice(path.length - 1).join('/');
+        const fits = (rest ? path.slice(0, -1) : path).every((p, i) => {
           if (!p.startsWith(':')) return p === parts[i];
           params[p.slice(1)] = parts[i];
           return parts[i] !== '';

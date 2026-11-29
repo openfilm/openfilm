@@ -68,9 +68,9 @@ test('families from faces: weights in a range, italics, a family whose files are
 
 test('a project\'s fonts are read again only for files that changed', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-fonts-'));
-  mkdirSync(join(root, '.film'));
+  mkdirSync(join(root, '.openfilm'));
   mkdirSync(join(root, 'node_modules'));
-  writeFileSync(join(root, '.film', 'x.css'), '@font-face { font-family: Tool; src: url(t.ttf) }');
+  writeFileSync(join(root, '.openfilm', 'x.css'), '@font-face { font-family: Tool; src: url(t.ttf) }');
   writeFileSync(join(root, 'node_modules', 'x.css'), '@font-face { font-family: Dep; src: url(t.ttf) }');
   writeFileSync(join(root, 'page.html'), '<style>@font-face { font-family: One; src: url(one.ttf) }</style>');
   assert.deepEqual((await projectFonts(root)).fonts.map((f) => f.family), ['One'], 'hidden folders and node_modules are not the project\'s');

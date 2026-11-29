@@ -14,8 +14,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FILM_FILE } from '../../src/film-doc.mjs';
+import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
+import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
@@ -39,6 +40,20 @@ const SEGMENT = /^[^\u0000-\u001f\u007f*?[\]\\]+$/;
  *   known only from the repository's refs, see resolveRef); null: the whole repository, its default branch. `github`:
  *   its owner and name on GitHub, fetched over https (fetch-github.mjs); none: through git.
  */
+
+/**
+ * Said to the Community that this account made a film its own (做同款): its page counts each account once. Nothing
+ * signed out, and nothing said when the service does not answer: the project is the person's either way. The sharing
+ * module is loaded here, when it is needed, not with this one: it reaches the providers, whose local one reads
+ * src/local-models.mjs as it loads, and that reads the library, which reads this through src/skills.mjs.
+ * @param {{ owner: string, name: string }} film
+ */
+async function remixed(film) {
+  const { accountKey, ask } = await import('./community-share.mjs');
+  const key = await accountKey().catch(() => null);
+  if (!key) return;
+  await ask('PUT', `/v1/community/remixes?id=${encodeURIComponent(`example:${film.owner}/${film.name}`)}`, { key, timeoutMs: 15_000 }).catch(() => {});
+}
 
 /**
  * What a pasted address points at. A repository (`https://github.com/owner/repo`, `.git` or not), or a folder in one
@@ -231,7 +246,7 @@ export async function cloneInto({ cloneUrl, ref, folder, dir, signal, onLine }) 
  * @param {{ library: string, onProgress?: (p: FetchProgress) => void, signal?: AbortSignal, maxBytes?: number, timeoutMs?: number,
  *   hosts?: import('./fetch-github.mjs').GitHubHosts, skill?: boolean }} options
  */
-export async function fetchFilm(source, { library, onProgress = () => {}, signal, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS, hosts, skill = false }) {
+export async function fetchProject(source, { library, onProgress = () => {}, signal, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS, hosts, skill = false }) {
   try { requireOutsideInstallation(library); }
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const where = source.host === 'github' ? 'GitHub' : 'GitLab';
@@ -253,11 +268,14 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
   };
   waited();
 
-  /** what was fetched is not what was asked for: no film.html, or no SKILL.md */
+  /* a project is a folder holding a file one of the plugins opens (film.html for the edit, src/project-folder.mjs) */
+  const marks = projectMarks();
+  /** what was fetched is not what was asked for: none of those, or no SKILL.md */
   const notThere = (/** @type {string[]} */ folder) => {
     const place = folder.length ? `“${folder.join('/')}”` : 'that repository';
-    return skill ? new FetchError(`There is no ${SKILL_FILE} in ${place}: it is not a skill.`, 422, 'no-skill')
-      : new FetchError(`There is no film.html in ${place}: it is not an OpenFilm film.`, 422, 'no-film');
+    const named = marks.filter((mark) => !mark.startsWith('.'));
+    return skill ? new FetchError(`There is no ${SKILL_FILE} or plugin.json in ${place}: it is not a skill or a plugin.`, 422, 'no-skill')
+      : new FetchError(`There is no ${named.length ? named.join(' or ') : 'file OpenFilm opens'} in ${place}: it is not an OpenFilm project.`, 422, 'not-a-project');
   };
   const tooBig = () => new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
   /** @type {FetchProgress} */
@@ -274,11 +292,13 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
   await mkdir(library, { recursive: true });
   const work = join(library, `.fetching-${randomBytes(6).toString('hex')}`);
 
-  /** Over https: the list of files and their sizes first, so nothing is downloaded for a folder that is not a film. */
+  /** Over https: the list of files and their sizes first, so nothing is downloaded for a folder that is not a project. */
   const overHttp = async (/** @type {{ owner: string, repo: string }} */ at) => {
     const { commit, folder } = await resolveCommit(at, source.tree, source.blob, { signal: control.signal, hosts });
     const files = await listFiles(at, commit, folder, { signal: control.signal, hosts });
-    const fits = skill ? files.some((file) => file.path === SKILL_FILE || file.path.endsWith(`/${SKILL_FILE}`)) : files.some((file) => file.path === FILM_FILE);
+    /* a skill (a SKILL.md, anywhere in it) or a plugin (its manifest: plugin.json, or a Claude Code or Codex one) */
+    const manifest = (/** @type {string} */ path) => /(^|\/)(?:\.(?:claude|codex)-plugin\/)?plugin\.json$/.test(path);
+    const fits = skill ? files.some((file) => file.path === SKILL_FILE || file.path.endsWith(`/${SKILL_FILE}`) || manifest(file.path)) : files.some((file) => marks.includes(file.path));
     if (!fits) throw notThere(folder);
     const total = files.reduce((sum, file) => sum + file.size, 0);
     if (total > maxBytes) throw tooBig();
@@ -327,7 +347,7 @@ export async function fetchFilm(source, { library, onProgress = () => {}, signal
     const from = join(clone, ...folder);
     const kind = await stat(from).catch(() => null);
     if (!kind?.isDirectory()) throw new FetchError(`There is no folder “${folder.join('/')}” in that repository.`, 404, 'no-folder');
-    if (skill ? !holdsSkills(from) : !existsSync(join(from, FILM_FILE))) throw notThere(folder);
+    if (skill ? !holdsSkills(from) : !marks.some((mark) => existsSync(join(from, mark)))) throw notThere(folder);
     /* the copy is the person's own: no history of where it came from, no remote */
     await rm(join(from, '.git'), { recursive: true, force: true });
     return { from, folder };
@@ -379,19 +399,24 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
   return {
     /** Start fetching `url` (refused at once when it is not an address Studio fetches). */
     start(/** @type {unknown} */ url) {
-      const source = parseRepoUrl(url);
+      /* a film shared in the Community from OpenFilm is in no repository: OpenFilm's service has its files (fetch-hosted.mjs) */
+      const hosted = parseHosted(url);
+      const source = hosted ? null : parseRepoUrl(url);
       const id = randomBytes(8).toString('base64url');
       const control = new AbortController();
-      const label = [source.web.replace(/^https:\/\/[^/]+\//, ''), ...(source.tree ?? []).slice(1)].join(' / ');
+      const label = hosted ? `${hosted.owner} / ${hosted.name}` : source ? [source.web.replace(/^https:\/\/[^/]+\//, ''), ...(source.tree ?? []).slice(1)].join(' / ') : '';
       /** @type {FetchJob} */
       const job = { id, url: String(url).trim(), label, state: 'running', phase: 'lookup', percent: null, bytes: 0, total: null };
       jobs.set(id, { job, control });
-      void fetchFilm(source, {
-        library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
-        onProgress: (p) => Object.assign(job, p),
-      })
+      const fetched = hosted
+        ? fetchHostedProject(hosted, { library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
+        : fetchProject(/** @type {RepoSource} */ (source), {
+          library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
+          onProgress: (p) => Object.assign(job, p),
+        });
+      void fetched
         .then(open)
-        .then((project) => Object.assign(job, { state: 'done', project }))
+        .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
         .catch((e) => Object.assign(job, { state: 'failed', error: e instanceof Error ? e.message : String(e), code: e instanceof FetchError ? e.code : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };

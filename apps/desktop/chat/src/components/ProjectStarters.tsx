@@ -7,7 +7,8 @@
  * what was added). A click opens it, as the button does.
  */
 import React from 'react';
-import { LibraryBig, Shapes } from 'lucide-react';
+import { Shapes } from 'lucide-react';
+import { AssetsIcon } from './ConversationSessionBar';
 import { useT } from '@/i18n';
 import { app } from '../app-bridge';
 
@@ -16,7 +17,7 @@ export function ProjectStarters() {
   /* the Community first, the library after: as the person reads left to right */
   const cards = [
     ...(app.showExamples ? [{ id: 'community', icon: <Shapes size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.communityName'), note: t('starter.communityNote'), open: () => app.showExamples?.({ kind: 'plugins' }) }] : []),
-    { id: 'library', icon: <LibraryBig size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.libraryName'), note: t('starter.libraryNote'), open: () => app.setAssetsOpen(true) },
+    { id: 'library', icon: <AssetsIcon size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.libraryName'), note: t('starter.libraryNote'), open: () => app.setAssetsOpen(true) },
   ];
   return (
     <div className="mx-auto flex w-full max-w-[360px] flex-col items-center py-2 text-center" data-project-starters="">

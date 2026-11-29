@@ -1,3 +1,139 @@
+.header {
+  /* the corner (shell/top-bar): room for the window's controls (macOS), the sidebar's button, then, while the sidebar
+     is put away, the steps back and on (three 26 px buttons, 2 px apart) */
+  --corner-inset: calc(var(--titlebar-logo-x) + 6px);
+  --corner-width: calc(var(--corner-inset) + 82px);
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 61;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  padding-inline-end: var(--titlebar-right-x);
+  background: var(--bg-titlebar);
+  border-bottom: 1px solid var(--frame-line);
+}
+/* macOS draws the window's 1px outline over the bar's top: what is in the bar is on the middle of the 34px between that
+   outline and the bar's line, as the window's controls are (lib/workspaces DESKTOP_TITLEBAR_HEIGHT) */
+:global([data-host-titlebar-inset='controls']) .header { padding-top: 1px; }
+.chatHeader, .editorHeader, .sidebarCorner { display: flex; align-items: center; min-width: 0; }
+.chatHeader { position: relative; flex: none; padding-right: 6px; max-width: calc(100% - 174px); }
+.chatHeader[data-edge]::after {
+  position: absolute;
+  content: '';
+  z-index: 1;
+  inset-block: 0;
+  right: var(--edge-offset, 0px);
+  width: 1px;
+  background: var(--desktop-frame-line, var(--frame-line));
+  pointer-events: none;
+}
+.chatHeader[data-edge='outer'] { --edge-offset: -1px; }
+.header[data-nav-first]:not([data-sidebar-docked]) { padding-left: var(--corner-width); }
+.header[data-chat-right] { padding-inline-end: 0; }
+.header[data-chat-right] .chatHeader { order: 1; padding-inline-end: var(--titlebar-right-x); }
+.header[data-chat-right] .chatHeader[data-edge]::after { left: var(--edge-offset, 0px); right: auto; }
+.editorHeader { flex: 1; gap: 4px; padding-inline-end: 6px; }
+/* With the chat and sidebar closed, separate the first workbench tab from the navigation controls. */
+.header:not([data-sidebar-docked], :has(> .chatHeader)) .editorHeader > [data-workbench-tabs] {
+  border-inline-start: 1px solid var(--frame-line);
+}
+.header[data-editor-hidden] .chatHeader { flex: 1; max-width: none; }
+.header[data-editor-hidden] .editorHeader { display: none; }
+/* docked, the steps are at the sidebar's top right: the corner is the window's controls and the sidebar's button */
+.header[data-sidebar-docked] { --corner-width: calc(var(--corner-inset) + 26px); }
+/* full screen (no window controls at the left; Windows too): the docked sidebar's button 13 px from its left */
+:global([data-host-titlebar-inset='none']) .header[data-sidebar-docked] { --corner-inset: 13px; }
+.windowInset { flex: none; width: var(--corner-inset); align-self: stretch; }
+.sidebarCorner { position: absolute; inset: 0 auto 0 0; z-index: 2; -webkit-app-region: no-drag; app-region: no-drag; }
+/* placed from the bar's top, not its padding: under macOS's 1px outline, as the bar's own content is (padding-top
+   above), so the sidebar's button and the steps are on the middle the page's title and the window's controls are on */
+:global([data-host-titlebar-inset='controls']) .sidebarCorner { top: 1px; }
+.cornerHole { position: absolute; inset: 0 auto 0 0; width: var(--corner-width); pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
+/* the steps back and on (components/SidePage SideSteps): right of the sidebar's button, or at the docked sidebar's top
+   right (placed where they are drawn) */
+.steps { position: absolute; inset-block: 0; left: calc(var(--corner-inset) + 28px); display: flex; align-items: center; gap: 2px; }
+/* as the corner's hole, over the docked sidebar's steps: the sidebar's top drags the window, they do not */
+.stepsHole { position: absolute; inset-block: 0; width: 54px; pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
+.sidebarDrag { position: absolute; inset: 0 0 auto; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
+.cornerButton {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--text);
+}
+.cornerButton:is(:hover, :focus-visible) { background: var(--bg-hover); }
+.cornerButton:active { background: var(--bg-pressed); }
+.cornerIcon {
+  position: relative;
+  width: 16px;
+  height: 13px;
+  border: 1.25px solid currentColor;
+  pointer-events: none;
+  border-radius: 3px;
+}
+.cornerIcon::before {
+  content: '';
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: 1.25px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.cornerButton[aria-expanded='true'] .cornerIcon::before { width: 3px; }
+.cornerButton:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.cornerButton:disabled { opacity: .45; }
+/* The conversation's title at the left of its strip, clear of the window's controls and the sidebar button when the
+   strip starts at the window's edge; its menu at the right. */
+.chatTitle {
+  --title-start: 12px;
+  position: absolute;
+  inset-block: 0;
+  inset-inline: var(--title-start) 10px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  pointer-events: none;
+}
+.header:not([data-sidebar-docked]):not([data-nav-first]) .chatTitle { --title-start: calc(var(--corner-width) + 6px); }
+.header[data-chat-right] .chatTitle { inset-inline-end: max(10px, var(--titlebar-right-x)); }
+.chatTitle > * { min-width: 0; max-width: 100%; pointer-events: auto; }
+/* where the chat puts its title and its menu (lib/host conversations.setTitleSlot) */
+.titleSlot { display: flex; flex: 1; align-items: center; }
+/* a sidebar page (the projects, the Community) in place of the chat and the editor: the bar keeps only its corner */
+.header[data-side-page] :is(.chatHeader, .editorHeader) { display: none; }
+/* and no bar of its own: the page runs to the window's top and drags the window itself (components/SidePage), so the
+   header keeps to its corner (the docked sidebar's width, set where it is drawn) and is not over the page's own bar */
+.header[data-side-page] { right: auto; width: var(--corner-width); background: transparent; border-bottom-color: transparent; }
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 100vw;
+  background: var(--bg-titlebar);
+  border-right: 1px solid var(--frame-line);
+  box-shadow: 8px 0 24px -12px rgba(0, 0, 0, .45);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.sidebar[data-docked] { box-shadow: none; }
+/* the docked sidebar's edge (components/SidebarEdge): 7 px to catch; as the workspace's other seams, nothing lights up
+   when it is pointed at or dragged, only a line in the accent while the keyboard is on it */
+.sidebarEdge { position: absolute; right: -4px; bottom: 0; z-index: 3; width: 7px; cursor: col-resize; outline: none; touch-action: none; }
+.sidebarEdge::after { content: ''; position: absolute; inset: 0 3px 0 2px; background: transparent; }
+.sidebarEdge:focus-visible::after { background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar:not([data-docked]) { animation: revealSidebar 120ms ease-out; }
+  @keyframes revealSidebar { from { opacity: .7; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
+}
 .windowSpace { align-self:stretch; flex-shrink:0; border-right:1px solid var(--border-strong); margin-right:2px; }
 :global([data-host-titlebar-inset='none']) .windowSpace { display:none; }
 .system { display:flex; align-items:center; justify-content:center; align-self:stretch; flex-shrink:0; width:34px; border-right:1px solid var(--border-strong); margin-right:0; }

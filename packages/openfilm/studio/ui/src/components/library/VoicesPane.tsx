@@ -9,7 +9,7 @@
 import React from 'react';
 import { AudioLines, Loader2, Pause, Play, Plus, RotateCw, Square, Star, Trash2 } from 'lucide-react';
 import { useLanguage, useT, type Language } from '@/i18n';
-import { studioHost } from '@/lib/host';
+import { chat } from '@/studio';
 import { toggleFavorite, askHere, useLibraryHere, type HereState } from '@/lib/library';
 import { ADD_COLOR, ADD_HOVER, DownloadBadge, FOOT_ROOM, MiniPlayer, PANEL_ROUND, ROUND, type Player } from './AudioList';
 import { Empty } from './icons';
@@ -108,7 +108,8 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
     if (!service) return;
     /* not connected yet: where to connect it */
     if (!accessOf(v)) { if (!isPrivateVoice(v) || !v.available) onServices(); return; }
-    if (studioHost?.refer) studioHost.refer(voiceRef(v, service, accessOf(v)));
+    const refer = chat.refer;
+    if (refer) refer(voiceRef(v, service, accessOf(v)));
     else void navigator.clipboard?.writeText(v.id);
   };
   const onKey = (e: React.KeyboardEvent) => {
@@ -188,7 +189,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
           </button>
         ) : null}
       </div>
-      {choosing ? <PairPicker voices={(library?.voices ?? []).filter((v) => !v.pair && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
+      {choosing ? <PairPicker voices={(library?.voices ?? []).filter((v) => !v.pair && v.dialogue !== false && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
         onClose={() => setChoosing(false)} onPick={(pair) => { setChoosing(false); player.pause(); setSpeaking(pair); }} /> : null}
       <MiniPlayer target={previewBar} player={player} name={player.item?.voice.name ?? ''} />
       {speaking && speak && accessOf(speaking) ? (

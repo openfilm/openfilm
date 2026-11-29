@@ -1,0 +1,58 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "azure",
+  "description": "Microsoft's cloud. Azure AI Speech speaks hundreds of natural voices across more than a hundred languages.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/azure",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 114,
+      "title": {
+        "en": "Microsoft Azure",
+        "zh-CN": "Microsoft Azure",
+        "ja": "Microsoft Azure",
+        "ko": "Microsoft Azure",
+        "es": "Microsoft Azure"
+      },
+      "summary": {
+        "en": "Microsoft's cloud. Azure AI Speech speaks hundreds of natural voices across more than a hundred languages.",
+        "zh-CN": "微软的云服务。Azure AI Speech 提供数百种自然音色，覆盖一百多种语言。",
+        "ja": "Microsoft のクラウド。Azure AI Speech は百以上の言語で数百の自然な音声を話します。",
+        "ko": "Microsoft의 클라우드입니다. Azure AI Speech는 100개가 넘는 언어로 수백 가지 자연스러운 음성을 제공합니다.",
+        "es": "La nube de Microsoft. Azure AI Speech habla con cientos de voces naturales en más de cien idiomas."
+      },
+      "about": "Microsoft Azure, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Microsoft Azure",
+        "verbs": [
+          "voice",
+          "tts"
+        ],
+        "models": {},
+        "key": {
+          "env": "AZURE_SPEECH_KEY",
+          "hosts": [
+            "*.tts.speech.microsoft.com"
+          ],
+          "urls": [
+            "OPENFILM_AZURE_URL"
+          ],
+          "shape": "^(?<region>[a-z0-9]+):(?<key>.{8,})$",
+          "flags": "i"
+        },
+        "links": {
+          "keys": "https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/SpeechServices",
+          "billing": "https://portal.azure.com/#view/Microsoft_Azure_CostManagement/Menu/~/overview",
+          "pricing": "https://azure.microsoft.com/pricing/details/speech/"
+        },
+        "site": "azure.microsoft.com"
+      }
+    }
+  }
+}

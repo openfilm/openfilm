@@ -63,7 +63,7 @@ yourself.
 
 ### Installation
 
-**Desktop app.** [Download it for macOS or Windows](https://github.com/openfilm/openfilm/releases/latest). Everything
+**Desktop app.** [Download it for macOS or Windows](https://openfilm.dev/). Everything
 you need comes with it, down to a built-in agent, and it works with Claude Code or Codex if you already use them.
 
 **Your own coding agent.** Add the skill (needs Node 22.2+ and ffmpeg), then ask for a film:
@@ -73,6 +73,17 @@ npx skills add openfilm/openfilm
 ```
 
 > Make a 20-second launch video for my CLI, with music.
+
+### Install as an agent plugin
+
+From [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) (OpenFilm skills):
+
+```bash
+codex plugin marketplace add openfilm/openfilm
+codex plugin add openfilm@openfilm
+```
+
+Claude Code: `/plugin marketplace add openfilm/openfilm`, then `/plugin install openfilm`.
 
 ### Editors
 
@@ -104,9 +115,9 @@ The Community is an open standard for everything you can add to OpenFilm, and an
 - **Examples** are complete projects to learn from and remix.
 
 Each is a plain folder. Add one from the Community window in OpenFilm, or build your own:
-[make a plugin](packages/openfilm/plugins/README.md), [write a skill](https://github.com/openfilm/community/blob/main/SPEC.md),
-[share assets](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), or share a finished film as an
-example, then list it in [openfilm/community](https://github.com/openfilm/community).
+[make a plugin](plugins/README.md) or [write a skill](https://openfilm.dev/docs/community/skills/), then
+share it, your assets or a finished film from OpenFilm's Community page; OpenFilm's reviewers read it before it is
+listed ([how sharing works](https://openfilm.dev/docs/community/)).
 
 ### How it works
 
@@ -138,7 +149,7 @@ window.film = {
 
 **Your changes stay yours.** When you change something inside a shot by hand, such as its text, color, position or
 size, OpenFilm saves it in the clip's `overrides` rather than in the page's code. The agent can rewrite the page and
-your changes still apply. The full format is in [SPEC.md](packages/openfilm/SPEC.md).
+your changes still apply. The full format is in [SPEC.md](plugins/film/SPEC.md).
 
 ### Contributing
 

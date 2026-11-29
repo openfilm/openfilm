@@ -1,4 +1,4 @@
-/** Version history: a date-ordered list, the selected version's film, and the files it changed. */
+/** Version history: a date-ordered list, the selected version as the workbenches show it, and the files it changed. */
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -7,7 +7,7 @@ import {
   ChevronRight,
   Clock3,
   File,
-  Film,
+  FolderOpen,
   History,
   ListFilter,
   ListChecks,
@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { api } from '@/api';
 import {
   filterHistoryVersions,
   HISTORY_VERSION_TYPES,
@@ -36,10 +37,11 @@ import {
 import { Card, CardActions, CardButton } from './Card';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE } from './dialog-chrome';
 import { Tooltip } from './Tooltip';
-import { VersionVideoPreview } from './VersionVideoPreview';
+import { usePart } from '@/studio/parts';
 import type { ProjectHistory } from './use-project-history';
 import { recycleRefusalOf, recycleWhyWords } from '@/lib/recycle';
 import type { Kept } from '@/lib/project-history';
+import { SettingsSwitch } from './settings/ui';
 
 type Translate = (key: string) => string;
 type Dialog = { kind: 'save' } | { kind: 'discard' } | { kind: 'restore' | 'copy'; version: Version } | { kind: 'delete'; commits: string[] };
@@ -95,9 +97,14 @@ export function ProjectHistoryControls({
   onClose: () => void;
   onOpenProject: (id: string) => void;
 }) {
+  /* a version shown as it plays, as the plugin that plays the project's work draws it (studio/parts `history.preview`) */
+  const VersionPreview = usePart('history.preview');
   const t = useT();
   const language = useLanguage();
   const { state, busy, progress, refresh } = history;
+  const [autoVersions, setAutoVersions] = React.useState<boolean | null>(null);
+  const [savingAutoVersions, setSavingAutoVersions] = React.useState(false);
+  const [autoVersionsError, setAutoVersionsError] = React.useState(false);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [deletedView, setDeletedView] = React.useState(false);
   const [deletedState, setDeletedState] = React.useState<HistoryState | null>(null);
@@ -136,7 +143,7 @@ export function ProjectHistoryControls({
   const selectedVersion = all.find((v) => v.commit === selected) ?? null;
   const working = !selectedVersion;
   const isHead = selectedVersion?.commit === status?.head;
-  const shownTypes = typeOverride ?? new Set(HISTORY_VERSION_TYPES.filter((type) => type !== 'auto'));
+  const shownTypes = typeOverride ?? new Set(HISTORY_VERSION_TYPES.filter((type) => type !== 'auto' || autoVersions));
   const filtersActive = shownTypes.size !== HISTORY_VERSION_TYPES.length || namedOnly;
   const dates = React.useMemo(
     () => ({
@@ -223,6 +230,21 @@ export function ProjectHistoryControls({
     if (open) void refresh();
   }, [open, refresh]);
   React.useEffect(() => {
+    if (!open || savingAutoVersions) return;
+    let live = true;
+    void api.prefs().then((prefs) => { if (live) setAutoVersions(prefs.autoVersions); }, () => {
+      if (live) setAutoVersionsError(true);
+    });
+    return () => { live = false; };
+  }, [open, savingAutoVersions]);
+  const changeAutoVersions = async (enabled: boolean) => {
+    setSavingAutoVersions(true);
+    setAutoVersionsError(false);
+    try { setAutoVersions((await api.setPrefs({ autoVersions: enabled })).autoVersions); }
+    catch { setAutoVersionsError(true); }
+    finally { setSavingAutoVersions(false); }
+  };
+  React.useEffect(() => {
     setSelected(null);
     setDeletedView(false);
     setDeletedState(null);
@@ -235,6 +257,7 @@ export function ProjectHistoryControls({
     setFiltersOpen(false);
     setDialog(null);
     setNotice(null);
+    setAutoVersionsError(false);
   }, [open, projectId]);
   React.useEffect(() => {
     if (!open) return;
@@ -319,12 +342,12 @@ export function ProjectHistoryControls({
   };
   const restore = async (v: Version, saveFirst: boolean) => {
     setDialog(null);
-    /* film.html missing: there is nothing to save (a version without it would be empty), and only film.html comes
-       back from the version: the other files, an agent's work among them, stay as they are. Back meanwhile
-       ('dirty'): asked again, as a whole version */
-    if (status?.filmMissing) {
-      const result = await history.restoreFilm(v.commit);
-      if (result.ok) { setSelected(v.commit); setNotice(t('versions.filmRestored')); }
+    /* a file a plugin needs lost (`lost`): there is nothing to save (a version without it would be empty), and only
+       that file comes back from the version: the other files, an agent's work among them, stay as they are. Back
+       meanwhile ('dirty'): asked again, as a whole version */
+    if (status?.lost?.length) {
+      const result = await history.restoreLost(v.commit);
+      if (result.ok) { setSelected(v.commit); setNotice(t('versions.lostRestored').replace('{files}', status.lost.join(', '))); }
       else if (result.code === 'dirty') setDialog({ kind: 'restore', version: v });
       return;
     }
@@ -389,7 +412,8 @@ export function ProjectHistoryControls({
     ? t('versions.discardBody')
     : dialog.kind === 'delete'
     ? t('versions.deleteBody')
-    : t(status?.filmMissing ? 'versions.restoreMissingFilmBody' : changes ? 'versions.saveRestoreBody' : 'versions.restoreBody');
+    : status?.lost?.length ? t('versions.restoreLostBody').replace('{files}', status.lost.join(', '))
+    : t(changes ? 'versions.saveRestoreBody' : 'versions.restoreBody');
   let previousDay = '';
   return (
     <>
@@ -425,6 +449,14 @@ export function ProjectHistoryControls({
                 <button type="button" disabled={!!busy} aria-pressed={!deletedView} onClick={() => switchView(false)} className={`rounded-md px-2 py-1.5 text-[11px] ${!deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.savedVersions')}</button>
                 <button type="button" disabled={!!busy} aria-pressed={deletedView} onClick={() => switchView(true)} className={`rounded-md px-2 py-1.5 text-[11px] ${deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.deletedVersions')} {state?.deletedCount ? `(${state.deletedCount})` : ''}</button>
               </div>
+              {!deletedView && <div className="mx-3 mb-3 shrink-0 px-1">
+                <div className="flex items-center justify-between gap-2" title={t('versions.autoSaveHint')}>
+                  <span className="text-[12px] text-[var(--text-muted)]">{t('versions.autoSave')}</span>
+                  <SettingsSwitch label={t('versions.autoSave')} checked={autoVersions === true} disabled={autoVersions === null || savingAutoVersions}
+                    onChange={(enabled) => void changeAutoVersions(enabled)} />
+                </div>
+                {autoVersionsError && <p role="alert" className="mt-1 text-[11px] text-[var(--err)]">{t('versions.autoSaveError')}</p>}
+              </div>}
               <div ref={filterBox} className="relative z-10 mx-3 mb-4 flex shrink-0 gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search
@@ -457,19 +489,18 @@ export function ProjectHistoryControls({
                   <ListFilter size={14} strokeWidth={filtersActive ? 2.25 : 1.6} />
                 </button>
                 {filtersOpen ? (
+                  /* the popup menu (globals.css .of-menu): the version types, each a line with its box */
                   <fieldset
                     id={filterPanelId}
                     aria-label={t('versions.filterVersions')}
-                    className="absolute left-0 right-0 top-[calc(100%+6px)] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-raised)] p-2.5 shadow-[var(--shadow-lg)]"
+                    className="of-menu absolute left-0 right-0 top-[calc(100%+6px)]"
                   >
                     <legend className="sr-only">{t('versions.filterVersions')}</legend>
-                    <p className="px-1 pb-2 text-[10px] font-medium text-[var(--text-faint)]">
-                      {t('versions.versionTypes')}
-                    </p>
+                    <p className="of-menu-header">{t('versions.versionTypes')}</p>
                     {HISTORY_VERSION_TYPES.map((type) => (
                       <label
                         key={type}
-                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-[12px] hover:bg-[var(--bg-hover)]"
+                        className="of-menu-item cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -483,13 +514,13 @@ export function ProjectHistoryControls({
                           className="h-3 w-3 accent-[var(--text)]"
                         />
                         <span className="flex-1">{t(`versions.type${type[0].toUpperCase()}${type.slice(1)}`)}</span>
-                        <span className="text-[10px] tabular-nums text-[var(--text-faint)]">
+                        <span className="of-menu-hint tabular-nums">
                           {all.filter((v) => historyVersionType(v) === type).length}
                         </span>
                       </label>
                     ))}
-                    <div className="my-2 border-t border-[var(--border)]" />
-                    <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-[11px] hover:bg-[var(--bg-hover)]">
+                    <div aria-hidden className="of-menu-sep" />
+                    <label className="of-menu-item cursor-pointer">
                       <input
                         type="checkbox"
                         checked={namedOnly}
@@ -504,7 +535,7 @@ export function ProjectHistoryControls({
                         setTypeOverride(new Set(HISTORY_VERSION_TYPES));
                         setNamedOnly(false);
                       }}
-                      className="mt-2 w-full rounded-md border border-[var(--border)] py-1.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                      className="mt-1 w-full rounded-[var(--menu-row-radius)] border !border-[var(--menu-line)] py-1 text-[length:var(--menu-font-small)] text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"
                     >
                       {t('versions.showAllTypes')}
                     </button>
@@ -527,7 +558,7 @@ export function ProjectHistoryControls({
                     <span aria-hidden className="absolute bottom-4 left-0 top-4 w-0.5 rounded-full bg-[var(--accent)]" />
                   ) : null}
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-muted)]">
-                    <Film size={15} />
+                    <FolderOpen size={15} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-semibold">{t('versions.workingCopy')}</span>
@@ -711,11 +742,13 @@ export function ProjectHistoryControls({
                   className="grid min-h-0 flex-1"
                   style={{ gridTemplateRows: `minmax(0, 1fr) ${filesExpanded ? 'clamp(128px, 22dvh, 216px)' : '40px'}` }}
                 >
-                  <VersionVideoPreview
-                    key={`${projectId}:${commit ?? 'working'}`}
-                    projectId={projectId}
-                    commit={commit}
-                  />
+                  {VersionPreview ? (
+                    <VersionPreview
+                      key={`${projectId}:${commit ?? 'working'}`}
+                      projectId={projectId}
+                      commit={commit}
+                    />
+                  ) : <div />}
                   <section className="flex min-h-0 flex-col border-t border-[var(--border)]" aria-label={t('versions.fileChanges')}>
                     <div className="flex h-10 shrink-0 items-center gap-2 px-5">
                       <h4 className="min-w-0 text-[12px] font-medium">
@@ -852,8 +885,8 @@ export function ProjectHistoryControls({
                   ? 'versions.discardConfirm'
                   : dialog.kind === 'delete'
                   ? 'versions.deleteConfirm'
-                  : status?.filmMissing
-                  ? 'versions.restoreFilmOnly'
+                  : status?.lost?.length
+                  ? 'versions.restoreLostOnly'
                   : changes
                   ? 'versions.saveAndRestore'
                   : 'versions.restore'

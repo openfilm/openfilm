@@ -1,0 +1,54 @@
+/* OpenFilm's cards in an article (library/article-blocks), the same in the editor and on the reading page, in the
+   window's own shades: a note, words for the AI, a film of the Community, a before-and-after comparison. */
+
+.callout { --tone: var(--accent); display: flex; gap: 12px; width: 100%; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--tone) 8%, var(--bg-panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 20%, transparent); }
+.callout[data-tone='tip'] { --tone: #f5b93a; }
+.callout[data-tone='warning'] { --tone: #ff8a4c; }
+.calloutMark { flex: none; display: grid; place-items: center; width: 24px; height: 26px; color: var(--tone); }
+.calloutWords { flex: 1; min-width: 0; }
+
+.prompt { width: 100%; padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }
+.promptHead { display: flex; align-items: center; gap: 7px; color: var(--accent); font-size: 12.5px; font-weight: 650; user-select: none; }
+.promptWords { margin-top: 6px; }
+.promptTools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.promptTools button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-muted); font-size: 13px; }
+.promptTools button:hover { color: var(--text); }
+.promptTools .promptGo { background: var(--accent); color: #062326; font-weight: 600; }
+
+.film { width: 100%; margin: 0; overflow: hidden; border-radius: 14px; background: var(--bg-panel); box-shadow: inset 0 0 0 1px var(--border); }
+.filmFrame { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.filmFrame img, .filmFrame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.filmFrame video { object-fit: contain; }
+.filmPlay { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: rgb(0 0 0 / .45); color: #fff; backdrop-filter: blur(6px); box-shadow: 0 0 0 1px rgb(255 255 255 / .2); }
+.filmPlay svg { margin-left: 3px; }
+.filmBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; color: var(--text-muted); font-size: 13px; }
+.filmBar b { color: var(--text); font-weight: 600; }
+.filmBar span { color: var(--text-faint); }
+.filmBar button { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-left: auto; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; }
+.filmBar button:hover { background: var(--bg-hover); }
+.filmEmpty { width: 100%; padding: 14px; border-radius: 14px; background: var(--bg-panel); box-shadow: inset 0 0 0 1px var(--border); }
+.filmEmpty > p { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--text-muted); font-size: 13.5px; user-select: none; }
+
+.picker { display: flex; flex-direction: column; gap: 10px; }
+.pickerSearch { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: var(--bg-field); color: var(--text-faint); }
+.pickerSearch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font-size: 13.5px; }
+.pickerNote { margin: 4px 2px; color: var(--text-faint); font-size: 13px; }
+.pickerGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pickerGrid button { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: left; }
+.pickerPoster { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--bg-field); color: var(--text-faint); }
+.pickerPoster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pickerGrid button:hover .pickerPoster { box-shadow: 0 0 0 2px var(--accent); }
+.pickerTitle { overflow: hidden; color: var(--text); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+.compare { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: #000; box-shadow: 0 0 0 1px var(--border); user-select: none; }
+.compare img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.compareAfter { clip-path: inset(0 0 0 var(--at)); }
+.compareLine { position: absolute; top: 0; bottom: 0; left: var(--at); width: 2px; translate: -1px 0; background: #fff; pointer-events: none; }
+.compareLine b { position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #111; font-size: 13px; }
+.compare input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.compareTag { position: absolute; top: 12px; left: 12px; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / .55); color: #fff; font-size: 12px; pointer-events: none; }
+.compareTagAfter { left: auto; right: 12px; }
+.compareEmpty { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.compareEmpty button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; border: 1.5px dashed var(--border); color: var(--text-faint); font-size: 13px; }
+.compareEmpty button:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text); }
+.compareEmpty img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

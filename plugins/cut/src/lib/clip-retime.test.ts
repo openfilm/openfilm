@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { applyOps } from '@openfilm/film';
+import { readVtt } from '@openfilm/film/page';
+import type { Op } from '@openfilm/film/page';
+import {
+  planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, retimedStyle, slowestSpeeds,
+} from './clip-retime.ts';
+import type { EditClip, EditModel, EditTrack } from '@openfilm/film/page';
+
+/*
+ * As in timeline-edit's tests: every plan is applied to film.html's value by the server's own code (ops.mjs), and the
+ * film read back as tracks of [id, start, end] in seconds.
+ */
+
+type Spec = [id: string, startS: number, endS: number, more?: Partial<EditClip>];
+const clip = ([id, s, e, more]: Spec): EditClip => ({
+  id, startMs: s * 1000, endMs: e * 1000, inMs: 0, speed: 1, sourceMs: 600_000, ...more,
+});
+const model = (...tracks: (Spec[] | { locked?: boolean; role?: EditTrack['role']; captions?: boolean; clips: Spec[] })[]): EditTrack[] => tracks.map((t, index) => (
+  Array.isArray(t)
+    ? { index, clips: t.map(clip) }
+    : { index, clips: t.clips.map(clip), ...(t.locked ? { locked: true } : {}), ...(t.role ? { role: t.role } : {}), ...(t.captions ? { captions: true } : {}) }
+));
+
+type FilmClip = { id: string; src: string; at?: number; time?: number[]; speed?: number; style?: string; overrides?: unknown[]; attrs?: Record<string, string> };
+type FilmValue = { tracks: { clips: FilmClip[]; locked?: boolean }[] };
+
+function filmOf(m: EditModel, extra: Record<string, Partial<FilmClip>> = {}): FilmValue {
+  return {
+    tracks: m.map((t) => ({
+      ...(t.locked ? { locked: true } : {}),
+      clips: t.clips.map((c) => ({
+        id: c.id,
+        src: c.still ? `${c.id}.png` : `${c.id}.mp4`,
+        ...(c.startMs ? { at: c.startMs / 1000 } : {}),
+        time: c.still ? [0, (c.endMs - c.startMs) / 1000] : [c.inMs / 1000, (c.inMs + (c.endMs - c.startMs) * c.speed) / 1000],
+        ...(c.speed !== 1 ? { speed: c.speed } : {}),
+        ...(c.link ? { attrs: { 'data-link': c.link } } : {}),
+        ...extra[c.id],
+      })),
+    })),
+  };
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+function filmAfter(m: EditModel, plan: { ops: Op[] }, extra?: Record<string, Partial<FilmClip>>): FilmValue {
+  return plan.ops.length ? applyOps(filmOf(m, extra) as never, plan.ops as never) as unknown as FilmValue : filmOf(m, extra);
+}
+function after(m: EditModel, plan: { ops: Op[] }): [string, number, number][][] {
+  return filmAfter(m, plan).tracks.map((t) => t.clips
+    .map((c): [string, number, number] => {
+      const at = c.at ?? 0;
+      const [from = 0, to = 0] = c.time ?? [];
+      return [c.id, r3(at), r3(at + (to - from) / (c.speed ?? 1))];
+    })
+    .sort((a, b) => a[1] - b[1]));
+}
+const clipIn = (film: FilmValue, id: string) => film.tracks.flatMap((t) => t.clips).find((c) => c.id === id)!;
+
+/* ── several clips, one speed ── */
+
+test('rippling, clips take one speed each, keep their source, and what follows moves with the gaps kept', () => {
+  /* a talking head: cuts on the main track, each with its dialogue linked under it, and a gap before the last */
+  const m = model(
+    [['a', 0, 2, { link: 'ka' }], ['b', 2, 4, { link: 'kb' }], ['c', 5, 7, { link: 'kc' }], ['d', 7, 8]],
+    [['sa', 0, 2, { link: 'ka' }], ['sb', 2, 4, { link: 'kb' }], ['sc', 5, 7, { link: 'kc' }]],
+  );
+  const plan = planSpeeds(m, ['a', 'b', 'c', 'sa', 'sb', 'sc'], 2, { ripple: true });
+  assert.deepEqual(after(m, plan), [
+    [['a', 0, 1], ['b', 1, 2], ['c', 3, 4], ['d', 4, 5]],
+    [['sa', 0, 1], ['sb', 1, 2], ['sc', 3, 4]],
+  ]);
+  assert.deepEqual(plan.span, { beforeMs: 7000, afterMs: 4000 });
+  /* their in and out points stay */
+  const film = filmAfter(m, plan);
+  assert.deepEqual(clipIn(film, 'b').time, [0, 2]);
+  assert.equal(clipIn(film, 'b').speed, 2);
+});
+
+test('held in place, each run of clips that touch keeps its start and stays together; a slower speed fits only before the next clip', () => {
+  const m = model([['a', 0, 2], ['b', 2, 4], ['x', 6, 7], ['c', 8, 9], ['y', 9.5, 10]]);
+  assert.deepEqual(after(m, planSpeeds(m, ['a', 'b', 'c'], 2, { ripple: false })), [
+    [['a', 0, 1], ['b', 1, 2], ['x', 6, 7], ['c', 8, 8.5], ['y', 9.5, 10]],
+  ]);
+  /* a and b (4 s of source) have until x at 6 s: no slower than 4 / 6; c has 1.5 s before y */
+  assert.equal(slowestSpeeds(m, ['a', 'b']), 0.67);
+  assert.equal(slowestSpeeds(m, ['a', 'b', 'c']), 0.67);
+  const held = planSpeeds(m, ['a', 'b', 'c'], 0.5, { ripple: false });
+  assert.deepEqual([held.ops, held.slowest], [[], 0.67]);
+  assert.deepEqual(after(m, planSpeeds(m, ['a', 'b'], 0.8, { ripple: false })), [
+    [['a', 0, 2.5], ['b', 2.5, 5], ['x', 6, 7], ['c', 8, 9], ['y', 9.5, 10]],
+  ]);
+  /* the last clips on their track have nothing in their way */
+  assert.equal(slowestSpeeds(model([['a', 0, 1], ['b', 1, 2]]), ['a', 'b']), 0);
+});
+
+test('a speed for many clips leaves locked tracks, stills and clips not in hand (a music bed) as they are', () => {
+  const m = model(
+    [['a', 0, 2], ['p', 2, 3, { still: true }], ['b', 3, 5]],
+    { locked: true, clips: [['l', 0, 4]] },
+    [['bed', 0, 5]],
+  );
+  const plan = planSpeeds(m, ['a', 'p', 'b', 'l'], 2, { ripple: true });
+  assert.deepEqual(after(m, plan), [[['a', 0, 1], ['p', 1, 2], ['b', 2, 3]], [['l', 0, 4]], [['bed', 0, 5]]]);
+});
+
+test('with linkage, a title riding on a main-track clip stays on its footage when many clips change speed', () => {
+  const m = model([['t', 3, 3.5, { still: true }]], [['a', 0, 2], ['b', 2, 4]]);
+  m[1]!.index = 1;
+  /* t rides on b, a second into it: after a and b at 2×, that moment is at 1.5 s */
+  const plan = planSpeeds(m, ['a', 'b'], 2, { ripple: true, linkage: true });
+  assert.deepEqual(after(m, plan), [[['t', 1.5, 2]], [['a', 0, 1], ['b', 1, 2]]]);
+});
+
+/* ── the whole film ── */
+
+test('the whole film at 1.1×: 110 s becomes 100 s, every cut point scaled and linked picture and dialogue in sync', () => {
+  const m = model(
+    [['a', 0, 33, { link: 'ka', inMs: 4000 }], ['b', 33, 77, { link: 'kb' }], ['c', 77, 110, { link: 'kc', speed: 2 }]],
+    [['sa', 0, 33, { link: 'ka', inMs: 4000 }], ['sb', 33, 77, { link: 'kb' }], ['sc', 77, 110, { link: 'kc', speed: 2 }]],
+    [['title', 11, 22, { still: true }]],
+    [['bed', 0, 110]],
+  );
+  const speedable = new Set(['a', 'b', 'c', 'sa', 'sb', 'sc', 'bed']);
+  const plan = planRetime(m, 1.1, { speedable });
+  assert.equal(r3(plan.lengthMs / 1000), 100);
+  assert.deepEqual(after(m, plan), [
+    [['a', 0, 30], ['b', 30, 70], ['c', 70, 100]],
+    [['sa', 0, 30], ['sb', 30, 70], ['sc', 70, 100]],
+    [['title', 10, 20]],
+    [['bed', 0, 100]],
+  ]);
+  const film = filmAfter(m, plan);
+  /* the source in and out points are kept; the speed is the old one times 1.1 */
+  assert.deepEqual(clipIn(film, 'a').time, [4, 37]);
+  assert.equal(clipIn(film, 'a').speed, 1.1);
+  assert.equal(clipIn(film, 'c').speed, 2.2);
+  assert.equal(clipIn(film, 'sc').speed, 2.2);
+  /* a picture has no speed: it is shorter */
+  assert.equal(clipIn(film, 'title').speed, undefined);
+  assert.deepEqual(clipIn(film, 'title').time, [0, 10]);
+});
+
+test('the whole film slowed down, a factor below 1, makes it longer in proportion', () => {
+  const m = model([['a', 0, 2], ['b', 2, 6]]);
+  const plan = planRetime(m, 0.5, { speedable: new Set(['a', 'b']) });
+  assert.deepEqual(after(m, plan), [[['a', 0, 4], ['b', 4, 12]]]);
+  assert.equal(plan.lengthMs, 12000);
+});
+
+test('retiming the film leaves locked tracks and caption tracks to themselves, and scales fades and animations', () => {
+  const m = model(
+    [['a', 0, 4], ['b', 4, 8]],
+    { locked: true, clips: [['l', 0, 8]] },
+    { captions: true, clips: [['cue:x#c1', 1, 2, { still: true }]] },
+  );
+  const styles: Record<string, string> = { b: 'animation: b--scale 2.5s linear both, out .6s ease-in calc(var(--clip-length) - .6s) both' };
+  const plan = planRetime(m, 2, {
+    speedable: new Set(['a', 'b', 'l']),
+    fades: new Map([['a', [1000, 500] as const]]),
+    styleOf: (id) => styles[id],
+  });
+  /* the caption track is not written here (its file is retimed with retimeVtt) */
+  assert.ok(!JSON.stringify(plan.ops).includes('cue:'));
+  const film = filmAfter(m.filter((t) => !t.captions), plan, { b: { style: styles.b } });
+  assert.deepEqual(after(m.filter((t) => !t.captions), plan), [[['a', 0, 2], ['b', 2, 4]], [['l', 0, 8]]]);
+  assert.deepEqual(clipIn(film, 'a').overrides, [{ fade: [0.5, 0.25] }]);
+  assert.equal(clipIn(film, 'b').style, 'animation: b--scale 1.25s linear both, out 0.3s ease-in calc(var(--clip-length) - 0.3s) both');
+});
+
+test('the factors in reach keep every clip\'s speed inside 0.1× to 100×', () => {
+  const m = model([['a', 0, 1, { speed: 50 }], ['b', 1, 2, { speed: 0.5 }], ['p', 2, 3, { still: true }]], { locked: true, clips: [['l', 0, 1, { speed: 99 }]] });
+  assert.deepEqual(retimeRange(m, new Set(['a', 'b', 'l'])), { min: 0.2, max: 2 });
+  assert.deepEqual(retimeRange(model([['p', 0, 1, { still: true }]]), new Set()), { min: 0.1, max: 100 });
+});
+
+test('a retimed speed is as short as keeps the clip\'s length within a quarter of a millisecond', () => {
+  assert.equal(retimedSpeed(1, 1.1, 10_000), 1.1);
+  assert.equal(retimedSpeed(1.5, 1.1, 10_000), 1.65);
+  const s = retimedSpeed(1.3333, 1.1, 60_000);
+  assert.ok(Math.abs(60_000 / s - 60_000 / (1.3333 * 1.1)) < 0.25, String(s));
+  assert.ok(String(s).length <= 8, String(s));
+  assert.equal(retimedSpeed(95, 1.1, 1000), 100);
+});
+
+test('a style\'s animation times are divided, its names and other numbers left alone', () => {
+  assert.equal(retimedStyle('opacity: 0.5', 2), null);
+  assert.equal(retimedStyle('animation: fade2s 500ms steps(4, end) 2 both', 2), 'animation: fade2s 250ms steps(4, end) 2 both');
+  assert.equal(retimedStyle('animation: spin infinite linear', 2), null);
+});
+
+test('caption cues and their words\' timestamps, and the film\'s markers, follow the factor', () => {
+  const vtt = readVtt('WEBVTT\n\nc1\n00:00:01.100 --> 00:00:03.300\nHello <00:00:02.200>there\n');
+  const next = retimeVtt(vtt, 1.1);
+  assert.deepEqual([next.cues[0]!.start, next.cues[0]!.end], [1, 3]);
+  assert.equal(next.cues[0]!.text, 'Hello <00:00:02.000>there');
+  assert.deepEqual(retimeMarkers([{ id: 'm', t: 55, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' }], 1.1), [
+    { id: 'm', t: 50, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' },
+  ]);
+});

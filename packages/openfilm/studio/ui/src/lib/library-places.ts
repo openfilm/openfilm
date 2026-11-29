@@ -5,6 +5,7 @@
  * taken out are `hidden`. The first folder gets the person's word for it the first time any window reads them.
  */
 import React from 'react';
+import { OWN_PACKS } from './own-packs';
 import { useT } from '@/i18n';
 import type { ContextMenuItem } from '@/components/ContextMenu';
 import { refreshSaved, SAVED, useSavedRevision } from './saved';
@@ -49,7 +50,7 @@ export function useLibraryPlaces() {
   React.useEffect(() => {
     if (asked?.revision === revision) return;
     asked = { revision };
-    void read(t('saved.title'), revision).catch(() => {});
+    void read(t('saved.firstFolder'), revision).catch(() => {});
   }, [revision, t]);
   React.useEffect(() => {
     const back = () => refreshSaved();
@@ -58,7 +59,8 @@ export function useLibraryPlaces() {
   }, []);
   const order = state?.shelf ?? [];
   const folders = React.useMemo<OwnFolder[]>(
-    () => inOrder(state?.places ?? [], (p) => p.path, order).map((p) => ({ path: p.path, name: nameOf(p.path), ...(p.link ? { link: p.link } : {}) })),
+    /* the person's own packs' folder is 素材's, not a place of 文件 (lib/own-packs) */
+    () => inOrder((state?.places ?? []).filter((p) => p.path !== OWN_PACKS), (p) => p.path, order).map((p) => ({ path: p.path, name: nameOf(p.path), ...(p.link ? { link: p.link } : {}) })),
     [state],
   );
   return { ready: Boolean(state), folders, order, hidden: state?.hidden ?? [] };

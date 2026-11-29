@@ -61,6 +61,10 @@ export const savedSources: MediaSources = {
 };
 
 export interface SavedMediaListing extends MediaListing {
+  /** what the person said of each file listed (its identity, tags, stars, a note: lib/library-meta), by its path */
+  meta: Readonly<Record<string, { id: string; tags?: string[]; rating?: number; note?: string }>>;
+  /** listed as duplicates: each file's group (the same bytes) */
+  dupes: Readonly<Record<string, string>>;
   ready: boolean;
   loading: boolean;
   error: boolean;
@@ -76,7 +80,7 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
   const view = options.view ?? '';
   const query = options.query ?? '';
   const key = JSON.stringify([at, view, query]);
-  type ScopedFiles = FilesListing & { made?: string[]; scanned?: string[]; at?: string; missing?: boolean };
+  type ScopedFiles = FilesListing & { made?: string[]; scanned?: string[]; at?: string; missing?: boolean; catalog?: { items?: Record<string, { id: string; tags?: string[]; rating?: number; note?: string }> }; dupes?: Record<string, string> };
   const [loaded, setLoaded] = React.useState<{ key: string; revision: number; body: ScopedFiles } | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [facts, setFacts] = React.useState<ReadonlyMap<string, MediaFacts>>(new Map());
@@ -152,8 +156,10 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     for (let path = at; path; path = path.split('/').slice(0, -1).join('/')) dirs.add(path);
     /* folders as the pane names them: from the top shown */
     const within = (paths: Iterable<string>) => (base ? [...paths].flatMap(path => (path.startsWith(`${base}/`) ? [path.slice(base.length + 1)] : [])) : [...paths]);
-    return { ...listing, dirs: within(dirs), made: within(dirs), scannedDirs: [...within(scanned.current), ...(base && scanned.current.has(base) ? [''] : [])], loading: !same || loaded?.revision !== seen,
-      ready: Boolean(same && loaded?.revision === seen && !failed), error: failed };
+    return { ...listing, meta: body.catalog?.items ?? {}, dupes: body.dupes ?? {}, dirs: within(dirs), made: within(dirs), scannedDirs: [...within(scanned.current), ...(base && scanned.current.has(base) ? [''] : [])], loading: !same || loaded?.revision !== seen,
+      /* read again (the window focused, a file changed): what it had stays shown until the new reading is in, so the
+         files never blink out and back */
+      ready: Boolean(same && !failed), error: failed };
   }, [raw, loaded, key, facts, failed, seen, at, base]);
 }
 

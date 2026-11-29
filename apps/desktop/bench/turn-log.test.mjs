@@ -38,7 +38,7 @@ test('a log of 50,000 events opens at once with only its lines in view drawn, sc
     const dialog = page.getByRole('dialog');
     /* the picture a request carried, as the log keeps it */
     await dialog.getByRole('button', { name: /#2/ }).click();
-    await dialog.getByText('Picture · image/png · 3400k bytes · .film/logs/images/0a1b.png').waitFor();
+    await dialog.getByText('Picture · image/png · 3400k bytes · .openfilm/logs/images/0a1b.png').waitFor();
 
     await dialog.getByRole('button', { name: '50000 events' }).click();
     await dialog.getByLabel('Join text pieces').uncheck();

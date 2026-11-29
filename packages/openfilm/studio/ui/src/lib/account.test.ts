@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountState } from './account.ts';
+import { accountOf, accountState } from './account.ts';
 
 const idle = { provider: null, error: null, errorFor: null };
 
@@ -15,4 +15,11 @@ test('signed in, or connected with a key in the environment', () => {
   assert.equal(accountState({ source: 'file' }, idle), 'signed-in');
   assert.equal(accountState({ source: 'file' }, { ...idle, provider: 'openfilm' }), 'signed-in');
   assert.equal(accountState({ source: 'env' }, idle), 'env');
+});
+
+test('the account in use, what is kept per account goes by: its email, the environment\'s key, or none', () => {
+  assert.equal(accountOf({ source: 'file', account: 'river@example.com' }), 'river@example.com');
+  assert.equal(accountOf({ source: 'env', account: null }), 'openfilm');
+  assert.equal(accountOf({ source: null, account: 'river@example.com' }), null, 'a key OpenFilm refused is no account');
+  assert.equal(accountOf(undefined), null);
 });

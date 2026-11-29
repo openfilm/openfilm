@@ -6,3 +6,9 @@
 .left { top:0; bottom:0; left:-5px; width:9px; cursor:col-resize; }
 .right { top:0; bottom:0; right:-5px; width:9px; cursor:col-resize; }
 .top { top:-5px; left:0; right:0; height:9px; cursor:row-resize; }
+.bottom { bottom:-5px; left:0; right:0; height:9px; cursor:row-resize; }
+/* in the chat's column (over it, or above it): the column's line toward the work goes on along the library's side */
+.pane:is([data-workspace-library='top'], [data-workspace-library='chat'])[data-side='left'] { border-right:1px solid var(--desktop-frame-line, var(--frame-line)); }
+.pane:is([data-workspace-library='top'], [data-workspace-library='chat'])[data-side='right'] { border-left:1px solid var(--desktop-frame-line, var(--frame-line)); }
+/* above the chat: its foot is the line between the two, the chat column's own line (as between it and the work) */
+.pane[data-workspace-library='top'] { border-bottom:1px solid var(--desktop-frame-line, var(--frame-line)); }

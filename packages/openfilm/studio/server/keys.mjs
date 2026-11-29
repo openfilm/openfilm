@@ -6,7 +6,11 @@
  * Kept in ~/.openfilm/providers.json, readable by this user only (0600, in a 0700 folder), written whole and atomically:
  *   { "keys": { "<provider id>": "<key>" }, "use": { "<verb>": "<provider id>" }, "model": { "<verb>": "<model id>" },
  *     "custom": [ the person's own services (custom-services.mjs), each with its key ],
- *     "accounts": { "<provider id>": "<email>" } (who a provider signed in to, sign-in.mjs, is connected as) }
+ *     "accounts": { "<provider id>": "<email>" } (who a provider signed in to, sign-in.mjs, is connected as),
+ *     "others": { "<provider id>": [{ "email": "<email>", "key": "<key>" }] } (the other accounts signed in to it here,
+ *       the last used first: accounts.mjs) }
+ * `keys` and `accounts` are always the account in use, so every OpenFilm that reads the file (`npx openfilm`, an older
+ * app) uses that one; switching account moves it to `others` and the chosen one into its place.
  * A keyless provider connected without a key keeps '' as its key. A kind of media with no model (or one its provider no
  * longer has) is made with the provider's first. Listing voices goes with voice-over: same provider, same model.
  *
@@ -18,11 +22,13 @@
  * page sees where a key comes from and its last four characters, never the key.
  *
  * Sealed keys. In the app, Studio is handed a sealer (sealKeysWith): every key it writes is kept sealed instead,
- *   "sealed": { "keys": { "<provider id>": "<sealed>" }, "custom": { "<service id>": "<sealed>" } }
- * with '' left in `keys` for a keyless provider (nothing to hide) and no `key` on a custom service. The app's sealer is
- * AES-256-GCM with a key of its own that only the system's keychain opens for the app (macOS Keychain, Windows DPAPI):
- * each sealed key is bound to where it goes (its provider, or the service's id and address), so one moved to another
- * entry, or a service's address changed in the file, opens to nothing. Plain keys found in the file (an older OpenFilm
+ *   "sealed": { "keys": { "<provider id>": "<sealed>" }, "custom": { "<service id>": "<sealed>" },
+ *     "others": { "<provider id>": [{ "email": "<email>", "key": "<sealed>" }] } }
+ * with '' left in `keys` for a keyless provider (nothing to hide), no `key` on a custom service and `others` empty.
+ * The app's sealer is AES-256-GCM with a key of its own that only the system's keychain opens for the app (macOS
+ * Keychain, Windows DPAPI): each sealed key is bound to where it goes (its provider, the service's id and address, or
+ * the other account's provider and email), so one moved to another entry, or a service's address or an account's
+ * email changed in the file, opens to nothing. Plain keys found in the file (an older OpenFilm
  * or `npx openfilm` wrote them, or this one before) are sealed when the app's Studio starts and on every write; a
  * plain key wins over a sealed one of the same entry, being the newer. Without a sealer (`npx openfilm`, an older app)
  * the sealed keys are not seen and stay in the file as they are: its own keys are kept plain, as before.
@@ -45,10 +51,16 @@ import { keptServices } from './custom-services.mjs';
 /** @typedef {import('./providers/contract.mjs').Provider} Provider */
 /**
  * `off`: the providers disconnected while the environment has a key for them (that key is not used). `custom`: the
- * person's own services. `libraryOff`: the library is searched by its words alone, not by meaning at OpenFilm's
- * service (src/library-semantic.mjs).
- * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, off: string[],
- *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>, libraryOff: boolean }} ProviderSettings
+ * person's own services. `others`: the accounts signed in to a provider besides the one in use (`keys`, `accounts`),
+ * the last used first. `libraryOff`: the library is searched by its words alone, not by meaning at OpenFilm's
+ * service (src/library-semantic.mjs). `use` and `model`: the model the person chose for a kind of media, as who runs it
+ * and its id there (providers/catalog.mjs); `pin`: the kinds whose way of running it they chose too (else their own key
+ * first, then credits). `installed`: the third-party services the person installed (null: those that come with
+ * OpenFilm, providers/index.mjs COMES_WITH); OpenFilm's own and Local services always are.
+ * @typedef {{ email: string | null, key: string }} OtherAccount
+ * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, pin: string[], installed: string[] | null, off: string[],
+ *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>,
+ *   others: Record<string, OtherAccount[]>, libraryOff: boolean }} ProviderSettings
  */
 
 /** Where the keys and choices are kept: ~/.openfilm/providers.json. */
@@ -98,11 +110,43 @@ export function vaultSealer(vault) {
   };
 }
 
-/** Where a key goes, which its seal is bound to: a provider, or a person's service at its address. */
+/** Where a key goes, which its seal is bound to: a provider, a person's service at its address, or another account. */
 const sealedFor = {
   provider: (/** @type {string} */ id) => `keys\n${id}`,
   custom: (/** @type {import('./custom-services.mjs').CustomService} */ s) => `custom\n${s.id}\n${s.url}`,
+  other: (/** @type {string} */ id, /** @type {string | null} */ email) => `others\n${id}\n${email ?? ''}`,
 };
+
+const sameEmail = (/** @type {string | null | undefined} */ a, /** @type {string | null | undefined} */ b) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+
+/**
+ * The other accounts as the file keeps them: plain (`others`), then sealed (`sealed.others`) when Studio has the sealer,
+ * a plain one winning over a sealed one for the same email (the newer). Each account once (by email, else by key), and
+ * none that is the account in use.
+ * @param {Record<string, unknown>} raw @param {Record<string, string>} keys @param {Record<string, string>} accounts
+ * @returns {Record<string, OtherAccount[]>}
+ */
+function readOthers(raw, keys, accounts) {
+  /** @type {Record<string, OtherAccount[]>} */
+  const out = {};
+  const take = (/** @type {unknown} */ lists, /** @type {(value: string, id: string, email: string | null) => string | null} */ open) => {
+    for (const [id, list] of Object.entries(plain(lists))) {
+      if (!Array.isArray(list)) continue;
+      for (const entry of list) {
+        const { email: e, key: value } = plain(entry);
+        const email = typeof e === 'string' && e ? e : null;
+        const key = typeof value === 'string' && value ? open(value, id, email) : null;
+        if (!key || key === keys[id] || sameEmail(email, accounts[id])) continue;
+        const had = out[id] ??= [];
+        if (had.some((a) => a.key === key || sameEmail(a.email, email))) continue;
+        had.push({ email, key });
+      }
+    }
+  };
+  take(raw.others, (value) => value);
+  if (sealer) take(plain(raw.sealed).others, (value, id, email) => /** @type {Sealer} */ (sealer).unseal(value, sealedFor.other(id, email)));
+  return out;
+}
 
 /**
  * The saved keys and choices (empty when there are none yet), sealed keys opened when Studio has the sealer.
@@ -133,12 +177,15 @@ export async function readSettings(file = providersFile(), { strict = false } = 
         if (key) s.key = key;
       }
     }
-    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), off, custom, accounts: strings(raw.accounts), libraryOff: raw.libraryOff === true });
+    const accounts = strings(raw.accounts);
+    const pin = Array.isArray(raw.pin) ? raw.pin.filter((verb) => typeof verb === 'string') : [];
+    const installed = Array.isArray(raw.installed) ? raw.installed.filter((id) => typeof id === 'string') : null;
+    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, installed, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true });
   } catch (e) {
     /* Non-strict callers can work with defaults. An account read must distinguish a failed read from a missing file. */
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
     if (strict && code !== 'ENOENT') throw e;
-    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, off: [], custom: [], accounts: {}, libraryOff: false });
+    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, pin: [], installed: null, off: [], custom: [], accounts: {}, others: {}, libraryOff: false });
   }
 }
 
@@ -148,7 +195,9 @@ export async function readSettings(file = providersFile(), { strict = false } = 
  * @param {ProviderSettings} settings
  */
 function asKept(settings) {
-  if (!sealer) return settings;
+  /* a provider with no other account has no list */
+  const others = Object.fromEntries(Object.entries(settings.others ?? {}).filter(([, list]) => list.length));
+  if (!sealer) return { ...settings, others };
   const keys = /** @type {Record<string, string>} */ ({}), sealedKeys = /** @type {Record<string, string>} */ ({}), sealedCustom = /** @type {Record<string, string>} */ ({});
   for (const [id, key] of Object.entries(settings.keys)) {
     if (key) sealedKeys[id] = sealer.seal(key, sealedFor.provider(id));
@@ -158,14 +207,17 @@ function asKept(settings) {
     if (key) sealedCustom[s.id] = /** @type {Sealer} */ (sealer).seal(key, sealedFor.custom(s));
     return s;
   });
-  return { ...settings, keys, custom, sealed: { keys: sealedKeys, custom: sealedCustom } };
+  const sealedOthers = Object.fromEntries(Object.entries(others).map(([id, list]) => [id,
+    list.map((a) => ({ email: a.email, key: /** @type {Sealer} */ (sealer).seal(a.key, sealedFor.other(id, a.email)) }))]));
+  return { ...settings, keys, custom, others: {}, sealed: { keys: sealedKeys, custom: sealedCustom, others: sealedOthers } };
 }
 
 /** Seal the keys the file keeps plain, when Studio has the sealer (the app's Studio, as it starts). */
 export async function sealPlainKeys(file = providersFile()) {
   if (!sealer) return;
   const raw = plain(await readFile(file, 'utf8').then(JSON.parse, () => null));
-  if (Object.values(strings(raw.keys)).some(Boolean) || keptServices(raw.custom).some((s) => s.key)) await changeSettings(() => {}, file);
+  const plainOthers = Object.values(plain(raw.others)).some((list) => Array.isArray(list) && list.length > 0);
+  if (Object.values(strings(raw.keys)).some(Boolean) || keptServices(raw.custom).some((s) => s.key) || plainOthers) await changeSettings(() => {}, file);
 }
 
 /**
@@ -221,9 +273,12 @@ export function providerKey(provider, settings, env = process.env) {
   return envKey(provider, env) ?? (provider.keyless && kept === '' ? { key: '', source: 'file', env: provider.env } : null);
 }
 
+/** Every name a provider's key may have in the environment: its own, and those it goes by in the wild. @param {{ env: string }} provider */
+export const envNames = (provider) => (provider.env ? [provider.env, ...(ALSO[provider.env] ?? [])] : []);
+
 /** The environment's key for a provider, connected or not, or null. @param {Provider} provider */
 export function envKey(provider, env = process.env) {
-  for (const name of [provider.env, ...(ALSO[provider.env] ?? [])]) {
+  for (const name of envNames(provider)) {
     const key = env[name]?.trim();
     if (key) return { key, source: /** @type {const} */ ('env'), env: name };
   }

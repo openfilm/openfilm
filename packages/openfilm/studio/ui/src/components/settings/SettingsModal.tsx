@@ -3,64 +3,63 @@
  * right as a page of titled groups. General (the account, the theme and the language), Agents (in an app with a chat: the agents
  * it can use), Services (which model makes each kind of media, and the services connected for it), the keyboard
  * shortcuts, Advanced and Developer; the search finds a section by any phrase on it. At the
- * foot of the nav, quietly, where OpenFilm lives: its code, the examples and the website.
+ * foot of the nav, links to OpenFilm's code and website.
  */
 import React from 'react';
-import { Settings2, Keyboard, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, SlidersHorizontal, ChevronLeft } from 'lucide-react';
+import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
-import { usePreviewPrefs, writePreviewPref } from '@/lib/preview-prefs';
+
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
-import { api, type StudioPrefs, type StudioVersion } from '@/api';
+import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
 import { SettingsSelect } from './SettingsSelect';
-import { ShortcutsSection } from './ShortcutsSection';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
 import { StorageGroup, StorageEntry } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
-import { LibraryCategoriesGroup } from './LibraryCategoriesGroup';
 
-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer' | 'shortcuts' | 'advanced';
+/**
+ * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
+ * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
+ */
+export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
+type OwnSection = SettingsSection;
 
-/* the nav, in groups: what OpenFilm does, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
-   Advanced for what is already set for the best experience; Developer always, for its diagnostics). Read as it is
-   shown: the app may give Studio its host after this module has run (a build split into several files) */
-const navNow = (): Array<{ group: 'settings' | 'help'; sections: SettingsSection[] }> => [
+/* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
+   Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
+   has run (a build split into several files) */
+const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
   { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
-  { group: 'help', sections: ['shortcuts', 'advanced', 'developer'] },
+  { group: 'help', sections: ['developer'] },
 ];
+
 
 /** where OpenFilm lives, linked at the foot of the nav */
 const LINKS = [
   { label: 'settings.links.github', href: 'https://github.com/openfilm/openfilm' },
-  { label: 'settings.links.examples', href: 'https://github.com/openfilm/examples' },
   { label: 'settings.links.site', href: 'https://openfilm.dev' },
 ];
 
-const SECTION_ICON: Record<SettingsSection, React.ReactNode> = {
+const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
   general: <Settings2 size={18} strokeWidth={1.75} />,
   agents: <Bot size={18} strokeWidth={1.75} />,
   models: <Boxes size={18} strokeWidth={1.75} />,
   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
-  shortcuts: <Keyboard size={18} strokeWidth={1.75} />,
-  advanced: <SlidersHorizontal size={18} strokeWidth={1.75} />,
 };
 
 /** what a search through each section reads: its name and every phrase it shows (Notifications only where it shows:
     inside an app that offers them, lib/host.ts `notifications`) */
-const SECTION_WORDS: Record<SettingsSection, string | string[]> = {
-  general: ['settings.account', 'settings.appearance'],
+const SECTION_WORDS: Record<OwnSection, string | string[]> = {
+  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
-  shortcuts: 'settings.shortcuts',
-  advanced: ['settings.advanced', ...(studioHost?.notifications ? ['settings.notifications'] : []), 'settings.versions', 'settings.playback', 'settings.libraryCategories'],
 };
 
 export interface SettingsModalProps {
@@ -83,15 +82,18 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
 
   React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSub(null); setQuery(''); } }, [open, opening]);
 
+  const nameOf = (id: SettingsSection) => t(`settings.sections.${id}`);
+
   /* the sections a search finds: by their names and by every phrase on them */
-  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as SettingsSection[]).map((id) => [
+  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
     id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
   ])) as Record<SettingsSection, string>, [t, language]);
   const needle = query.trim().toLowerCase();
-  const nav = navNow().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
+  const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
     .filter((group) => group.sections.length > 0);
   const found = nav.flatMap((group) => group.sections);
   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
+  const iconOf = (id: SettingsSection) => SECTION_ICON[id];
 
   if (!open) return null;
 
@@ -103,8 +105,8 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
           {nav.map((group) => (
             <LargeDialogGroup key={group.group} title={t(group.group === 'help' ? 'settings.groups.help' : 'settings.title')}>
               {group.sections.map((id) => (
-                <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={SECTION_ICON[id]}>
-                  {t(`settings.sections.${id}`)}
+                <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={iconOf(id)}>
+                  {nameOf(id)}
                 </LargeDialogPlace>
               ))}
             </LargeDialogGroup>
@@ -129,13 +131,11 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
             <span className="text-[var(--text-faint)]">/</span>
             {t('settings.storage.group')}
           </span>
-        ) : showing ? t(`settings.sections.${showing}`) : undefined}>
+        ) : showing ? nameOf(showing) : undefined}>
         {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
         {showing === 'agents' && <AgentsSection />}
         {showing === 'models' && <ModelsSection />}
         {showing === 'developer' && <DeveloperSection />}
-        {showing === 'shortcuts' && <ShortcutsSection />}
-        {showing === 'advanced' && <AdvancedSection />}
       </LargeDialogPage>
     </LargeDialog>
   );
@@ -187,6 +187,7 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
+      {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
     </SettingsPage>
   );
@@ -211,94 +212,6 @@ function NotificationsGroup() {
         control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.notifications.turns')} onChange={(next) => { setOn(next); void notifications?.set(next); }} />}
       />
     </SettingsGroup>
-  );
-}
-
-/**
- * How the preview plays heavy footage (studio/server/proxies.mjs): from a lighter copy made in the background (a
- * proxy), and how tall that copy is; whether pages draw at the viewer's size, and whether stretches that play late are
- * rendered to play smoothly (lib/preview-prefs). Exports always read the originals and draw at full size.
- */
-function PlaybackGroup() {
-  const t = useT();
-  const { fitPages, renders } = usePreviewPrefs();
-  const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
-  React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
-  if (!prefs) return null;
-  const change = (proxies: Partial<StudioPrefs['proxies']>) => {
-    setPrefs({ ...prefs, proxies: { ...prefs.proxies, ...proxies } });
-    void api.setPrefs({ proxies }).then(setPrefs).catch(() => {});
-  };
-  return (
-    <SettingsGroup title={t('settings.playback.group')}>
-      <SettingsItem
-        title={t('settings.playback.proxies')}
-        description={t('settings.playback.proxiesHint')}
-        control={<SettingsSwitch checked={prefs.proxies.on} onChange={(on) => change({ on })} label={t('settings.playback.proxies')} />}
-      />
-      {prefs.proxies.on ? (
-        <SettingsItem
-          title={t('settings.playback.proxySize')}
-          description={t('settings.playback.proxySizeHint')}
-          control={(
-            <SettingsSegmented<'540' | '720' | '1080'>
-              label={t('settings.playback.proxySize')}
-              value={String(prefs.proxies.height) as '540' | '720' | '1080'}
-              onChange={(v) => change({ height: Number(v) as 540 | 720 | 1080 })}
-              options={[{ value: '540', label: '540p' }, { value: '720', label: '720p' }, { value: '1080', label: '1080p' }]}
-            />
-          )}
-        />
-      ) : null}
-      <SettingsItem
-        title={t('settings.advanced.fitPages')}
-        description={t('settings.advanced.fitPagesHint')}
-        control={<SettingsSwitch checked={fitPages} onChange={(on) => writePreviewPref('fitPages', on)} label={t('settings.advanced.fitPages')} />}
-      />
-      <SettingsItem
-        title={t('settings.advanced.renders')}
-        description={t('settings.advanced.rendersHint')}
-        control={<SettingsSwitch checked={renders} onChange={(on) => writePreviewPref('renders', on)} label={t('settings.advanced.renders')} />}
-      />
-    </SettingsGroup>
-  );
-}
-
-/**
- * Versions saved on their own (studio/server/auto-versions.mjs): whether open projects save them while they are worked
- * on. Showing these versions is controlled by the type filter in Version history.
- */
-function VersionsGroup() {
-  const t = useT();
-  const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
-  React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
-  if (!prefs) return null;
-  const change = (patch: { autoVersions?: boolean }) => {
-    setPrefs({ ...prefs, ...patch });
-    void api.setPrefs(patch).then(setPrefs).catch(() => setPrefs(prefs));
-  };
-  return (
-    <SettingsGroup title={t('settings.versions.group')}>
-      <SettingsItem
-        title={t('settings.versions.auto')}
-        description={t('settings.versions.autoHint')}
-        control={<SettingsSwitch checked={prefs.autoVersions === true} onChange={(on) => change({ autoVersions: on })} label={t('settings.versions.auto')} />}
-      />
-    </SettingsGroup>
-  );
-}
-
-/** What is already set for the best experience, for whoever wants it otherwise: versions saved on their own
- * (VersionsGroup), how the preview plays (PlaybackGroup), the library's categories (LibraryCategoriesGroup). */
-function AdvancedSection() {
-  const t = useT();
-  return (
-    <SettingsPage note={t('settings.advanced.intro')}>
-      {studioHost?.notifications ? <NotificationsGroup /> : null}
-      <VersionsGroup />
-      <PlaybackGroup />
-      <LibraryCategoriesGroup />
-    </SettingsPage>
   );
 }
 
@@ -447,9 +360,9 @@ function AppAboutGroup() {
 }
 
 /**
- * Diagnostics (DiagnosticsGroup), for when something does not work; how playing goes, in the viewer's corner
- * (lib/preview-prefs `stats`); in the app, what its chat shows of each turn: what it changed in the files, and its
- * full log (lib/host.ts `developer`).
+ * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
+ * what it changed in the files, and its full log (lib/host.ts `developer`). A plugin's own (the film's playback
+ * stats) are on its page.
  */
 function DeveloperSection() {
   const t = useT();
@@ -464,17 +377,9 @@ function DeveloperSection() {
     setPrefs((was) => (was ? { ...was, ...next } : was));
     void developer?.set(next);
   };
-  const { stats } = usePreviewPrefs();
   return (
     <SettingsPage note={t('settings.developer.intro')}>
       <DiagnosticsGroup />
-      <SettingsGroup title={t('settings.developer.playbackGroup')}>
-        <SettingsItem
-          title={t('settings.developer.playbackStats')}
-          description={t('settings.developer.playbackStatsHint')}
-          control={<SettingsSwitch checked={stats} onChange={(on) => writePreviewPref('stats', on)} label={t('settings.developer.playbackStats')} />}
-        />
-      </SettingsGroup>
       {developer ? (
         <SettingsGroup title={t('settings.developer.group')} footnote={t('settings.developer.where')}>
           {/* drawn once the app has said whether each is on: drawn off first, a switch slid on each time the page opened */}

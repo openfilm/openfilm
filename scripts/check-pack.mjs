@@ -40,6 +40,14 @@ const problems = [];
 const problem = (pkg, text) => problems.push(`${pkg}: ${text}`);
 const tar = (args) => execFileSync('tar', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
+/**
+ * The repository's own faces of a package, which its tarball need not hold: the page side of Studio and of making
+ * (`openfilm/studio`, `openfilm/make`, TypeScript that Vite builds into studio/ui/dist with the plugins' pages) and the
+ * tests' helpers (`openfilm/testing/*`). Nothing the package runs imports them; the plugins in the checkout and their
+ * tests do.
+ */
+const REPO_ONLY_EXPORTS = { openfilm: new Set(['./studio', './make', './testing/fake-community', './testing/show-workbench']) };
+
 /** The files a package.json points at, as tarball paths (patterns with `*` are left out). */
 function pointedAt(manifest) {
   const out = new Set();
@@ -47,7 +55,11 @@ function pointedAt(manifest) {
     if (typeof value === 'string') { if (!value.includes('*')) out.add(value.replace(/^\.\//, '')); }
     else if (value && typeof value === 'object') Object.values(value).forEach(add);
   };
-  for (const field of ['main', 'module', 'types', 'bin', 'exports']) add(manifest[field]);
+  const repoOnly = REPO_ONLY_EXPORTS[/** @type {keyof typeof REPO_ONLY_EXPORTS} */ (manifest.name)] ?? new Set();
+  for (const field of ['main', 'module', 'types', 'bin']) add(manifest[field]);
+  if (manifest.exports && typeof manifest.exports === 'object') {
+    for (const [key, value] of Object.entries(manifest.exports)) if (!repoOnly.has(key)) add(value);
+  } else add(manifest.exports);
   return out;
 }
 

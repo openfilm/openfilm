@@ -5,19 +5,20 @@
  * Used by library/PluginsPane for plugins, skills and the library's packs alike.
  */
 import * as React from 'react';
-import { ArrowLeft, Check, ChevronRight, Settings } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Settings } from 'lucide-react';
 import { useT } from '@/i18n';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
-import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { Own, opener } from './CommunityViews';
+import { useInSidePage } from '../SidePage';
+import detail from './DetailPage.module.css';
 
 /**
  * Things side by side, in columns as wide as the window allows: rows of apps (a plugin, a connector), one under the
  * other with a hairline between, or cards with a picture (a skill's cover).
  */
-export const STORE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-x-8';
+export const STORE_GRID = 'store-grid grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-x-8';
 /** Cards with a picture side by side (skills by their covers): two where the window is narrow, more as it widens. */
-export const COVER_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-6';
+export const COVER_GRID = 'cover-grid grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-6';
 
 /**
  * A plugin or a skill in the store. Without a picture, as an app store lists apps: its icon, its name (a word after it:
@@ -25,17 +26,21 @@ export const COVER_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] 
  * the right, a hairline over it. With one (a skill's cover, playing its preview while pointed at), a card: the picture,
  * then the same words under it. A click opens its page.
  */
-export function StoreCard({ icon, cover, title, badges, by, summary, meta, action, onOpen, dim = false }: {
+export function StoreCard({ icon, cover, title, prefix, badges, by, summary, meta, action, onOpen, dim = false }: {
   icon: React.ReactNode;
   /** its picture across the top (a skill's cover, playing its preview while pointed at): then it stands for the icon */
   cover?: ((hover: boolean) => React.ReactNode) | undefined;
-  title: string; badges?: React.ReactNode; by?: React.ReactNode; summary: string;
+  title: string;
+  /** whose it is, before its name and quieter, as a model is named by its maker ("OpenAI/" Whisper Small) */
+  prefix?: string | undefined;
+  badges?: React.ReactNode; by?: React.ReactNode; summary: string;
   meta?: React.ReactNode; action?: React.ReactNode; onOpen?: () => void; dim?: boolean;
 }) {
   const [hover, setHover] = React.useState(false);
+  const inPage = useInSidePage();
   const name = (
     <div className="flex min-w-0 items-center gap-1.5">
-      <span className={`truncate text-[14.5px] font-semibold tracking-[-0.01em] ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{title}</span>
+      <span className={`truncate text-[14.5px] font-semibold tracking-[-0.01em] ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
       {badges}
     </div>
   );
@@ -46,6 +51,51 @@ export function StoreCard({ icon, cover, title, badges, by, summary, meta, actio
       {meta ? <span className="min-w-0 truncate tabular-nums">{meta}</span> : null}
     </div>
   ) : null;
+  /* in a desktop sidebar page (the Community's, components/CommunityFrame), as a community of makers' work lists it:
+     with a picture, a card (the picture, then its name and whose it is in a line under it); without, a row of a list
+     (its icon, its name, whose it is, what it is for, what to do at the right) */
+  if (inPage) {
+    const said = (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14px] leading-5 font-semibold'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
+        {badges}
+      </div>
+    );
+    const line = by || meta ? (
+      <div className="flex min-w-0 items-center gap-2 text-[12px] leading-[18px] text-[var(--text-muted)]">
+        {by ? <span className="flex min-w-0 items-center truncate text-[var(--text)]">{by}</span> : null}
+        {by && meta ? <span aria-hidden className="opacity-60">·</span> : null}
+        {meta ? <span className="min-w-0 truncate tabular-nums">{meta}</span> : null}
+      </div>
+    ) : null;
+    if (cover) return (
+      <div {...opener(onOpen)} data-store-card={title} title={summary || undefined} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+        className="group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-[11px] border border-[var(--frame-line)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] outline-none transition-colors hover:border-[color-mix(in_srgb,var(--text)_28%,transparent)] focus-visible:border-[var(--accent)]">
+        <div className={`relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-field)] ${dim ? 'opacity-50 grayscale' : ''}`}>
+          <div className="absolute inset-0 transition duration-300 group-hover:scale-[1.03]">{cover(hover)}</div>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            {said}
+            {line ?? (summary ? <p className="mt-0.5 truncate text-[12px] leading-[17px] text-[var(--text-muted)]">{summary}</p> : null)}
+          </div>
+          {action ? <Own className="shrink-0">{action}</Own> : null}
+        </div>
+      </div>
+    );
+    return (
+      <div {...opener(onOpen)} data-store-card={title} data-store-row=""
+        className="-mx-2.5 flex min-h-[78px] min-w-0 cursor-pointer items-center gap-3.5 rounded-[10px] px-2.5 py-2.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+        <span className={`shrink-0 [&>*]:!h-12 [&>*]:!w-12 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {said}
+          {line}
+          {summary ? <p className="line-clamp-2 text-[12.5px] leading-[18px] text-[var(--text-muted)]">{summary}</p> : null}
+        </div>
+        {action ? <Own className="shrink-0">{action}</Own> : null}
+      </div>
+    );
+  }
   if (cover) {
     return (
       <div {...opener(onOpen)} data-store-card={title} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
@@ -82,6 +132,18 @@ export function StoreCard({ icon, cover, title, badges, by, summary, meta, actio
 
 /** A card's place while the store is read: a picture's (`cover`) or an app row's. */
 export function StoreCardSkeleton({ cover = false }: { cover?: boolean }) {
+  const inPage = useInSidePage();
+  if (inPage) return cover ? (
+    <div aria-hidden className="min-w-0 overflow-hidden rounded-[10px] border border-[var(--frame-line)]">
+      <div className="skeleton aspect-[16/10]" />
+      <div className="px-3 py-3"><div className="skeleton h-3 w-1/2 rounded-full" /><div className="skeleton mt-2 h-2.5 w-3/5 rounded-full opacity-70" /></div>
+    </div>
+  ) : (
+    <div aria-hidden className="flex min-w-0 items-start gap-3.5">
+      <div className="skeleton h-11 w-11 shrink-0 rounded-[11px]" />
+      <div className="min-w-0 flex-1"><div className="skeleton h-3.5 w-2/5 rounded-full" /><div className="skeleton mt-2 h-3 w-4/5 rounded-full opacity-70" /></div>
+    </div>
+  );
   return cover ? (
     <div aria-hidden className="mb-8 min-w-0">
       <div className="skeleton aspect-[16/9] rounded-[12px]" />
@@ -103,8 +165,8 @@ export function StoreCardSkeleton({ cover = false }: { cover?: boolean }) {
 export function StateMark({ off = false }: { off?: boolean }) {
   const t = useT();
   return off
-    ? <span className="inline-flex h-7 items-center rounded-full border border-dashed border-[var(--border-strong)] px-2.5 text-[12.5px] font-medium text-[var(--text-faint)]">{t('assetDrawer.stateOff')}</span>
-    : <span className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--bg-field)] px-2.5 text-[12.5px] font-medium text-[var(--text-muted)]"><Check size={13} aria-hidden />{t('assetDrawer.stateInstalled')}</span>;
+    ? <span data-state-mark="off" className="inline-flex h-7 items-center rounded-full border border-dashed border-[var(--border-strong)] px-2.5 text-[12.5px] font-medium text-[var(--text-faint)]">{t('assetDrawer.stateOff')}</span>
+    : <span data-state-mark="" className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--bg-field)] px-2.5 text-[12.5px] font-medium text-[var(--text-muted)]"><Check size={13} aria-hidden />{t('assetDrawer.stateInstalled')}</span>;
 }
 
 /** A page's button: the first thing to do filled, the others quiet, one that takes away in the warning's colour. */
@@ -138,66 +200,43 @@ export function ManageButton({ label, items }: { label: string; items: readonly 
 }
 
 /**
- * One thing's page: Back; its icon large, its name, whose it is, what it is for and what to do with it; then what it
- * is at the left and its facts at the right.
+ * A work page's parts as tabs, as Figma's resource pages have About | Comments: each its name and how many it holds
+ * when that is counted; pressed, its part is shown under them. The one shown is bold with a line under it, and the
+ * others keep their places (each keeps the width it has bold).
  */
-export function DetailShell({ onBack, icon, title, badges, byline, summary, actions, notice, hero, aside, children, data }: {
-  onBack: () => void; icon: React.ReactNode; title: string; badges?: React.ReactNode; byline?: React.ReactNode; summary?: string;
-  actions?: React.ReactNode; notice?: React.ReactNode;
-  /** a picture of it at work, across the page under its head (DocSections PreviewBand) */
-  hero?: React.ReactNode;
-  aside?: React.ReactNode; children?: React.ReactNode;
-  /** marks the page carries (data-skill-page, data-plugin-page) */
-  data?: Record<string, string>;
-}) {
-  const t = useT();
+export function WorkTabs<K extends string>({ tabs, at, onAt }: { tabs: ReadonlyArray<{ id: K; label: string; count?: number | null | undefined }>; at: K; onAt: (id: K) => void }) {
   return (
-    <>
-      <div className={`flex shrink-0 ${PAGE_INSET} pb-2 pt-8`}>
-        <button type="button" onClick={onBack} className="-ml-1 flex h-8 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-[14px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-          <ArrowLeft size={14} />{t('gallery.back')}
+    <div role="tablist" className={detail.tabs} data-work-tabs="">
+      {tabs.map((tab) => (
+        <button key={tab.id} type="button" role="tab" aria-selected={tab.id === at} onClick={() => onAt(tab.id)} data-work-tab={tab.id}>
+          <span data-label={tab.label}><b>{tab.label}</b></span>
+          {tab.count ? <small>{tab.count.toLocaleString()}</small> : null}
         </button>
-      </div>
-      <div className={`min-h-0 flex-1 overflow-y-auto ${PAGE_INSET} pb-12 pt-3`} {...data}>
-        <header className="flex items-start gap-5">
-          <span className="shrink-0">{icon}</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="min-w-0 truncate text-[24px] font-bold leading-[1.2] tracking-[-0.02em] text-[var(--text)]">{title}</h2>
-              {badges}
-            </div>
-            {byline ? <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-faint)]">{byline}</div> : null}
-            {summary ? <p className="mt-2 max-w-[620px] text-[14.5px] leading-[21px] text-[var(--text-muted)]">{summary}</p> : null}
-            {actions ? <div className="mt-4 flex flex-wrap items-center gap-2" data-detail-actions="">{actions}</div> : null}
-          </div>
-        </header>
-        {notice}
-        {hero}
-        <div className={`${hero ? 'mt-8' : 'mt-7 border-t border-[var(--border)]'} ${aside ? 'grid gap-x-12 gap-y-8 pt-7 [grid-template-columns:minmax(0,1fr)] min-[1180px]:[grid-template-columns:minmax(0,1fr)_200px]' : ''}`}>
-          <div className="min-w-0">{children}</div>
-          {aside ? <aside className="min-w-0" data-detail-aside="">{aside}</aside> : null}
-        </div>
-      </div>
-    </>
+      ))}
+    </div>
   );
 }
 
-/** A page's facts at its side: each a name over its value. */
-export function Facts({ title, items }: { title: string; items: ReadonlyArray<{ key: string; name: string; value: React.ReactNode } | null | false> }) {
-  const shown = items.filter((f): f is { key: string; name: string; value: React.ReactNode } => Boolean(f));
-  if (!shown.length) return null;
+/** Pages of a long list, as a gallery's foot has them: the one before, the first, those round this one, the last (… between), the one after. */
+export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
+  const t = useT();
+  if (pages < 2) return null;
+  const near = new Set([0, pages - 1, page - 1, page, page + 1].filter((n) => n >= 0 && n < pages));
+  /* a gap of one page is that page, not a … */
+  if (page - 2 === 1) near.add(1);
+  if (page + 2 === pages - 2) near.add(pages - 2);
+  const shown = [...near].sort((x, y) => x - y);
   return (
-    <section>
-      <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">{title}</h3>
-      <dl className="mt-3 flex flex-col gap-3.5">
-        {shown.map((f) => (
-          <div key={f.key} className="min-w-0" data-fact={f.key}>
-            <dt className="text-[12px] text-[var(--text-faint)]">{f.name}</dt>
-            <dd className="mt-0.5 break-words text-[13.5px] leading-[19px] text-[var(--text)]">{f.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <nav className={detail.pager} aria-label={t('assetDrawer.pagerLabel')} data-pager="">
+      <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label={t('assetDrawer.pagerPrev')}><ChevronLeft size={16} aria-hidden /></button>
+      {shown.map((n, i) => (
+        <React.Fragment key={n}>
+          {i > 0 && n - (shown[i - 1] ?? n) > 1 ? <span aria-hidden>…</span> : null}
+          <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)} data-pager-page={n + 1}>{(n + 1).toLocaleString()}</button>
+        </React.Fragment>
+      ))}
+      <button type="button" disabled={page === pages - 1} onClick={() => onPage(page + 1)} aria-label={t('assetDrawer.pagerNext')}><ChevronRight size={16} aria-hidden /></button>
+    </nav>
   );
 }
 
@@ -206,7 +245,23 @@ export function StoreChips<K extends string>({ label, items, value, onChange }: 
   label: string; items: ReadonlyArray<{ key: K | null; label: string; count?: number; icon?: React.ReactNode }>;
   value: K | null; onChange: (key: K | null) => void;
 }) {
+  const inPage = useInSidePage();
   if (items.length < 2) return null;
+  /* in the desktop's Community page: the place's sub-levels under its name, outlined as its first page's places are */
+  if (inPage) return (
+    <div role="tablist" aria-label={label} className="mb-10 flex flex-wrap gap-2" data-store-chips="">
+      {items.map((it) => {
+        const on = value === it.key;
+        return (
+          <button key={it.key ?? ''} type="button" role="tab" aria-selected={on} onClick={() => onChange(it.key)}
+            className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 text-[13px] text-[var(--text)] outline-none transition-colors focus-visible:shadow-[0_0_0_1px_var(--accent)] ${on ? 'border-[color-mix(in_srgb,var(--text)_32%,transparent)] bg-[color-mix(in_srgb,var(--text)_10%,transparent)]' : 'border-[color-mix(in_srgb,var(--text)_16%,transparent)] hover:border-[color-mix(in_srgb,var(--text)_26%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]'}`}>
+            {it.icon}{it.label}
+            {it.count != null ? <span className="text-[12px] tabular-nums text-[var(--text-faint)]">{it.count.toLocaleString()}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
   return (
     <div role="tablist" aria-label={label} className="-mx-1 mb-8 flex gap-1.5 overflow-x-auto px-1 pb-1 pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-40px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-store-chips="">
       {items.map((it) => {
@@ -226,6 +281,22 @@ export function StoreChips<K extends string>({ label, items, value, onChange }: 
 /** A part of a store page: its name, a word under it, See all at its right when there is more. */
 export function StoreSection({ title, badge, note, all, children }: { title: string; badge?: React.ReactNode; note?: string | undefined; all?: (() => void) | undefined; children: React.ReactNode }) {
   const t = useT();
+  /* in a desktop sidebar page: its name alone heads it, the way to all of it in the name itself (a chevron after it) */
+  if (useInSidePage()) return (
+    <section className="mb-10" data-community-shelf={title}>
+      <header className="mb-3.5 flex min-w-0 items-center gap-3">
+        <h3 className="flex shrink-0 items-center text-[13.5px] font-medium text-[var(--text)]">
+          {all ? (
+            <button type="button" onClick={all} aria-label={`${title}: ${t('assetDrawer.seeAll')}`} className="group -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 outline-none transition hover:bg-[var(--bg-hover)] focus-visible:shadow-[0_0_0_1px_var(--accent)]">
+              {title}{badge}<ChevronRight size={14} className="text-[var(--text-muted)] transition group-hover:translate-x-0.5" aria-hidden />
+            </button>
+          ) : <>{title}{badge}</>}
+        </h3>
+        {note ? <p className="min-w-0 truncate text-[12.5px] text-[var(--text-faint)]">{note}</p> : null}
+      </header>
+      {children}
+    </section>
+  );
   return (
     <section className="mb-12" data-community-shelf={title}>
       <header className="mb-4 flex items-end gap-4">

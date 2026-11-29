@@ -1,0 +1,149 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "openrouter",
+  "description": "One key for many makers' models: pictures and video from Google, OpenAI, ByteDance, Kuaishou and others, billed by OpenRouter. With your own key, Seedance can't take a voice recording or a reference clip: OpenRouter fetches them only from a web address, and OpenFilm has nowhere to put your files. Use fal or OpenFilm's service for those.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/openrouter",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 107,
+      "title": {
+        "en": "OpenRouter",
+        "zh-CN": "OpenRouter",
+        "ja": "OpenRouter",
+        "ko": "OpenRouter",
+        "es": "OpenRouter"
+      },
+      "summary": {
+        "en": "One key for many makers' models: pictures and video from Google, OpenAI, ByteDance, Kuaishou and others, billed by OpenRouter. With your own key, Seedance can't take a voice recording or a reference clip: OpenRouter fetches them only from a web address, and OpenFilm has nowhere to put your files. Use fal or OpenFilm's service for those.",
+        "zh-CN": "一个 key 用上多家的模型：来自 Google、OpenAI、字节跳动、快手等的图片和视频，由 OpenRouter 计费。用自己的 key 时，Seedance 用不了音色录音和参考视频：OpenRouter 只从网址取这些文件，而 OpenFilm 没有地方替你存放。需要的话请用 fal 或 OpenFilm 的服务。",
+        "ja": "一つのキーで多くのメーカーのモデルを：Google、OpenAI、ByteDance、Kuaishou などの画像とビデオ。請求は OpenRouter から。自分のキーでは、Seedance に声の録音や参考クリップを渡せません。OpenRouter はそれらを Web アドレスからしか受け取らず、OpenFilm にはファイルを置く場所がないためです。必要なら fal か OpenFilm のサービスを使ってください。",
+        "ko": "키 하나로 여러 회사의 모델을: Google, OpenAI, ByteDance, Kuaishou 등의 이미지와 비디오를 OpenRouter가 청구합니다. 자신의 키로는 Seedance에 목소리 녹음이나 참고 클립을 줄 수 없습니다. OpenRouter는 이를 웹 주소에서만 받는데, OpenFilm에는 파일을 둘 곳이 없기 때문입니다. 필요하면 fal이나 OpenFilm 서비스를 쓰세요.",
+        "es": "Una clave para modelos de muchos creadores: imágenes y vídeo de Google, OpenAI, ByteDance, Kuaishou y otros, facturados por OpenRouter. Con tu propia clave, Seedance no puede recibir una grabación de voz ni un clip de referencia: OpenRouter solo los toma de una dirección web y OpenFilm no tiene dónde guardar tus archivos. Para eso, usa fal o el servicio de OpenFilm."
+      },
+      "about": "OpenRouter, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "OpenRouter",
+        "verbs": [
+          "image",
+          "video"
+        ],
+        "models": {
+          "image": [
+            {
+              "id": "openai/gpt-image-2.6-flare",
+              "name": "GPT Image 2.6 Flare"
+            },
+            {
+              "id": "openai/gpt-image-2.6-sunburst",
+              "name": "GPT Image 2.6 Sunburst"
+            },
+            {
+              "id": "openai/gpt-image-2.5-flare",
+              "name": "GPT Image 2.5 Flare"
+            },
+            {
+              "id": "openai/gpt-image-2.5-sunburst",
+              "name": "GPT Image 2.5 Sunburst"
+            },
+            {
+              "id": "google/gemini-nano-banana-2.1",
+              "name": "Nano Banana 2.1"
+            },
+            {
+              "id": "google/gemini-3-pro-image",
+              "name": "Nano Banana Pro"
+            },
+            {
+              "id": "bytedance-seed/seedream-5-0-pro",
+              "name": "Seedream 5.0 Pro"
+            },
+            {
+              "id": "black-forest-labs/flux-3-image",
+              "name": "FLUX.3"
+            }
+          ],
+          "video": [
+            {
+              "id": "bytedance/seedance-2.0-fast",
+              "name": "Seedance 2.0 Fast"
+            },
+            {
+              "id": "bytedance/seedance-2.0-mini",
+              "name": "Seedance 2.0 Mini"
+            },
+            {
+              "id": "bytedance/seedance-2.0",
+              "name": "Seedance 2.0"
+            },
+            {
+              "id": "bytedance/seedance-2.5",
+              "name": "Seedance 2.5"
+            },
+            {
+              "id": "alibaba/wan-3.0",
+              "name": "Wan 3.0"
+            },
+            {
+              "id": "alibaba/wan-3.0-prime",
+              "name": "Wan 3.0 Prime"
+            },
+            {
+              "id": "minimax/hailuo-3",
+              "name": "MiniMax Hailuo 3"
+            },
+            {
+              "id": "minimax/hailuo-3-max",
+              "name": "MiniMax Hailuo 3 Max"
+            },
+            {
+              "id": "heygen/heygen-video-1",
+              "name": "HeyGen Video"
+            },
+            {
+              "id": "kwaivgi/kling-v3.0-std",
+              "name": "Kling 3.0 Standard"
+            },
+            {
+              "id": "kwaivgi/kling-v3.0-pro",
+              "name": "Kling 3.0 Pro"
+            },
+            {
+              "id": "google/gemini-omni-1.2-flash",
+              "name": "Gemini Omni 1.2 Flash"
+            },
+            {
+              "id": "tbc/mischief-1",
+              "name": "TBC mischief 1"
+            },
+            {
+              "id": "x-ai/grok-imagine-video-1.5-lite",
+              "name": "Grok Imagine Video 1.5 Lite"
+            }
+          ]
+        },
+        "key": {
+          "env": "OPENROUTER_API_KEY",
+          "hosts": [
+            "openrouter.ai"
+          ],
+          "urls": [
+            "OPENFILM_OPENROUTER_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://openrouter.ai/settings/keys",
+          "billing": "https://openrouter.ai/settings/credits",
+          "pricing": "https://openrouter.ai/pricing"
+        },
+        "site": "openrouter.ai"
+      }
+    }
+  }
+}

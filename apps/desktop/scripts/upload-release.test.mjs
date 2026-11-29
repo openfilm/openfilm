@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { checkRelease, readFeed, uploadRelease } from './upload-release.mjs';
+
+const sha = (text) => createHash('sha512').update(text).digest('base64');
+const feed = (version, files) => `version: ${version}\nfiles:\n${files.map(([name, text]) => `  - url: ${name}\n    sha512: ${sha(text)}\n    size: ${Buffer.byteLength(text)}\n`).join('')}path: ${files[0][0]}\nsha512: ${sha(files[0][1])}\nreleaseDate: '2026-11-20T00:42:29.025Z'\n`;
+
+/* a release folder as the workflow gathers it */
+function releaseFolder(version, change = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'upload-release-'));
+  const files = {
+    [`OpenFilm-${version}-arm64-mac.zip`]: 'arm zip', 'OpenFilm-arm64.dmg': 'arm dmg',
+    [`OpenFilm-${version}-x64-mac.zip`]: 'x64 zip', 'OpenFilm-x64.dmg': 'x64 dmg',
+    'OpenFilm-Setup-x64.exe': 'exe', 'OpenFilm-Setup-x64.exe.blockmap': 'map',
+  };
+  const feeds = {
+    'latest-mac-arm64.yml': feed(version, [[`OpenFilm-${version}-arm64-mac.zip`, files[`OpenFilm-${version}-arm64-mac.zip`]], ['OpenFilm-arm64.dmg', files['OpenFilm-arm64.dmg']]]),
+    'latest-mac-x64.yml': feed(version, [[`OpenFilm-${version}-x64-mac.zip`, files[`OpenFilm-${version}-x64-mac.zip`]], ['OpenFilm-x64.dmg', files['OpenFilm-x64.dmg']]]),
+    'latest-win-x64.yml': feed(version, [['OpenFilm-Setup-x64.exe', files['OpenFilm-Setup-x64.exe']]]),
+  };
+  for (const [name, text] of Object.entries({ ...files, ...feeds, ...change })) if (text !== null) writeFileSync(join(dir, name), text);
+  return dir;
+}
+
+/* the bucket as upload-release.mjs uses it, in memory */
+function memoryBucket() {
+  const objects = new Map();
+  return {
+    name: 'test-downloads', objects,
+    head: (key) => objects.get(key) ?? null,
+    put: (key, path, { sha512 } = {}) => { const bytes = readFileSync(path); objects.set(key, { size: bytes.length, sha512: sha512 ?? null, bytes }); },
+  };
+}
+
+test('a feed\'s version and files', () => {
+  const f = readFeed(feed('0.4.2', [['a.zip', 'aa'], ['b.dmg', 'bbb']]));
+  assert.equal(f.version, '0.4.2');
+  assert.deepEqual(f.files, [{ name: 'a.zip', sha512: sha('aa'), size: 2 }, { name: 'b.dmg', sha512: sha('bbb'), size: 3 }]);
+});
+
+test('a release is whole: every target\'s feed, for this version, and each file it lists as listed', async () => {
+  const good = await checkRelease(releaseFolder('0.4.2'), '0.4.2');
+  assert.deepEqual(good.problems, []);
+  assert.deepEqual(good.files.slice(-3).map((f) => f.name), ['latest-mac-arm64.yml', 'latest-mac-x64.yml', 'latest-win-x64.yml']);
+  assert.match((await checkRelease(releaseFolder('0.4.2'), '0.4.3')).problems.join('\n'), /is for 0\.4\.2, not 0\.4\.3/);
+  assert.match((await checkRelease(releaseFolder('0.4.2', { 'latest-win-x64.yml': null }), '0.4.2')).problems.join('\n'), /no latest-win-x64\.yml/);
+  assert.match((await checkRelease(releaseFolder('0.4.2', { 'OpenFilm-arm64.dmg': 'other' }), '0.4.2')).problems.join('\n'), /OpenFilm-arm64\.dmg is not the file its feed lists/);
+  assert.match((await checkRelease(releaseFolder('0.4.2', { 'OpenFilm-Setup-x64.exe': null }), '0.4.2')).problems.join('\n'), /OpenFilm-Setup-x64\.exe is in a feed and not in the folder/);
+});
+
+test('uploaded once, feeds and release.json last; the same bytes kept, other bytes refused', async () => {
+  const bucket = memoryBucket();
+  const order = [];
+  const put = bucket.put;
+  bucket.put = (key, ...rest) => { order.push(key); return put(key, ...rest); };
+  const quiet = () => {};
+  const first = await uploadRelease(releaseFolder('0.4.2'), '0.4.2', bucket, { log: quiet, commit: 'abc' });
+  assert.equal(first.uploaded.length, 9);
+  assert.equal(order.at(-1), 'desktop/0.4.2/release.json');
+  assert.deepEqual(order.slice(-4, -1), ['desktop/0.4.2/latest-mac-arm64.yml', 'desktop/0.4.2/latest-mac-x64.yml', 'desktop/0.4.2/latest-win-x64.yml']);
+  const manifest = JSON.parse(bucket.objects.get('desktop/0.4.2/release.json').bytes);
+  assert.equal(manifest.commit, 'abc');
+  assert.equal(manifest.files.length, 9);
+  assert.equal(bucket.objects.get('desktop/0.4.2/OpenFilm-arm64.dmg').sha512, sha('arm dmg'));
+
+  const again = await uploadRelease(releaseFolder('0.4.2'), '0.4.2', bucket, { log: quiet });
+  assert.deepEqual(again.uploaded, []);
+  assert.equal(again.kept.length, 9);
+
+  const rebuilt = releaseFolder('0.4.2', { 'OpenFilm-Setup-x64.exe.blockmap': 'another map' });
+  await assert.rejects(uploadRelease(rebuilt, '0.4.2', bucket, { log: quiet }), /already in test-downloads with other bytes/);
+
+  const dry = memoryBucket();
+  await uploadRelease(releaseFolder('0.4.3'), '0.4.3', dry, { log: quiet, dryRun: true });
+  assert.equal(dry.objects.size, 0);
+});

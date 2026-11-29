@@ -1,33 +1,40 @@
 /**
- * A workspace is a tree of splits over the page's own blocks (`chat`, `library`) and the workbench's (by key,
- * lib/workspaces BlockSpec). Hidden leaves keep their place, so reopening never loses a position.
+ * A workspace is a tree of splits over the workbench's blocks (by key, lib/workspaces BlockSpec), in the room the page's
+ * own panels leave: the chat's column and the library beside it are the app's, placed for every workbench alike (the
+ * chat's … menu), never in a workbench's tree. Hidden leaves keep their place, so reopening never loses a position.
  */
-import { centerOf, type ArrangementSpec, type BlockSpec, type WorkspaceLayout } from './workspaces.ts';
+import { centerOf, type ArrangementSpec, type BlockSpec, type WorkspaceLayout, type WorkspaceViewport } from './workspaces.ts';
 
 export type DockPanel = string;
 export type DockEdge = 'left' | 'right' | 'top' | 'bottom' | 'center';
 export type DockNode = { panel: DockPanel } | { axis: 'x' | 'y'; ratio: number; first: DockNode; second: DockNode; size?: number; anchor?: 'first' | 'second' };
 export type DockRect = { left: number; top: number; width: number; height: number };
 export type DockSeam = { path: string; axis: 'x' | 'y'; rect: DockRect; parent: DockRect; ratio: number; min: number; max: number };
-/** The page's own blocks, which every arrangement has. */
+/** The page's own blocks, which every arrangement has, outside its tree. */
 export const PAGE_BLOCKS = ['chat', 'library'] as const;
 const isPage = (panel: DockPanel) => panel === 'chat' || panel === 'library';
-/** An arrangement's panels: its main block, the page's own, then the workbench's other blocks as declared. */
+/** An arrangement's panels: its main block, then the workbench's other blocks as declared. */
 export const dockPanels = (spec: ArrangementSpec): DockPanel[] => {
   const center = centerOf(spec)?.key;
-  return [...(center ? [center] : []), ...PAGE_BLOCKS, ...spec.blocks.map((b) => b.key).filter((k) => k !== center)];
+  return [...(center ? [center] : []), ...spec.blocks.map((b) => b.key).filter((k) => k !== center)];
 };
+/** A tree without the page's own panels (an earlier version kept the chat and the library in it); null: nothing left. */
+export function withoutPage(tree: DockNode): DockNode | null {
+  if ('panel' in tree) return isPage(tree.panel) ? null : tree;
+  const first = withoutPage(tree.first), second = withoutPage(tree.second);
+  return first && second ? (first === tree.first && second === tree.second ? tree : { ...tree, first, second }) : first ?? second;
+}
 /** Whether a panel is shown in `layout` (the main block always is). */
 export const panelShown = (layout: WorkspaceLayout, panel: DockPanel, spec: ArrangementSpec): boolean =>
-  panel === 'library' ? layout.assets : panel === 'chat' ? layout.chat : panel === centerOf(spec)?.key || Boolean(layout.blocks[panel]?.open);
-/** Whether a panel can be hidden: any but the main block. */
-export const panelHides = (panel: DockPanel, spec: ArrangementSpec): boolean => isPage(panel) || (panel !== centerOf(spec)?.key && spec.blocks.some((b) => b.key === panel));
+  panel === centerOf(spec)?.key || Boolean(layout.blocks[panel]?.open);
+/** Whether a panel can be hidden: any of the workbench's but the main block. */
+export const panelHides = (panel: DockPanel, spec: ArrangementSpec): boolean => panel !== centerOf(spec)?.key && spec.blocks.some((b) => b.key === panel);
 const leaf = (panel: DockPanel): DockNode => ({ panel });
 const split = (axis: 'x'|'y', first: DockNode, second: DockNode, size: number, anchor: 'first'|'second'): DockNode => ({ axis, first, second, ratio: .5, size, anchor });
 
 /**
  * The tree an arrangement's docked form comes to: the main block, its blocks beside it and above or below it (inner
- * first), the library, then the chat. A block's size: for one beside the main block as `drawn` says (as drawn now),
+ * first). A block's size: for one beside the main block as `drawn` says (as drawn now),
  * else as kept; for one above or below, as kept, else as drawn (`drawn`: by key; none: 240 wide, 200 tall).
  */
 export function defaultDockTree(layout: WorkspaceLayout, spec: ArrangementSpec, drawn: Readonly<Record<string, number>> = {}): DockNode {
@@ -41,8 +48,7 @@ export function defaultDockTree(layout: WorkspaceLayout, spec: ArrangementSpec, 
   for (const b of others.filter((b) => edgeOf(b) === 'right')) node = split('x', node, leaf(b.key), side(b), 'second');
   for (const b of others.filter((b) => edgeOf(b) === 'top').reverse()) node = split('y', leaf(b.key), node, tall(b), 'first');
   for (const b of others.filter((b) => edgeOf(b) === 'bottom')) node = split('y', node, leaf(b.key), tall(b), 'second');
-  node = layout.libraryDock === 'bottom' ? split('y',node,leaf('library'),layout.libraryHeight,'second') : layout.libraryDock === 'right' ? split('x',node,leaf('library'),layout.assetsWidth,'second') : split('x',leaf('library'),node,layout.assetsWidth,'first');
-  return layout.chatSide === 'left' ? split('x',leaf('chat'),node,layout.chatWidth,'first') : split('x',node,leaf('chat'),layout.chatWidth,'second');
+  return node;
 }
 
 const KEY = /^(?:[a-z][a-z0-9-]{0,31}:)?[a-z][a-z0-9-]{0,31}$/;
@@ -65,22 +71,15 @@ export function readDockTree(value: unknown, keys?: readonly DockPanel[]): DockN
   return node && (!keys || seen.size === keys.length) ? node : null;
 }
 
-/**
- * The panels drawn: the chat and the library as the page has them, and the blocks the arrangement shows of those
- * `drawn` says can be (a block whose workbench is not in the page is not).
- */
-export function visibleDockPanels(layout: WorkspaceLayout, hasChat: boolean, spec: ArrangementSpec, drawn: (key: string) => boolean = () => true): Set<DockPanel> {
-  return new Set(dockPanels(spec).filter(panel => {
-    if (panel === 'chat') return hasChat && layout.chat;
-    if (panel === 'library') return layout.assets && (layout.libraryDock !== 'chat' || !hasChat);
-    return drawn(panel) && panelShown(layout, panel, spec);
-  }));
+/** The panels drawn: the blocks the arrangement shows of those `drawn` says can be (a block whose workbench is not in the page is not). */
+export function visibleDockPanels(layout: WorkspaceLayout, spec: ArrangementSpec, drawn: (key: string) => boolean = () => true): Set<DockPanel> {
+  return new Set(dockPanels(spec).filter(panel => drawn(panel) && panelShown(layout, panel, spec)));
 }
 
-/** The smallest a panel is drawn where panels float (width, height): the page's own, and each block as declared. */
+/** The smallest a panel is drawn where panels float (width, height): each block as declared. */
 export const panelMinimum = (spec: ArrangementSpec) => (panel: DockPanel): readonly [number, number] =>
-  panel === 'chat' ? [280,180] : panel === 'library' ? [200,140] : spec.blocks.find((b) => b.key === panel)?.min ?? [240,180];
-export function dockFrames(tree: DockNode, viewport: { width: number; height: number }, visible: ReadonlySet<DockPanel>, minimumOf: (panel: DockPanel) => readonly [number, number]) {
+  spec.blocks.find((b) => b.key === panel)?.min ?? [240,180];
+export function dockFrames(tree: DockNode, viewport: WorkspaceViewport, visible: ReadonlySet<DockPanel>, minimumOf: (panel: DockPanel) => readonly [number, number]) {
   const panels: Partial<Record<DockPanel,DockRect>> = {}, seams: DockSeam[] = [];
   const minimum = (node: DockNode): readonly [number,number] | null => {
     if ('panel' in node) return visible.has(node.panel) ? minimumOf(node.panel) : null;
@@ -95,7 +94,8 @@ export function dockFrames(tree: DockNode, viewport: { width: number; height: nu
     if (!b) { walk(node.first,rect,path+'0'); return; }
     const horizontal = node.axis === 'x', room = Math.max(0,(horizontal ? rect.width : rect.height)-1);
     const minA = a[horizontal ? 0 : 1], minB = b[horizontal ? 0 : 1];
-    const fit = Math.min(1,room/(minA+minB)), lo = minA*fit, hi = room-minB*fit;
+    const fit = Math.min(1,room/(minA+minB));
+    const lo = minA*fit, hi = room-minB*fit;
     const preferred = node.size === undefined ? room*node.ratio : node.anchor === 'first' ? node.size : room-node.size;
     const first = Math.max(0,Math.min(room,Math.round(Math.max(lo,Math.min(hi,preferred)))));
     const second = Math.max(0,room-first), gap = Math.min(1,horizontal ? rect.width : rect.height);
@@ -104,7 +104,8 @@ export function dockFrames(tree: DockNode, viewport: { width: number; height: nu
     walk(node.first,{ ...rect,...(horizontal ? {width:first} : {height:first}) },path+'0');
     walk(node.second,{ ...rect,...(horizontal ? {left:rect.left+first+gap,width:second} : {top:rect.top+first+gap,height:second}) },path+'1');
   };
-  const root = { left:0,top:32,width:Math.max(0,viewport.width),height:Math.max(0,viewport.height-32) };
+  const left = viewport.left ?? 0, top = viewport.top ?? 32;
+  const root = { left, top, width:Math.max(0,viewport.width-left), height:Math.max(0,viewport.height-top) };
   walk(tree,root,'');
   return { panels,seams,root };
 }
@@ -148,14 +149,9 @@ export function dockDropAt(panels: Partial<Record<DockPanel,DockRect>>, root: Do
   return null;
 }
 
-/** Visibility does not change docking. A visible child in chat requires its parent to be visible. The main block is always shown. */
+/** Visibility does not change docking. The main block is always shown. */
 export function setDockPanelVisible(layout: WorkspaceLayout, panel: DockPanel, show: boolean, spec: ArrangementSpec): WorkspaceLayout {
   if (!panelHides(panel, spec)) return layout;
-  if (panel === 'library') return { ...layout, assets: show, ...(show && layout.libraryDock === 'chat' ? { chat: true } : {}) };
-  if (panel === 'chat') return { ...layout, chat: show, ...(!show && layout.libraryDock === 'chat' ? { assets: false } : {}) };
   const place = layout.blocks[panel];
   return place ? { ...layout, blocks: { ...layout.blocks, [panel]: { ...place, open: show } } } : layout;
-}
-export function setLibraryInsideChat(layout: WorkspaceLayout, inside: boolean, outside: 'left'|'right'|'bottom' = 'left'): WorkspaceLayout {
-  return { ...layout,libraryDock:inside?'chat':outside,...(inside&&layout.assets?{chat:true}:{}) };
 }

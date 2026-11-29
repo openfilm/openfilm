@@ -512,12 +512,79 @@ test("the maker's desktop app is told without its agent: by its bundle on a Mac,
   assert.equal(desktopApp('claude', win), 'Claude');
 });
 
+test("the newer agents are found in their own installers' folders, off the PATH", () => {
+  if (process.platform === 'win32') return;
+  const home = mkdtempSync(join(tmpdir(), 'of-newer-'));
+  const apps = join(home, 'Applications');
+  const none = { home, env: { PATH: '' }, pathDirs: [], applicationDirs: [apps] };
+  for (const [id, file] of [
+    ['grok', join(home, '.grok', 'bin', 'grok')],
+    ['mimo', join(home, '.mimocode', 'bin', 'mimo')],
+    ['devin', join(apps, 'Devin.app', 'Contents', 'Resources', 'app', 'extensions', 'windsurf', 'devin', 'bin', 'devin')],
+    ['kiro', join(apps, 'Kiro CLI.app', 'Contents', 'MacOS', 'kiro-cli')],
+  ]) {
+    assert.equal(detectAgentInstallation(id, none).cli, null, id);
+    put(file, '#!/bin/sh\n', 0o755);
+    assert.equal(detectAgentInstallation(id, none).cli, file, id);
+  }
+  /* Devin.app chosen: the CLI inside it */
+  assert.equal(chosenProgram(join(apps, 'Devin.app'), { names: ['devin'], win: false, home }), join(apps, 'Devin.app', 'Contents', 'Resources', 'app', 'extensions', 'windsurf', 'devin', 'bin', 'devin'));
+  /* ~/.local/bin, where Qoder, Kiro, Devin, Muse Code and Hermes Agent install */
+  const local = join(home, '.local', 'bin');
+  const withLocal = { ...none, pathDirs: [local] };
+  for (const [id, name] of [['qoder', 'qodercli'], ['muse', 'muse'], ['hermes', 'hermes']]) {
+    assert.equal(detectAgentInstallation(id, withLocal).cli, null, id);
+    put(join(local, name), '#!/bin/sh\n', 0o755);
+    assert.equal(detectAgentInstallation(id, withLocal).cli, join(local, name), id);
+  }
+});
+
+test("Qoder's China edition counts; the Qoder IDE's own `qoder` command does not", () => {
+  if (process.platform === 'win32') return;
+  const home = mkdtempSync(join(tmpdir(), 'of-qoder-'));
+  const ide = put(join(home, 'Applications', 'Qoder.app', 'Contents', 'Resources', 'app', 'bin', 'qoder'), '#!/bin/sh\n', 0o755);
+  const bin = join(home, 'bin');
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(ide, join(bin, 'qoder'));
+  const opts = { home, env: { PATH: '' }, pathDirs: [bin], applicationDirs: [join(home, 'Applications')] };
+  assert.equal(detectAgentInstallation('qoder', opts).cli, null, 'the IDE launcher is not the agent');
+  assert.equal(desktopApp('qoder', opts), 'Qoder');
+  const cn = put(join(bin, 'qodercn'), '#!/bin/sh\n', 0o755);
+  assert.equal(detectAgentInstallation('qoder', opts).cli, cn);
+});
+
+test("the newer agents' desktop apps on Windows, and their Windows folders", () => {
+  const home = mkdtempSync(join(tmpdir(), 'of-newer-win-'));
+  const local = join(home, 'AppData', 'Local');
+  const win = { home, applicationDirs: [], win: true, windowsApps: [] };
+  for (const [id, folder, name] of [['qoder', 'Qoder', 'Qoder'], ['kiro', 'Kiro', 'Kiro']]) {
+    assert.equal(desktopApp(id, win), null, id);
+    mkdirSync(join(local, 'Programs', folder), { recursive: true });
+    assert.equal(desktopApp(id, win), name, id);
+  }
+  const opts = { home, win: true, env: { PATH: '', LOCALAPPDATA: local }, pathDirs: [], windowsApps: [] };
+  for (const [id, file] of [
+    ['grok', join(home, '.grok', 'bin', 'grok.exe')],
+    ['mimo', join(home, '.mimocode', 'bin', 'mimo.exe')],
+    ['devin', join(local, 'devin', 'cli', 'bin', 'devin.exe')],
+    ['muse', join(local, 'Programs', 'muse', 'muse.exe')],
+    ['hermes', join(local, 'hermes', 'bin', 'hermes.exe')],
+  ]) {
+    put(file, peProgram(3));
+    assert.equal(detectAgentInstallation(id, opts).cli, file, id);
+  }
+});
+
 test("each official installer: the maker's command for this system, the others none", () => {
   assert.equal(installCommand('cursor', { win: false }), 'curl https://cursor.com/install -fsS | bash');
   assert.equal(installCommand('cursor', { win: true }), "irm 'https://cursor.com/install?win32=true' | iex");
   assert.equal(installCommand('copilot', { win: true }), 'winget install GitHub.Copilot');
   assert.equal(installCommand('antigravity', { win: false }), 'curl -fsSL https://antigravity.google/cli/install.sh | bash');
   assert.equal(installCommand('antigravity', { win: true }), 'irm https://antigravity.google/cli/install.ps1 | iex');
+  assert.equal(installCommand('qoder', { win: false }), 'curl -fsSL https://qoder.com/install | bash');
+  assert.equal(installCommand('kiro', { win: true }), "irm 'https://cli.kiro.dev/install.ps1' | iex");
+  assert.equal(installCommand('devin', { win: true }), 'irm https://static.devin.ai/cli/setup.ps1 | iex');
+  for (const id of ['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.ok(AGENT_INSTALLERS[id], id);
   for (const id of ['codex', 'claude', 'opencode', 'byok']) assert.equal(installCommand(id, { win: false }), null, id);
   for (const [id, { sh, ps }] of Object.entries(AGENT_INSTALLERS)) {
     assert.match(sh, /^curl .*https:\/\/\S+.*\| bash$/, id);

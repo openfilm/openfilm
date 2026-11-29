@@ -4,7 +4,7 @@
  * (src/media-fingerprint.mjs). With it a file that was moved or renamed can be found again, and
  * the same file in five projects is known to be one file.
  *
- * A project keeps its own record, `.film/media.json`: for each media file under assets/ (through its links too), its
+ * A project keeps its own record, `.openfilm/media.json`: for each media file under assets/ (through its links too), its
  * fingerprint, size and time, and where it really is when a link leads to it. The record goes where the project goes,
  * so a file can still be looked for after the project moved or Studio's own files were cleared. A file that left the
  * project stays in the record for a while, marked `gone`: its film may still name it.
@@ -18,7 +18,7 @@ import { dirname, isAbsolute, join, sep } from 'node:path';
 import { fingerprint, isFingerprint } from '../../src/media-fingerprint.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { kindOf, listFiles, readable } from './files.mjs';
-import { compoundOuter } from './parts.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 
 /**
@@ -128,7 +128,7 @@ const under = (/** @type {string} */ path, /** @type {string} */ folder) => path
  * @param {string} root @param {{ now?: number }} [o]
  */
 export async function scanProject(root, { now = Date.now() } = {}) {
-  const project = compoundOuter(root);
+  const project = outerProject(root);
   const listing = await listFiles(project);
   const linked = Object.keys(listing.links).filter((rel) => !listing.links[rel]?.missing);
   const missing = Object.keys(listing.links).filter((rel) => listing.links[rel]?.missing);

@@ -8,6 +8,8 @@
  * Verbs (the same flags whoever serves them; a provider takes the ones it can honor and says so for the rest):
  *   voice         list voices                  --language --gender --prompt --limit
  *   tts           voice-over                   --out --text --voice
+ *   sts           a recording's voice changed   --out --src --voice --from --to --track (speech to speech: its words,
+ *                 for another's                pace, pauses and feeling kept, as long as the part it changes)
  *   sfx           sound effect                 --out --prompt --sec
  *   music         music                        --out --prompt --sec
  *   asr           transcribe a project file    --src --force
@@ -25,7 +27,7 @@
  */
 
 /**
- * @typedef {'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch'} Verb
+ * @typedef {'voice' | 'tts' | 'sts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch'} Verb
  */
 
 /**
@@ -61,7 +63,12 @@
  */
 
 /**
- * `read`: a project file's bytes (for `asr`, the speech alone: a small mono copy, in `speechFormat` when requested).
+ * `door`: what its requests go through (door.mjs): the person's key is put where a request writes `{key}`, and only
+ * for an address of the service's own; a service never has the key itself (`key` is for callers that hand one, as
+ * OpenFilm's cloud does, and is never read by the service: `service()` makes a door of it). `door.account`: what was
+ * pasted beside the key that is not secret (a region, a host, a plan), by the names the service's key shape gives.
+ * `read`: a project file's bytes (for `asr`, the speech alone: a small mono copy, in `speechFormat` when requested; for
+ * `sts`, the part of its sound changed: 16-bit mono PCM at 16 kHz in a WAV, STS_SPEECH).
  * `link`: a temporary web (https) address of a project file, for a service that fetches what it is given from an
  * address only; there only when the run can make one (OpenFilm's service: kept until the run ends, then deleted).
  * `model`: the id of the model, one of the provider's `models` for the verb, the person chose (a provider uses its first
@@ -72,7 +79,8 @@
  * restart): the provider waits for it instead of submitting it again and charging twice. `scope`: whose run it is, where
  * one key runs for many people (OpenFilm's service): a voice cloned from a run's recording is kept apart by it.
  * @typedef {{
- *   key: string,
+ *   door: import('./door.mjs').Door,
+ *   key?: string,
  *   model?: string,
  *   root: string,
  *   signal: AbortSignal,
@@ -129,6 +137,8 @@
  *   id: string,
  *   name: string,
  *   env: string,
+ *   key?: import('./door.mjs').KeySpec,
+ *   checkAccount?: (account: Readonly<Record<string, string>>) => void,
  *   keysUrl: string,
  *   billingUrl: string,
  *   pricingUrl?: string,
@@ -141,14 +151,25 @@
  *   ready?: () => boolean,
  *   speechFormat?: 'mp3',
  *   run: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<RunResult>,
+ *   quote?: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<{ credits: number, settles: boolean } | null>,
  *   clones?: import('./common.mjs').VoiceClones,
+ *   renewResult?: (receipt: any, ctx: RunContext) => Promise<{ path: string, url: string, type?: string } | null>,
+ *   libraryVoices?: () => Record<string, unknown>[],
+ *   modelSpec?: (verb: Verb, model: string) => ModelSpec | undefined,
+ *   sampleUrl?: (source: string) => string | null,
  *   added?: boolean,
  * }} Provider
  * `models`: the models it can make each kind of media with, its default first, each with the name people know it by
  * (Settings → Services shows "ElevenLabs · Eleven v4") and, for pictures and clips, what it makes (`spec`), so the
  * canvas offers only that. A voice-over model with `dialogue` speaks two voices taking turns, and only so.
- * `checkKey`: throws a sentence when a pasted key cannot work as it is (Azure's must carry its region), shown where it
- * is pasted instead of at the first run. Only for what the provider knows without calling anyone: it must not fetch.
+ * `quote`: what a run would cost before it runs, in the person's credits (OpenFilm's service): the most it holds, and
+ * whether it is settled to what it made afterwards; null when the service gives none.
+ * `key`: how its key is used (door.mjs KeySpec): the hosts it goes to, the OPENFILM_<NAME>_URL variables that may
+ * point it elsewhere, the shape of what is pasted (Azure's `<region>:<key>`), a pattern the key matches, a signature
+ * the door makes with it. Its code writes `{key}` where the key goes and sends through `ctx.door`.
+ * `checkAccount`: throws a sentence when what was pasted beside the key cannot work (Azure's region), shown where it is
+ * pasted instead of at the first run. Only for what the provider knows without calling anyone: it must not fetch.
+ * `checkKey`: the whole pasted key held to the provider's rules (`service()` makes it from `key` and `checkAccount`).
  * `signIn`: connected by signing in on the provider's website instead of pasting a key (sign-in.mjs); the key it
  * gives is kept like a pasted one.
  * `refresh`: its `models` (and `verbs`) are what its service offers now, asked again before they are shown or used
@@ -159,6 +180,12 @@
  * `ready`: it takes no key at all (Local services): connected while it can run, which it says.
  * `clones`: it clones voices (Studio's own voices, and `tts --voice-sample`, a voice from a recording).
  * `added`: one the person added in their shared home (added.mjs), not built in; set when it is read.
+ * `modelSpec`: what one of its models makes, for one its `models` do not list with a spec (OpenRouter's many video
+ * models, from what it knows of each): OpenFilm's service asks it of a model it runs there and says nothing of.
+ * `libraryVoices`: voices of its own the resource library lists beside the stock ones library/voices.json has (Doubao's
+ * podcast pairs, two voices that speak a dialogue together), each as that file writes a voice (`provider` its id).
+ * `sampleUrl`: the address of one of its own official recordings, from the `sampleSource` the library keeps of a voice
+ * of it; null for any address that is not its service's own (the library fetches only what this answers).
  * `pricingUrl`: the provider's own pricing page, linked as "Pricing" in Settings → Providers. Only the link: what is free
  * and what is paid changes on the provider's side. None for OpenFilm's own service (no price is shown in the app) and for
  * Local services (free).

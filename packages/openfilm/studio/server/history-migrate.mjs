@@ -2,14 +2,15 @@
 /**
  * A history made by an earlier Studio, brought up to date once, the first time it is used. Those kept everything in
  * the folder but video and files over 20 MB, each commit with `git add --all`: renders, frames, logs and other takes
- * went in, and footage did not. Each of its versions is made again holding the film's files only (closure.mjs), with
+ * went in, and footage did not. Each of its versions is made again holding the film's files only (what the plugins
+ * keep of a version, plugin-hooks.mjs history `keptIn`: the film library's, closure.mjs), with
  * the same message, author and time; media in it moves to the store (history-store.mjs); the changes left on a branch
  * (stashes) become parked versions. On the branch checked out, an "upgrade" version then adds what a version holds now
  * (history.mjs versionFiles) that the converted ones do not (the film's videos, the folder's other code and notes), as
  * they are in the folder now. A history of format 2 kept the film's files only: the same is added to it
  * (upgradeHistory).
  *
- * It is made beside the old one (`.film/history-next`), borrowing its objects, then packed on its own and checked
+ * It is made beside the old one (`.openfilm/history-next`), borrowing its objects, then packed on its own and checked
  * before it takes its place. The old history goes to the Trash, so nothing is lost if something went wrong; the
  * person's files are never written. A version's film.html, pages and code come back exactly as they were; so does its
  * media where the old history had it.
@@ -20,12 +21,28 @@ import { createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { chmod, copyFile, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tempPath, replaceFile } from './atomic.mjs';
-import { filmClosure, folderView } from './closure.mjs';
+import { folderView } from './history-view.mjs';
+import { historyHooks } from './plugin-hooks.mjs';
 import {
   HistoryError, gitRun, isMedia, keepFiles, keepMedia, openRepo, pointerId, pointerText, readVersion, versionView, writeTree,
 } from './history-store.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { moveToTrash } from './trash.mjs';
+
+/**
+ * What the plugins on keep of a version, read from `view` (a version's files, or the folder's; plugin-hooks.mjs history
+ * `keptIn`): path → size, all of theirs together.
+ * @param {import('./history-view.mjs').FolderView} view @returns {Promise<Map<string, number>>}
+ */
+async function keptByPlugins(view) {
+  /** @type {Map<string, number>} */
+  const held = new Map();
+  for (const hooks of await historyHooks()) {
+    if (!hooks.keptIn) continue;
+    for (const [path, size] of await hooks.keptIn(view)) held.set(path, size);
+  }
+  return held;
+}
 
 /** The format of a history Studio made: 2 kept the film's files only, media outside git; 3 keeps the project's files. */
 export const FORMAT = 3;
@@ -66,7 +83,7 @@ export async function upgradeHistory(root, gitDir, files) {
   const headRef = (await repo.git(['symbolic-ref', '--quiet', 'HEAD']).catch(() => '')).trim();
   if (head && headRef) {
     const base = await readVersion(repo, head);
-    const closure = await filmClosure(folderView(root));
+    const closure = await keptByPlugins(folderView(root));
     const missing = [...(await files(root)).keys()].filter((path) => !base.has(path) && !closure.has(path));
     if (missing.length) await addToVersion(repo, headRef, head, base, missing);
   }
@@ -167,7 +184,7 @@ export async function migrateHistory(root, gitDir, files, progress) {
 
   /** A version of the old history as one of the new: the film's files only, media in the store. */
   const convert = async (/** @type {import('./history-store.mjs').Version} */ version) => {
-    const closure = await filmClosure(versionView(old, version));
+    const closure = await keptByPlugins(versionView(old, version));
     /** @type {import('./history-store.mjs').Version} */
     const out = new Map();
     /** @type {string[]} */
@@ -237,7 +254,7 @@ export async function migrateHistory(root, gitDir, files, progress) {
      folder's other code and notes), from the folder as it is */
   const tip = (await old.git(['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '')).trim();
   if (tip && headRef && mapped.has(tip)) {
-    const closure = await filmClosure(versionView(old, await readVersion(old, tip), folderView(root)));
+    const closure = await keptByPlugins(versionView(old, await readVersion(old, tip), folderView(root)));
     const base = await readVersion(neu, /** @type {string} */ (mapped.get(tip)));
     const missing = [...new Set([...closure.keys(), ...(await files(root)).keys()])].filter((path) => !base.has(path));
     if (missing.length) await addToVersion(neu, headRef, /** @type {string} */ (mapped.get(tip)), base, missing);

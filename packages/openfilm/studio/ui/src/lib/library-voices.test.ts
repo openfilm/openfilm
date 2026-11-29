@@ -11,19 +11,20 @@ const provider = (id: string, source: 'file' | null, tts: string[]) => ({
   id, name: id, verbs: [], models: { tts: tts.map((m) => ({ id: m, name: m })) }, keysUrl: '', env: '', source, envKey: false, last4: null, signIn: false, account: null,
 });
 
-test('a service is spoken through OpenFilm first when it offers that service\'s models, else with its own key', () => {
+test('a service is spoken with the person\'s own key for it first, else through OpenFilm when it offers that service\'s models', () => {
   const state = { providers: [
     provider('elevenlabs', 'file', ['eleven_v4', 'eleven_v4_turbo', 'eleven_multilingual_v2']),
     provider('openfilm', 'file', ['elevenlabs/eleven_v4', 'cartesia/sonic-3.6']),
     provider('inworld', null, ['inworld-tts-2']),
   ] };
   assert.deepEqual(voiceAccess(services, state), {
-    elevenlabs: { via: 'openfilm', models: ['elevenlabs/eleven_v4'] },
+    elevenlabs: { via: 'elevenlabs', models: ['eleven_v4', 'eleven_v4_turbo'] },
     cartesia: { via: 'openfilm', models: ['cartesia/sonic-3.6'] },
   });
-  /* not signed in to OpenFilm: the service's own key */
-  assert.deepEqual(voiceAccess(services, { providers: state.providers.filter((p) => p.id !== 'openfilm') }), {
-    elevenlabs: { via: 'elevenlabs', models: ['eleven_v4', 'eleven_v4_turbo'] },
+  /* no key of its own: through OpenFilm */
+  assert.deepEqual(voiceAccess(services, { providers: state.providers.filter((p) => p.id !== 'elevenlabs') }), {
+    elevenlabs: { via: 'openfilm', models: ['elevenlabs/eleven_v4'] },
+    cartesia: { via: 'openfilm', models: ['cartesia/sonic-3.6'] },
   });
   assert.deepEqual(voiceAccess(services, null), {});
 });

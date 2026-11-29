@@ -1,14 +1,17 @@
-/** Media-pane context menus in an isolated app; file pickers are cancelled without touching personal media. */
+/**
+ * Media-pane context menus in an isolated app; file pickers are cancelled without touching personal media. The media
+ * pane is the Library's Media tab, opened from the chat composer's Library button.
+ */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
-import { filmHtml } from 'openfilm/film-doc';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { DESKTOP, buildShell, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
-buildShell();
+if (!process.argv.includes('--no-build')) buildShell();
 const dir = join(DESKTOP, '.dev', `media-menu-${Date.now()}`);
 prepare(dir);
 const film = join(dir, 'projects', 'empty');
@@ -19,28 +22,52 @@ const app = await electron.launch({
   executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP], cwd: DESKTOP,
   env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
 });
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+/**
+ * The page the window shows at an address: a project's page replaces the one that asked for it, so the page is marked
+ * by the main process from the view in front, then found among Playwright's pages by its mark.
+ */
+async function front(part) {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const mark = await app.evaluate(({ BaseWindow }, want) => {
+      const view = BaseWindow.getAllWindows()[0]?.contentView.children.find((child) => child.getVisible() && child.webContents?.getURL().includes(want));
+      if (!view) return null;
+      const id = `front-${Date.now()}-${Math.random()}`;
+      return view.webContents.executeJavaScript(`window.__mediaMenuFront = ${JSON.stringify(id)}`).then(() => id, () => null);
+    }, part);
+    if (mark) {
+      for (const candidate of app.context().pages()) {
+        if (!candidate.isClosed() && await candidate.evaluate(() => window.__mediaMenuFront).catch(() => null) === mark) return candidate;
+      }
+    }
+    await wait(100);
+  }
+  throw new Error(`no page in front at ${part}`);
+}
 let page;
 try {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    page = app.context().pages().find((p) => p.url().startsWith('http://127.0.0.1:'));
-    if (page) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(page);
-  const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
+  const run = await (async () => {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      try { return JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8')); } catch { await wait(100); }
+    }
+    throw new Error('Studio did not start');
+  })();
   const response = await fetch(`${run.origin}/api/open`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
     body: JSON.stringify({ path: film, fallback: 0 }),
   });
   assert.equal(response.status, 200);
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const candidate = app.context().pages().find((p) => p.url().includes('/projects/'));
-    if (candidate) { page = candidate; break; }
-    await new Promise((done) => setTimeout(done, 100));
-  }
+  page = await front('/projects/');
   await page.waitForSelector('[data-prompt-editor]');
-  await page.evaluate(() => localStorage.setItem('openfilm.language', 'zh-CN'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  /* the page reloaded in Chinese, from inside it: the window may put a new page in its place, which is found again */
+  await page.evaluate(() => { localStorage.setItem('openfilm.language', 'zh-CN'); setTimeout(() => location.reload(), 50); });
+  for (let attempt = 0; ; attempt++) {
+    page = await front('/projects/');
+    const ready = await page.evaluate(() => document.documentElement.lang === 'zh-CN' && Boolean(document.querySelector('[data-prompt-editor]'))).catch(() => false);
+    if (ready) break;
+    if (attempt > 300) throw new Error('the project page did not come back in Chinese');
+    await wait(100);
+  }
   const errors = [], filePicks = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/pick-files', async (route) => {
@@ -66,7 +93,8 @@ try {
     await menu.waitFor({ state: 'hidden' });
   };
   const empty = page.getByText('还没有媒体', { exact: true });
-  await page.getByRole('button', { name: '素材', exact: true }).click();
+  /* the chat composer's Library button opens the Library on its Media tab (the canvas has a button of the same name) */
+  await page.locator('#of-chat button.openfilm-composer-tool[aria-label="素材库"]:visible').click();
   await empty.waitFor();
   const placeholder = empty.locator('..');
   // Both the full-size placeholder and its nested text/icon must behave like blank space.
@@ -132,12 +160,13 @@ try {
   await search.fill('');
   await page.getByText('此文件夹为空', { exact: true }).waitFor();
   await page.getByRole('button', { name: '收藏', exact: true }).click();
-  await page.getByText('收藏里还没有东西', { exact: true }).click({ button: 'right' });
-  await menu.waitFor();
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), blankItems.slice(0, 2));
-  await closeMenu();
+  /* Favorites lists what the person starred, nothing kept there (f886439e6): no folder to make, nothing to import or
+     link into it, so its blank space has no menu */
+  await page.getByText('暂无收藏内容', { exact: true }).click({ button: 'right' });
+  await wait(600);
+  assert.equal(await menu.count(), 0, 'Favorites offers nothing to put in it');
   assert.deepEqual(errors, []);
-  console.log('Media menus passed: empty background/text/icon, file and folder pickers, new-folder input, file/folder menus, populated background, list header, empty folder, no search results and Saved without link actions.');
+  console.log('Media menus passed: empty background/text/icon, file and folder pickers, new-folder input, file/folder menus, populated background, list header, empty folder, no search results, and Favorites with nothing to add.');
   console.log(`Media menu artifacts: ${dir}`);
 } catch (error) {
   if (page && !page.isClosed()) await page.screenshot({ path: join(dir, 'failed.png') }).catch(() => {});

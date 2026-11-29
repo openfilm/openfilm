@@ -4,7 +4,7 @@
  * (studio/server/library.mjs) searched, so a film uses a music bed, a sound or a sticker that is already there, free,
  * where it fits; and the one chosen taken into the project, as Studio's assets drawer takes it. The library's other
  * kinds (transitions, effects, filters, texts, templates) are the person's to pick in Studio, not an agent's: an
- * agent writes those in the film itself (manual/film).
+ * agent writes those in the film itself (the film skill, plugins/film/skills/film).
  *
  * The keyword search runs here, offline: what was asked is read for the library's tags (src/library-words.mjs) and
  * its other words, and each thing of the kind asked is scored by what it shares with it — a tag its names say counts
@@ -12,16 +12,16 @@
  * it. Music and sounds are also matched on how lively they are (`calm`, `soft`, `energetic` against their energy), a
  * tempo asked (`120 bpm`) and the length asked (--sec). Online, what is meant counts too (library-semantic.mjs).
  */
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { BUILT_IN, builtInRoot, catalogFiles, fetchLibrary, libraryIndex, refreshCommunity } from '../studio/server/library.mjs';
+import { BUILT_IN, builtInRoot, fetchLibrary, libraryFile, libraryIndex, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
 import { CJK, fold, readText, stem, tagsIn, vocabulary, wordsOf } from './library-words.mjs';
+import { projectAround } from './project-folder.mjs';
 
 /** What can be looked for, and the library's category of each. */
 export const KINDS = /** @type {const} */ ({ music: 'music', sound: 'sound', transition: 'transition', effect: 'effect', filter: 'filter', sticker: 'sticker', text: 'text', template: 'template' });
 
-/** @typedef {{ id: string, cat: string, group: string, kind: string, name: Record<string, string>, durationMs?: number, tags?: string[], about?: string, energy?: number, bpm?: number, loop?: boolean, place?: string, poster?: string, sample?: string, [k: string]: unknown }} Item */
+/** @typedef {{ id: string, cid?: string, cat: string, group: string, kind: string, name: Record<string, string>, durationMs?: number, tags?: string[], about?: string, energy?: number, bpm?: number, loop?: boolean, place?: string, poster?: string, sample?: string, [k: string]: unknown }} Item */
 
 
 /**
@@ -35,15 +35,14 @@ let kept = null;
 /** @typedef {{ item: Item, tags: Set<string>, named: Set<string>, nameWords: Set<string>, words: Set<string>, cjk: string, title: string[] }} Doc */
 
 /**
- * What a thing is searched by, as library/search.json keeps it: its id, its tags, the tags its names say, the words of
+ * What a thing is searched by: its id, its tags, the tags its names say, the words of
  * its names, its other words (each tab-separated: an emoji's tag may have a space), its CJK names, and its names as asked for (one a line).
  * @typedef {[string, string, string, string, string, string, string]} Row
  */
 
 /**
- * The row of each thing of the library (`index`), worked out from its names, group, tags and what it is about.
- * scripts/library-search-index.mjs writes them to library/search.json when the library changes, so a search reads them
- * rather than works them out (a few hundred milliseconds).
+ * The row of each thing of the library (`index`), worked out from its names, group, tags and what it is about, once for
+ * the library as it is (the catalog read again, again).
  * @param {{ items: Item[], groups: Record<string, { id: string, name: Record<string, string> }[]> }} index
  * @param {ReturnType<typeof vocabulary>} vocab @returns {Row[]}
  */
@@ -64,35 +63,13 @@ export function searchRows(index, vocab) {
   });
 }
 
-/**
- * library/search.json for the library as it is: the digest of its inputs, then a row a line.
- * @param {{ items: Item[], groups: Record<string, { id: string, name: Record<string, string> }[]> }} index
- */
-export const searchFile = (index) => `{"version": 1, "inputs": ${JSON.stringify(searchInputs())}, "rows": [\n${searchRows(index, vocabulary(builtInRoot())).map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`;
-
-/** What the rows are worked out from: the library's catalogs and its tags, as they are now (a digest of them). */
-export function searchInputs() {
-  const hash = createHash('sha256');
-  for (const name of ['index.json', 'tags.json', ...catalogFiles()]) {
-    try { hash.update(readFileSync(join(builtInRoot(), name))); } catch { hash.update(`no ${name}`); }
-  }
-  return hash.digest('hex').slice(0, 16);
-}
-
-/** What each thing is searched by, made once for the library as it is: library/search.json's rows when they are of it. @returns {Searched} */
+/** What each thing is searched by, made once for the library as it is. @returns {Searched} */
 function library() {
   const index = libraryIndex();
   if (kept && kept.index === index) return kept;
   const vocab = vocabulary(builtInRoot());
   const library = /** @type {{ items: Item[], groups: Record<string, { id: string, name: Record<string, string> }[]> }} */ (index);
-  /** @type {Row[] | null} */
-  let rows = null;
-  try {
-    const file = JSON.parse(readFileSync(join(builtInRoot(), 'search.json'), 'utf8'));
-    if (file.inputs === searchInputs()) rows = file.rows;
-  } catch { /* none: worked out here */ }
-  if (rows) rows = [...rows, ...searchRows({ ...library, items: library.items.filter((item) => item.id.startsWith('community/')) }, vocab)];
-  else rows = searchRows(library, vocab);
+  const rows = searchRows(library, vocab);
   const made = { index, vocab, items: new Map(library.items.map((item) => [item.id, item])), rows: new Map(rows.map((r) => [r[0], r])), docs: new Map() };
   kept = made;
   return made;
@@ -271,7 +248,9 @@ export async function searchLibrary(kind, query, o = {}) {
   const at = library();
   const { nearest } = await import('./library-semantic.mjs');
   /* what the service has that this catalog has not (a newer library's) is left out */
-  const near = (await nearest(query, KINDS[kind], DEPTH))?.filter(([id]) => at.items.get(id)?.cat === KINDS[kind]);
+  /* the service knows OpenFilm's own by the ids they had before they were the Community's: each by its id now */
+  const near = (await nearest(query, KINDS[kind], DEPTH))?.map(([id, cos]) => /** @type {[string, number]} */ ([at.items.has(id) ? id : resolveLibraryId(id) ?? id, cos]))
+    .filter(([id]) => at.items.get(id)?.cat === KINDS[kind]);
   if (!near) return { found: words.slice(0, o.limit ?? 8), worded: words.length > 0 };
   /** @type {Map<string, Found & { fused: number }>} */
   const all = new Map(words.map((r, i) => [r.item.id, { ...r, fused: 1 / (RRF_K + i) }]));
@@ -295,19 +274,18 @@ export function languageOf(text) {
 /** `m:ss`. @param {number} ms */
 const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-/** Where a thing can be seen or heard on this computer, or null when its file is not here. @param {Item} item */
+/** Where a thing can be seen or heard on this computer (the app's own, or a Community file fetched), or null when its file is not here. @param {Item} item */
 export function previewOf(item) {
-  const root = builtInRoot();
   const rel = item.kind === 'sound' ? item.id : item.poster ?? item.sample
     ?? (['page', 'motion', 'group'].includes(item.kind) ? `${item.id}/preview.mp4` : null);
-  return rel && existsSync(join(root, rel)) ? join(root, rel) : null;
+  return rel ? libraryFile(rel) : null;
 }
 
-/** The project `from` is in (it, or a folder above it), if any. @param {string} from */
-export function projectAround(from) {
-  for (let up = resolve(from); up !== dirname(up); up = dirname(up)) if (existsSync(join(up, 'film.html'))) return up;
-  return null;
-}
+/** What a thing is taken by: its name in the Community (`sticker/heart`), else its place in the library. @param {Item} item */
+const takenBy = (item) => item.cid ?? `${BUILT_IN}/${item.id}`;
+
+/** The project `from` is in (it, or a folder above it: src/project-folder.mjs), if any. */
+export { projectAround };
 
 /** An option of a library verb, as `openfilm get` lists options. */
 const PROMPT = { value: 'text' };
@@ -351,7 +329,7 @@ export async function libraryGet(verb, flags) {
   for (const [name, value] of Object.entries(given)) if (typeof value !== 'string') return wrong(`--${name} takes a value, once`);
   const { prompt, sec, limit, take } = /** @type {Record<string, string | undefined>} */ (given);
   if (take !== undefined) {
-    if (take.startsWith('community/') || take.startsWith(`${BUILT_IN}/community/`)) await refreshCommunity();
+    await refreshCommunity();
     return takeOne(verb, take);
   }
   if (!prompt?.trim()) return wrong(`what to look for, please: \`openfilm get ${verb} --prompt "${EXAMPLES[verb]}"\``);
@@ -365,10 +343,11 @@ export async function libraryGet(verb, flags) {
   if (!found.length) return { code: 0, lines: [`Nothing in OpenFilm's library for “${query}”: ${make}.`] };
   const lang = languageOf(query);
   const { vocab } = library();
-  /* what the film around here has already: a sound or music the library gave keeps its file's name in assets/ */
+  /* what the project around here has already: a sound or music the library gave keeps its file's name in assets/ */
   const root = projectAround('.');
-  let film = '';
-  try { if (root) film = readFileSync(join(root, 'film.html'), 'utf8'); } catch { /* no film yet */ }
+  /** @type {string[]} */
+  let kept = [];
+  try { if (root) kept = readdirSync(join(root, 'assets')); } catch { /* none yet */ }
   const lines = [worded ? `${found.length} in OpenFilm's library for “${query}”, the best first (free to use in any film):`
     : `No words of “${query}” are in OpenFilm's library; the ${found.length} nearest in meaning, which may not fit:`, ''];
   found.forEach(({ item, tags }, i) => {
@@ -380,17 +359,17 @@ export async function libraryGet(verb, flags) {
       item.loop ? 'loops' : null,
     ].filter(Boolean).join(' · ');
     lines.push(`${String(i + 1).padStart(2)}. ${name}${facts ? `   ${facts}` : ''}`);
-    lines.push(`    ${BUILT_IN}/${item.id}`);
+    lines.push(`    ${takenBy(item)}`);
     if (item.about) lines.push(`    ${item.about}`);
     const shown = tags.filter((t) => vocab.byId.get(t)?.kind !== 'energy').slice(0, 8).map((t) => vocab.byId.get(t)?.name[lang] ?? t);
     if (shown.length) lines.push(`    ${shown.join(', ')}`);
     const fit = fitOf(item, query);
     if (fit.has.length || fit.lacks.length) lines.push(`    has: ${fit.has.join(', ') || 'none of the words asked'}${fit.lacks.length ? ` · lacks: ${fit.lacks.join(', ')}` : ''}`);
-    if (item.kind === 'sound' && film.includes(basename(item.id))) lines.push('    in this film already');
+    if (item.kind === 'sound' && kept.some((name) => name === basename(item.id) || name.startsWith(`${basename(item.id)}.`))) lines.push('    in this project already');
     const preview = previewOf(item);
     lines.push(`    ${preview ? `${item.kind === 'sound' ? 'hear' : 'see'} it: ${preview}` : item.kind === 'sound' ? 'its file is not on this computer' : 'no preview'}`);
   });
-  lines.push('', `Take one into the film: \`openfilm get ${verb} --take <id>\` (it says what to put in film.html).`);
+  lines.push('', `Take one into the project: \`openfilm get ${verb} --take <id>\` (it says how to use it).`);
   lines.push(spec.makes ? `None fits well enough, or the film needs its own? ${make[0].toUpperCase()}${make.slice(1)}, made to the prompt (it costs).` : `None fits? ${make[0].toUpperCase()}${make.slice(1)}.`);
   return { code: 0, lines };
 }
@@ -402,13 +381,15 @@ const EXAMPLES = /** @type {Record<string, string>} */ ({
 
 /**
  * A thing of the library taken into the project around the current folder, as Studio's assets drawer takes it
- * (saved.mjs takeSaved): a sound into assets/, a sticker's page and files to saved/openfilm/<its id>/; and what to
- * write in film.html to use it.
+ * (saved.mjs takeSaved): a sound into assets/, a sticker's page and files to saved/openfilm/<its id>/; and how to use
+ * it, as the plugins on say (their server code's `using`: the film library's, what to write in film.html).
  * @param {string} verb @param {string} asked its id, with `openfilm/` or without
  * @returns {Promise<{ code: number, lines: string[] }>}
  */
 async function takeOne(verb, asked) {
-  const id = asked.replace(new RegExp(`^${BUILT_IN}/`), '');
+  const given = asked.replace(new RegExp(`^${BUILT_IN}/`), '');
+  /* by its place in the library, or its name in the Community (`sticker/emoji-heart`) */
+  const id = library().items.has(given) ? given : resolveLibraryId(given) ?? given;
   const item = library().items.get(id);
   if (!item || item.cat !== KINDS[LIBRARY_VERBS[verb].kind]) {
     return { code: 2, lines: [`openfilm get ${verb}: no ${asked} here; \`openfilm get ${verb} --prompt <what>\` says what there is`] };
@@ -420,13 +401,14 @@ async function takeOne(verb, asked) {
     return { code: 1, lines: [`openfilm get ${verb}: ${item.name.en}'s file could not be fetched (the library's sounds and music come over the network the first time they are used). Try again online, or make one with \`openfilm get ${make}\`.`] };
   }
   const { takeSaved } = await import('../studio/server/saved.mjs');
-  const { clipTag } = await import('./film-doc.mjs');
+  const { fromPlugins } = await import('../studio/server/plugin-hooks.mjs');
   const taken = await takeSaved(root, `${BUILT_IN}/${item.id}`);
-  if ('path' in taken) {
-    return { code: 0, lines: [`${taken.path}  ${clock(item.durationMs ?? 0)}`,
-      `In film.html, on a sound track: ${clipTag(/** @type {any} */ ({ src: taken.path }))}${item.cat === 'music' ? '   (a bed under a voice: volume="0.3")' : ''}`] };
-  }
   /* a sticker is one page; a group of clips (a template) is never a verb's here */
-  if (!('clip' in taken)) return { code: 1, lines: [`openfilm get ${verb}: ${item.name.en} is not one clip to put in film.html`] };
-  return { code: 0, lines: ['In film.html, on a track above what it goes over:', `  ${clipTag(/** @type {any} */ (taken.clip))}`] };
+  if (!('path' in taken) && !('clip' in taken)) return { code: 1, lines: [`openfilm get ${verb}: ${item.name.en} is not one thing to use`] };
+  const head = 'path' in taken ? [`${taken.path}  ${clock(item.durationMs ?? 0)}`] : [];
+  for (const { value: using } of await fromPlugins('using')) {
+    const said = typeof using === 'function' ? await using(root, taken, { music: item.cat === 'music' }) : null;
+    if (Array.isArray(said) && said.length) return { code: 0, lines: [...head, ...said.map(String)] };
+  }
+  return { code: 0, lines: head.length ? head : [`saved: ${/** @type {{ clip: { src: string } }} */ (taken).clip.src}`] };
 }

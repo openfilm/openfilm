@@ -1,0 +1,9 @@
+---
+"openfilm": minor
+---
+
+The edit's Adjust tab now works the way an editing app's adjust panel does, so a video clip can be colored without opening the Color editor. It has four pages: Basic (Auto adjust, a library filter with its strength, and sliders for temperature, tint, saturation, vibrance, exposure, contrast, highlights, shadows, whites, blacks, brilliance and fade), HSL (eight colors, each with hue, saturation and lightness), Curves and Wheels. "Apply to all clips" copies a clip's adjustment to every other video clip. Everything is written as the same project files the Color editor and your agent use, and the Color editor's Basic page has the new sliders too.
+
+Highlights or Shadows above 88, or a color wheel's brightness line pushed far, no longer leave the clip playing ungraded. Auto balance no longer darkens a picture that is bright on purpose (a page, snow) or one whose middle is black (an upright video with bars) until it is nearly black.
+
+The Color editor now says what to do next. A Suggestions column measures each shot's finished picture (the same measurements `openfilm color look` gives your agent) and names what is off: footage that looks like camera log, blown-out whites, crushed blacks, a dark or bright picture, a color cast, skin tones off the skin line, a cut that jumps from the shot before. Each has the click that fixes it (pick the footage, lower highlights, auto balance, match to the shot before) and can be ignored when it is meant. Shots with suggestions are marked in the strip. In the desktop app, "Ask your agent" puts a ready request in the chat. The stack reads in plain words, any layer can be turned off for a look without saving, the scopes fold away from the tools bar, the editor opens on Basic, and a new layout gives the picture more room. Black bars beside an upright video are no longer measured as part of the picture, and auto balance no longer cancels the tint of a filter put on the clip.

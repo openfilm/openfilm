@@ -1,0 +1,129 @@
+/* A film's page (library/FilmPage), laid out as YouTube's and Bilibili's watch pages are: the film and all about it in a
+   left column, what to watch next in a column of 360 at the right (under it when the window is narrower than 1100).
+   In the window's own shades; the film and the pictures carry the colour. */
+
+.page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 28px; width: 100%; max-width: 1760px; margin: 0 auto; padding: 24px 28px 104px; }
+.main { min-width: 0; }
+.rail { min-width: 0; }
+@container (max-width: 1099px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+}
+@container (max-width: 640px) {
+  .layout { padding-inline: 16px; }
+}
+
+.back { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin: 0 0 14px -8px; padding: 0 10px 0 6px; border-radius: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+.back:hover { background: var(--bg-hover); color: var(--text); }
+
+/* ---- the film, a board it was made on over it */
+.stage { position: relative; }
+.board { position: absolute; inset: 0; z-index: 4; overflow: hidden; border-radius: 12px; background: var(--bg-panel, var(--bg-raised)); box-shadow: 0 0 0 1px var(--border); }
+.boardTop { position: absolute; z-index: 2; left: 14px; top: 14px; }
+.views { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgb(0 0 0 / .5); backdrop-filter: blur(10px); box-shadow: 0 0 0 1px rgb(255 255 255 / .08); }
+.views button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; color: rgb(255 255 255 / .74); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.views button:hover { color: #fff; }
+.views button[aria-selected='true'] { background: rgb(255 255 255 / .16); color: #fff; }
+.preparing { display: inline-flex; align-items: center; gap: 8px; }
+.spin { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- its name, whose, what one does with it */
+.title { margin: 16px 0 0; color: var(--text); font-size: 22px; font-weight: 650; line-height: 1.38; letter-spacing: -.005em; text-wrap: pretty; overflow-wrap: anywhere; }
+.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+.who { display: inline-flex; align-items: center; gap: 12px; min-width: 0; text-align: left; }
+.whoWords { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.whoName { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 15px; font-weight: 600; }
+.who:hover .whoName { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent); }
+.whoMeta { color: var(--text-faint); font-size: 12.5px; }
+.follow, .following { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; transition: background .15s ease, color .15s ease; }
+.follow { border: 1px solid color-mix(in srgb, var(--text) 26%, transparent); color: var(--text); }
+.follow:hover { background: var(--bg-hover); }
+.following { background: var(--bg-field); color: var(--text-muted); }
+.follow:disabled, .following:disabled { opacity: .6; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 15px; border-radius: 999px; background: var(--bg-field); color: var(--text); font-size: 13.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background .15s ease, color .15s ease, opacity .15s ease; }
+.pill:hover { background: var(--bg-hover); }
+.pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.primary { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 650; }
+.primary:hover { background: var(--primary, var(--text)); opacity: .9; }
+.square { width: 36px; padding: 0; }
+.liked { color: #ff5c76; }
+.saved { color: var(--accent); }
+
+/* ---- a box of what it is: its counts and facts, its words, its chapters, its 说明 folded */
+.about { margin-top: 14px; padding: 14px 16px 12px; border-radius: 12px; background: var(--bg-field); }
+.about:empty { display: none; }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13.5px; }
+.stats b { color: var(--text); font-weight: 600; }
+.stats span { color: var(--text-muted); }
+.description { margin: 6px 0 0; color: var(--text); font-size: 14.5px; line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
+.stats + .description { margin-top: 6px; }
+.readmeLanguages { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+.readmeLanguages button { height: 26px; padding: 0 10px; border-radius: 99px; background: var(--bg-field); color: var(--text-muted); font-size: 12.5px; }
+.readmeLanguages button[aria-pressed='true'] { background: var(--text); color: var(--bg-app); font-weight: 600; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; color: var(--accent); font-size: 13.5px; }
+.chapters { margin-top: 14px; }
+.chaptersHead { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--text-muted); font-size: 13px; font-weight: 600; }
+.chaptersHead small { color: var(--text-faint); font-size: 12px; font-weight: 400; }
+.chapters ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.chapter { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); font-size: 13px; text-align: left; transition: background .15s ease; }
+.chapter:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.chapter[aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
+.chapter b { flex: none; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chapter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.readme { position: relative; margin-top: 14px; }
+.readme[data-folded] { max-height: 168px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent); mask-image: linear-gradient(to bottom, #000 50%, transparent); }
+.readme [data-article-body] { max-width: none; font-size: 14.5px; line-height: 1.8; }
+.readme [data-article-body] > :first-child { margin-top: 0; }
+.readme [data-article-body] h2 { margin-top: 1.8em; font-size: 18px; }
+.readme [data-article-body] h3 { margin-top: 1.5em; font-size: 16px; }
+.more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 2px 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
+.more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- what "Make one like it" gives */
+.gets { margin-top: 20px; padding: 16px 18px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+.getsHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.getsHead h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 650; }
+.getsHead span { color: var(--text-faint); font-size: 13px; }
+.getsHead .pill { height: 34px; margin-left: auto; }
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.parts li { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4.5%, transparent); }
+.parts b { display: block; color: var(--text); font-size: 13.5px; font-weight: 600; }
+.parts small { display: block; color: var(--text-faint); font-size: 12px; line-height: 1.45; }
+.partIcon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--bg-field); color: var(--text-muted); }
+.total { margin: 10px 0 0; color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.comments { margin-top: 32px; }
+
+/* ---- what to watch next */
+.next { display: flex; flex-direction: column; }
+.nextHead { margin: 0 0 12px; color: var(--text); font-size: 15px; font-weight: 650; }
+.nextChoices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.nextChoice { display: inline-flex; align-items: center; height: 30px; max-width: 100%; padding: 0 12px; overflow: hidden; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; transition: background .15s ease; }
+.nextChoice:hover { background: var(--bg-hover); }
+.nextChoice[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
+.nextList { display: flex; flex-direction: column; gap: 12px; }
+
+/* ---- the bar that comes down once its buttons are scrolled away */
+.bar { position: sticky; top: 0; z-index: 20; height: 0; }
+.barInner { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 28px; border-bottom: 1px solid var(--frame-line, var(--border)); background: color-mix(in srgb, var(--bg-panel, var(--bg-raised)) 95%, transparent); backdrop-filter: saturate(1.2) blur(20px); transform: translateY(-102%); transition: transform .24s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
+.bar[data-shown] .barInner { transform: none; pointer-events: auto; }
+.barPicture { flex: none; width: 64px; height: 36px; border-radius: 6px; object-fit: cover; box-shadow: 0 0 0 1px var(--border); }
+.barWords { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
+.barWords b { overflow: hidden; color: var(--text); font-size: 14.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.barWords span { overflow: hidden; color: var(--text-faint); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.barActs { display: flex; flex: none; align-items: center; gap: 8px; }
+.barActs .pill { height: 34px; }
+
+/* ---- while the films are read */
+.skeletonStage, .skeletonLine, .skeletonBox, .skeletonRow { border-radius: 12px; background: var(--bg-field); animation: breathe 1.6s ease-in-out infinite; }
+.skeletonStage { aspect-ratio: 16 / 9; }
+.skeletonLine { height: 14px; border-radius: 7px; }
+.skeletonBox { height: 120px; margin-top: 22px; }
+.skeletonRow { height: 94px; margin-bottom: 12px; }
+@keyframes breathe { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .barInner { transition: none; }
+  .skeletonStage, .skeletonLine, .skeletonBox, .skeletonRow { animation: none; }
+}

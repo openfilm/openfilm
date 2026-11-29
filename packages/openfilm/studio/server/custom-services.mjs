@@ -18,7 +18,7 @@ import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { clipKind } from '../../src/film-doc.mjs';
+import { clipKind } from '../../src/media-kind.mjs';
 import { inside } from './files.mjs';
 import { dropTranscripts } from './transcripts.mjs';
 

@@ -1099,7 +1099,7 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
 
 /* ── The record ──
    These turns are not stored on the server, so their text and process are saved with the project
-   (lib/chat-store.ts: the project's .film/chat) and put back in the conversation when the project
+   (lib/chat-store.ts: the project's .openfilm/chat) and put back in the conversation when the project
    reopens. Only finished turns are saved. */
 
 type SavedLocalTurn = SavedTurn;
@@ -1240,6 +1240,24 @@ export function useRunningLocalTurns(): RunningLocalTurn[] {
     () => runningSnapshot,
     () => runningSnapshot,
   );
+}
+
+/**
+ * The conversations of these running turns that wait on the person: a permission or a question asked of them. Told
+ * again only when that changes (each turn's store also changes with every word streamed).
+ */
+export function useWaitingLocalTurns(list: readonly RunningLocalTurn[]): ReadonlySet<string> {
+  const read = React.useCallback(() => list
+    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.permission || state?.question); })
+    .map((r) => r.sessionId).sort().join('\n'), [list]);
+  const [key, setKey] = React.useState(read);
+  React.useEffect(() => {
+    const check = () => setKey(read());
+    check();
+    const stops = list.map((r) => localAgentTurn(r.id)?.store.subscribe(check));
+    return () => { for (const stop of stops) stop?.(); };
+  }, [list, read]);
+  return React.useMemo(() => new Set(key ? key.split('\n') : []), [key]);
 }
 
 /* A turn ended: subscribers can notify the person */

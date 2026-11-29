@@ -1,0 +1,34 @@
+/* Choosing a cover (ArticleCoverPicker.tsx): Notion's panel, tabs over the gallery, upload or a link; drawn as the app's menus are. */
+.picker { position: fixed; z-index: 10060; display: flex; flex-direction: column; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 24px)); overflow: hidden; border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--menu-bg, var(--bg-raised)); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); animation: rise .14s ease-out; }
+.tabs { display: flex; flex: none; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); }
+.tabs button { position: relative; height: 34px; padding: 0 10px; color: var(--text-muted); font-size: 13px; }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected='true'] { color: var(--text); font-weight: 600; }
+.tabs button[aria-selected='true']::after { content: ''; position: absolute; right: 8px; bottom: -1px; left: 8px; height: 2px; border-radius: 2px; background: var(--text); }
+.fill { flex: 1; }
+.tabs .remove { color: var(--text-muted); }
+.tabs .remove:hover { color: var(--warn, #ff8a4c); }
+.gallery { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 12px 14px 16px; }
+.gallery h3 { margin: 0 0 8px; color: var(--text-faint); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.thumb { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--border); transition: transform .12s ease, box-shadow .12s ease; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb:hover { transform: translateY(-1px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent), 0 6px 14px -6px rgba(0, 0, 0, .5); }
+.thumb[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--accent); }
+.thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.on { position: absolute; right: 5px; bottom: 5px; display: grid; width: 20px; height: 20px; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; }
+.pane { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 16px 22px; border: 1.5px dashed var(--border-strong, var(--border)); border-radius: 10px; text-align: center; transition: border-color .12s ease, background .12s ease; }
+.drop[data-over] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.drop p { max-width: 320px; margin: 0; color: var(--text-faint); font-size: 12.5px; line-height: 1.55; }
+.primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 16px; border-radius: 8px; background: var(--text); color: var(--bg-panel, var(--bg-raised)); font-size: 13px; font-weight: 600; }
+.primary:disabled { opacity: .45; }
+.primary:not(:disabled):hover { opacity: .9; }
+.link { height: 36px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13.5px; outline: none; }
+.link:focus { border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.pane form, form.pane .primary { align-self: flex-start; }
+.failed { margin: 0; color: var(--warn, #ff8a4c); font-size: 12.5px; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .picker { animation: none; } }

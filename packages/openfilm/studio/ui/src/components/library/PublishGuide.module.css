@@ -1,0 +1,62 @@
+/* how to publish (PublishGuide.tsx): a card for each kind and the rules, the four steps across, what people ask; a
+   kind opened is a page of its own, the way back at its top */
+.guide { display: flex; flex-direction: column; gap: 32px; max-width: 1040px; }
+.section h2 { margin: 0 0 12px; color: var(--text); font-size: 16px; font-weight: 700; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.card { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; padding: 16px 18px; border: 1px solid var(--frame-line, var(--border)); border-radius: 12px; text-align: start; transition: background .15s ease, border-color .15s ease; }
+.card:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); background: var(--bg-hover); }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cardMark { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; }
+.card b { color: var(--text); font-size: 15px; font-weight: 650; }
+.card p { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text-muted); font-size: 13px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.cardRule { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--frame-line, var(--border)); color: var(--text-faint); font-size: 12px; }
+.backTo { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin: 0 0 4px -8px; padding: 0 8px; border-radius: 8px; color: var(--text-muted); font-size: 13.5px; }
+.backTo:hover { background: var(--bg-hover); color: var(--text); }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--frame-line, var(--border)); border-radius: 14px; list-style: none; }
+.steps li { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 16px 18px 18px; }
+.steps li + li { border-left: 1px solid var(--frame-line, var(--border)); }
+.stepN { display: grid; width: 24px; height: 24px; margin-bottom: 4px; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.steps b { color: var(--text); font-size: 14.5px; font-weight: 650; }
+.steps p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.55; }
+@media (max-width: 980px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .steps li:nth-child(3) { border-left: 0; } .steps li:nth-child(n + 3) { border-top: 1px solid var(--frame-line, var(--border)); } }
+
+/* a kind: its name and what it is with the way to publish one, then its parts in two columns */
+.kind { display: flex; flex-direction: column; gap: 22px; padding-top: 22px; }
+.guide > .kind { padding-top: 0; }
+.kindHead { display: flex; align-items: flex-start; gap: 14px; }
+.kindHead > div { flex: 1; min-width: 0; }
+.kindHead h2 { margin: 0; color: var(--text); font-size: 18px; font-weight: 700; }
+.kindHead p { max-width: 620px; margin: 4px 0 0; color: var(--text-muted); font-size: 14px; line-height: 1.6; }
+.kindMark { display: grid; flex: none; width: 44px; height: 44px; place-items: center; border-radius: 12px; background: var(--bg-field); color: var(--text); }
+.publish { flex: none; height: 36px; padding: 0 16px; border-radius: 999px; background: var(--text); color: var(--bg-panel, var(--bg-raised)); font-size: 13.5px; font-weight: 650; }
+.publish:hover { opacity: .9; }
+.publish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; }
+.parts section:first-child { grid-row: span 2; }
+.parts h3 { margin: 0 0 6px; color: var(--text); font-size: 13.5px; font-weight: 650; }
+.parts p { margin: 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.65; }
+.parts ol, .parts ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 1.25em; color: var(--text-muted); font-size: 13.5px; line-height: 1.6; }
+.parts ol li::marker { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .parts { grid-template-columns: minmax(0, 1fr); } .parts section:first-child { grid-row: auto; } }
+
+/* what people ask */
+.faq h2 { margin: 0 0 10px; color: var(--text); font-size: 16px; font-weight: 700; }
+.faq dl { display: flex; flex-direction: column; margin: 0; border-top: 1px solid var(--frame-line, var(--border)); }
+.faq dl > div { display: grid; grid-template-columns: minmax(160px, 240px) minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--frame-line, var(--border)); }
+.faq dt { color: var(--text); font-size: 13.5px; font-weight: 600; }
+.faq dd { margin: 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.6; }
+@media (max-width: 760px) { .faq dl > div { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+
+/* a kind's guide over a publish form */
+.back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
+.sheet { position: relative; width: min(760px, 100%); max-height: min(86vh, 820px); overflow-y: auto; padding: 8px 28px 28px; border: 1px solid var(--border-strong, var(--border)); border-radius: 16px; background: var(--bg-raised); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
+.close { position: absolute; top: 14px; right: 14px; display: grid; width: 32px; height: 32px; place-items: center; border-radius: 50%; color: var(--text-muted); }
+.close:hover { background: var(--bg-hover); color: var(--text); }
+
+/* the top of a publish form */
+.brief { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--frame-line, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); }
+.briefMark { flex: none; margin-top: 2px; color: var(--text-muted); }
+.brief p { flex: 1; min-width: 0; margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.55; }
+.brief p b { color: var(--text); font-weight: 600; }
+.brief button { flex: none; height: 28px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 999px; color: var(--text); font-size: 12.5px; font-weight: 600; }
+.brief button:hover { background: var(--bg-hover); }

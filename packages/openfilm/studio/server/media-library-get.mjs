@@ -50,11 +50,11 @@ export async function myMediaGet(flags, folder) {
   const { prompt, kind, limit, take } = /** @type {Record<string, string | undefined>} */ (given);
 
   if (take !== undefined) {
-    if (!folder) return wrong('run it in the film\'s folder: the file is brought into that project');
+    if (!folder) return wrong('run it in the project\'s folder: the file is brought into that project');
     const fp = /^[0-9a-f]{32}$/.test(take) ? `f1-${take}` : take;
     const path = await takeByFingerprint(fp, folder).catch(() => null);
     if (!path) return { code: 1, lines: [`openfilm get ${MY_MEDIA}: no file ${take} in the person's media library now. Search again: it may have been removed, or be on a disk that is not connected.`] };
-    return { code: 0, lines: [`In the project as ${path}. Use it as a clip's src in film.html.`] };
+    return { code: 0, lines: [`In the project as ${path}: use it by that path.`] };
   }
 
   if (kind !== undefined && !spec.kind.choices.includes(kind)) return wrong(`--kind is one of ${spec.kind.choices.join(', ')}`);

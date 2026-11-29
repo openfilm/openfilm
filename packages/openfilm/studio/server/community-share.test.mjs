@@ -1,0 +1,569 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { personsSay } from './server.mjs';
+
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** A library with a short video, a picture, a sound and a few things the Community does not take; an account signed in or not. */
+function fixture(t, { signedIn = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'of-share-'));
+  const vars = ['OPENFILM_HOME', 'OPENFILM_SAVED', 'OPENFILM_API_URL', 'OPENFILM_API_KEY'];
+  const before = new Map(vars.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of before) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.OPENFILM_HOME = join(dir, 'home');
+  process.env.OPENFILM_SAVED = join(dir, 'Saved');
+  process.env.OPENFILM_API_URL = 'https://service.test';
+  if (signedIn) process.env.OPENFILM_API_KEY = 'ofk_test_key'; else delete process.env.OPENFILM_API_KEY;
+  const lib = process.env.OPENFILM_SAVED;
+  mkdirSync(join(lib, 'Rain', 'A clip'), { recursive: true });
+  const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
+  ffmpeg('-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=2', '-pix_fmt', 'yuv420p', join(lib, 'Rain', 'Rain Window.mp4'));
+  ffmpeg('-f', 'lavfi', '-i', 'testsrc=size=300x200', '-frames:v', '1', join(lib, 'Rain', '水洼.png'));
+  ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=220:duration=1', join(lib, 'Rain', 'drip.wav'));
+  ffmpeg('-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=62', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', join(lib, 'Rain', 'long.mp4'));
+  writeFileSync(join(lib, 'Rain', 'notes.txt'), 'not media');
+  writeFileSync(join(lib, 'Rain', 'A clip', 'saved.json'), '{}');
+  return { lib };
+}
+
+/** OpenFilm's service as this module meets it: answers by `METHOD path`, keeping every call and every uploaded body. */
+function service(answers) {
+  const calls = [];
+  const puts = new Map();
+  const get = async (url, init = {}) => {
+    const at = String(url);
+    if (at.startsWith('https://storage.test/')) {
+      puts.set(at, { bytes: Buffer.from(await new Response(init.body).arrayBuffer()), headers: init.headers });
+      return new Response(null, { status: 200 });
+    }
+    const what = `${init.method ?? 'GET'} ${at.replace('https://service.test', '')}`;
+    calls.push({ what, authorization: init.headers?.authorization ?? null, body: init.body ? JSON.parse(init.body) : undefined });
+    const answer = typeof answers[what] === 'function' ? answers[what](calls.at(-1)) : answers[what];
+    if (!answer) return Response.json({ error: 'invalid_request', message: 'not here' }, { status: 404 });
+    return answer instanceof Response ? answer : Response.json(answer);
+  };
+  return { calls, puts, get };
+}
+
+const done = async (id) => {
+  for (let i = 0; i < 400; i += 1) {
+    const job = shareJob(id);
+    if (job?.state === 'done' || job?.state === 'failed') return job;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error('the share never ended');
+};
+
+test('a name from a file\'s: its Latin letters and digits as a slug, none when it has none', () => {
+  assert.equal(slugOf('Rain Window (take 2)'), 'rain-window-take-2');
+  assert.equal(slugOf('Café_Été'), 'cafe-ete');
+  assert.equal(slugOf('水洼'), '');
+  assert.equal(slugOf('a'.repeat(60)).length, 40);
+});
+
+test('a library file as it would be shared, or why the Community would not take it', async (t) => {
+  const { lib } = fixture(t);
+  const video = await shareable(lib, 'saved/Rain/Rain Window.mp4');
+  assert.deepEqual({ ...video, bytes: video.bytes > 0 }, { path: 'saved/Rain/Rain Window.mp4', media: 'video', ext: 'mp4', bytes: true, durationMs: 2000, name: 'rain-window', title: 'Rain Window' });
+  const picture = await shareable(lib, 'saved/Rain/水洼.png');
+  assert.deepEqual([picture.media, picture.durationMs, picture.name, picture.title, picture.problem], ['image', 0, '', '水洼', undefined]);
+  assert.deepEqual([(await shareable(lib, 'saved/Rain/drip.wav')).media, (await shareable(lib, 'saved/Rain/drip.wav')).durationMs], ['audio', 1000]);
+  assert.equal((await shareable(lib, 'saved/Rain/long.mp4')).problem, 'too-long');
+  assert.equal((await shareable(lib, 'saved/Rain/notes.txt')).problem, 'not-media');
+  /* a saved clip is a folder with what it loads: not a plain file */
+  assert.equal((await shareable(lib, 'saved/Rain/A clip')).problem, 'not-media');
+  assert.equal((await shareable(lib, 'saved/Rain/gone.mp4')).problem, 'not-media');
+  await assert.rejects(shareable(lib, 'saved/../outside.mp4'));
+});
+
+test('the person\'s page in the Community: none when signed out; a name is taken with the account\'s key; a refusal keeps its code', async (t) => {
+  fixture(t, { signedIn: false });
+  assert.deepEqual(await communityProfile({ fetch: async () => { throw new Error('not asked when signed out'); } }), { signedIn: false, profile: null });
+  await assert.rejects(saveCommunityProfile({ name: 'mika' }), (e) => e.status === 409 && e.extra.code === 'sign-in');
+  process.env.OPENFILM_API_KEY = 'ofk_test_key';
+  const profile = { name: 'mika', displayName: 'Mika', bio: '', avatar: null, since: '2026-11-21T12:00:00.000Z' };
+  const cloud = service({
+    'GET /v1/community/profile': { profile: null, suggested: 'mika_films' },
+    'PUT /v1/community/profile': (call) => (call.body.name === 'taken' ? Response.json({ error: 'name_taken', message: 'That name is taken. Pick another.' }, { status: 409 }) : { profile }),
+  });
+  /* the account's UID comes before any name */
+  assert.deepEqual(await communityProfile({ fetch: cloud.get }), { signedIn: true, profile: null, suggested: 'mika_films' });
+  assert.deepEqual(await saveCommunityProfile({ name: 'mika', displayName: 'Mika', more: 'ignored' }, { fetch: cloud.get }), { signedIn: true, profile });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'PUT /v1/community/profile', authorization: 'Bearer ofk_test_key', body: { name: 'mika', displayName: 'Mika' } });
+  await assert.rejects(saveCommunityProfile({ name: 'taken' }, { fetch: cloud.get }), (e) => e.status === 409 && e.extra.code === 'name_taken' && /taken/.test(e.message));
+  /* a key the service no longer knows reads as signed out, not as a broken service */
+  await assert.rejects(communityProfile({ fetch: async () => new Response('{}', { status: 401 }) }), (e) => e.status === 409 && e.extra.code === 'sign-in');
+  await assert.rejects(communityProfile({ fetch: async () => { throw new Error('offline'); } }), (e) => e.status === 502 && e.extra.code === 'network');
+});
+
+test('anyone\'s page is read with no key, by name, and kept a while; a name with no account has none', async (t) => {
+  fixture(t);
+  const noor = { name: 'noor', displayName: 'Noor', bio: 'Trains.', avatar: null, since: '2026-11-01T00:00:00.000Z' };
+  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor } });
+  assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1000 }))?.displayName, 'Noor');
+  assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 2000 }))?.displayName, 'Noor');
+  /* any case is the same name, kept with it */
+  assert.equal((await publicProfile('@Noor', { fetch: cloud.get, now: 2500 }))?.displayName, 'Noor');
+  assert.equal(await publicProfile('riverisbuilding', { fetch: cloud.get, now: 1000 }), null);
+  assert.equal(await publicProfile('Not A Name', { fetch: cloud.get }), null);
+  /* who someone is, is their @name; a number is no one's name */
+  assert.equal(await publicProfile('2', { fetch: cloud.get, now: 1000 }), null);
+  assert.deepEqual(cloud.calls.map((c) => [c.what, c.authorization]), [['GET /v1/community/profiles/noor', null], ['GET /v1/community/profiles/riverisbuilding', null]]);
+});
+
+test('a page not read now is not a name with no account: what was read before stays, and the page says it was not reached', async (t) => {
+  fixture(t);
+  const noor = { name: 'noor', displayName: 'Noor', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z' };
+  let up = true;
+  const cloud = service({ 'GET /v1/community/profiles/noor': { profile: noor } });
+  const get = (/** @type {any[]} */ ...args) => (up ? cloud.get(...args) : Promise.reject(new Error('offline')));
+  assert.deepEqual(await readPublicProfile('noor', { fetch: /** @type {any} */ (get), now: 1e8 }), { profile: noor, reached: true });
+  up = false;
+  /* kept a minute; after it, not reached: what was read before, said to be so */
+  assert.deepEqual(await readPublicProfile('noor', { fetch: /** @type {any} */ (get), now: 1e8 + 30_000 }), { profile: noor, reached: true });
+  assert.deepEqual(await readPublicProfile('noor', { fetch: /** @type {any} */ (get), now: 1e8 + 120_000 }), { profile: noor, reached: false });
+  assert.deepEqual(await readPublicProfile('wen', { fetch: /** @type {any} */ (get), now: 1e8 }), { profile: null, reached: false });
+  /* one the service says has no account: reached, none */
+  up = true;
+  assert.deepEqual(await readPublicProfile('riverisbuilding', { fetch: /** @type {any} */ (get), now: 1e8 }), { profile: null, reached: true });
+});
+
+test('following someone: asked, done and undone with the person\'s key; their page\'s count follows; signed out, asked to sign in', async (t) => {
+  fixture(t);
+  const cloud = service({
+    'GET /v1/community/profiles/noor': { profile: { name: 'noor', displayName: 'Noor', bio: '', avatar: null, since: '2026-11-01T00:00:00.000Z', followers: 0 } },
+    'GET /v1/community/follows/noor': { following: false, followers: 0 },
+    'PUT /v1/community/follows/noor': { following: true, followers: 1 },
+    'DELETE /v1/community/follows/noor': { following: false, followers: 0 },
+  });
+  assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1e9 }))?.followers, 0);
+  assert.deepEqual(await follow('noor', null, { fetch: cloud.get }), { signedIn: true, following: false, followers: 0 });
+  assert.deepEqual(await follow('noor', true, { fetch: cloud.get }), { signedIn: true, following: true, followers: 1 });
+  assert.equal((await publicProfile('noor', { fetch: cloud.get, now: 1e9 + 1000 }))?.followers, 1, 'the kept page says what was just said');
+  assert.deepEqual(await follow('noor', false, { fetch: cloud.get }), { signedIn: true, following: false, followers: 0 });
+  assert.deepEqual(cloud.calls.filter((c) => c.what.includes('follows')).map((c) => [c.what, c.authorization]), [
+    ['GET /v1/community/follows/noor', 'Bearer ofk_test_key'], ['PUT /v1/community/follows/noor', 'Bearer ofk_test_key'], ['DELETE /v1/community/follows/noor', 'Bearer ofk_test_key'],
+  ]);
+  await assert.rejects(follow('Not A Name', true, { fetch: cloud.get }), (e) => e.status === 404);
+});
+
+test('whether the service has the Community: a route it does not know is no Community (not a failure to retry); none reached is offline', async (t) => {
+  fixture(t, { signedIn: false });
+  const old = async () => Response.json({ message: 'Cannot GET /v1/community/profiles/openfilm', error: 'Not Found', statusCode: 404 }, { status: 404 });
+  assert.deepEqual(await communityService({ fetch: old, now: 1 }), { state: 'unavailable' });
+  assert.deepEqual(await communityService({ fetch: async () => { throw new Error('a later answer is not asked'); }, now: 2 }), { state: 'unavailable' }, 'kept a while');
+  const none = async () => { throw new Error('offline'); };
+  assert.deepEqual(await communityService({ fetch: none, now: 1e9 }), { state: 'offline' });
+  const live = async () => Response.json({ profile: { name: 'openfilm' } });
+  assert.deepEqual(await communityService({ fetch: live, now: 1e9 + 31_000 }), { state: 'available' }, 'offline is asked again soon');
+  /* a call to a route the service lacks says so, with its own code */
+  process.env.OPENFILM_API_KEY = 'ofk_test_key';
+  await assert.rejects(communityProfile({ fetch: async () => Response.json({ message: 'Cannot GET /v1/community/profile', error: 'Not Found', statusCode: 404 }, { status: 404 }) }),
+    (e) => e.status === 503 && e.extra.code === 'unavailable');
+});
+
+test('who follows someone and whom they follow: read with no key, each marked as the person follows them, and the person themselves', async (t) => {
+  fixture(t);
+  const two = [{ name: 'wen', displayName: 'Wen', avatar: null, headline: null }, { name: 'mika', displayName: 'Mika', avatar: null, headline: 'Shoots rain' }];
+  const cloud = service({
+    'GET /v1/community/profiles/noor/followers': { people: two, next: '2026-11-20T00:00:00.000Z' },
+    'GET /v1/community/profiles/noor/followers?before=2026-11-20T00%3A00%3A00.000Z': { people: [], next: null },
+    'GET /v1/community/follows?names=wen,mika': { following: ['wen'] },
+    'GET /v1/community/profile': { profile: { name: 'mika' } },
+  });
+  assert.deepEqual(await people('noor', 'followers', null, { fetch: cloud.get }), {
+    people: [{ ...two[0], following: true }, { ...two[1], following: false, self: true }], next: '2026-11-20T00:00:00.000Z', signedIn: true,
+  });
+  assert.deepEqual(await people('noor', 'followers', '2026-11-20T00:00:00.000Z', { fetch: cloud.get }), { people: [], next: null, signedIn: true });
+  /* the list itself is anyone's: asked with no key */
+  assert.equal(cloud.calls.find((c) => c.what === 'GET /v1/community/profiles/noor/followers')?.authorization, null);
+  await assert.rejects(people('Not A Name', 'following', null, { fetch: cloud.get }), (e) => e.status === 404);
+});
+
+test('likes, saves and comments: counts for anyone, the rest with the person\'s key; not an entry is refused here', async (t) => {
+  fixture(t);
+  const id = 'example:openfilm/one-prompt';
+  const comment = { id: '0b3f4c3e-2a4b-4c55-9a0e-0123456789ab', body: 'Lovely.', createdAt: '2026-11-23T12:00:00.000Z', editedAt: null, removed: false, author: { name: 'mika', displayName: 'Mika', avatar: null } };
+  const cloud = service({
+    'GET /v1/community/social': { items: { [id]: { likes: 2, comments: 1 } } },
+    'GET /v1/community/social/mine': { liked: [id], saved: [id] },
+    [`PUT /v1/community/likes?id=${encodeURIComponent(id)}`]: { liked: true, likes: 3 },
+    [`PUT /v1/community/saves?id=${encodeURIComponent(id)}`]: { saved: true },
+    [`GET /v1/community/comments?id=${encodeURIComponent(id)}`]: { comments: [comment], count: 1 },
+    'POST /v1/community/comments': { comment },
+    [`DELETE /v1/community/comments/${comment.id}`]: { removed: true },
+  });
+  assert.deepEqual(await socialCounts({ fetch: cloud.get, now: 1e12 }), { [id]: { likes: 2, comments: 1 } });
+  assert.deepEqual(await socialMine({ fetch: cloud.get }), { signedIn: true, liked: [id], saved: [id] });
+  assert.deepEqual(await setLike(id, true, { fetch: cloud.get }), { liked: true, likes: 3 });
+  assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 1000 }))[id], { likes: 3, comments: 1 }, 'the kept count says what was just said');
+  assert.deepEqual(await setSave(id, true, { fetch: cloud.get }), { saved: true });
+  assert.deepEqual(await entryComments(id, { fetch: cloud.get }), { comments: [comment], count: 1 });
+  assert.deepEqual(await addComment({ id, body: 'Lovely.', extra: 1 }, { fetch: cloud.get }), { comment });
+  assert.deepEqual(cloud.calls.find((c) => c.what === 'POST /v1/community/comments')?.body, { id, body: 'Lovely.' });
+  assert.deepEqual(await removeComment(comment.id, { fetch: cloud.get }), { removed: true });
+  for (const bad of ['../x', 'skill:', 'film:a/b']) await assert.rejects(setLike(bad, true, { fetch: cloud.get }), (e) => e.status === 400);
+  /* the comments are read with no key */
+  assert.equal(cloud.calls.find((c) => c.what.startsWith('GET /v1/community/comments'))?.authorization, null);
+});
+
+test('a report: of an entry, a comment on it or someone (user:<name>), why, with the person\'s key; anything else refused here', async (t) => {
+  fixture(t);
+  const cloud = service({ 'POST /v1/community/reports': { report: { id: 'r1', state: 'open' } } });
+  const id = 'example:openfilm/one-prompt';
+  const comment = '0b3f4c3e-2a4b-4c55-9a0e-0123456789ab';
+  assert.deepEqual(await reportEntry({ id, comment, reason: 'spam', note: '  Links to a shop.  ', extra: 1 }, { fetch: cloud.get }), { report: { id: 'r1', state: 'open' } });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/reports', authorization: 'Bearer ofk_test_key', body: { id, comment, reason: 'spam', note: 'Links to a shop.' } });
+  await reportEntry({ id: 'user:mika_films', reason: 'impersonation' }, { fetch: cloud.get });
+  assert.deepEqual(cloud.calls.at(-1)?.body, { id: 'user:mika_films', reason: 'impersonation' });
+  const refused = [
+    { id: 'user:mika', comment, reason: 'spam' }, // a comment is reported with its entry, not its writer
+    { id: 'user:Mika!', reason: 'spam' }, { id: 'film:a/b', reason: 'spam' }, { id, reason: 'boring' }, { id, comment: 'x', reason: 'spam' },
+  ];
+  for (const bad of refused) await assert.rejects(reportEntry(bad, { fetch: cloud.get }), (e) => e.status === 400, JSON.stringify(bad));
+  assert.equal(cloud.calls.length, 2, 'nothing refused was sent');
+});
+
+test('notifications: read with the person\'s key, how many unread, read one or all; signed out, none', async (t) => {
+  fixture(t);
+  const note = { id: 'n1', kind: 'follow', createdAt: '2026-11-23T12:00:00.000Z', read: false, actor: { name: 'noor', displayName: 'Noor', avatar: null } };
+  const cloud = service({
+    'GET /v1/community/notifications': { notifications: [note], unread: 1 },
+    'GET /v1/community/notifications/unread': { unread: 1 },
+    'POST /v1/community/notifications/read': (call) => ({ unread: call.body.ids ? 0 : 0 }),
+  });
+  assert.deepEqual(await notifications({ fetch: cloud.get }), { signedIn: true, notifications: [note], unread: 1 });
+  assert.deepEqual(await unreadNotifications({ fetch: cloud.get }), { signedIn: true, unread: 1 });
+  assert.deepEqual(await readNotifications({ ids: ['n1', 7] }, { fetch: cloud.get }), { unread: 0 });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/notifications/read', authorization: 'Bearer ofk_test_key', body: { ids: ['n1'] } });
+  /* the service not reached: none unread, not an error (asked every few minutes) */
+  assert.deepEqual(await unreadNotifications({ fetch: async () => { throw new Error('offline'); } }), { signedIn: true, unread: 0 });
+});
+
+test('notifications signed out: none, and nothing asked', async (t) => {
+  fixture(t, { signedIn: false });
+  const cloud = service({});
+  assert.deepEqual(await notifications({ fetch: cloud.get }), { signedIn: false, notifications: [], unread: 0 });
+  assert.deepEqual(await unreadNotifications({ fetch: cloud.get }), { signedIn: false, unread: 0 });
+  assert.deepEqual(cloud.calls, []);
+});
+
+test('sharing: each file is checked and hashed here, a video gets a poster, only what the service lacks is uploaded, then it is handed over', async (t) => {
+  const { lib } = fixture(t);
+  const clip = readFileSync(join(lib, 'Rain', 'Rain Window.mp4'));
+  const submission = (state) => ({ id: 'sub-1', state, title: 'Rainy Day', items: [], createdAt: '2026-11-21T12:00:00.000Z', updatedAt: '2026-11-21T12:00:00.000Z' });
+  let asked;
+  const cloud = service({
+    'POST /v1/community/submissions': (call) => {
+      asked = call.body;
+      /* the service has the picture already: it asks for the video and its poster only */
+      const wanted = [asked.items[0].file, asked.items[0].poster];
+      return { submission: submission('uploading'), uploads: wanted.map((f) => ({ sha256: f.sha256, url: `https://storage.test/staging/${f.sha256}`, headers: { 'content-length': String(f.bytes) } })) };
+    },
+    'POST /v1/community/submissions/sub-1/commit': { submission: { ...submission('reviewing'), review: 'https://github.com/openfilm/community/pull/7' } },
+  });
+  const { job } = await startShare(lib, {
+    language: 'zh-CN', agreed: true,
+    items: [
+      { path: 'saved/Rain/Rain Window.mp4', name: 'rain-window', title: '雨窗', about: 'Rain on a window at night.', tags: ['rain', '雨', 'Night Street'], source: { kind: 'own' } },
+      { path: 'saved/Rain/水洼.png', name: 'puddle', title: '水洼', about: 'A puddle with the sky in it.', source: { kind: 'ai', tool: 'A picture model' } },
+    ],
+    pack: { name: 'rainy-day', title: 'Rainy Day', about: 'Rain, puddles and wet streets.' },
+  }, { fetch: cloud.get });
+  const ended = await done(job);
+  assert.deepEqual([ended.state, ended.error, ended.submission.state, ended.submission.review], ['done', undefined, 'reviewing', 'https://github.com/openfilm/community/pull/7']);
+  assert.equal(ended.sent, ended.total);
+  /* what the service was told: the words as written, the files by size and SHA-256, nothing of where they are on disk */
+  assert.deepEqual(asked.language, 'zh-CN');
+  assert.deepEqual(asked.items.map((it) => [it.name, it.media, it.ext, it.durationMs, it.tags, it.keywords, it.source]), [
+    ['rain-window', 'video', 'mp4', 2000, ['rain'], ['雨', 'Night Street'], { kind: 'own' }],
+    ['puddle', 'image', 'png', 0, [], undefined, { kind: 'ai', tool: 'A picture model' }],
+  ]);
+  assert.deepEqual(asked.items[0].file, { bytes: clip.length, sha256: sha(clip) });
+  assert.ok(!JSON.stringify(asked).includes(lib) && !JSON.stringify(asked).includes('saved/'));
+  /* the pack's cover is its video's poster: one file, sent once */
+  assert.deepEqual(asked.pack, { name: 'rainy-day', title: 'Rainy Day', about: 'Rain, puddles and wet streets.', cover: asked.items[0].poster });
+  assert.deepEqual([...cloud.puts.keys()].sort(), [`https://storage.test/staging/${asked.items[0].file.sha256}`, `https://storage.test/staging/${asked.items[0].poster.sha256}`].sort());
+  const sentClip = cloud.puts.get(`https://storage.test/staging/${sha(clip)}`);
+  assert.ok(sentClip.bytes.equals(clip));
+  const poster = cloud.puts.get(`https://storage.test/staging/${asked.items[0].poster.sha256}`).bytes;
+  assert.deepEqual([poster[0], poster[1], sha(poster), poster.length], [0xff, 0xd8, asked.items[0].poster.sha256, asked.items[0].poster.bytes]);
+  /* the account's key goes to the service, never to an upload's address */
+  assert.ok(cloud.calls.every((c) => c.authorization === 'Bearer ofk_test_key'));
+  assert.ok([...cloud.puts.values()].every((p) => !p.headers.authorization));
+});
+
+test('a share is refused before anything is read when it is not well formed or no one is signed in; a file the Community would not take fails it', async (t) => {
+  const { lib } = fixture(t);
+  const never = { fetch: async () => { throw new Error('the service is not asked'); } };
+  const item = { path: 'saved/Rain/Rain Window.mp4', name: 'rain-window', title: 'Rain', about: 'Rain on a window at night.', source: { kind: 'own' } };
+  const bad = [
+    { language: 'zh-CN', items: [item] },
+    { language: 'xx', agreed: true, items: [item] },
+    { language: 'en', agreed: true, items: [] },
+    { language: 'en', agreed: true, items: [{ ...item, name: 'Rain Window' }] },
+    { language: 'en', agreed: true, items: [item, item] },
+    { language: 'en', agreed: true, items: [{ ...item, about: 'Rain.' }] },
+    { language: 'en', agreed: true, items: [{ ...item, source: { kind: 'ai' } }] },
+    { language: 'en', agreed: true, items: [{ ...item, path: '/etc/passwd' }] },
+    { language: 'en', agreed: true, items: [item], pack: { name: 'p', title: 'Pack' } },
+  ];
+  for (const body of bad) await assert.rejects(startShare(lib, body, never), (e) => e.status === 400 && e.extra.code === 'invalid', JSON.stringify(body));
+  const long = await startShare(lib, { language: 'en', agreed: true, items: [{ ...item, path: 'saved/Rain/long.mp4' }] }, never);
+  assert.deepEqual(await done(long.job).then((j) => [j.state, j.code, j.item]), ['failed', 'too-long', 'saved/Rain/long.mp4']);
+  /* the service's own refusal reaches the person with its code */
+  const refused = await startShare(lib, { language: 'en', agreed: true, items: [item] }, { fetch: service({ 'POST /v1/community/submissions': Response.json({ error: 'profile_required', message: 'Pick your name in the Community first.' }, { status: 409 }) }).get });
+  assert.deepEqual(await done(refused.job).then((j) => [j.state, j.code, j.error]), ['failed', 'profile_required', 'Pick your name in the Community first.']);
+  delete process.env.OPENFILM_API_KEY;
+  await assert.rejects(startShare(lib, { language: 'en', agreed: true, items: [item] }, never), (e) => e.status === 409 && e.extra.code === 'sign-in');
+  assert.equal(shareJob('no-such-job'), null);
+});
+
+test('what the person shared is read with their key; signed out, there is none', async (t) => {
+  fixture(t);
+  const rows = [{ id: 'sub-1', state: 'declined', title: 'Rain', items: [], note: 'Please crop the sign.', createdAt: 'x', updatedAt: 'x' }];
+  assert.deepEqual(await mySubmissions({ fetch: service({ 'GET /v1/community/submissions?items=first': { submissions: rows } }).get }), { signedIn: true, submissions: rows });
+  delete process.env.OPENFILM_API_KEY;
+  assert.deepEqual(await mySubmissions({ fetch: async () => { throw new Error('not asked'); } }), { signedIn: false, submissions: [] });
+});
+
+test('publishing under the person\'s name is the person\'s to say: an agent reads, and neither takes a name nor shares', () => {
+  assert.equal(personsSay(['community', 'profile'], 'PUT'), true);
+  assert.equal(personsSay(['community', 'share'], 'POST'), true);
+  assert.equal(personsSay(['community', 'tutorials'], 'POST'), true);
+  assert.equal(personsSay(['community', 'tutorial-pictures'], 'PUT'), false);
+  assert.equal(personsSay(['community', 'share', 'check'], 'POST'), true);
+  assert.equal(personsSay(['community', 'profile'], 'GET'), false);
+  assert.equal(personsSay(['community', 'submissions'], 'GET'), false);
+  assert.equal(personsSay(['community', 'stats'], 'GET'), false);
+});
+
+test('a skill shared from its folder: every file but dotfiles listed, those the service lacks uploaded, then in review; from GitHub, named', async (t) => {
+  fixture(t);
+  const { codeFiles, startCodeShare } = await import('./community-share.mjs');
+  const folder = mkdtempSync(join(tmpdir(), 'of-code-share-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const brief = '---\nname: beat\ndescription: Cuts on the beat\n---\n\nFind the beats.\n';
+  const script = 'export const beats = () => 4;\n';
+  mkdirSync(join(folder, 'scripts'));
+  writeFileSync(join(folder, 'SKILL.md'), brief);
+  writeFileSync(join(folder, 'scripts', 'beats.mjs'), script);
+  writeFileSync(join(folder, '.DS_Store'), 'a computer\'s own');
+  writeFileSync(join(folder, 'empty.txt'), '');
+  assert.deepEqual((await codeFiles(folder)).map((f) => [f.path, f.bytes, f.sha256]), [['SKILL.md', brief.length, sha(brief)], ['scripts/beats.mjs', script.length, sha(script)]]);
+  const words = { language: 'en', agreed: true, kind: 'skill', name: 'beat', title: 'Beat Cut', about: 'Cuts a film on the beat of its music.' };
+  const cloud = service({
+    'POST /v1/community/code': (call) => (call.body.from.kind === 'github'
+      ? { submission: { id: 'g1', state: 'reviewing' } }
+      : { submission: { id: 'u1', state: 'uploading' }, uploads: [{ sha256: sha(script), url: 'https://storage.test/script', headers: { 'content-length': String(script.length) } }] }),
+    'POST /v1/community/submissions/u1/commit': { submission: { id: 'u1', state: 'reviewing' } },
+  });
+  const { job } = await startCodeShare({ ...words, from: { kind: 'folder', folder } }, { fetch: cloud.get });
+  const ended = await done(job);
+  assert.deepEqual([ended.state, ended.submission?.state], ['done', 'reviewing']);
+  /* what changed always said (empty here): the Community tells this OpenFilm from one before it was asked */
+  assert.deepEqual(cloud.calls[0].body, { ...words, notes: '', from: { kind: 'upload', files: [{ path: 'SKILL.md', bytes: brief.length, sha256: sha(brief) }, { path: 'scripts/beats.mjs', bytes: script.length, sha256: sha(script) }] } });
+  /* only what the service lacked went up */
+  assert.deepEqual([...cloud.puts.keys()], ['https://storage.test/script']);
+  assert.equal(cloud.puts.get('https://storage.test/script').bytes.toString(), script);
+  /* from GitHub: the repository named, nothing uploaded */
+  const github = await done((await startCodeShare({ ...words, from: { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: '/skills/beat/', ref: 'v1' } }, { fetch: cloud.get })).job);
+  assert.deepEqual([github.state, github.submission?.state], ['done', 'reviewing']);
+  assert.deepEqual(cloud.calls.at(-1)?.body.from, { kind: 'github', repo: 'https://github.com/mika/beat-cut', path: 'skills/beat', ref: 'v1' });
+  /* not as it should be: said before anything is sent */
+  await assert.rejects(startCodeShare({ ...words, kind: 'film', from: { kind: 'folder', folder } }), /a skill, a workbench or a connector/);
+  await assert.rejects(startCodeShare({ ...words, from: { kind: 'github', repo: 'https://gitlab.com/x/y', path: '' } }), /public repository on GitHub/);
+  await assert.rejects(startCodeShare({ ...words, from: { kind: 'github', repo: 'https://github.com/x/y', path: '../..' } }), /a folder in the repository/);
+});
+
+test('a pack of one\'s own shared whole: each folder in it a part (a tab over what it holds); what changed is passed on', async (t) => {
+  const { lib } = fixture(t);
+  mkdirSync(join(lib, 'Rain', 'Night'), { recursive: true });
+  copyFileSync(join(lib, 'Rain', '水洼.png'), join(lib, 'Rain', 'Night', 'puddle-night.png'));
+  /* what cannot go is said, not left out: a file that is no media, a folder deeper than a part */
+  writeFileSync(join(lib, 'Rain', 'notes.txt'), 'where each was taken');
+  mkdirSync(join(lib, 'Rain', 'Night', 'Older'), { recursive: true });
+  const found = await shareables(lib, ['saved/Rain']);
+  assert.deepEqual(found.items.filter((it) => it.part && !it.problem).map((it) => [it.path, it.part]), [['saved/Rain/Night/puddle-night.png', 'Night']]);
+  assert.deepEqual(found.items.filter((it) => it.problem === 'not-media' || it.problem === 'nested').map((it) => [it.path, it.problem]),
+    [['saved/Rain/Night/Older', 'nested'], ['saved/Rain/notes.txt', 'not-media']]);
+  let asked;
+  const cloud = service({ 'POST /v1/community/submissions': (call) => { asked = call.body; return { submission: { id: 'sub-2', state: 'uploading', title: 'Rainy Day', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' }, uploads: [] }; },
+    'POST /v1/community/submissions/sub-2/commit': { submission: { id: 'sub-2', state: 'approved', title: 'Rainy Day', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' } } });
+  const { job } = await startShare(lib, {
+    language: 'en', agreed: true, notes: 'A night part.',
+    items: [
+      { path: 'saved/Rain/水洼.png', name: 'puddle', title: 'Puddle', about: 'A puddle with the sky in it.', source: { kind: 'own' } },
+      { path: 'saved/Rain/Night/puddle-night.png', name: 'puddle-night', title: 'Puddle at night', about: 'The same puddle, at night.', source: { kind: 'own' }, part: 'Night' },
+    ],
+    pack: { name: 'rainy-day', title: 'Rainy Day', about: 'Rain, puddles and wet streets.' },
+  }, { fetch: cloud.get });
+  await done(job);
+  assert.deepEqual([asked.pack.sections, asked.notes, asked.items.some((it) => 'part' in it)], [[{ id: 'night', title: 'Night', items: ['puddle-night'] }], 'A night part.', false]);
+  /* what it went out as is kept beside it: shared again (from any computer the folder is on), under the same names */
+  const again = await shareables(lib, ['saved/Rain']);
+  assert.equal(again.pack, 'rainy-day');
+  assert.deepEqual(again.items.filter((it) => it.shared).map((it) => [it.path, it.shared]), [['saved/Rain/Night/puddle-night.png', 'puddle-night'], ['saved/Rain/水洼.png', 'puddle']]);
+});
+
+test('a pack\'s cover is the picture its maker chose, else its first video\'s poster; what it is in the Community is said', async (t) => {
+  const { lib } = fixture(t);
+  let asked = [];
+  const cloud = service({ 'POST /v1/community/submissions': (call) => { asked.push(call.body); return { submission: { id: 'sub-3', state: 'uploading', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' }, uploads: [] }; },
+    'POST /v1/community/submissions/sub-3/commit': { submission: { id: 'sub-3', state: 'approved', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' } } });
+  const share = (pack, more = {}) => startShare(lib, {
+    language: 'en', agreed: true, ...more,
+    items: [
+      { path: 'saved/Rain/Rain Window.mp4', name: 'window', title: 'Rain window', about: 'Rain running down a window.', source: { kind: 'own' } },
+      { path: 'saved/Rain/水洼.png', name: 'puddle', title: 'Puddle', about: 'A puddle with the sky in it.', source: { kind: 'own' } },
+    ],
+    pack,
+  }, { fetch: cloud.get });
+  await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/水洼.png' }, { category: 'media' })).job);
+  const [chosen] = asked;
+  assert.notEqual(chosen.pack.cover.sha256, chosen.items[0].poster.sha256, 'the picture chosen, not the video\'s poster');
+  assert.equal(chosen.category, 'media');
+  assert.ok(!('coverPath' in chosen) && !('cover' in chosen.items[1]) && !('license' in chosen), 'CC0, as when nothing is said');
+  /* a cover that is none of its things, and a kind that is none of the Community's: as if not said */
+  asked = [];
+  await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/drip.wav' }, { category: 'poster' })).job);
+  assert.equal(asked[0].pack.cover.sha256, asked[0].items[0].poster.sha256);
+  assert.ok(!('category' in asked[0]));
+});
+
+test('a sticker goes with its size and a sound with its waveform (a WAV made an M4A first); its licence is said; a sticker pack has no cover', async (t) => {
+  const { lib } = fixture(t);
+  const asked = [];
+  const sub = { id: 'sub-4', state: 'approved', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' };
+  /* the service asks for every file it is told of: each one's bytes are seen as uploaded */
+  const cloud = service({
+    'POST /v1/community/submissions': (call) => {
+      asked.push(call.body);
+      const files = call.body.items.flatMap((it) => [it.file, ...(it.poster ? [it.poster] : []), ...(it.wave ? [it.wave] : [])]);
+      return { submission: { ...sub, state: 'uploading' }, uploads: files.map((f) => ({ sha256: f.sha256, url: `https://storage.test/${f.sha256}`, headers: {} })) };
+    },
+    'POST /v1/community/submissions/sub-4/commit': { submission: sub },
+  });
+  const one = (path, more = {}) => ({ path, name: 'one', title: 'One', about: 'One thing of the library to share.', source: { kind: 'own' }, ...more });
+  const share = async (body) => done((await startShare(lib, { language: 'en', agreed: true, ...body }, { fetch: cloud.get })).job);
+
+  /* a sticker: its picture as it is, with its size in pixels; under CC BY; its pack's card shows its stickers, no cover */
+  const stickers = await share({ category: 'sticker', license: 'CC-BY-4.0', items: [one('saved/Rain/水洼.png')], pack: { name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/水洼.png' } });
+  assert.equal(stickers.state, 'done', stickers.error);
+  const [sticker] = asked;
+  assert.deepEqual([sticker.category, sticker.license, sticker.items[0].media, sticker.items[0].ext, sticker.items[0].w, sticker.items[0].h], ['sticker', 'CC-BY-4.0', 'image', 'png', 300, 200]);
+  assert.ok(!('cover' in sticker.pack) && !('wave' in sticker.items[0]));
+  assert.equal(sha(cloud.puts.get(`https://storage.test/${sticker.items[0].file.sha256}`).bytes), sha(readFileSync(join(lib, 'Rain', '水洼.png'))));
+
+  /* a sound from a WAV: made an M4A, with its waveform as the Community's are drawn (a PNG, 960 × 80) */
+  const sound = await share({ category: 'sound', items: [one('saved/Rain/drip.wav', { name: 'drip', title: 'Drip' })] });
+  assert.equal(sound.state, 'done', sound.error);
+  const drip = asked[1].items[0];
+  assert.deepEqual([asked[1].category, asked[1].license, drip.media, drip.ext, drip.durationMs > 900, 'w' in drip], ['sound', undefined, 'audio', 'm4a', true, false]);
+  const m4a = cloud.puts.get(`https://storage.test/${drip.file.sha256}`).bytes;
+  assert.deepEqual([m4a.subarray(4, 8).toString('latin1'), m4a.length, sha(m4a)], ['ftyp', drip.file.bytes, drip.file.sha256]);
+  const wave = cloud.puts.get(`https://storage.test/${drip.wave.sha256}`).bytes;
+  assert.deepEqual([wave.subarray(1, 4).toString('latin1'), wave.readUInt32BE(16), wave.readUInt32BE(20), wave.length], ['PNG', 960, 80, drip.wave.bytes]);
+
+  /* what a kind does not take fails the share, saying which; CC BY over a CC0 work from elsewhere is refused at once */
+  for (const [kind, path] of [['sticker', 'saved/Rain/Rain Window.mp4'], ['music', 'saved/Rain/水洼.png']]) {
+    const no = await share({ category: kind, items: [one(path)] });
+    assert.deepEqual([no.state, no.code, no.item], ['failed', 'format', path], kind);
+  }
+  await assert.rejects(startShare(lib, { language: 'en', agreed: true, license: 'CC-BY-4.0', items: [one('saved/Rain/drip.wav', { source: { kind: 'cc0', url: 'https://example.com/drip' } })] }, { fetch: cloud.get }),
+    (e) => e.status === 400 && e.extra.code === 'invalid');
+  assert.equal(asked.length, 2, 'nothing more was sent');
+});
+
+test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 with its Markdown; one refused before anything is sent', async (t) => {
+  const { lib } = fixture(t);
+  const png = readFileSync(join(lib, 'Rain', '水洼.png'));
+  const cover = await keepTutorialPicture(png);
+  const kept = readFileSync(tutorialPictureFile(cover.id));
+  assert.deepEqual([kept[0], kept[1], sha(kept)], [0xff, 0xd8, cover.id]);
+  let asked;
+  const cloud = service({
+    'POST /v1/community/tutorials': (call) => { asked = call.body; return { submission: { id: 'sub-t', state: 'uploading', title: 'Beats', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' }, uploads: [{ sha256: cover.id, url: `https://storage.test/staging/${cover.id}`, headers: {} }] }; },
+    'POST /v1/community/submissions/sub-t/commit': { submission: { id: 'sub-t', state: 'approved', title: 'Beats', items: [], createdAt: '2026-11-24T12:00:00.000Z', updatedAt: '2026-11-24T12:00:00.000Z' } },
+  });
+  const body = '# Cutting on the beat\n\nFind the drums first, then cut where they hit.\n\n![x](pictures/puddle.jpg)\n';
+  const request = { language: 'en', agreed: true, name: 'beat-cuts', title: 'Cutting on the beat', about: 'How to cut a film where the drums hit.', body, tags: ['editing'], license: 'CC-BY-4.0', cover: cover.id, pictures: [{ id: cover.id, as: 'pictures/puddle.jpg' }], film: 'example:mika/rain-night', notes: 'First.' };
+  const { job } = await startTutorialShare(request, { fetch: cloud.get });
+  const ended = await done(job);
+  assert.deepEqual([ended.state, ended.submission.state], ['done', 'approved']);
+  assert.deepEqual([asked.cover, asked.pictures, asked.license, asked.film, asked.notes, 'id' in asked.cover], [{ bytes: kept.length, sha256: cover.id }, [{ path: 'pictures/puddle.jpg', bytes: kept.length, sha256: cover.id }], 'CC-BY-4.0', 'example:mika/rain-night', 'First.', false]);
+  assert.ok(cloud.puts.get(`https://storage.test/staging/${cover.id}`).bytes.equals(kept));
+  /* not well formed: refused here, nothing sent */
+  const never = { fetch: async () => { throw new Error('nothing is sent'); } };
+  await assert.rejects(startTutorialShare({ ...request, body: 'too short' }, never), (e) => e.status === 400);
+  await assert.rejects(startTutorialShare({ ...request, pictures: [{ id: cover.id, as: '../escape.jpg' }] }, never), (e) => e.status === 400);
+});
+
+test('an article from the editor: a clip kept as it came, shared with its blocks and its sort; a file of another kind refused', async (t) => {
+  const { lib } = fixture(t);
+  const cover = await keepTutorialPicture(readFileSync(join(lib, 'Rain', '水洼.png')));
+  const mp4 = readFileSync(join(lib, 'Rain', 'Rain Window.mp4'));
+  const clip = await keepTutorialMedia([mp4.subarray(0, 1000), mp4.subarray(1000)], { name: 'Rain Window.mp4', type: 'video/mp4' });
+  assert.deepEqual([clip.ext, clip.bytes, clip.id, readFileSync(tutorialMediaFile(`${clip.id}.mp4`)).equals(mp4)], ['mp4', mp4.length, sha(mp4), true]);
+  await assert.rejects(keepTutorialMedia([Buffer.from('x')], { name: 'notes.txt', type: 'text/plain' }), (e) => e.status === 400);
+  let asked;
+  const cloud = service({
+    'POST /v1/community/tutorials': (call) => { asked = call.body; return { submission: { id: 'sub-a', state: 'uploading', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' }, uploads: [{ sha256: clip.id, url: `https://storage.test/staging/${clip.id}`, headers: {} }] }; },
+    'POST /v1/community/submissions/sub-a/commit': { submission: { id: 'sub-a', state: 'approved', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' } },
+  });
+  const doc = { v: 1, blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Rain on the window, then the street.', styles: {} }] }, { type: 'video', props: { url: `pictures/${clip.id}.mp4` } }] };
+  const request = { language: 'en', agreed: true, name: 'rain-window', title: 'Rain on the window', about: 'How the rain shot was made.', body: `Rain on the window, then the street, all in one shot.\n\n![](pictures/${clip.id}.mp4)`,
+    tags: [], license: 'CC0-1.0', cover: cover.id, pictures: [{ id: clip.id, as: `pictures/${clip.id}.mp4` }], type: 'making-of', doc };
+  const { job } = await startTutorialShare(request, { fetch: cloud.get });
+  assert.equal((await done(job)).state, 'done');
+  assert.deepEqual([asked.type, asked.doc, asked.pictures], ['making-of', doc, [{ path: `pictures/${clip.id}.mp4`, bytes: mp4.length, sha256: clip.id }]]);
+  assert.ok(cloud.puts.get(`https://storage.test/staging/${clip.id}`).bytes.equals(mp4));
+});
+
+test('my works: submissions grouped by what they share; listed with a newer one in review, one to change with its reason, one taken back', async (t) => {
+  fixture(t);
+  const at = (d) => `2026-11-2${d}T12:00:00.000Z`;
+  const sub = (id, state, d, more) => ({ id, state, title: 'x', items: [], createdAt: at(d), updatedAt: at(d), ...more });
+  const film = (v) => ({ film: { id: 'films/mika/rain', title: 'Rain', version: v } });
+  const cloud = service({
+    'GET /v1/community/submissions?items=first': { submissions: [
+      sub('f1', 'approved', 1, film(1)), sub('f2', 'reviewing', 3, film(2)),
+      sub('t1', 'declined', 2, { tutorial: { id: 'tutorials/mika/beats', title: 'Beats', version: 1 }, note: 'Say where the music is from.' }),
+      sub('p1', 'withdrawn', 1, { items: [{ id: 'media/mika-dawn', title: 'Dawn', version: 1 }], itemCount: 12, pack: { id: 'packs/mika-skies', title: 'Skies' } }),
+    ] },
+    'GET /v1/community/social': { items: { 'example:mika/rain': { likes: 7, comments: 2 } } },
+  });
+  const { works } = await myWorks({ fetch: cloud.get });
+  /* a pack's count is what the service says it holds, not the one item a list carries */
+  assert.equal(works.find((w) => w.key === 'packs/mika-skies')?.items, 12);
+  assert.deepEqual(works.map((w) => [w.key, w.kind, w.state, w.pending, w.note, w.version, w.likes, w.entry, w.versions.length]), [
+    ['films/mika/rain', 'film', 'listed', 'reviewing', null, 1, 7, 'example:mika/rain', 2],
+    ['tutorials/mika/beats', 'tutorial', 'changes', null, 'Say where the music is from.', 1, 0, null, 1],
+    ['packs/mika-skies', 'pack', 'withdrawn', null, null, 1, 0, 'pack:mika/mika-skies', 1],
+  ]);
+});
+
+test('a picture for the account: made square and small, uploaded when the Community lacks it, then the profile\'s', async (t) => {
+  const { lib } = fixture(t);
+  const png = readFileSync(join(lib, 'Rain', '水洼.png'));
+  let asked;
+  const cloud = service({
+    'POST /v1/community/profile/avatar': (call) => { asked = call.body; return { upload: { sha256: call.body.sha256, url: `https://storage.test/staging/${call.body.sha256}`, headers: {} } }; },
+    'POST /v1/community/profile/avatar/commit': (call) => ({ profile: { name: 'mika', avatar: `https://openfilm.dev/library/community/v1/blobs/${call.body.sha256}` } }),
+    'DELETE /v1/community/profile/avatar': { profile: { name: 'mika', avatar: null } },
+  });
+  const profile = await setAvatar(png, { fetch: cloud.get });
+  const sent = cloud.puts.get(`https://storage.test/staging/${asked.sha256}`).bytes;
+  assert.deepEqual([sent[0], sent[1], sha(sent), sent.length, profile.avatar.endsWith(asked.sha256)], [0xff, 0xd8, asked.sha256, asked.bytes, true]);
+  assert.equal((await removeAvatar({ fetch: cloud.get })).avatar, null);
+  await assert.rejects(setAvatar(new Uint8Array([1, 2, 3]), { fetch: cloud.get }), (e) => e.status === 422);
+});

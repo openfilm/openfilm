@@ -37,12 +37,12 @@
  * here until the reloaded page takes it, and the reloaded page takes the session up again by its id. One left idle
  * for IDLE_MS closes (its process goes); the conversation is resumed from the agent's own record on its next turn.
  *
- * Every turn is also written down as it happens, in the project's `.film/logs/<turn>.jsonl` (chat-store.mjs):
+ * Every turn is also written down as it happens, in the project's `.openfilm/logs/<turn>.jsonl` (chat-store.mjs):
  * the prompt and the session it ran in (what the agent was started and opened with, `opened`), each message exactly
  * as the agent got it (`sent`: the app's words before the first one's too; pictures kept apart, by file), every event
  * above, each answer the page gave, how it ended. Once a turn ends, the requests the agent made to its model are read
  * from its own record (agent-records.mjs), or from the log it was started with in Developer mode (agent-logs.mjs),
- * into `.film/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
+ * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -163,10 +163,12 @@ export function agentProblem(entry, step, e, turnId = null) {
  * the person stopped) and each time an agent asks the person something, for the system's notifications (turn-notices.mjs).
  * `logDir()`, as each session starts: the folder for the logs an agent is started with (Developer mode on), or null.
  * `skills`: where the app keeps its record of skills (`dataDir`) and the person's own skills (`mine`): each session has its maker's skills and MCP servers, OpenFilm's skills, and of the person's own those let
- * in (agent-skills.mjs).
+ * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`) and OpenFilm's own tools there, the
+ * plugins' actions (`actionsDoorFor`).
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
- *           skills?: { dataDir: string, mine: string } | null, isAgentUpdating?: (id: string) => boolean }} opts
+ *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
+ *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
  */
 export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
@@ -175,7 +177,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   const problems = env.OPENFILM_HOME ? problemsFile(env.OPENFILM_HOME) : undefined;
   const noteProblem = (entry, step, e, turnId = null) => recordProblem(agentProblem(entry, step, e, turnId), { file: problems });
   /** a session's skills and MCP servers: OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
-  const skillsFor = (agent) => (skills && skillRecord ? { ...skills, allowed: skillRecord.allowed(agent), mcpAllowed: skillRecord.mcpAllowed(agent) } : null);
+  /* and the browser's door of the project of the page that starts it (browser-door.mjs), where there is one */
+  const skillsFor = (agent, sender = null) => (skills && skillRecord ? {
+    ...skills, allowed: skillRecord.allowed(agent), mcpAllowed: skillRecord.mcpAllowed(agent),
+    ...(skills.browserDoorFor && sender ? { browserFor: () => skills.browserDoorFor(sender, agent) } : {}),
+    ...(skills.actionsDoorFor && sender ? { actionsFor: () => skills.actionsDoorFor(sender) } : {}),
+  } : null);
   /** @type {Map<string, { session: AgentSession, sender: import('electron').WebContents, pending: Map<string, (answer: any) => void>, agent: string, cwd: string, turn: any }>} */
   const sessions = new Map();
   let activePrompts = 0;
@@ -297,7 +304,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
         env: { ...env, OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
-        skills: skillsFor(agent),
+        skills: skillsFor(agent, event.sender),
         harness: await harnessFor(agent),
         onUpdate: (update) => {
           if (entry.info && update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {

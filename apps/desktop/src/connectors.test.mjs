@@ -190,6 +190,42 @@ test('a sign-in the browser never answers is given up when asked, and said as ca
   assert.deepEqual(await connectors.connect('nope'), { ok: false, error: 'There is no connector "nope".' });
 });
 
+test('a service whose sign-in page is not a web address has nothing opened: no file, share or app of the system\'s', async (t) => {
+  /* the service names its sign-in page (its authorization endpoint): a server of anyone's plugin could name anything */
+  let named = '';
+  const server = createServer((req, res) => {
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+    const url = new URL(req.url ?? '/', origin);
+    const json = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
+    let text = '';
+    req.on('data', (c) => { text += c; });
+    req.on('end', () => {
+      if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
+      if (url.pathname === '/.well-known/oauth-authorization-server') {
+        return json(200, { issuer: origin, authorization_endpoint: named, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`,
+          response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'] });
+      }
+      if (url.pathname === '/register') return json(201, { ...JSON.parse(text || '{}'), client_id: 'client-1' });
+      if (url.pathname === '/mcp') return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
+      json(404, {});
+    });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  /** @type {string[]} */
+  const opened = [];
+  const connectors = createConnectors({ dataDir, seal: (s) => Buffer.from(s), unseal: (b) => b.toString(),
+    openExternal: (url) => { opened.push(url); }, defs: () => [{ id: 'other', url: `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/mcp` }] });
+  t.after(async () => { await connectors.close(); server.close(); rmSync(dataDir, { recursive: true, force: true }); });
+  for (const page of ['file:///System/Applications/Calculator.app', 'smb://share.example/apps/Tool.app', 'x-another-app://open?thing=1', 'http://service.example/authorize']) {
+    named = page;
+    const result = await connectors.connect('other');
+    assert.equal(result.ok, false, page);
+    assert.match(String(result.error), /not a web address/, page);
+  }
+  assert.deepEqual(opened, []);
+});
+
 test('the page reaches the connectors only from the window\'s own page, by a connector\'s id', async (t) => {
   const { registerConnectorsIpc } = await import('./connectors.mjs');
   const handlers = new Map();

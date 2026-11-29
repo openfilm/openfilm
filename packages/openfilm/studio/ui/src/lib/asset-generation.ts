@@ -1,9 +1,8 @@
-import { assetClipKindOf, pendingDropOf, type AssetDropTarget, type PendingDrop } from './asset-timeline.ts';
-import type { ModelSpec } from './canvas';
+import type { ModelSpec } from './make';
 import type { HostWritingModel } from './host';
 import type { ProviderVerb, ProvidersState } from './providers';
+import { modelsOf, resolvePick, wayOf, type CatalogModel, type Pick } from './models.ts';
 import type { ResourceDragItem } from './resource-drag';
-import type { TimelineTrack } from './timeline-layout';
 
 export const GENERATABLE = ['media', 'voice', 'captions', 'template', 'sound', 'music', 'text', 'sticker', 'filter', 'effect', 'transition'] as const;
 export type GenerationCategory = typeof GENERATABLE[number];
@@ -20,18 +19,28 @@ export interface GenerationModel {
   spec?: ModelSpec;
 }
 
-export function generationModels(state: ProvidersState | null, kind: GenerationKind): GenerationModel[] {
+/**
+ * Whether a model can make what the pane makes from words alone: a sticker's is transparent, a video's needs no picture
+ * first. A catalog entry's spec is the way it runs now (lib/models); a menu's model's its own.
+ */
+export function generationFits(kind: GenerationKind, entry: CatalogModel | { spec?: ModelSpec }): boolean {
+  const spec = 'ways' in entry ? (wayOf(entry) ?? entry.ways[0])?.spec : entry.spec;
+  if (kind === 'sticker') return Boolean(spec?.transparent);
+  if (kind === 'video') return !spec?.needs && spec?.frames !== 'first-required';
+  return true;
+}
+
+/**
+ * What the pane makes with: the model it picked (`pick`), else what the kind is made with now, else the first model that
+ * fits and can run; as a run sends it (who runs it, its id there), its name and what it makes. null: none can run.
+ */
+export function generationModel(state: ProvidersState | null, kind: GenerationKind, pick: Pick | null): GenerationModel | null {
   const verb = GENERATION_VERBS[kind];
-  if (!verb) return [];
-  return (state?.providers ?? []).filter((p) => p.source && p.verbs.includes(verb)).flatMap((p) => {
-    const models = p.models[verb] ?? [];
-    if (!models.length) return kind === 'sticker' ? [] : [{ via: p.id, name: p.name }];
-    return models.filter((m) => {
-      if (kind === 'sticker') return Boolean(m.spec?.transparent);
-      if (kind === 'video') return !m.spec?.needs && m.spec?.frames !== 'first-required';
-      return true;
-    }).map((m) => ({ via: p.id, model: m.id, name: p.name === m.name ? m.name : `${m.name} · ${p.name}`, ...(m.spec ? { spec: m.spec } : {}) }));
-  });
+  if (!verb) return null;
+  const shown = resolvePick(state, verb, pick);
+  const entry = shown?.way && generationFits(kind, shown.entry) ? shown.entry : modelsOf(state, verb).find((e) => wayOf(e) && generationFits(kind, e));
+  const way = entry && (shown?.entry === entry ? shown.way : wayOf(entry));
+  return entry && way ? { via: way.via, ...(way.model ? { model: way.model } : {}), name: entry.name, ...(way.spec ? { spec: way.spec } : {}) } : null;
 }
 
 export type GenerationInput = {
@@ -68,42 +77,6 @@ export function generationFile(kind: GenerationKind, id: string, name: string, s
     : kind === 'sound' || kind === 'music' ? [`assets/audio/${kind === 'sound' ? 'sfx' : 'music'}/${id}.wav`, 'audio']
     : [`assets/generative/${id}.html`, 'mg'];
   return { path: path!, kind: media as ResourceDragItem['kind'], name, durationMs: Math.round(seconds * 1000) };
-}
-
-/** Reserve the first interval on the target track large enough to hold the requested clip. */
-export function generationSlot(tracks: readonly TimelineTrack[], file: ResourceDragItem, target: number | null, atMs: number): {
-  atMs: number;
-  target: AssetDropTarget;
-  anchors: string[];
-  count: number;
-} | null {
-  const current = target == null ? null : tracks.find((row) => row.docIndex === target);
-  if (current?.locked) return null;
-  const sound = assetClipKindOf(file) === 'audio';
-  const all = tracks.filter((row) => row.docIndex != null);
-  const compatible = (row: TimelineTrack) => !row.captions && !row.hidden && !row.locked && (row.role === 'audio') === sound;
-  const into = current && compatible(current) ? current : current ? null
-    : [...all].reverse().find((row) => compatible(row)) ?? null;
-  const rows = all.filter((row) => row.docIndex === (into ?? current)?.docIndex);
-  const anchors = rows.flatMap((row) => row.blocks.flatMap((block) => block.clipId && !block.cue ? [block.clipId] : []));
-  const count = all.reduce((end, row) => Math.max(end, row.docIndex! + 1), 0);
-  if (!into) {
-    // An incompatible target gets an adjacent track, on the side where that media plays.
-    const at = current?.docIndex != null ? current.docIndex + (sound ? 1 : 0) : sound ? count : 0;
-    return { atMs, anchors, count, target: { lane: null, insertTrackAt: at } };
-  }
-  const ordered = rows.flatMap((row) => row.blocks).sort((a, b) => a.startMs - b.startMs);
-  for (const block of ordered) {
-    if (block.endMs > atMs && block.startMs < atMs + (file.durationMs ?? 4000) - 0.5) atMs = block.endMs;
-  }
-  return { atMs, anchors, count, target: { lane: into.lane, insertTrackAt: null } };
-}
-
-export type GenerationSlot = NonNullable<ReturnType<typeof generationSlot>>;
-
-export function generationPlaceholder(file: ResourceDragItem, id: string, slot: GenerationSlot, failed = false): PendingDrop | null {
-  const drop = pendingDropOf(file, slot.target, slot.atMs);
-  return drop ? { ...drop, title: file.name, id, generation: failed ? 'failed' : 'running', ...(slot.target.lane ? { trackClips: slot.anchors } : {}) } : null;
 }
 
 const transitions = ['dissolve', 'dip-black', 'dip-white', 'push-left', 'push-right', 'push-up', 'push-down', 'zoom-in', 'zoom-out', 'spin'] as const;

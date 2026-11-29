@@ -1,0 +1,67 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "inworld",
+  "description": "Inworld's realtime voices: expressive speech timed word by word, in hundreds of languages.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/inworld",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 102,
+      "title": {
+        "en": "Inworld",
+        "zh-CN": "Inworld",
+        "ja": "Inworld",
+        "ko": "Inworld",
+        "es": "Inworld"
+      },
+      "summary": {
+        "en": "Inworld's realtime voices: expressive speech timed word by word, in hundreds of languages.",
+        "zh-CN": "Inworld 的实时语音：富有表现力、逐词计时的配音，支持数百种语言。",
+        "ja": "Inworld のリアルタイム音声：表現豊かで単語単位のタイミング付きナレーション。数百の言語に対応。",
+        "ko": "Inworld의 실시간 음성: 표현력 있고 단어 단위 타이밍이 있는 내레이션, 수백 개 언어 지원.",
+        "es": "Las voces en tiempo real de Inworld: voz en off expresiva con cada palabra en su tiempo, en cientos de idiomas."
+      },
+      "about": "Inworld, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Inworld",
+        "verbs": [
+          "voice",
+          "tts"
+        ],
+        "models": {
+          "tts": [
+            {
+              "id": "inworld-tts-2",
+              "name": "TTS-2"
+            },
+            {
+              "id": "inworld-tts-2-flash",
+              "name": "TTS-2 Flash"
+            }
+          ]
+        },
+        "key": {
+          "env": "INWORLD_API_KEY",
+          "hosts": [
+            "api.inworld.ai"
+          ],
+          "urls": [
+            "OPENFILM_INWORLD_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://platform.inworld.ai/api-keys",
+          "billing": "https://platform.inworld.ai/billing",
+          "pricing": "https://inworld.ai/pricing"
+        },
+        "site": "inworld.ai"
+      }
+    }
+  }
+}

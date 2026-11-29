@@ -1,5 +1,5 @@
 node_modules/
-.film/
+.openfilm/
 *.mp4
 .DS_Store
 studio/ui/dist/

@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * What the canvas does to a clip on this computer, with ffmpeg, free: a part of it cut out (`trim`), its sound alone
- * (`audio`, as MP3), its picture cropped to a shape (`crop`), its shots, each a still where the picture cuts (`shots`), and
+ * (`audio`, as MP3: one for each of its sounds, a recording's microphone and computer sound kept apart), its picture
+ * cropped to a shape (`crop`), its shots, each a still where the picture cuts (`shots`), and
  * another clip joined on after it (`join`: a clip and its continuation, as one).
  * What it makes lands in `assets/`, named after the clip and the tool, never over a file that is there.
  *
@@ -66,15 +67,20 @@ export async function clipTool(root, body) {
     const to = Math.min(length || Infinity, Number(body.to) || length);
     if (!(to - from >= 0.1)) throw new HttpError(400, 'from, to: a part at least 0.1 s long');
     const out = freeName(root, rel, 'trim', '.mp4');
-    await ffmpeg(['-ss', String(from), '-i', src, '-t', String(to - from), '-map', '0:v:0', '-map', '0:a:0?', ...H264, ...AAC, inside(root, out)]);
+    /* every sound of it kept, each as it was (a recording may hold several apart) */
+    await ffmpeg(['-ss', String(from), '-i', src, '-t', String(to - from), '-map', '0:v:0', '-map', '0:a?', ...H264, ...AAC, inside(root, out)]);
     return { paths: [out] };
   }
   if (body.op === 'audio') {
     if (!facts.audio) throw new HttpError(422, 'no-audio');
     /* MP3: what every service that takes a recording takes (Seedance refuses AAC) */
-    const out = freeName(root, rel, 'audio', '.mp3');
-    await ffmpeg(['-i', src, '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '192k', inside(root, out)]);
-    return { paths: [out] };
+    const paths = [];
+    for (let n = 1; n <= (facts.sounds ?? 1); n++) {
+      const out = freeName(root, rel, n > 1 ? `audio-${n}` : 'audio', '.mp3');
+      await ffmpeg(['-i', src, '-vn', '-map', `0:a:${n - 1}`, '-c:a', 'libmp3lame', '-b:a', '192k', inside(root, out)]);
+      paths.push(out);
+    }
+    return { paths };
   }
   if (body.op === 'crop') {
     const [rw, rh] = String(body.ratio ?? '').split(':').map(Number);
@@ -83,7 +89,7 @@ export async function clipTool(root, body) {
     const wide = W / H > rw / rh;
     const w = even(wide ? (H * rw) / rh : W), h = even(wide ? H : (W * rh) / rw);
     const out = freeName(root, rel, `${rw}x${rh}`, '.mp4');
-    await ffmpeg(['-i', src, '-vf', `crop=${w}:${h}`, '-map', '0:v:0', '-map', '0:a:0?', ...H264, ...AAC, inside(root, out)]);
+    await ffmpeg(['-i', src, '-vf', `crop=${w}:${h}`, '-map', '0:v:0', '-map', '0:a?', ...H264, ...AAC, inside(root, out)]);
     return { paths: [out] };
   }
   if (body.op === 'shots') {

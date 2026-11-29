@@ -10,9 +10,9 @@ dist/
 # from-source runs: their own state, projects and exports (`pnpm dev`, `pnpm dev:desktop`)
 .dev/
 
-# what a film's tools keep beside it
-.film/
+# what Studio and its plugins keep in a project (and what a project kept before 0.5: .film)
 .openfilm/
+.film/
 
 # local settings and secrets
 .env*
@@ -20,3 +20,7 @@ dist/
 # OS and editors
 .DS_Store
 *.log
+# the engine suite's vendored libraries keep their npm layout, dist/ folders included (test/engine/vendor/vendor.json)
+!packages/openfilm/test/engine/vendor/*/dist/
+# the built-in plugins a built package carries (scripts/bundle-plugins.mjs), made while it is packed
+packages/openfilm/plugins/

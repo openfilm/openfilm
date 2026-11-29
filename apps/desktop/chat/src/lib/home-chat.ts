@@ -1,0 +1,17 @@
+/**
+ * The name of the folder made for a conversation begun where no project was open (components/HomeChat): from what was
+ * said, as a conversation's title is made (App.tsx: references read as their words, spaces made one), its first line,
+ * at most 40 characters, cut where a word ends when one ends late enough. Studio makes a folder's name of it
+ * (projects.mjs folderName: what a file system refuses taken out) and numbers a taken one.
+ */
+const MOST = 40;
+
+export function projectNameFrom(text: string, untitled: string): string {
+  const line = text.replace(/\[\d+: ([^\]]*)\]/g, '$1').split('\n').map((part) => part.replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
+  if (!line) return untitled;
+  if (line.length <= MOST) return line;
+  const cut = line.slice(0, MOST);
+  const space = cut.lastIndexOf(' ');
+  const kept = (space >= MOST / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?…，。；：！？、]+$/u, '');
+  return kept || untitled;
+}

@@ -56,7 +56,7 @@ Du og agenten arbejder på den samme film, sammen og live. Alt, hvad agenten æn
 
 ### Installation
 
-**Desktopapp.** [Download den til macOS eller Windows](https://github.com/openfilm/openfilm/releases/latest). Alt, hvad du har brug for, følger med, helt ned til en indbygget agent, og den virker med Claude Code eller Codex, hvis du allerede bruger dem.
+**Desktopapp.** [Download den til macOS eller Windows](https://openfilm.dev/). Alt, hvad du har brug for, følger med, helt ned til en indbygget agent, og den virker med Claude Code eller Codex, hvis du allerede bruger dem.
 
 **Din egen kodeagent.** Tilføj færdigheden (kræver Node 22.2+ og ffmpeg), og bed derefter om en film:
 
@@ -86,7 +86,7 @@ Fællesskabet er en åben standard for alt, hvad du kan tilføje til OpenFilm, o
 - **Ressourcer** er musik, lydeffekter, overgange, effekter, tekststile, stickers og skabeloner.
 - **Eksempler** er komplette projekter, du kan lære af og remixe.
 
-Hver af dem er en almindelig mappe. Tilføj en fra Fællesskab-vinduet i OpenFilm, eller byg din egen: [lav et plugin](packages/openfilm/plugins/README.md), [skriv en færdighed](https://github.com/openfilm/community/blob/main/SPEC.md), [del ressourcer](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md), eller del en færdig film som eksempel, og opfør den derefter i [openfilm/community](https://github.com/openfilm/community).
+Hver af dem er en almindelig mappe. Tilføj en fra Fællesskab-vinduet i OpenFilm, eller byg din egen: [lav et plugin](plugins/README.md), [skriv en færdighed](https://openfilm.dev/docs/community/skills/), [del ressourcer](https://openfilm.dev/docs/community/), eller del en færdig film som eksempel, og opfør den derefter i [OpenFilm-fællesskabet](https://openfilm.dev/community/).
 
 ### Sådan virker det
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Dine ændringer forbliver dine.** Når du ændrer noget inde i et shot i hånden, for eksempel tekst, farve, position eller størrelse, gemmer OpenFilm det i klippets `overrides` i stedet for i sidens kode. Agenten kan skrive siden om, og dine ændringer gælder stadig. Hele formatet står i [SPEC.md](packages/openfilm/SPEC.md).
+**Dine ændringer forbliver dine.** Når du ændrer noget inde i et shot i hånden, for eksempel tekst, farve, position eller størrelse, gemmer OpenFilm det i klippets `overrides` i stedet for i sidens kode. Agenten kan skrive siden om, og dine ændringer gælder stadig. Hele formatet står i [SPEC.md](plugins/film/SPEC.md).
 
 ### Bidrag
 

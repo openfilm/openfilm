@@ -41,7 +41,7 @@ test('a paid request survives a new client instance; concurrent commands cannot 
 test('a damaged journal refuses to create another paid request', async t => {
   const {root,transfer} = await fixture(t);
   const request = await transfer.request('account',{out:'a'}); await request.release();
-  const dir = join(root,'.film/media-runs');
+  const dir = join(root,'.openfilm/media-runs');
   const name = (await readdir(dir)).find(name => name.endsWith('.request.json'));
   await writeFile(join(dir,name),'{damaged');
   await assert.rejects(transfer.request('account',{out:'a'}),/damaged/);

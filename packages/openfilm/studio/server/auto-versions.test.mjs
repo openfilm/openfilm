@@ -39,6 +39,15 @@ test('on: a version once the folder rests, one for a burst of changes', async ()
   auto.stop();
 });
 
+test('turning automatic saves off cancels a pending version', async () => {
+  const { state, saved, auto } = setup();
+  auto.changed('/film');
+  state.on = false;
+  await wait(80);
+  assert.deepEqual(saved, []);
+  auto.stop();
+});
+
 test('a stretch of work that never rests is saved at most MAX_MS after it began', async () => {
   const { saved, auto } = setup({ idleMs: 50, maxMs: 100 });
   for (let i = 0; i < 8; i++) { auto.changed('/film'); await wait(20); }

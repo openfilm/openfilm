@@ -54,7 +54,7 @@ const field = (value) => {
  *             version?: string, step?: string, code?: string, project?: string, log?: string, stderr?: string,
  *             ownLogs?: string }} Problem
  * `what`: the message, in a line. `agent`: its name, `agentId` the app's id for it. `log`: its turn's log (in
- * `.film/logs/` of the project). `ownLogs`: where the agent keeps its own logs (Codex: ~/.codex).
+ * `.openfilm/logs/` of the project). `ownLogs`: where the agent keeps its own logs (Codex: ~/.codex).
  */
 
 /**

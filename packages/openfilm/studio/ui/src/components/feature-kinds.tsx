@@ -5,7 +5,7 @@
  * stickers…) land in its tabs and share their marks, so a sticker looks the same in the library and here. A new kind is
  * one more entry. See internal/community.md.
  */
-import { Blocks, BookOpenText, Shapes, type LucideIcon } from 'lucide-react';
+import { Blocks, BookOpenText, type LucideIcon, Shapes } from 'lucide-react';
 import type { LibraryCategory } from '@/lib/library';
 import { CategoryIcon } from './library/icons';
 

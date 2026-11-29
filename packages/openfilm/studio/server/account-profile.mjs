@@ -1,23 +1,27 @@
 // @ts-check
 /**
  * Who the OpenFilm account is, for Settings → General → Account: its name and picture as the website shows them,
- * read with the key this computer holds (GET <service>/api/desktop/profile). Kept ten minutes per key, a failure a
- * minute; a temporary failure keeps the last profile for the same key.
+ * read with the key this computer holds (GET <service>/api/desktop/profile), and each other account's signed in here
+ * (accounts.mjs) with its own. Kept ten minutes per key, a failure a minute; a temporary failure keeps the last profile
+ * for the same key.
  * Changing them is the website's: Studio only shows them.
  */
 import { serviceUrl } from './providers/common.mjs';
 
 /** @typedef {{ name: string | null, avatar: string | null }} AccountProfile */
 
-/** @type {{ key: string, url: string, until: number, profile: AccountProfile | null } | null} */
-let kept = null;
-/** @type {{ key: string, url: string, promise: Promise<AccountProfile | null> } | null} */
-let asking = null;
+/** by key: the last profile read, until when it is kept (the accounts signed in here: a few) */
+/** @type {Map<string, { url: string, until: number, profile: AccountProfile | null }>} */
+const kept = new Map();
+/** @type {Map<string, { url: string, promise: Promise<AccountProfile | null> }>} */
+const asking = new Map();
+const KEPT = 16;
 const profileUrl = () => `${serviceUrl('API', 'https://openfilm.dev')}/api/desktop/profile`;
 
-/** The last profile for the active credential, available while the cloud is being asked again. */
+/** The last profile for a credential, available while the cloud is being asked again. */
 export function lastAccountProfile(/** @type {string} */ key) {
-  return kept && kept.key === key && kept.url === profileUrl() ? kept.profile : null;
+  const had = kept.get(key);
+  return had && had.url === profileUrl() ? had.profile : null;
 }
 
 /**
@@ -44,8 +48,10 @@ export function shownProfile(body) {
  */
 export async function accountProfile(key, { fetch: fetchImpl = fetch, now = Date.now() } = {}) {
   const url = profileUrl();
-  if (kept?.key === key && kept.url === url && now < kept.until) return kept.profile;
-  if (asking?.key === key && asking.url === url) return asking.promise;
+  const had = kept.get(key);
+  if (had && had.url === url && now < had.until) return had.profile;
+  const going = asking.get(key);
+  if (going && going.url === url) return going.promise;
   const previous = lastAccountProfile(key);
   const promise = (async () => {
     let profile = null;
@@ -60,9 +66,14 @@ export async function accountProfile(key, { fetch: fetchImpl = fetch, now = Date
     const shown = profile ?? (revoked ? null : previous);
     return { profile: shown, until: now + (profile ? 10 * 60_000 : 60_000) };
   })().then((result) => {
-    if (asking?.promise === promise) kept = { key, url, ...result };
+    if (asking.get(key)?.promise === promise) {
+      kept.delete(key);
+      kept.set(key, { url, ...result });
+      /* the oldest read goes first: an account signed out of is not asked for again */
+      for (const old of kept.keys()) { if (kept.size <= KEPT) break; kept.delete(old); }
+    }
     return result.profile;
-  }).finally(() => { if (asking?.promise === promise) asking = null; });
-  asking = { key, url, promise };
+  }).finally(() => { if (asking.get(key)?.promise === promise) asking.delete(key); });
+  asking.set(key, { url, promise });
   return promise;
 }

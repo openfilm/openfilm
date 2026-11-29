@@ -56,7 +56,7 @@ Você e o agente trabalham no mesmo filme, juntos e ao vivo. Tudo o que o agente
 
 ### Instalação
 
-**App para desktop.** [Baixe para macOS ou Windows](https://github.com/openfilm/openfilm/releases/latest). Vem com tudo de que você precisa, até um agente embutido, e funciona com o Claude Code ou o Codex se você já usa algum deles.
+**App para desktop.** [Baixe para macOS ou Windows](https://openfilm.dev/). Vem com tudo de que você precisa, até um agente embutido, e funciona com o Claude Code ou o Codex se você já usa algum deles.
 
 **Seu próprio agente de programação.** Adicione a skill (requer Node 22.2+ e ffmpeg) e peça um filme:
 
@@ -86,7 +86,7 @@ A Comunidade é um padrão aberto para tudo o que você pode adicionar ao OpenFi
 - **Recursos** são músicas, efeitos sonoros, transições, efeitos, estilos de texto, figurinhas e modelos.
 - **Exemplos** são projetos completos para aprender e remixar.
 
-Cada um é uma pasta comum. Adicione um pela janela Comunidade do OpenFilm ou crie o seu: [crie um plugin](packages/openfilm/plugins/README.md), [escreva uma skill](https://github.com/openfilm/community/blob/main/SPEC.md), [compartilhe recursos](https://github.com/openfilm/community/blob/main/assets/CONTRIBUTING.md) ou compartilhe um filme pronto como exemplo, e depois liste em [openfilm/community](https://github.com/openfilm/community).
+Cada um é uma pasta comum. Adicione um pela janela Comunidade do OpenFilm ou crie o seu: [crie um plugin](plugins/README.md), [escreva uma skill](https://openfilm.dev/docs/community/skills/), [compartilhe recursos](https://openfilm.dev/docs/community/) ou compartilhe um filme pronto como exemplo, e depois liste em [a Comunidade do OpenFilm](https://openfilm.dev/community/).
 
 ### Como funciona
 
@@ -114,7 +114,7 @@ window.film = {
 };
 ```
 
-**Suas mudanças continuam suas.** Quando você muda algo à mão dentro de um plano, como texto, cor, posição ou tamanho, o OpenFilm salva isso nos `overrides` do clipe, e não no código da página. O agente pode reescrever a página e suas mudanças continuam valendo. O formato completo está em [SPEC.md](packages/openfilm/SPEC.md).
+**Suas mudanças continuam suas.** Quando você muda algo à mão dentro de um plano, como texto, cor, posição ou tamanho, o OpenFilm salva isso nos `overrides` do clipe, e não no código da página. O agente pode reescrever a página e suas mudanças continuam valendo. O formato completo está em [SPEC.md](plugins/film/SPEC.md).
 
 ### Como contribuir
 

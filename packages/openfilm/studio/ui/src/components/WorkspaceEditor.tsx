@@ -4,9 +4,8 @@ import { Check, Eye, EyeOff, GripVertical, Redo2, RotateCcw, Undo2, X } from 'lu
 import { useLanguage, useT } from '@/i18n';
 import { blockTitle } from '@/lib/blocks';
 import type { ArrangementSpec, WorkspaceLayout } from '@/lib/workspaces';
-import { dockDropAt, dockPanels, moveDock, panelHides, panelShown, resizeDock, setDockPanelVisible, setLibraryInsideChat, type DockNode, type DockPanel, type DockSeam, type dockFrames } from '@/lib/workspace-dock';
+import { dockDropAt, dockPanels, moveDock, panelHides, panelShown, resizeDock, setDockPanelVisible, type DockNode, type DockPanel, type DockSeam, type dockFrames } from '@/lib/workspace-dock';
 import { useArrangementWords } from './ProjectLayoutMenu';
-import { SettingsSwitch } from './settings/ui';
 import styles from './WorkspaceEditor.module.css';
 
 type Frames = ReturnType<typeof dockFrames>;
@@ -37,8 +36,9 @@ export function WorkspaceSeams({ tree, frames, editing = false, onChange, onChec
     }}/>)}</>,document.body);
 }
 
-export function WorkspaceEditor({ value, spec, title, frames, hasChat, onChange, onDone, onCancel, onUndo, onRedo, canUndo, canRedo, onReset }: {
-  value: WorkspaceLayout; spec: ArrangementSpec; title?: Readonly<Record<string, string>>; frames: Frames; hasChat: boolean; onChange:(layout:WorkspaceLayout)=>void;
+/** The workbench's own panels rearranged, in the room the chat's column and the assets leave (they are the app's). */
+export function WorkspaceEditor({ value, spec, title, frames, onChange, onDone, onCancel, onUndo, onRedo, canUndo, canRedo, onReset }: {
+  value: WorkspaceLayout; spec: ArrangementSpec; title?: Readonly<Record<string, string>>; frames: Frames; onChange:(layout:WorkspaceLayout)=>void;
   onDone:()=>void; onCancel:()=>void; onUndo:()=>void; onRedo:()=>void; canUndo:boolean; canRedo:boolean; onReset:()=>void;
 }) {
   const t=useT();
@@ -47,7 +47,6 @@ export function WorkspaceEditor({ value, spec, title, frames, hasChat, onChange,
   const root=React.useRef<HTMLDivElement>(null);
   const [moving,setMoving]=React.useState<DockPanel|null>(null);
   const [drop,setDrop]=React.useState<ReturnType<typeof dockDropAt>>(null);
-  const outsideDock=React.useRef<'left'|'right'|'bottom'>(value.libraryDock==='chat'?'left':value.libraryDock);
   const drag=React.useRef<{panel:DockPanel;x:number;y:number;active:boolean}|null>(null);
   const last=React.useRef({onCancel,onUndo,onRedo});last.current={onCancel,onUndo,onRedo};
   const cancelDrag=()=>{drag.current=null;setMoving(null);setDrop(null);};
@@ -66,13 +65,12 @@ export function WorkspaceEditor({ value, spec, title, frames, hasChat, onChange,
     window.addEventListener('keydown',key,true);window.addEventListener('blur',cancelDrag);
     return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancelDrag);queueMicrotask(()=>document.querySelector<HTMLButtonElement>('[data-layout-trigger]')?.focus());};
   },[]);
-  const label=(panel:DockPanel)=>{const block=spec.blocks.find(b=>b.key===panel);return block?blockTitle(block,language):t(panel==='library'?'layout.assets':'layout.chat');};
+  const label=(panel:DockPanel)=>{const block=spec.blocks.find(b=>b.key===panel);return block?blockTitle(block,language):panel;};
   const toggle=(panel:DockPanel)=>{
     if(panelHides(panel,spec))onChange(setDockPanelVisible(value,panel,!panelShown(value,panel,spec),spec));
   };
-  /* moved: shown too (the library, then, docked on its own) */
-  const shownWith=(panel:DockPanel,tree:DockNode):WorkspaceLayout=>panel==='library'?{...value,tree,assets:true,libraryDock:'left'}:panel==='chat'?{...value,tree,chat:true}
-    :panelHides(panel,spec)?setDockPanelVisible({...value,tree},panel,true,spec):{...value,tree};
+  /* moved: shown too */
+  const shownWith=(panel:DockPanel,tree:DockNode):WorkspaceLayout=>panelHides(panel,spec)?setDockPanelVisible({...value,tree},panel,true,spec):{...value,tree};
   const pointerGrip=(panel:DockPanel)=>({
     onPointerDown:(event:React.PointerEvent<HTMLDivElement>)=>{if(event.button!==0||(event.target as Element).closest('[data-layout-control]'))return;event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);drag.current={panel,x:event.clientX,y:event.clientY,active:false};},
     onPointerMove:(event:React.PointerEvent<HTMLDivElement>)=>{
@@ -93,7 +91,7 @@ export function WorkspaceEditor({ value, spec, title, frames, hasChat, onChange,
     if(!edge||!value.tree)return;event.preventDefault();event.stopPropagation();
     onChange(shownWith(panel,moveDock(value.tree,panel,'root',edge)));
   };
-  return createPortal(<div ref={root} data-workspace-editor role="dialog" aria-modal="true" tabIndex={-1} aria-label={words.editing} className={`${styles.editor} ${moving?styles.moving:''}`}>
+  return createPortal(<div ref={root} data-workspace-editor role="dialog" aria-modal="true" tabIndex={-1} style={{ top: frames.root.top }} aria-label={words.editing} className={`${styles.editor} ${moving?styles.moving:''}`}>
     {(Object.entries(frames.panels) as [DockPanel,Frames['root']][]).map(([panel,rect])=><div key={panel} data-layout-panel={panel} className={styles.tile} {...pointerGrip(panel)} style={{...rect,left:rect.left+2,top:rect.top+2,width:Math.max(0,rect.width-4),height:Math.max(0,rect.height-4)}}>
       <button type="button" aria-label={t('layout.movePanel').replace('{name}',label(panel))} className={styles.handle} onKeyDown={moveWithKeyboard(panel)}><GripVertical size={14}/><span>{label(panel)}</span></button>
       {panelHides(panel,spec)?<button type="button" data-layout-control className={styles.hide} aria-label={t('layout.hidePanel').replace('{name}',label(panel))} onClick={()=>toggle(panel)}><X size={14}/></button>:null}
@@ -102,14 +100,10 @@ export function WorkspaceEditor({ value, spec, title, frames, hasChat, onChange,
     <div className={styles.tools}>
       <div className={styles.instructions}><strong>{words.editing}</strong><span>{t('layout.editHint')}</span></div>
       <div className={styles.palette} aria-label={t('layout.visiblePanels')}>
-        {dockPanels(spec).filter(panel=>panelHides(panel,spec)&& (panel!=='chat'||hasChat)).map(panel=>{const visible=panelShown(value,panel,spec);return <button key={panel} type="button" data-layout-palette={panel} aria-pressed={visible} className={styles.chip} onClick={()=>toggle(panel)} title={t('layout.paletteHint')}>
+        {dockPanels(spec).filter(panel=>panelHides(panel,spec)).map(panel=>{const visible=panelShown(value,panel,spec);return <button key={panel} type="button" data-layout-palette={panel} aria-pressed={visible} className={styles.chip} onClick={()=>toggle(panel)} title={t('layout.paletteHint')}>
           {visible?<Eye size={12}/>:<EyeOff size={12}/>}<span>{label(panel)}</span>
         </button>;})}
       </div>
-      {hasChat?<div className={styles.integration} data-layout-integration>
-        <span>{t('layout.libraryInChat')}</span>
-        <SettingsSwitch label={t('layout.libraryInChat')} checked={value.libraryDock==='chat'} onChange={inside=>{if(inside&&value.libraryDock!=='chat')outsideDock.current=value.libraryDock;onChange(setLibraryInsideChat(value,inside,outsideDock.current));}}/>
-      </div>:null}
       <div className={styles.actions}>
         <button type="button" aria-label={t('layout.undoLayout')} disabled={!canUndo} onClick={onUndo}><Undo2 size={15}/></button>
         <button type="button" aria-label={t('layout.redoLayout')} disabled={!canRedo} onClick={onRedo}><Redo2 size={15}/></button>

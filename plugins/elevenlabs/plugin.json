@@ -1,0 +1,108 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "elevenlabs",
+  "description": "A leader in AI audio: lifelike voice-over in dozens of languages, music, sound effects and transcripts timed word by word.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/elevenlabs",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 101,
+      "title": {
+        "en": "ElevenLabs",
+        "zh-CN": "ElevenLabs",
+        "ja": "ElevenLabs",
+        "ko": "ElevenLabs",
+        "es": "ElevenLabs"
+      },
+      "summary": {
+        "en": "A leader in AI audio: lifelike voice-over in dozens of languages, music, sound effects and transcripts timed word by word.",
+        "zh-CN": "AI 音频领域的领先者：几十种语言的逼真配音，以及音乐、音效和逐词计时的文字稿。",
+        "ja": "AI オーディオの先駆者：数十言語のリアルなナレーション、音楽、効果音、単語単位でタイミングの付いた書き起こし。",
+        "ko": "AI 오디오의 선두 주자: 수십 개 언어의 생생한 내레이션, 음악, 효과음, 단어 단위 타이밍이 있는 대본.",
+        "es": "Líder en audio con IA: voz en off realista en decenas de idiomas, música, efectos de sonido y transcripciones con cada palabra en su tiempo."
+      },
+      "about": "ElevenLabs, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "ElevenLabs",
+        "verbs": [
+          "voice",
+          "tts",
+          "sts",
+          "sfx",
+          "music",
+          "asr"
+        ],
+        "models": {
+          "tts": [
+            {
+              "id": "eleven_v4",
+              "name": "Eleven v4"
+            },
+            {
+              "id": "eleven_v4_turbo",
+              "name": "Eleven v4 Turbo"
+            }
+          ],
+          "sfx": [
+            {
+              "id": "eleven_text_to_sound_v3",
+              "name": "Sound Effects v3"
+            }
+          ],
+          "music": [
+            {
+              "id": "music_v2_5",
+              "name": "Music v2.5"
+            },
+            {
+              "id": "music_v2",
+              "name": "Music v2"
+            }
+          ],
+          "asr": [
+            {
+              "id": "scribe_v3",
+              "name": "Scribe v3"
+            },
+            {
+              "id": "scribe_v2",
+              "name": "Scribe v2"
+            }
+          ],
+          "sts": [
+            {
+              "id": "eleven_multilingual_sts_v2",
+              "name": "Multilingual STS v2"
+            },
+            {
+              "id": "eleven_english_sts_v2",
+              "name": "English STS v2"
+            }
+          ]
+        },
+        "key": {
+          "env": "ELEVENLABS_API_KEY",
+          "hosts": [
+            "api.elevenlabs.io"
+          ],
+          "urls": [
+            "OPENFILM_ELEVENLABS_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://elevenlabs.io/app/settings/api-keys",
+          "billing": "https://elevenlabs.io/app/subscription",
+          "pricing": "https://elevenlabs.io/pricing/api"
+        },
+        "site": "elevenlabs.io",
+        "comesWith": true
+      }
+    }
+  }
+}

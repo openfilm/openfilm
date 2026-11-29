@@ -1,0 +1,232 @@
+/**
+ * Speed for many clips at once, and for the whole film (GitHub #477). Two edits, as mature editors have them:
+ *
+ *   · Several clips selected, one speed for all (the inspector's Speed with many clips, Premiere's Speed/Duration and
+ *     Final Cut's Retime on a group of clips): each clip and the clips linked to it take that speed and keep the part
+ *     of its source it plays, so its length changes. On the main track with the magnet (rippling) what follows on
+ *     their tracks moves and the gaps between them stay as they are; elsewhere each run of clips that touch keeps its
+ *     start and stays together, and a speed too slow to fit before the next clip is refused (`slowest`). With linkage
+ *     what rides on the main track stays on its footage; other clips (a music bed under the selection) stay.
+ *   · The whole film at a factor (`1.1` = 10% faster), as a compound clip sped up in CapCut, Premiere, Final Cut or
+ *     Resolve would be: every time on the film is divided by it. Each clip's start and length, so cut points and
+ *     overlaps scale and linked picture and dialogue stay in sync; the speed of videos and sounds times the factor (each
+ *     keeps its in and out points); pictures and pages shorter or longer; fades, the clips' own animations (Studio's
+ *     keyframes included), caption cues and the film's markers too. Locked tracks stay as they are. A factor a clip's
+ *     speed cannot follow (0.1× to 100×) is out of reach (retimeRange).
+ *
+ * Both come back as film.html's operations (plugins/film/server/ops.mjs), one write and one undo step. Pure.
+ */
+import { animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS, vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches, type Vtt } from '@openfilm/film/page';
+import { type Op, type PropValue } from '@openfilm/film/page';
+import type { FadeMs } from './clip-fade.ts';
+import type { Marker } from './markers.ts';
+
+const lenOf = (c: EditClip): number => c.endMs - c.startMs;
+const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/* ── several clips, one speed ── */
+
+/** The clips' span on the film, first start to last end (ms), before and after the edit. */
+export interface SpanChange { beforeMs: number; afterMs: number }
+
+/**
+ * One speed for clips (`ids`: those selected and the clips linked to them, videos and sounds only): see the top of
+ * this file. Locked clips and stills are left out. `slowest` (on the hundredth, up) says how slow they can go when
+ * the speed is refused; `span` is how long the clips last together, first start to last end.
+ */
+export function planSpeeds(
+  model: EditModel,
+  ids: readonly string[],
+  speed: number,
+  opts: { ripple: boolean } & Partial<Switches>,
+): EditPlan & { slowest?: number; span?: SpanChange } {
+  const d = draftOf(model);
+  const parts = ids.map((id) => findInDraft(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && !x.clip.still));
+  if (!parts.length || !(speed > 0)) return emptyPlan();
+  const target = new Set(parts.map((p) => p.clip.id));
+  if (!opts.ripple) {
+    const slowest = slowestOf(model, target);
+    if (speed < slowest - 1e-9) return { ...emptyPlan(), slowest: Math.ceil(slowest * 100) / 100 };
+  }
+  const beforeMs = spanOf(parts.map((p) => p.clip));
+  const rides = opts.linkage ? ridesOf(model, mainTrackOf(model), target) : new Map();
+  for (const track of new Set(parts.map((p) => p.track))) {
+    let shift = 0;
+    let prev: { id: string; endMs: number } | null = null;
+    for (const c of [...track.clips].sort((a, b) => a.startMs - b.startMs)) {
+      const was = { startMs: c.startMs, endMs: c.endMs };
+      if (target.has(c.id)) {
+        /* held in place, a run of clips that touch keeps its start: one apart from the one before starts afresh */
+        if (!opts.ripple && !(prev && target.has(prev.id) && was.startMs - prev.endMs <= TOUCH_MS)) shift = 0;
+        const length = (lenOf(c) * c.speed) / speed;
+        c.startMs = was.startMs + shift;
+        c.endMs = c.startMs + length;
+        c.speed = speed;
+        shift = c.endMs - was.endMs;
+      } else if (opts.ripple) {
+        c.startMs += shift;
+        c.endMs += shift;
+      } else {
+        shift = 0;
+      }
+      prev = { id: c.id, endMs: was.endMs };
+    }
+  }
+  carry(d, rides);
+  return { ...planOf(d), span: { beforeMs, afterMs: spanOf(parts.map((p) => p.clip)) } };
+}
+
+/**
+ * How slow clips can go without a ripple (the clips linked to them counted, as planSpeeds refuses): each run of them
+ * that touch grows only into the free time after it, up to the next clip on its track. On the hundredth, up; 0 when
+ * nothing stops them. What the inspector's slider shades as out of reach.
+ */
+export function slowestSpeeds(model: EditModel, ids: readonly string[]): number {
+  const unlocked = new Set(model.filter((t) => !t.locked).flatMap((t) => t.clips.filter((c) => !c.still).map((c) => c.id)));
+  return Math.ceil(slowestOf(model, new Set(ids.filter((id) => unlocked.has(id)))) * 100) / 100;
+}
+
+function slowestOf(model: EditModel, target: ReadonlySet<string>): number {
+  let slowest = 0;
+  for (const track of model) {
+    if (track.locked || !track.clips.some((c) => target.has(c.id))) continue;
+    const clips = [...track.clips].sort((a, b) => a.startMs - b.startMs);
+    for (let i = 0; i < clips.length; i++) {
+      if (!target.has(clips[i]!.id)) continue;
+      /* a run: the clips in hand that touch, from i on */
+      const startMs = clips[i]!.startMs;
+      let sourceMs = 0;
+      let j = i;
+      for (; j < clips.length && target.has(clips[j]!.id); j++) {
+        if (j > i && clips[j]!.startMs - clips[j - 1]!.endMs > TOUCH_MS) break;
+        sourceMs += lenOf(clips[j]!) * clips[j]!.speed;
+      }
+      const next = clips[j];
+      if (next) slowest = Math.max(slowest, sourceMs / Math.max(1e-9, next.startMs - startMs));
+      i = j - 1;
+    }
+  }
+  return slowest;
+}
+
+const spanOf = (clips: readonly EditClip[]): number => (
+  clips.length ? Math.max(...clips.map((c) => c.endMs)) - Math.min(...clips.map((c) => c.startMs)) : 0
+);
+
+/* ── the whole film ── */
+
+/** The factors the whole film can be sped up by: each clip's speed times it stays inside 0.1× to 100×. */
+export function retimeRange(model: EditModel, speedable: ReadonlySet<string>): { min: number; max: number } {
+  const speeds = model.filter((t) => !t.locked && !t.captions)
+    .flatMap((t) => t.clips.filter((c) => speedable.has(c.id) && !c.still).map((c) => c.speed));
+  if (!speeds.length) return { min: SPEED_MIN, max: SPEED_MAX };
+  /* to the thousandth, inward: a factor shown as in reach is one */
+  return {
+    min: Math.ceil((SPEED_MIN / Math.min(...speeds)) * 1000) / 1000,
+    max: Math.floor((SPEED_MAX / Math.max(...speeds)) * 1000) / 1000,
+  };
+}
+
+/**
+ * A clip's speed times `factor`, written with as few decimals as keep its length on the film within a quarter of a
+ * millisecond of the exact one (`1 × 1.1` is `1.1`, `1.3333 × 1.1` is `1.4666`): cuts stay where the factor puts them.
+ */
+export function retimedSpeed(speed: number, factor: number, sourceMs: number): number {
+  const exact = speed * factor;
+  const fit = (s: number) => Math.min(SPEED_MAX, Math.max(SPEED_MIN, s));
+  for (let places = 2; places <= 9; places++) {
+    const s = Math.round(exact * 10 ** places) / 10 ** places;
+    if (s > 0 && Math.abs(sourceMs / s - sourceMs / exact) < 0.25) return fit(s);
+  }
+  return fit(exact);
+}
+
+/** What the whole film's retime reads of each clip besides its place: whether it has a speed, its fades, its style. */
+export interface RetimeFacts {
+  /** The clips that take a speed (videos and sounds that play a part of their source). */
+  speedable: ReadonlySet<string>;
+  /** Fades by clip id, ms. */
+  fades?: ReadonlyMap<string, FadeMs>;
+  /** A clip's own style (film.html `style`), for its animations. */
+  styleOf?: (id: string) => string | undefined;
+}
+
+/**
+ * The whole film `factor` times as fast (see the top of this file): film.html's operations, and how long the film
+ * is after them (ms, caption tracks not counted, as the film's length never counts them). Caption tracks are not
+ * edited here: their files are retimed by retimeVtt.
+ */
+export function planRetime(model: EditModel, factor: number, facts: RetimeFacts): EditPlan & { lengthMs: number } {
+  const tracks = model.filter((t) => !t.captions);
+  if (!(factor > 0) || factor === 1) return { ...emptyPlan(), lengthMs: Math.max(0, ...tracks.flatMap((t) => t.clips.map((c) => c.endMs))) };
+  const d = draftOf(tracks);
+  const moved: EditClip[] = [];
+  for (const track of d.tracks) {
+    if (track.locked) continue;
+    for (const c of track.clips) {
+      const startMs = c.startMs / factor;
+      if (facts.speedable.has(c.id) && !c.still) {
+        /* its in and out points stay: its length follows from its new speed */
+        const sourceMs = lenOf(c) * c.speed;
+        const speed = retimedSpeed(c.speed, factor, sourceMs);
+        c.endMs = startMs + sourceMs / speed;
+        c.speed = speed;
+      } else {
+        c.endMs /= factor;
+      }
+      c.startMs = startMs;
+      moved.push(c);
+    }
+  }
+  const plan = planOf(d);
+  /* what the clips hold in their own seconds: fades, and their animations' durations and delays */
+  const edits: { clip: string; prop: string; value: PropValue }[] = [];
+  for (const c of moved) {
+    const fade = facts.fades?.get(c.id);
+    if (fade && (fade[0] > 0 || fade[1] > 0)) edits.push({ clip: c.id, prop: 'fade', value: [r3(fade[0] / factor / 1000), r3(fade[1] / factor / 1000)] });
+    const style = facts.styleOf?.(c.id);
+    const next = style ? retimedStyle(style, factor) : null;
+    if (next != null) edits.push({ clip: c.id, prop: 'style', value: next || null });
+  }
+  const ops: Op[] = edits.length ? [...plan.ops, { op: 'props', edits } as Op] : plan.ops;
+  return { ...plan, ops, lengthMs: Math.max(0, ...d.tracks.flatMap((t) => t.clips.map((c) => c.endMs))) };
+}
+
+/** A time in CSS (`.5s`, `250ms`), with what stands before it: not a part of a name (`fade2s`) or of a bracket's word. */
+const CSS_TIME = /(^|[\s,(])(-?(?:\d+\.?\d*|\.\d+))(ms|s)(?=$|[\s,)])/g;
+
+/**
+ * A clip's style with every duration and delay of its `animation` divided by `factor` (its keyframes, at percentages
+ * of a duration, follow; a delay from its end, `calc(var(--clip-length) - .6s)`, keeps to its end, the length being the
+ * clip's own). Null when it has no animation, or nothing in it is timed.
+ */
+export function retimedStyle(style: string, factor: number): string | null {
+  const entries = animationsOf(style);
+  if (!entries.length) return null;
+  const next = entries.map((e) => e.replace(CSS_TIME, (_all, before: string, n: string, unit: string) => {
+    const v = Number(n) / factor;
+    return `${before}${unit === 'ms' ? Math.round(v * 10) / 10 : Math.round(v * 1e4) / 1e4}${unit}`;
+  }));
+  return next.some((e, i) => e !== entries[i]) ? withAnimations(style, next) : null;
+}
+
+/** A caption track's cues on the film retimed: their times and their words' timestamps divided by `factor`. */
+export function retimeVtt(vtt: Vtt, factor: number): Vtt {
+  return {
+    ...vtt,
+    cues: vtt.cues.map((c) => ({
+      ...c,
+      start: r3(c.start / factor),
+      end: r3(c.end / factor),
+      text: c.text.replace(/<(\d[\d:.]*)>/g, (all, at: string) => {
+        const s = vttSeconds(at);
+        return Number.isFinite(s) ? `<${vttTime(s / factor)}>` : all;
+      }),
+    })),
+  };
+}
+
+/** The film's markers retimed (film seconds divided by `factor`); a marker on a clip is on its footage and stays. */
+export function retimeMarkers(markers: readonly Marker[], factor: number): Marker[] {
+  return markers.map((m) => (m.clip ? m : { ...m, t: r3(m.t / factor) }));
+}

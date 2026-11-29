@@ -1,12 +1,14 @@
 /**
  * Under the agent's reply: what the turn changed in the project's files (lib/file-changes), as a coding agent's app
  * lists them. One card, a row per file: its name, its lines added and removed, and on a click its changed lines. The
- * first few rows show; the rest open from the last row. Settings → Developer turns it off.
+ * first few rows show; the rest open from the last row. Settings → Developer turns it off. An earlier turn's changes can
+ * be undone from its foot (`onUndo`; the last turn's from its reply's footer), and say so once they were (`undone`).
  */
 import React from 'react';
-import { ChevronRight, File, FileAudio, FileCode, FileImage, FileJson, FileText, FileVideo } from 'lucide-react';
+import { ChevronRight, File, FileAudio, FileCode, FileImage, FileJson, FileText, FileVideo, Undo2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import type { FileChange, FileHunk } from '@/lib/file-changes';
+import { ConversationMenuContext, conversationMenuTrigger } from './ConversationMenu';
 import { StickToBottomContext } from './useStickToBottom';
 
 /** rows shown before "N more files" */
@@ -22,7 +24,7 @@ const ICONS: Array<[RegExp, typeof File]> = [
 ];
 const iconOf = (path: string) => ICONS.find(([test]) => test.test(path))?.[1] ?? File;
 
-export function FileChangesList({ changes }: { changes: FileChange[] }) {
+export function FileChangesList({ changes, onUndo, undone = false }: { changes: FileChange[]; onUndo?: () => void; undone?: boolean }) {
   const t = useT();
   const thread = React.useContext(StickToBottomContext);
   const [all, setAll] = React.useState(false);
@@ -45,6 +47,19 @@ export function FileChangesList({ changes }: { changes: FileChange[] }) {
           {hidden > 0 ? t('fileChanges.more').replace('{n}', String(hidden)) : t('fileChanges.fewer')}
         </button>
       ) : null}
+      {undone ? (
+        <div className="flex h-9 items-center gap-2 border-t border-[var(--border)] px-3 text-[12.5px] text-[var(--text-faint)]">
+          <Undo2 size={13} className="shrink-0" />{t('fileChanges.undone')}
+        </div>
+      ) : onUndo ? (
+        <button
+          type="button"
+          onClick={onUndo}
+          className="flex h-9 w-full items-center gap-2 border-t border-[var(--border)] px-3 text-left text-[12.5px] text-[var(--text-faint)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+        >
+          <Undo2 size={13} className="shrink-0" />{t('fileChanges.undo')}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -58,6 +73,8 @@ function FileRow({ change, first, onToggle }: { change: FileChange; first: boole
   const folder = slash > 0 ? change.path.slice(0, slash) : '';
   const lines = change.added != null || change.removed != null;
   const canOpen = Boolean(change.hunks?.length);
+  const openMenu = React.useContext(ConversationMenuContext);
+  const menu = conversationMenuTrigger(openMenu, { kind: 'file', path: change.path, label: name }, !canOpen);
   const row = (
     <>
       <Icon size={14} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
@@ -82,11 +99,11 @@ function FileRow({ change, first, onToggle }: { change: FileChange; first: boole
   return (
     <div className="min-w-0">
       {canOpen ? (
-        <button type="button" aria-expanded={open} onClick={() => { onToggle(); setOpen((value) => !value); }}
+        <button type="button" aria-expanded={open} onClick={() => { onToggle(); setOpen((value) => !value); }} {...menu}
           className={`${shell} transition-colors hover:bg-[var(--bg-hover)]`}>
           {row}
         </button>
-      ) : <div className={shell}>{row}</div>}
+      ) : <div className={shell} role={menu ? 'button' : undefined} tabIndex={menu ? 0 : undefined} {...menu}>{row}</div>}
       {open && change.hunks ? <Hunks hunks={change.hunks} cut={change.cut === true} /> : null}
     </div>
   );

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "brave",
+  "description": "Brave's own independent search index, through the Brave Search API.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/brave",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 111,
+      "title": {
+        "en": "Brave Search",
+        "zh-CN": "Brave Search",
+        "ja": "Brave Search",
+        "ko": "Brave Search",
+        "es": "Brave Search"
+      },
+      "summary": {
+        "en": "Brave's own independent search index, through the Brave Search API.",
+        "zh-CN": "Brave 自己的独立搜索索引，通过 Brave Search API 提供。",
+        "ja": "Brave 独自の検索インデックスを Brave Search API で。",
+        "ko": "Brave 자체의 독립 검색 인덱스를 Brave Search API로 제공합니다.",
+        "es": "El índice de búsqueda independiente de Brave, a través de la API de Brave Search."
+      },
+      "about": "Brave Search, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Brave Search",
+        "verbs": [
+          "web-search",
+          "web-fetch"
+        ],
+        "models": {
+          "web-search": [
+            {
+              "id": "web",
+              "name": "Web Search"
+            }
+          ]
+        },
+        "key": {
+          "env": "BRAVE_API_KEY",
+          "hosts": [
+            "api.search.brave.com"
+          ],
+          "urls": [
+            "OPENFILM_BRAVE_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://api-dashboard.search.brave.com/app/keys",
+          "billing": "https://api-dashboard.search.brave.com/",
+          "pricing": "https://brave.com/search/api/"
+        },
+        "site": "brave.com/search/api"
+      }
+    }
+  }
+}

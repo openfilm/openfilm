@@ -1,5 +1,5 @@
 /**
- * A project's conversations (the session bar's list), kept with the project (lib/chat-store.ts: its .film/chat), in
+ * A project's conversations (the session bar's list), kept with the project (lib/chat-store.ts: its .openfilm/chat), in
  * the shape of lib/project-sessions.ts; the turns of each are kept beside them.
  */
 import type { ProjectSessionItem } from '@/lib/project-sessions';

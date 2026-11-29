@@ -32,19 +32,14 @@ export interface PromptReference extends StoredPromptReference {
 }
 
 /**
- * clip* = a whole clip on the timeline (an MG, a voice line), unlike time (a moment).
+ * thing = a thing pointed at in Studio (a reference: a clip, a canvas node, a plugin's thing); its own mark, colour,
+ *         card and what the agent is told come with it (its `target`), whoever's thing it is.
  * file = a file in the project workspace; on send it becomes a path (see below).
- * card = a canvas card. The sentence holds a pointer; the content is read on send.
- * skill = a way of working (a package), not something in the film.
- * range = a span of the film (in to out on the timeline); track = a whole timeline track.
- * subtitle = a subtitle line (or some of its words), with its time in the film.
- *
- * Clips are six kinds rather than one `clip` only for their icons, so an MG, a video and
- * a voice line in one sentence look different.
+ * skill = a way of working (a package), not something pointed at.
+ * element, time, range = the `@` menu's rows for what is selected, the moment and the stretch marked (each becomes the
+ *         thing it points at).
  */
-export type PromptReferenceKind =
-  | 'element' | 'region' | 'time' | 'range' | 'track' | 'subtitle' | 'showcase' | 'file' | 'card' | 'skill' | 'example' | 'voice'
-  | 'clipMg' | 'clipVideo' | 'clipVoice' | 'clipSfx' | 'clipMusic' | 'clipCaption';
+export type PromptReferenceKind = 'thing' | 'file' | 'skill' | 'element' | 'time' | 'range';
 
 /* The id prefix of a file reference, followed by the workspace-relative path, which is
    all the reference holds. It is in the id rather than a separate table because the

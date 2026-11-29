@@ -63,7 +63,7 @@ test('an agent finds the person\'s own media by words, sees what each is, and br
   assert.match((await myMediaGet({ prompt: 'elephant' }, film.path)).lines[0], /^Nothing in the person's media library for “elephant”/);
 
   const taken = await myMediaGet({ take: id }, film.path);
-  assert.deepEqual(taken, { code: 0, lines: ['In the project as assets/Sunrise 01.mp4. Use it as a clip\'s src in film.html.'] });
+  assert.deepEqual(taken, { code: 0, lines: ['In the project as assets/Sunrise 01.mp4: use it by that path.'] });
   assert.ok(existsSync(join(film.path, 'assets', 'Sunrise 01.mp4')));
   assert.match((await myMediaGet({ prompt: 'sunrise' }, film.path)).lines.join('\n'), /used in: New film/);
   assert.equal((await myMediaGet({ take: '0'.repeat(32) }, film.path)).code, 1);
@@ -74,6 +74,6 @@ test('a wrong option says what it takes; taking needs the film\'s folder', async
   assert.equal((await myMediaGet({ kind: 'page' }, null)).code, 2);
   assert.equal((await myMediaGet({ limit: '900' }, null)).code, 2);
   assert.equal((await myMediaGet({ liked: true }, null)).code, 2);
-  assert.match((await myMediaGet({ take: 'abc' }, null)).lines[0], /run it in the film's folder/);
+  assert.match((await myMediaGet({ take: 'abc' }, null)).lines[0], /run it in the project's folder/);
   assert.equal(myMediaVerb().verb, 'my-media');
 });

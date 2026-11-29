@@ -1,0 +1,29 @@
+/* a profile's accounts elsewhere (SocialLinks.tsx): a platform's mark, a row of them, the window before leaving, an id's card */
+.mark { display: inline-grid; flex: none; place-items: center; color: inherit; line-height: 1; }
+.icons { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 0 -7px; padding: 0; list-style: none; }
+.icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--text-muted); transition: background .12s ease, color .12s ease; }
+.icon:hover { background: var(--bg-hover); color: var(--text); }
+.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.back { position: fixed; inset: 0; z-index: 10060; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, .5); }
+.leave { display: flex; flex-direction: column; gap: 14px; width: 460px; max-width: 100%; padding: 18px 22px 18px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--menu-bg); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
+.leave header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.leave h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; }
+.leave header button { display: grid; place-items: center; width: 30px; height: 30px; margin-right: -6px; border-radius: 50%; color: var(--text-muted); }
+.leave header button:hover { background: var(--bg-hover); color: var(--text); }
+.leave > p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.55; }
+.address { padding: 10px 12px; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-field); color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
+.address b { color: var(--text); font-weight: 700; }
+.trust { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13.5px; cursor: pointer; }
+.trust input { width: 15px; height: 15px; accent-color: var(--accent); }
+.leave footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.quiet { height: 36px; padding: 0 16px; border-radius: 999px; color: var(--text-muted); font-size: 14px; }
+.quiet:hover { color: var(--text); }
+.go { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 18px; border-radius: 999px; background: var(--text); color: var(--bg-panel); font-size: 14px; font-weight: 650; }
+.go:hover { opacity: .9; }
+.go:focus-visible, .quiet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.contact { position: fixed; z-index: 10060; display: flex; flex-direction: column; gap: 10px; width: 260px; padding: 14px; border: 1px solid var(--menu-border, #383838); border-radius: 14px; background: var(--menu-bg, #303030); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+.contactHead { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
+.contactId { color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: .01em; overflow-wrap: anywhere; user-select: text; }
+.contact .go { height: 34px; font-size: 13.5px; }

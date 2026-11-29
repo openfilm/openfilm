@@ -1,0 +1,252 @@
+/**
+ * Sharing the person's own media with the Community (studio/server/community-share.mjs): their name and page there,
+ * a library file as it would be shared, sharing itself (in the background, with how far it is), and what they shared
+ * with how each review went. Also what was asked to be shared from a menu, until the Community window's Publish page
+ * takes it up.
+ */
+import React from 'react';
+import { openPlugins } from './plugins-window.ts';
+import { SourceError } from './project-sources.ts';
+import { requireAccount } from './sign-in-gate.ts';
+
+/** A person's page in the Community; `id` is their account's UID (a number anyone may see, never changed). */
+/**
+ * A maker's page in the Community: who they are there is `@name`; `id`, the account's number inside
+ * OpenFilm, is never shown. What it says, as they wrote it, and how many follow them and they follow.
+ */
+export interface CommunityProfile {
+  name: string; displayName: string; bio: string; avatar: string | null; since: string;
+  pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
+  /** the background at the top of their page, one OpenFilm draws, by name (lib/profile-backgrounds; none: the one their name picks) */
+  banner?: string;
+}
+/** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
+export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
+/** What a page says that its owner writes (`PUT community/profile`): '' clears one. */
+export interface CommunityProfileWords { name?: string; displayName?: string; avatar?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[]; banner?: string }
+export type ShareProblem = 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
+/** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
+/** `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds) */
+export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string;
+  /** the name it went out under before (kept beside it): shared again under it, its next version */
+  shared?: string }
+export type ShareSource = { kind: 'own' } | { kind: 'ai'; tool: string } | { kind: 'cc0'; url: string };
+export interface ShareRequest {
+  language: string;
+  agreed: true;
+  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string }[];
+  /** `cover`: one of its items' paths, the picture its cover is drawn from (none: its first picture or video) */
+  pack?: { name: string; title: string; about: string; cover?: string };
+  /** what changed, when it is shared again */
+  notes?: string;
+  /** what it is in the Community: pictures and videos (media), stickers, music or sounds */
+  category?: string;
+  /** its licence: CC0 when not said, or CC BY 4.0 (a film using it credits its maker; not for a CC0 work from elsewhere) */
+  license?: 'CC0-1.0' | 'CC-BY-4.0';
+}
+export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn';
+export interface Submission {
+  id: string; state: SubmissionState; title: string;
+  /** its first item (the list asks for no more), and how many it holds */
+  items: { id: string; title: string; version: number }[]; itemCount?: number;
+  pack?: { id: string; title: string }; film?: { id: string; title: string; version: number }; review?: string; note?: string; createdAt: string; updatedAt: string;
+  code?: { id: string; kind: 'skill' | 'workbench' | 'connector'; title: string; version: number }; tutorial?: { id: string; title: string; version: number };
+}
+/**
+ * A part of a project as a shared film, by its name: what the film library calls its own (its edit, always; the rest
+ * of its media), or a plugin's that keeps something of the project (by the plugin's name: the canvas's boards and the
+ * files only they show), each chosen or not.
+ */
+export type FilmPart = string;
+export type FilmProblem = 'no-film' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
+type Held = { files: number; bytes: number };
+/** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
+export interface FilmShareable {
+  title: string; duration?: number;
+  /** each part that holds something, in its order; one that always goes (the film itself) says so */
+  parts: ({ id: FilmPart; always?: boolean } & Held)[];
+  limits: { files: number; bytes: number; fileBytes: number };
+  /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
+  left: { path: string; why: 'empty' | 'name' | 'too-big'; part: FilmPart }[];
+  /** its render beside film.html (the film its Community page plays): when it was made, and whether the film changed since */
+  render: { name: string; bytes: number; at: string; stale: boolean } | null;
+  /** the name it was shared under before (kept in the project): shared again under it, its next version */
+  shared: { name: string } | null;
+  /** its chapters as its timeline gives them (its named markers, or its picture track's clips), known once its length is */
+  chapters?: { title: string; from: number; to: number }[];
+  problem?: FilmProblem; file?: string;
+}
+export interface FilmRequest {
+  language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
+  /** its chapters as the person left them (none: an empty list); what to find it by; what is spoken in it (`none`: no words) */
+  chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
+}
+export interface ShareJob { state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string }
+
+async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
+  const res = await fetch(`/api/${path}`, { method, ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
+  return body as T;
+}
+
+/* the person's own profile as it is now, saved here: told to whoever shows who they are (lib/community-profiles) */
+const tellOwn = (profile: CommunityProfile): CommunityProfile => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('openfilm:own-profile', { detail: profile }));
+  return profile;
+};
+
+export const shareApi = {
+  profile: () => call<{ signedIn: boolean; profile: CommunityProfile | null; suggested?: string }>('community/profile'),
+  saveProfile: (body: CommunityProfileWords) => call<{ profile: CommunityProfile }>('community/profile', 'PUT', body).then((r) => { tellOwn(r.profile); return r; }),
+  /** whether the person follows them (`on` null), or follow them / stop: how many follow them, after */
+  follow: (name: string, on: boolean | null = null) => call<{ signedIn: boolean; following?: boolean; followers?: number }>(`community/follows/${encodeURIComponent(name)}`, on === null ? 'GET' : on ? 'PUT' : 'DELETE'),
+  /** Who follows someone (`followers`) or whom they follow (`following`), 50 at a time from `before`; signed in, whether the person follows each. */
+  people: (name: string, which: 'followers' | 'following', before?: string | null) =>
+    call<{ people: CommunityPerson[]; next: string | null; signedIn: boolean }>(`community/profiles/${encodeURIComponent(name)}/${which}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  /** Anyone's page, or null when no account has that name (a GitHub author's has none). */
+  author: (name: string) => call<{ profile: CommunityProfile | null }>(`community/profiles/${encodeURIComponent(name)}`).then((r) => r.profile, () => null),
+  /** anyone's page, and whether OpenFilm's service was reached (`unreached`: not known now, which is not a name with no account) */
+  authorRead: (name: string) => call<{ profile: CommunityProfile | null; unreached?: true }>(`community/profiles/${encodeURIComponent(name)}`)
+    .catch((): { profile: CommunityProfile | null; unreached?: true } => ({ profile: null, unreached: true })),
+  /** what would go, and for a folder shared before, the pack's name it went out under (`pack`) */
+  check: (paths: string[]) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths }),
+  share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),
+  job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`),
+  /** One of the person's own skills shared: its folder uploaded, or read from a public GitHub repository. */
+  shareSkill: (uid: string, request: CodeShareRequest) => call<{ job: string }>(`skills/${encodeURIComponent(uid)}/share`, 'POST', request),
+  /** A skill, workbench or connector shared from a public GitHub repository, with none of it here. */
+  shareCode: (request: CodeShareRequest & { name: string }) => call<{ job: string }>('community/code', 'POST', request),
+  submissions: () => call<{ signedIn: boolean; submissions: Submission[] }>('community/submissions'),
+  /** Take back one of them: in review, it is no longer reviewed; listed, it is no longer listed. */
+  withdraw: (id: string) => call<{ submission: Submission }>(`community/submissions/${encodeURIComponent(id)}/withdraw`, 'POST'),
+  /** Delete for good the work one of them is of: every version, in any state, with its likes, comments and saves. */
+  deleteWork: (id: string) => call<{ deleted: { submissions: number; entries: string[] } }>(`community/submissions/${encodeURIComponent(id)}`, 'DELETE'),
+};
+
+export { namesFor, slugOf, wordsOf } from './community-share-names.ts';
+
+/** A skill, workbench or connector to share: its words, and where its files come from. */
+export interface CodeShareRequest {
+  language: string; agreed: true; kind: 'skill' | 'workbench' | 'connector'; title: string; about: string;
+  from: { kind: 'upload' } | { kind: 'github'; repo: string; path: string; ref?: string };
+  /** what changed: asked from its second version on */
+  notes?: string;
+  /** the oldest OpenFilm it works in, as 0.5.0 */
+  minOpenFilm?: string;
+}
+
+/** The kinds of work the Community's Publish offers (`tutorial`: a film's notes, 作品说明). */
+export type PublishKind = 'pack' | 'film' | 'tutorial' | 'code';
+/**
+ * What was asked to be published: files of the library, a project as a film, a film's notes (a draft to start from:
+ * their next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
+ */
+export type AskedShare = { paths: string[] } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'>; /** a plugin or a skill (code); an asset's sort (pack) */ sort?: string };
+
+/* taken up by the Publish page */
+let asked: AskedShare | null = null;
+const listeners = new Set<() => void>();
+const tell = () => { for (const fn of listeners) fn(); };
+
+/* Publishing is done with the person's account: no one signed in, the sign-in window asks first, and once they are
+   what they asked carries on (lib/sign-in-gate). */
+
+/** Share these library files (or the files of this folder): opens the Community window's Publish page on them. */
+export function askShare(paths: string[]) {
+  if (!requireAccount('publish', () => askShare(paths))) return;
+  if (!paths.length) return;
+  /* a pack (a folder of one's own) or files of the library: published on a page of its own (library/PackPublishPage) */
+  openPlugins({ line: packPublishLine(paths) });
+}
+
+/** The Community's place a pack is published on (library/PackPublishPage): the library's paths it shares, said in it. */
+export const packPublishLine = (paths: readonly string[]) => `pack-publish:${encodeURIComponent(JSON.stringify(paths))}`;
+/** The paths a pack's publish place shares (null: not one). */
+export function packPublishPaths(line: string): string[] | null {
+  if (!line.startsWith('pack-publish:')) return null;
+  try {
+    const paths = JSON.parse(decodeURIComponent(line.slice('pack-publish:'.length))) as unknown;
+    return Array.isArray(paths) && paths.length && paths.every((p) => typeof p === 'string') ? paths as string[] : null;
+  } catch { return null; }
+}
+
+/** Share this project as a film: its own Publish page in the Community window (library/FilmPublishPage). */
+export function askShareFilm(projectId: string) {
+  if (!requireAccount('publish', () => askShareFilm(projectId))) return;
+  openPlugins({ line: `film-publish:${projectId}` });
+}
+
+/** Write a film's notes (from a draft: ones listed, their next version): opens the Community window's Publish page on them. */
+export function askShareTutorial(start: import('./community-tutorials').TutorialDraft | null = null) {
+  if (!requireAccount('publish', () => askShareTutorial(start))) return;
+  asked = { tutorial: start };
+  tell();
+  openPlugins({ line: 'publish' });
+}
+
+/** The project a film was shared from on this computer, by the name it was shared under; null when none here. */
+export function filmProject(name: string): string | null {
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith('openfilm.share.film.') && localStorage.getItem(key) === name) return key.slice('openfilm.share.film.'.length);
+    }
+  } catch { /* storage off */ }
+  return null;
+}
+
+/** The name a project was shared under last, kept on this computer so that sharing it again is its next version. */
+const filmNameKey = (projectId: string) => `openfilm.share.film.${projectId}`;
+export function sharedFilmName(projectId: string): string | null { try { return localStorage.getItem(filmNameKey(projectId)); } catch { return null; } }
+export function keepFilmName(projectId: string, name: string) { try { localStorage.setItem(filmNameKey(projectId), name); } catch { /* not kept */ } }
+
+/** What was asked to be shared, and the way to let go of it (shared, or given up). */
+export function useAskedShare(): [AskedShare | null, () => void] {
+  const paths = React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => asked, () => asked);
+  return [paths, React.useCallback(() => { asked = null; tell(); }, [])];
+}
+
+/** A name in the Community as it is typed: lowercase (any case is the same name), a space or dash typed as the underscore that joins words. */
+export const nameTyped = (typed: string): string => typed.toLowerCase().replace(/[\s-]/g, '_');
+
+/**
+ * One of the person's works, as studio/server/community-share.mjs myWorks groups their submissions: the thing it is
+ * (`key`), its id in the Community once listed (`entry`), how it stands (`changes`: declined or failed, to change and
+ * share again), a newer version's state while one is listed (`pending`), why it needs changes, its versions.
+ */
+export interface Work {
+  key: string; entry: string | null; kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector';
+  title: string; state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading'; pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | null;
+  note: string | null; version: number; at: string; likes: number; comments: number; items: number; latest: string;
+  versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;
+}
+
+/* any picture given as the account's (made square): → the profile as it is now */
+async function givePicture(file: Blob): Promise<CommunityProfile> {
+  const res = await fetch('/api/community/profile/avatar', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } });
+  const body = await res.json().catch(() => ({})) as { profile?: CommunityProfile; error?: string; code?: string };
+  if (!res.ok || !body.profile) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
+  return body.profile;
+}
+
+export const worksApi = {
+  mine: () => call<{ signedIn: boolean; works: Work[] }>('community/mine'),
+  /** any picture, made the account's (square, small): → the profile as it is now */
+  setAvatar: (file: Blob) => givePicture(file).then(tellOwn),
+  removeAvatar: () => call<{ profile: CommunityProfile }>('community/profile/avatar', 'DELETE').then((r) => tellOwn(r.profile)),
+};
+
+/** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from
+    choosing what (a pack of one's own or new files, a project), or writing (a film's notes, their film chosen first).
+    An article, a plugin and a skill are published on pages of their own instead. */
+export function askPublishKind(kind: PublishKind, sort?: string) {
+  if (!requireAccount('publish', () => askPublishKind(kind, sort))) return;
+  /* an article is written on its own page (library/ArticleWritePage), not over 作品管理 */
+  if (kind === 'tutorial') { openPlugins({ line: 'write' }); return; }
+  /* a plugin or a skill too, chosen on that page first (library/CodeSourcePage) */
+  if (kind === 'code') { openPlugins({ line: `code-publish:${sort === 'skill' ? 'skill' : 'plugin'}` }); return; }
+  asked = { pick: kind, ...(sort ? { sort } : {}) };
+  tell();
+  openPlugins({ line: 'publish' });
+}

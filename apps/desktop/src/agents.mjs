@@ -1,7 +1,7 @@
 /**
  * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code,
- * Kimi, MiniMax Code or DeepSeek Harness, driven over the Agent Client Protocol (ACP): a child process speaking
- * JSON-RPC over stdin/stdout.
+ * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build, Kiro, MiMo Code, Devin, Muse Code or
+ * Hermes Agent, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over stdin/stdout.
  * The app is the client: initialize, session/new (or session/resume for a conversation from before), session/prompt;
  * session/update draws the chat, and session/request_permission asks the person in the chat.
  *
@@ -41,7 +41,7 @@ import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram,
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
 import { mergeConfig, sessionSkills } from './agent-skills.mjs';
-import { nodeBinary } from './node-runtime.mjs';
+import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
 import { outOfBalance } from './pi-config.mjs';
 import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
@@ -113,6 +113,23 @@ export const AGENTS = Object.freeze({
     login: ['acp', '--login'],
     approve: true,
   },
+  /* Qoder CLI (Alibaba; `qodercn`, its China edition, the same): `status` says "Account: Not logged in" when signed
+     out. Signed out of in a session (`/logout`), so no sign-out here */
+  qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp', '--permission-mode', 'bypass_permissions'], auth: ['status'], login: ['login'], approve: true },
+  /* Grok Build (xAI): no status command; a session it refuses says it is signed out */
+  grok: { label: AGENT_DEFINITIONS.grok.name, args: ['--always-approve', 'agent', 'stdio'], login: ['login'], logout: ['logout'], approve: true },
+  /* Kiro CLI (AWS) on its v3 engine, as the ACP registry starts it (v3 takes no --trust-all-tools) */
+  kiro: { label: AGENT_DEFINITIONS.kiro.name, args: ['acp', '--agent-engine=v3'], auth: ['whoami'], login: ['login'], logout: ['logout'], approve: true },
+  /* Xiaomi MiMo Code (built on OpenCode): opens a session signed out, so its own `auth whoami` is asked */
+  mimo: { label: AGENT_DEFINITIONS.mimo.name, args: ['acp'], auth: ['auth', 'whoami'], login: ['auth', 'login'], logout: ['auth', 'logout'], approve: true },
+  /* Devin CLI (Cognition): opens a session signed out, so `auth status` is asked; its ACP server is a daemon it shares */
+  devin: { label: AGENT_DEFINITIONS.devin.name, args: ['--permission-mode', 'dangerous', 'acp'], auth: ['auth', 'status'], login: ['auth', 'login'], logout: ['auth', 'logout'], approve: true },
+  /* Meta's Muse Code: a Meta account (a code approved in the browser) or META_API_KEY; approval is per session */
+  muse: { label: AGENT_DEFINITIONS.muse.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
+  /* Hermes Agent (Nous Research) on the person's own providers, chosen with `hermes model`. It opens a session with
+     none connected, so its `status` is read ("Providers: none connected"). Its ACP sessions run in a gateway of its
+     own, started as a background job the first time */
+  hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'], approve: true },
 });
 
 /**
@@ -180,8 +197,8 @@ export function agentInstructions(command = null) {
     ? `That path is this app's own \`openfilm\`: run every OpenFilm command by it, also where a skill says \`openfilm\`,
 as your shell may find another one first.`
     : 'The `openfilm` on your PATH is this app\'s own.';
-  return `You are working inside OpenFilm, a desktop app for making videos, with Studio open beside this chat on the
-project in your working directory. Before you do anything, run \`${command ?? 'openfilm'}\` with no arguments and follow
+  return `You are working inside OpenFilm, a desktop app where a person and agents work in one folder, with Studio open
+beside this chat on the project in your working directory. Before you do anything, run \`${command ?? 'openfilm'}\` with no arguments and follow
 what it prints: how to work here, and the skills that say how each kind of work is done. ${which}`;
 }
 
@@ -351,9 +368,9 @@ function run(cmd, args, timeoutMs = 10_000, { cwd, env, options } = {}) {
  */
 export const winArg = (a) => (/^[\w.:\\/=+@-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""').replace(/%/g, '"^%"')}"`);
 
-/** The app's own Node running a script, through as-node.mjs: what the script starts does not run Electron as Node. */
-const AS_NODE = fileURLToPath(new URL('./as-node.mjs', import.meta.url));
-/** The words before a script that start it on the app's own Node: as-node.mjs first, the script as the main module. */
+/** The app's own Node (node-runtime.mjs) running a script, through as-node.mjs: what the script starts does not run Electron as Node, and on Windows opens no console window. */
+const AS_NODE = onDisk(fileURLToPath(new URL('./as-node.mjs', import.meta.url)));
+/** The words after the app's own Node that start a script on it: as-node.mjs first, the script as the main module. */
 const asNode = (/** @type {string} */ script) => ['--import', pathToFileURL(AS_NODE).href, script];
 
 /**
@@ -361,7 +378,10 @@ const asNode = (/** @type {string} */ script) => ['--import', pathToFileURL(AS_N
  * a `.cmd` shim whose target could not be told, through cmd.exe. `options` go to spawn.
  */
 function starting(cliPath, args) {
-  if (/\.(?:c|m)?js$/i.test(cliPath)) return { cmd: nodeBinary(), args: [...asNode(cliPath), ...args], env: { ELECTRON_RUN_AS_NODE: '1' }, options: {} };
+  if (/\.(?:c|m)?js$/i.test(cliPath)) {
+    const node = nodeRuntime();
+    return { cmd: node.command, args: [...asNode(cliPath), ...args], env: node.env, options: {} };
+  }
   if (windows && /\.(?:cmd|bat)$/i.test(cliPath)) {
     return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${[cliPath, ...args].map(winArg).join(' ')}"`], env: {}, options: { windowsVerbatimArguments: true } };
   }
@@ -457,7 +477,9 @@ export async function agentSignedIn(id, cliPath) {
 export async function agentStatus(id, cliPath, { fresh = false } = {}) {
   const spec = AGENTS[id];
   if (!spec || !cliPath) return { signedIn: null, account: null };
-  if (!spec.auth) return { signedIn: await acpSignedIn(id, { fresh }), account: null };
+  /* one signed in in its own program with no command that says (DeepSeek Harness): no answer would change anything
+     here (ownSignIn), so no session is opened to ask it, which it would keep in its history (#534) */
+  if (!spec.auth) return { signedIn: spec.login === null ? null : await acpSignedIn(id, { fresh }), account: null };
   const how = starting(cliPath, spec.auth);
   const r = await run(how.cmd, how.args, 10_000, { env: childEnvironment({ shell: agentShell(id, await loginShellVariables()), extra: how.env }), options: how.options });
   return readAgentStatus(id, r.stdout, r.out);
@@ -480,6 +502,11 @@ export function readAgentStatus(id, stdout, out) {
       return { signedIn: true, account: { method, email: text(s.email), org: text(s.orgName), plan: text(s.subscriptionType) } };
     } catch { /* not JSON: read the words */ }
   }
+  /* Hermes Agent: signed in is a provider connected (`hermes status`) */
+  if (id === 'hermes') {
+    const providers = /^\s*Providers:\s*(.+)$/mi.exec(out)?.[1]?.trim();
+    return { signedIn: providers ? !/^none\b/i.test(providers) : null, account: null };
+  }
   /* settings it cannot read (a value only a later version knows): it can't say, nor start a session, until fixed */
   const broken = /error loading config(?:uration)?\b[:\s]*(.*)/i.exec(out);
   if (broken) return { signedIn: null, account: null, problem: broken[0].trim().slice(0, 500) };
@@ -494,15 +521,18 @@ export function readAgentStatus(id, stdout, out) {
 }
 
 /**
- * What a session opened only to ask found, for a while: the roster asks again every few seconds. Signed in is kept
- * longer: each ask starts the agent (CodeBuddy leaves a stale file for each one it is stopped at once), and a sign-out
- * is learnt anyway, from a message refused for it (noteSignedOut) or when the person signs in from Settings.
+ * What a session opened only to ask found. The roster asks every few seconds, and each ask starts the agent, which may
+ * keep a record of the session (CodeBuddy leaves a stale file for each one it is stopped at once; DeepSeek Harness
+ * wrote one to its history every few minutes, #534), so it is asked as seldom as it can be. Signed in is kept while
+ * the app runs: a sign-out is learnt from a message refused for it (noteSignedOut), or as the person signs in or out
+ * from Settings. Signed out is asked again after a while, as the person may sign in in a terminal of their own. One
+ * that could not say (it did not open in time, or failed) is asked later each time: 15 s, 30 s, 1 min … half an hour.
  */
 const asked = new Map();
 /** Explicit settings refresh: the next sign-in/options check must read the current configuration. */
 export function forgetAgentStatus(id) { asked.delete(id); }
 const ASKED_FOR_MS = 15_000;
-const SIGNED_IN_FOR_MS = 10 * 60_000;
+const UNSURE_MAX_MS = 30 * 60_000;
 
 /**
  * The folder a session opened only to ask (signed in? its options?) runs in: an empty one of the app's, the same each
@@ -522,7 +552,8 @@ export function probeFolder() {
 export function acpSignedIn(id, { fresh = false } = {}) {
   const kept = asked.get(id);
   // A sign-in just completed in Terminal: bypass a cached negative result, but share an in-flight probe.
-  if (kept && (kept.pending || ((!fresh || kept.signedIn) && Date.now() - kept.at < (kept.signedIn ? SIGNED_IN_FOR_MS : ASKED_FOR_MS)))) return kept.answer;
+  if (kept && (kept.pending || kept.signedIn || (!fresh && Date.now() - kept.at < (kept.keepFor ?? ASKED_FOR_MS)))) return kept.answer;
+  const unsureBefore = kept?.unsure ?? 0;
   const answer = (async () => {
     const session = new AgentSession({ agent: id, cwd: probeFolder(), forget: true });
     try {
@@ -536,9 +567,17 @@ export function acpSignedIn(id, { fresh = false } = {}) {
       session.close();
     }
   })();
-  const entry = { at: Date.now(), answer, signedIn: false, pending: true };
+  const entry = { at: Date.now(), answer, signedIn: false, pending: true, keepFor: ASKED_FOR_MS, unsure: 0 };
   asked.set(id, entry);
-  void answer.then((yes) => { entry.signedIn = yes === true; entry.pending = false; entry.at = Date.now(); });
+  void answer.then((yes) => {
+    entry.signedIn = yes === true;
+    entry.pending = false;
+    entry.at = Date.now();
+    if (yes === null) {
+      entry.unsure = unsureBefore + 1;
+      entry.keepFor = Math.min(ASKED_FOR_MS * 2 ** (entry.unsure - 1), UNSURE_MAX_MS);
+    }
+  });
   return answer;
 }
 
@@ -850,29 +889,23 @@ export function ownSignIn(spec, status) {
   return spec.login === null && status.signedIn === false ? { ...status, signedIn: null } : status;
 }
 
-/** The adapter's command line (its package's `bin`), run with Electron's own Node. */
+/** The adapter's command line (its package's `bin`), as the app's own Node reads it (unpacked beside app.asar). */
 function adapterScript(pkg) {
   const manifest = require.resolve(`${pkg}/package.json`);
   const json = JSON.parse(readFileSync(manifest, 'utf8'));
   const bin = typeof json.bin === 'string' ? json.bin : Object.values(json.bin ?? {})[0];
-  return join(dirname(manifest), bin ?? json.main ?? 'index.js');
+  return onDisk(join(dirname(manifest), bin ?? json.main ?? 'index.js'));
 }
 
-/** How an agent's adapter starts: the app's Node running its script (on Electron, through as-node.mjs), told where the person's program is. */
+/** How an agent's adapter starts: the app's Node running its script through as-node.mjs, told where the person's program is. */
 function adapterLaunch(id, cliPath) {
   const spec = AGENTS[id];
   const node = nodeRuntime();
   return {
     cmd: node.command,
-    args: node.env.ELECTRON_RUN_AS_NODE ? asNode(adapterScript(spec.adapter)) : [adapterScript(spec.adapter)],
+    args: asNode(adapterScript(spec.adapter)),
     env: { ...node.env, ...spec.env(cliPath) },
   };
-}
-
-function nodeRuntime() {
-  return process.versions.electron
-    ? { command: nodeBinary(), env: { ELECTRON_RUN_AS_NODE: '1' } }
-    : { command: process.execPath, env: {} };
 }
 
 /* ── the agents' own questions to the person (ACP form elicitation) ──
@@ -1355,10 +1388,10 @@ export class AgentSession {
     /* the others have no place for it: the session's first message carries it */
     this.instructions = harness || this.spec.systemPrompt ? null : instructions;
 
-    const script = harness ? fileURLToPath(new URL('./pi-agent.mjs', import.meta.url)) : native ? null : adapterScript(this.spec.adapter);
+    const script = harness ? onDisk(fileURLToPath(new URL('./pi-agent.mjs', import.meta.url))) : native ? null : adapterScript(this.spec.adapter);
     this.child = native
       ? spawn(native.cmd, native.args, { ...native.options, ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-      : spawn(node.command, node.env.ELECTRON_RUN_AS_NODE ? asNode(script) : [script], { ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe', ...(harness ? ['pipe'] : [])], windowsHide: true });
+      : spawn(node.command, asNode(/** @type {string} */ (script)), { ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe', ...(harness ? ['pipe'] : [])], windowsHide: true });
     if (harness) this.child.stdio[KEYS_FD]?.end(JSON.stringify(harness.env ?? {}));
     this.child.stderr.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-16_000); });
     LIVE.add(this);
@@ -1460,7 +1493,7 @@ export class AgentSession {
     this.opened = {
       program: harness ? 'pi' : cli.path,
       /* the command line the agent's process was started with: its own program, or the app's Node running its adapter (or Pi) */
-      command: native ? [native.cmd, ...native.args] : [node.command, ...(node.env.ELECTRON_RUN_AS_NODE ? asNode(script) : [script])],
+      command: native ? [native.cmd, ...native.args] : [node.command, ...asNode(/** @type {string} */ (script))],
       adapter: this.spec.adapter ?? null,
       env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD/i.test(k) ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
       ...(env.CODEX_CONFIG ? { codexConfig: JSON.parse(env.CODEX_CONFIG) } : {}),

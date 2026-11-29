@@ -2,7 +2,7 @@
  * The film's sound engine: what is done to the sound of the film once it is mixed (the bus: the delivery gain, then
  * the limiter), and to a clip's sound before it is mixed (its chain, empty today), as plain functions over blocks of
  * samples. It is pure JavaScript, with nothing of a browser's or of Node's, so the very same code runs in the preview
- * (an AudioWorklet, studio/ui/src/editor/sound-worklet.ts), in the export (src/sound-render.mjs: in Node, between
+ * (an AudioWorklet, plugins/film/src/player/sound-worklet.ts), in the export (src/sound-render.mjs: in Node, between
  * ffmpeg decoding the mix and ffmpeg encoding it) and in tests. Given the same samples it gives the same samples, bit
  * for bit, wherever it runs: per sample it only adds, subtracts, multiplies, divides and compares, which IEEE 754
  * rounds the same everywhere; `**` is used once per setting.
@@ -17,7 +17,7 @@
  * sound can be rendered in parts.
  */
 
-/** The rate the film's sound is processed at (Hz): the mix's (src/shared.mjs mixGraph). */
+/** The rate the film's sound is processed at (Hz): the mix's (plugins/film/lib/shared.mjs mixGraph). */
 export const RATE = 48000;
 /** How far the limiter keeps the film's peaks under full scale (dBFS): -1 dBTP, as delivery asks, less 1 dB the
     encoder adds (src/loudness.mjs TRUE_PEAK, HEADROOM). */
@@ -148,7 +148,7 @@ export class Limiter {
 
 /**
  * The film's bus: the mix turned by the delivery gain (`gainDb`: as much as brings it to the loudness it is delivered
- * at, src/loudness.mjs toLoudness; 0 as mixed), then its peaks caught under `ceilingDb` (Limiter). Every film's sound
+ * at, plugins/film/lib/loudness.mjs toLoudness; 0 as mixed), then its peaks caught under `ceilingDb` (Limiter). Every film's sound
  * goes through it as it is delivered and as it is heard in the preview.
  */
 export class Bus {
@@ -226,8 +226,8 @@ export function defineProcessor(name, make) {
 
 /**
  * A clip's chain: the processors its sound goes through, in order, after its speed and before its volume and fades
- * (its own level, like a fader after the inserts), in the preview (studio/ui/src/editor/player.ts, a worklet node per
- * clip) and in the export (src/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is; no clip has one
+ * (its own level, like a fader after the inserts), in the preview (plugins/film/src/player/player.ts, a worklet node per
+ * clip) and in the export (plugins/film/lib/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is; no clip has one
  * today. A step whose processor is not defined is an error.
  * @param {readonly Step[] | undefined} steps @param {number} [rate] @returns {Processor | null}
  */

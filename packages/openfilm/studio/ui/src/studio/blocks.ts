@@ -1,8 +1,8 @@
 /**
  * Where workbenches draw their blocks (lib/blocks, a plugin's openfilm.json `blocks`): each block has a place of its own
  * for the page's life (`mountOf`), which Studio's shell puts in the slot it lays out for that block in the arrangement
- * shown (shell/arrangement), and takes out when the block is not in it. What a plugin draws in it stays drawn (and its
- * state kept) wherever the shell moves it. The shell lays out a slot only for a block its workbench draws (`drawing`),
+ * shown (shell/arrangement, `putInSlot`), and keeps out of sight when the block is not in it. What a plugin draws in it
+ * stays drawn (and its state kept, a frame in it loaded) wherever the shell moves it. The shell lays out a slot only for a block its workbench draws (`drawing`),
  * and says which blocks are shown now (`shownBlocks`).
  */
 
@@ -31,6 +31,54 @@ export function mountOf(owner: string, id: string): HTMLElement {
     mounts.set(key, mount);
   }
   return mount;
+}
+
+/**
+ * `node` put last in `parent`, moved (Element.moveBefore) where the browser can move it without taking it out of the
+ * page: an element taken out and put back loses what it was doing, a frame in it (the edit's film) is loaded again, a
+ * video stops. Put in the old way where the browser cannot.
+ */
+function moveInto(parent: Element, node: Element): void {
+  const move = (parent as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+  if (move && node.isConnected && parent.isConnected) {
+    try { move.call(parent, node, null); return; } catch { /* put in below */ }
+  }
+  parent.append(node);
+}
+
+/* where a block's place waits, out of sight and still in the page, between the slot it leaves and the next one it is put
+   in (the arrangement shown changed), or until it is put in one again: as large as the slot it left, so what is drawn in
+   it does not take another size meanwhile (the edit's film drawn again for a viewer the size of nothing) */
+const waiting = new Map<string, HTMLElement>();
+function waitingRoom(key: string, left: Element): HTMLElement {
+  let room = waiting.get(key);
+  if (!room) {
+    room = document.createElement('div');
+    room.dataset.blockWaiting = key;
+    room.setAttribute('aria-hidden', 'true');
+    room.inert = true;
+    waiting.set(key, room);
+  }
+  const box = left.getBoundingClientRect();
+  Object.assign(room.style, {
+    position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`,
+    display: 'flex', flexDirection: 'column', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', zIndex: '-1',
+  });
+  if (!room.isConnected) document.body.append(room);
+  return room;
+}
+
+/**
+ * The shell's: put the place of the block `key` (`mountOf`) in `slot`, moved there from wherever it is; returns what to
+ * do when that slot goes: the place waits in the page (`waitingRoom`) until it is put in a slot again, unless it is in
+ * another one already.
+ */
+export function putInSlot(owner: string, id: string, slot: Element): () => void {
+  const mount = mountOf(owner, id);
+  if (mount.parentNode !== slot) moveInto(slot, mount);
+  return () => {
+    if (mount.parentNode === slot && slot.isConnected) moveInto(waitingRoom(blockKey(owner, id), slot), mount);
+  };
 }
 
 /** The blocks being drawn by their workbenches, by key (counted: two parts of one workbench may draw one block in turn). */

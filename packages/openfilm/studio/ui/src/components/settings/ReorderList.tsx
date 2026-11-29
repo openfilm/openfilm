@@ -1,9 +1,13 @@
 import React from 'react';
 import { GripVertical } from 'lucide-react';
 
-/** Shared live reordering for Settings. Pointer moves preview the order; a drop or keyboard move commits it. */
+/**
+ * Shared live reordering for Settings. Pointer moves preview the order; a drop or keyboard move commits it.
+ * `variant="menu"`: as a menu's lines (.of-menu-item, 28 px, no lines between), each line dragged whole, its grip at
+ * its right shown under the pointer or with the keyboard (the new tab's editors); else Settings' rows, the grip first.
+ */
 export function ReorderList<T extends { id: string }>({ items, onChange, onCommit, label, dragLabel, children,
-  disabled = false, fixedCount = 0, itemAttribute,
+  disabled = false, fixedCount = 0, itemAttribute, variant = 'rows',
 }: {
   items: readonly T[];
   onChange: (items: T[]) => void;
@@ -14,6 +18,7 @@ export function ReorderList<T extends { id: string }>({ items, onChange, onCommi
   disabled?: boolean;
   fixedCount?: number;
   itemAttribute?: 'data-model-id' | 'data-library-category';
+  variant?: 'rows' | 'menu';
 }) {
   const list = React.useRef<HTMLOListElement>(null);
   const latest = React.useRef(items);
@@ -61,13 +66,48 @@ export function ReorderList<T extends { id: string }>({ items, onChange, onCommi
     else change(active.before);
   };
 
+  const menu = variant === 'menu';
+  /* a drag begun: from the grip (Settings' rows) or from the whole line (a menu's) */
+  const dragFrom = (item: T, fixed: boolean) => ({
+    draggable: !disabled && !fixed,
+    onDragStart: (e: React.DragEvent<HTMLElement>) => {
+      drag.current = { id: item.id, before: [...latest.current] };
+      setDragged(item.id);
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', item.id);
+      const row = e.currentTarget.closest('li');
+      if (row) {
+        const bounds = row.getBoundingClientRect();
+        e.dataTransfer.setDragImage(row, e.clientX - bounds.left, e.clientY - bounds.top);
+      }
+    },
+    onDragEnd: () => finish(false),
+  });
+
   return (
-    <ol ref={list} aria-label={label} className="divide-y divide-[var(--border)]">
+    <ol ref={list} aria-label={label} className={menu ? 'flex flex-col' : 'divide-y divide-[var(--border)]'}>
       {items.map((item, index) => {
         const fixed = index < fixedCount;
+        const grip = (
+          <button type="button" disabled={disabled || fixed} aria-label={dragLabel(item)}
+            {...(menu ? {} : dragFrom(item, fixed))}
+            className={menu
+              ? 'ml-auto flex h-5 w-5 shrink-0 cursor-grab items-center justify-center rounded text-[var(--menu-muted)] opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-[var(--border-strong)] active:cursor-grabbing disabled:hidden'
+              : 'flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-[var(--text-faint)] outline-none active:cursor-grabbing focus-visible:ring-1 focus-visible:ring-[var(--border-strong)] disabled:cursor-default disabled:opacity-30'}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              e.stopPropagation();
+              move(item.id, index + (e.key === 'ArrowUp' ? -1 : 1), true);
+            }}><GripVertical size={menu ? 14 : 15} /></button>
+        );
         return (
           <li key={item.id} data-reorder-id={item.id} {...(itemAttribute ? { [itemAttribute]: item.id } : {})}
-            className={`flex items-center gap-3 py-3 ${dragged === item.id ? 'opacity-40' : ''}`}
+            {...(menu ? dragFrom(item, fixed) : {})}
+            className={menu
+              ? `of-menu-item group ${disabled || fixed ? '' : 'cursor-grab active:cursor-grabbing'} ${dragged === item.id ? 'opacity-40' : ''}`
+              : `flex items-center gap-3 py-3 ${dragged === item.id ? 'opacity-40' : ''}`}
             onDragOver={(e) => {
               const active = drag.current;
               if (!active || disabled || fixed) return;
@@ -86,28 +126,7 @@ export function ReorderList<T extends { id: string }>({ items, onChange, onCommi
               e.stopPropagation();
               finish(true);
             }}>
-            <button type="button" disabled={disabled || fixed} draggable={!disabled && !fixed} aria-label={dragLabel(item)}
-              className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-[var(--text-faint)] outline-none active:cursor-grabbing focus-visible:ring-1 focus-visible:ring-[var(--border-strong)] disabled:cursor-default disabled:opacity-30"
-              onDragStart={(e) => {
-                drag.current = { id: item.id, before: [...latest.current] };
-                setDragged(item.id);
-                e.stopPropagation();
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', item.id);
-                const row = e.currentTarget.closest('li');
-                if (row) {
-                  const bounds = row.getBoundingClientRect();
-                  e.dataTransfer.setDragImage(row, e.clientX - bounds.left, e.clientY - bounds.top);
-                }
-              }}
-              onDragEnd={() => finish(false)}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-                e.preventDefault();
-                e.stopPropagation();
-                move(item.id, index + (e.key === 'ArrowUp' ? -1 : 1), true);
-              }}><GripVertical size={15} /></button>
-            {children(item, index)}
+            {menu ? <>{children(item, index)}{grip}</> : <>{grip}{children(item, index)}</>}
           </li>
         );
       })}

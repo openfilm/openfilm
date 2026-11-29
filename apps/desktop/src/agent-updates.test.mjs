@@ -46,6 +46,13 @@ test('updates target the exact native path, npm prefix, or owning app, including
   assert.match(agentUpdatePlan({ id: 'opencode', path: v2 }, { ...native, read: p => p.endsWith('/@opencode/cli/package.json') ? '{"name":"@opencode/cli"}' : (() => { throw 0; })() }).command, /@opencode\/cli@latest$/);
   const v1 = '/usr/local/lib/node_modules/opencode-ai/bin/opencode';
   assert.match(agentUpdatePlan({ id: 'opencode', path: v1 }, { ...native, read: p => p.endsWith('/opencode-ai/package.json') ? '{"name":"opencode-ai"}' : (() => { throw 0; })() }).command, / opencode-ai@latest$/);
+  /* the newer agents' own update commands; Devin Desktop keeps its own copy; Muse Code updates itself */
+  assert.equal(agentUpdatePlan({ id: 'mimo', path: '/Users/me/.mimocode/bin/mimo' }, native).command, "'/Users/me/.mimocode/bin/mimo' upgrade");
+  assert.equal(agentUpdatePlan({ id: 'kiro', path: '/Users/me/.local/bin/kiro-cli' }, native).command, "'/Users/me/.local/bin/kiro-cli' update");
+  assert.equal(agentUpdatePlan({ id: 'devin', path: '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin' }, native).managed, true);
+  assert.equal(agentUpdatePlan({ id: 'muse', path: '/Users/me/.local/bin/muse' }, native).kind, 'link');
+  const grok = '/usr/local/lib/node_modules/@xai-official/grok/bin/grok';
+  assert.match(agentUpdatePlan({ id: 'grok', path: grok }, { ...native, realpath: () => grok, read: p => p.endsWith('/@xai-official/grok/package.json') ? '{"name":"@xai-official/grok"}' : (() => { throw 0; })() }).command, / @xai-official\/grok@latest$/);
 });
 
 test('version metadata uses official channels, separate OpenCode majors and platform manifests', async () => {

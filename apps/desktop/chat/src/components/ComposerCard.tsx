@@ -14,13 +14,16 @@ import { ChevronDown, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { inChat } from '@/lib/chat-layer';
 
-/** The shell of floating layers (menus, dropdowns): the cards' shadow, on the surface color. */
 export const COMPOSER_SURFACE = 'var(--bg-raised)';
+/**
+ * The popup menu's card as inline style (Studio's globals.css --menu-*), for what cannot take a class. A menu takes
+ * the class instead (`.of-menu`): its type and padding come with it.
+ */
 export const POPOVER_CHROME: React.CSSProperties = {
-  background: COMPOSER_SURFACE,
-  border: '1px solid var(--border-strong)',
-  borderRadius: 12,
-  boxShadow: '0 16px 40px -8px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.18)',
+  background: 'var(--menu-bg)',
+  border: '1px solid var(--menu-border)',
+  borderRadius: 'var(--menu-radius)',
+  boxShadow: 'var(--menu-shadow)',
 };
 
 export function ComposerCard({
