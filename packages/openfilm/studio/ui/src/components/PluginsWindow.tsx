@@ -6,14 +6,16 @@
  * of its own; and at its foot Publish and Add (import a folder or a link, or another catalog to read). A thing added goes back to where it is used (the top right, the conversation, the
  * agent, the library drawer). Opened from the chat's Community button, the OpenFilm menu and links (lib/plugins-window).
  */
+import { articleTitle, useArticle } from '@/lib/community-tutorials';
 import { useCommunityService } from '@/lib/community-service';
 import { useCurrentAccount } from '@/lib/community-profiles';
+import { useCommunitySearch } from '@/lib/community-search';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Clapperboard, BookOpenText, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Clapperboard, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
+import { KindIcon } from './feature-kinds';
 import { CategoryIcon } from './library/icons';
 import { useLanguage, useT } from '@/i18n';
-import { articleTitle, useArticle } from '@/lib/community-tutorials';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { useSidePageHost } from '@/lib/side-page';
@@ -23,7 +25,6 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
 import { PluginsPane, QuickSearch } from './library/PluginsPane';
 import { CommunityFrame, usePublishItems, type CommunityMenuItem } from './CommunityFrame';
-import { CATEGORIES } from '@/lib/plugin-profile';
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -48,6 +49,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
      with Enter or "See all results" (`committed`: the page of everything that matches) */
   const [committed, setCommitted] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const results = useCommunitySearch(open ? (host && menuOpen ? query : committed).trim() : '');
   React.useEffect(() => { if (open) { setQuery(asked ?? ''); setCommitted(asked ?? ''); setMenuOpen(false); } }, [open, asked]);
   /* where it is, for the sidebar pages' one history (lib/side-history: Back and Forward in the window's corner); taken back to
      a place by it */
@@ -57,18 +59,6 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     setQuery(''); setCommitted(''); setMenuOpen(false);
     openPlugins({ line: spot.line, page: spot.item, sub: spot.sub });
   }), []);
-  /* ⌘F (Ctrl+F) in the desktop's Community page: to its search (it is not put there on its own as the page opens) */
-  React.useEffect(() => {
-    if (!open || !host) return undefined;
-    const press = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'f' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented) return;
-      event.preventDefault();
-      search.current?.focus();
-      search.current?.select();
-    };
-    window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
-  }, [open, host]);
   /* the field the quick results hang under (a hook: before anything returns early) */
   const searchAnchor = React.useCallback(() => search.current?.closest('label') ?? null, []);
   /* what needs the Community's service is not offered where there is none */
@@ -91,6 +81,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   };
   /* drawn afresh for another account in use: who the person is, what they follow and like are that account's */
   const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
+    searchResults={results}
     {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */
@@ -135,28 +126,14 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     ] : [];
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
-    const subNames: Record<string, string> = { editors: t('assetDrawer.shelfEditors'), connectors: t('assetDrawer.shelfConnectors'), services: t('assetDrawer.shelfServices'), models: t('assetDrawer.shelfModels') };
-    const below = line.startsWith('kind:') ? kindLabel(line.slice('kind:'.length))
-      : sub && line === 'plugins' ? subNames[sub] : sub && line === 'skills' && (CATEGORIES as readonly string[]).includes(sub) ? t(`assetDrawer.skillCat_${sub}`) : undefined;
-    const mark = { size: 15, strokeWidth: 1.7, 'aria-hidden': true } as const;
+    const below = line.startsWith('kind:') ? kindLabel(line.slice('kind:'.length)) : undefined;
+    const mark = { size: 16, strokeWidth: 1.7, 'aria-hidden': true } as const;
     /* each place its own colour, on its chip's mark and on the chip while it is shown */
     /* a place picked: the search, if any, is put away (the place is shown whole) */
     const leaveSearch = () => { setQuery(''); setCommitted(''); setMenuOpen(false); };
     const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && !committed && shown === id, onPick: () => { leaveSearch(); showPluginsLine(id); }, ...(menu ? { menu } : {}) });
     const go = (to: PluginsLine, label: string, subLevel: string | null = null) => ({ id: `${to}:${subLevel ?? ''}`, label, onPick: () => { leaveSearch(); showPluginsLine(to, subLevel); } });
     const kindItem = (kind: string) => go(`kind:${kind}` as PluginsLine, kindLabel(kind));
-    /* a place's categories, chosen from its chip (the place itself, all of it, is its page's first chip): groups apart
-       by rules, as a community's menus are */
-    const skillsMenu: CommunityMenuItem[] = [
-      go('skills', t('assetDrawer.skillCat_recipe'), 'recipe'), { rule: true },
-      ...(['edit', 'picture', 'sound', 'material'] as const).map((c) => go('skills', t(`assetDrawer.skillCat_${c}`), c)), { rule: true },
-      go('skills', t('assetDrawer.skillCat_tool'), 'tool'),
-    ];
-    /* a plugin is an editor, a connector, a service provider, or a model that runs on this computer */
-    const pluginsMenu: CommunityMenuItem[] = [
-      go('plugins', t('assetDrawer.shelfEditors'), 'editors'), go('plugins', t('assetDrawer.shelfConnectors'), 'connectors'),
-      go('plugins', t('assetDrawer.shelfServices'), 'services'), go('plugins', t('assetDrawer.shelfModels'), 'models'),
-    ];
     const assetsMenu: CommunityMenuItem[] = [
       kindItem('template'), { rule: true },
       ...['media', 'sticker', 'text'].map(kindItem), { rule: true },
@@ -182,7 +159,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           publishLabel={t('communityHome.publishShort')} publishMenu={publishItems}
           chips={[
             chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
-            chip('plugins', <Blocks {...mark} />, pluginsMenu), chip('skills', <Sparkles {...mark} />, skillsMenu),
+            chip('plugins', <Blocks {...mark} />), chip('skills', <KindIcon kind="skills" size={mark.size} />),
             chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />, assetsMenu), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
           ]}
           trailing={line === 'mine' || line === 'sources' ? (
@@ -194,8 +171,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           {pane}
         </CommunityFrame>
         {/* what is typed, found as it is typed, under the field */}
-        {menuOpen && query.trim() ? <QuickSearch anchor={searchAnchor} term={query.trim()} projectId={projectId} onSeeAll={commit}
-          onClose={(picked) => { setMenuOpen(false); if (picked) setCommitted(''); }} /> : null}
+        {menuOpen && query.trim() ? <QuickSearch anchor={searchAnchor} results={results} projectId={projectId} onSeeAll={commit}
+          onClose={(picked) => { setMenuOpen(false); if (picked) leaveSearch(); }} /> : null}
         {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} /> : null}
       </LargeDialog>, host);
   }
@@ -212,10 +189,13 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
           {/* the Community: what it puts forward, then its plugins, its skills, its things for the library (a kind each on that page) */}
           <LargeDialogGroup title={t('assetDrawer.pluginsWindow')}>
             {place('featured', <Sparkles {...ICON} />, t('assetDrawer.place_featured'))}
+            {place('tutorials', <GraduationCap {...ICON} />, t('communityHome.tutorials'))}
+            {place('examples', <Clapperboard {...ICON} />, t('communityHome.films'))}
             {place('plugins', <Blocks {...ICON} />, t('assetDrawer.tab_plugins'))}
-            {place('skills', <BookOpenText {...ICON} />, t('assetDrawer.tab_skills'))}
+            {place('skills', <KindIcon kind="skills" />, t('assetDrawer.tab_skills'))}
             {place('assets', <LibraryBig {...ICON} />, t('assetDrawer.tab_assets'), line === 'assets' || line.startsWith('kind:'))}
-            {place('examples', <Clapperboard {...ICON} />, t('assetDrawer.tab_examples'))}
+            {place('creators', <Users {...ICON} />, t('communityHome.creators'))}
+            {place('benchmark', <Trophy {...ICON} />, t('communityHome.benchmark'))}
           </LargeDialogGroup>
           {/* sharing what one made; adding what is elsewhere */}
           <div className="mt-auto flex flex-col gap-0.5 border-t border-[var(--border)] pt-3">

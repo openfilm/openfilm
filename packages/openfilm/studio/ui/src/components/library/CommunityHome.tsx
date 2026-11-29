@@ -1,13 +1,4 @@
-/**
- * The Community's first page as the desktop sidebar shows it (components/CommunityFrame), laid out as a community of
- * makers' work is browsed: a banner of what is put forward this week (a strip of pictures that moves on by itself,
- * with the way to step it and stop it), the places as chips (the frame's), then shelves in the order of those chips:
- * tutorials, films, what a maintainer picked, skills and plugins as lists, the model leaderboard, templates, three
- * large panels for the kinds of things, the makers, and the way to publish.
- *
- * Its things come from library/PluginsPane, already drawn as the store draws them (cards, rows, their buttons): this
- * file lays them out and draws what is its own (the banner, the films, the tutorials, the panels, the makers).
- */
+/** The Community home, tutorials and creator profiles. */
 import * as React from 'react';
 import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Newspaper, Paintbrush, Pause, Play, Plus, Puzzle, Shapes, Share2, Sparkles, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
@@ -21,16 +12,18 @@ import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
 import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
-import type { Example } from '@/lib/project-sources';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
-import { cached, readCached, setCached } from '@/lib/community-cache';
+import { usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
+import { cached, readCached, setCached } from '@/lib/community-cache';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
 import { SidePageMenuButton, useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
+import { Shelf, ShelfCards } from './CommunityShelf';
+import { MakerPicture, WorkCount } from './WorkPage';
 import { BenchmarkPanel } from './ModelBenchmark';
 import { ReportButton, ReportDialog } from './ReportDialog';
 import { FilmCard as CommunityFilmCard } from './FilmCard';
@@ -38,24 +31,6 @@ import type { FilmExample } from '@/lib/film-pages';
 import styles from './CommunityHome.module.css';
 
 export interface HeroTile { key: string; label: string; picture: React.ReactNode; onOpen: () => void }
-export interface PanelPlugin { key: string; title: string; mark: React.ReactNode }
-
-/** A shelf's head: its name, the way to all of it in the name itself, a word after it. */
-export function Shelf({ title, note, all, children }: { title: string; note?: string | undefined; all?: (() => void) | undefined; children: React.ReactNode }) {
-  const t = useT();
-  /* as a community's home names its shelves: the name large, what it is beside it, the way to all of it at the right */
-  return (
-    <section className={styles.shelf} data-community-shelf={title}>
-      <header>
-        <h2>{title}</h2>
-        {note ? <p>{note}</p> : null}
-        {all ? <button type="button" className={styles.shelfAll} onClick={all}>{t('communityHome.seeAll')}<ChevronRight size={14} strokeWidth={2} aria-hidden /></button> : null}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 /** A colour of someone's own, the same every time: a hue from their name. */
 const hueOf = (name: string): number => {
   let hash = 0;
@@ -76,122 +51,147 @@ export function MakerMark({ name, size = 16 }: { name: string; size?: number }) 
   );
 }
 
-/** Whose it is, as a card's foot says it: their mark, their name, OpenFilm's tick. */
+/** A card's author, shown by their avatar and public display name. */
 export function Byline({ owner }: { owner?: string | undefined }) {
-  const t = useT();
+  const profile = usePublicMaker(owner ?? '');
   if (!owner) return null;
   return (
     <span className={styles.byline}>
-      <MakerMark name={owner} />
-      <span className={styles.ellipsis}>{makerName(owner)}</span>
-      {byOpenFilm(owner) ? <span title={t('communityHome.officialTitle')} className="inline-flex"><BadgeCheck size={12} strokeWidth={2} aria-label={t('communityHome.officialTitle')} className={styles.tick} /></span> : null}
+      <MakerPicture name={owner} size={16} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} />} />
+      <span className={styles.ellipsis}>{profile?.displayName || makerName(owner)}</span>
     </span>
   );
 }
 
-/** The week's banner: what it says at the left, the strip of pictures at the right, stepped by itself until stopped. */
+/** Each slide's words. All three sit in the banner at once, only the one shown seen, so the banner is as tall as the
+ *  longest of them whichever is shown, and changing slides never moves what is under it. */
+const HERO_COPY = [
+  { slide: 'discover', title: 'communityHome.heroTitle', text: 'communityHome.heroText' },
+  { slide: 'film', title: 'communityHome.heroFilmTitle', text: 'communityHome.heroFilmText' },
+  { slide: 'guides', title: 'communityHome.heroGuidesTitle', text: 'communityHome.heroGuidesText' },
+] as const;
+
+/** The home banner advances after the progress ring finishes a complete turn. */
 function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
   const t = useT();
   const [at, setAt] = React.useState(0);
   const [paused, setPaused] = React.useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const [hover, setHover] = React.useState(false);
-  const last = Math.max(0, tiles.length - 3);
+  const [hidden, setHidden] = React.useState(() => document.hidden);
   React.useEffect(() => {
-    if (paused || hover || last === 0) return undefined;
-    const timer = window.setInterval(() => setAt(i => (i >= last ? 0 : i + 1)), 4500);
-    return () => window.clearInterval(timer);
-  }, [paused, hover, last]);
-  const step = (by: number) => setAt(i => (i + by < 0 ? last : i + by > last ? 0 : i + by));
+    const update = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+
+  const film = tiles.find(tile => tile.key.startsWith('example:'));
+  const { articles } = useArticles();
+  const guides = (articles ?? []).slice(0, 3);
+  const slides: readonly ('discover' | 'film' | 'guides')[] = ['discover', ...(film ? ['film' as const] : []), ...(guides.length ? ['guides' as const] : [])];
+  const slide = slides[at % slides.length]!;
+  const step = (by: number) => setAt(i => (i + by + slides.length) % slides.length);
+  const tileButton = (tile: HeroTile) => (
+    <button key={tile.key} type="button" className={styles.heroTile} aria-label={tile.label} title={tile.label} onClick={tile.onOpen}>
+      <span className={styles.fill}>{tile.picture}</span>
+    </button>
+  );
   return (
-    <section className={styles.hero} aria-label={t('communityHome.heroEyebrow')} data-community-hero=""
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    <section className={styles.hero} aria-label={t('communityHome.heroEyebrow')} data-community-hero={slide}>
       <div className={styles.heroText}>
-        <span className={styles.eyebrow}>{t('communityHome.heroEyebrow')}</span>
-        <h1>{t('communityHome.heroTitle')}</h1>
-        <p>{t('communityHome.heroText')}</p>
-        {tiles.length > 3 ? (
-          <div className={styles.heroSteps}>
-            <button type="button" aria-label={t('communityHome.heroPrev')} title={t('communityHome.heroPrev')} onClick={() => step(-1)}><ArrowLeft size={14} strokeWidth={2} aria-hidden /></button>
-            <button type="button" aria-label={t('communityHome.heroNext')} title={t('communityHome.heroNext')} onClick={() => step(1)}><ArrowRight size={14} strokeWidth={2} aria-hidden /></button>
-            <button type="button" aria-label={t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause')} title={t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause')}
-              aria-pressed={paused} onClick={() => setPaused(p => !p)}>
-              {paused ? <Play size={12} fill="currentColor" aria-hidden /> : <Pause size={12} fill="currentColor" aria-hidden />}
-            </button>
-          </div>
-        ) : null}
-      </div>
-      <div className={styles.heroStrip}>
-        <div className={styles.heroTrack} style={{ transform: `translateX(calc(${-at} * (var(--tile) + 14px)))` }}>
-          {tiles.map(tile => (
-            <button key={tile.key} type="button" className={styles.heroTile} aria-label={tile.label} title={tile.label} onClick={tile.onOpen}>
-              <span className={styles.fill}>{tile.picture}</span>
-            </button>
+        <div className={styles.heroCopies} aria-live={paused ? 'polite' : 'off'}>
+          {HERO_COPY.map(copy => (
+            <div key={copy.slide} className={styles.heroCopy} data-shown={copy.slide === slide || undefined}>
+              <h1>{t(copy.title)}</h1>
+              <p>{t(copy.text)}</p>
+            </div>
           ))}
         </div>
+        <div className={styles.heroSteps}>
+          <button type="button" aria-label={t('communityHome.heroPrev')} title={t('communityHome.heroPrev')} onClick={() => step(-1)}><ArrowLeft size={15} aria-hidden /></button>
+          <button type="button" aria-label={t('communityHome.heroNext')} title={t('communityHome.heroNext')} onClick={() => step(1)}><ArrowRight size={15} aria-hidden /></button>
+          <button type="button" aria-label={t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause')} title={t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause')}
+            onClick={() => setPaused(p => !p)}>
+            <svg viewBox="0 0 32 32" className={styles.heroProgress} aria-hidden>
+              <circle key={slide} cx="16" cy="16" r="15" pathLength="1"
+                style={{ animationPlayState: paused || hidden ? 'paused' : 'running' }} onAnimationEnd={() => step(1)} />
+            </svg>
+            {paused ? <Play size={13} fill="currentColor" aria-hidden /> : <Pause size={14} aria-hidden />}
+          </button>
+        </div>
+      </div>
+      <div key={slide} className={styles.heroArt}>
+        {slide === 'discover' && tiles.length ? (
+          <div className={styles.heroMosaic}>{tiles.slice(0, 4).map(tileButton)}</div>
+        ) : slide === 'film' && film ? tileButton(film) : (
+          <div className={styles.heroGuides}>{guides.map(article => (
+            <ArticleCard key={`${article.owner}/${article.name}`} article={article} compact />
+          ))}</div>
+        )}
       </div>
     </section>
   );
 }
 
-/** How long a film is, as m:ss. */
-const lengthOf = (seconds: number | null): string | null => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : null);
+export function CreatorSearchCaption({ name }: { name: string }) {
+  const t = useT();
+  const language = useLanguage();
+  const followers = usePublicMaker(name)?.followers;
+  return <>@{name}{followers == null ? null : ` · ${t('communityHome.followersMany').replace('{n}', compact(followers, language))}`}</>;
+}
 
-/** An example film: its poster large, its preview playing over it while pointed at; its name and whose it is under it. */
-export function FilmCard({ film, kind, onOpen }: { film: Example; kind: string; onOpen: () => void }) {
-  const [hover, setHover] = React.useState(false);
-  const length = lengthOf(film.duration);
+/** A compact result that identifies a creator by name and account. */
+export function CreatorCard({ name, identity, onOpen }: { name: string; identity?: { name: string; displayName: string; avatar: string | null }; onOpen: () => void }) {
+  const fetched = usePublicMaker(identity ? '' : name);
+  const profile = identity ?? fetched;
+  const handle = profile?.name ?? name;
   return (
-    <button type="button" className={styles.film} onClick={onOpen} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      data-community-example={film.id} title={film.description || undefined}>
-      <span className={styles.filmFrame}>
-        <span className={styles.art}>
-          {film.poster ? <img src={film.poster} alt="" loading="lazy" draggable={false} /> : null}
-          {hover && film.video ? <video src={film.video} autoPlay muted loop playsInline /> : null}
-        </span>
-        {length ? <span className={styles.length}>{length}</span> : null}
-      </span>
-      <span className={styles.caption}>
-        <span className={styles.title}>{film.title}</span>
-        <span className={styles.meta}><Byline owner={film.owner} /><span aria-hidden>·</span><span className={styles.ellipsis}>{kind}</span></span>
+    <button type="button" className={styles.creator} data-community-creator={handle} onClick={onOpen}>
+      <MakerPicture name={handle} size={40} avatar={profile?.avatar ?? null} fallback={<MakerMark name={handle} size={40} />} />
+      <span className={styles.creatorIdentity}>
+        <span className={`${styles.creatorName} ${styles.ellipsis}`}>{profile?.displayName || makerName(handle)}</span>
+        <span className={styles.creatorHandle}><CreatorSearchCaption name={handle} /></span>
       </span>
     </button>
   );
 }
 
-/** Someone who shares their work: their mark large, their name, how many things of theirs are here, the way to them. */
-export function CreatorCard({ name, count, onOpen }: { name: string; count: number; onOpen: () => void }) {
+/** The homepage recommendation shows a creator's public identity and catalog totals. */
+function FeaturedCreatorCard({ name, count }: { name: string; count: number }) {
   const t = useT();
+  const language = useLanguage();
+  const profile = usePublicMaker(name);
+  const handle = profile?.name ?? name;
+  const followers = profile?.followers;
   return (
-    <div className={styles.creator} data-community-creator={name} style={{ '--hue': hueOf(name) } as React.CSSProperties}>
-      <span className={styles.creatorBanner} style={backgroundCss(backgroundOf(name))} aria-hidden />
-      <span className={styles.creatorMark}><MakerMark name={name} size={52} /></span>
-      <span className={styles.creatorName}>{makerName(name)}{byOpenFilm(name) ? <span title={t('communityHome.officialTitle')} className="inline-flex"><BadgeCheck size={13} strokeWidth={2} aria-label={t('communityHome.officialTitle')} className={styles.tick} /></span> : null}</span>
-      {count ? <span className={styles.creatorCount}>{t('communityHome.creatorWorks').replace('{n}', count.toLocaleString())}</span> : null}
-      <button type="button" className={styles.ghost} onClick={onOpen}>{t('communityHome.creatorOpen')}</button>
-    </div>
+    <button type="button" className={`${styles.creator} ${styles.featuredCreator}`} data-community-creator={handle}
+      onClick={() => showPluginsLine(`author:${handle}`)}>
+      <span className={styles.creatorBanner} style={backgroundCss(backgroundOf(handle, profile?.banner))} aria-hidden />
+      <span className={styles.creatorAvatar}>
+        <MakerPicture name={handle} size={50} avatar={profile?.avatar ?? null} fallback={<MakerMark name={handle} size={50} />} />
+      </span>
+      <span className={`${styles.creatorName} ${styles.ellipsis}`}>{profile?.displayName || makerName(handle)}</span>
+      <span className={styles.creatorStats}>
+        <span>{t('communityHome.followersMany').replace('{n}', followers == null ? '—' : compact(followers, language))}</span>
+        <span aria-hidden>·</span>
+        <span>{t(count === 1 ? 'communityHome.searchWorksOne' : 'communityHome.creatorWorks').replace('{n}', compact(count, language))}</span>
+      </span>
+    </button>
   );
 }
 
-/** The three large panels: the library's things (some of its stickers), music and sound (one track), the editors. */
-function CategoryPanels({ stickers, track, plugins, onAssets, onMusic, onPlugins }: {
-  stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null; plugins: readonly PanelPlugin[];
-  onAssets: () => void; onMusic: () => void; onPlugins: () => void;
-}) {
+function AssetPanels({ stickers, track }: { stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null }) {
   const t = useT();
   const half = Math.ceil(stickers.length / 2);
   return (
     <div className={styles.panels}>
-      <button type="button" className={`${styles.panel} ${styles.panelAssets}`} onClick={onAssets}>
+      <button type="button" className={`${styles.panel} ${styles.panelAssets}`} onClick={() => showPluginsLine('assets')}>
         <span className={styles.panelTitle}>{t('communityHome.catAssets')}</span>
-        <span className={styles.panelNote}>{t('communityHome.catAssetsNote')}</span>
-        <span className={styles.stickers} aria-hidden>
+        {stickers.length ? <span className={styles.stickers} aria-hidden>
           <span>{stickers.slice(0, half).map((s, i) => <span key={i} className={styles.sticker}>{s}</span>)}</span>
           <span>{stickers.slice(half).map((s, i) => <span key={i} className={styles.sticker}>{s}</span>)}</span>
-        </span>
+        </span> : <Shapes size={64} strokeWidth={1.2} className={styles.assetFallback} aria-hidden />}
       </button>
-      <button type="button" className={`${styles.panel} ${styles.panelMusic}`} onClick={onMusic}>
+      <button type="button" className={`${styles.panel} ${styles.panelMusic}`} onClick={() => showPluginsLine('kind:music')}>
         <span className={styles.panelTitle}>{t('communityHome.catMusic')}</span>
-        <span className={styles.panelNote}>{t('communityHome.catMusicNote')}</span>
         <span className={styles.trackBack} aria-hidden />
         <span className={styles.track} aria-hidden>
           <span className={styles.trackHead}>
@@ -199,14 +199,6 @@ function CategoryPanels({ stickers, track, plugins, onAssets, onMusic, onPlugins
             <span><b>{track?.title ?? t('communityHome.music')}</b><small>{track?.by ?? 'OpenFilm'}</small></span>
           </span>
           <span className={styles.wave}>{WAVE.map((h, i) => <i key={i} style={{ height: h }} data-played={i < 12 || undefined} />)}</span>
-        </span>
-      </button>
-      <button type="button" className={`${styles.panel} ${styles.panelPlugins}`} onClick={onPlugins}>
-        <span className={styles.panelTitle}>{t('communityHome.catPlugins')}</span>
-        <span className={styles.panelNote}>{t('communityHome.catPluginsNote')}</span>
-        <span className={styles.pills} aria-hidden>
-          <span>{plugins.slice(0, 3).map(p => <span key={p.key} className={styles.pill}>{p.mark}{p.title}</span>)}</span>
-          <span>{plugins.slice(3, 6).map(p => <span key={p.key} className={styles.pill}>{p.mark}{p.title}</span>)}</span>
         </span>
       </button>
     </div>
@@ -227,73 +219,45 @@ function PublishBand({ onPublish }: { onPublish: () => void }) {
   );
 }
 
-export function CommunityHome({ searching, status, heroTiles, films, filmKind, onFilm, onFilms, picked, skills, onSkills, plugins, onPlugins,
-  packs, onPacks, stickers, track, panelPlugins, onAssets, onMusic, makers, onMaker, onMakers, onTutorials, onBenchmark, onPublish, results }: {
-  /** words were typed in the search: what matches, without the banner and the panels */
-  searching: boolean;
-  status?: React.ReactNode;
-  heroTiles: readonly HeroTile[];
-  films: readonly Example[]; filmKind: (film: Example) => string; onFilm: (film: Example) => void; onFilms: () => void;
-  /** the shelves a maintainer picked, each its name, its word and its cards */
-  picked: ReadonlyArray<{ id: string; title: string; note?: string | undefined; cards: React.ReactNode[] }>;
-  skills: readonly React.ReactNode[]; onSkills: () => void;
-  plugins: readonly React.ReactNode[]; onPlugins: () => void;
-  /** packs of assets to get (templates first), as cards */
-  packs: readonly React.ReactNode[]; onPacks: () => void;
-  stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null; panelPlugins: readonly PanelPlugin[];
-  onAssets: () => void; onMusic: () => void;
-  makers: ReadonlyArray<{ name: string; count: number }>; onMaker: (name: string) => void; onMakers: () => void;
-  onTutorials: () => void; onBenchmark: () => void; onPublish: () => void;
-  /** anything else that matched the words typed (packs, things of the library) */
-  results?: React.ReactNode;
+export function CommunityHome({ status, heroTiles, films, plugins, skills, stickers, track, makers }: {
+  status: React.ReactNode; heroTiles: readonly HeroTile[]; films: readonly React.ReactNode[];
+  plugins: readonly React.ReactNode[]; skills: readonly React.ReactNode[];
+  stickers: readonly React.ReactNode[]; track: { title: string; by: string } | null;
+  makers: ReadonlyArray<{ name: string; count: number }>;
 }) {
   const t = useT();
   const lead = useSidePageLead();
   return (
     <div className={styles.page} data-community-scroll="" data-community-home="">
       <div className={styles.column}>
-        {!searching && heroTiles.length ? <Hero tiles={heroTiles} /> : null}
+        <Hero tiles={heroTiles} />
         {lead}
         {status}
-        {/* what a maintainer picked first (the Community's featured.json), then the films, as a community's home opens
-            on its makers' work */}
-        {picked.map(shelf => (
-          <Shelf key={shelf.id} title={shelf.title} note={shelf.note}>
-            <div className={styles.gridCards} data-featured-shelf={shelf.id}>{shelf.cards}</div>
-          </Shelf>
-        ))}
-        {films.length ? (
-          <Shelf title={t('communityHome.films')} all={onFilms}>
-            <div className={styles.gridFilms}>{films.map(film => <FilmCard key={film.id} film={film} kind={filmKind(film)} onOpen={() => onFilm(film)} />)}</div>
-          </Shelf>
-        ) : null}
-        {/* plugins of every kind (editors, connectors, service providers, models) and skills: rows, as Figma lists them */}
-        {plugins.length ? <Shelf title={t('assetDrawer.tab_plugins')} note={t('communityHome.pluginsNote')} all={onPlugins}><div className={styles.gridRows}>{plugins}</div></Shelf> : null}
-        {skills.length ? <Shelf title={t('assetDrawer.tab_skills')} note={t('communityHome.skillsNote')} all={onSkills}><div className={styles.gridRows}>{skills}</div></Shelf> : null}
-        {/* the Community's articles: one row of them (the Articles place has all) */}
-        {!searching ? <HomeArticles onAll={onTutorials} /> : null}
-        {packs.length ? <Shelf title={t('communityHome.assets')} note={t('communityHome.assetsNote')} all={onPacks}><div className={styles.gridCards}>{packs}</div></Shelf> : null}
-        {results}
-        {!searching ? (
-          <Shelf title={t('communityHome.featuredCategories')}>
-            <CategoryPanels stickers={stickers} track={track} plugins={panelPlugins} onAssets={onAssets} onMusic={onMusic} onPlugins={onPlugins} />
-          </Shelf>
-        ) : null}
-        {!searching && makers.length ? (
-          <Shelf title={t('communityHome.creators')} all={onMakers}>
-            <div className={styles.gridCreators}>{makers.map(m => <CreatorCard key={m.name} name={m.name} count={m.count} onOpen={() => onMaker(m.name)} />)}</div>
-          </Shelf>
-        ) : null}
-        {/* the model leaderboard last, as its chip is */}
-        {!searching ? <BenchmarkPanel top={6} onAll={onBenchmark} /> : null}
-        {!searching ? <PublishBand onPublish={onPublish} /> : null}
+        <HomeArticles />
+        <Shelf title={t('communityHome.films')} all={() => showPluginsLine('examples')}>
+          <ShelfCards grid={styles.gridFilms} cards={films} />
+        </Shelf>
+        <Shelf title={t('assetDrawer.tab_plugins')} all={() => showPluginsLine('plugins')}>
+          <ShelfCards grid={styles.gridRows} cards={plugins} />
+        </Shelf>
+        <Shelf title={t('assetDrawer.tab_skills')} all={() => showPluginsLine('skills')}>
+          <ShelfCards grid={styles.gridRows} cards={skills} />
+        </Shelf>
+        <Shelf title={t('communityHome.assets')} all={() => showPluginsLine('assets')}>
+          <AssetPanels stickers={stickers} track={track} />
+        </Shelf>
+        <Shelf title={t('communityHome.creators')} all={() => showPluginsLine('creators')}>
+          <ShelfCards grid={styles.gridCreators} cards={makers.slice(0, 6).map(m => <FeaturedCreatorCard key={m.name} {...m} />)} />
+        </Shelf>
+        <BenchmarkPanel top={6} onAll={() => showPluginsLine('benchmark')} />
+        <PublishBand onPublish={() => showPluginsLine('publish')} />
       </div>
     </div>
   );
 }
 
 /** The home's row of articles: the most liked, newest first among equals, four across (library/ArticlesPage's cards). */
-function HomeArticles({ onAll }: { onAll: () => void }) {
+function HomeArticles() {
   const t = useT();
   const social = useSocial();
   const { articles } = useArticles();
@@ -301,7 +265,7 @@ function HomeArticles({ onAll }: { onAll: () => void }) {
   const likes = (a: CommunityTutorial) => social.counts[articleEntry(a)]?.likes ?? 0;
   const shown = [...articles].sort((a, b) => likes(b) - likes(a) || (b.at ?? '').localeCompare(a.at ?? '')).slice(0, 4);
   return (
-    <Shelf title={t('communityHome.tutorials')} note={t('communityHome.tutorialsShort')} all={onAll}>
+    <Shelf title={t('communityHome.tutorials')} all={() => showPluginsLine('tutorials')}>
       <div className={styles.gridTutorialsRow}>{shown.map((a) => <ArticleCard key={`${a.owner}/${a.name}`} article={a} />)}</div>
     </Shelf>
   );
@@ -325,7 +289,7 @@ export function CreatorsPage({ makers, onMaker }: { makers: ReadonlyArray<{ name
     <div className={styles.page} data-community-scroll="" data-community-creators="">
       <div className={styles.column}>
         <CommunityPageHead title={t('communityHome.creators')} note={t('communityHome.creatorsNote')} />
-        <div className={styles.gridCreators}>{makers.map(m => <CreatorCard key={m.name} name={m.name} count={m.count} onOpen={() => onMaker(m.name)} />)}</div>
+        <div className={styles.gridCreators}>{makers.map(m => <CreatorCard key={m.name} name={m.name} onOpen={() => onMaker(m.name)} />)}</div>
       </div>
     </div>
   );
@@ -446,8 +410,10 @@ function WorkStats({ resource }: { resource: CreatorResource }) {
   );
   return (
     <span className={styles.stats}>
-      {stat('likes', Heart, counted?.likes ?? 0, 'communityHome.statLikesTip', liked)}
-      {resource.users !== undefined ? stat('gets', UserRound, resource.users ?? 0, 'communityHome.statGetsTip')
+      {resource.kind === 'plugins' && !resource.entry ? <WorkCount kind="likes" value={null} />
+        : stat('likes', Heart, counted?.likes ?? 0, 'communityHome.statLikesTip', liked)}
+      {resource.kind === 'plugins' ? <WorkCount kind="installs" value={resource.users ?? null} />
+        : resource.users !== undefined ? stat('gets', UserRound, resource.users ?? 0, 'communityHome.statGetsTip')
         : stat('comments', MessageCircle, counted?.comments ?? 0, 'communityHome.statCommentsTip')}
     </span>
   );
@@ -599,7 +565,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
           </BackgroundView>
           <div className={styles.profileBar}>
             <span className={styles.profilePicture}>
-              {profile?.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={name} size={128} />}
+              <MakerPicture name={name} size={128} avatar={profile?.avatar ?? null} fallback={<MakerMark name={name} size={128} />} />
             </span>
             {profile || official ? (
               <div className={styles.makerActions}>
@@ -621,7 +587,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
         <header className={styles.profileWho} aria-label={shownName}>
           <h1 className={styles.makerName}>{shownName}{official ? <VerifiedTick size={22} className={styles.makerTick} /> : null}</h1>
           <p className={styles.profileHandle}>
-            {profile || official ? <span data-creator-handle>@{name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
+            {profile || official ? <span data-creator-handle>@{profile?.name ?? name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
             {profile?.pronouns ? <span>{profile.pronouns}</span> : null}
           </p>
           {bio ? <p className={styles.profileBio} data-creator-bio="">{bio}</p> : own && profile ? (

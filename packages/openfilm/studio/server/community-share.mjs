@@ -167,15 +167,15 @@ const PROFILE_MAX_AGE_MS = 60_000;
 /**
  * Anyone's page in the Community, or null when no account has that name (a GitHub author's name has none). Kept a
  * minute; a service that cannot be reached answers null and is asked again.
- * @param {string} asked its name, in any case @param {Options & { now?: number }} [o] @returns {Promise<Profile | null>}
+ * @param {string} asked its name, in any case @param {Options & { now?: number, timeoutMs?: number }} [o] @returns {Promise<Profile | null>}
  */
-export async function publicProfile(asked, { fetch: get, now = Date.now() } = {}) {
+export async function publicProfile(asked, { fetch: get, now = Date.now(), timeoutMs = 5000 } = {}) {
   const name = makerName(asked);
   if (!MAKER.test(name)) return null;
   const kept = publicProfiles.get(name);
   if (kept && now - kept.at < PROFILE_MAX_AGE_MS) return kept.profile;
   try {
-    const { profile } = await ask('GET', `/v1/community/profiles/${name}`, { fetch: get, timeoutMs: 5000 });
+    const { profile } = await ask('GET', `/v1/community/profiles/${name}`, { fetch: get, timeoutMs });
     publicProfiles.set(name, { at: now, profile: profile ?? null });
     return profile ?? null;
   } catch (e) {

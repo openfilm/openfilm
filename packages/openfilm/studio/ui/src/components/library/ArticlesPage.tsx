@@ -39,17 +39,18 @@ function Likes({ entry }: { entry: string }) {
   return <span className={styles.likes}><Heart size={13} strokeWidth={2} fill={social.liked.has(entry) ? 'currentColor' : 'none'} aria-hidden />{likes.toLocaleString()}</span>;
 }
 
-/** An article as a card: its cover, its sort and how long, its title (two lines at most), whose, its likes. */
-export function ArticleCard({ article }: { article: CommunityTutorial }) {
+/** An article as a card: its cover, its sort and how long, its title (two lines at most), whose, its likes. `compact`
+ *  (the home's banner): its cover, no taller than `--cover-max` lets it be, and its title on one line. */
+export function ArticleCard({ article, compact = false }: { article: CommunityTutorial; compact?: boolean }) {
   const language = useLanguage();
   const t = useT();
   const typeName = useTypeName();
   return (
-    <button type="button" className={styles.card} onClick={() => open(article)} data-community-article-card={articleSub(article)}>
+    <button type="button" className={styles.card} onClick={() => open(article)} data-community-article-card={articleSub(article)} data-compact={compact || undefined}>
       <span className={styles.cover}><img src={tutorialsApi.cover(article)} alt="" loading="lazy" draggable={false} /></span>
-      <span className={styles.kicker} data-type={article.type}><b>{typeName(article.type)}</b><span>{t('articles.minutes').replace('{n}', String(articleMinutes(article.length, article.language)))}</span></span>
+      {compact ? null : <span className={styles.kicker} data-type={article.type}><b>{typeName(article.type)}</b><span>{t('articles.minutes').replace('{n}', String(articleMinutes(article.length, article.language)))}</span></span>}
       <span className={styles.cardTitle}>{articleTitle(article, language)}</span>
-      <span className={styles.meta}><ArticleBy owner={article.owner} /><Likes entry={articleEntry(article)} /></span>
+      {compact ? null : <span className={styles.meta}><ArticleBy owner={article.owner} /><Likes entry={articleEntry(article)} /></span>}
     </button>
   );
 }

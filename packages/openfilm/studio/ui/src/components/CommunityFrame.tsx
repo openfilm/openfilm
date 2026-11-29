@@ -20,9 +20,6 @@ import { usePart } from '@/studio/parts';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { requireAccount } from '@/lib/sign-in-gate';
 
-/** The search's key (components/PluginsWindow), as the system writes it. */
-const SEARCH_SHORTCUT = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘F' : 'Ctrl F';
-
 /** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), or a rule between groups (a group's name is drawn as a rule too). */
 export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void; /** its own kinds, a menu beside it */ submenu?: readonly CommunityMenuItem[] } | { heading: string } | { rule: true };
 
@@ -79,7 +76,7 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
         </nav>
         <span className="side-page-fill" />
         {bare ? null : <>
-          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} shortcut={SEARCH_SHORTCUT} {...(search.inputRef ? { inputRef: search.inputRef } : {})}
+          <SidePageSearch value={search.value} onChange={search.onChange} placeholder={search.placeholder} maxLength={120} {...(search.inputRef ? { inputRef: search.inputRef } : {})}
             {...(search.onKeyDown ? { onKeyDown: search.onKeyDown } : {})} {...(search.onFocus ? { onFocus: search.onFocus } : {})} />
           {canPublish ? <PublishMenu label={publishLabel} items={publishMenu} /> : null}
         </>}
@@ -124,20 +121,23 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
 }
 
 /** A community menu's lines as the app's menus are drawn (ContextMenu, globals.css .of-menu): a group's name is a rule. */
-const menuEntries = (items: readonly CommunityMenuItem[]): ContextMenuEntry[] => items.map((item, i) => ('rule' in item || 'heading' in item
+const menuEntries = (items: readonly CommunityMenuItem[], withNotes = true): ContextMenuEntry[] => items.map((item, i) => ('rule' in item || 'heading' in item
   ? { id: `rule-${i}`, separator: true as const }
   : {
-    id: item.id, label: item.badge ? `${item.label}  ${item.badge}` : item.label, ...(item.icon ? { icon: item.icon } : {}), ...(item.note ? { note: item.note } : {}),
-    ...(item.submenu ? { submenu: menuEntries(item.submenu) } : {}), onSelect: item.onPick,
+    id: item.id, label: item.badge ? `${item.label}  ${item.badge}` : item.label, ...(item.icon ? { icon: item.icon } : {}), ...(withNotes && item.note ? { note: item.note } : {}),
+    ...(item.submenu ? { submenu: menuEntries(item.submenu, withNotes) } : {}), onSelect: item.onPick,
   }));
 
 /**
- * Publish, as a studio's Create: a menu of what to publish, each with its mark and what it is, drawn as every menu of
- * the app is (ContextMenu). `wide`: the creator studio's, the width of its side, its menu under it.
+ * The title bar uses single-line actions. The creator studio's wider button also offers an explanation of each kind.
  */
 export function PublishMenu({ label, items, wide = false }: { label: string; items: readonly CommunityMenuItem[]; wide?: boolean }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = React.useState<{ x: number; y: number; flipTo: number } | null>(null);
+  const close = (escape?: KeyboardEvent) => {
+    setAt(null);
+    if (escape) trigger.current?.focus({ preventScroll: true });
+  };
   return (
     <div className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
       <button ref={trigger} type="button" className={wide ? styles.publishWideButton : 'side-page-primary'} data-community-publish aria-haspopup="menu" aria-expanded={Boolean(at)}
@@ -145,11 +145,12 @@ export function PublishMenu({ label, items, wide = false }: { label: string; ite
           /* publishing is the account's: no one signed in, signing in is asked first, the menu opening once they are */
           if (!at && !requireAccount('publish', () => trigger.current?.click())) return;
           const box = event.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6 });
+          setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6, flipTo: box.top - 6 });
         }}>
-        <Upload size={wide ? 15 : 14} strokeWidth={2} aria-hidden />{label}<ChevronDown size={12} strokeWidth={2.2} aria-hidden />
+        <Upload size={wide ? 15 : 14} strokeWidth={2} aria-hidden />{label}{wide ? <ChevronDown size={12} strokeWidth={2.2} aria-hidden /> : null}
       </button>
-      {at ? <ContextMenu x={at.x} y={at.y} align={wide ? 'start' : 'end'} trigger={trigger} items={menuEntries(items)} onClose={() => setAt(null)} /> : null}
+      {at ? <ContextMenu x={at.x} y={at.y} flipTo={at.flipTo} align={wide ? 'start' : 'end'} trigger={trigger}
+        className={wide ? '' : styles.publishMenu} items={menuEntries(items, wide)} onClose={close} /> : null}
     </div>
   );
 }
@@ -164,7 +165,7 @@ function ChipMenu({ chip, open, onOpen }: { chip: CommunityChip; open: boolean; 
       <button ref={trigger} type="button" className={styles.chip} data-on={chip.on || undefined} data-open={open || undefined} data-side-page-place={chip.id}
         aria-haspopup="menu" aria-expanded={open}
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setAt({ x: box.left, y: box.bottom + 6 }); onOpen(!open); }}>
-        {chip.icon}{chip.label}<ChevronDown size={13} strokeWidth={2} className={styles.chev} aria-hidden />
+        {chip.icon}{chip.label}<ChevronDown size={12} strokeWidth={2} className={styles.chev} aria-hidden />
       </button>
       {open && at ? <ContextMenu x={at.x} y={at.y} trigger={trigger} items={menuEntries(chip.menu!)} onClose={() => onOpen(false)} /> : null}
     </>

@@ -66,6 +66,7 @@ export function ContextMenu({
   items: given,
   onClose,
   dense = false,
+  className = '',
   canvas = false,
   align = 'start',
   flipTo,
@@ -82,6 +83,8 @@ export function ContextMenu({
    * popup menu's (globals.css .of-menu), as every menu's are.
    */
   dense?: boolean;
+  /** Optional styling for the root menu surface. */
+  className?: string;
   /** Opened on the canvas. Drawn as every popup menu is (globals.css .of-menu); kept so callers need not change. */
   canvas?: boolean;
   /** 'end': its right edge at `x` (a "⋯" at the right of a card); see menuPosition. */
@@ -139,7 +142,7 @@ export function ContextMenu({
       flipTo,
     });
     setPos({ left: at.left, top: at.top });
-  }, [x, y, items, align, flipTo]);
+  }, [x, y, items, align, flipTo, className, dense]);
   /* Pull focus in so arrow keys and the lines' letters drive this menu rather than the timeline underneath: once it is
      shown, for an element still hidden (until measured, above) cannot take focus. */
   const shown = pos !== null;
@@ -300,7 +303,7 @@ export function ContextMenu({
         {...(activeId ? { 'aria-activedescendant': activeId } : {})}
         onKeyDown={onKeyDown}
         /* above every dialog it can be opened in (the Projects window is z-10050); taller than the window, it scrolls */
-        className={`of-menu fixed z-[10060] overflow-y-auto overflow-x-hidden outline-none ${dense ? 'min-w-[136px]' : 'min-w-[165px]'}`}
+        className={`of-menu fixed z-[10060] overflow-y-auto overflow-x-hidden outline-none ${dense ? 'min-w-[136px]' : 'min-w-[165px]'} ${className}`}
         style={{
           left: pos?.left ?? x,
           top: pos?.top ?? y,

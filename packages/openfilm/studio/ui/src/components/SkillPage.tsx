@@ -12,7 +12,7 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
 import {
-  AudioLines, BadgeCheck, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, Heart, ImagePlus, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, ShieldCheck, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
+  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, Heart, ImagePlus, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
@@ -28,7 +28,7 @@ import { CommentsSection } from './library/CommunitySocial';
 import { useMyName } from '@/lib/community-profiles';
 import { skillEntry, useSocial } from '@/lib/community-social';
 import { ReportDialog } from './library/ReportDialog';
-import { compactCount, HostList, InstructionsPaper, MediaGallery, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
+import { compactCount, HostList, InstructionsPaper, MediaGallery, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
 import { MakerMark } from './library/CommunityHome';
 import type { ContextMenuEntry } from './ContextMenu';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -260,7 +260,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const likes = entry ? social.counts[entry]?.likes ?? 0 : 0;
   const maker = communityOf(skill) || skill.source === 'official'
     ? <WorkMaker name={skill.source === 'official' && !communityOf(skill) ? 'openfilm' : ownerOf(skill)} {...(communityOf(skill) ? { shown: makerOf(skill) } : {})} mark={<MakerMark name={skill.source === 'official' && !communityOf(skill) ? 'openfilm' : ownerOf(skill)} size={24} />}
-        {...(onAuthor && communityOf(skill) ? { onOpen: () => onAuthor(ownerOf(skill)) } : {})} after={communityOf(skill) ? <TrustMark skill={skill} /> : null} />
+        {...(onAuthor && communityOf(skill) ? { onOpen: () => onAuthor(ownerOf(skill)) } : {})} after={<TrustMark skill={skill} />} />
     : <span className="text-[14px] text-[var(--text-muted)]">{t(group)}</span>;
   const sorted = sortDetails(details ?? undefined);
   const steps = [...(installed ? [t(!plugin ? 'assetDrawer.howSkill' : skill.tab ? 'assetDrawer.howTab' : 'assetDrawer.howWorkbench')] : []), ...sorted.how];
@@ -274,8 +274,10 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
         title: words.title,
         facts: [
           { key: 'kind', icon: plugin ? Blocks : ScrollText, text: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
-          entry && likes ? { key: 'likes', icon: Heart, text: compactCount(likes, lang) } : null,
-          installsText ? { key: 'users', icon: User, text: installsText } : null,
+          plugin ? { key: 'likes', text: <WorkCount kind="likes" value={entry && !skill.from ? likes : null} /> }
+            : entry && likes ? { key: 'likes', icon: Heart, text: compactCount(likes, lang) } : null,
+          plugin ? { key: 'users', text: <WorkCount kind="installs" value={installs} /> }
+            : installsText ? { key: 'users', icon: User, text: installsText } : null,
         ],
         maker, actions, status, notice: hasNotice ? notice : undefined,
       }}
@@ -292,8 +294,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
           <SideBlock title={t('work.details')} data="details">
             <SideRows rows={[
               { key: 'kind', icon: CATEGORY_MARKS[categoryOfSkill(skill)] ?? Wand2, text: t(`assetDrawer.skillCat_${categoryOfSkill(skill)}`), note: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
-              skill.source === 'official' && !communityOf(skill) ? { key: 'trust', icon: BadgeCheck, text: t('work.byOpenFilm') }
-                : communityOf(skill) ? { key: 'trust', icon: skill.from ? ShieldAlert : ShieldCheck, text: t(skill.from ? 'work.unreviewed' : 'work.reviewed'), note: skill.from ? hostOf(skill.from) : t('work.reviewedNote') } : null,
+              skill.from ? { key: 'trust', icon: ShieldAlert, text: t('work.unreviewed'), note: hostOf(skill.from) } : null,
               !skill.core ? { key: 'scripts', icon: SquareTerminal, text: skill.scripts ? t(skill.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(skill.scripts)) : t('assetDrawer.factScriptsNone') } : null,
               skill.surface ? { key: 'network', icon: Globe, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
                 ...(hosts.length ? { more: <HostList hosts={hosts} />, note: inLanguage(skill.network?.why, lang) ?? undefined } : {}) } : null,
@@ -555,12 +556,11 @@ export const hostOf = (address: string) => { try { return new URL(address).host;
  */
 export function TrustMark({ skill }: { skill: SkillEntry }) {
   const t = useT();
-  if (skill.source !== 'official' || skill.core) return null;
-  const [word, tone] = ownerOf(skill) === 'openfilm' ? [t('gallery.trustOfficial'), 'var(--accent)']
-    : skill.from ? [`${t('gallery.trustUnreviewed')} · ${hostOf(skill.from)}`, 'var(--warn)'] : [t('gallery.trustReviewed'), 'var(--ok)'];
+  if (!skill.from || skill.source !== 'official' || skill.core) return null;
   return (
-    <span className="inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11.5px] font-medium"
-      style={{ color: tone, background: `color-mix(in srgb, ${tone} 14%, transparent)` }}>{word}</span>
+    <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-2 text-[11.5px] font-medium text-[var(--warn)]">
+      {t('gallery.trustUnreviewed')} · {hostOf(skill.from)}
+    </span>
   );
 }
 

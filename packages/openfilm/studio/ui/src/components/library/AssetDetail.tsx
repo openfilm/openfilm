@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, BadgeCheck, Check, ChevronLeft, ChevronRight, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
 import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
@@ -79,7 +79,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
           <h2 className={styles.title}>{name}</h2>
           {by ? (
             <button type="button" className={styles.maker} disabled={!onAuthor} onClick={() => onAuthor?.(by)}>
-              <MakerPicture name={by} size={28} fallback={<MakerMark name={by} size={28} />} /><span>{makerName(by)}</span>{byOpenFilm(by) ? <BadgeCheck size={14} strokeWidth={2} className={styles.tick} aria-hidden /> : null}
+              <MakerPicture name={by} size={28} fallback={<MakerMark name={by} size={28} />} /><span>{makerName(by)}</span>
             </button>
           ) : null}
           {pack ? (

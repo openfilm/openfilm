@@ -7,12 +7,12 @@
  * Used by SkillPage (skills, others' plugins), PluginsPane (OpenFilm's plugins, packs) and ExamplesGallery (films).
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Link2, Play, ScrollText, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Link2, Play, ScrollText, UserRound, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
 import { usePublicMaker } from '@/lib/community-profiles';
-import { byOpenFilm, makerName } from '@/lib/library';
+import { makerName } from '@/lib/library';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { useSocialSaid } from './CommunitySocial';
 import { useToast, Toast } from '../Toast';
@@ -163,6 +163,23 @@ export function compactCount(n: number, language?: string): string {
   return new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 }
 
+/** Read-only count for cards and details, with its unit available on hover and to assistive technology. */
+export function WorkCount({ kind, value }: { kind: 'likes' | 'installs'; value: number | null }) {
+  const t = useT();
+  const language = useLanguage();
+  const likes = kind === 'likes';
+  const label = value === null
+    ? t(likes ? 'communityHome.statLikesUnavailable' : 'communityHome.statInstallsUnavailable')
+    : t(likes ? 'communityHome.statLikesTip' : 'assetDrawer.installs').replace('{n}', value.toLocaleString(language));
+  const Icon = likes ? Heart : UserRound;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums" role="img" aria-label={label}
+      title={label} data-work-count={kind}>
+      <Icon size={12} strokeWidth={1.8} aria-hidden />{value === null ? '—' : compactCount(value, language)}
+    </span>
+  );
+}
+
 /** Someone's picture: their own when their Community page has one, else their mark (`fallback`). */
 export function MakerPicture({ name, size = 24, avatar, fallback }: { name: string; size?: number; avatar?: string | null; fallback: React.ReactNode }) {
   const maker = usePublicMaker(avatar === undefined ? name : '');
@@ -172,17 +189,16 @@ export function MakerPicture({ name, size = 24, avatar, fallback }: { name: stri
   return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} className="shrink-0 rounded-full bg-[var(--bg-field)] object-cover" style={{ width: size, height: size }} />;
 }
 
-/** Whose it is, under its name: their picture, their name (their page), OpenFilm's tick; `after`: how far it is vouched for. */
+/** The author and a link to their profile. */
 export function WorkMaker({ name, shown, mark, onOpen, after }: {
   name: string; /** their name as it is said (a GitHub owner's own capitals) */ shown?: string | undefined;
   mark: React.ReactNode; onOpen?: (() => void) | undefined; after?: React.ReactNode;
 }) {
-  const official = byOpenFilm(name);
+  const profile = usePublicMaker(name);
   const body = (
     <>
-      <MakerPicture name={name} size={24} fallback={mark} />
-      <span className="truncate">{shown ?? makerName(name)}</span>
-      {official ? <span aria-label="OpenFilm" className="grid h-[15px] w-[15px] shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent,#fff)]"><Check size={10} strokeWidth={3.2} aria-hidden /></span> : null}
+      <MakerPicture name={name} size={24} avatar={profile?.avatar ?? null} fallback={mark} />
+      <span className="truncate">{profile?.displayName || shown || makerName(name)}</span>
     </>
   );
   return (

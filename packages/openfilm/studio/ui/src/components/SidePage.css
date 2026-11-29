@@ -40,6 +40,12 @@
 :root[data-host-titlebar-inset='controls'] :is(.side-page-bar, [data-community-bar]) { padding-top: 1px; }
 /* in it, things at the chat bar's size: 26 px, as its buttons */
 .side-page-bar .side-page-search { flex-basis: 300px; height: 26px; margin-right: 4px; padding: 0 8px; border-radius: 6px; }
+.side-page-bar[data-community-bar] .side-page-search { flex-basis: clamp(238px, 24vw, 332px); height: 30px; gap: 8px; margin-right: 0; padding-inline: 10px; border-radius: 8px; }
+.side-page-bar[data-community-bar]:has([data-community-publish]) .side-page-search { margin-inline-end: 8px; }
+.side-page-bar[data-community-bar] .side-page-search:focus-within { border-color: var(--accent); background: var(--bg-field); }
+.side-page-bar[data-community-bar] .side-page-search input { font-size: 13px; }
+.side-page-bar[data-community-bar] .side-page-search-clear { margin-right: -3px; width: 22px; height: 22px; border-radius: 4px; background: none; }
+.side-page-bar[data-community-bar] .side-page-search-clear:hover { background: var(--bg-hover); }
 .side-page-bar .side-page-search input { font-size: 12px; }
 .side-page-bar .side-page-primary { gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 .side-page-bar .side-page-way > [aria-current] { font-weight: 500; }
@@ -108,7 +114,8 @@
 :is(.side-page-step, .side-page-way > button, .side-page-tool, .side-page-quiet, .side-page-primary, .side-page-split > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* rows of a list (plugins, connectors): two across in a wide window, as a community lists its plugins */
-[data-side-page-frame] .store-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 10px 40px; }
+[data-side-page-frame] .store-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px 40px; }
+[data-community-page] [data-store-row] [data-state-mark] { height: 22px; padding-inline: 7px; font-size: 11px; }
 [data-side-page-frame] .cover-grid { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px; }
 /* a shelf's one row (what does not fit is left out of it): four across where there is room, each a quarter of it */
 [data-side-page-frame] .\@container > :is(.cover-grid, .example-grid) { grid-template-columns: repeat(auto-fill, minmax(max(236px, calc((100% - 48px) / 4)), 1fr)); gap: 16px; }

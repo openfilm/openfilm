@@ -57,13 +57,13 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
   if (inPage) {
     const said = (
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14.5px] font-semibold tracking-[-0.005em]'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
+        <span className={`truncate ${cover ? 'text-[13px] font-medium' : 'text-[14px] leading-5 font-semibold'} ${dim ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}>{prefix ? <span className="font-normal text-[var(--text-muted)]">{prefix}/</span> : null}{title}</span>
         {badges}
       </div>
     );
     const line = by || meta ? (
-      <div className="flex min-w-0 items-center gap-1.5 text-[12px] leading-[17px] text-[var(--text-faint)]">
-        {by ? <span className="flex min-w-0 items-center truncate">{by}</span> : null}
+      <div className="flex min-w-0 items-center gap-2 text-[12px] leading-[18px] text-[var(--text-muted)]">
+        {by ? <span className="flex min-w-0 items-center truncate text-[var(--text)]">{by}</span> : null}
         {by && meta ? <span aria-hidden className="opacity-60">·</span> : null}
         {meta ? <span className="min-w-0 truncate tabular-nums">{meta}</span> : null}
       </div>
@@ -84,15 +84,15 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
       </div>
     );
     return (
-      <div {...opener(onOpen)} data-store-card={title}
-        className="group -mx-3 flex min-w-0 cursor-pointer items-start gap-4 rounded-[14px] px-3 py-4 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
-        <span className={`shrink-0 transition-transform duration-200 group-hover:scale-[1.04] [&>*]:!h-12 [&>*]:!w-12 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
+      <div {...opener(onOpen)} data-store-card={title} data-store-row=""
+        className="-mx-2.5 flex min-h-[78px] min-w-0 cursor-pointer items-start gap-3.5 rounded-[10px] px-2.5 py-2.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+        <span className={`shrink-0 [&>*]:!h-12 [&>*]:!w-12 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {said}
           {line}
-          {summary ? <p className="line-clamp-2 text-[13px] leading-[1.5] text-[var(--text-muted)]">{summary}</p> : null}
+          {summary ? <p className="line-clamp-2 text-[12.5px] leading-[18px] text-[var(--text-muted)]">{summary}</p> : null}
         </div>
-        {action ? <Own className="mt-1 shrink-0">{action}</Own> : null}
+        {action ? <Own className="mt-0.5 shrink-0">{action}</Own> : null}
       </div>
     );
   }
