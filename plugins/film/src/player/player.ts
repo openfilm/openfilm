@@ -224,6 +224,13 @@ async function soundOf(url: string): Promise<ArrayBuffer | 'stream' | null> {
   return 'stream';
 }
 
+/** A file's sound asked for as the copy Studio makes to play it, whatever the file is (`sound-copy`). */
+function copyOf(url: string): string {
+  const copy = new URL(url);
+  copy.searchParams.set('sound-copy', '1');
+  return copy.href;
+}
+
 export class Player {
   private ctx: AudioContext | null = null;
   /* what decodes the sounds until there is a context (decoding), and whether the player was closed */
@@ -318,7 +325,16 @@ export class Player {
       const entry: { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null } = { version, buffer: (async (): Promise<AudioBuffer | 'stream' | null> => {
         const done = await this.slot(key);
         const got = await soundOf(url).finally(done);
-        return got instanceof ArrayBuffer ? ctx.decodeAudioData(got) : got;
+        if (!(got instanceof ArrayBuffer)) return got;
+        try {
+          return await ctx.decodeAudioData(got);
+        } catch {
+          /* a file this browser does not decode as it was given (a sound Studio took for one every browser plays):
+             the copy Studio makes of any other sound, asked for once (`sound-copy`, studio/server/pages.mjs) */
+          const again = await this.slot(key);
+          const copy = await soundOf(copyOf(url)).finally(again);
+          return copy instanceof ArrayBuffer ? ctx.decodeAudioData(copy) : copy;
+        }
       })()
         .catch(() => null)
         .then((got) => { entry.decoded = got === 'stream' ? null : got; return got; }) };

@@ -20,7 +20,8 @@ export function isPage(/** @type {string} */ src) {
   return /\.html?$/i.test(src);
 }
 
-const SOUND_EXTENSIONS = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'weba']);
+/* .qta: QuickTime Audio, what Voice Memos keeps a recording in since iOS 26; .caf: Core Audio's, as Apple's apps write */
+const SOUND_EXTENSIONS = new Set(['mp3', 'm4a', 'qta', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'aifc', 'caf', 'weba']);
 const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv']);
 
 /**

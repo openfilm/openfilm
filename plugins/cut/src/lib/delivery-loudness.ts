@@ -1,12 +1,17 @@
 /**
- * The loudness a film is delivered at: the export's choice (LUFS, true peaks under -1 dBTP; null: as mixed), -14 until
- * the person picks another. The preview turns the film's sound by the same amount and catches its peaks the same way
- * (plugins/film/src/player/player `setDelivery`), so what is heard while editing is what the export gives.
+ * The loudness a film is delivered at: the export's choice (LUFS, true peaks under -1 dBTP; null: as mixed), as mixed
+ * until the person picks a target. The preview turns the film's sound by the same amount and catches its peaks the
+ * same way (plugins/film/src/player/player `setDelivery`), so what is heard while editing is what the export gives.
+ *
+ * As mixed, each sound is as loud as its file at its clip's volume: on the timeline as in the library, as CapCut,
+ * Premiere and Resolve play and export a timeline. A target is the person's own pick: with -14 by default (before
+ * 0.5.0), a voice recorded quietly was heard some 20 dB louder on the timeline than in the library, its room noise
+ * with it.
  *
  * Kept with the export's settings (components/export/ExportCenter, `openfilm.exportCenter.v1`); a change is told to
  * this window at once, and to Studio's other windows through the storage event.
  */
-export const DELIVERY_LOUDNESS = -14;
+export const DELIVERY_LOUDNESS: number | null = null;
 const STORE_KEY = 'openfilm.exportCenter.v1';
 const EVENT = 'openfilm:delivery-loudness';
 
@@ -19,12 +24,11 @@ export function deliveryLoudness(): number | null {
 }
 
 /**
- * A kept loudness as it is meant: a number is a target; null is "as mixed" only when the person picked it (before
- * the default was a target, every export kept null without being asked).
+ * A kept loudness as it is meant: a target the person picked. Anything else is as mixed: none kept, or a number kept
+ * without being picked (the -14 every export kept as its default before 0.5.0).
  */
 export function keptLoudness(loudness: unknown, chosen: boolean): number | null {
-  if (typeof loudness === 'number' && Number.isFinite(loudness)) return loudness;
-  return loudness === null && chosen ? null : DELIVERY_LOUDNESS;
+  return chosen && typeof loudness === 'number' && Number.isFinite(loudness) ? loudness : DELIVERY_LOUDNESS;
 }
 
 /** Tell the preview the delivery loudness changed (the export's settings were saved). */

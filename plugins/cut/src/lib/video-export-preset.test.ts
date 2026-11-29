@@ -48,15 +48,15 @@ test('previous video and social settings migrate without discarding the chosen e
   assert.equal(legacySocialVideo('douyin', 'high', 'auto', 60).preset, 'douyin');
 });
 
-test('a film is delivered at -14 LUFS until the person picks another loudness, "as mixed" included', () => {
-  assert.equal(DEFAULT_VIDEO_EXPORT.loudness, -14);
-  /* kept null before -14 was the default: not a choice */
-  const before = readVideoExport({ loudness: null });
-  assert.deepEqual([before.loudness, before.preset], [-14, 'default']);
-  assert.equal(readVideoExport({ loudness: null, loudnessChosen: true }).loudness, null);
-  assert.equal(readVideoExport({ loudness: -23 }).loudness, -23);
-  const picked = patchVideoExport(DEFAULT_VIDEO_EXPORT, { loudness: null, loudnessChosen: true });
-  assert.equal(readVideoExport(picked).loudness, null);
+test('a film is delivered as mixed until the person picks a loudness', () => {
+  assert.equal(DEFAULT_VIDEO_EXPORT.loudness, null);
+  /* the -14 every export kept as its default before 0.5.0: not a choice */
+  const before = readVideoExport({ loudness: -14 });
+  assert.deepEqual([before.loudness, before.preset], [null, 'default']);
+  assert.equal(readVideoExport({ loudness: -23, loudnessChosen: true }).loudness, -23);
+  const picked = patchVideoExport(DEFAULT_VIDEO_EXPORT, { loudness: -16, loudnessChosen: true });
+  assert.equal(readVideoExport(picked).loudness, -16);
+  assert.equal(readVideoExport(patchVideoExport(picked, { loudness: null })).loudness, null);
 });
 
 test('a target is a setting of its own: off by default, kept from an older save without one, and a preset picked clears it', () => {

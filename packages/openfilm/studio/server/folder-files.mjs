@@ -9,7 +9,7 @@ import { posix } from 'node:path';
 import { TOOL_DIR } from './projects.mjs';
 
 export const VIDEO = new Set(['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi']);
-export const AUDIO = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff']);
+export const AUDIO = new Set(['mp3', 'm4a', 'qta', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'aifc', 'caf']);
 export const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'tif', 'tiff', 'exr', 'heic', 'psd']);
 
 const extOf = (/** @type {string} */ path) => /\.([A-Za-z0-9]+)$/.exec(path)?.[1].toLowerCase() ?? '';

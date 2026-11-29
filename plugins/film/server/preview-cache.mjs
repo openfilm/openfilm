@@ -26,7 +26,7 @@ import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 /** Changing how renders are made names them anew. */
 const VERSION = '3:' + Object.values(VISION_MODELS).map((model) => model.sha256).join(':');
 /** Files whose change cannot change the picture. */
-const SOUNDS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.aifc']);
+const SOUNDS = new Set(['.mp3', '.wav', '.m4a', '.qta', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.aifc', '.caf', '.weba']);
 /** Most files of a project read for its fingerprint (a folder of thousands of frames is taken as a whole beyond that). */
 const MOST_FILES = 20_000;
 

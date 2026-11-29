@@ -117,7 +117,7 @@ export const isCoverPicture = (c: { id?: string; src: string }): boolean =>
 /** A clip that is a cover's look. */
 export const isCoverLook = (c: { id?: string; src: string }): boolean => c.id === 'look' || /^look-[^/]+\.html$/.test(c.src);
 
-const AUDIO = /\.(mp3|wav|m4a|aac|ogg|flac|opus|aiff?)(#|$)/i;
+const AUDIO = /\.(mp3|wav|m4a|qta|aac|ogg|oga|flac|opus|aiff?|aifc|caf|weba)(#|$)/i;
 
 /**
  * The film's shots, a moment in the middle of each picture clip (seconds), in time order: what a picture is taken from.

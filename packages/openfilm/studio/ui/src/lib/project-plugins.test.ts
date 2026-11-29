@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arrangementSpecs } from './blocks.ts';
-import { skillPlugins } from './project-plugins.ts';
+import { isPlugin, skillPlugins } from './project-plugins.ts';
 import type { SkillEntry } from './project-sources.ts';
 
 const skill = (over: Partial<SkillEntry>): SkillEntry => ({ uid: 'local/board', name: 'board', description: 'A storyboard', source: 'mine', scripts: 0, ...over });
@@ -29,6 +29,14 @@ test('a skill with a surface is a plugin: its workbench named by its uid, its sw
   const own = skillPlugins([skill({ uid: 'local/grade', name: 'grade', inApp: true, runs: true, element: 'http://localhost:1/s/t/ui.js?v=1' })])[0]!;
   assert.deepEqual([own.workbench, own.inApp, own.runs, own.element], ['local/grade', true, true, 'http://localhost:1/s/t/ui.js?v=1']);
   assert.deepEqual(skillPlugins([skill({ uid: 'local/grade', name: 'grade', inApp: true })]).map((p) => [p.workbench, p.runs, p.element]), [['local/grade', false, undefined]]);
+  /* one of the Community's not installed yet is the plugin it is (listed with the plugins, its page says so), and is
+     in no project's page until it is installed */
+  const listed = [skill({ uid: 'riverisbuilding/screening', name: 'screening', source: 'official', installed: false, inApp: true }),
+    skill({ uid: 'someone/notes', name: 'notes', source: 'official', installed: false, page: true }),
+    skill({ uid: 'someone/server', name: 'server', source: 'official', installed: false, program: true }),
+    skill({ uid: 'someone/words', name: 'words', source: 'official', installed: false })];
+  assert.deepEqual(listed.map((k) => isPlugin(k)), [true, true, true, false]);
+  assert.deepEqual(skillPlugins(listed), []);
   /* one that asks for a tab of the library shows its surface there, with no workbench; its commands come with it */
   const tab = skillPlugins([skill({ uid: 'local/notes', name: 'notes', inApp: true, runs: true, element: 'http://localhost:1/s/n/ui.js?v=1', tab: { icon: 'film' }, commands: ['notes'] })])[0]!;
   assert.deepEqual([tab.workbench, tab.tab, tab.element, tab.commands], [undefined, { icon: 'film' }, 'http://localhost:1/s/n/ui.js?v=1', ['notes']]);

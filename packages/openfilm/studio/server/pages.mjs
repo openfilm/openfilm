@@ -18,65 +18,26 @@
  * proxies and serves the preview's renders. Without one, a folder's files are served as they are. Everything may be
  * read by the editor's origin (its sound mixer fetches the media), which frames the pages. A media file asked for with
  * `?sound` is its sound, small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it
- * has none. `?sound=2` is its second sound, and so on; `=1`, its first. A sound a browser does not play (AIFF) is
- * played from a WAV of it, made once.
+ * has none. `?sound=2` is its second sound, and so on; `=1`, its first; `&sound-copy` a copy of it whatever the file
+ * is (the mixer asks for one when its browser did not decode the file). A sound file a browser does not play (AIFF,
+ * CAF, Apple Lossless: derived.mjs playsAsIs) is played from a WAV of it, made once.
  */
-import { execFile } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
-import { realpathSync, statSync } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { folderServer } from '../../src/folder-server.mjs';
-import { readableLink, referenceSource } from '../../src/media-links.mjs';
+import { readableLink } from '../../src/media-links.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { onUndecoded, undecodedNow } from './proxies.mjs';
-import { MediaError, probe, soundOf } from './derived.mjs';
+import { MediaError, playableSound, playsAsIs, probe, soundOf } from './derived.mjs';
 import { FileError } from './files.mjs';
 
 /** The header a file's sound (`?sound`) tells its length in (s): the editor's mixer decodes only short ones. */
 export const SOUND_LENGTH = 'x-sound-length';
 
-/* sounds a browser cannot play (AIFF, which macOS's `say` writes): the preview gets a WAV of each, made once */
-const UNPLAYABLE = /\.(aif|aiff|aifc)$/i;
-const PLAYABLE_DIR = join('.openfilm', 'cache', 'playable');
-/** @type {Map<string, Promise<string | null>>} copies being made, by where they go */
-const making = new Map();
-
-/**
- * The playable copy of the project file `rel` (a WAV in .openfilm/cache/playable, named by the file's version), or null
- * when it is not a file inside `root` or ffmpeg cannot read it.
- * @param {string} root @param {string} rel
- */
-async function playableCopy(root, rel) {
-  const asked = normalize(join(root, rel));
-  if (!asked.startsWith(root + sep)) return null;
-  const linked = referenceSource(root, asked);
-  const file = linked ?? asked;
-  let info;
-  try {
-    info = statSync(file);
-    if (!linked && !realpathSync(file).startsWith(realpathSync(root) + sep) && !readableLink(root, file)) return null;
-  } catch { return null; }
-  const name = `${createHash('sha1').update(`${rel}\0${info.size}\0${info.mtimeMs}`).digest('hex').slice(0, 20)}.wav`;
-  const out = join(root, PLAYABLE_DIR, name);
-  try { statSync(out); return name; } catch { /* not made yet */ }
-  let made = making.get(out);
-  if (!made) {
-    made = (async () => {
-      await mkdir(join(root, PLAYABLE_DIR), { recursive: true });
-      const part = `${out}.part.wav`;
-      const ok = await new Promise((done) => execFile('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', file, '-vn', '-c:a', 'pcm_s16le', part], { windowsHide: true }, (e) => done(!e)));
-      if (!ok) return null;
-      await rename(part, out);
-      return name;
-    })().finally(() => making.delete(out));
-    making.set(out, made);
-  }
-  return made;
-}
 /**
  * Whether a request was addressed to this machine at `port` by name (its Host): another site whose name is made to
  * point at 127.0.0.1 (DNS rebinding) is the same origin as nothing here, but its requests say its own name, and are
@@ -137,8 +98,9 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     'x-content-type-options': 'nosniff',
   });
 
-  /** a project's playable copies (UNPLAYABLE), served as its files are */
-  const copiesOf = (/** @type {string} */ root) => folderServer(join(root, PLAYABLE_DIR), { headers: policy() });
+  /** a project's playable copies of the sound files a browser does not play (derived.mjs playableSound), served as
+      its files are */
+  const copiesOf = (/** @type {string} */ root) => folderServer(join(root, '.openfilm', 'cache', 'playable'), { headers: policy() });
 
   /** each page source, made once of its module @type {Map<string, Promise<PageSource | null>>} */
   const made = new Map();
@@ -198,7 +160,7 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
       }
       let file;
       try {
-        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1, reverse);
+        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1, reverse, { copy: url.searchParams.has('sound-copy') });
       } catch (e) {
         const status = e instanceof MediaError || e instanceof FileError ? e.status : 500;
         if (status >= 422) {
@@ -218,10 +180,12 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     }
     /* an address a page source answers itself (the film's: the preview's renders) */
     for (const source of await sourcesNow()) if (source.route && await source.route({ root: entry.root, plain, req, res, query: url.searchParams })) return;
-    if (UNPLAYABLE.test(plain)) {
-      const copy = await playableCopy(entry.root, plain.replace(/^\/+/, ''));
+    /* a sound file a browser does not play as it is (AIFF, CAF, Apple Lossless): its WAV, made once */
+    const asked = plain.replace(/^\/+/, '');
+    if (!(await playsAsIs(entry.root, asked).catch(() => true))) {
+      const copy = await playableSound(entry.root, asked).catch(() => null);
       if (!copy) { res.writeHead(404, headers).end('not found'); return; }
-      if (!copiesOf(entry.root)(req, res, `/${copy}`, url.searchParams)) res.writeHead(403, headers).end();
+      if (!copiesOf(entry.root)(req, res, `/${basename(copy)}`, url.searchParams)) res.writeHead(403, headers).end();
       return;
     }
     if (!entry.files(req, res, path, url.searchParams)) res.writeHead(403, headers).end();

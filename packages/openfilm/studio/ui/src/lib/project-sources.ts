@@ -85,6 +85,8 @@ export type SkillEntry = {
   /** it has a surface (a page of its own), which makes it a plugin (lib/project-plugins): the page's address; listed
    *  for a project, where that project's files are for the page; and whether the person lets it change them */
   surface?: string; files?: string; writes?: true;
+  /** one of Discover's not installed yet that has a page of its own (its `surface` once installed): a plugin too */
+  page?: true;
   /** the commands it brings (`openfilm <its name> <command>`), which make it a plugin too */
   commands?: string[];
   /** it brings a program that serves its surface (started by `startPlugin`); `runs`: the person lets it run */

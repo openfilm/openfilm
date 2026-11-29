@@ -2,14 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DELIVERY_LOUDNESS, deliveryGainDb, keptLoudness } from './delivery-loudness.ts';
 
-test('a film is heard and delivered at -14 LUFS until the person picks another, "as mixed" included', () => {
-  assert.equal(DELIVERY_LOUDNESS, -14);
-  assert.equal(keptLoudness(undefined, false), -14);
-  /* null kept before -14 was the default is not a choice; picked, it is */
-  assert.equal(keptLoudness(null, false), -14);
+test('a film is heard and delivered as mixed until the person picks a loudness', () => {
+  assert.equal(DELIVERY_LOUDNESS, null);
+  assert.equal(keptLoudness(undefined, false), null);
   assert.equal(keptLoudness(null, true), null);
-  assert.equal(keptLoudness(-23, false), -23);
-  assert.equal(keptLoudness('-16', true), -14, 'only a number is a target');
+  /* a number kept without being picked is the -14 every export kept as its default before 0.5.0: not a choice */
+  assert.equal(keptLoudness(-14, false), null);
+  assert.equal(keptLoudness(-23, true), -23);
+  assert.equal(keptLoudness('-16', true), null, 'only a number is a target');
+  assert.equal(keptLoudness(Number.NaN, true), null);
 });
 
 test('the preview is turned by what the export would turn the mix by, within ±24 dB', () => {

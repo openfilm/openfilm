@@ -26,7 +26,7 @@ import { spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
-import { MediaError, frame, loudness, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
+import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -717,7 +717,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         if (where) reveal(original ? realpathSync.native(readable(lib, where)) : inside(lib, where)); else openFile(lib);
         return json(res, 200, {});
       }
-      if (sub === 'file' && req.method === 'GET') return sendMedia(req, res, readable(lib, rel(at)));
+      /* a file's bytes; a sound file a browser does not play as it is (AIFF, CAF, Apple Lossless) as its WAV, made once */
+      if (sub === 'file' && req.method === 'GET') {
+        const file = rel(at);
+        const played = await playsAsIs(lib, file).catch(() => true) ? null : await playableSound(lib, file).catch(() => null);
+        return sendMedia(req, res, played ?? readable(lib, file));
+      }
       if (sub === 'playback' && (req.method === 'GET' || req.method === 'POST')) return sendPlayback(req, res, lib, rel(at), url);
       if (sub === 'poster' && req.method === 'GET') return sendMedia(req, res, await savedCall(() => bundlePoster(at)));
       if (sub === 'media' && req.method === 'GET') {
@@ -1061,23 +1066,28 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           ...(k.extends?.length && k.installed && !k.core ? { extends: k.extends } : {}),
           /* the commands it brings (src/skills.mjs commandsIn), by name: `openfilm <its name> <command>` */
           ...(k.commands && k.installed && !k.core ? { commands: Object.keys(k.commands) } : {}),
+          /* what a plugin brings is said before it is installed too: one of Discover's is listed and shown as the
+             plugin it is (lib/project-plugins isPlugin), and its page says what it adds before it is got; what lets
+             it run (`runs`, its module's or its page's address) only once it is installed */
           /* the program it brings (src/skills.mjs programIn) serves its surface itself, once started (`start` below),
              which the person lets it or not */
-          ...(k.program && k.installed && !k.core ? { program: true, ...(pluginRuns(k, project ?? null) ? { runs: true } : {}) } : {}),
+          ...(k.program && !k.core ? { program: true, ...(k.installed && pluginRuns(k, project ?? null) ? { runs: true } : {}) } : {}),
           /* the service it brings (service-programs.mjs): Settings › Services lists it, its program runs it; no workbench
-             of its own for that */
-          ...(k.service && k.installed && !k.core ? { service: true } : {}),
+             of its own for that (said before it is got too) */
+          ...(k.service && !k.core ? { service: true } : {}),
           /* the element it brings (src/skills.mjs elementIn) is put in the editor's own page: `inApp`, and once the
              person lets it run, where its module is (`element`, by the version of its file, so a changed one is
              loaded anew) and where the project's files are for it */
-          ...(k.element && !k.program && k.installed && !k.core ? (() => {
-            const runs = pluginRuns(k, project ?? null);
+          ...(k.element && !k.program && !k.core ? (() => {
+            const runs = k.installed && pluginRuns(k, project ?? null);
             if (!runs) return { inApp: true };
             const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.element, ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { writes: k.filesWritten } : {}) }, project ?? null);
             let version = '';
             try { const stat = statSync(join(k.folder, k.element)); version = `${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}`; } catch { /* gone since it was listed */ }
             return { inApp: true, runs: true, element: `${at.page}?v=${version}`, ...(at.project ? { files: at.project } : {}) };
           })() : {}),
+          /* a page of its own: where it is once installed (`surface`); before, that it has one (`page`) */
+          ...(k.page && !k.program && !k.element && !k.core && !k.installed ? { page: true } : {}),
           ...(k.page && !k.program && !k.element && k.installed && !k.core ? (() => {
             const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.page, ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { writes: k.filesWritten } : {}) }, project ?? null);
             return { surface: at.page, ...(at.project ? { files: at.project } : {}), ...(pluginWrites(k, project ?? null) ? { writes: true } : {}) };
@@ -2443,7 +2453,7 @@ function sendMedia(req, res, file, { keep = false, check = false } = {}) {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.svg': 'image/svg+xml',
     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
     '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.ogv': 'video/ogg',
-    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.weba': 'audio/webm',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.qta': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.weba': 'audio/webm',
   }[extname(file).toLowerCase()] ?? 'application/octet-stream';
   const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
   const [from, to] = range ? [range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2])), range[2] && range[1] ? Math.min(size - 1, Number(range[2])) : size - 1] : [0, size - 1];

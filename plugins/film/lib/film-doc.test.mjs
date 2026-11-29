@@ -304,6 +304,8 @@ test('clipSpan: trims, speed, stills and pages', () => {
   assert.equal(sourceAt({ from: 0, to: 9, speed: 1, length: 9 }, 8, { src: 'p.html' }, 6), 6 - 1e-3);
   assert.equal(sourceAt({ from: 2, to: 8, speed: 2, length: 3 }, 1.5, { src: 'a.mp4' }), 5);
   assert.deepEqual(['s/a.html', 'a.mp4', 'b.png', 'c.mp3', 'x.txt'].map(clipKind), ['page', 'video', 'still', 'sound', null]);
+  /* Voice Memos' QuickTime Audio (iOS 26) and Core Audio's CAF are sounds too */
+  assert.deepEqual(['memo.qta', 'take.caf', 'say.aifc'].map(clipKind), ['sound', 'sound', 'sound']);
 });
 
 test('pictureRect: a video or still is its box; a page is fitted whole inside its box, centered', () => {

@@ -36,10 +36,11 @@ export const pluginOfSkill = (skill: SkillEntry): Plugin => {
 };
 
 /**
- * Whether a skill is a plugin: it shows outside the conversation (openfilm/src/skills.mjs isPlugin). One whose program
- * runs the service it brings and draws nothing is shown as that service (Settings › Services), not as a workbench.
+ * Whether a skill is a plugin: it shows outside the conversation (openfilm/src/skills.mjs isPlugin); one of Discover's
+ * is one before it is installed too (its `page`, `program` or `inApp`, said before it is got). One whose program runs
+ * the service it brings and draws nothing is shown as that service (Settings › Services), not as a workbench.
  */
-export const isPlugin = (skill: SkillEntry): boolean => Boolean(skill.surface || skill.inApp || (skill.program && !skill.service));
+export const isPlugin = (skill: SkillEntry): boolean => Boolean(skill.surface || skill.page || skill.inApp || (skill.program && !skill.service));
 
 /** The skills of a list that are plugins, installed. */
 export const skillPlugins = (skills: readonly SkillEntry[]): Plugin[] => skills.filter((k) => isPlugin(k) && k.installed !== false).map(pluginOfSkill);

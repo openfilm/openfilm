@@ -21,10 +21,10 @@ export interface VideoExportSettings {
   audio: boolean;
   burn: boolean;
   sidecar: 'none' | 'srt' | 'vtt';
-  /** The whole film's loudness in LUFS, true peaks under -1 dBTP; null: as mixed. What the preview is heard at too
-      (lib/delivery-loudness). */
+  /** The whole film's loudness in LUFS, true peaks under -1 dBTP; null: as mixed, the default. What the preview is
+      heard at too (lib/delivery-loudness). */
   loudness: number | null;
-  /** The person picked the loudness (kept null before was the old default, not a choice). */
+  /** The person picked the loudness (a number kept without it was the default before 0.5.0, not a choice). */
   loudnessChosen?: boolean;
 }
 
