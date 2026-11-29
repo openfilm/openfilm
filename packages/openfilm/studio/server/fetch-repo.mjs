@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
 import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
-import { accountKey, ask } from './community-share.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
@@ -44,10 +43,13 @@ const SEGMENT = /^[^\u0000-\u001f\u007f*?[\]\\]+$/;
 
 /**
  * Said to the Community that this account made a film its own (做同款): its page counts each account once. Nothing
- * signed out, and nothing said when the service does not answer: the project is the person's either way.
+ * signed out, and nothing said when the service does not answer: the project is the person's either way. The sharing
+ * module is loaded here, when it is needed, not with this one: it reaches the providers, whose local one reads
+ * src/local-models.mjs as it loads, and that reads the library, which reads this through src/skills.mjs.
  * @param {{ owner: string, name: string }} film
  */
 async function remixed(film) {
+  const { accountKey, ask } = await import('./community-share.mjs');
   const key = await accountKey().catch(() => null);
   if (!key) return;
   await ask('PUT', `/v1/community/remixes?id=${encodeURIComponent(`example:${film.owner}/${film.name}`)}`, { key, timeoutMs: 15_000 }).catch(() => {});
@@ -414,7 +416,7 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
         });
       void fetched
         .then(open)
-        .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) void remixed(hosted); })
+        .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
         .catch((e) => Object.assign(job, { state: 'failed', error: e instanceof Error ? e.message : String(e), code: e instanceof FetchError ? e.code : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };
