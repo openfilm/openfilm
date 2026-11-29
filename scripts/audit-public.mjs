@@ -56,6 +56,7 @@ const ALLOWED = [
   { file: 'plugins/film/lib/render.mjs', check: 'private', match: "C:\\\\Users\\\\O'Brien", why: 'a made-up Windows path with a quote in it' },
   { file: /^apps\/desktop\/(src|bench)\/agent-updates\.test\.mjs$/, check: 'private', match: /\/Users\/test\/|\/Users\/Zoë's tools\/|C:\\\\Users\\\\O'?'Neil/, why: "made-up install paths, with quotes and spaces, that an update command must quote" },
   { file: 'apps/desktop/src/main.mjs', check: 'cjk', match: /^\s*('zh-CN'|ja|ko): \{ message: /, why: "the agent's permission question in each language: the main process has no dictionary" },
+  { file: 'plugins/browser/ui.js', check: 'cjk', match: /^\s*(?:(?:'zh-CN'|ja|ko): \{ )?\w+: '/, why: "the built-in browser's words in each language: its page module carries its own table (WORDS)" },
   { file: 'packages/openfilm/studio/ui/src/components/library/CloneVoiceDialog.tsx', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: 'the sentence a person reads aloud to clone their voice, in their language' },
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
   { file: 'plugins/doubao/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },

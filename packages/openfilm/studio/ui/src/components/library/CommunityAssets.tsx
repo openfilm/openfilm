@@ -81,7 +81,7 @@ function inTurns<T>(groups: readonly (readonly T[])[], n: number): T[] {
 
 /**
  * A pack's face, 16:9: its own picture, else its things as its kind is best seen, each kind its own look so that cards
- * side by side never read as one grid after another (River: "每一个的样式呈现最好不一样…贴纸你就不要再搞成4宫格"):
+ * side by side never read as one grid after another (River: "each kind is best shown its own way… stickers should not be a four-square grid again"):
  * pictures and videos a large one beside two; templates a fanned deck; stickers cut out and lying about on a colour of
  * the pack's own; texts three strips of words; effects one large with a film strip of more; transitions two pictures cut
  * across; filters one picture in bands, each band another filter and its name; music its cover in a sleeve with its

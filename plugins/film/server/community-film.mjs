@@ -34,7 +34,7 @@ const OWN = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 
 const PART = /^[a-z][a-z0-9-]{0,39}$/;
 /**
  * What the Community takes as a film (@openfilm/core communityFilmProblem): how many files, how much in all besides its
- * render, each, and its render (River 2026-11-28: "成片最大支持1GB，相关文件最大支持1GB").
+ * render, each, and its render (River 2026-11-28: "a finished film up to 1 GB, its files up to 1 GB").
  */
 export const FILM_LIMITS = { files: 1500, bytes: 1024 * MIB, fileBytes: 1024 * MIB, renderBytes: 1024 * MIB };
 /** Its render: `<folder>.mp4` beside film.html, as `openfilm render` and Publish write it. */

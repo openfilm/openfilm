@@ -245,7 +245,7 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
 /**
  * The middle of the design: the cover on its workspace, dark as the edit's viewer is in either theme (its own parts
  * drawn dark with it), and under the cover the film's bar (or the crop's), as wide as the cover and no narrower than
- * 放映's.
+ * Screening's.
  */
 function Workspace({ area, children, under, width }: { area?: React.Ref<HTMLDivElement>; children: React.ReactNode; under: React.ReactNode; width: number }) {
   return (

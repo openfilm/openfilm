@@ -53,7 +53,7 @@
 .chapterList li:hover .chapterRemove, .chapterRemove:focus-visible { opacity: 1; }
 .chapterRemove:hover { background: var(--bg-hover); color: var(--text); }
 
-/* its 说明 */
+/* its description */
 .readmeRead { margin-top: 14px; }
 .editor { margin: 10px -54px 0; }
 .markdown { width: 100%; margin-top: 12px; padding: 12px 14px; border: 0; border-radius: 10px; outline: 0; resize: vertical; background: var(--bg-field); color: var(--text); font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }

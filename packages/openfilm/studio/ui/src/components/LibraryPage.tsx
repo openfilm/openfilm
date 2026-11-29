@@ -313,7 +313,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     if (!list.length) return [{ id: 'sep-lib', separator: true }, star];
     return [
       { id: 'sep-lib', separator: true },
-      /* a place that only gathers (最近添加, 星标…): the way to the file where it is, as Finder's 在所在文件夹中显示 */
+      /* a place that only gathers (Recently added, Starred…): the way to the file where it is, as Finder's Show in Enclosing Folder */
       ...(!browsing && only ? [{ id: 'show', icon: <FolderOpen size={14} />, label: t('desktopNavigation.libShowInFolder'), onSelect: () => {
         const rel = only.path.startsWith(`${SAVED}/`) ? only.path.slice(SAVED.length + 1) : only.path;
         choose('all'); go(rel.split('/').slice(0, -1).join('/')); setPicked(only);
@@ -424,7 +424,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
         <div className="library-main">
           {paneSpot && opened ? null : <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
             actions={kindSpot?.cat === 'voice' ? null : kindSpot || spot === 'packs' ? (() => {
-              /* 素材's kinds (every one but the voices): 新建素材包 the main thing, 从社区获取 beside it */
+              /* Assets' kinds (every one but the voices): New asset pack the main thing, Get from the Community beside it */
               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
               return <>
                 <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
@@ -845,7 +845,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
     </button>
   );
   const tags = shelf?.tags ?? [];
-  /* a section of three (文件, 插件和技能, 素材): its name folds it */
+  /* a section of three (Files, Plugins and skills, Assets): its name folds it */
   const [folded, setFolded] = React.useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; } });
   const fold = (id: string) => setFolded((was) => { const next = { ...was, [id]: !was[id] }; try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* private window */ } return next; });
   const section = (id: string, label: string, body: React.ReactNode) => (

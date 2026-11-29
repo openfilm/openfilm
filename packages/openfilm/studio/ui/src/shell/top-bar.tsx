@@ -487,7 +487,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     {docked && <div aria-hidden className={tabStyles.stepsHole} style={stepsPlace} />}
   </header>;
   /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the
-     editor (the home's chat too: a page never has the chat beside it. River: "切换成项目、社区、library时肯定不用显示对话啊");
+     editor (the home's chat too: a page never has the chat beside it. River: "switched to a project, the Community or the library, the chat is surely not shown");
      Esc not taken in the page closes it */
   const pageHost = <div ref={setSidePageHost} data-side-page-host={page ?? undefined} data-docked={docked || undefined} aria-hidden={!page || undefined}
     className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"

@@ -1317,7 +1317,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   }
 
   /* The library's things there are to get (library/CommunityAssets): 素材 is one page, its kinds the tabs over it, as
-     插件 and 技能 have theirs (River: "和插件一样，点进去顶部切换"). All, a row of each kind's things; a kind, its
+     Plugins and Skills have theirs (River: "as with plugins: open it, switch at the top"). All, a row of each kind's things; a kind, its
      sections, its packs, then every one of its things. A pack is what is saved, and kept in step */
   const kind = line.startsWith('kind:') ? line.slice('kind:'.length) as FeatureKind : null;
   const assetKinds = inPage ? IN_PAGE_KINDS : ASSET_KINDS;
