@@ -56,8 +56,11 @@ const savedIndex = (/** @type {string} */ home) => join(home, 'cache', 'examples
 /**
  * @typedef {{ title: string, from: number, to: number }} ExampleSegment
  * @typedef {{ id: string, title: string, description: string, words?: import('./community-words.mjs').Words, poster: string | null, video: string | null,
- *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true }} Example
- *   `shared`: someone shared it from OpenFilm (its `owner` is their name in the Community, not a GitHub login)
+ *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true,
+ *   contents?: { parts: string[], files: number | null, bytes: number | null } }} Example
+ *   `shared`: someone shared it from OpenFilm (its `owner` is their name in the Community, not a GitHub login);
+ *   `contents`: what one shared so holds, as its page says before it is copied (the parts it was shared with, the edit
+ *   always; how many files; how large)
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, image: string | null,
  *   link: string | null, from: string, until: string | null }} News
  * @typedef {{ kind: 'skill' | 'example' | 'pack' | 'asset', id: string }} FeaturedItem
@@ -107,6 +110,11 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
       if (typeof owner !== 'string' || !/^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/.test(owner) || typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40
         || typeof manifest !== 'string' || !/^[a-f0-9]{64}$/.test(manifest)) continue;
       const poster = `${hostedAddress(owner, name)}/poster`;
+      /* what it holds, as its page says before it is copied: the parts it was shared with, its files and bytes */
+      const hosted = entry.hosted ?? {};
+      const parts = Array.isArray(hosted.parts) ? hosted.parts.filter((/** @type {unknown} */ p) => typeof p === 'string' && /^[a-z][\w-]{0,40}$/.test(p)).slice(0, 12) : [];
+      const count = (/** @type {unknown} */ n) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null);
+      const contents = parts.length || count(hosted.files) != null ? { parts, files: count(hosted.files), bytes: count(hosted.bytes) } : null;
       out.push({
         id: `${owner}.${name}`,
         title: entry.title.trim().slice(0, 80),
@@ -120,6 +128,7 @@ export function readExamples(raw, source = EXAMPLES_INDEX) {
         segments: [],
         owner,
         shared: true,
+        ...(contents ? { contents } : {}),
       });
       continue;
     }

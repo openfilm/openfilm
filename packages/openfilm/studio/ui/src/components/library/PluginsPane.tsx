@@ -33,6 +33,8 @@ import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamp
 import { makersShown, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
+import { FilmCard } from './FilmCard';
+import { FilmsPage } from './FilmsPage';
 import type { ContextMenuEntry } from '../ContextMenu';
 import {
   byOrder, TrustMark, hostOf, useScriptsConsent, inLanguage, SkillMark, SkillPage, useSkillWords,
@@ -81,7 +83,7 @@ import { ReportDialog } from './ReportDialog';
 import { AuthorHead, CodeShareFlow, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
-import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
+import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
 import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticleWritePage } from './ArticleWritePage';
 import { PublishStart } from './PublishStart';
@@ -690,7 +692,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       const theirPacks = (library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone && matches(nameOf(p.name, lang), p.by));
       const packed = new Set((library?.packs ?? []).filter((p) => p.by?.toLowerCase() === who && !p.lone).flatMap((p) => packItems(library, p).map((it) => it.id)));
       const alone = theirThings.filter((it) => !packed.has(it.id));
-      const filmWork = (e: Example): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) });
+      const filmWork = (e: Example): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', film: e, title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) });
       const skillWork = (k: SkillEntry): CreatorResource => ({
         key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
         /* a row, as Figma lists plugins and skills: its mark, what it does */
@@ -1286,75 +1288,14 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   );
 }
 
-/**
- * Examples: whole projects made with OpenFilm, to start from or learn from. A grid for each kind of film, each film by
- * its poster (its preview playing under the pointer); one opened is its page here (library/ExamplePage). Anyone can share one: the foot shares the film open now (`projectId`), or with
- * none open leads to Publish.
- */
-function ExamplesStore({ query, projectId }: { query: string; projectId: string | null }) {
-  const t = useT();
-  const [examples, setExamples] = React.useState<Example[] | null>(() => seenExamples());
-  React.useEffect(() => { let live = true; void sourcesApi.examples().then((list) => { if (live) setExamples(list); }); return () => { live = false; }; }, []);
-  const all = examples ?? [];
-  /* the kind of film each is; those without one are Other beside the kinds, or All when no example has a kind */
-  const sorted = all.some((e) => e.category);
-  const kindLabel = (c: string | null) => { if (!c) return t(sorted ? 'assetDrawer.examplesOther' : 'assetDrawer.allItems'); const key = `gallery.cat.${c}`; const label = t(key); return label === key ? c : label; };
-  const list = all.filter((e) => !query || [e.title, e.description, kindLabel(e.category)].some((w) => w.toLowerCase().includes(query)));
-  const kinds = [...new Set(list.map((e) => e.category))].sort((a, b) => (a == null ? 1 : 0) - (b == null ? 1 : 0));
-  return (
-    <PluginsPage key="examples" title={t('assetDrawer.tab_examples')} note={query ? undefined : t('assetDrawer.note_examples')}>
-      {examples == null ? (
-        <div role="status" aria-label={t('gallery.loading')} className={EXAMPLE_GRID}>
-          {Array.from({ length: 6 }, (_, i) => <StoreCardSkeleton key={i} cover />)}
-        </div>
-      ) : null}
-      {kinds.map((k) => (
-        <Shelf key={k ?? ''} title={kindLabel(k)}>
-          <div className={EXAMPLE_GRID}>{list.filter((e) => e.category === k).map((e) => <ExampleTile key={e.id} example={e} kind={kindLabel(e.category)} />)}</div>
-        </Shelf>
-      ))}
-      {examples && !list.length ? <Empty text={query ? t('assetDrawer.noSkillsFound') : t('gallery.empty')} /> : null}
-      {query ? null : (
-        <CallOut icon={<Clapperboard size={18} strokeWidth={1.7} aria-hidden />} text={t('assetDrawer.examplesCall')}
-          /* the film open now is shared from here; with none open, Publish says how */
-          action={<AddButton label={t('assetDrawer.examplesSend')} text={t('assetDrawer.examplesSend')} onClick={() => { if (projectId) askShareFilm(projectId); else showPluginsLine('publish'); }} />} />
-      )}
-    </PluginsPage>
-  );
+/** The Films place (library/FilmsPage): every film the Community lists, the most liked first and large, the rest three across. */
+function ExamplesStore({ examples, query, projectId }: { examples?: Example[] | null; query: string; projectId: string | null }) {
+  return <FilmsPage {...(examples !== undefined ? { examples } : {})} query={query} projectId={projectId} />;
 }
 
-/** An example on a shelf: its poster (its preview playing under the pointer), its title, its kind and length. */
-function ExampleTile({ example, kind }: { example: Example; kind: string }) {
-  const [hover, setHover] = React.useState(false);
-  const length = lengthOf(example.duration);
-  /* in a desktop sidebar page (the Community's): a card as the store's are there, its picture then its name and whose */
-  if (useInSidePage()) return (
-    <button type="button" onClick={() => openExample(example.id)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} title={example.description || undefined}
-      className="group flex w-full min-w-0 flex-col overflow-hidden rounded-[10px] border border-[var(--frame-line)] bg-[color-mix(in_srgb,var(--text)_3.5%,transparent)] text-left outline-none transition-colors hover:border-[color-mix(in_srgb,var(--text)_26%,transparent)] focus-visible:border-[var(--accent)]" data-community-example={example.id}>
-      <span className="relative block aspect-video w-full overflow-hidden bg-[var(--bg-field)]">
-        <ExampleCover example={example} playing={hover} />
-        {length ? <span className="absolute bottom-2 right-2 rounded-[5px] bg-black/60 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">{length}</span> : null}
-      </span>
-      <span className="block min-w-0 px-3 py-2.5">
-        <span className="block truncate text-[13px] font-medium text-[var(--text)]">{example.title}</span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-[17px] text-[var(--text-muted)]">
-          <Publisher owner={example.owner} /><span aria-hidden className="opacity-60">·</span><span className="truncate">{kind}</span>
-        </span>
-      </span>
-    </button>
-  );
-  return (
-    <button type="button" onClick={() => openExample(example.id)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      className="group flex w-full flex-col text-left outline-none" data-community-example={example.id}>
-      <span className="relative block aspect-video w-full overflow-hidden rounded-[12px] bg-[var(--bg-field)] ring-1 ring-inset ring-[var(--border)] transition group-hover:ring-[var(--border-strong)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--text-muted)]">
-        <ExampleCover example={example} playing={hover} />
-        {length ? <span className="absolute bottom-2 right-2 rounded-[5px] bg-black/60 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">{length}</span> : null}
-      </span>
-      <span className="mt-3 line-clamp-1 text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--text)]">{example.title}</span>
-      <span className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-[var(--text-muted)]">{example.description || kind}</span>
-      <Publisher owner={example.owner} className="mt-1.5 text-[12px] text-[var(--text-faint)]" />
-    </button>
-  );
+/** A film on a shelf or in a grid, as every place lists one (library/FilmCard). */
+function ExampleTile({ example }: { example: Example; kind?: string }) {
+  return <FilmCard film={example} />;
 }
 
 /** How long a film is, as m:ss (none: not known). */

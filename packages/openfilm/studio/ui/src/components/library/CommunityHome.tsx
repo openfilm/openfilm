@@ -32,6 +32,8 @@ import { SidePageMenuButton, useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { BenchmarkPanel } from './ModelBenchmark';
 import { ReportButton, ReportDialog } from './ReportDialog';
+import { FilmCard as CommunityFilmCard } from './FilmCard';
+import type { FilmExample } from '@/lib/film-pages';
 import styles from './CommunityHome.module.css';
 
 export interface HeroTile { key: string; label: string; picture: React.ReactNode; onOpen: () => void }
@@ -348,6 +350,8 @@ export interface CreatorResource {
   icon?: React.ReactNode;
   /** an article: drawn as its row (library/ArticlesPage ArticleRow) */
   article?: CommunityTutorial;
+  /** a film: drawn as every place lists one (library/FilmCard) */
+  film?: FilmExample;
   summary?: string;
   onOpen: () => void;
 }
@@ -570,7 +574,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
     ? <div className={styles.articleRows} data-creator-grid={k}>{list.map((r) => (r.article ? <ArticleRow key={r.key} article={r.article} /> : null))}</div>
     : k === 'plugins' || k === 'skills'
     ? <div className={styles.rows} data-creator-grid={k}>{list.map((r) => <RowCard key={r.key} resource={r} />)}</div>
-    : <div className={styles.resources} data-creator-grid={k}>{list.map((r) => <VisualCard key={r.key} resource={r} />)}</div>);
+    : <div className={styles.resources} data-creator-grid={k}>{list.map((r) => (r.film ? <CommunityFilmCard key={r.key} film={r.film} /> : <VisualCard key={r.key} resource={r} />))}</div>);
   const more = (
     <button type="button" className={styles.makerMore} aria-label={t('communityHome.more')} title={t('communityHome.more')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-creator-more
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.right, y: r.bottom + 6 }); }}>
