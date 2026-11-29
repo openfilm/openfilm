@@ -11,7 +11,7 @@ ${[
   ...(IN_APP ? [] : ['  openfilm open    [folder | url]      start or open a project; Studio shows it to the person']),
   '{actions}',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
-  '  openfilm publish [folder]            check a workbench or a skill as the community\'s review will, before you publish it',
+  '  openfilm publish [folder] [--share]  check a skill or a workbench as the community will, then share it (a new version: --notes)',
   '  openfilm <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
   ...(IN_APP ? [] : ['  openfilm update                      the newest OpenFilm; Studio starts again on it']),
   '  openfilm doctor                      what this computer has for OpenFilm, to paste into an issue',
@@ -118,7 +118,7 @@ if (ofPlugin != null) {
 } else if (RAW[0] === 'actions') {
   for (const line of await (await import('../src/action-cli.mjs')).actionsList(RUN)) console.log(line);
 } else if (RAW[0] === 'publish') {
-  /* its options are its own (--share, --kind) */
+  /* its options are its own (--share, --notes, --kind, --min-openfilm; --help: src/publish-cli.mjs publishHelp) */
   const result = await (await import('../src/publish-cli.mjs')).publishCommand(RAW.slice(1), RUN);
   for (const line of result.lines) console.log(line);
   process.exitCode = result.ok ? 0 : result.usage ? 2 : 1;
