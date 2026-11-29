@@ -13,6 +13,8 @@ import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { filmPlayback } from './community-playback.mjs';
 import { filmClosure, folderView } from './closure.mjs';
+import { kindOf, readFilmFile } from '../lib/film-doc.mjs';
+import { MARKERS_FILE, parseMarkers } from '../markers.mjs';
 import { projectFiles } from './exports.mjs';
 import { sharedParts, sharesOf } from 'openfilm/kernel/project-folder';
 import { HttpError } from 'openfilm/kernel/server/http';
@@ -149,6 +151,64 @@ export async function filmParts(root) {
   return out;
 }
 
+/** What is spoken in a film: a language (`en`, `zh-CN`, `fr`…), or `none`, no words (@openfilm/core COMMUNITY_FILM_SPOKEN). */
+const SPOKEN = /^(?:none|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)$/;
+/** A name as a person reads it: an id or a file's name of words joined by dashes (`final-chorus`) said as words. */
+const asWords = (/** @type {string} */ name) => (/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(name) ? name.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : name);
+
+/**
+ * A film's chapters, as its page in the Community marks them on its bar: its markers that have a name (set in the
+ * timeline with M), else the clips of its picture track (the one with the most pictures: pages, videos, stills), each
+ * by its title, its id or its file's name. Each runs to the next, the last to its end; the first starts at 0, one of
+ * the same name as the one before is one with it, one shorter than a second is the one before's. Fewer than two: none.
+ * @param {string} root @param {number} seconds its length @returns {Promise<{ title: string, from: number, to: number }[]>}
+ */
+export async function filmChapters(root, seconds) {
+  if (!(seconds > 1)) return [];
+  /** @type {{ title: string, from: number }[]} */
+  let starts = [];
+  const markers = parseMarkers(JSON.parse(await readFile(join(root, MARKERS_FILE), 'utf8').catch(() => '[]')));
+  const named = markers.filter((m) => !m.clip && m.name?.trim() && m.t >= 0 && m.t < seconds).sort((a, b) => a.t - b.t);
+  if (named.length >= 2) starts = named.map((m) => ({ title: /** @type {string} */ (m.name).trim(), from: m.t }));
+  else {
+    const film = /** @type {{ tracks?: Array<{ hidden?: boolean, clips?: Array<Record<string, any>> }> }} */ (readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value ?? {});
+    const pictures = (film.tracks ?? []).filter((t) => !t.hidden).map((t) => (t.clips ?? []).filter((c) => !c.disabled && ['page', 'video', 'still'].includes(kindOf(c) ?? '')));
+    const track = pictures.reduce((best, clips) => (clips.length > best.length ? clips : best), /** @type {Array<Record<string, any>>} */ ([]));
+    starts = track.map((c) => {
+      const file = String(c.src ?? '').split(/[?#]/)[0]?.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
+      const title = String(c.attrs?.title ?? '').trim() || asWords(String(c.id ?? '').trim() || file);
+      return { title, from: Number(c.at) || 0 };
+    }).sort((a, b) => a.from - b.from);
+  }
+  /** @type {{ title: string, from: number }[]} */
+  const kept = [];
+  for (const start of starts) {
+    const from = Math.round(Math.max(0, start.from) * 1000) / 1000;
+    const title = start.title.slice(0, 80);
+    if (!title || from >= seconds - 1) continue;
+    /* the one before, shorter than a second, goes (the one before it runs on to this one); one named as the one before is one with it */
+    if (kept.length && from - /** @type {{ from: number }} */ (kept.at(-1)).from < 1) kept.pop();
+    if (kept.at(-1)?.title === title) continue;
+    kept.push({ title, from });
+  }
+  if (kept[0]) kept[0].from = 0;
+  const end = Math.round(seconds * 1000) / 1000;
+  return kept.length < 2 ? [] : kept.map((c, i) => ({ title: c.title, from: c.from, to: kept[i + 1]?.from ?? end }));
+}
+
+/** Chapters as the editor sent them: each a stretch of the film, in order. @param {unknown} raw */
+function chaptersOf(raw) {
+  if (!Array.isArray(raw) || raw.length > 200) throw wrong('chapters: at most 200, each a title and where it starts and ends');
+  let end = 0;
+  return raw.map((c) => {
+    const title = text(c?.title, 1, 80);
+    const from = Number(c?.from), to = Number(c?.to);
+    if (!title || !Number.isFinite(from) || !Number.isFinite(to) || from < end - 0.001 || to <= from) throw wrong('chapters: each a title and a stretch of the film after the one before it');
+    end = to;
+    return { title, from: Math.round(from * 1000) / 1000, to: Math.round(to * 1000) / 1000 };
+  });
+}
+
 /** The first file among these that holds what looks like a key, or null: text files only, each read once. */
 async function secretIn(/** @type {FilmFile[]} */ files) {
   for (const file of files) {
@@ -168,7 +228,7 @@ const sum = (/** @type {FilmFile[]} */ files) => ({ files: files.length, bytes: 
  * something, in its order, the edit always first. `left`: files that cannot go.
  * @param {string} root
  */
-export async function filmShareable(root) {
+export async function filmShareable(root, /** @type {number | null | undefined} */ seconds = null) {
   const { parts: byPart, left } = await filmParts(root);
   const parts = { edit: byPart.edit ?? [] };
   const edit = sum(parts.edit);
@@ -184,8 +244,10 @@ export async function filmShareable(root) {
   const shared = typeof before === 'string' && SLUG.test(before) && before.length <= 40 ? { name: before } : null;
   /* each part that holds something, in its order (the edit always), with how much it holds */
   const held = Object.entries(byPart).flatMap(([id, files]) => (id === 'edit' ? [{ id, ...sum(files), always: true }] : files.length ? [{ id, ...sum(files) }] : []));
-  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string } | null, problem?: string, file?: string }} */
-  const out = { parts: held, limits: FILM_LIMITS, left, render, shared };
+  /* the chapters its timeline gives (filmChapters), for Publish to show and change; none while its length is not known */
+  const chapters = seconds ? await filmChapters(root, seconds).catch(() => []) : [];
+  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string } | null, chapters: { title: string, from: number, to: number }[], problem?: string, file?: string }} */
+  const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters };
   /* a film.html alone plays nothing: what it plays is what is shared */
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.openfilm/')).length < 2) return { ...out, problem: 'no-film' };
   /* a file the film plays that cannot go (empty, a name the Community does not take, too large): shared without it,
@@ -213,7 +275,14 @@ function readFilmRequest(/** @type {unknown} */ raw) {
   const isPart = (/** @type {unknown} */ part) => part === 'edit' || part === 'media' || (typeof part === 'string' && PART.test(part) && sharesOf(part).length > 0);
   if (!parts.includes('edit') || !parts.every(isPart)) throw wrong('parts: edit, and the others chosen (a plugin\'s, media)');
   const notes = text(r.notes, 1, 500);
-  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: /** @type {string[]} */ (parts), ...(notes ? { notes } : {}) };
+  const chapters = r.chapters === undefined ? undefined : chaptersOf(r.chapters);
+  if (r.tags !== undefined && (!Array.isArray(r.tags) || r.tags.length > 8 || !r.tags.every((tag) => typeof tag === 'string' && tag.trim() && tag.trim().length <= 24))) throw wrong('tags: at most 8 words of at most 24 characters');
+  const tags = Array.isArray(r.tags) ? [...new Set(r.tags.map((tag) => String(tag).trim()))] : [];
+  if (r.spoken !== undefined && (typeof r.spoken !== 'string' || !SPOKEN.test(r.spoken))) throw wrong('spoken: the language spoken in it (en, zh-CN…), or none');
+  return {
+    language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: /** @type {string[]} */ (parts), ...(notes ? { notes } : {}),
+    ...(chapters ? { chapters } : {}), ...(tags.length ? { tags } : {}), ...(r.spoken ? { spoken: /** @type {string} */ (r.spoken) } : {}),
+  };
 }
 
 /**
@@ -310,7 +379,9 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     if (!(durationMs >= 1)) throw new HttpError(422, 'The film has no length yet: play it once, then share it.', { code: 'no-film' });
     /* a part with nothing chosen from it is not said: a film that holds no board says no canvas */
     const held = order.filter((part) => part === 'edit' || parts[part]?.length);
-    const body = { ...asked, parts: held, agreed: true, durationMs, poster: posterFile, files, ...(rendered ? { render: rendered.name } : {}), ...(playback ? { playback } : {}), multipart: true };
+    /* its chapters: as the editor named them, else as its markers or its picture track give them */
+    const chapters = (asked.chapters ?? await filmChapters(root, durationMs / 1000).catch(() => [])).filter((c) => c.to <= durationMs / 1000 + 1);
+    const body = { ...asked, ...(chapters.length ? { chapters } : {}), parts: held, agreed: true, durationMs, poster: posterFile, files, ...(rendered ? { render: rendered.name } : {}), ...(playback ? { playback } : {}), multipart: true };
     const made = await ask('POST', '/v1/community/films', { key, body, fetch: get, timeoutMs: 120_000 });
     job.submission = made.submission;
     /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */

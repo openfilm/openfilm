@@ -24,7 +24,7 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { usePlugins } from '@/lib/plugins';
 import { sourcesApi, type ExampleKept } from '@/lib/project-sources';
 import { workUrl } from '@/lib/work-links';
-import { filmEntry, filmSort, lengthOf, sizeOf, timeOf, useFilmKind, type FilmChapter, type FilmExample } from '@/lib/film-pages';
+import { dayOf, filmEntry, filmSort, lengthOf, sizeOf, spokenName, timeOf, useFilmKind, type FilmChapter, type FilmExample } from '@/lib/film-pages';
 import { usePart } from '@/studio/parts';
 import { inLanguage } from '../SkillPage';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
@@ -357,11 +357,14 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
       <Heart size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{counts?.likes ? compactCount(counts.likes, language) : null}
     </button>
   );
+  /* how many made it their own, liked it, said something; when it was first listed, what it is, how long, what is spoken */
   const stats = [
+    counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
     counts?.likes ? t('film.likes').replace('{n}', counts.likes.toLocaleString(language)) : null,
     counts?.comments ? t('film.comments').replace('{n}', counts.comments.toLocaleString(language)) : null,
   ].filter(Boolean);
-  const facts = [kind, length, 'CC BY 4.0'].filter(Boolean);
+  const spoken = film.spoken === 'none' ? t('film.noDialogue') : spokenName(film.spoken, language);
+  const facts = [dayOf(film.at, language), kind, length, spoken ? (film.spoken === 'none' ? spoken : t('film.spoken').replace('{language}', spoken)) : null, 'CC BY 4.0'].filter(Boolean);
 
   return (
     <div ref={scroller} className={styles.page} data-community-scroll="" data-film-page={film.id} data-community-example-page={film.id}>
@@ -439,6 +442,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
               </p>
             ) : null}
             {film.description ? <p className={styles.description}><SaidIn words={film.words} field="description" text={film.description} /></p> : null}
+            {film.tags?.length ? <p className={styles.tags} data-film-tags="">{film.tags.map((tag) => <span key={tag}>#{tag}</span>)}</p> : null}
             {chapters.length > 1 ? (
               <div className={styles.chapters}>
                 <p className={styles.chaptersHead}>{t('film.chapters')}<small>{t('film.chaptersHint')}</small></p>

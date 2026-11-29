@@ -374,7 +374,7 @@ export default (studio) => {
     'GET /projects/:project/community': async ({ params }) => {
       const project = await projectById(params.project);
       await studio.project(params.project);
-      return { ...(await filmShareable(project.path)), title: project.name, ...(project.duration != null ? { duration: project.duration } : {}) };
+      return { ...(await filmShareable(project.path, project.duration)), title: project.name, ...(project.duration != null ? { duration: project.duration } : {}) };
     },
     /* the film's render made for the Community (Publish's Content step): a video export into the project's own folder
        under its folder's name, as `openfilm render` writes it, which its page there plays; the render it had goes to

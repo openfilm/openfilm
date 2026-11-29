@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { shareJob, withdrawSubmission } from 'openfilm/kernel/server/community-share';
-import { filmParts, filmShareable, readmePictures, startFilmShare } from './community-film.mjs';
+import { filmChapters, filmParts, filmShareable, readmePictures, startFilmShare } from './community-film.mjs';
 import { readExamples } from 'openfilm/kernel/server/examples';
 import { fetchHostedProject, hostedAddress, manifestOf, parseHosted } from 'openfilm/kernel/server/fetch-hosted';
 import { personsSay } from 'openfilm/server';
@@ -115,6 +115,47 @@ test('a project\'s files by the part of a film each is: what it plays, what only
   assert.equal(shown.parts[0].bytes, parts.edit.reduce((n, f) => n + f.size, 0));
 });
 
+test('its chapters: its named markers, else its picture track\'s clips by title, id or file; the same one after another is one, the first at 0; fewer than two, none', async (t) => {
+  const { root } = project(t, { more: {
+    'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [
+      { clips: [{ id: 'logo', src: 'assets/still.png', at: 0.4, time: [0, 2] }] },
+      { clips: [
+        { id: 'intro', src: 'intro.html', at: 0, time: [0, 6] }, { id: 'final-chorus', src: 'assets/clip.mp4', at: 6 },
+        { id: 'final-chorus-2', src: 'assets/clip.mp4', at: 12, attrs: { title: 'Final chorus' } }, { id: 'blip', src: 'assets/still.png', at: 30.5, time: [0, 0.4] },
+        { id: 'outro', src: 'outro.html', at: 30.8, time: [0, 10] },
+      ] },
+      { clips: [{ id: 'song', src: 'assets/song.mp3', at: 0 }] },
+    ] }),
+    'intro.html': '<p>intro</p>', 'outro.html': '<p>outro</p>', 'assets/song.mp3': 'a song',
+  } });
+  /* the picture track is the one with the most pictures; a clip named as the one before is one with it; one shorter than a second goes */
+  assert.deepEqual(await filmChapters(root, 40.8), [
+    { title: 'Intro', from: 0, to: 6 }, { title: 'Final chorus', from: 6, to: 30.8 }, { title: 'Outro', from: 30.8, to: 40.8 },
+  ]);
+  assert.deepEqual(await filmChapters(root, 0), [], 'no length, no chapters');
+  /* named markers on the film, when there are two or more, are its chapters: the first from 0 */
+  writeFileSync(join(root, '.openfilm/markers.json'), JSON.stringify([
+    { id: 'm1', t: 1.5, name: 'Rain', color: 'blue' }, { id: 'm2', t: 20, name: 'The street', color: 'red' }, { id: 'm3', t: 25, color: 'red' }, { id: 'm4', t: 3, clip: 'intro', name: 'In a clip', color: 'red' },
+  ]));
+  assert.deepEqual(await filmChapters(root, 40.8), [{ title: 'Rain', from: 0, to: 20 }, { title: 'The street', from: 20, to: 40.8 }]);
+  writeFileSync(join(root, '.openfilm/markers.json'), '[]');
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'only', src: 'assets/still.png', at: 0, time: [0, 40] }] }] }));
+  assert.deepEqual(await filmChapters(root, 40), [], 'one clip is no chapters');
+});
+
+test('the share asks for chapters, tags and what is spoken as they are, or refuses', async (t) => {
+  const { root } = project(t);
+  const seen = {};
+  const share = (more) => startFilmShare(root, request(more), { fetch: sharing(seen).get, ...how() });
+  await assert.rejects(share({ chapters: [{ title: 'Backwards', from: 10, to: 5 }] }), /chapters/);
+  await assert.rejects(share({ tags: ['a'.repeat(25)] }), /tags/);
+  await assert.rejects(share({ spoken: 'English' }), /spoken/);
+  const { job } = await share({ chapters: [{ title: 'Rain', from: 0, to: 20 }, { title: 'Street', from: 20, to: 42 }], tags: ['rain', ' 夜 ', 'rain'], spoken: 'none' });
+  const ended = await done(job);
+  assert.equal(ended.state, 'done', JSON.stringify(ended));
+  assert.deepEqual([seen.asked.chapters, seen.asked.tags, seen.asked.spoken], [[{ title: 'Rain', from: 0, to: 20 }, { title: 'Street', from: 20, to: 42 }], ['rain', '夜'], 'none']);
+});
+
 test('a film\'s description, its README.md, goes with its edit always, and so do the pictures it shows; the rest stays media', async (t) => {
   const { root } = project(t, { more: {
     'Readme.md': '# How it was made\n\n![The sea](pictures/sea.jpg)\n\n![](<./pictures/two%20boats.png> "boats")\n\n![away](https://example.com/a.png) ![up](../up.png)',
@@ -180,6 +221,8 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
     durationMs: 42_340, poster: { bytes: JPEG.length, sha256: sha(JPEG) }, files: undefined,
     /* large files may go in parts (it has no render, so nothing is made to play it) */
     multipart: true,
+    /* its chapters, from its picture track (none were asked): a clip each, by its id, the last to its end */
+    chapters: [{ title: 'C0', from: 0, to: 2 }, { title: 'C1', from: 2, to: 42.34 }],
   });
   /* nothing of where it is on this computer, and nothing Studio keeps of its own beside the film */
   assert.ok(!JSON.stringify(seen.asked).includes(root));

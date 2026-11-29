@@ -126,9 +126,14 @@ export function readExamples(raw) {
       duration: exampleSeconds(entry.duration),
       url: hostedAddress(owner, name, manifest),
       category: typeof entry.category === 'string' && /^[\w-]{1,30}$/.test(entry.category) ? entry.category : null,
-      segments: [],
+      segments: segmentsOf(entry.segments),
       owner,
       shared: true,
+      /* when it was first listed, its tags, the language of its words and what is spoken in it */
+      ...(typeof entry.at === 'string' && Number.isFinite(Date.parse(entry.at)) ? { at: new Date(entry.at).toISOString() } : {}),
+      ...(tagsOf(entry.tags).length ? { tags: tagsOf(entry.tags) } : {}),
+      ...(typeof entry.language === 'string' && LANGUAGE.test(entry.language) ? { language: entry.language } : {}),
+      ...(typeof entry.spoken === 'string' && (entry.spoken === 'none' || LANGUAGE.test(entry.spoken)) ? { spoken: entry.spoken } : {}),
       ...(contents ? { contents } : {}),
       ...(playback ? { playback } : {}),
     });
@@ -137,6 +142,25 @@ export function readExamples(raw) {
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** A language as the Community names one: `en`, `zh-CN`, `fr`… */
+const LANGUAGE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/;
+/** A film's chapters as the index carries them (its segments): each titled, in order, a stretch of it. @param {unknown} raw */
+function segmentsOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  /** @type {{ title: string, from: number, to: number }[]} */
+  const out = [];
+  for (const s of raw.slice(0, 200)) {
+    const title = typeof s?.title === 'string' ? s.title.trim().slice(0, 80) : '';
+    const from = Number(s?.from), to = Number(s?.to);
+    if (!title || !Number.isFinite(from) || !Number.isFinite(to) || from < (out.at(-1)?.to ?? 0) - 0.001 || to <= from) return out.length > 1 ? out : [];
+    out.push({ title, from, to });
+  }
+  return out.length > 1 ? out : [];
+}
+/** A film's tags: up to 8 words. @param {unknown} raw */
+function tagsOf(raw) {
+  return Array.isArray(raw) ? [...new Set(raw.filter((t) => typeof t === 'string' && t.trim() && t.trim().length <= 24).map((t) => t.trim()))].slice(0, 8) : [];
+}
 /** A language's words: `{ en, zh-CN, … }`, each a short line; English must be there. @param {unknown} v @param {number} max */
 const words = (v, max) => {
   if (!v || typeof v !== 'object') return null;

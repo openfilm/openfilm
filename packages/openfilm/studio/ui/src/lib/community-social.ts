@@ -34,7 +34,7 @@ async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T>
 
 /* the store: counts for everyone, the person's likes and saves; each change a new version for the hooks */
 const store = {
-  counts: {} as Record<string, { likes: number; comments: number }>,
+  counts: {} as Record<string, { likes: number; comments: number; remixes?: number }>,
   /** what the person liked, the newest first */
   liked: new Set<string>(),
   saved: [] as string[],

@@ -42,6 +42,16 @@ test('an index\'s examples: the films shared from OpenFilm, each with its addres
   assert.deepEqual(readExamples({ examples: 'no' }), []);
 });
 
+test('a film\'s chapters, when it was first listed, its tags and languages, as the index says them; what is not well formed is left out', () => {
+  const chapters = [{ title: 'Rain', from: 0, to: 20 }, { title: 'The street', from: 20, to: 89 }];
+  const [film] = readExamples({ examples: [{ ...hosted('rain-night'), segments: chapters, at: '2026-11-29T06:35:00.000Z', tags: ['rain', ' night ', 'rain', 3], language: 'zh-CN', spoken: 'none' }] });
+  assert.deepEqual([film?.segments, film?.at, film?.tags, film?.language, film?.spoken], [chapters, '2026-11-29T06:35:00.000Z', ['rain', 'night'], 'zh-CN', 'none']);
+  /* chapters out of order or one alone are none; a date, a language or what is spoken that is not one is not said */
+  const [odd] = readExamples({ examples: [{ ...hosted('odd'), segments: [{ title: 'B', from: 20, to: 30 }, { title: 'A', from: 0, to: 20 }], at: 'yesterday', language: 'English', spoken: 'loud' }] });
+  assert.deepEqual([odd?.segments, odd?.at, odd?.language, odd?.spoken], [[], undefined, undefined, undefined]);
+  assert.deepEqual(readExamples({ examples: [{ ...hosted('alone'), segments: [{ title: 'All', from: 0, to: 60 }] }] })[0]?.segments, []);
+});
+
 test('news: those of today, newest first, English always there; a link is https or a line of the Community, a picture https', () => {
   const news = readNews({
     news: [

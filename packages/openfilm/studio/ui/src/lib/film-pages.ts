@@ -15,7 +15,24 @@ export interface FilmContents { parts: string[]; files: number | null; bytes: nu
 export interface FilmFrames { url: string; step: number; width: number; height: number; columns: number; count: number }
 /** Where the Community plays it: its HLS (the sizes it comes in), a few seconds for its card, its frames. */
 export interface FilmPlayback { master: string; preview?: string; frames?: FilmFrames }
-export type FilmExample = Example & { contents?: FilmContents; playback?: FilmPlayback };
+/**
+ * A film as the Community lists it: what 做同款 gives, where it is played from, when it was first listed (ISO), its
+ * tags, the language of its words and what is spoken in it (`none`: no words).
+ */
+export type FilmExample = Example & { contents?: FilmContents; playback?: FilmPlayback; at?: string; tags?: string[]; language?: string; spoken?: string };
+
+/** When it was first listed, as a day in the person's language (the year only when it is not this one); null when not known. */
+export function dayOf(at: string | undefined, language: string): string | null {
+  const when = at ? new Date(at) : null;
+  if (!when || Number.isNaN(when.getTime())) return null;
+  return when.toLocaleDateString(language, { month: 'long', day: 'numeric', ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/** What is spoken in it, in the person's language: a language's name (English, 英语…), or null for `none` and when not said. */
+export function spokenName(spoken: string | undefined, language: string): string | null {
+  if (!spoken || spoken === 'none') return null;
+  try { return new Intl.DisplayNames([language], { type: 'language' }).of(spoken) ?? spoken; } catch { return spoken; }
+}
 
 /** Its chapters, as the index names its segments. */
 export type FilmChapter = { title: string; from: number; to: number };

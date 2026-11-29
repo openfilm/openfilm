@@ -18,7 +18,7 @@ import { useRemix } from './ExamplePage';
 import styles from './FilmsPage.module.css';
 
 type Source = 'all' | 'official' | 'creators';
-type Order = 'popular' | 'length' | 'title';
+type Order = 'popular' | 'newest' | 'length' | 'title';
 const ALL = '*';
 
 /* what the person chose last, for the next visit in this window */
@@ -47,13 +47,14 @@ export function FilmsPage({ examples, query = '', projectId }: {
     .filter((f) => choice.source === 'all' || byOpenFilm(f.owner) === (choice.source === 'official'))
     .filter((f) => !q || [f.title, f.description, kindOf(f.category) ?? '', f.owner ?? ''].some((w) => w.toLowerCase().includes(q)))
     .sort((a, b) => (choice.order === 'title' ? a.title.localeCompare(b.title, language)
+      : choice.order === 'newest' ? (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0) || a.title.localeCompare(b.title, language)
       : choice.order === 'length' ? (b.duration ?? 0) - (a.duration ?? 0)
         : likes(b) - likes(a) || a.title.localeCompare(b.title, language)));
   /* the first large: all of them, by likes, not searched, and more than one */
   const featured = sort === ALL && choice.source === 'all' && choice.order === 'popular' && !q && list.length > 1 ? list[0]! : null;
   const rest = featured ? list.slice(1) : list;
   const sourceWords: Record<Source, string> = { all: t('film.sourceAll'), official: t('communityHome.official'), creators: t('film.sourceCreators') };
-  const orderWords: Record<Order, string> = { popular: t('communityHome.sort_popular'), length: t('film.orderLength'), title: t('film.orderTitle') };
+  const orderWords: Record<Order, string> = { popular: t('communityHome.sort_popular'), newest: t('communityHome.sort_latest'), length: t('film.orderLength'), title: t('film.orderTitle') };
   const publish = () => { if (projectId) askShareFilm(projectId); else askPublishKind('film'); };
 
   return (
@@ -75,7 +76,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
             <SidePageMenuButton icon={<ListFilter size={15} aria-hidden />} label={sourceWords[choice.source]}
               items={(['all', 'official', 'creators'] as const).map((s) => ({ id: s, label: sourceWords[s], checked: choice.source === s, onSelect: () => choose({ source: s }) }))} />
             <SidePageMenuButton icon={<ArrowUpDown size={15} aria-hidden />} label={orderWords[choice.order]}
-              items={(['popular', 'length', 'title'] as const).map((o) => ({ id: o, label: orderWords[o], checked: choice.order === o, onSelect: () => choose({ order: o }) }))} />
+              items={(['popular', 'newest', 'length', 'title'] as const).map((o) => ({ id: o, label: orderWords[o], checked: choice.order === o, onSelect: () => choose({ order: o }) }))} />
           </div>
         </div>
 
