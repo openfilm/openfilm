@@ -28,7 +28,8 @@ async function withBoard(nodes, run) {
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
     const page = await context.newPage();
-    page.setDefaultTimeout(8000);
+    /* the CI's Mac runner, on its three cores, can take past 8 s after a load to hold the top bar still for a press */
+    page.setDefaultTimeout(20_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     try {
@@ -50,7 +51,7 @@ async function withBoard(nodes, run) {
   }
 }
 
-test('an open video node picks up a service sign-in without reloading the canvas', { timeout: 45_000 }, async () => {
+test('an open video node picks up a service sign-in without reloading the canvas', { timeout: 120_000 }, async () => {
   await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A camera moves toward the sea.' }], async ({ page, url }) => {
     let status = 'disconnected';
     /* a model OpenFilm's credits run, named by its maker and its id there (Studio's catalog) */
@@ -79,7 +80,7 @@ test('an open video node picks up a service sign-in without reloading the canvas
     };
     await openNode(page);
     const other = await page.context().newPage();
-    other.setDefaultTimeout(8000);
+    other.setDefaultTimeout(20_000);
     try {
       await openNode(other);
       await page.getByRole('button', { name: 'Connect a service', exact: true }).click();
@@ -106,7 +107,7 @@ test('an open video node picks up a service sign-in without reloading the canvas
   });
 });
 
-test('new videos keep the ratio picked while the canvas stays open, including their generation requests', { timeout: 60_000 }, async () => {
+test('new videos keep the ratio picked while the canvas stays open, including their generation requests', { timeout: 120_000 }, async () => {
   await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A camera moves toward the sea.' }], async ({ page, url, file }) => {
     const requests = [];
     await page.context().route('**/api/providers', (route) => route.fulfill({ json: {
@@ -173,7 +174,7 @@ test('new videos keep the ratio picked while the canvas stays open, including th
   });
 });
 
-test('the edit warms a fitted hidden canvas without writing it; the first switch reuses that board', { timeout: 60_000 }, async () => {
+test('the edit warms a fitted hidden canvas without writing it; the first switch reuses that board', { timeout: 120_000 }, async () => {
   /* Overlap forces the display layout to change, so warming cannot silently save that change. */
   const nodes = ['One', 'Two'].map((text, i) => ({ id: `n${i}`, x: 0, y: 0, w: 350, h: 200, text }));
   await withBoard(nodes, async ({ page, url, path, file, board }) => {
@@ -217,7 +218,7 @@ test('the edit warms a fitted hidden canvas without writing it; the first switch
   });
 });
 
-test('opening before warm-up shows a canvas loading surface until an empty board is ready', { timeout: 60_000 }, async () => {
+test('opening before warm-up shows a canvas loading surface until an empty board is ready', { timeout: 120_000 }, async () => {
   await withBoard([], async ({ page, url, path }) => {
     /* Do not run optional idle work: exercise the immediate first click, on a slow connection. */
     await page.addInitScript(() => {
@@ -244,7 +245,7 @@ test('opening before warm-up shows a canvas loading surface until an empty board
   });
 });
 
-test('a failed optional canvas preload leaves the edit usable', { timeout: 60_000 }, async () => {
+test('a failed optional canvas preload leaves the edit usable', { timeout: 120_000 }, async () => {
   await withBoard([], async ({ page, url }) => {
     /* the canvas's code is its workbench's module (built as workbench-canvas), loaded as it is warmed */
     const warming = page.waitForRequest((request) => /\/assets\/workbench-canvas-[^/]+\.js$/.test(new URL(request.url()).pathname));
