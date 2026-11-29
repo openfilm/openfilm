@@ -83,6 +83,7 @@ import { MyWorksPage, type WorkLook } from './MyWorks';
 import { CodeWindow, PublishWindow } from './PublishFlows';
 import { askShareFilm, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
 import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { ArticleWritePage } from './ArticleWritePage';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
@@ -1010,6 +1011,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
 
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers */
   if (line === 'tutorials') return <TutorialsPage />;
+  if (line === 'write') return <ArticleWritePage />;
   if (line === 'benchmark') return <BenchmarkPage />;
   if (line === 'creators') return <CreatorsPage makers={creatorsOf()} onMaker={(name) => showPluginsLine(`author:${name}`)} />;
 

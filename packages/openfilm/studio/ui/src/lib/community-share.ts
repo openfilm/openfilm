@@ -207,7 +207,9 @@ export const worksApi = {
     choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a film's notes,
     their film chosen first). */
 export function askPublishKind(kind: PublishKind, sort?: string) {
-  asked = kind === 'tutorial' ? { tutorial: null } : { pick: kind, ...(sort ? { sort } : {}) };
+  /* an article is written on its own page (library/ArticleWritePage), not over 作品管理 */
+  if (kind === 'tutorial') { openPlugins({ line: 'write' }); return; }
+  asked = { pick: kind, ...(sort ? { sort } : {}) };
   tell();
   openPlugins({ line: 'publish' });
 }

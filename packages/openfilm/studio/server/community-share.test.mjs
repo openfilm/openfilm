@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, startTutorialShare, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, saveCommunityProfile, setLike, setSave, shareJob, shareable, slugOf, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -420,6 +420,27 @@ test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 
   const never = { fetch: async () => { throw new Error('nothing is sent'); } };
   await assert.rejects(startTutorialShare({ ...request, body: 'too short' }, never), (e) => e.status === 400);
   await assert.rejects(startTutorialShare({ ...request, pictures: [{ id: cover.id, as: '../escape.jpg' }] }, never), (e) => e.status === 400);
+});
+
+test('an article from the editor: a clip kept as it came, shared with its blocks and its sort; a file of another kind refused', async (t) => {
+  const { lib } = fixture(t);
+  const cover = await keepTutorialPicture(readFileSync(join(lib, 'Rain', '水洼.png')));
+  const mp4 = readFileSync(join(lib, 'Rain', 'Rain Window.mp4'));
+  const clip = await keepTutorialMedia([mp4.subarray(0, 1000), mp4.subarray(1000)], { name: 'Rain Window.mp4', type: 'video/mp4' });
+  assert.deepEqual([clip.ext, clip.bytes, clip.id, readFileSync(tutorialMediaFile(`${clip.id}.mp4`)).equals(mp4)], ['mp4', mp4.length, sha(mp4), true]);
+  await assert.rejects(keepTutorialMedia([Buffer.from('x')], { name: 'notes.txt', type: 'text/plain' }), (e) => e.status === 400);
+  let asked;
+  const cloud = service({
+    'POST /v1/community/tutorials': (call) => { asked = call.body; return { submission: { id: 'sub-a', state: 'uploading', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' }, uploads: [{ sha256: clip.id, url: `https://storage.test/staging/${clip.id}`, headers: {} }] }; },
+    'POST /v1/community/submissions/sub-a/commit': { submission: { id: 'sub-a', state: 'approved', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' } },
+  });
+  const doc = { v: 1, blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Rain on the window, then the street.', styles: {} }] }, { type: 'video', props: { url: `pictures/${clip.id}.mp4` } }] };
+  const request = { language: 'en', agreed: true, name: 'rain-window', title: 'Rain on the window', about: 'How the rain shot was made.', body: `Rain on the window, then the street, all in one shot.\n\n![](pictures/${clip.id}.mp4)`,
+    tags: [], license: 'CC0-1.0', cover: cover.id, pictures: [{ id: clip.id, as: `pictures/${clip.id}.mp4` }], type: 'making-of', doc };
+  const { job } = await startTutorialShare(request, { fetch: cloud.get });
+  assert.equal((await done(job)).state, 'done');
+  assert.deepEqual([asked.type, asked.doc, asked.pictures], ['making-of', doc, [{ path: `pictures/${clip.id}.mp4`, bytes: mp4.length, sha256: clip.id }]]);
+  assert.ok(cloud.puts.get(`https://storage.test/staging/${clip.id}`).bytes.equals(mp4));
 });
 
 test('my works: submissions grouped by what they share; listed with a newer one in review, one to change with its reason, one taken back', async (t) => {

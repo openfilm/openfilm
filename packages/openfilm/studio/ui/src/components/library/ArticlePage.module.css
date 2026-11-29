@@ -60,6 +60,8 @@
 .contents li.on i { color: var(--accent); }
 
 .status { color: var(--text-faint); font-size: 14px; }
+/* the article editor's blocks, read: its 54 each side for a block's handle given back, so the words line up */
+.blocks { margin-inline: -54px; }
 .body { display: flex; flex-direction: column; }
 .body > * + * { margin-top: 1.05em; }
 .body [data-article-body] { max-width: none; font-size: 17px; line-height: 1.85; }

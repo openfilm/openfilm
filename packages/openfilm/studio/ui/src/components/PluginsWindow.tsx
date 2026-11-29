@@ -124,8 +124,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
     /* the person's own pages are not places of the Community: their bar is the way down from their profile alone, as
        the projects' and the library's bars are, with no search and no Publish over them (the page has its own). The
        creator studio is entered from the profile, so it hangs under it: 个人主页 › 创作者中心 › 作品 › a work */
-    const own = line === 'me' || line === 'studio' || line === 'publish' ? t('communityHome.profile') : null;
-    const studioWay = line === 'studio' || line === 'publish' ? [
+    const own = line === 'me' || line === 'studio' || line === 'publish' || line === 'write' ? t('communityHome.profile') : null;
+    const studioWay = line === 'write' ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('works.choose_lesson') }]
+      : line === 'studio' || line === 'publish' ? [
       { label: t('studio.title'), onPick: () => showPluginsLine('studio') },
       ...(line === 'publish' ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }]
         : sub?.startsWith('guide') ? [{ label: t('studio.guide'), onPick: () => showPluginsLine('studio', 'guide') }] : []),

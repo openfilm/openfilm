@@ -9,7 +9,7 @@ import { ChevronDown, Heart, MessageCircle, PenLine } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { useSocial } from '@/lib/community-social';
-import { useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { usePublicMaker } from '@/lib/community-profiles';
 import { askPublishKind } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { ARTICLE_TYPES, articleAbout, articleEntry, articleMinutes, articleSub, articleTitle, tutorialsApi, useArticles, type ArticleType, type CommunityTutorial } from '@/lib/community-tutorials';
@@ -91,7 +91,6 @@ export function ArticlesPage() {
   const t = useT();
   const language = useLanguage();
   const typeName = useTypeName();
-  const me = useMyName();
   const social = useSocial();
   const { articles, failed, retry } = useArticles();
   const [shown, setShown] = React.useState<Shown>('all');
@@ -106,7 +105,6 @@ export function ArticlesPage() {
   const rest = pick ? list.filter((a) => a !== pick) : list;
   /* sorts no article is of yet are not offered */
   const kinds: Shown[] = ['all', ...ARTICLE_TYPES.filter((k) => articles?.some((a) => a.type === k)), ...(articles?.some((a) => byOpenFilm(a.owner)) ? ['official' as const] : [])];
-  const canWrite = Boolean(me && byOpenFilm(me));
   return (
     <div className={styles.page} data-community-scroll="" data-community-articles="">
       <div className={styles.column}>
@@ -115,7 +113,7 @@ export function ArticlesPage() {
             <h1>{t('articles.title')}</h1>
             <p>{t('articles.intro')}</p>
           </div>
-          {canWrite ? <button type="button" className={styles.write} onClick={() => askPublishKind('tutorial')}><PenLine size={15} aria-hidden />{t('articles.write')}</button> : null}
+          <button type="button" className={styles.write} onClick={() => askPublishKind('tutorial')}><PenLine size={15} aria-hidden />{t('articles.write')}</button>
         </header>
         <div className={styles.filters} role="toolbar" aria-label={t('articles.title')}>
           {kinds.map((k) => (

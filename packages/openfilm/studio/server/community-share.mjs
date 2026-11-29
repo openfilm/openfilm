@@ -28,8 +28,8 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, readFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream, readFileSync } from 'node:fs';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { clipKind } from '../../src/media-kind.mjs';
@@ -901,6 +901,67 @@ export function tutorialPictureFile(id) {
   return DRAFT_ID.test(id) ? join(tutorialDrafts(), `${id}.jpg`) : null;
 }
 
+/** The clips and sounds an article may hold, by their kind's extension, and the largest of each. */
+const MEDIA_KIND = /** @type {Record<string, 'video' | 'audio'>} */ ({ mp4: 'video', webm: 'video', mov: 'video', mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio' });
+/* as the Community takes them (a clip as large as a film's file) */
+const MEDIA_MAX = { video: 200 * MIB, audio: 50 * MIB };
+const MEDIA_ID = /^([a-f0-9]{64})\.(mp4|webm|mov|mp3|m4a|wav|ogg)$/;
+/** A clip's or sound's extension from its name, else its type. @param {string} name @param {string} type */
+function mediaExt(name, type) {
+  const ext = extname(name).slice(1).toLowerCase().replace(/^m4v$/, 'mp4').replace(/^oga$/, 'ogg').replace(/^mpeg$/, 'mp3');
+  if (ext in MEDIA_KIND) return ext;
+  return { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg' }[type.split(';')[0]?.trim().toLowerCase() ?? ''] ?? null;
+}
+
+/**
+ * A clip or a sound for an article being written, kept here as it is (by its SHA-256 and its kind) until it is
+ * shared, read from `body` as it comes (it may be large). → its id, extension and size.
+ * @param {AsyncIterable<Uint8Array>} body @param {{ name: string, type: string }} what
+ */
+export async function keepTutorialMedia(body, { name, type }) {
+  const ext = mediaExt(name, type);
+  if (!ext) throw new HttpError(400, 'A clip (MP4, WebM, MOV) or a sound (MP3, M4A, WAV, OGG).', { code: 'format' });
+  const max = MEDIA_MAX[/** @type {'video' | 'audio'} */ (MEDIA_KIND[ext])];
+  const dir = tutorialDrafts();
+  await mkdir(dir, { recursive: true });
+  const raw = join(dir, `.incoming-${randomUUID()}`);
+  const hash = createHash('sha256');
+  let size = 0;
+  try {
+    const out = createWriteStream(raw);
+    for await (const chunk of body) {
+      size += chunk.length;
+      if (size > max) throw new HttpError(413, `At most ${Math.round(max / MIB)} MB.`, { code: 'too-big' });
+      hash.update(chunk);
+      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
+    }
+    await new Promise((resolve, reject) => out.end((/** @type {Error | undefined} */ e) => (e ? reject(e) : resolve(undefined))));
+    if (!size) throw new HttpError(400, 'The file is empty.', { code: 'invalid' });
+    const id = hash.digest('hex');
+    await rename(raw, join(dir, `${id}.${ext}`));
+    return { id, ext, bytes: size };
+  } finally { await rm(raw, { force: true }); }
+}
+
+/** A kept clip's or sound's file (`<sha256>.<ext>`), or null. @param {string} idExt */
+export function tutorialMediaFile(idExt) {
+  return MEDIA_ID.test(idExt) ? join(tutorialDrafts(), idExt) : null;
+}
+
+/**
+ * A picture on the web, for an article brought in from elsewhere: fetched (http or https, no address of this
+ * computer or its network, at most 40 MB) and kept as any picture is. @param {unknown} raw @param {{ fetch?: typeof fetch }} [o]
+ */
+export async function keepTutorialPictureFrom(raw, { fetch: get = fetch } = {}) {
+  let url;
+  try { url = new URL(String(raw)); } catch { throw new HttpError(400, 'url: a picture on the web', { code: 'invalid' }); }
+  if (!/^https?:$/.test(url.protocol) || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|0\.)/i.test(url.hostname)) throw new HttpError(400, 'url: a picture on the web', { code: 'invalid' });
+  const res = await get(url.href, { signal: AbortSignal.timeout(20_000), redirect: 'follow' }).catch(() => null);
+  if (!res?.ok) throw new HttpError(502, 'That picture could not be fetched.', { code: 'network' });
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return keepTutorialPicture(bytes);
+}
+
 /** What the editor asked to share as a tutorial, read strictly. @param {unknown} raw */
 function readTutorialRequest(raw) {
   const r = /** @type {Record<string, any>} */ (raw && typeof raw === 'object' ? raw : {});
@@ -913,14 +974,18 @@ function readTutorialRequest(raw) {
   if (!body) throw wrong('Write the tutorial: 50 to 50,000 characters of Markdown.');
   if (typeof r.cover !== 'string' || !DRAFT_ID.test(r.cover)) throw wrong('cover: a picture for it');
   const pictures = Array.isArray(r.pictures) ? r.pictures.map((/** @type {any} */ p) => {
-    if (!p || typeof p.id !== 'string' || !DRAFT_ID.test(p.id) || typeof p.as !== 'string' || !/^pictures\/[\w.-]{1,80}\.jpg$/.test(p.as)) throw wrong('pictures: each kept, and named pictures/<name>.jpg');
+    if (!p || typeof p.id !== 'string' || !DRAFT_ID.test(p.id) || typeof p.as !== 'string' || !/^pictures\/[\w.-]{1,80}\.(jpg|mp4|webm|mov|mp3|m4a|wav|ogg)$/.test(p.as)) throw wrong('pictures: each kept, and named pictures/<name>.<jpg, mp4, webm, mov, mp3, m4a, wav or ogg>');
     return { id: /** @type {string} */ (p.id), as: /** @type {string} */ (p.as) };
   }) : [];
+  /* an article written in the article editor: its sort, and its blocks (lib/article-doc in the app) */
+  const type = ['tutorial', 'making-of', 'lessons', 'review'].includes(r.type) ? /** @type {string} */ (r.type) : null;
+  const doc = r.doc && typeof r.doc === 'object' && r.doc.v === 1 && Array.isArray(r.doc.blocks) ? r.doc : null;
+  if (doc && JSON.stringify(doc).length > 2_000_000) throw wrong('The article is too long to share.');
   const tags = Array.isArray(r.tags) ? r.tags.filter((/** @type {unknown} */ t) => typeof t === 'string' && t.trim()).map((/** @type {string} */ t) => t.trim().slice(0, 24)).slice(0, 8) : [];
   const license = r.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0';
   const film = typeof r.film === 'string' && /^example:[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/.test(r.film) ? r.film : null;
   const notes = text(r.notes, 1, 500);
-  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, body, tags, license, cover: /** @type {string} */ (r.cover), pictures, ...(film ? { film } : {}), ...(notes ? { notes } : {}) };
+  return { language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, body, tags, license, cover: /** @type {string} */ (r.cover), pictures, ...(film ? { film } : {}), ...(notes ? { notes } : {}), ...(type ? { type } : {}), ...(doc ? { doc } : {}) };
 }
 
 /**
@@ -940,8 +1005,10 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
   void (async () => {
     /** @type {Map<string, { abs: string, bytes: number }>} */
     const local = new Map();
-    const fileOf = async (/** @type {string} */ draft) => {
-      const abs = /** @type {string} */ (tutorialPictureFile(draft));
+    const fileOf = async (/** @type {string} */ draft, /** @type {string} */ as = 'x.jpg') => {
+      /* a picture is kept as a JPEG; a clip or a sound as it came, by its kind */
+      const ext = extname(as).slice(1);
+      const abs = /** @type {string} */ (ext === 'jpg' ? tutorialPictureFile(draft) : tutorialMediaFile(`${draft}.${ext}`));
       const info = await stat(abs).catch(() => null);
       if (!info?.isFile()) throw new HttpError(422, 'A picture of the tutorial is no longer here: put it in again.', { code: 'picture' });
       local.set(draft, { abs, bytes: info.size });
@@ -949,7 +1016,7 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
     };
     const cover = await fileOf(asked.cover);
     const pictures = [];
-    for (const p of asked.pictures) pictures.push({ path: p.as, ...(await fileOf(p.id)) });
+    for (const p of asked.pictures) pictures.push({ path: p.as, ...(await fileOf(p.id, p.as)) });
     const { cover: _cover, pictures: _pictures, ...words } = asked;
     const made = await ask('POST', '/v1/community/tutorials', { key, body: { ...words, agreed: true, cover, pictures }, fetch: get, timeoutMs: 60_000 });
     job.submission = made.submission;

@@ -13,8 +13,6 @@ import * as React from 'react';
 import { Blocks, BookOpen, Boxes, ChevronDown, ChevronRight, Clapperboard, LayoutDashboard, Newspaper, Sparkles, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
 import { askPublishKind } from '@/lib/community-share';
-import { useMyName } from '@/lib/community-profiles';
-import { byOpenFilm } from '@/lib/library';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { InSidePage, SidePageActions, SidePageBar, SidePageLead, SidePageSearch, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
@@ -99,19 +97,18 @@ export function CommunityFrame({ home, onHome, crumbs, search, publishMenu, publ
 /**
  * What Publish offers, the same wherever it is (the Community's bar, the creator studio): the five kinds of work, each
  * its mark and its name alone, in the order River set (articles, films, plugins, skills, assets: its sorts beside it),
- * then the guide and the creator studio. Articles are offered to OpenFilm's account until the article editor opens
- * them to everyone; a film while a plugin makes one of a project.
+ * then the guide and the creator studio. An article is written on its own page (library/ArticleWritePage); a film
+ * is offered while a plugin makes one of a project.
  */
 export function usePublishItems(studio = true): CommunityMenuItem[] {
   const t = useT();
-  const me = useMyName();
   const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
   /* a film is offered while a plugin makes one of a project (the film library: studio/parts `community.film`) */
   const filmShare = usePart('community.film');
   /* assets by their sorts, grouped as the Community's Assets chip groups them */
   const assetKind = (kind: string) => ({ id: `pack:${kind}`, label: kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`), onPick: () => askPublishKind('pack', kind) });
   return [
-    ...(me && byOpenFilm(me) ? [{ id: 'tutorial', label: t('works.choose_lesson'), icon: <Newspaper {...mark} />, onPick: () => askPublishKind('tutorial') }] : []),
+    { id: 'tutorial', label: t('works.choose_lesson'), icon: <Newspaper {...mark} />, onPick: () => askPublishKind('tutorial') },
     ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), icon: <Clapperboard {...mark} />, onPick: () => askPublishKind('film') }] : []),
     { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <Blocks {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
     { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <Sparkles {...mark} />, onPick: () => askPublishKind('code', 'skill') },

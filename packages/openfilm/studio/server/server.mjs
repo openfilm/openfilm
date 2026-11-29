@@ -77,7 +77,7 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
-import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, startTutorialShare, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, seedCatalog, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
@@ -1276,6 +1276,17 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       let size = 0;
       for await (const chunk of req) { size += chunk.length; if (size > 40 << 20) throw new HttpError(413, 'A picture of at most 40 MB.'); chunks.push(chunk); }
       return json(res, 200, await keepTutorialPicture(Buffer.concat(chunks)));
+    }
+    /* a clip or a sound for an article being written, kept as it is (PUT, its bytes; x-file-name its name) → { id, ext };
+       GET …/<id>.<ext> it, a range at a time; a picture on the web for one brought in (POST …/from { url }) → { id } */
+    if (parts[0] === 'community' && parts[1] === 'tutorial-media' && parts.length === 2 && req.method === 'PUT') {
+      return json(res, 200, await keepTutorialMedia(req, { name: decodeURIComponent(String(req.headers['x-file-name'] ?? '')), type: String(req.headers['content-type'] ?? '') }));
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-media' && parts.length === 3 && req.method === 'GET') {
+      return sendMedia(req, res, tutorialMediaFile(parts[2]), { keep: true });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts[2] === 'from' && parts.length === 3 && req.method === 'POST') {
+      return json(res, 200, await keepTutorialPictureFrom((await readJson(req))?.url));
     }
     if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts.length === 3 && req.method === 'GET') {
       const file = tutorialPictureFile(parts[2]);

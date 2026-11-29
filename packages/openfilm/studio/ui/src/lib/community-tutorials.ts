@@ -30,11 +30,16 @@ export interface CommunityTutorialRead {
   body: string; cover: string; pictures: Array<{ path: string; url: string }>; film?: string; at: string;
   /** what sort of article it is, and the languages its author wrote it in (older servers say neither) */
   type?: ArticleType; languages?: string[];
+  /** its blocks, when it was written in the article editor (in the language given) */
+  doc?: import('./article-doc').ArticleDoc;
 }
 /** A tutorial to share: its Markdown names its pictures `pictures/<name>.jpg`, each kept here first (`keepPicture`). */
 export interface TutorialRequest {
   language: string; agreed: true; name: string; title: string; about: string; body: string; tags: string[]; license: 'CC0-1.0' | 'CC-BY-4.0';
+  /** its media, each kept here (`id`) and named as the article names it (`pictures/<id>.<ext>`) */
   cover: string; pictures: Array<{ id: string; as: string }>; film?: string; notes?: string;
+  /** what sort of article it is, and its blocks as the article editor wrote them (lib/article-doc) */
+  type?: ArticleType; doc?: import('./article-doc').ArticleDoc;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -52,6 +57,11 @@ export const tutorialsApi = {
   keepPicture: (file: Blob) => call<{ id: string; bytes: number }>('community/tutorial-pictures', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } })
     .then((r) => ({ id: r.id, url: `/api/community/tutorial-pictures/${r.id}` })),
   pictureUrl: (id: string) => `/api/community/tutorial-pictures/${id}`,
+  /** a clip or a sound, kept here as it is until the article is shared: → its id and kind (`mp4`, `mp3`…) */
+  keepMedia: (file: File) => call<{ id: string; ext: string; bytes: number }>('community/tutorial-media', { method: 'PUT', body: file, headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) } }),
+  mediaUrl: (id: string, ext: string) => `/api/community/tutorial-media/${id}.${ext}`,
+  /** a picture on the web, fetched by Studio and kept as any picture is */
+  keepPictureFrom: (url: string) => call<{ id: string; bytes: number }>('community/tutorial-pictures/from', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) }),
   share: (request: TutorialRequest) => call<{ job: string }>('community/tutorials', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) }),
 };
 

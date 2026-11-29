@@ -34,7 +34,11 @@ import { ReportDialog } from './ReportDialog';
 import { ContextMenu } from '../ContextMenu';
 import { GitHubDialog } from '../ProjectSources';
 import { Toast, useToast } from '../Toast';
+import { headingsOf, type DocBlock } from '@/lib/article-doc';
 import styles from './ArticlePage.module.css';
+
+/* the article editor's blocks, read-only: loaded only for an article written in it (it is large) */
+const ArticleBlockEditor = React.lazy(() => import('./ArticleBlockEditor'));
 
 type Blocks = ReturnType<typeof parseDoc>['blocks'];
 type Block = Blocks[number];
@@ -151,6 +155,9 @@ function Body({ parts, steps, picture, documentLink }: {
 
 /* ------------------------------------------------------------------------------------------- beside it */
 
+/* a section's heading: the Markdown's by its id, the editor's block by its own */
+const headingOf = (id: string): HTMLElement | null => document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+
 /** The article's sections in the right margin, the one being read marked, each taking the reader to it. */
 function Contents({ contents }: { contents: ReturnType<typeof readArticle>['contents'] }) {
   const t = useT();
@@ -159,7 +166,7 @@ function Contents({ contents }: { contents: ReturnType<typeof readArticle>['cont
   React.useEffect(() => {
     const root = nav.current?.closest('[data-community-scroll]');
     if (!(root instanceof HTMLElement)) return undefined;
-    const els = contents.map((h) => document.getElementById(h.id)).filter((e): e is HTMLElement => Boolean(e));
+    const els = contents.map((h) => headingOf(h.id)).filter((e): e is HTMLElement => Boolean(e));
     const update = () => {
       const top = root.getBoundingClientRect().top + 120;
       setOn((els.filter((el) => el.getBoundingClientRect().top <= top).at(-1) ?? els[0])?.id ?? null);
@@ -175,7 +182,7 @@ function Contents({ contents }: { contents: ReturnType<typeof readArticle>['cont
       <ol>
         {contents.map((h) => (
           <li key={h.id} className={h.id === on ? styles.on : undefined}>
-            <button type="button" onClick={() => document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            <button type="button" onClick={() => headingOf(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
               <i>{h.step ?? ''}</i><span>{h.text}</span>
             </button>
           </li>
@@ -235,7 +242,11 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   }, [owner, name, language]);
   const got = read && read !== 'failed' ? read : null;
   const pictures = React.useMemo(() => new Map((got?.pictures ?? []).map((p) => [p.path.toLowerCase(), p.url])), [got]);
-  const doc = React.useMemo(() => (got ? readArticle(got.body) : null), [got]);
+  /* written in the article editor: its blocks, read as they were written; else its Markdown */
+  const blocks = (got?.doc?.blocks ?? null) as DocBlock[] | null;
+  const doc = React.useMemo(() => (got && !blocks ? readArticle(got.body) : null), [got, blocks]);
+  const blockContents = React.useMemo(() => (blocks ? headingsOf(blocks).filter((h) => h.level <= 2).map((h) => ({ id: h.id, text: h.text, step: null })) : null), [blocks]);
+  const shownMedia = React.useCallback(async (url: string) => pictures.get(url.toLowerCase()) ?? url, [pictures]);
 
   /* the film it goes with, as the examples list it here (`<owner>.<name>`), its video when there is one */
   const filmId = (got?.film ?? listed?.film)?.replace(/^example:/, '').replace('/', '.') ?? null;
@@ -369,10 +380,11 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
           style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>
           <article className={styles.article} lang={got?.language}>
             {read === 'failed' ? <p role="alert" className={styles.status}>{t('tutorial.readFailed')}</p>
+              : blocks ? <div className={styles.blocks}><React.Suspense fallback={<p role="status" className={styles.status}>…</p>}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></React.Suspense></div>
               : doc ? <Body parts={doc.parts} steps={doc.contents} picture={picture} documentLink={documentLink} />
                 : <p role="status" className={styles.status}>…</p>}
           </article>
-          <div className={styles.margin}>{doc ? <Contents contents={doc.contents} /> : null}</div>
+          <div className={styles.margin}>{doc ? <Contents contents={doc.contents} /> : blockContents ? <Contents contents={blockContents} /> : null}</div>
         </div>
 
         <footer className={styles.foot}>
