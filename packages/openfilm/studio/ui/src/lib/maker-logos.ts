@@ -1,0 +1,115 @@
+/**
+ * Each company's logo where OpenFilm has no mark of its own drawn (lib/provider-marks), so no maker on the Community's
+ * pages is a bare initial: the model leaderboard's makers and agents (lib/model-boards), and any company BrandIcon is
+ * given by name. Files in assets/makers, drawn as images on a white tile (components/library/BrandIcon).
+ *
+ * From Lobe Icons (https://github.com/lobehub/lobe-icons, MIT; its colour version where it has one), Simple Icons
+ * (CC0, in the brand's colour: Deepgram, Fish Audio, Meituan, Zoom), the marks Arena draws beside its makers
+ * (Thinking Machines, Unisound, XHToken's Synlan), the logos Artificial Analysis shows for each maker on its boards,
+ * and Lokutor's own site. Each is the company's trademark, shown to say whose a model is.
+ */
+
+const FILES = import.meta.glob('../assets/makers/*.{svg,png,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+
+/** A company's name, as the boards and catalogs give it, to its logo's file. */
+const LOGOS: Readonly<Record<string, string>> = {
+  "ACE Studio": "ace-studio.svg",
+  "Amazon": "amazon.svg",
+  "Ant Group": "ant-group.svg",
+  "Apple": "apple.svg",
+  "Arcee AI": "arcee-ai.svg",
+  "AssemblyAI": "assemblyai.svg",
+  "async": "async.jpg",
+  "Baidu": "baidu.svg",
+  "Black Forest Labs": "black-forest-labs.svg",
+  "Bland AI": "bland-ai.png",
+  "Boson AI": "boson-ai.svg",
+  "BreezeBlue": "breezeblue.jpg",
+  "Bria": "bria.svg",
+  "ByteDance": "bytedance.svg",
+  "Canva": "canva.svg",
+  "China Telecom AI": "china-telecom-ai.svg",
+  "Cohere": "cohere.svg",
+  "Coqui": "coqui.svg",
+  "Creatify": "creatify.svg",
+  "Deepgram": "deepgram.svg",
+  "Fish Audio": "fish-audio.svg",
+  "Gladia": "gladia.svg",
+  "Gradium": "gradium.svg",
+  "HeyGen": "heygen.svg",
+  "HiDream": "hidream.png",
+  "Hithink": "hithink.svg",
+  "Hume AI": "hume-ai.svg",
+  "IBM": "ibm.svg",
+  "Ideogram": "ideogram.svg",
+  "Inception AI": "inception-ai.svg",
+  "InclusionAI": "inclusionai.jpg",
+  "KlingAI": "klingai.svg",
+  "Kokoro": "kokoro.jpg",
+  "Krafton": "krafton.svg",
+  "Krea": "krea.svg",
+  "Kuaishou": "kuaishou.svg",
+  "KugelAudio": "kugelaudio.svg",
+  "Leonardo.Ai": "leonardo-ai.png",
+  "Lightricks": "lightricks.svg",
+  "Lokutor": "lokutor.png",
+  "Luma Labs": "luma-labs.svg",
+  "Maya Research": "maya-research.jpg",
+  "Meituan": "meituan.svg",
+  "MetaVoice": "metavoice.png",
+  "Microsoft": "microsoft.svg",
+  "Migu": "migu.svg",
+  "mini-swe-agent": "mini-swe-agent.svg",
+  "Mistral": "mistral.svg",
+  "Modulate": "modulate.svg",
+  "Mureka": "mureka.svg",
+  "Murf AI": "murf-ai.svg",
+  "NVIDIA": "nvidia.svg",
+  "OpenVoice": "openvoice.svg",
+  "Pi": "pi.svg",
+  "Pika Art": "pika-art.svg",
+  "PixVerse": "pixverse.svg",
+  "Poolside": "poolside.svg",
+  "Pruna AI": "pruna-ai.svg",
+  "Recraft": "recraft.svg",
+  "Reflection": "reflection.svg",
+  "Resemble AI": "resemble-ai.jpg",
+  "Reson8": "reson8.svg",
+  "Rev AI": "rev-ai.png",
+  "Rime": "rime.svg",
+  "Runway": "runway.svg",
+  "Salesforce": "salesforce.svg",
+  "Sand.ai": "sand-ai.svg",
+  "Sapiens AI": "sapiens-ai.svg",
+  "Skywork AI": "skywork-ai.svg",
+  "Smallest.ai": "smallest-ai.svg",
+  "Sonauto": "sonauto.png",
+  "Soniox": "soniox.svg",
+  "SpeechifyAI": "speechifyai.svg",
+  "Speechmatics": "speechmatics.png",
+  "Stability AI": "stability-ai.svg",
+  "StepFun": "stepfun.svg",
+  "StyleTTS": "styletts.png",
+  "Suno": "suno.svg",
+  "Tencent": "tencent.svg",
+  "Thinking Machines": "thinking-machines.svg",
+  "Unisound": "unisound.svg",
+  "Upstage": "upstage.svg",
+  "Utopai Studios": "utopai-studios.svg",
+  "VectorSpaceLab": "vectorspacelab.png",
+  "Video Rebirth": "video-rebirth.jpg",
+  "Vidu": "vidu.svg",
+  "VUI Labs": "vui-labs.jpg",
+  "XHToken": "xhtoken.svg",
+  "Yoob": "yoob.svg",
+  "Z.ai": "z-ai.svg",
+  "Zoom": "zoom.svg",
+  "Zyphra": "zyphra.svg",
+};
+
+/** A company's logo, when OpenFilm has one: its address, and whether it is a picture to fill the tile (a photo's square). */
+export function logoOf(name: string | undefined): { src: string; fill: boolean } | null {
+  const file = name ? LOGOS[name] ?? LOGOS[name.trim()] : undefined;
+  const src = file ? FILES[`../assets/makers/${file}`] : undefined;
+  return src ? { src, fill: file!.endsWith('.jpg') } : null;
+}

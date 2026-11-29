@@ -3,14 +3,15 @@
  * independent evaluations, what each costs, and three picks read from the two.
  *
  * Its page, as the Community's other places are (FilmsPage): its name and a line, then its boards as chips (All first).
- * All is a card a board, its first five and its best value, and a card on where the figures come from. A board: how
- * it scores, where from and as of when; its picks (the strongest, the best value, the cheapest worth having), each
- * saying in a line why it was picked and taking the person to its row; then every model in a table that is searched,
- * narrowed to a maker (an agent, on the agents board), and ordered by any figure it shows; the agents board also
- * compares the agents alone (one model in each); last, how the picks are made. On the Community's first page, a shelf
- * of the first boards' cards.
+ * All is a card a board, its first five and its best value, and a card on where the figures come from and how the
+ * picks are made. A board: how it scores, where from and as of when; its picks (the strongest, the best value, the
+ * cheapest worth having), each saying in a line why it was picked and taking the person to its row; then every model
+ * in a table that is searched, narrowed to a maker (an agent, on the agents board), and ordered by any figure it shows,
+ * its head staying in view; the agents board also compares the agents alone (one model in each); last, how the picks
+ * are made. On the Community's first page, a shelf of the first boards' cards.
  *
- * A maker is its mark (BrandIcon) and its name, never a colour of its own; the picks are words, not badges of colour.
+ * A maker is its mark or its logo (BrandIcon, lib/maker-logos) and its name, never a colour of its own or an initial;
+ * the picks are words, not badges of colour.
  */
 import * as React from 'react';
 import { ArrowDown, ArrowUp, ArrowUpRight, ChevronRight, Coins, ListFilter, Scale, Search, Trophy } from 'lucide-react';
@@ -19,6 +20,7 @@ import {
   BOARDS, boardOf, harnessTable, HARNESS_MODELS, makerWordKey, markOfMaker, picksOf, ranked,
   type Board, type BoardKey, type BoardRow, type BoardView, type Picks,
 } from '@/lib/model-boards';
+import { logoOf } from '@/lib/maker-logos';
 import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
 import { agentMark } from '@/lib/provider-marks';
 import { SidePageMenuButton } from '../SidePage';
@@ -38,18 +40,19 @@ function useWords() {
   }, [t]);
   return React.useMemo(() => {
     const decimals = (n: number, digits: number) => n.toLocaleString(language, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-    /** a price as it is quoted: whole dollars, cents, or the first figures of a fraction of a cent */
-    const dollars = (n: number) => `$${n >= 100 ? decimals(n, 0) : n >= 0.1 ? decimals(n, 2) : n >= 0.01 ? decimals(n, 3)
+    /** a price as it is quoted: whole dollars bare ($8), cents ($1.49), the first figures of a fraction of a cent */
+    const dollars = (n: number) => `$${Number.isInteger(n) ? decimals(n, 0) : n >= 0.1 ? decimals(n, 2) : n >= 0.01 ? decimals(n, 3)
       : n.toLocaleString(language, { maximumSignificantDigits: 2 })}`;
     return {
       t, w, language,
       maker: (name: string) => { const key = `modelBoards.maker_${makerWordKey(name)}`; const said = t(key); return said === key ? name : said; },
-      score: (board: Board, n: number) => (board.metric === 'elo' ? decimals(n, 0) : board.metric === 'index' ? decimals(n, 1) : `${decimals(n, 2)}%`),
+      /* an Elo is a figure of its own, not a quantity: no thousands' separator (1822, not 1,822) */
+      score: (board: Board, n: number) => (board.metric === 'elo' ? n.toLocaleString(language, { useGrouping: false, maximumFractionDigits: 0 })
+        : board.metric === 'index' ? decimals(n, 1) : `${decimals(n, 2)}%`),
       gap: (board: Board, best: number, n: number) => (board.metric === 'elo' ? decimals(best - n, 0) : board.metric === 'index' ? decimals(best - n, 1) : decimals(n - best, 2)),
       price: (n: number | null) => (n == null ? '—' : n === 0 ? w('free') : dollars(n)),
       /** a board's price: one without is said as the board means it (no API yet, or not costed by the board) */
       cost: (board: Board, n: number | null) => (n == null ? w(board.unpriced === 'noData' ? 'noData' : 'noApi') : n === 0 ? w('free') : dollars(n)),
-      dollars,
       count: (n: number) => n.toLocaleString(language),
       compact: (n: number) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n),
       day: (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric' }),
@@ -59,52 +62,63 @@ function useWords() {
   }, [t, w, language]);
 }
 
-/** The mark a row is drawn with: its agent's on the agents board, its maker's elsewhere. */
-const markOf = (row: BoardRow) => (row.agent ? (row.agent.id ? agentMark(row.agent.id) : markOfMaker(row.agent.maker)) : markOfMaker(row.maker));
+/** What a row is drawn with: its agent's mark or logo on the agents board, its maker's elsewhere. */
+function iconOf(row: BoardRow): { id: string; name: string; logo: ReturnType<typeof logoOf> } {
+  if (row.agent) {
+    const id = row.agent.id ? agentMark(row.agent.id) : markOfMaker(row.agent.maker);
+    return { id, name: row.agent.name, logo: logoOf(row.agent.name) ?? logoOf(row.agent.maker) };
+  }
+  return { id: markOfMaker(row.maker), name: row.name, logo: logoOf(row.maker) };
+}
 const titleOf = (row: BoardRow) => (row.agent ? row.agent.name : row.name);
 
-/** Its place, then its name, the setting it was ranked at, and its maker's mark. */
-function Who({ row, size = 28, meta = true, picked }: { row: BoardRow; size?: number; meta?: boolean; picked?: PickKind | undefined }) {
+/** A row's mark, its name, the setting it was ranked at; below, its maker (on the agents board, the model in it). */
+function Who({ row, size = 28, compact = false, picked, runs = false }: {
+  row: BoardRow; size?: number; compact?: boolean; picked?: PickKind | undefined;
+  /** say that OpenFilm runs its agent (a pick's card; the table leaves it to its filter, where nearly every row would say it) */
+  runs?: boolean;
+}) {
   const words = useWords();
+  const icon = iconOf(row);
   return (
-    <span className={styles.who}>
-      <BrandIcon id={markOf(row)} name={titleOf(row)} size={size} />
+    <span className={styles.who} data-compact={compact || undefined}>
+      <BrandIcon id={icon.id} name={icon.name} logo={icon.logo} size={size} />
       <span className={styles.whoText}>
         <span className={styles.whoName}>
           <b title={titleOf(row)}>{titleOf(row)}</b>
+          {/* in a card's line the agent's model follows its name; elsewhere a model's setting does */}
+          {compact && row.agent ? <span className={styles.whoModel}>{row.name}</span> : null}
           {!row.agent && row.variant ? <i className={styles.variant}>{row.variant}</i> : null}
-          {row.agent?.id ? <span className={styles.tag}>{words.w('openFilm')}</span> : null}
+          {runs && row.agent?.id ? <span className={styles.tag}>{words.w('openFilm')}</span> : null}
           {picked ? <span className={styles.pickTag} data-pick={picked}>{words.w(`pick_${picked}`)}</span> : null}
         </span>
-        {meta ? (
+        {compact ? null : (
           <span className={styles.whoMeta}>
-            {row.agent ? <>{row.name}{row.variant ? <i className={styles.variant}>{row.variant}</i> : null}<span aria-hidden>·</span>{words.maker(row.maker)}</>
-              : <>{words.maker(row.maker)}{row.open ? <><span aria-hidden>·</span>{words.w('open')}</> : null}</>}
+            {row.agent ? <><span>{row.name}</span>{row.variant ? <i className={styles.variant}>{row.variant}</i> : null}</>
+              : <><span>{words.maker(row.maker)}</span>{row.open ? <span>{words.w('open')}</span> : null}</>}
           </span>
-        ) : null}
+        )}
       </span>
     </span>
   );
 }
 
-/** Where a board's figures are from, how many, and as of when. */
+/** Where a board's figures are from, as of when, and how many: one line, the source's name its way there. */
 function Source({ board, view }: { board: Board; view: BoardView }) {
   const words = useWords();
   const { source } = board;
-  const size = source.models && source.models > view.rows.length
-    ? words.w('topOf', { n: view.rows.length, total: words.count(source.models) }) : words.w('models', { n: view.rows.length });
   return (
-    <a className={styles.source} href={view.url ?? source.url} target="_blank" rel="noreferrer" data-board-source={board.key}>
-      <b>{source.name}</b>
+    <a className={styles.source} href={view.url ?? source.url} target="_blank" rel="noreferrer" data-board-source={board.key}
+      title={words.w('openSource', { source: source.name })}>
+      <b>{source.name}<ArrowUpRight size={12} strokeWidth={2.2} aria-hidden /></b>
       <span>{words.w('sourceDate', { date: words.day(source.date) })}</span>
       {source.votes ? <span>{words.w('votes', { n: words.compact(source.votes) })}</span> : null}
-      <span>{size}</span>
-      <ArrowUpRight size={13} aria-hidden />
+      <span>{words.w('models', { n: words.count(view.rows.length) })}</span>
     </a>
   );
 }
 
-/** A board on the first view: its first rows and its best value, the whole of it a way in. */
+/** A board on the first view: its first rows and its best value, the whole of it a way in (its name's ::after). */
 function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
   const words = useWords();
   const view = board.views[0]!;
@@ -113,7 +127,6 @@ function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
   return (
     <article className={styles.card} data-board-card={board.key}>
       <h3 className={styles.cardHead}>
-        {/* the whole card is pressed through its name (the button's ::after covers it) */}
         <button type="button" className={styles.cardLink} onClick={() => showPluginsLine('benchmark', board.key)}>
           <b>{words.w(`board_${board.key}`)}</b><small>{words.w(`about_${board.key}`)}</small>
         </button>
@@ -123,7 +136,7 @@ function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
         {rows.map(row => (
           <li key={row.key}>
             <span className={styles.cardRank}>{row.rank}</span>
-            <Who row={row} size={22} meta={false} />
+            <Who row={row} size={22} compact />
             <span className={styles.cardScore}>{words.score(board, row.score)}</span>
             {board.unit ? <span className={styles.cardPrice} data-none={row.price == null || undefined}>{words.cost(board, row.price)}</span> : null}
           </li>
@@ -132,73 +145,102 @@ function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
       <footer className={styles.cardFoot}>
         {picks.value ? (
           <span className={styles.cardValue}>
-            <Scale size={13} aria-hidden />{words.w('pick_value')}<b>{titleOf(picks.value)}</b>
+            <span className={styles.cardValueLabel}><Scale size={12} strokeWidth={2.2} aria-hidden />{words.w('pick_value')}</span>
+            <b>{titleOf(picks.value)}</b>
             <span>{words.cost(board, picks.value.price)} {words.w(`unit_${board.unit}`)}</span>
           </span>
-        ) : <span>{board.unit ? null : words.w('whyFirstOnly')}</span>}
+        ) : <span className={styles.cardNone}>{board.unit ? null : words.w('whyFirstOnly')}</span>}
         <span className={styles.cardSource}>{board.source.name} · {words.day(board.source.date)}</span>
       </footer>
     </article>
   );
 }
 
+const PICK_ICONS: Record<PickKind, React.ReactNode> = {
+  best: <Trophy size={13} strokeWidth={2.2} aria-hidden />,
+  value: <Scale size={13} strokeWidth={2.2} aria-hidden />,
+  budget: <Coins size={13} strokeWidth={2.2} aria-hidden />,
+};
+
+/** Where the figures come from, and how each board's three are picked. */
+function About() {
+  const words = useWords();
+  const sources = [
+    { name: 'Arena', url: 'https://arena.ai/leaderboard', what: words.w('aboutArena') },
+    { name: 'Artificial Analysis', url: 'https://artificialanalysis.ai', what: words.w('aboutAA') },
+  ];
+  return (
+    <section className={styles.about} aria-label={words.w('aboutTitle')}>
+      <h2>{words.w('aboutTitle')}</h2>
+      <ul className={styles.aboutSources}>
+        {sources.map(source => (
+          <li key={source.name}>
+            <a href={source.url} target="_blank" rel="noreferrer"><b>{source.name}</b><ArrowUpRight size={12} strokeWidth={2.2} aria-hidden /></a>
+            <span>{source.what}</span>
+          </li>
+        ))}
+      </ul>
+      <h2>{words.w('aboutPicksTitle')}</h2>
+      <ul className={styles.aboutPicks}>
+        {(['best', 'value', 'budget'] as const).map(kind => (
+          <li key={kind} data-pick={kind}><span>{PICK_ICONS[kind]}{words.w(`pick_${kind}`)}</span>{words.w(`pickBrief_${kind}`)}</li>
+        ))}
+      </ul>
+      <p>{words.w('aboutNote')}</p>
+    </section>
+  );
+}
+
 /** All the boards, and where their figures come from. */
 function Overview() {
-  const words = useWords();
   return (
     <div className={styles.overview}>
       {BOARDS.map(board => <BoardCard key={board.key} board={board} />)}
-      <section className={styles.about} aria-label={words.w('aboutTitle')}>
-        <h2>{words.w('aboutTitle')}</h2>
-        <p>{words.w('aboutText')}</p>
-        <p>{words.w('aboutPicks')}</p>
-        <span className={styles.aboutLinks}>
-          <a href="https://arena.ai/leaderboard" target="_blank" rel="noreferrer">Arena<ArrowUpRight size={13} aria-hidden /></a>
-          <a href="https://artificialanalysis.ai" target="_blank" rel="noreferrer">Artificial Analysis<ArrowUpRight size={13} aria-hidden /></a>
-        </span>
-      </section>
+      <About />
     </div>
   );
 }
 
-const PICK_ICONS: Record<PickKind, React.ReactNode> = {
-  best: <Trophy size={14} strokeWidth={2} aria-hidden />,
-  value: <Scale size={14} strokeWidth={2} aria-hidden />,
-  budget: <Coins size={14} strokeWidth={2} aria-hidden />,
-};
-
-/** The three picks, each with why in a line; pressed, its row in the table. */
-function PickCards({ board, picks, onPick }: { board: Board; picks: Picks; onPick: (key: string) => void }) {
+/** The three picks, each with why in a line; pressed, its row in the table. A pick the board has none for keeps its
+ * place, saying why; a board without prices shows its first three instead. */
+function PickCards({ board, rows, picks, onPick }: { board: Board; rows: readonly Ranked[]; picks: Picks; onPick: (key: string) => void }) {
   const words = useWords();
   const { best } = picks;
   const gapWords = (row: BoardRow) => words.w(board.metric === 'wer' ? 'gapWer' : board.metric === 'index' ? 'gapIndex' : 'gapScore', { n: words.gap(board, best!.score, row.score) });
-  const cards: { kind: PickKind | 'first'; row: BoardRow; why: string }[] = [];
+  type Card = { kind: PickKind | 'place'; label: string; row?: BoardRow; why: string };
+  const cards: Card[] = [];
   if (!best) {
-    if (picks.first) cards.push({ kind: 'first', row: picks.first, why: words.w('whyFirstOnly') });
+    rows.slice(0, 3).forEach((row, i) => cards.push({
+      kind: 'place', label: words.w('place', { n: i + 1 }), row,
+      why: i === 0 ? words.w('whyFirstOnly') : words.w('behindFirst', { n: words.gap(board, rows[0]!.score, row.score) }),
+    }));
   } else {
-    cards.push({ kind: 'best', row: best, why: picks.first && picks.first.key !== best.key
+    cards.push({ kind: 'best', label: words.w('pick_best'), row: best, why: picks.first && picks.first.key !== best.key
       ? words.w(board.unpriced === 'noData' ? 'whyBestElseNoData' : 'whyBestElse', { name: titleOf(picks.first) }) : words.w('whyBest') });
-    if (picks.value) {
-      const save = words.w('save', { n: `${Math.round((1 - picks.value.price / best.price) * 100)}%` });
-      cards.push({ kind: 'value', row: picks.value, why: `${save}${words.w('and')}${gapWords(picks.value)}` });
-    }
-    if (picks.budget) {
-      const cost = picks.budget.price === 0 ? words.w('free') : words.w('share', { n: `1/${Math.round(best.price / picks.budget.price)}` });
-      cards.push({ kind: 'budget', row: picks.budget, why: `${cost}${words.w('and')}${gapWords(picks.budget)}` });
-    }
+    cards.push(picks.value
+      ? { kind: 'value', label: words.w('pick_value'), row: picks.value, why: `${words.w('save', { n: `${Math.round((1 - picks.value.price / best.price) * 100)}%` })}${words.w('and')}${gapWords(picks.value)}` }
+      : { kind: 'value', label: words.w('pick_value'), why: words.w('pickNone_value') });
+    cards.push(picks.budget
+      ? { kind: 'budget', label: words.w('pick_budget'), row: picks.budget, why: `${picks.budget.price === 0 ? words.w('free') : words.w('share', { n: `1/${Math.round(best.price / picks.budget.price)}` })}${words.w('and')}${gapWords(picks.budget)}` }
+      : { kind: 'budget', label: words.w('pick_budget'), why: words.w('pickNone_budget') });
   }
   return (
     <div className={styles.picks} data-board-picks={board.key}>
-      {cards.map(({ kind, row, why }) => (
-        <button key={kind} type="button" className={styles.pick} data-pick={kind} onClick={() => onPick(row.key)}>
-          <span className={styles.pickLabel}>{kind === 'first' ? null : PICK_ICONS[kind]}{words.w(`pick_${kind}`)}</span>
-          <Who row={row} size={36} />
+      {cards.map(({ kind, label, row, why }) => row ? (
+        <button key={`${kind}${label}`} type="button" className={styles.pick} data-pick={kind} onClick={() => onPick(row.key)} title={words.w('pickFind')}>
+          <span className={styles.pickLabel}>{kind === 'place' ? null : PICK_ICONS[kind]}{label}</span>
+          <Who row={row} size={36} runs />
           <span className={styles.pickFigures}>
             <span><b>{words.score(board, row.score)}</b><small>{words.w(`scoreLabel_${board.metric}`)}</small></span>
             {board.unit ? <span><b>{words.cost(board, row.price)}</b><small>{words.w(`unit_${board.unit}`)}</small></span> : null}
           </span>
           <span className={styles.pickWhy}>{why}</span>
         </button>
+      ) : (
+        <div key={`${kind}${label}`} className={styles.pick} data-pick={kind} data-none="">
+          <span className={styles.pickLabel}>{kind === 'place' ? null : PICK_ICONS[kind]}{label}</span>
+          <span className={styles.pickWhy}>{why}</span>
+        </div>
       ))}
     </div>
   );
@@ -209,7 +251,7 @@ const FIRST_ROWS = 30;
 /** what a board's table is narrowed by: an agent on the agents board, a maker on the others */
 const facetOf = (row: BoardRow) => (row.agent ? row.agent.name : row.maker);
 
-/** Every model: searched, narrowed to a maker (an agent), ordered by a figure; its score as a bar. */
+/** Every model: searched, narrowed to a maker (an agent), ordered by a figure; its score with a short bar. */
 function BoardTable({ board, rows, picks, focus, onFocused }: {
   board: Board; rows: readonly Ranked[]; picks: Picks; focus: string | null; onFocused: () => void;
 }) {
@@ -253,16 +295,16 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
     return () => { cancelAnimationFrame(frame); window.clearTimeout(done); };
   }, [focus, rows]);
 
-  /* the score's bar: where it sits between the board's lowest and highest (fewer words wrong is further) */
-  const scores = rows.map(row => row.score);
-  const [low, high] = [Math.min(...scores), Math.max(...scores)];
-  const reach = (n: number) => {
-    const span = board.metric === 'wer' ? Math.min(high, low * 4) - low : high - low;
-    const at = board.metric === 'wer' ? 1 - (Math.min(n, low * 4) - low) / span : (n - low) / span;
-    return `${Math.round((0.06 + 0.94 * Math.max(0, Math.min(1, at))) * 100)}%`;
-  };
+  /* the score's bar: between the board's fifth from the bottom (the stronger four fifths get the length) and its best;
+     fewer words wrong is longer */
+  const reach = React.useMemo(() => {
+    const scores = rows.map(row => row.score).sort((a, b) => a - b);
+    const at = (q: number) => scores[Math.min(scores.length - 1, Math.max(0, Math.round(q * (scores.length - 1))))]!;
+    const [floor, ceiling] = board.metric === 'wer' ? [at(0.8), scores[0]!] : [at(0.2), scores[scores.length - 1]!];
+    return (n: number) => `${Math.round((0.04 + 0.96 * Math.max(0, Math.min(1, (n - floor) / (ceiling - floor || 1)))) * 100)}%`;
+  }, [rows, board.metric]);
 
-  const cols = ['44px', 'minmax(220px, 2.4fr)', 'minmax(140px, 1.3fr)', board.unit ? 'minmax(84px, .8fr)' : '', board.extra ? 'minmax(84px, .8fr)' : '', released ? '84px' : ''].filter(Boolean).join(' ');
+  const cols = ['40px', 'minmax(240px, 2.6fr)', 'minmax(150px, 1.2fr)', board.unit ? 'minmax(88px, .75fr)' : '', board.extra ? 'minmax(88px, .75fr)' : '', released ? '88px' : ''].filter(Boolean).join(' ');
   const header = (key: SortKey, label: string, tip?: string) => {
     const on = sort.key === key;
     return (
@@ -282,6 +324,7 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
           <Search size={14} strokeWidth={1.8} aria-hidden />
           <input type="search" value={query} placeholder={words.w('search')} aria-label={words.w('search')} onChange={event => setQuery(event.target.value)} />
         </label>
+        <span className={styles.toolsCount}>{words.w('models', { n: words.count(list.length) })}</span>
         <SidePageMenuButton icon={<ListFilter size={15} aria-hidden />} label={only ? (board.key === 'agents' ? only : words.maker(only)) : words.w(facetWord)} data={{ 'data-board-filter': board.key }}
           items={[
             { id: 'all', label: words.w(facetWord), checked: !only, onSelect: () => setOnly(null) },
@@ -302,12 +345,10 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
           <div key={row.key} role="row" className={styles.tRow} data-row-key={row.key} data-focus={focus === row.key || undefined}>
             <span role="cell" className={styles.rank} data-top={row.rank <= 3 || undefined}
               title={row.ranks && row.ranks[0] !== row.ranks[1] ? words.w('ranks', { a: row.ranks[0], b: row.ranks[1] }) : undefined}>{row.rank}</span>
-            <span role="cell"><Who row={row} picked={pickOf(row)} /></span>
+            <span role="cell" className={styles.whoCell}><Who row={row} picked={pickOf(row)} /></span>
             <span role="cell" className={styles.score}>
-              <span className={styles.scoreLine}>
-                <b>{words.score(board, row.score)}</b>
-                {row.ci ? <small title={words.w('ci', { n: row.ci })}>±{row.ci}</small> : null}
-              </span>
+              <b>{words.score(board, row.score)}</b>
+              {row.ci ? <small title={words.w('ci', { n: row.ci })}>±{row.ci}</small> : <small />}
               <span className={styles.meter} aria-hidden><i style={{ width: reach(row.score) }} /></span>
             </span>
             {board.unit ? <span role="cell" className={styles.num} data-none={row.price == null || undefined}>{words.cost(board, row.price)}</span> : null}
@@ -350,21 +391,25 @@ function HarnessCompare({ rows }: { rows: readonly BoardRow[] }) {
           {HARNESS_MODELS.map((model, i) => <span key={model} role="columnheader">{model}{variantOf(i) ? <i className={styles.variant}>{variantOf(i)}</i> : null}</span>)}
           <span role="columnheader" className={styles.end}>{words.w('harnessMean')}</span>
         </div>
-        {table.map(({ agent, cells, mean }) => (
-          <div key={agent.name} role="row" className={styles.hRow}>
-            <span role="cell" className={styles.who}>
-              <BrandIcon id={agent.id ? agentMark(agent.id) : markOfMaker(agent.maker)} name={agent.name} size={24} />
-              <span className={styles.whoName}><b>{agent.name}</b>{agent.id ? <span className={styles.tag}>{words.w('openFilm')}</span> : null}</span>
-            </span>
-            {cells.map((cell, i) => (
-              <span key={i} role="cell" className={styles.hCell}>
-                <b>{cell ? words.decimals(cell.score, 1) : '—'}</b>
-                <span className={styles.meter} aria-hidden><i style={{ width: cell ? bar(cell.score) : 0 }} /></span>
+        {table.map(({ agent, cells, mean }, i) => {
+          const icon = iconOf({ ...cells[0]!, agent });
+          return (
+            <div key={agent.name} role="row" className={styles.hRow}>
+              <span role="cell" className={styles.who}>
+                <span className={styles.hRank}>{i + 1}</span>
+                <BrandIcon id={icon.id} name={icon.name} logo={icon.logo} size={24} />
+                <span className={styles.whoName}><b>{agent.name}</b>{agent.id ? <span className={styles.tag}>{words.w('openFilm')}</span> : null}</span>
               </span>
-            ))}
-            <span role="cell" className={styles.num}><b>{words.decimals(mean, 1)}</b></span>
-          </div>
-        ))}
+              {cells.map((cell, j) => (
+                <span key={j} role="cell" className={styles.hCell}>
+                  <b>{cell ? words.decimals(cell.score, 1) : '—'}</b>
+                  <span className={styles.meter} aria-hidden><i style={{ width: cell ? bar(cell.score) : 0 }} /></span>
+                </span>
+              ))}
+              <span role="cell" className={styles.num}><b>{words.decimals(mean, 1)}</b></span>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -411,7 +456,7 @@ function BoardPage({ board }: { board: Board }) {
           <span>{words.w(`viewNote_${view.key}`)}</span>
         </div>
       ) : null}
-      <PickCards board={board} picks={picks} onPick={setFocus} />
+      <PickCards board={board} rows={rows} picks={picks} onPick={setFocus} />
       <BoardTable key={view.key} board={board} rows={rows} picks={picks} focus={focus} onFocused={() => setFocus(null)} />
       {board.key === 'agents' ? <HarnessCompare rows={view.rows} /> : null}
       <Notes board={board} />

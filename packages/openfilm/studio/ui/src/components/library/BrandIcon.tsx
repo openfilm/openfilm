@@ -2,9 +2,11 @@
  * A company's app icon in the Community, as an app's icon is drawn (components/AppIcon): its mark (lib/provider-marks)
  * on its brand's colour, in the rounded square every icon shares, with a hairline round it. A service provider's row and
  * a model's (its maker's: "OpenAI/Whisper Small") show one, so every kind of plugin is listed with an icon of the same
- * shape (Figma's plugin rows). One with no mark yet: its initial, on a quiet grey.
+ * shape (Figma's plugin rows). One with no mark drawn here: its logo (lib/maker-logos) on a white tile, as OpenAI's
+ * and Google's are; only a company OpenFilm has neither for is its initial, on a quiet grey.
  */
 import type { CSSProperties } from 'react';
+import { logoOf } from '@/lib/maker-logos';
 import { MARKS } from '@/lib/provider-marks';
 
 /** Each company's colours, from its own brand: the tile, and the mark on it. */
@@ -47,19 +49,24 @@ export const makerMarkOf = (maker: string): string => MAKER_MARK[maker.trim().to
 /** The rounded square every icon is drawn in (as components/AppIcon's). */
 const shape = (size: number): CSSProperties => ({ borderRadius: Math.round(size * 0.3), cornerShape: 'squircle' } as CSSProperties);
 
-export function BrandIcon({ id, name, size = 48, round = false }: {
+export function BrandIcon({ id, name, size = 48, round = false, logo }: {
   /** the company's mark (a provider's id, or makerMarkOf a model's maker) */
   id: string;
-  /** its name: the initial shown when it has no mark yet */
+  /** its name: its logo's (lib/maker-logos) when it has no mark, else the initial shown */
   name: string;
   size?: number;
   /** a person's picture is round: the small one in a row's line (a model's maker) */
   round?: boolean;
+  /** the logo to draw when it has no mark, when its name is not the company's (a model's row: its maker's) */
+  logo?: { src: string; fill: boolean } | null;
 }) {
   const mark = MARKS[id];
-  const brand = BRAND[id] ?? { bg: 'linear-gradient(180deg, #4a4a50 0%, #2c2c31 100%)', fg: '#ffffff' };
+  const picture = mark ? null : logo ?? logoOf(name);
+  const brand = picture ? { bg: '#ffffff', fg: '#111111' } : BRAND[id] ?? { bg: 'linear-gradient(180deg, #4a4a50 0%, #2c2c31 100%)', fg: '#ffffff' };
   const form = round ? { borderRadius: '50%' } : shape(size);
   const ink = Math.round(size * (round ? 0.62 : 0.54));
+  /* a logo sits a little larger than a mark (its own edges are part of it); a photo's square fills the tile */
+  const drawn = Math.round(size * (round ? 0.66 : 0.7));
   return (
     <span aria-hidden data-brand-icon={id} className="relative inline-flex shrink-0 items-center justify-center overflow-hidden"
       style={{ width: size, height: size, background: brand.bg, color: brand.fg, ...form }}>
@@ -67,6 +74,9 @@ export function BrandIcon({ id, name, size = 48, round = false }: {
         <svg width={ink} height={ink} viewBox={mark.viewBox} fill="currentColor" fillRule="evenodd" className="block">
           {mark.parts ? mark.parts.map((part) => <path key={part.d} d={part.d} fillOpacity={part.opacity} />) : <path d={mark.d} />}
         </svg>
+      ) : picture ? (
+        <img src={picture.src} alt="" draggable={false} className="block select-none"
+          style={picture.fill ? { width: '100%', height: '100%', objectFit: 'cover' } : { width: drawn, height: drawn, objectFit: 'contain' }} />
       ) : (
         <span style={{ fontSize: Math.round(size * 0.46), fontWeight: 700, lineHeight: 1 }}>{(name.trim()[0] ?? '?').toUpperCase()}</span>
       )}

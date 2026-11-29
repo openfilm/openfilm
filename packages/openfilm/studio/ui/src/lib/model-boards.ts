@@ -851,9 +851,10 @@ export function harnessTable(rows: readonly BoardRow[]): { agent: NonNullable<Bo
   }).filter(entry => entry.cells.every(Boolean)).sort((a, b) => b.mean - a.mean);
 }
 
-/** The company whose mark a maker's models are drawn with (components/library/BrandIcon), when OpenFilm has its mark. */
+/** The company whose mark a maker's models are drawn with (components/library/BrandIcon), when OpenFilm has its mark;
+ * the rest are drawn with their logos (lib/maker-logos: ByteDance's own, not Volcano Engine's). */
 const MARK: Readonly<Record<string, string>> = {
-  Anthropic: 'claude', OpenAI: 'openai', Google: 'google', Meta: 'meta', Alibaba: 'dashscope', ByteDance: 'volcengine', DeepSeek: 'deepseek',
+  Anthropic: 'claude', OpenAI: 'openai', Google: 'google', Meta: 'meta', Alibaba: 'dashscope', DeepSeek: 'deepseek',
   Moonshot: 'kimi', MiniMax: 'minimax', Xiaomi: 'mimo', ElevenLabs: 'elevenlabs', Cartesia: 'cartesia', Inworld: 'inworld', Fal: 'fal',
   SpaceXAI: 'grok', GitHub: 'copilot', Cognition: 'devin', OpenCode: 'opencode', Groq: 'groq',
 };
