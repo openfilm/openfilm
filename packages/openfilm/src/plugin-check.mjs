@@ -10,7 +10,7 @@
  * - Either: the OpenFilm it needs (`engines.openfilm`), met by this one; its MCP servers, as far as they read.
  *
  * `errors` keep it from being installed: it is no plugin or skill as written, it needs a later OpenFilm, or what it may
- * reach cannot be held to (its network permission). `warnings` are what OpenFilm leaves out of it as it reads it (a
+ * reach cannot be held to (its network permission, or the service it brings: where its key goes). `warnings` are what OpenFilm leaves out of it as it reads it (a
  * field it does not know, a later OpenFilm's perhaps; one not written as it must be): it is installed anyway, as a code
  * editor installs an extension with a field it does not know. Before it is shared, both must be put right.
  */
@@ -19,6 +19,7 @@ import { basename, join } from 'node:path';
 import { checkJson } from './json-schema.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { atLeast, isName, isVersion } from './plugin-rules.mjs';
+import { serviceOf } from './service-manifest.mjs';
 
 /** The standard: what OpenFilm reads of a plugin or a skill. */
 export const PLUGIN_STANDARD = JSON.parse(readFileSync(new URL('../openfilm.schema.json', import.meta.url), 'utf8'));
@@ -48,9 +49,14 @@ function checkPart(part, where, openfilm, out) {
   for (const key of Object.keys(fields)) if (!(key in known)) out.warnings.push(`${where}.${key}: OpenFilm does not know it, and leaves it out`);
   for (const line of checkJson(fields, PLUGIN_STANDARD)) {
     const said = `${where}.${line}`;
-    /* what it may reach is held to as it says: said wrong, it cannot be */
-    if (line.startsWith('permissions.network')) out.errors.push(said);
+    /* what it may reach is held to as it says: said wrong, it cannot be (its network permission; the service it brings,
+       whose key the door sends to its hosts and nowhere else) */
+    if (line.startsWith('permissions.network') || /^service\b/.test(line)) out.errors.push(said);
     else out.warnings.push(`${said} (left out)`);
+  }
+  if (fields.service !== undefined) {
+    const read = serviceOf(fields.service);
+    if ('problem' in read && !out.errors.some((e) => e.startsWith(`${where}.service`))) out.errors.push(`${where}.service: ${read.problem}`);
   }
   const least = /** @type {{ openfilm?: unknown } | undefined} */ (fields.engines)?.openfilm;
   const version = typeof least === 'string' ? /^>=\s*(.+)$/.exec(least)?.[1] : null;

@@ -87,19 +87,24 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
   assert.deepEqual(names(), ['film', 'media'], 'the cut needs the media too');
 });
 
-test('OpenFilm comes with the cut, the canvas and the browser, the connectors, and the two libraries they build on', async () => {
+test('OpenFilm comes with the cut, the canvas and the browser, the connectors, the services, and the two libraries they build on', async () => {
   const { coreSkills } = await import('./skills.mjs');
   /* a library has no switch: what is listed for the person is what can be turned; the cut, the canvas and the browser
-     are on from the start, a connector is OpenFilm's for the person to install, as a provider is */
+     are on from the start, a connector is OpenFilm's for the person to install, as a service is */
   const CONNECTORS = ['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'];
-  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true], ...CONNECTORS.map((id) => [id, false])]);
+  /* the services, in the order Settings lists them: a service is a plugin that brings one (Settings › Services and the
+     Community's Services show it, src/service-manifest.mjs), installed there, so off as a plugin */
+  const SERVICES = ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable'];
+  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true], ...CONNECTORS.map((id) => [id, false]), ...SERVICES.map((id) => [id, false])]);
   assert.deepEqual(PLUGINS.filter((p) => p.mcpServers).map((p) => p.id), CONNECTORS, 'a connector is a plugin with MCP servers, and only one');
+  assert.deepEqual(PLUGINS.filter((p) => p.service).map((p) => p.id), SERVICES, 'a service is a plugin with a service, and only one');
+  assert.deepEqual(PLUGINS.filter((p) => p.service?.comesWith).map((p) => p.id), ['elevenlabs', 'openai', 'google'], 'the ones that come with OpenFilm');
   assert.deepEqual(PLUGINS.filter((p) => p.library).map((p) => p.id), ['film', 'media']);
   assert.equal(PLUGINS.some((p) => p.soon), false, 'nothing listed that is not made: the Community lists what can be got');
   /* the film's and the media's skills are their libraries': each there while a plugin on needs it */
   assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['media', 'media'], ['canvas', 'canvas']]);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
-    [['film', ['film'], []], ['cut', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', [], []], ...CONNECTORS.map((id) => [id, [], []])]);
+    [['film', ['film'], []], ['cut', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', [], []], ...CONNECTORS.map((id) => [id, [], []]), ...SERVICES.map((id) => [id, [], []])]);
 });
 
 test('a plugin is a folder whose plugin.json has a title in OpenFilm\'s part; they are listed in their order; its skills are its skills/ folder\'s', () => {
@@ -165,8 +170,9 @@ test('every plugin says what it is for, and names skills there are', async () =>
 
 test('each plugin of OpenFilm\'s own is in one category, and one made is rated, for whom and at what cost, in every language', () => {
   const langs = ['en', 'zh-CN', 'ja', 'ko', 'es'];
-  /* a library is in no list of the person's, so in no category: what the others build on */
-  for (const p of PLUGINS.filter((q) => !q.library)) {
+  /* a library is in no list of the person's, so in no category: what the others build on; a service is shown as a
+     service (Settings › Services, the Community's Services), not among the plugins */
+  for (const p of PLUGINS.filter((q) => !q.library && !q.service)) {
     assert.ok(CATEGORIES.includes(p.profile?.category ?? ''), `${p.id}: its category`);
     for (const lang of langs) assert.ok(p.profile?.audience?.[lang], `${p.id}: who it is for, ${lang}`);
     if (p.soon) continue;
@@ -174,7 +180,7 @@ test('each plugin of OpenFilm\'s own is in one category, and one made is rated, 
     for (const lang of langs) assert.ok((p.details?.[lang]?.split('\n').length ?? 0) >= 2, `${p.id}: its details, ${lang}`);
   }
   /* by what it helps make, in the order a film is made */
-  assert.deepEqual(Object.fromEntries(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.profile?.category])), { cut: 'edit', canvas: 'material', browser: 'tool',
+  assert.deepEqual(Object.fromEntries(PLUGINS.filter((p) => !p.library && !p.service).map((p) => [p.id, p.profile?.category])), { cut: 'edit', canvas: 'material', browser: 'tool',
     dropbox: 'material', frameio: 'edit', notion: 'tool', adobe: 'picture', canva: 'picture', vimeo: 'tool' });
 });
 

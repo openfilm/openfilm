@@ -42,12 +42,14 @@ import { signRequest } from './signers.mjs';
  */
 
 /**
- * What a service's code is given for its key: `fetch` through the door; `hide` blanks the key out of a text;
+ * What a service's code is given for its key: `fetch` through the door; `hide` blanks the key out of a text, and
+ * `hideStream` out of a text as it streams (an answer passed on to a plugin's program, service-programs.mjs);
  * `keyless`: connected without a key (a service that also works without one, contract.mjs `keyless`); `account`:
  * the parts of what was pasted that are not secret (a region, a host, a plan), by the names its shape gives them.
  * @typedef {{
  *   fetch: (url: string | URL, init?: RequestInit) => Promise<Response>,
  *   hide: (text: string) => string,
+ *   hideStream: () => TransformStream<Uint8Array, Uint8Array>,
  *   keyless: boolean,
  *   account: Readonly<Record<string, string>>,
  * }} Door
@@ -132,10 +134,33 @@ export function openDoor({ name, spec, value = '', fetch: send, redirect, env = 
     if (encoded !== secret) out = out.split(encoded).join('•••');
     return out;
   };
+  /** The key as written and as an address writes it: what is blanked out. */
+  const forms = [secret, encoded].filter((f, i, all) => f && all.indexOf(f) === i);
   return Object.freeze({
     keyless: !secret,
     account: Object.freeze({ ...account }),
     hide,
+    hideStream() {
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
+      /* the end of what came, held back while it may be the start of the key */
+      let held = '';
+      return new TransformStream({
+        transform(chunk, controller) {
+          let text = held + decoder.decode(chunk, { stream: true });
+          for (const form of forms) text = text.split(form).join('•••');
+          let keep = 0;
+          for (const form of forms) for (let n = Math.min(form.length - 1, text.length); n > keep; n -= 1) if (form.startsWith(text.slice(-n))) { keep = n; break; }
+          held = keep ? text.slice(-keep) : '';
+          const out = keep ? text.slice(0, -keep) : text;
+          if (out) controller.enqueue(encoder.encode(out));
+        },
+        flush(controller) {
+          const text = hide(held + decoder.decode());
+          if (text) controller.enqueue(encoder.encode(text));
+        },
+      });
+    },
     /** @param {string | URL} url @param {RequestInit} [init] */
     async fetch(url, init = {}) {
       const address = url instanceof URL ? url.href : String(url);

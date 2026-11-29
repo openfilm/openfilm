@@ -37,6 +37,14 @@ const kinds = (models) => /** @type {Verb[]} */ (Object.keys(models).filter((ver
 
 const RUN = fileURLToPath(new URL('../../../src/local-run.mjs', import.meta.url));
 
+/**
+ * What it has now: read when first asked and again on `refresh`, not as this module loads (src/local-models.mjs, which
+ * says what is installed, may be loading still when this is read: they reach each other through the library).
+ * @type {ReturnType<typeof usable> | null}
+ */
+let have = null;
+const now = () => (have ??= usable());
+
 /** A model run (local-run.mjs, on OpenFilm's Node), stopped with `signal`; what it printed, or a sentence saying why it failed. */
 function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal) {
   const node = nodeProgram();
@@ -59,10 +67,10 @@ export default {
   keysUrl: '',
   billingUrl: '',
   /* the kinds it has a model of now (refresh), and those models */
-  verbs: kinds(usable()),
-  models: usable(),
+  get verbs() { return kinds(now()); },
+  get models() { return now(); },
   ready: () => kinds(usable()).length > 0,
-  refresh: async function () { this.models = usable(); this.verbs = kinds(this.models); },
+  refresh: async function () { have = usable(); },
   async run(verb, args, ctx) {
     const models = usable()[verb] ?? [];
     const model = models.find((m) => m.id === ctx.model) ?? models[0];

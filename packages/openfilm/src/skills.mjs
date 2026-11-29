@@ -45,6 +45,7 @@ import { NAME, UID, VERSION, nameFrom } from './plugin-rules.mjs';
 import { assertInstallable } from './plugin-check.mjs';
 import { actionsOf } from './actions.mjs';
 import { isPluginFolder, readManifest } from './plugin-manifest.mjs';
+import { serviceOf } from './service-manifest.mjs';
 
 const mkdirSyncSafe = (/** @type {string} */ dir) => mkdirSync(dir, { recursive: true });
 /** a folder moved to another place: renamed, else (another disk) copied and then removed */
@@ -361,7 +362,8 @@ export function parseSkillFile(text) {
 /**
  * @typedef {{ uid: string, name: string, description: string, folder: string, source: SkillSource, file: string,
  *   scripts: string[], over?: SkillSource[], shown?: SkillShown, version?: string, page?: string, commands?: Record<string, string>, program?: string, element?: string,
- *   manifest?: import('./plugin-manifest.mjs').Manifest['from'], skills?: string[], license?: string, actions?: import('./actions.mjs').Action[] } & SkillLook} Skill
+ *   manifest?: import('./plugin-manifest.mjs').Manifest['from'], skills?: string[], license?: string, actions?: import('./actions.mjs').Action[],
+ *   service?: import('./service-manifest.mjs').ServiceDecl } & SkillLook} Skill
  *   `uid`: whose it is and its name (SKILL_UID). `over`: the places that had the same skill (its uid), which this one
  *   takes the place of. `version`: its openfilm.json's, else its front matter's. `page`: its surface (SKILL_PAGE), when
  *   it has one. `commands`: the commands it brings (commandsIn), by name. `program`: the program it brings (programIn). `element`: the element it brings
@@ -369,7 +371,8 @@ export function parseSkillFile(text) {
  *   A folder with a manifest (src/plugin-manifest.mjs: an Agent Plugin's plugin.json, a Claude Code or Codex plugin's) is
  *   read as that plugin: `manifest` says which, its name and version are the manifest's, what people see of it is its
  *   `extensions["dev.openfilm"]`, `skills` are its skills (each `skills/<name>/SKILL.md`), and `file` is the one an
- *   agent is taught it by: the skill of its own name, else its first; with none, its plugin.json.
+ *   agent is taught it by: the skill of its own name, else its first; with none, its plugin.json. `service`: the service
+ *   it brings (its manifest's `service`, src/service-manifest.mjs), which its program runs (studio/server/service-programs.mjs).
  * @typedef {{ title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string> }} SkillShown
  *   how people see it in an app (openfilm.json beside SKILL.md, optional): a title, a one-line summary and a few lines
  *   on who it is for and what it does, by language (`en`, `zh-CN`…); the SKILL.md's description is for the agent
@@ -541,6 +544,8 @@ function readPluginFolder(folder, source, manifest) {
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
   const commands = commandsIn(folder, name), program = programIn(folder), element = elementIn(folder);
+  /* the service it brings, when what it declares is one */
+  const declared = manifest.openfilm?.service === undefined ? null : serviceOf(manifest.openfilm.service);
   const uid = skillUid(source, name, origin);
   const actions = actionsOf(/** @type {Record<string, unknown>} */ (manifest.openfilm).actions, uid, folder);
   return {
@@ -549,6 +554,7 @@ function readPluginFolder(folder, source, manifest) {
        command gives it nothing to run), its page module apart (its interface, said as such) */
     scripts: manifest.skills.length || commands ? scriptsIn(folder).filter((path) => path !== element) : [], ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}), ...(actions.length ? { actions } : {}),
     ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commands ? { commands } : {}), ...(program ? { program } : {}), ...(element ? { element } : {}),
+    ...(declared && 'service' in declared ? { service: declared.service } : {}),
   };
 }
 

@@ -31,8 +31,6 @@ import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshC
 import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
-import { DOUBAO_PAIRS } from './providers/doubao-dialogue.mjs';
-import { doubaoSampleUrl } from './providers/doubao-samples.mjs';
 
 export { refreshCommunity };
 
@@ -106,7 +104,7 @@ function fetchFile(rel) {
 async function downloadFile(/** @type {string} */ rel) {
   /* Doubao's official previews use the same local player/cache as the published library. Keep their verified
      public source in the catalog so a new release works before its previews have been mirrored to our host. */
-  const source = officialVoiceSample(rel);
+  const source = await officialVoiceSample(rel);
   /* a model is a hundred megabytes: time for a slow line */
   const res = await fetch(source ?? `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`, {
     signal: AbortSignal.timeout(rel.startsWith('models/') ? 30 * 60_000 : 60_000), ...(source ? { redirect: 'error' } : {}),
@@ -328,20 +326,27 @@ function addedIds(/** @type {unknown} */ ids) {
 export const libraryVoices = () => read('voices.json', { version: 1, providers: [], voices: [] });
 
 /**
- * The voices with the pairs that speak a dialogue together (`pair`, its two `members`; doubao-dialogue.mjs): a pair's
- * id is its two voices' ("a+b"), as `openfilm get tts --voice` takes it.
- * @param {{ voices: object[] }} voices
+ * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
+ * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm get tts --voice` takes it.
+ * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: () => Record<string, unknown>[] }[]} services
  */
-export function withPairs(voices) {
-  return { ...voices, voices: [...voices.voices, ...DOUBAO_PAIRS.map((p) => ({ provider: 'doubao', id: p.id, name: p.name, description: p.description,
-    gender: null, age: null, language: p.language, accent: null, tags: [], sample: p.sample, featured: true, uses: null, pair: true, members: p.members }))] };
+export function withPairs(voices, services) {
+  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices?.() ?? [])] };
 }
 
-/** Only an indexed public recording on the provider's own CDN, never an arbitrary URL supplied by the page. */
-function officialVoiceSample(/** @type {string} */ rel) {
-  if (!rel.startsWith('voices/doubao/')) return null;
-  const voice = /** @type {{ voices: { provider: string, sample?: string, sampleSource?: string }[] }} */ (libraryVoices()).voices.find((v) => v.provider === 'doubao' && v.sample === rel);
-  return typeof voice?.sampleSource === 'string' ? doubaoSampleUrl(voice.sampleSource) : null;
+/**
+ * Only an indexed public recording on its service's own CDN (the service says the address, contract.mjs `sampleUrl`),
+ * never an arbitrary URL supplied by the page.
+ */
+async function officialVoiceSample(/** @type {string} */ rel) {
+  const at = /^voices\/([a-z0-9-]+)\//.exec(rel)?.[1];
+  if (!at) return null;
+  const voice = /** @type {{ voices: { provider: string, sample?: string, sampleSource?: string }[] }} */ (libraryVoices()).voices.find((v) => v.provider === at && v.sample === rel);
+  if (typeof voice?.sampleSource !== 'string') return null;
+  /* the registry, when asked (it reaches this module back through the local models: not one of its imports) */
+  const { listProviders, servicesReady } = await import('./providers/index.mjs');
+  await servicesReady();
+  return listProviders().find((p) => p.id === at)?.sampleUrl?.(voice.sampleSource) ?? null;
 }
 
 /** A voice's id among the starred things: `voice:<service>/<its id there>`. */

@@ -203,9 +203,190 @@
     "formerly": {
       "description": "The ids this plugin had before it was renamed, read as its own wherever one was kept: the person's order of the workbenches, the parts a shared film was made with. OpenFilm's Cut was edit.",
       "type": "array",
-      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "maxLength": 64
+      },
       "maxItems": 8,
       "uniqueItems": true
+    },
+    "service": {
+      "description": "The service it brings: somewhere media is made, found or searched for with an account the person connects (a key they paste, or none for a free tier). Studio's Settings › Services and the Community's Services show it, and `openfilm get` and the canvas use it once it is connected. What it declares is what the person and Studio need before any of its code runs; the door holds its key to it (its key goes to `key.hosts` and nowhere else). OpenFilm's own run their code in Studio (`<id>.mjs` in the plugin's folder); one made by anyone else runs as its program. See packages/openfilm/src/service-manifest.mjs.",
+      "type": "object",
+      "required": [
+        "name",
+        "verbs",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "description": "The service's own name, as Settings and its errors say it (the plugin's `title` says it by language where it differs).",
+          "type": "string",
+          "maxLength": 60
+        },
+        "verbs": {
+          "description": "What it makes: the kinds of `openfilm get` it serves.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "voice",
+              "tts",
+              "sfx",
+              "music",
+              "asr",
+              "cutout",
+              "image-search",
+              "video-search",
+              "image",
+              "video",
+              "translate",
+              "web-search",
+              "web-fetch"
+            ]
+          }
+        },
+        "models": {
+          "description": "What it makes each kind with, its default first, by kind: each an id and the name people know it by (`dialogue`: a voice-over model that speaks two voices taking turns).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "dialogue": {
+                  "const": true
+                },
+                "spec": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "key": {
+          "description": "How its key is used, as the door holds it to: `hosts`, where it goes and nowhere else (a host, `*.` a host's subdomains, or an https origin); `env`, the variable it may be read from; `urls`, the OPENFILM_<NAME>_URL variables that may point it elsewhere (a test server); `shape` (with `flags`), how what is pasted is read, its group `key` the secret; `valid` and `invalid`, the secret's pattern and why one fails it (`strict`: checked before each request too); `sign`, a signature the door makes with it.",
+          "type": "object",
+          "properties": {
+            "hosts": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "pattern": "^(?:(?:\\*\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)+|https://[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?::\\d{1,5})?)$"
+              }
+            },
+            "env": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+            },
+            "urls": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^OPENFILM_[A-Z0-9_]{1,40}_URL$"
+              }
+            },
+            "shape": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "flags": {
+              "type": "string",
+              "pattern": "^[imsu]{0,4}$"
+            },
+            "valid": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "invalid": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "strict": {
+              "const": true
+            },
+            "sign": {
+              "type": "object",
+              "required": [
+                "scheme"
+              ],
+              "properties": {
+                "scheme": {
+                  "enum": [
+                    "aws4",
+                    "volc4",
+                    "tc3",
+                    "basic"
+                  ]
+                },
+                "service": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "region": {
+                  "type": "string",
+                  "maxLength": 60
+                }
+              }
+            }
+          }
+        },
+        "keyless": {
+          "description": "It also works with no key (a free tier): connected with one click, a key lifts its limits.",
+          "const": true
+        },
+        "links": {
+          "description": "Its own pages: where a key is made (`keys`), where its balance is topped up (`billing`), its prices (`pricing`).",
+          "type": "object",
+          "properties": {
+            "keys": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            },
+            "billing": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            },
+            "pricing": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            }
+          }
+        },
+        "site": {
+          "description": "Its website as people know it, shown on its page: a host and maybe a path, no scheme (elevenlabs.io, brave.com/search/api).",
+          "type": "string",
+          "pattern": "^[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:/[A-Za-z0-9._~/-]*)?$"
+        },
+        "group": {
+          "description": "The service it is shown as part of, by that one's plugin id: one card, a key for each (OpenFilm's Doubao Speech is Volcengine's).",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "comesWith": {
+          "description": "It is one of the person's services from the start (OpenFilm's OpenAI, Google and ElevenLabs); the others are got from the Community's Services first. Any can be removed.",
+          "const": true
+        }
+      }
     },
     "opens": {
       "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .openfilm/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",

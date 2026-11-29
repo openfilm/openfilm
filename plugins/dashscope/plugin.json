@@ -1,0 +1,86 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dashscope",
+  "description": "Alibaba Cloud Model Studio provides Qwen Audio transcription with word timestamps. Filetrans uploads audio to private temporary Alibaba Cloud storage. Its upload link is valid for 48 hours.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/dashscope",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 116,
+      "title": {
+        "en": "Alibaba",
+        "zh-CN": "Alibaba",
+        "ja": "Alibaba",
+        "ko": "Alibaba",
+        "es": "Alibaba"
+      },
+      "summary": {
+        "en": "Alibaba Cloud Model Studio provides Qwen Audio transcription with word timestamps. Filetrans uploads audio to private temporary Alibaba Cloud storage. Its upload link is valid for 48 hours.",
+        "zh-CN": "阿里云百炼提供千问语音转写，支持词级时间戳。选择 Filetrans 会将音频上传至阿里云私有临时存储，临时链接有效期为 48 小时。",
+        "ja": "Alibaba Cloud Model Studio の Qwen Audio が単語単位のタイムスタンプ付きで音声を文字に起こします。 Filetrans は音声を Alibaba Cloud の非公開一時ストレージにアップロードします。一時リンクは 48 時間有効です。",
+        "ko": "Alibaba Cloud Model Studio의 Qwen Audio는 단어별 타임스탬프와 함께 음성을 전사합니다. Filetrans는 오디오를 Alibaba Cloud의 비공개 임시 저장소에 업로드합니다. 임시 링크는 48시간 동안 유효합니다.",
+        "es": "Qwen Audio de Alibaba Cloud Model Studio transcribe audio con marcas de tiempo por palabra. Filetrans carga el audio en almacenamiento temporal privado de Alibaba Cloud. El enlace temporal tiene una validez de 48 horas."
+      },
+      "about": "Alibaba, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Alibaba",
+        "verbs": [
+          "asr"
+        ],
+        "models": {
+          "asr": [
+            {
+              "id": "qwen-audio-3.1-asr-flash",
+              "name": "Qwen Audio 3.1 ASR Flash"
+            },
+            {
+              "id": "qwen-audio-3.0-asr-flash",
+              "name": "Qwen Audio 3.0 ASR Flash"
+            },
+            {
+              "id": "qwen-audio-3.1-asr-flash-filetrans",
+              "name": "Qwen Audio 3.1 ASR Flash Filetrans"
+            },
+            {
+              "id": "qwen-audio-3.0-asr-flash-filetrans",
+              "name": "Qwen Audio 3.0 ASR Flash Filetrans"
+            },
+            {
+              "id": "qwen3-asr-flash-filetrans",
+              "name": "Qwen3 ASR Flash Filetrans"
+            }
+          ]
+        },
+        "key": {
+          "env": "DASHSCOPE_API_KEY",
+          "hosts": [
+            "dashscope.aliyuncs.com",
+            "dashscope-intl.aliyuncs.com",
+            "dashscope-us.aliyuncs.com",
+            "*.maas.aliyuncs.com"
+          ],
+          "urls": [
+            "OPENFILM_DASHSCOPE_URL"
+          ],
+          "shape": "^(?<host>[^:]*):(?<key>.*)$",
+          "valid": "^[a-z0-9._-]{8,}$",
+          "flags": "i",
+          "strict": true,
+          "invalid": "Enter a valid DashScope API key."
+        },
+        "links": {
+          "keys": "https://help.aliyun.com/en/model-studio/get-api-key",
+          "billing": "https://bailian.console.aliyun.com/",
+          "pricing": "https://help.aliyun.com/en/model-studio/model-pricing"
+        },
+        "site": "alibabacloud.com"
+      }
+    }
+  }
+}

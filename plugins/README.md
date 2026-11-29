@@ -4,8 +4,10 @@ A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent i
 conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside this file: Cut (`cut`), Canvas (`canvas`) and the Browser
 (`browser`), on from the start; the connectors to Dropbox, Frame.io, Notion, Adobe, Canva and Vimeo (`dropbox`,
 `frameio`, `notion`, `adobe`, `canva`, `vimeo`), an `mcp.json` each, which the Community lists as OpenFilm's own and the
-person installs, as a provider is; and the film and media libraries they build on (`film`, `media`). They are made the
-same way as anyone's; OpenFilm's other plugins reach people as anyone's do, through the Community.
+person installs; the services media is made with on the person's own key (ElevenLabs, OpenAI, Google, fal.ai and the
+others, a `service` each: below), which Settings › Services and the Community's Services list the same way; and the
+film and media libraries they build on (`film`, `media`). They are made the same way as anyone's; OpenFilm's other
+plugins reach people as anyone's do, through the Community.
 
 Only in the conversation, it is a skill; also outside it, a plugin.
 
@@ -265,6 +267,43 @@ puts the person's token on each request (ACP `mcpServers` of `session/new`), so 
 Codex all use it and none holds the credentials; a tool that may change something asks the person first. A plugin with
 only an `mcp.json` and its plugin.json is listed as a connector in the Community, with `examples` (a few things a
 person could say, in each language) offered on its page.
+
+### A service: `service`
+
+A plugin brings a service, somewhere media is made, found or searched for with the person's own account, when its
+plugin.json's OpenFilm part has a `service` (packages/openfilm/src/service-manifest.mjs, the schema's `service`):
+
+```json
+"service": {
+  "name": "Acme Voice",
+  "verbs": ["voice", "tts"],
+  "models": { "tts": [{ "id": "acme-2", "name": "Acme 2" }] },
+  "key": { "env": "ACME_API_KEY", "hosts": ["api.acme.ai"], "urls": ["OPENFILM_ACME_URL"] },
+  "links": { "keys": "https://acme.ai/keys", "billing": "https://acme.ai/billing", "pricing": "https://acme.ai/pricing" },
+  "site": "acme.ai"
+}
+```
+
+`verbs` are the kinds of `openfilm get` it serves (`voice` lists voices for `tts`, `web-fetch` reads pages for
+`web-search`); `models` what it makes each with, its default first, by the names people know them by. `key` is how its
+key is used, and is held to: the person's key goes to `hosts` and nowhere else (a request to any other address is
+refused before it leaves), `env` names the variable it may be read from, `urls` the `OPENFILM_<NAME>_URL` variables a
+test server is set in, `shape` how what is pasted is read when it is more than the key (Azure's `<region>:<key>`: its
+group `key` is the secret, the others are given to the code), `valid` and `invalid` the secret's pattern and why one
+fails it, `sign` a signature the door makes with it (`aws4`, `volc4`, `tc3`, `basic`). `keyless`: it also works with no
+key. `links` are its own pages for a key, a balance and its prices; `site` its website as people know it; `group`
+another service's plugin id it is shown as part of (one card, a key for each); `comesWith` one of the person's services
+from the start. The plugin's `title` and `summary` are its name and what it is, in five languages.
+
+Its code never has the key. OpenFilm's own run in Studio: the folder's `<id>.mjs`, whose default export is
+`service({ … })` from `openfilm/service` (the one module of OpenFilm a service imports), keeping the contract in
+packages/openfilm/studio/server/providers/contract.mjs; it writes `{key}` where the service's docs put the key (a
+header, the address) and sends through `ctx.door` (`call` does). `node scripts/service-plugins.mjs --write`, from the
+repository's root, writes its `service` from what its code says, and e2e's service-plugins test holds the two
+together; its tests run against a fake service on 127.0.0.1 (`groq/` is a small one to start from). A plugin someone
+else makes runs its service as its program (package.json `scripts.start`), reaching the service through the door the
+same way. Settings › Services lists every service the person has, and the Community's Services the rest, each with
+Install, then Add a key.
 
 ### `look`: what an agent sees of your dimension
 

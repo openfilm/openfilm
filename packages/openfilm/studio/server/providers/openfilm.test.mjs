@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import openfilm, { polling } from './openfilm.mjs';
 import { steadily } from './common.mjs';
+import { servicesReady } from './index.mjs';
 
 const KEY = 'ofk_test0123456789';
 /** A fake OpenFilm service on 127.0.0.1: `reply` answers each request; `seen` keeps them. */
@@ -14,6 +15,8 @@ let reply = () => [404, {}];
 const seen = [];
 
 before(async () => {
+  /* the services it runs models of, whose models say what each makes (the registry gives them to it) */
+  await servicesReady();
   server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);

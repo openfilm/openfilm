@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { studioHost } from './host.ts';
-import { lookup, useLanguage, type Language } from '../i18n/index.ts';
+import { currentLanguage, lookup, useLanguage, type Language } from '../i18n/index.ts';
 import { accountOf } from './account.ts';
 
 export type ProviderVerb = 'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
@@ -30,6 +30,14 @@ export interface OwnProvider {
   noKey?: boolean;
   /** one the person (or their agent) added on this computer, not built in */
   added?: boolean;
+  /**
+   * what its plugin says of it (src/service-manifest.mjs; none for the kernel's two, OpenFilm and Local services): its
+   * name and what it is in each language, its website, and the service it is shown as part of (its plugin id)
+   */
+  title?: Record<string, string>;
+  summary?: Record<string, string>;
+  site?: string;
+  group?: string;
   /** where its key comes from: kept by Studio, the environment, or none (not connected) */
   source: 'file' | 'env' | null;
   /** the environment has a key for it, connected or not: connecting can use that one */
@@ -92,13 +100,23 @@ export interface ProvidersState {
 }
 
 /**
- * Services that are one to the person: Volcengine's Ark (Seedance, Seedream) and its Doubao Speech are made, keyed and
- * billed in the one Volcengine console, though each takes its own key. They are one chip and one card (a part for each
- * key), named by the first.
+ * Services that are one to the person, as their plugins say (a service's `group`: Volcengine's Ark, with Seedance and
+ * Seedream, and its Doubao Speech are made, keyed and billed in the one Volcengine console, though each takes its own
+ * key): one chip and one card (a part for each key), named by the first. Read from what Studio says (`publish`).
  */
-export const PROVIDER_GROUPS: Readonly<Record<string, readonly string[]>> = { volcengine: ['volcengine', 'doubao'] };
-/** The service a provider is shown as: its group's first, else itself. */
-export const groupLead = (id: string): string => Object.entries(PROVIDER_GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? id;
+export let PROVIDER_GROUPS: Readonly<Record<string, readonly string[]>> = {};
+/** The groups the services are in, by what each says it is shown with: each group's first, then the others in order. */
+export function groupsOf(providers: readonly Pick<OwnProvider, 'id' | 'group'>[]): Record<string, readonly string[]> {
+  const out: Record<string, string[]> = {};
+  for (const p of providers) {
+    if (!p.group || p.group === p.id || !providers.some((x) => x.id === p.group)) continue;
+    (out[p.group] ??= [p.group]).push(p.id);
+  }
+  return out;
+}
+/** The service a provider is shown as: its group's first, else itself (among `providers`, else as Studio last said). */
+export const groupLead = (id: string, providers?: readonly Pick<OwnProvider, 'id' | 'group'>[]): string =>
+  Object.entries(providers ? groupsOf(providers) : PROVIDER_GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? id;
 /** Whether a service is the person's (installed, or connected); before Studio says, those that come with OpenFilm. */
 export function isInstalled(state: Pick<ProvidersState, 'installed'> | null, p: Pick<OwnProvider, 'id' | 'source'>): boolean {
   if (p.source) return true;
@@ -106,8 +124,8 @@ export function isInstalled(state: Pick<ProvidersState, 'installed'> | null, p: 
   return ids.includes(p.id) || (PROVIDER_GROUPS[p.id] ?? []).some((id) => ids.includes(id));
 }
 /** A shown service's providers: its group's, else itself alone. */
-export function membersOf<P extends Pick<OwnProvider, 'id'>>(id: string, providers: readonly P[]): P[] {
-  const ids = PROVIDER_GROUPS[id] ?? [id];
+export function membersOf<P extends Pick<OwnProvider, 'id' | 'group'>>(id: string, providers: readonly P[]): P[] {
+  const ids = groupsOf(providers)[id] ?? [id];
   return ids.map((x) => providers.find((p) => p.id === x)).filter((p): p is P => Boolean(p));
 }
 /**
@@ -115,9 +133,10 @@ export function membersOf<P extends Pick<OwnProvider, 'id'>>(id: string, provide
  * what any makes).
  */
 export function foldGroups(providers: readonly OwnProvider[]): OwnProvider[] {
+  const groups = groupsOf(providers);
   return providers.flatMap((p) => {
-    const lead = groupLead(p.id);
-    if (lead === p.id && !PROVIDER_GROUPS[p.id]) return [p];
+    const lead = groupLead(p.id, providers);
+    if (lead === p.id && !groups[p.id]) return [p];
     if (lead !== p.id) return providers.some((x) => x.id === lead) ? [] : [p];
     const members = membersOf(p.id, providers);
     return [{ ...p, source: members.find((m) => m.source)?.source ?? null, verbs: [...new Set(members.flatMap((m) => m.verbs))],
@@ -189,12 +208,8 @@ export const USE_VERBS: ProviderVerb[] = ['tts', 'music', 'sfx', 'asr', 'image',
 export const SERVICE_VERBS: ProviderVerb[] = ['tts', 'music', 'sfx', 'asr', 'cutout', 'image', 'image-search', 'video', 'video-search', 'web-search'];
 
 /** Each provider's website, as its card links it. */
-export const PROVIDER_SITES: Readonly<Record<string, string>> = {
-  openfilm: 'openfilm.dev', openai: 'openai.com', google: 'ai.google.dev', azure: 'azure.microsoft.com', elevenlabs: 'elevenlabs.io',
-  inworld: 'inworld.ai', cartesia: 'cartesia.ai', openrouter: 'openrouter.ai', fal: 'fal.ai', groq: 'groq.com', mimo: 'platform.xiaomimimo.com',
-  dashscope: 'alibabacloud.com', doubao: 'volcengine.com', volcengine: 'volcengine.com', pexels: 'pexels.com', pixabay: 'pixabay.com',
-  brave: 'brave.com/search/api', tavily: 'tavily.com', keenable: 'keenable.ai',
-};
+/** OpenFilm's own website (its account's pages); every other service's is its plugin's (`site`, siteOf). */
+export const PROVIDER_SITES: Readonly<Record<string, string>> = { openfilm: 'openfilm.dev' };
 
 async function call<T = ProvidersState>(path: string, init?: { method?: string; json?: unknown; signal?: AbortSignal }): Promise<T> {
   const res = await fetch(`/api/providers${path}`, {
@@ -250,6 +265,7 @@ function publish(next: ProvidersState) {
   if (!Array.isArray(next.providers)) throw new Error('Studio did not return the services.');
   const finished = snapshot?.signingIn?.provider && !next.signingIn?.provider;
   snapshot = next;
+  PROVIDER_GROUPS = groupsOf(next.providers);
   tellAccount(next.providers.find((p) => p.id === 'openfilm'));
   followSignIn();
   for (const notify of subscribers) notify();
@@ -338,11 +354,17 @@ export interface ProvidersHook {
 }
 
 /** A provider's name as the language shown says it (Doubao is 豆包 in Chinese), else its own. */
-export function providerName(p: Pick<OwnProvider, 'id' | 'name'>, language?: Language): string {
+export function providerName(p: Pick<OwnProvider, 'id' | 'name' | 'title'>, language?: Language): string {
+  if (p.title) return p.title[language ?? currentLanguage()] ?? p.title.en ?? p.name;
   const path = `providerNames.${p.id}`;
   const said = lookup(path, language);
   return said === path ? p.name : said;
 }
+
+/** What a service is, in a language, as its plugin says (none for the kernel's two: Studio's words say theirs). */
+export const providerAbout = (p: Pick<OwnProvider, 'summary'>, language: Language): string | null => p.summary?.[language] ?? p.summary?.en ?? null;
+/** A service's website as people know it: its plugin's, else Studio's own for OpenFilm. */
+export const siteOf = (p: Pick<OwnProvider, 'id' | 'site'>): string | undefined => p.site ?? PROVIDER_SITES[p.id];
 
 /** The shared providers, with errors and changes in progress local to the control using them. */
 export function useProviders(): ProvidersHook {

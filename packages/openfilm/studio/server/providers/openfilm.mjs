@@ -17,10 +17,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { idleSignal, mediaTransfer } from '../media-transfer.mjs';
 import { billedBy, call, failure, list, serviceUrl, sleep } from './common.mjs';
 import { service as defined } from './door.mjs';
-import openai from './openai.mjs';
-import google from './google.mjs';
-import fal from './fal.mjs';
-import openrouter, { videoModelSpec } from './openrouter.mjs';
 
 /**
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').RunContext} RunContext
@@ -51,15 +47,24 @@ const RETRY_MS = 30_000;
  * `dialogue`: one that speaks two voices taking turns.
  */
 const MODELS = /** @type {Partial<Record<Verb, { id: string, name: string, spec?: import('./contract.mjs').ModelSpec, clones?: 'also' | 'only', dialogue?: boolean }[]>>} */ ({});
-/** The providers the service runs models of, whose own models say what each makes. */
-const RUNS = [openai, google, fal, openrouter];
-/** What a model of the service makes: as the provider it is run at says for it (`openrouter/bytedance/seedance-2.0`). */
+/**
+ * The services it runs models of, whose own models say what each makes where the service says nothing of it: OpenFilm's
+ * own, from their plugins, given by the registry once they are loaded (index.mjs servicesReady).
+ * @type {readonly Provider[]}
+ */
+let runs = [];
+/** The services the registry loaded, for what their models make. @param {readonly Provider[]} services */
+export const runsAt = (services) => { runs = services; };
+/**
+ * What a model of the service makes: as the service it is run at says for it (`openrouter/bytedance/seedance-2.0`), by
+ * its `modelSpec` (contract.mjs) or its models' own.
+ */
 function specOf(/** @type {Verb} */ kind, /** @type {string} */ id) {
   const at = id.indexOf('/');
-  const provider = RUNS.find((p) => p.id === id.slice(0, at));
-  if (kind === 'video' && provider === openrouter) {
-    const model = id.slice(at + 1);
-    const spec = videoModelSpec(model, true);
+  const provider = runs.find((p) => p.id === id.slice(0, at));
+  const model = id.slice(at + 1);
+  if (kind === 'video' && provider?.id === 'openrouter') {
+    const spec = provider.modelSpec?.(kind, model);
     if (!spec) return undefined;
     // Older servers publish no specs. Keep the input contract those servers shipped.
     if (model.startsWith('alibaba/wan-3.0') || model === 'minimax/hailuo-3') {
@@ -67,7 +72,7 @@ function specOf(/** @type {Verb} */ kind, /** @type {string} */ id) {
     }
     return { ...spec, refs: Math.min(spec.refs ?? 0, 9), clip: Boolean(spec.clip), voice: Boolean(spec.voice) };
   }
-  return provider?.models?.[kind]?.find((m) => m.id === id.slice(at + 1))?.spec;
+  return provider?.modelSpec?.(kind, model) ?? provider?.models?.[kind]?.find((m) => m.id === model)?.spec;
 }
 /** The verbs of those kinds (changed in place). */
 const VERBS = /** @type {Verb[]} */ ([]);

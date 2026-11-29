@@ -42,7 +42,8 @@ import { HttpError, json, readJson } from './http.mjs';
 import { kindOf, providerKey } from './keys.mjs';
 import { keyOf } from './providers/catalog.mjs';
 import { doorFor } from './providers/door.mjs';
-import { chooseProvider, chosenModel, freshProviders, isAudioGeneration, listProviders, madeNowWith, providerSettings, runOfKey } from './providers/index.mjs';
+import { chooseProvider, chosenModel, freshProviders, isAudioGeneration, listProviders, madeNowWith, providerSettings, runOfKey, servicesReady } from './providers/index.mjs';
+import { pluginsDir } from '../../src/plugins-dir.mjs';
 import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
 import { isOutputName, mediaSeconds, translatedLines, translationAsk } from './providers/common.mjs';
@@ -212,7 +213,7 @@ export const services = () => `Media services, each used with the person's own k
  */
 const ADD_ONE = () => `A service not listed is added as a provider: ${join(addedDir(), '<id>', 'provider.mjs')}, whose default export is `
   + `service({ ... }) imported from ${new URL('./providers/service.mjs', import.meta.url).href} (OpenFilm's own services import it as openfilm/service), `
-  + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and ${fileURLToPath(new URL('./providers/openrouter.mjs', import.meta.url))} does, `
+  + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and OpenFilm's own services do (each a plugin of ${pluginsDir()}: <id>/<id>.mjs), `
   + 'written from the service\'s API docs. It never has the key: it names the hosts its key goes to (key.hosts) and writes {key} where the docs put it '
   + '(a header, the address), and its requests go through ctx.door (call does). Once the person adds its key in Settings → Services, it makes media like the others, on the canvas too. '
   + 'Try it with `openfilm get <verb> --via <id>`.';
@@ -250,6 +251,8 @@ export function flagHelp(name, o) {
  * @param {string} root @param {string} verb @param {Record<string, unknown>} given
  */
 export async function checkArgs(root, verb, given) {
+  /* the services, from their plugins, before any is named or chosen */
+  await servicesReady();
   const spec = VERBS[verb];
   if (!spec) throw usage(`there is no ${verb || 'verb'}; there is ${Object.keys(VERBS).join(', ')}`);
   const all = Object.entries(spec.options).map(([n, o]) => flagHelp(n, o)).join(' ');
@@ -557,6 +560,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
  * @param {string} root @returns {Promise<{ verb: string, out: string | null, via: string, created: number }[]>}
  */
 export async function pendingRuns(root) {
+  await servicesReady();
   const transfer = await mediaTransfer(root, new AbortController().signal);
   return (await transfer?.pending() ?? []).map(({ about, created }) => ({
     verb: String(about.verb ?? ''), out: typeof (/** @type {any} */ (about.args))?.out === 'string' ? /** @type {any} */ (about.args).out : null,
@@ -570,6 +574,7 @@ export async function pendingRuns(root) {
  * @param {string} root @param {{ made?: (root: string) => void, signal?: AbortSignal }} [options]
  */
 export async function recoverRuns(root, { made, signal } = {}) {
+  await servicesReady();
   const transfer = await mediaTransfer(root, signal ?? new AbortController().signal);
   const recovered = [], failed = [];
   for (const { about } of await transfer?.pending() ?? []) {
@@ -861,6 +866,7 @@ const jsonIn = (/** @type {string} */ answer) => {
  * @param {string} root @param {{ askAgent?: AskAgent | null }} [options] @returns {Promise<TranslateLines | null>}
  */
 export async function subtitleTranslator(root, { askAgent = null } = {}) {
+  await servicesReady();
   const byProvider = await providerTranslator(root);
   if (!askAgent) return byProvider;
   return async (job) => {
@@ -904,6 +910,7 @@ async function providerTranslator(root) {
  * @returns {Promise<Transcribe>}
  */
 export async function subtitleTranscriber() {
+  await servicesReady();
   return async (root, src, signal) => {
     if (!(await chooseProvider('asr', { settings: await providerSettings() }).catch(() => null))) {
       throw Object.assign(new Error(notConnected(['asr'])), { code: 'not-connected' });
@@ -975,6 +982,7 @@ export function createAsks(pages) {
  * @returns {Promise<{ pays: 'credits', credits?: number, settles?: boolean } | { pays: 'key', by: string } | { pays: 'free' } | { pays: null }>}
  */
 export async function quoteGet(verb, args, { via, model } = {}) {
+  await servicesReady();
   const settings = await providerSettings();
   if (model !== undefined && via === undefined) {
     const byKey = runOfKey(verb, model, settings);
@@ -1008,6 +1016,7 @@ export async function quoteGet(verb, args, { via, model } = {}) {
  * @param {(root: string) => void} [made] told once how the files a run landed were made is on record (media-made.mjs)
  */
 export async function getRoute(req, res, parts, asks, made) {
+  await servicesReady();
   if (!parts.length && req.method === 'GET') {
     const query = new URL(req.url ?? '', 'http://studio').searchParams;
     return json(res, 200, await catalog(query.get('verb') ?? undefined, { web: query.get('web') === '1' }));

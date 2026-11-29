@@ -62,7 +62,7 @@ import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded,
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
-import { foldGroups, isInstalled as serviceInstalled, membersOf, providerName, providerOrder, type OwnProvider } from '@/lib/providers';
+import { foldGroups, isInstalled as serviceInstalled, membersOf, providerAbout, providerName, providerOrder, type OwnProvider } from '@/lib/providers';
 import { SERVICE_PAGE, ServicePage } from './ServicePage';
 import { BrandIcon, makerMarkOf } from './BrandIcon';
 
@@ -609,7 +609,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const got = serviceInstalled(providers.state, p);
     const makes = providerVerbs(p).map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep'));
     const aboutKey = `settings.providers.about.${p.id}`;
-    const about = t(aboutKey) === aboutKey ? '' : t(aboutKey);
+    const about = providerAbout(p, lang) ?? (t(aboutKey) === aboutKey ? '' : t(aboutKey));
     const name = providerName(p, lang);
     return (
     <StoreCard key={`service:${p.id}`} icon={<BrandIcon id={p.id} name={p.name} size={48} />}

@@ -273,9 +273,12 @@ export function providerKey(provider, settings, env = process.env) {
   return envKey(provider, env) ?? (provider.keyless && kept === '' ? { key: '', source: 'file', env: provider.env } : null);
 }
 
+/** Every name a provider's key may have in the environment: its own, and those it goes by in the wild. @param {{ env: string }} provider */
+export const envNames = (provider) => (provider.env ? [provider.env, ...(ALSO[provider.env] ?? [])] : []);
+
 /** The environment's key for a provider, connected or not, or null. @param {Provider} provider */
 export function envKey(provider, env = process.env) {
-  for (const name of [provider.env, ...(ALSO[provider.env] ?? [])]) {
+  for (const name of envNames(provider)) {
     const key = env[name]?.trim();
     if (key) return { key, source: /** @type {const} */ ('env'), env: name };
   }

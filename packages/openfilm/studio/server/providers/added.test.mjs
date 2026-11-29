@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addedProblems } from './added.mjs';
-import { freshProviders, listProviders } from './index.mjs';
+import { freshProviders, listProviders, servicesReady } from './index.mjs';
 
 /* a service the person added is read beside the built-in ones, read again once changed, and one that is not a provider is left out with why */
 test('a provider the person added in their shared home is one more service', async (t) => {
@@ -20,6 +20,7 @@ test('a provider the person added in their shared home is one more service', asy
   write('broken', 'export default { id: "broken" };');
   write('twin', module('Acme again'));
   write('clash', "export default { id: 'openai', name: 'Mine', env: 'X', verbs: ['image'], run() {} };");
+  await servicesReady();
   const builtIn = listProviders().length;
   await freshProviders();
   const acme = listProviders().find((p) => p.id === 'acme');

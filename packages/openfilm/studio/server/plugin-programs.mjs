@@ -17,6 +17,11 @@
  *   OPENFILM_EVENTS   where to POST what the project's pages are told (JSON, as `{ type: 'plugin', plugin: <uid>, data }`
  *                     on their stream of events), with the header `x-openfilm-token: $OPENFILM_EVENTS_TOKEN`, a token of
  *                     this run's own that reaches nothing else of Studio
+ *   OPENFILM_DOOR     the door to the service the plugin brings (its manifest's `service`), with the same token in it:
+ *                     `$OPENFILM_DOOR/https/<host>/<path>` is a request to the service, its key put where the request
+ *                     writes `{key}` and its signature made, for the service's own hosts only (service-programs.mjs)
+ * and none of the services' keys this process may have from its environment (`secrets`: ELEVENLABS_API_KEY and the
+ * like), so a program reaches a service only through the door;
  * and `node` and `openfilm` first on its PATH: OpenFilm's Node (node-program.mjs: in the desktop app, the one it
  * brings) and this Studio's own command, so a plugin needs nothing installed. It is ready once it answers on its port
  * (READY_MS at most), and is stopped, with all it started, when the plugin is turned off or no longer let run, and
@@ -84,9 +89,11 @@ function stopTree(child) {
  * program for this project, asked at every start. `readyMs`: for a test.
  * @typedef {{ uid: string, source: string, folder: string, program: string }} Program
  * `events`: Studio's address that takes what a program tells its pages (OPENFILM_EVENTS); none: programs are not told one.
- * @param {{ bin: string, mayRun: (plugin: Program, project: { id: string, path: string }) => boolean, readyMs?: number, events?: string }} options
+ * `door`: Studio's door for the services plugins bring (OPENFILM_DOOR, the run's token after it); none: not told one.
+ * `secrets`: the names of the environment's variables a program is not given (the services' keys), asked at each start.
+ * @param {{ bin: string, mayRun: (plugin: Program, project: { id: string, path: string }) => boolean, readyMs?: number, events?: string, door?: string, secrets?: () => Iterable<string> }} options
  */
-export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS, events }) {
+export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS, events, door, secrets = () => [] }) {
   /** @type {Map<string, { uid: string, project: { id: string, path: string } }>} each run's token for OPENFILM_EVENTS */
   const tokens = new Map();
   /** @type {Map<string, { uid: string, child: import('node:child_process').ChildProcess, ready: Promise<string>, lines: string[] }>} */
@@ -111,12 +118,15 @@ export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS, events })
       const run = process.platform === 'win32' ? 'openfilm' : sq(join(path, 'openfilm'));
       const node = nodeProgram();
       const token = randomBytes(24).toString('hex');
-      const told = events ? { OPENFILM_EVENTS: events, OPENFILM_EVENTS_TOKEN: token } : {};
+      const told = { ...(events ? { OPENFILM_EVENTS: events, OPENFILM_EVENTS_TOKEN: token } : {}), ...(door ? { OPENFILM_DOOR: `${door}/${token}` } : {}) };
+      /* the services' keys this process has from its environment stay here: a program reaches a service by the door */
+      const env = { ...node.env };
+      for (const name of secrets()) delete env[name];
       const child = spawn(node.command, [node.file(RUNNER), plugin.program], {
         cwd: plugin.folder, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...node.env, PATH: `${path}${delimiter}${process.env.PATH ?? ''}`, PORT: String(port), HOST: '127.0.0.1', OPENFILM_PROJECT: project.path, OPENFILM_PLUGIN: plugin.folder, OPENFILM_RUN: run, ...told },
+        env: { ...env, PATH: `${path}${delimiter}${process.env.PATH ?? ''}`, PORT: String(port), HOST: '127.0.0.1', OPENFILM_PROJECT: project.path, OPENFILM_PLUGIN: plugin.folder, OPENFILM_RUN: run, ...told },
       });
-      if (events) tokens.set(token, { uid: plugin.uid, project });
+      if (events || door) tokens.set(token, { uid: plugin.uid, project });
       child.once('exit', () => { tokens.delete(token); });
       /** @type {string[]} */
       const lines = [];

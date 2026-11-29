@@ -18,28 +18,14 @@ import { cancelSignIn, signInState, signOut, startSignIn } from '../sign-in.mjs'
 import { desktopAccount, lastAccountConnection } from '../account.mjs';
 import { accountProfile, lastAccountProfile } from '../account-profile.mjs';
 import { accountId, forgetAccount, signedIn, signedInAccounts, useAccount } from '../accounts.mjs';
-import elevenlabs from './elevenlabs.mjs';
-import inworld from './inworld.mjs';
-import cartesia from './cartesia.mjs';
-import openai from './openai.mjs';
-import google from './google.mjs';
-import fal from './fal.mjs';
-import openrouter from './openrouter.mjs';
-import volcengine from './volcengine.mjs';
-import pexels from './pexels.mjs';
-import pixabay from './pixabay.mjs';
-import brave from './brave.mjs';
-import tavily from './tavily.mjs';
-import groq from './groq.mjs';
-import azure from './azure.mjs';
-import doubao from './doubao.mjs';
-import dashscope from './dashscope.mjs';
-import mimo from './mimo.mjs';
-import keenable from './keenable.mjs';
-import openfilm from './openfilm.mjs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
+import openfilm, { runsAt } from './openfilm.mjs';
 import local from './local.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
 import { catalogOf, defaultOf, wayOf } from './catalog.mjs';
+import { programServices } from '../service-programs.mjs';
 
 /**
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb
@@ -47,18 +33,60 @@ import { catalogOf, defaultOf, wayOf } from './catalog.mjs';
  * @typedef {import('../http.mjs').Req} Req @typedef {import('../http.mjs').Res} Res
  */
 
-/** The providers paid with the person's own key, and Local services, which takes none. */
-const BUILT_IN = [elevenlabs, inworld, cartesia, openai, google, fal, openrouter, volcengine, pexels, pixabay, brave, tavily, groq, azure, doubao, dashscope, mimo, keenable, openfilm, local];
-/** Those, then the ones the person added (added.mjs), as last read (changed in place). */
-const OWN = [...BUILT_IN];
+/** The kernel's own two: the OpenFilm account (its credits) and Local services, which takes no key. */
+const KERNEL = [openfilm, local];
+/**
+ * The plugins that bring a service (src/plugins.mjs `service`), by id: what their manifests say (its name by
+ * language, what it is, its website, the service it is shown with, whether it comes with OpenFilm) before any code runs.
+ */
+const DECLARED = new Map(PLUGINS.flatMap((p) => (p.service ? [[p.id, p]] : [])));
+/** The services: OpenFilm's own from their plugins (servicesReady), then the kernel's two. */
+const BASE = [...KERNEL];
+/**
+ * Those, then the ones the person added (added.mjs) and those the person's plugins bring (each run by its plugin's
+ * program, service-programs.mjs), as last read (changed in place).
+ */
+const OWN = [...KERNEL];
+/** The plugins whose service could not be run, and why (said in Settings › Services' state). */
+export const serviceProblems = /** @type {Map<string, string>} */ (new Map());
+/** The services the person's plugins bring that are left out, and why, by the plugin's uid (service-programs.mjs). */
+const programProblems = /** @type {Map<string, string>} */ (new Map());
+/** @type {Promise<void> | null} */
+let loading = null;
+
+/**
+ * OpenFilm's own services, from their plugins: each plugin folder's `<id>.mjs`, whose default export is its Provider
+ * (contract.mjs), loaded once, in the plugins' order, before the kernel's two. What lists or runs the services waits
+ * for it (Studio before it listens, `openfilm get` before it chooses); it is begun as this module is read.
+ */
+export function servicesReady() {
+  return loading ??= (async () => {
+    const loaded = await Promise.all([...DECLARED.values()].map(async (plugin) => {
+      try {
+        const provider = /** @type {Provider} */ ((await import(pathToFileURL(join(pluginsDir(), plugin.id, `${plugin.id}.mjs`)).href)).default);
+        if (provider?.id !== plugin.id || typeof provider.run !== 'function') throw new Error(`its ${plugin.id}.mjs is not the service ${plugin.id}`);
+        return provider;
+      } catch (e) {
+        serviceProblems.set(plugin.id, e instanceof Error ? e.message : String(e));
+        return null;
+      }
+    }));
+    const services = loaded.filter((p) => p !== null);
+    BASE.unshift(...services);
+    OWN.splice(0, KERNEL.length, ...BASE);
+    /* what OpenFilm's service runs of theirs is made as they say */
+    runsAt(services);
+  })();
+}
+void servicesReady();
 
 /**
  * Which services are the person's (installed): OpenFilm's own two always (its account, this computer's models), the
- * third-party ones they installed from the Community (none installed yet: those that come with OpenFilm), and any they
- * connected. The others are found in the Community; uninstalling one forgets its key.
+ * third-party ones they installed from the Community (none installed yet: those that come with OpenFilm, whose plugins
+ * say `comesWith`), and any they connected. The others are found in the Community; uninstalling one forgets its key.
  */
 export const BUILT_IN_SERVICES = Object.freeze(['openfilm', 'local']);
-export const COMES_WITH = Object.freeze(['openai', 'google', 'elevenlabs']);
+export const COMES_WITH = Object.freeze([...DECLARED.values()].filter((p) => p.service?.comesWith).map((p) => p.id));
 /** @param {ProviderSettings} settings */
 export function installedOf(settings) {
   return [...new Set([...BUILT_IN_SERVICES, ...(settings.installed ?? COMES_WITH), ...OWN.filter((p) => providerKey(p, settings)).map((p) => p.id)])];
@@ -75,8 +103,11 @@ export const listProviders = () => OWN;
  * what it offers (`refresh`).
  */
 export async function freshProviders(/** @type {{ force?: boolean }} */ options = {}) {
-  const added = await addedProviders(new Set(BUILT_IN.map((p) => p.id)));
-  OWN.splice(BUILT_IN.length, OWN.length - BUILT_IN.length, ...added);
+  await servicesReady();
+  const added = await addedProviders(new Set(BASE.map((p) => p.id)));
+  programProblems.clear();
+  const programs = programServices(new Set([...BASE, ...added].map((p) => p.id)), programProblems);
+  OWN.splice(BASE.length, OWN.length - BASE.length, ...added, ...programs);
   await Promise.all(OWN.map((p) => p.refresh?.(options)));
   return OWN;
 }
@@ -128,6 +159,7 @@ export async function localModelsChanged() {
  * @returns {Promise<Provider | null>}
  */
 export async function chooseProvider(verb, { via, settings, recoverOnly = false } = {}) {
+  await servicesReady();
   const saved = settings ?? await providerSettings();
   /* every provider that speaks also lists its voices; one that searches the web reads its pages */
   const kind = /** @type {Verb} */ (kindOf(verb));
@@ -238,8 +270,14 @@ async function state() {
       const invalid = p.id === 'openfilm' && account.connection?.status === 401;
       /* `envKey`: the environment has one (connected or not), so connecting can use it */
       const inEnv = envKey(p);
+      /* what its plugin says of it: its name and what it is by language, its website, the service it is shown with;
+         one a plugin of the person's brings (service-programs.mjs), its words and the plugin's uid */
+      const plugin = DECLARED.get(p.id);
+      const brought = /** @type {{ plugin?: string, title?: Record<string, string>, summary?: Record<string, string> }} */ (p);
       return {
         id: p.id, name: p.name, verbs: p.verbs, models: p.models ?? {}, keysUrl: p.keysUrl, pricingUrl: p.pricingUrl, env: key?.env ?? inEnv?.env ?? p.env, envKey: Boolean(inEnv),
+        ...(plugin ? { title: plugin.title, summary: plugin.summary, ...(plugin.service?.site ? { site: plugin.service.site } : {}), ...(plugin.service?.group ? { group: plugin.service.group } : {}) }
+          : brought.plugin ? { plugin: brought.plugin, title: brought.title, summary: brought.summary } : {}),
         /* `keyless`: it connects without a key; connected so, it has no last four */
         ...(p.keyless ? { keyless: true } : {}),
         /* `noKey`: it takes no key at all (a local service): connected and disconnected with one click */
@@ -256,6 +294,8 @@ async function state() {
     }),
     /* the added services left out, and why */
     ...(addedProblems.size ? { addedProblems: [...addedProblems].map(([folder, problem]) => ({ folder, problem })) } : {}),
+    /* the services whose plugin could not be run or is left out, and why (OpenFilm's by id, the person's by uid) */
+    ...(serviceProblems.size + programProblems.size ? { serviceProblems: [...serviceProblems, ...programProblems].map(([id, problem]) => ({ id, problem })) } : {}),
     signingIn,
     /* the services that are the person's (installed), as Settings › Services and the Community show them */
     installed: installedOf(settings),
@@ -337,6 +377,7 @@ async function signOutOf(provider, account) {
  * @param {{ openBrowser: (url: string) => void }} options
  */
 export async function providersRoute(req, res, parts, { openBrowser }) {
+  await servicesReady();
   if (!parts.length && req.method === 'GET') return json(res, 200, await state());
   if (parts.length === 2 && parts[0] === 'openfilm' && parts[1] === 'account' && req.method === 'GET') return json(res, 200, await localAccount());
   if (parts[0] === 'custom' && parts.length <= 2) {

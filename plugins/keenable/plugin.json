@@ -1,0 +1,64 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "keenable",
+  "description": "Web search and page reading for agents. It works without a key; a key lifts its limits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/keenable",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 118,
+      "title": {
+        "en": "Keenable",
+        "zh-CN": "Keenable",
+        "ja": "Keenable",
+        "ko": "Keenable",
+        "es": "Keenable"
+      },
+      "summary": {
+        "en": "Web search and page reading for agents. It works without a key; a key lifts its limits.",
+        "zh-CN": "为 Agent 提供网页搜索和网页读取。不填 key 也能用，填了 key 会放宽限额。",
+        "ja": "エージェント向けのウェブ検索とページの読み取り。キーなしで使え、キーがあれば制限が緩みます。",
+        "ko": "에이전트를 위한 웹 검색과 페이지 읽기. 키 없이도 쓸 수 있고, 키가 있으면 한도가 늘어납니다.",
+        "es": "Búsqueda web y lectura de páginas para agentes. Funciona sin clave; una clave amplía sus límites."
+      },
+      "about": "Keenable, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Keenable",
+        "verbs": [
+          "web-search",
+          "web-fetch"
+        ],
+        "models": {
+          "web-search": [
+            {
+              "id": "web",
+              "name": "Web Search"
+            }
+          ]
+        },
+        "key": {
+          "env": "KEENABLE_API_KEY",
+          "hosts": [
+            "api.keenable.ai"
+          ],
+          "urls": [
+            "OPENFILM_KEENABLE_URL"
+          ]
+        },
+        "keyless": true,
+        "links": {
+          "keys": "https://app.keenable.ai/console",
+          "billing": "https://app.keenable.ai/console",
+          "pricing": "https://keenable.ai/pricing"
+        },
+        "site": "keenable.ai"
+      }
+    }
+  }
+}

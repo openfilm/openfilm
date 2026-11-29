@@ -54,6 +54,7 @@ import { readBlocks } from './plugin-blocks.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { NAME, namesOf } from './plugin-rules.mjs';
 import { actionsOf } from './actions.mjs';
+import { serviceOf } from './service-manifest.mjs';
 
 export { readMcpServers };
 
@@ -112,7 +113,7 @@ export function placingOf(raw) {
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
  *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true, extends?: string[], actions?: import('./actions.mjs').Action[],
- *   shortcuts?: Shortcuts, formerly?: string[],
+ *   shortcuts?: Shortcuts, formerly?: string[], service?: import('./service-manifest.mjs').ServiceDecl,
  * } & Placing} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
@@ -331,6 +332,12 @@ function readPlugin(dir, id) {
   const shortcuts = soon ? undefined : shortcutsOf(raw.shortcuts);
   if (shortcuts) plugin.shortcuts = shortcuts;
   const profile = profileOf(raw, byLanguage);
+  /* a service it brings (src/service-manifest.mjs): Studio's providers run OpenFilm's own from its folder, Settings ›
+     Services and the Community's Services show it (not among the plugins) */
+  if (raw.service !== undefined && !soon) {
+    const read = serviceOf(raw.service);
+    if ('service' in read) plugin.service = read.service;
+  }
   if (profile) plugin.profile = profile;
   const formerly = Array.isArray(raw.formerly) ? [...new Set(raw.formerly.filter((/** @type {unknown} */ w) => typeof w === 'string' && NAME.test(w) && w !== id))].slice(0, 8) : [];
   if (formerly.length) plugin.formerly = formerly;

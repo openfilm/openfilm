@@ -1,0 +1,78 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "groq",
+  "description": "Very fast inference on its own chips: Whisper transcription and Orpheus voices, in seconds.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/groq",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 113,
+      "title": {
+        "en": "Groq",
+        "zh-CN": "Groq",
+        "ja": "Groq",
+        "ko": "Groq",
+        "es": "Groq"
+      },
+      "summary": {
+        "en": "Very fast inference on its own chips: Whisper transcription and Orpheus voices, in seconds.",
+        "zh-CN": "用自研芯片做极速推理：Whisper 转写和 Orpheus 音色，几秒就好。",
+        "ja": "自社チップによる超高速推論：Whisper の書き起こしと Orpheus の音声を数秒で。",
+        "ko": "자체 칩으로 하는 초고속 추론: Whisper 받아쓰기와 Orpheus 음성을 몇 초 만에.",
+        "es": "Inferencia muy rápida en sus propios chips: transcripción con Whisper y voces de Orpheus en segundos."
+      },
+      "about": "Groq, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Groq",
+        "verbs": [
+          "voice",
+          "tts",
+          "asr"
+        ],
+        "models": {
+          "asr": [
+            {
+              "id": "whisper-large-v3-turbo",
+              "name": "Whisper Large v3 Turbo"
+            },
+            {
+              "id": "whisper-large-v3",
+              "name": "Whisper Large v3"
+            }
+          ],
+          "tts": [
+            {
+              "id": "canopylabs/orpheus-v1-english",
+              "name": "Orpheus English"
+            },
+            {
+              "id": "canopylabs/orpheus-arabic-saudi",
+              "name": "Orpheus Arabic (Saudi)"
+            }
+          ]
+        },
+        "key": {
+          "env": "GROQ_API_KEY",
+          "hosts": [
+            "api.groq.com"
+          ],
+          "urls": [
+            "OPENFILM_GROQ_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://console.groq.com/keys",
+          "billing": "https://console.groq.com/settings/billing",
+          "pricing": "https://console.groq.com/docs/models"
+        },
+        "site": "groq.com"
+      }
+    }
+  }
+}

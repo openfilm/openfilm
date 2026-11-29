@@ -272,6 +272,30 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  plugins/azure:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/brave:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   plugins/browser: {}
 
   plugins/canvas:
@@ -340,6 +364,18 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(react@19.3.0)
 
+  plugins/cartesia:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   plugins/cut:
     devDependencies:
       '@openfilm/film':
@@ -366,6 +402,54 @@ importers:
       react-dom:
         specifier: ^19.3.0
         version: 19.3.0(react@19.3.0)
+
+  plugins/dashscope:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/doubao:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/elevenlabs:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/fal:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
   plugins/film:
     dependencies:
@@ -401,11 +485,143 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  plugins/google:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/groq:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/inworld:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/keenable:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   plugins/media:
     devDependencies:
       openfilm:
         specifier: workspace:*
         version: link:../../packages/openfilm
+
+  plugins/mimo:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/openai:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/openrouter:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/pexels:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/pixabay:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/tavily:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/volcengine:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
 packages:
 

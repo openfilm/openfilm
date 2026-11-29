@@ -2,15 +2,16 @@
  * A service provider's page in the Community (its Providers: the services that make media with the person's own key):
  * what it is, Install or Uninstall, its key once installed, and every kind it makes with its models. Installed, it is
  * one of the person's services (Settings › Services' chips, the model menus); uninstalled, no longer, its key
- * forgotten. Volcengine's Ark and Doubao Speech are one provider, a part for each key (lib/providers PROVIDER_GROUPS).
+ * forgotten. Services shown as one (Volcengine's Ark and Doubao Speech, by their plugins' `group`) are one page, a part
+ * for each key (lib/providers PROVIDER_GROUPS).
  *
  *   open(`${SERVICE_PAGE}elevenlabs`)   from the Community's Providers
  */
 import * as React from 'react';
 import { Globe, Plug, Tag, Trash2 } from 'lucide-react';
 import type { ContextMenuEntry } from '../ContextMenu';
-import { useT } from '@/i18n';
-import { foldGroups, isInstalled, membersOf, PROVIDER_SITES, useProviders } from '@/lib/providers';
+import { useLanguage, useT } from '@/i18n';
+import { foldGroups, isInstalled, membersOf, providerAbout, siteOf, useProviders } from '@/lib/providers';
 import { ProviderMark } from '../settings/ProviderMark';
 import { Connection, ProviderMakes } from '../settings/ProvidersSection';
 import { useInSidePage } from '../SidePage';
@@ -21,6 +22,7 @@ export const SERVICE_PAGE = 'service:';
 
 export function ServicePage({ id, onBack }: { id: string; onBack: () => void }) {
   const t = useT();
+  const language = useLanguage();
   const hook = useProviders();
   const inPage = useInSidePage();
   /* where its key is added, its Add a key's way down to it */
@@ -31,7 +33,7 @@ export function ServicePage({ id, onBack }: { id: string; onBack: () => void }) 
   const installed = isInstalled(hook.state, provider);
   const busy = members.some((m) => hook.busy === m.id);
   const each = (act: (id: string) => Promise<boolean>) => async () => { for (const m of members) await act(m.id); };
-  const site = PROVIDER_SITES[provider.id];
+  const site = siteOf(provider);
   const makes = provider.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`));
   const problem = hook.problem && members.some((m) => m.id === hook.problemFor) ? hook.problem : null;
   /* the next step: Install; once the person's, Add a key (Connect, for one that takes none) until it is connected */
@@ -65,7 +67,7 @@ export function ServicePage({ id, onBack }: { id: string; onBack: () => void }) 
         </SideBlock>
       )}>
       <div className="flex max-w-[760px] flex-col" data-service-about="">
-        <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{members.map((m) => t(`settings.providers.about.${m.id}`)).join(' ')}</p>
+        <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{members.map((m) => providerAbout(m, language) ?? t(`settings.providers.about.${m.id}`)).join(' ')}</p>
         {/* installed: its key here, a part for each key it takes */}
         {installed ? (
           <div ref={keyAt}><DocSection title={t('assetDrawer.serviceKey')}>

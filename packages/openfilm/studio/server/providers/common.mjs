@@ -5,6 +5,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 
 /** @typedef {import('./contract.mjs').RunContext} RunContext */
@@ -669,4 +670,18 @@ export function translatedLines(/** @type {string} */ answer, /** @type {number}
     throw new Error(`The translation came back with ${Array.isArray(out) ? out.length : 'no'} lines for ${count}.`);
   }
   return out.map((l) => l.trim());
+}
+
+/**
+ * A service's voices as the resource library lists them (its library/voices.json, refreshed by the repository's
+ * scripts/library-voices.mjs): what a service that speaks in stock voices says of each (its language, its gender).
+ * Where the services run without the library beside them (OpenFilm's own service ships them alone), none: the
+ * person's Studio has the catalog.
+ * @param {string} provider its id @returns {{ provider: string, id: string, name: string, language: string | null, gender: string | null, description: string | null }[]}
+ */
+export function libraryVoicesOf(provider) {
+  try {
+    const { voices } = JSON.parse(readFileSync(new URL('../../../library/voices.json', import.meta.url), 'utf8'));
+    return Array.isArray(voices) ? voices.filter((/** @type {{ provider?: unknown }} */ v) => v?.provider === provider) : [];
+  } catch { return []; }
 }

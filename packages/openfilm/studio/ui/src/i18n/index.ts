@@ -103,6 +103,9 @@ export function addPluginWords(id: string, files: Record<string, unknown>): void
   }
 }
 
+/** The language the page is in now (outside React: useLanguage follows it). */
+export const currentLanguage = (): Language => current();
+
 /** The path in `language`'s table, else in English's, else the path itself (a plugin's words, in its own tables). */
 export function lookup(path: string, language: Language = current()): string {
   const words = LANGUAGES.find((l) => l.code === language)?.words;

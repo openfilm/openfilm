@@ -35,8 +35,11 @@ export const pluginOfSkill = (skill: SkillEntry): Plugin => {
   };
 };
 
-/** Whether a skill is a plugin: it shows outside the conversation (openfilm/src/skills.mjs isPlugin). */
-export const isPlugin = (skill: SkillEntry): boolean => Boolean(skill.surface || skill.program || skill.inApp);
+/**
+ * Whether a skill is a plugin: it shows outside the conversation (openfilm/src/skills.mjs isPlugin). One whose program
+ * runs the service it brings and draws nothing is shown as that service (Settings › Services), not as a workbench.
+ */
+export const isPlugin = (skill: SkillEntry): boolean => Boolean(skill.surface || skill.inApp || (skill.program && !skill.service));
 
 /** The skills of a list that are plugins, installed. */
 export const skillPlugins = (skills: readonly SkillEntry[]): Plugin[] => skills.filter((k) => isPlugin(k) && k.installed !== false).map(pluginOfSkill);

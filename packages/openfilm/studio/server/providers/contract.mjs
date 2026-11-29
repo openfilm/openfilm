@@ -151,6 +151,9 @@
  *   quote?: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<{ credits: number, settles: boolean } | null>,
  *   clones?: import('./common.mjs').VoiceClones,
  *   renewResult?: (receipt: any, ctx: RunContext) => Promise<{ path: string, url: string, type?: string } | null>,
+ *   libraryVoices?: () => Record<string, unknown>[],
+ *   modelSpec?: (verb: Verb, model: string) => ModelSpec | undefined,
+ *   sampleUrl?: (source: string) => string | null,
  *   added?: boolean,
  * }} Provider
  * `models`: the models it can make each kind of media with, its default first, each with the name people know it by
@@ -174,6 +177,12 @@
  * `ready`: it takes no key at all (Local services): connected while it can run, which it says.
  * `clones`: it clones voices (Studio's own voices, and `tts --voice-sample`, a voice from a recording).
  * `added`: one the person added in their shared home (added.mjs), not built in; set when it is read.
+ * `modelSpec`: what one of its models makes, for one its `models` do not list with a spec (OpenRouter's many video
+ * models, from what it knows of each): OpenFilm's service asks it of a model it runs there and says nothing of.
+ * `libraryVoices`: voices of its own the resource library lists beside the stock ones library/voices.json has (Doubao's
+ * podcast pairs, two voices that speak a dialogue together), each as that file writes a voice (`provider` its id).
+ * `sampleUrl`: the address of one of its own official recordings, from the `sampleSource` the library keeps of a voice
+ * of it; null for any address that is not its service's own (the library fetches only what this answers).
  * `pricingUrl`: the provider's own pricing page, linked as "Pricing" in Settings → Providers. Only the link: what is free
  * and what is paid changes on the provider's side. None for OpenFilm's own service (no price is shown in the app) and for
  * Local services (free).

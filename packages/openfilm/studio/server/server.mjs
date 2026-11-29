@@ -40,7 +40,7 @@ import {
   agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
 import { FetchError, createFetches } from './fetch-repo.mjs';
-import { sealKeysWith, sealPlainKeys } from './keys.mjs';
+import { envNames, providerKey, readSettings, sealKeysWith, sealPlainKeys } from './keys.mjs';
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
@@ -75,6 +75,7 @@ import { binDelete, binList, binProject, binRestore, recycle } from './recycle-b
 import { allowProjectSkill, appIconIn, revocationOf, revokedNow, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
 import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
+import { doorRoute, useServicePrograms } from './service-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall } from './community-stats.mjs';
 import { searchCommunity } from './community-search.mjs';
@@ -83,7 +84,7 @@ import { fetchHostedProject, hostedAddress, parseHosted } from './fetch-hosted.m
 import { picture, tutorialCover, tutorialPictureKey, withFilmPictures, withTutorialPictures } from './community-pictures.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
-import { freshProviders, providersRoute } from './providers/index.mjs';
+import { freshProviders, listProviders, providersRoute, servicesReady } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
@@ -400,6 +401,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const to = url.searchParams.get('to') ?? '/';
       res.writeHead(302, { location: keyed(/^\/(?!\/)[^\s\\]*$/.test(to) ? to : '/', signingIn), 'set-cookie': signIn(signingIn), 'referrer-policy': 'no-referrer' });
       return res.end();
+    }
+    /* the door a plugin's program reaches the service it brings by (service-programs.mjs): by its run's own token, to
+       that service's own hosts only, the person's key put in by Studio */
+    if (path.startsWith('/door/')) {
+      return doorRoute(req, res, path.slice('/door/'.length), url.search, {
+        told: (token) => pluginPrograms.told(token),
+        provider: async (uid) => {
+          const of = () => /** @type {import('./providers/contract.mjs').Provider | undefined} */ (listProviders().find((p) => /** @type {{ plugin?: string }} */ (p).plugin === uid));
+          return of() ?? (await freshProviders(), of()) ?? null;
+        },
+        keyOf: async (provider) => providerKey(provider, await readSettings())?.key ?? '',
+      });
     }
     if (!path.startsWith('/api/')) {
       if (path.startsWith('/assets/')) return sendEditor(res, editorDir, path);
@@ -727,7 +740,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         await refreshCommunity();
         return json(res, 200, libraryIndex());
       }
-      if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') return json(res, 200, withPairs(libraryVoices()));
+      if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') return json(res, 200, withPairs(libraryVoices(), listProviders()));
       if (parts[1] === 'file' && parts.length === 2 && req.method === 'GET') {
         /* a Community sound or piece of music heard before it is here: passed on as it arrives */
         if (await streamLibrary(url.searchParams.get('path'), res)) return undefined;
@@ -1051,6 +1064,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           /* the program it brings (src/skills.mjs programIn) serves its surface itself, once started (`start` below),
              which the person lets it or not */
           ...(k.program && k.installed && !k.core ? { program: true, ...(pluginRuns(k, project ?? null) ? { runs: true } : {}) } : {}),
+          /* the service it brings (service-programs.mjs): Settings › Services lists it, its program runs it; no workbench
+             of its own for that */
+          ...(k.service && k.installed && !k.core ? { service: true } : {}),
           /* the element it brings (src/skills.mjs elementIn) is put in the editor's own page: `inApp`, and once the
              person lets it run, where its module is (`element`, by the version of its file, so a changed one is
              loaded anew) and where the project's files are for it */
@@ -2085,6 +2101,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   });
   /* a project's page that connects as Studio starts finds its plugins' files followed */
   await followsRead;
+  /* the services, from their plugins, before anything asks for them */
+  await servicesReady();
   await listenLocal(editor, port);
   /* the examples index is asked for as Studio starts, so the Examples tab has GitHub's newest when it opens */
   void listExamples().catch(() => {});
@@ -2115,7 +2133,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
    * (its package.json's `browser`, src/skills.mjs elementIn), on the plugins' origin as anyone's is, and the commands it
    * brings, by name (src/skills.mjs commandsIn). Its own ship with OpenFilm, so they are not asked leave to run.
    */
-  const pluginsShown = () => pluginStates().map((p) => {
+  /* the plugins the page lists and turns; one that brings a service is shown as a service (Settings › Services, the
+     Community's Services: /api/providers), not among them */
+  const pluginsShown = () => pluginStates().filter((p) => !p.service).map((p) => {
     const folder = join(pluginsDir(), p.id);
     const module = p.soon ? null : elementIn(folder), commands = p.soon ? null : commandsIn(folder, p.id);
     const icon = appIconIn(folder);
@@ -2127,7 +2147,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       ...(commands ? { commands: Object.keys(commands) } : {}) };
   });
   /* the programs of plugins that bring one, started as their workbenches are shown */
-  const pluginPrograms = startPluginPrograms({ bin: join(studioHome(), 'plugin-bin'), mayRun: (plugin, project) => pluginRuns(plugin, project), events: `${origin}/api/plugin-events` });
+  const pluginPrograms = startPluginPrograms({ bin: join(studioHome(), 'plugin-bin'), mayRun: (plugin, project) => pluginRuns(plugin, project), events: `${origin}/api/plugin-events`, door: `${origin}/door`,
+    /* a program reaches the services through the door alone: none of their keys this process has from its environment */
+    secrets: () => ['OPENFILM_API_KEY', ...listProviders().flatMap(envNames)] });
+  /* the services plugins someone made bring are run by their programs, for the project a run is in */
+  useServicePrograms({
+    ensure: (plugin, project) => pluginPrograms.ensure(plugin, project),
+    projectOf: async (root) => (await listProjects()).find((p) => p.path === root && !p.missing) ?? null,
+  });
   /**
    * What a plugin someone made answers under `/api/plugins/<uid>/…` (openfilm/studio `pluginApi`): its program's, as an
    * own plugin's server.mjs answers its routes (plugin-programs.mjs), started for the project the page names

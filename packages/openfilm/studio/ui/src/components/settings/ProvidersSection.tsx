@@ -15,8 +15,8 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors } from 'lucide-react';
-import { useT } from '@/i18n';
-import { AZURE_SERVICES, PROVIDER_SITES, SERVICE_VERBS, azureKey, dashscopeKey, foldGroups, isInstalled, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+import { useLanguage, useT } from '@/i18n';
+import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, isInstalled, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { customProblem } from './CustomServices';
 import { ProviderMark } from './ProviderMark';
 import { DialogClose, DialogIdentity } from './DialogIdentity';
@@ -128,11 +128,12 @@ function PricingLink({ provider }: { provider: OwnProvider }) {
  */
 export function ProviderDialog({ provider: shown, hook, onClose }: { provider: OwnProvider; hook: ProvidersHook; onClose: () => void }) {
   const t = useT();
+  const language = useLanguage();
   /* a service that is more than one key (Volcengine's Ark and Doubao Speech): a part for each, the whole's models */
   const members = membersOf(shown.id, hook.state?.providers ?? []);
   const parts = members.length > 1 ? members : null;
   const provider = parts ? foldGroups(members)[0]! : shown;
-  const site = PROVIDER_SITES[provider.id];
+  const site = siteOf(provider);
   const kinds = SERVICE_VERBS;
   const paid = provider.signIn ? t('settings.providers.balanceNote').replaceAll('{name}', provider.name)
     : provider.keyless ? t('settings.providers.keyless').replaceAll('{name}', provider.name)
@@ -165,7 +166,7 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
             website={site ? { href: `https://${site}`, label: site } : undefined} actions={action} status={status} />
         )} />
       )}
-      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => t(`settings.providers.about.${p.id}`)).join(' ')}</p>
+      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => providerAbout(p, language) ?? t(`settings.providers.about.${p.id}`)).join(' ')}</p>
       <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
       <ProviderMakes provider={provider} kinds={kinds} />
       <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>

@@ -181,22 +181,26 @@ key stays on the computer.
 
 ### What its pull request comes with
 
-A provider is one file in [studio/server/providers/](packages/openfilm/studio/server/providers/) that keeps the
-contract in `contract.mjs`, listed in `OWN` in `index.mjs`; [groq.mjs](packages/openfilm/studio/server/providers/groq.mjs)
-is a small one to start from. Its pull request comes with:
+A provider is a plugin of its own, a folder in [plugins/](plugins/): its code `<id>.mjs`, which keeps the contract in
+[contract.mjs](packages/openfilm/studio/server/providers/contract.mjs) and imports what services share as
+`openfilm/service` only; its `plugin.json`, whose `service` says what its code does (what it makes and with which
+models, where its key goes, its own pages: `node scripts/service-plugins.mjs --write` writes it from the code) and what
+people read of it (its name and what it is in five languages, its website); and its `package.json`. Studio runs every
+plugin that brings a service, in the order of their manifests. [plugins/groq/](plugins/groq/) is a small one to start
+from. Its pull request comes with:
 
-- **Tests against a fake service** on 127.0.0.1, as `groq.test.mjs` does: what is sent, what lands in the project, and
-  what the person is told when it fails. CI runs them with no key.
+- **Tests against a fake service** on 127.0.0.1, beside its code, as `groq.test.mjs` does: what is sent, what lands in
+  the project, and what the person is told when it fails. CI runs them with no key.
 - **What the real service did**, in the description: the commands you ran with your own key, what they printed, and
   a sample of what it made (an audio file, a picture). **Never a key**: not in the code, the tests, the description
   or a screenshot. We do not ask for one.
 - **Its mark** in [lib/provider-marks.ts](packages/openfilm/studio/ui/src/lib/provider-marks.ts), from
   [Lobe Icons](https://github.com/lobehub/lobe-icons) or [Simple Icons](https://simpleicons.org) (a test holds every
   provider to having one).
-- **Its pricing page**, as `pricingUrl` in its file: the service's own page, which Settings › Providers links as
+- **Its pricing page**, as `pricingUrl` in its code: the service's own page, which Settings › Providers links as
   "Pricing". No price words or numbers of ours: they change on the service's side.
-- **Every word it shows in Studio** in all five languages: en, zh-CN, ja, ko and es. A key in a format of its own
-  (a region with it, say) says so where it is pasted.
+- **Every word it shows in Studio** in all five languages: en, zh-CN, ja, ko and es, its name and what it is in its
+  plugin.json (`title`, `summary`). A key in a format of its own (a region with it, say) says so where it is pasted.
 - **A changeset**.
 
 Maintainers try a provider with their own key when they have one; otherwise it is merged on its tests and on what you
