@@ -42,7 +42,7 @@ import {
 } from '../SkillPage';
 import { CATEGORIES, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { Meter } from './PluginProfile';
-import { AssetsPlace, AudioRows, KindPlace, MakerPacks, PackCard, type AssetsHands } from './CommunityAssets';
+import { AssetsPlace, AudioRows, KindPlace, MakerPacks, PackCard, packsApart, type AssetsHands } from './CommunityAssets';
 import { openInAssets } from './LibraryKind';
 import { DocAgent, DocHighlights, DocKeys, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './DocSections';
 import { SettingsButton, SettingsGroup, SettingsSwitch } from '../settings/ui';
@@ -285,6 +285,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   const [searchTab, setSearchTab] = React.useState<{ query: string; kind: SearchKind } | null>(null);
   const [searchPackTab, setSearchPackTab] = React.useState<{ query: string; kind: FeatureKind | 'all' } | null>(null);
   const pluginPanel = React.useId();
+  const assetPanel = React.useId();
   /* the order the person put their workbenches in */
   const benchOrder = useWorkbenchOrder();
   const lang = useLanguage();
@@ -1252,7 +1253,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           films={films.slice(0, 4).map(film => <ExampleTile key={film.id} example={film} kind={exampleKind(film.category)} />)}
           plugins={homePlugins}
           skills={sortedSkills.slice(0, 6).map(catalogCard)}
-          assets={[...packList].sort((a, b) => Number(packIn(a)) - Number(packIn(b))).slice(0, 4).map(p => <PackCard key={p.id} pack={p} hands={hands} />)}
+          assets={packsApart([...packList].sort((a, b) => Number(packIn(a)) - Number(packIn(b))), 4, p => featuredKeys.has(`pack:${p.id}`)).map(p => <PackCard key={p.id} pack={p} hands={hands} />)}
           makers={[...allMakers.values()]} />
         {lightbox}
       </>
@@ -1315,24 +1316,24 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     );
   }
 
-  /* The library's things there are to get (library/CommunityAssets): the assets' page, a row of each kind's things; a
-     kind's page, its sections, its packs, then every one of its things. A pack is what is saved, and kept in step */
+  /* The library's things there are to get (library/CommunityAssets): 素材 is one page, its kinds the tabs over it, as
+     插件 and 技能 have theirs (River: "和插件一样，点进去顶部切换"). All, a row of each kind's things; a kind, its
+     sections, its packs, then every one of its things. A pack is what is saved, and kept in step */
   const kind = line.startsWith('kind:') ? line.slice('kind:'.length) as FeatureKind : null;
-  if (!kind) {
-    return (
-      <PluginsPage key={line} title={t('communityAssets.title')} note={q ? undefined : t('communityAssets.note')}>
-        {status}
-        <AssetsPlace hands={hands} kinds={inPage ? IN_PAGE_KINDS : ASSET_KINDS} query={q} onKind={(k) => showPluginsLine(`kind:${k}`)} />
-        {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', t('communityAssets.title')))}
-        {lightbox}
-      </PluginsPage>
-    );
-  }
+  const assetKinds = inPage ? IN_PAGE_KINDS : ASSET_KINDS;
+  const assetTabs = [{ key: 'all', label: t('assetDrawer.allItems') }, ...assetKinds.map((k) => ({ key: k as string, label: kindName(k) }))];
   return (
-    <PluginsPage key={line} title={kindName(kind)} note={q ? undefined : t('communityAssets.kindNote').replaceAll('{kind}', kindName(kind))}>
+    <PluginsPage key="assets" title={t('communityAssets.title')} note={q ? undefined : kind ? t('communityAssets.kindNote').replaceAll('{kind}', kindName(kind)) : t('communityAssets.note')}>
+      <div className="mb-8">
+        <BrowseTabs label={t('communityAssets.title')} choices={assetTabs} value={kind ?? 'all'} panel={assetPanel}
+          onChange={(key) => showPluginsLine(key === 'all' ? 'assets' : `kind:${key}` as PluginsLine)} />
+      </div>
       {status}
-      <KindPlace key={kind} kind={kind} hands={hands} query={q} />
-      {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', kindName(kind)))}
+      <div id={assetPanel} role="tabpanel" aria-label={kind ? kindName(kind) : t('assetDrawer.allItems')} tabIndex={0}>
+        {kind ? <KindPlace key={kind} kind={kind} hands={hands} query={q} />
+          : <AssetsPlace hands={hands} kinds={assetKinds} query={q} onKind={(k) => showPluginsLine(`kind:${k}`)} />}
+      </div>
+      {q ? null : publishCall(t('communityAssets.publishCall').replaceAll('{kind}', kind ? kindName(kind) : t('communityAssets.title')))}
       {lightbox}
     </PluginsPage>
   );

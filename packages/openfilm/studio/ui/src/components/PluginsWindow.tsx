@@ -134,14 +134,6 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     /* a place picked: the search, if any, is put away (the place is shown whole) */
     const leaveSearch = () => { setQuery(''); setCommitted(''); setMenuOpen(false); };
     const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && !committed && shown === id, onPick: () => { leaveSearch(); showPluginsLine(id); }, ...(menu ? { menu } : {}) });
-    const go = (to: PluginsLine, label: string, subLevel: string | null = null) => ({ id: `${to}:${subLevel ?? ''}`, label, onPick: () => { leaveSearch(); showPluginsLine(to, subLevel); } });
-    const kindItem = (kind: string) => go(`kind:${kind}` as PluginsLine, kindLabel(kind));
-    const assetsMenu: CommunityMenuItem[] = [
-      kindItem('template'), { rule: true },
-      ...['media', 'sticker', 'text'].map(kindItem), { rule: true },
-      ...['effect', 'transition', 'filter'].map(kindItem), { rule: true },
-      ...['music', 'sound'].map(kindItem),
-    ];
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
@@ -162,7 +154,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
           chips={[
             chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('plugins', <Blocks {...mark} />), chip('skills', <KindIcon kind="skills" size={mark.size} />),
-            chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />, assetsMenu), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
+            /* 素材 opens its page, its kinds the tabs over it, as 插件 and 技能 (River: no menu under it) */
+            chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
           ]}
           trailing={line === 'mine' || line === 'sources' ? (
             <button type="button" className="flex h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-3.5 text-[13px] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]" aria-haspopup="menu" data-community-add

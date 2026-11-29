@@ -17,7 +17,7 @@ import * as React from 'react';
 import { Search } from 'lucide-react';
 import { useT, type Language } from '@/i18n';
 import { fetchLibraryItem, isLibraryItemReady, libraryUrl, makerName, nameOf, packItems, packOf, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
-import { KindIcon, type FeatureKind } from '../feature-kinds';
+import { type FeatureKind } from '../feature-kinds';
 import { MenuSelect } from '../MenuSelect';
 import { MiniPlayer, Tile, usePlayer, Wave } from './AudioList';
 import { AddButton, ASSET_GRID, AssetCover, AssetTile, CoverPicture, InMark, KindCover, opener, Own, shapeOf } from './CommunityViews';
@@ -261,6 +261,25 @@ const ROW: Record<ReturnType<typeof shapeOf>, number> = { sticker: 8, video: 4, 
  * each kind that has some, a row of its things, taken in turns from its packs. Searched: the packs and things whose
  * names or tags have the words.
  */
+/** The kinds a short row of packs shows first, one pack each, so that cards alike do not sit side by side (River: 实拍素材
+    gave way to a sticker pack, "不然太单调了"): effects, looks, stickers, music; then any other kind. */
+const APART_FIRST: readonly string[] = ['effect', 'filter', 'sticker', 'music'];
+
+/**
+ * At most `n` of `packs` (given in the order to show them), one a kind: those `lead` says first (the featured), then one
+ * of each kind of APART_FIRST, then the rest in their order.
+ */
+export function packsApart(packs: readonly LibraryPack[], n: number, lead: (pack: LibraryPack) => boolean = () => false): LibraryPack[] {
+  const kindOf = (p: LibraryPack) => p.cats[0] ?? '';
+  const out: LibraryPack[] = [];
+  const take = (p: LibraryPack | undefined) => { if (p && out.length < n && !out.some((q) => q === p || kindOf(q) === kindOf(p))) out.push(p); };
+  for (const p of packs) if (lead(p)) take(p);
+  for (const kind of APART_FIRST) take(packs.find((p) => kindOf(p) === kind));
+  for (const p of packs) take(p);
+  return out;
+}
+
+/** 素材's All (its kinds are the tabs over it, PluginsPane): a row of packs, then a row of each kind's things. */
 export function AssetsPlace({ hands, kinds, query, onKind }: { hands: AssetsHands; kinds: readonly FeatureKind[]; query: string; onKind: (kind: FeatureKind) => void }) {
   const t = useT();
   const library = useLibraryIndex();
@@ -277,14 +296,9 @@ export function AssetsPlace({ hands, kinds, query, onKind }: { hands: AssetsHand
   }).filter((r) => r.shown.length);
   return (
     <div data-assets-place="">
-      {words ? null : (
-        <nav className={styles.kinds} aria-label={t('communityAssets.title')}>
-          {kinds.map((k) => <button key={k} type="button" onClick={() => onKind(k)} data-assets-kind={k}><KindIcon kind={k} size={16} />{hands.kindName(k)}</button>)}
-        </nav>
-      )}
       {packs.length ? (
         <Part title={t('communityAssets.packs')} data="packs">
-          <PackCards packs={packs.slice(0, words ? 8 : 4)} hands={hands} />
+          <PackCards packs={words ? packs.slice(0, 8) : packsApart(packs, 4)} hands={hands} />
         </Part>
       ) : null}
       {rows.map((r) => (

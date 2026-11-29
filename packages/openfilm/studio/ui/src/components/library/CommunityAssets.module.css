@@ -19,12 +19,6 @@
 .packWords b { overflow: hidden; color: var(--text); font-size: 14px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
 .packWords span { overflow: hidden; color: var(--text-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
-/* the assets' page: its kinds, each the way to its page */
-.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.kinds button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 10px; color: var(--text); font-size: 13.5px; font-weight: 500; transition: background .15s ease, border-color .15s ease; }
-.kinds button:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: var(--bg-hover); }
-.kinds button svg { color: var(--text-muted); }
-
 /* a part of a page: its name (the way to all of it), how many, what it holds */
 .part { margin-top: 36px; }
 .part > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
