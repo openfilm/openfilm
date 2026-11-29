@@ -1048,20 +1048,25 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           ...(k.extends?.length && k.installed && !k.core ? { extends: k.extends } : {}),
           /* the commands it brings (src/skills.mjs commandsIn), by name: `openfilm <its name> <command>` */
           ...(k.commands && k.installed && !k.core ? { commands: Object.keys(k.commands) } : {}),
+          /* what a plugin brings is said before it is installed too: one of Discover's is listed and shown as the
+             plugin it is (lib/project-plugins isPlugin), and its page says what it adds before it is got; what lets
+             it run (`runs`, its module's or its page's address) only once it is installed */
           /* the program it brings (src/skills.mjs programIn) serves its surface itself, once started (`start` below),
              which the person lets it or not */
-          ...(k.program && k.installed && !k.core ? { program: true, ...(pluginRuns(k, project ?? null) ? { runs: true } : {}) } : {}),
+          ...(k.program && !k.core ? { program: true, ...(k.installed && pluginRuns(k, project ?? null) ? { runs: true } : {}) } : {}),
           /* the element it brings (src/skills.mjs elementIn) is put in the editor's own page: `inApp`, and once the
              person lets it run, where its module is (`element`, by the version of its file, so a changed one is
              loaded anew) and where the project's files are for it */
-          ...(k.element && !k.program && k.installed && !k.core ? (() => {
-            const runs = pluginRuns(k, project ?? null);
+          ...(k.element && !k.program && !k.core ? (() => {
+            const runs = k.installed && pluginRuns(k, project ?? null);
             if (!runs) return { inApp: true };
             const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.element, ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { writes: k.filesWritten } : {}) }, project ?? null);
             let version = '';
             try { const stat = statSync(join(k.folder, k.element)); version = `${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}`; } catch { /* gone since it was listed */ }
             return { inApp: true, runs: true, element: `${at.page}?v=${version}`, ...(at.project ? { files: at.project } : {}) };
           })() : {}),
+          /* a page of its own: where it is once installed (`surface`); before, that it has one (`page`) */
+          ...(k.page && !k.program && !k.element && !k.core && !k.installed ? { page: true } : {}),
           ...(k.page && !k.program && !k.element && k.installed && !k.core ? (() => {
             const at = pluginPages.surface({ uid: k.uid, source: k.source, folder: k.folder, page: k.page, ...(k.network ? { network: k.network } : {}), ...(k.filesWritten ? { writes: k.filesWritten } : {}) }, project ?? null);
             return { surface: at.page, ...(at.project ? { files: at.project } : {}), ...(pluginWrites(k, project ?? null) ? { writes: true } : {}) };

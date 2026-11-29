@@ -309,13 +309,13 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
               <SideRows rows={[
                 skill.scripts ? { key: 'scripts', icon: SquareTerminal, tone: 'warn' as const, text: t(skill.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(skill.scripts)) } : null,
                 skill.program || skill.inApp ? { key: 'program', icon: SquareTerminal, tone: 'warn' as const, text: t(skill.program ? 'gallery.addsProgram' : 'gallery.addsElement') } : null,
-                skill.surface ? { key: 'network', icon: Globe, tone: hosts.length ? 'warn' as const : 'ok' as const, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
+                skill.surface || skill.page ? { key: 'network', icon: Globe, tone: hosts.length ? 'warn' as const : 'ok' as const, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
                   ...(hosts.length ? { more: <HostList hosts={hosts} />, note: inLanguage(skill.network?.why, lang) ?? undefined } : {}) } : null,
                 skill.filesWritten?.patterns.length ? { key: 'files', icon: FilePen, text: t('work.writesOnly').replace('{n}', String(skill.filesWritten.patterns.length)),
                   more: <HostList hosts={skill.filesWritten.patterns} />, note: inLanguage(skill.filesWritten.why, lang) ?? undefined } : null,
                 skill.spend ? { key: 'spend', icon: Coins, tone: 'warn' as const, text: t('work.spends'), note: inLanguage(skill.spend.why, lang) ?? undefined } : null,
                 /* nothing of the above: its instructions alone */
-                !skill.scripts && !skill.program && !skill.inApp && !(skill.surface && hosts.length) && !skill.spend
+                !skill.scripts && !skill.program && !skill.inApp && !((skill.surface || skill.page) && hosts.length) && !skill.spend
                   ? { key: 'plain', icon: ShieldCheck, tone: 'ok' as const, text: t('assetDrawer.factScriptsNone') } : null,
               ]} />
             </SideBlock>
@@ -558,11 +558,12 @@ export function useScriptsConsent() {
   /* anything another community index lists (not reviewed by OpenFilm) asks always; else someone else's that runs code
      (scripts, a program), reaches the network or spends */
   const ask = (skill: SkillEntry, go: () => void) => {
-    const reaches = Boolean(skill.surface && skill.network?.domains?.length);
+    /* (asked before it is installed: one of Discover's says it has a page, `page`, its address `surface` once installed) */
+    const reaches = Boolean((skill.surface || skill.page) && skill.network?.domains?.length);
     if (skill.from || (ownerOf(skill) !== 'openfilm' && (skill.scripts > 0 || skill.program || reaches || skill.spend))) setAsking({ skill, go }); else go();
   };
   const unofficial = asking?.skill.from;
-  const hosts = asking?.skill.surface ? asking.skill.network?.domains ?? [] : [];
+  const hosts = asking?.skill.surface || asking?.skill.page ? asking.skill.network?.domains ?? [] : [];
   const scriptsNote = [
     asking && asking.skill.scripts > 0 ? t('gallery.scriptsConsentNote').replace('{n}', String(asking.skill.scripts)) : '',
     asking?.skill.program ? t('gallery.addsProgram') : '',
