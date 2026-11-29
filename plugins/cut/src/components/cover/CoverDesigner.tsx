@@ -14,6 +14,9 @@
  * (`film.instant`); the strip's pictures are the timeline's (the clips' own where it has none); a moment being picked is
  * shown by the edit's own player, lifted over the cover (`film.player`) with the template over it, and taken as it shows
  * it (a quick picture, `frame-<ms>-q.jpg`), the film drawn again sharp at the cover's size only once the design is set.
+ * And nothing waits on what is being done: each step is done once the one before it is, shown where it is done (a
+ * spinner on its card), the rest of the design there to use meanwhile; a moment picked stays on the cover as the player
+ * shows it while it is written.
  */
 import React from 'react';
 import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
@@ -33,7 +36,7 @@ import { CoverAdd, type CoverPictureActions, type CoverTab, type CoverWords } fr
 import { CoverLayerPanel, CoverLayersSection, CoverLookSection, CoverPictureSection, CoverSide, Section, type CoverSideTab, type PictureLook } from './CoverInspector';
 import { CoverAiDesign, type CoverDesign } from './CoverAiDesign';
 import { CoverCropBar, CoverCropOverlay, fillBox, type CropBox } from './CoverCrop';
-import { CoverPlatform, CoverPlatformOverlay, PLATFORMS, type CoverPlatformId } from './CoverPlatform';
+import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from './CoverPlatform';
 import { TextInspector } from '../TextInspector';
 import type { PropsHost } from '../PropertiesSection';
 import { hugText } from '../../lib/text-box';
@@ -97,11 +100,16 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
   const t = useT();
   const [list, setList] = React.useState<CoverList | null>(null);
   const [open, setOpen] = React.useState<Open | null>(null);
-  /* the shape a cover is being made in (the first as the design opens, or a "+" pressed) */
+  /* the shape a cover is being made in (the first as the design opens, or a shape added) */
   const [making, setMaking] = React.useState<CoverShape['id'] | null>(null);
-  const [busy, setBusy] = React.useState<string | null>(null);
-  const busyRef = React.useRef<string | null>(null);
+  /* what is being done now, each by its name (a template's id, 'picture', 'frame', 'make'…): shown where it is done,
+     nothing else held */
+  const [working, setWorking] = React.useState<readonly string[]>([]);
+  /* Cancel or Set as cover pressed: done once all that is being done is */
+  const [finishing, setFinishing] = React.useState(false);
+  const finishingRef = React.useRef(false);
   const [platform, setPlatform] = React.useState(false);
+  const [device, setDevice] = React.useState<CoverDevice>('phone');
   const [tab, setTab] = React.useState<CoverTab>('look');
   const [line, setLine] = React.useState('');
   const [side, setSide] = React.useState<CoverSideTab>('edit');
@@ -118,22 +126,26 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
   const filmShape = shapeOf(film.stage);
   const failed = React.useCallback((e: unknown) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e))), [t, toast]);
   const reload = React.useCallback(() => coversApi.list(projectId).then(setList, () => {}), [projectId]);
-  /* one thing at a time: false when another is still being done */
-  const running = React.useRef<Promise<unknown>>(Promise.resolve());
-  const job = React.useCallback((what: string, run: () => Promise<unknown>) => {
-    if (busyRef.current) return false;
-    busyRef.current = what;
-    setBusy(what);
-    running.current = run().catch(failed).finally(() => { if (busyRef.current === what) { busyRef.current = null; setBusy(null); } });
+  /* Each step done once the one before it is (`chain`); what takes a while (a picture made with AI, a subject cut out,
+     a moment being taken) beside them (`alone`). False once the design is being finished. */
+  const chain = React.useRef<Promise<unknown>>(Promise.resolve());
+  const beside = React.useRef(new Set<Promise<unknown>>());
+  const job = React.useCallback((what: string, run: () => Promise<unknown>, { alone = false }: { alone?: boolean } = {}) => {
+    if (finishingRef.current) return false;
+    setWorking((w) => [...w, what]);
+    const over = () => setWorking((w) => { const i = w.indexOf(what); return i < 0 ? w : [...w.slice(0, i), ...w.slice(i + 1)]; });
+    if (alone) {
+      const done: Promise<unknown> = run().catch(failed).finally(() => { beside.current.delete(done); over(); });
+      beside.current.add(done);
+    } else chain.current = chain.current.then(run).catch(failed).finally(over);
     return true;
   }, [failed]);
-  /* Cancel and Set as cover: once what is being done now is done, nothing else after them */
+  /* Cancel and Set as cover: once all that is being done is done, nothing else after them */
   const finish = (run: () => Promise<unknown>) => {
-    if (busyRef.current === 'finish') return;
-    const before = running.current;
-    busyRef.current = 'finish';
-    setBusy('finish');
-    void before.then(run).catch(failed).finally(() => { if (busyRef.current === 'finish') { busyRef.current = null; setBusy(null); } });
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    setFinishing(true);
+    void Promise.all([chain.current, ...beside.current]).then(run).catch(failed).finally(() => { finishingRef.current = false; setFinishing(false); });
   };
   const openFolder = React.useCallback(async (folder: string) => {
     const { project: opened } = await coversApi.open(projectId, folder);
@@ -174,7 +186,7 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
     design.current.clear();
     onClose();
   });
-  const cancel = () => { if (busyRef.current === 'finish') return; if (dirty.current) setAsking(true); else discard(); };
+  const cancel = () => { if (finishingRef.current) return; if (dirty.current) setAsking(true); else discard(); };
   const done = () => finish(async () => {
     if (!open) return;
     await editor.current?.settled();
@@ -213,16 +225,16 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
     <LargeDialog label={t('plugin.cut.covers.designTitle')} onClose={cancel} closeLabel={t('plugin.cut.covers.cancel')}
       onEscape={() => editor.current?.escape() ?? false}>
       <div data-cover-design="" className="flex min-h-0 flex-1 flex-col">
-        <CoverTopBar projectId={projectId} filmShape={filmShape.id} covers={covers} main={list?.main ?? null} current={open?.folder ?? null} making={making}
-          disabled={!open || busy === 'finish'} platform={platform} onPlatform={setPlatform} onOpen={pickCover} onMake={makeShape} onRemove={removeCover} />
+        <CoverTopBar filmTitle={filmTitle} filmShape={filmShape.id} covers={covers} main={list?.main ?? null} current={open?.folder ?? null} making={making}
+          disabled={!open || finishing} preview={platform} onPreview={setPlatform} onOpen={pickCover} onMake={makeShape} onRemove={removeCover} />
         {open ? (
           <CoverEditor key={open.id} projectId={projectId} filmTitle={filmTitle} film={film} open={open} list={list} cover={shownCover}
-            busy={busy} job={job} platform={platform} tab={tab} onTab={setTab} line={line} onLine={setLine} side={side} onSide={setSide}
+            working={working} finishing={finishing} job={job} platform={platform} device={device} onDevice={setDevice} tab={tab} onTab={setTab} line={line} onLine={setLine} side={side} onSide={setSide}
             design={design.current} reload={reload} failed={failed} toast={toast} changed={changed} editorRef={editor} placeholder={placeholder} />
         ) : (
           <CoverMaking film={film} list={list} shape={COVER_SHAPES.find((s) => s.id === (making ?? filmShape.id))!} tab={tab} onTab={setTab} line={line} onLine={setLine} side={side} onSide={setSide} />
         )}
-        <CoverFooter busy={busy === 'finish'} ready={open != null} onCancel={cancel} onDone={done} />
+        <CoverFooter busy={finishing} ready={open != null} onCancel={cancel} onDone={done} />
       </div>
       <ConfirmDialog open={asking} danger title={t('plugin.cut.covers.discardTitle')} confirmLabel={t('plugin.cut.covers.discardGo')} cancelLabel={t('plugin.cut.covers.keepEditing')}
         initialFocus="cancel" onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); discard(); }} />
@@ -230,15 +242,19 @@ export function CoverDesigner({ projectId, filmTitle, film, toast, onClose }: {
   );
 }
 
-/** The middle of the design: the cover on its workspace, and what is under it. */
-function Workspace({ area, children, under }: { area?: React.Ref<HTMLDivElement>; children: React.ReactNode; under: React.ReactNode }) {
+/**
+ * The middle of the design: the cover on its workspace, dark as the edit's viewer is in either theme (its own parts
+ * drawn dark with it), and under the cover the film's bar (or the crop's), as wide as the cover and no narrower than
+ * 放映's.
+ */
+function Workspace({ area, children, under, width }: { area?: React.Ref<HTMLDivElement>; children: React.ReactNode; under: React.ReactNode; width: number }) {
   return (
-    <main className="relative flex min-w-0 flex-1 flex-col bg-[color-mix(in_srgb,var(--bg-viewer,#0d0d0f)_88%,#000)]">
+    <main data-theme="dark" className="relative flex min-w-0 flex-1 flex-col bg-[color-mix(in_srgb,var(--bg-viewer,#191919)_88%,#000)] text-[var(--text)]">
       <div ref={area} data-cover-area="" className="relative min-h-0 flex-1 overflow-hidden"
         style={{ backgroundImage: 'radial-gradient(rgb(255 255 255 / .06) 1px, transparent 1px)', backgroundSize: '18px 18px' }}>
         {children}
       </div>
-      {under ? <div className="shrink-0 border-t border-[var(--border)] bg-[var(--dialog-side)] px-5 py-3">{under}</div> : null}
+      {under ? <div className="shrink-0 px-6 pb-2"><div className="mx-auto w-full" style={{ maxWidth: Math.max(560, width) }}>{under}</div></div> : null}
     </main>
   );
 }
@@ -249,13 +265,14 @@ function CoverMaking({ film, list, shape, tab, onTab, line, onLine, side, onSide
   side: CoverSideTab; onSide: (tab: CoverSideTab) => void;
 }) {
   const stage = { w: shape.w, h: shape.h };
+  const [width, setWidth] = React.useState(0);
   return (
     <div className="flex min-h-0 flex-1">
       <CoverAdd tab={tab} onTab={onTab} line={line} onLine={onLine} looks={list?.looks ?? null} lookNow={null} stage={stage}
-        picture={film.instant ? { url: film.instant, page: false } : null} busy={null} disabled textStyles={[]} stickers={[]} pictures={null}
-        onLook={() => {}} onNoLook={() => {}} onTry={() => {}} onWords={() => {}} onThing={() => {}} />
-      <Workspace under={<CoverStrip lengthMs={film.ms} at={film.atMs / 1000} shots={film.shots} aspect={film.stage.w / film.stage.h} frameAt={film.frameAt} disabled onPress={() => {}} onMove={() => {}} onRelease={() => {}} />}>
-        <Fitted stage={stage} place={null}>
+        picture={film.instant ? { url: film.instant, page: false } : null} working={[]} disabled textStyles={[]} stickers={[]} pictures={null}
+        onLook={() => {}} onNoLook={() => {}} onWords={() => {}} onThing={() => {}} />
+      <Workspace width={width} under={<CoverStrip lengthMs={film.ms} at={film.atMs / 1000} shots={film.shots} aspect={film.stage.w / film.stage.h} frameAt={film.frameAt} disabled onPress={() => {}} onMove={() => {}} onRelease={() => {}} />}>
+        <Fitted stage={stage} onWidth={setWidth}>
           {film.instant ? <img src={film.instant} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" /> : null}
           <Working />
         </Fitted>
@@ -302,7 +319,7 @@ const WORDS: Record<CoverWords, { fit: number; weight: string; y: number }> = {
 };
 
 /** The cover open in the design: its film, edited here. */
-function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, busy, job, platform, tab, onTab, line, onLine, side, onSide,
+function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, working, finishing, job, platform, device, onDevice, tab, onTab, line, onLine, side, onSide,
   design, reload, failed, toast, changed, editorRef, placeholder }: {
   projectId: string;
   filmTitle: string;
@@ -310,9 +327,13 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   open: Open;
   list: CoverList | null;
   cover: CoverInfo | null;
-  busy: string | null;
-  job: (what: string, run: () => Promise<unknown>) => boolean;
+  /** what is being done now (cover/CoverDesigner `job`) */
+  working: readonly string[];
+  finishing: boolean;
+  job: (what: string, run: () => Promise<unknown>, how?: { alone?: boolean }) => boolean;
   platform: boolean;
+  device: CoverDevice;
+  onDevice: (device: CoverDevice) => void;
   tab: CoverTab;
   onTab: (tab: CoverTab) => void;
   line: string;
@@ -357,7 +378,6 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   const [picked, setPicked] = React.useState<StageElement | null>(null);
   /* the clips in hand (a layer's row clicked, or a whole clip picked on the picture) */
   const [held, setHeld] = React.useState<readonly string[]>([]);
-  const [tryLook, setTryLook] = React.useState<CoverLook | null>(null);
   const [pf, setPf] = React.useState<CoverPlatformId | null>(null);
   const stage = film.film?.stage ?? loaded?.value?.stage ?? cover?.stage ?? { w: 1920, h: 1080 };
   const shape = shapeOf(stage);
@@ -437,10 +457,20 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   };
   const layers: CoverLayer[] = clips.map(({ clip, loc }) => ({ loc, kind: kindOf(clip), name: layerName(clip) }));
 
+  /* a part of the cover as its film has it now, not as this render saw it: a step done after another reads what that
+     one left */
+  const partNow = (is: (c: Clip) => boolean) => {
+    const tracks = filmRef.current?.tracks ?? [];
+    for (let track = 0; track < tracks.length; track++) {
+      const clip = tracks[track]!.clips.find(is);
+      if (clip) return { clip, track };
+    }
+    return null;
+  };
   /* a template put on the cover, with words and colors of its own (an AI's design) or the words already written kept */
   const putLook = async (id: string, given?: { words: Record<string, string>; colors: Record<string, string> }) => {
     const { clip } = await coversApi.look(projectId, here, id);
-    const had = lookNow?.clip;
+    const had = partNow(isCoverLook)?.clip;
     const after = propsOf({ attrs: clip.attrs });
     let overrides: FilmOverride[] = [];
     if (given) {
@@ -470,15 +500,18 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   const applyDesign = (d: CoverDesign) => new Promise<void>((resolve) => {
     if (!job(d.look, async () => { try { await putLook(d.look, d); } finally { resolve(); } })) resolve();
   });
-  const noLook = () => { const had = lookNow?.clip; if (had) void edit([{ op: 'remove', clip: had.id } as never], 'plugin.cut.covers.stepLook'); };
+  const noLook = () => job('look', async () => {
+    const had = partNow(isCoverLook)?.clip;
+    if (had) await edit([{ op: 'remove', clip: had.id } as never], 'plugin.cut.covers.stepLook');
+  });
   const putPicture = async (clip: { src: string; box?: { x: number; y: number; w: number; h: number }; style?: string }, label: string) => {
-    const had = pictureNow?.clip;
+    const had = partNow(isCoverPicture)?.clip;
     /* its look (brightness, blur…) kept across a new picture */
     const filter = /filter:\s*[^;]*;?/.exec(had?.style ?? '')?.[0];
     const style = [clip.style, filter].filter(Boolean).join(' ').trim() || null;
     await edit((had
       ? [{ op: 'set', clip: had.id, field: 'src', value: clip.src }, { op: 'fields', clip: had.id, fields: { box: clip.box ?? null, style } }]
-      : [{ op: 'insert', clip: { id: 'frame', time: [0, 1], ...clip }, track: { insert: film.film?.tracks.length ?? 0 } }]) as never, label);
+      : [{ op: 'insert', clip: { id: 'frame', time: [0, 1], ...clip }, track: { insert: filmRef.current?.tracks.length ?? 0 } }]) as never, label);
   };
   const folderUrl = (src: string) => (loaded ? new URL(src.split('#')[0]!, loaded.folder.endsWith('/') ? loaded.folder : `${loaded.folder}/`).href : null);
   /* the cover drawn with what it has now (its new picture in), or given up on after a while */
@@ -488,7 +521,9 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   };
 
   /* ── a moment of the film picked: the edit's own player lifted over the cover shows it as it is dragged, the template
-     over it; let go, it is taken as the player shows it (the app's picture of it), then the player goes back ── */
+     over it; let go, it is taken as the player shows it (the app's picture of it) and written while the person goes on,
+     the player kept over the cover until the cover has drawn it, then back in the edit. A moment picked meanwhile is
+     taken instead of the one before; nothing else waits on it. ── */
   const area = React.useRef<HTMLDivElement>(null);
   const canvasEl = () => area.current?.querySelector<HTMLElement>('[data-cover-canvas]') ?? null;
   const [live, setLive] = React.useState<number | null>(null);
@@ -525,31 +560,57 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
     setLiveRect(null);
     setLiveStill(null);
   };
+  /* pressed on the strip, until let go; the moment asked for last, not taken yet; whether one is being taken */
+  const pressing = React.useRef(false);
+  const wanted = React.useRef<number | null>(null);
+  const takingNow = React.useRef(false);
   const press = (s: number) => {
-    if (busy) return;
-    lifted.current = lift();
+    pressing.current = true;
+    if (!lifted.current) lifted.current = lift();
     showAt(s);
   };
-  const take = (s: number) => {
-    const started = job('frame', async () => {
-      setTaking(s);
-      try {
-        if (!lifted.current) lifted.current = lift();
-        showAt(s);
-        await outer.player.exact(s);
-        const r = lifted.current;
-        const still = r && outer.player.capture ? await outer.player.capture({ x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => null) : null;
-        const { clip } = await coversApi.frame(projectId, here, s, still ?? undefined);
-        await putPicture(clip, 'plugin.cut.covers.stepFrame');
-        await drawnNow();
-      } finally {
-        setTaking(null);
-        drop();
-      }
-    });
-    if (!started) drop();
+  /* nothing pressed, asked for or being taken: the player goes back */
+  const settle = () => {
+    if (takingNow.current || pressing.current || wanted.current != null) return;
+    setTaking(null);
+    drop();
   };
-  const release = (s: number | null) => { if (s == null || busy) { drop(); return; } take(s); };
+  const take = (s: number) => {
+    wanted.current = s;
+    setTaking(s);
+    if (takingNow.current) return;
+    takingNow.current = true;
+    const started = job('frame', async () => {
+      try {
+        while (wanted.current != null) {
+          const at = wanted.current;
+          wanted.current = null;
+          if (!lifted.current) lifted.current = lift();
+          showAt(at);
+          await outer.player.exact(at); // eslint-disable-line no-await-in-loop
+          /* another moment asked for, or the strip pressed again, meanwhile: not this one */
+          if (wanted.current != null || pressing.current) continue;
+          const r = lifted.current;
+          // eslint-disable-next-line no-await-in-loop
+          const still = r && outer.player.capture ? await outer.player.capture({ x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => null) : null;
+          if (wanted.current != null || pressing.current) continue;
+          const { clip } = await coversApi.frame(projectId, here, at, still ?? undefined); // eslint-disable-line no-await-in-loop
+          if (wanted.current != null) continue;
+          await putPicture(clip, 'plugin.cut.covers.stepFrame'); // eslint-disable-line no-await-in-loop
+          await drawnNow(); // eslint-disable-line no-await-in-loop
+        }
+      } finally {
+        takingNow.current = false;
+        settle();
+      }
+    }, { alone: true });
+    if (!started) { takingNow.current = false; wanted.current = null; settle(); }
+  };
+  const release = (s: number | null) => {
+    pressing.current = false;
+    if (s != null) take(s);
+    else settle();
+  };
   React.useEffect(() => () => { if (lifted.current) outer.player.place(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const local = (file: File) => job('picture', async () => {
@@ -561,25 +622,25 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
     const { clip } = await coversApi.picture(projectId, here, { color: css });
     await putPicture(clip, 'plugin.cut.covers.stepPicture');
   });
-  /** the cover's picture as the film's folder names it (what a service is given to work from); null for a color */
-  const pictureFile = () => {
-    const had = pictureNow?.clip;
+  /** a cover's picture as the film's folder names it (what a service is given to work from); null for a color */
+  const pictureFileOf = (had: { src: string } | undefined) => {
     if (!had || /^color-/.test(had.src)) return null;
     const src = had.src.split('#')[0]!;
     return src.startsWith('../../') ? src.slice(6) : `${here}/${src}`;
   };
+  const pictureFile = () => pictureFileOf(pictureNow?.clip);
   const root = loaded ? loaded.project.path.replace(/[\\/]covers[\\/][^\\/]+[\\/]?$/, '') : null;
   const cutSubject = async () => {
-    const file = pictureFile();
-    const had = pictureNow;
+    const had = partNow(isCoverPicture);
+    const file = pictureFileOf(had?.clip);
     if (!file || !had || !root) return;
     const text = await makeMedia(root, 'cutout', { src: file, out: `cover-${name}-subject-${Date.now().toString(36)}` }, {});
     await edit([{ op: 'insert', clip: { src: `../../${madePath(text)}`, time: [0, 1], ...(had.clip.box ? { box: had.clip.box } : {}), ...(had.clip.style ? { style: had.clip.style } : {}) }, track: { insert: had.track } } as never], 'plugin.cut.covers.stepCutout');
   };
-  const make = (ask: CoverMakeAsk) => job('picture', async () => {
+  const make = (ask: CoverMakeAsk) => job('make', async () => {
     if (!root) return;
-    const ref = ask.fromPicture ? pictureFile() : null;
-    if (ask.keepSubject && !clips.some((c) => /-subject/.test(c.clip.src))) await cutSubject();
+    const ref = ask.fromPicture ? pictureFileOf(partNow(isCoverPicture)?.clip) : null;
+    if (ask.keepSubject && !partNow((c) => /-subject/.test(c.src))) await cutSubject();
     const lead = ask.keepSubject ? COVER_BACKGROUND_LEAD : ref ? COVER_REDRAW_LEAD : COVER_PICTURE_LEAD;
     const text = await makeMedia(root, 'image', {
       /* a name of its own each time: every picture made is kept to go back to */
@@ -587,7 +648,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
     }, {});
     await putPicture({ src: `../../${madePath(text)}`, style: 'object-fit: cover' }, 'plugin.cut.covers.stepPicture');
     void reload();
-  });
+  }, { alone: true });
   const use = (path: string) => job('picture', async () => {
     const { clip } = await coversApi.picture(projectId, here, { picture: path });
     await putPicture(clip, 'plugin.cut.covers.stepPicture');
@@ -619,7 +680,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   /* ── cropping the picture: it moves and grows behind the cover (cover/CoverCrop) ── */
   const [crop, setCrop] = React.useState<{ box: CropBox; fill: CropBox; url: string; id: string; style: string | undefined } | null>(null);
   const startCrop = () => job('crop', async () => {
-    let clip: { id: string; src: string; box?: Clip['box']; style?: string | undefined } | undefined = pictureNow?.clip;
+    let clip: { id: string; src: string; box?: Clip['box']; style?: string | undefined } | undefined = partNow(isCoverPicture)?.clip;
     if (!clip || /^color-/.test(clip.src)) return;
     /* a moment taken from the editor's player is only what the cover showed: the whole frame is drawn first */
     const at = isQuickFrame(clip.src) ? frameMoment(clip.src) : null;
@@ -821,29 +882,8 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   editorRef.current = handle;
   React.useEffect(() => () => { if (editorRef.current === handle) editorRef.current = null; }, [editorRef, handle]);
 
-  /* ── the platforms' preview: the canvas laid over the platform's place for it ── */
-  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
-  const [place, setPlace] = React.useState<Rect | null>(null);
-  React.useLayoutEffect(() => {
-    const a = area.current;
-    if (!platform || !slot || !a) { setPlace(null); return undefined; }
-    let frame = 0;
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const r = a.getBoundingClientRect(), s = slot.getBoundingClientRect();
-        setPlace((had) => {
-          const next = { left: Math.round(s.left - r.left), top: Math.round(s.top - r.top), width: Math.round(s.width), height: Math.round(s.height) };
-          return had && had.left === next.left && had.top === next.top && had.width === next.width && had.height === next.height ? had : next;
-        });
-      });
-    };
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(a);
-    seen.observe(slot);
-    return () => { seen.disconnect(); cancelAnimationFrame(frame); };
-  }, [platform, slot, platformId]);
+  /* ── the platforms' preview: the cover as it is drawn now, in each platform's place for it (cover/CoverPlatform);
+     the canvas kept as it is under it, so nothing is loaded again on the way back ── */
   React.useEffect(() => { if (platform) { unpick(); setCrop(null); } }, [platform]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the film's shots, a moment in each, for the Picture tab */
@@ -857,18 +897,20 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   }, [outer]);
   const pictureActions: CoverPictureActions = {
     shots, at: taking ?? frameMoment(pictureNow?.clip.src), onMoment: take, onLocal: local, onColor: color, onMake: make,
-    ratio: shape.ratio, hasPicture: pictureFile() != null, making: busy === 'picture', made: list?.made ?? [],
+    ratio: shape.ratio, hasPicture: pictureFile() != null, making: working.includes('make'), made: list?.made ?? [],
     thumbOf: (path) => `/api/projects/${encodeURIComponent(projectId)}/media?what=poster&path=${encodeURIComponent(path)}`, onUse: use,
   };
 
-  const busyAny = busy != null;
   const frameAt = live ?? taking ?? frameMoment(pictureNow?.clip.src);
-  const said = `${pictureSaid} · ${shape.ratio} ${t(`plugin.cut.covers.shape_${shape.id}`)} ${stage.w} × ${stage.h}`;
+  /* under the cover, beside the film's bar: its shape and size, and where its picture is from when not the film */
+  const sizeSaid = `${shape.ratio} ${t(`plugin.cut.covers.shape_${shape.id}`)} · ${stage.w} × ${stage.h}`;
+  const said = frameAt != null ? sizeSaid : `${pictureSaid} · ${sizeSaid}`;
+  const [canvasW, setCanvasW] = React.useState(0);
   const canCrop = pictureNow != null && !/^color-/.test(pictureNow.clip.src);
   const pictureSection = (
-    <CoverPictureSection stage={stage} view={pictureView} said={pictureSaid} drawable={pictureFile() != null} crop={canCrop} fit={pictureFit} busy={busy}
+    <CoverPictureSection stage={stage} view={pictureView} said={pictureSaid} drawable={pictureFile() != null} crop={canCrop} fit={pictureFit} working={working}
       look={lookOfPicture} onCrop={startCrop} onReplace={() => onTab('picture')} onFill={() => placePicture('fill')} onFit={() => placePicture('fit')}
-      onCutout={() => job('cutout', cutSubject)} onLook={setPictureLook} />
+      onCutout={() => job('cutout', cutSubject, { alone: true })} onLook={setPictureLook} />
   );
   const lookSection = lookNow ? (
     <CoverLookSection name={lookName(lookIdOf(lookNow.clip.src) ?? '')}
@@ -889,19 +931,15 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
   return (
     <div className="flex min-h-0 flex-1">
       <CoverAdd tab={tab} onTab={onTab} line={line} onLine={onLine} looks={list?.looks ?? null} lookNow={lookNow ? lookIdOf(lookNow.clip.src) : null}
-        stage={stage} picture={pictureView} busy={busy} disabled={!film.film} textStyles={textStyles} stickers={stickers} pictures={pictureActions}
-        onLook={applyLook} onNoLook={noLook} onTry={setTryLook} onWords={(kind) => addThing(null, kind)} onThing={(item) => addThing(item)} />
-      <Workspace area={area} under={platform ? null : crop ? (
-        <CoverCropBar stage={stage} box={crop.box} fill={crop.fill} onBox={(box) => setCrop((c) => (c ? { ...c, box } : c))} onCancel={() => setCrop(null)} onDone={cropDone} busy={busyAny} />
+        stage={stage} picture={pictureView} working={working} disabled={!film.film} textStyles={textStyles} stickers={stickers} pictures={pictureActions}
+        onLook={applyLook} onNoLook={noLook} onWords={(kind) => addThing(null, kind)} onThing={(item) => addThing(item)} />
+      <Workspace area={area} width={canvasW} under={platform ? null : crop ? (
+        <div className="pt-2"><CoverCropBar stage={stage} box={crop.box} fill={crop.fill} onBox={(box) => setCrop((c) => (c ? { ...c, box } : c))} onCancel={() => setCrop(null)} onDone={cropDone} busy={finishing} /></div>
       ) : (
         <CoverStrip lengthMs={outer.ms} at={frameAt} shots={outer.shots} aspect={outer.stage.w / outer.stage.h} frameAt={outer.frameAt}
-          disabled={!film.film || busyAny} onPress={press} onMove={showAt} onRelease={release} />
+          disabled={!film.film} aside={said} onPress={press} onMove={showAt} onRelease={release} />
       )}>
-        {platform ? (
-          <CoverPlatform shape={shape} stage={stage} platform={platformId} onPlatform={setPf} title={filmTitle} seconds={outer.ms / 1000}
-            thumb={cover ? coverThumb(projectId, cover, 336) : null} slotRef={setSlot} />
-        ) : null}
-        <Fitted stage={stage} place={platform ? place : null} hidden={platform && !place}>
+        <Fitted stage={stage} hidden={platform} onWidth={setCanvasW}>
           {loaded ? (
             <Preview ref={preview} folder={loaded.folder.endsWith('/') ? loaded.folder : `${loaded.folder}/`} stage={stage} time={() => 0} onKey={(e) => keys.current(e)}
               onInfo={(got) => { setInfo(got); window.requestAnimationFrame(() => setDrawn(true)); }} onSpans={(spans) => setInfo((had) => (had ? { ...had, spans } : had))}>
@@ -913,16 +951,14 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
               ) : null}
             </Preview>
           ) : null}
-          {tryLook && !crop ? <CoverLookPreview stage={stage} picture={pictureView} look={libraryLookPage(tryLook)} /> : null}
           {liveStill && live != null ? <img src={liveStill} alt="" draggable={false} className="pointer-events-none absolute inset-0 z-[7] h-full w-full object-cover" /> : null}
           {!drawn && placeholder ? <img src={placeholder} alt="" draggable={false} data-cover-placeholder="" className="pointer-events-none absolute inset-0 z-[7] h-full w-full object-cover" /> : null}
           {crop ? <CoverCropOverlay stage={stage} url={crop.url} box={crop.box} fill={crop.fill} onBox={(box) => setCrop((c) => (c ? { ...c, box } : c))} /> : null}
-          {!drawn || taking != null || busy === 'picture' || busy === 'crop' ? <Working /> : null}
+          {!drawn || working.includes('picture') || working.includes('make') || working.includes('crop') ? <Working /> : null}
         </Fitted>
-        {platform && place ? (
-          <div className="pointer-events-none absolute z-[3] overflow-hidden" style={place}>
-            <CoverPlatformOverlay platform={platformId} stage={stage} seconds={outer.ms / 1000} title={filmTitle} />
-          </div>
+        {platform ? (
+          <CoverPlatform shape={shape} platform={platformId} onPlatform={setPf} device={device} onDevice={onDevice} title={filmTitle} seconds={outer.ms / 1000}
+            cover={cover ? coverThumb(projectId, cover, 720) : null} />
         ) : null}
         {!platform && !crop && live == null && pickedClip ? (
           <div className="absolute left-1/2 top-4 z-[12] -translate-x-1/2">
@@ -936,7 +972,6 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, bus
               onUndo={() => { film.undo(); changed(); }} onRedo={() => { film.redo(); changed(); }} onPick={(loc) => { setPicked(null); setHeld([loc]); }} onMove={moveLayer} />
           </div>
         ) : null}
-        {!platform ? <div className="pointer-events-none absolute bottom-[26px] right-5 z-[12] text-[11.5px] tabular-nums text-[var(--text-faint)]" data-cover-said="">{said}</div> : null}
       </Workspace>
       <CoverSide tab={side} onTab={onSide} edit={editPanel}
         ai={(
@@ -977,11 +1012,11 @@ function LiveLook({ rect, stage, page, slots, words, colors }: {
 }
 
 /**
- * The cover's box: as large as the room allows in the cover's own shape, or laid over `place` (the platforms' preview:
- * the same canvas, moved, so nothing is loaded again).
+ * The cover's box: as large as the room allows in the cover's own shape. Hidden (the platforms' preview over it), it
+ * keeps its room, so nothing in it is loaded again. `onWidth`: how wide it is drawn (the bar under it is as wide).
  */
-function Fitted({ stage, place, hidden = false, children }: {
-  stage: Stage; place: Rect | null; hidden?: boolean; children: React.ReactNode;
+function Fitted({ stage, hidden = false, onWidth, children }: {
+  stage: Stage; hidden?: boolean; onWidth?: (w: number) => void; children: React.ReactNode;
 }) {
   const room = React.useRef<HTMLDivElement>(null);
   const [size, setSize] = React.useState({ w: 0, h: 0 });
@@ -1000,10 +1035,9 @@ function Fitted({ stage, place, hidden = false, children }: {
     seen.observe(el);
     return () => seen.disconnect();
   }, [stage.w, stage.h]);
+  React.useEffect(() => { if (size.w > 0) onWidth?.(size.w); }, [size.w, onWidth]);
   return (
-    /* while its place over the platform is measured it keeps the room it had (laid out at none, it would load again) */
-    <div ref={room} className={`absolute flex items-center justify-center ${place ? 'z-[2]' : 'inset-x-12 bottom-16 top-16'} ${hidden ? 'invisible' : ''}`}
-      style={place ?? undefined}>
+    <div ref={room} className={`absolute inset-x-12 bottom-16 top-16 flex items-center justify-center ${hidden ? 'invisible' : ''}`}>
       <div data-cover-canvas="" className="relative shadow-[0_18px_50px_rgb(0_0_0/.5),0_0_0_1px_rgb(255_255_255/.08)]" style={{ width: size.w, height: size.h }}>{size.w > 0 ? children : null}</div>
     </div>
   );

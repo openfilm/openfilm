@@ -1,16 +1,16 @@
 /**
  * The cover design's own parts around the picture (lib/covers): the tile beside the edit's main track that opens it,
- * its top bar (its name; the film's covers by shape, each made only when its "+" is pressed, the main one marked; the
- * platforms' preview), its foot (Cancel, Set as cover), the layers off a button under the cover, the few things done
- * to what is picked over it, and the places a platform's buttons cover a cover.
+ * its top bar (its name; the film's covers by shape, a shape added from "+", the main one starred; the design or the
+ * platforms' preview), its foot (Cancel, Set as cover), the layers off a button under the cover, and the few things
+ * done to what is picked over it.
  */
 import React from 'react';
 import {
-  ArrowDown, ArrowUp, Copy, Crop, GripVertical, Image as ImageIcon, Layers, PenLine, Plus, Redo2, Scissors, Smartphone, Sticker, Trash2, Type, Undo2, X,
+  ArrowDown, ArrowUp, Copy, Crop, GripVertical, Image as ImageIcon, Layers, MonitorSmartphone, PenLine, Plus, Redo2, Scissors, Star, Sticker, Trash2, Type, Undo2,
 } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { ContextMenu, Popover, POPOVER_CHROME, type ContextMenuEntry } from 'openfilm/studio/ui';
-import { COVER_SHAPES, coverThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from '@openfilm/film/page';
+import { ContextMenu, Popover, POPOVER_CHROME, Tooltip, type ContextMenuEntry } from 'openfilm/studio/ui';
+import { COVER_SHAPES, shapeOf, type CoverInfo, type CoverShape } from '@openfilm/film/page';
 
 const clock = (s: number, fine = false) => {
   const m = Math.floor(s / 60), sec = s - m * 60;
@@ -67,12 +67,12 @@ export function shapesFor(film: CoverShape['id']): CoverShape[] {
 }
 
 /**
- * The cover design's top bar: its name; the film's covers, one tab a shape (its cover drawn small and its ratio; the
- * main one marked; "+" on a shape with none, which makes one when pressed, a copy of the cover open laid out again;
- * × on one, while there are others, takes it away once the design is set); the platforms' preview.
+ * The cover design's top bar: its name and the film's; in its middle the film's covers, a tab a shape (its outline and
+ * ratio, the main one starred), "+" adding a shape (a copy of the cover open, laid out again in it), one taken away from
+ * its menu (a right click) while there are others; at its right the design or the platforms' preview.
  */
-export function CoverTopBar({ projectId, filmShape, covers, main, current, making, disabled, platform, onPlatform, onOpen, onMake, onRemove }: {
-  projectId: string;
+export function CoverTopBar({ filmTitle, filmShape, covers, main, current, making, disabled, preview, onPreview, onOpen, onMake, onRemove }: {
+  filmTitle: string;
   filmShape: CoverShape['id'];
   covers: readonly CoverInfo[];
   main: string | null;
@@ -81,61 +81,93 @@ export function CoverTopBar({ projectId, filmShape, covers, main, current, makin
   /** the shape a cover is being made in */
   making: CoverShape['id'] | null;
   disabled: boolean;
-  platform: boolean;
-  onPlatform: (on: boolean) => void;
+  /** the platforms' preview shown, not the design */
+  preview: boolean;
+  onPreview: (on: boolean) => void;
   onOpen: (cover: CoverInfo) => void;
   onMake: (shape: CoverShape) => void;
   onRemove: (cover: CoverInfo) => void;
 }) {
   const t = useT();
+  const [adding, setAdding] = React.useState(false);
+  const [menu, setMenu] = React.useState<{ x: number; y: number; cover: CoverInfo } | null>(null);
+  const shapes = shapesFor(filmShape);
+  const made = shapes.flatMap((shape) => {
+    const cover = covers.find((c) => shapeOf(c.stage).id === shape.id);
+    return cover ? [{ shape, cover }] : [];
+  });
+  const missing = shapes.filter((shape) => !made.some((m) => m.shape.id === shape.id));
+  const segment = (on: boolean) => `flex h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] transition disabled:opacity-50 ${on
+    ? 'bg-[var(--bg-raised)] font-medium text-[var(--text)] shadow-[0_1px_2px_rgb(0_0_0/.22),0_0_0_0.5px_var(--border-strong)]'
+    : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`;
   return (
-    <div data-cover-topbar="" className="@container relative flex h-[58px] shrink-0 items-center gap-3 border-b border-[var(--border)] pl-5 pr-14">
-      <span className="shrink-0 text-[15px] font-semibold tracking-[-.01em] text-[var(--text)]">{t('plugin.cut.covers.designTitle')}</span>
-      <div role="tablist" aria-label={t('plugin.cut.covers.sizes')} data-cover-sizes=""
-        className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-[11px] bg-[var(--bg-field)] p-1 ring-1 ring-[var(--border)]">
-        {shapesFor(filmShape).map((shape) => {
-          const cover = covers.find((c) => shapeOf(c.stage).id === shape.id) ?? null;
-          const on = cover != null && cover.folder === current;
-          const k = 26 / Math.max(shape.w, shape.h);
-          const box = { width: Math.max(10, Math.round(shape.w * k)), height: Math.max(10, Math.round(shape.h * k)) };
-          const name = `${shape.ratio} ${t(`plugin.cut.covers.shape_${shape.id}`)}`;
-          return (
-            <div key={shape.id} role="tab" aria-selected={on} data-cover-shape={shape.id} data-cover-tab={cover?.folder} className="group relative">
-              <button type="button" disabled={disabled || (!cover && making != null)}
-                onClick={() => { if (cover) { if (!on) onOpen(cover); } else onMake(shape); }}
-                title={cover ? `${name} · ${t(`plugin.cut.covers.where_${shape.id}`)}` : `${t('plugin.cut.covers.makeSize')} ${name} · ${t(`plugin.cut.covers.where_${shape.id}`)}`}
-                className={`flex h-[38px] items-center gap-2 rounded-[8px] pl-1.5 pr-3 text-[12.5px] transition disabled:opacity-50 ${on
-                  ? 'bg-[var(--bg-raised)] font-medium text-[var(--text)] shadow-[0_1px_3px_rgb(0_0_0/.25),0_0_0_1px_var(--border-strong)]'
-                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
-                <span className="flex h-[28px] w-[30px] shrink-0 items-center justify-center">
-                  {cover ? (
-                    <img src={coverThumb(projectId, cover, 120)} alt="" draggable={false} className="rounded-[3px] bg-black object-cover ring-1 ring-white/10" style={box} />
-                  ) : (
-                    <span className="flex items-center justify-center rounded-[3px] border border-dashed border-current opacity-80" style={box}>
-                      {making === shape.id ? <span className="h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" /> : <Plus size={10} strokeWidth={2.4} />}
-                    </span>
-                  )}
-                </span>
-                <span className="tabular-nums">{shape.ratio}</span>
-                <span className="hidden @[980px]:inline">{t(`plugin.cut.covers.shape_${shape.id}`)}</span>
-                {cover && cover.folder === main ? <span data-cover-main="" className="ml-0.5 rounded-[4px] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] px-1 text-[10px] font-semibold leading-[16px] text-[var(--accent)]">{t('plugin.cut.covers.mainBadge')}</span> : null}
-              </button>
-              {cover && covers.length > 1 && !disabled ? (
-                <button type="button" aria-label={`${t('plugin.cut.covers.removeSize')} ${name}`} title={t('plugin.cut.covers.removeSize')} data-cover-size-remove=""
-                  onClick={() => onRemove(cover)}
-                  className="absolute -right-1 -top-1 hidden h-[16px] w-[16px] items-center justify-center rounded-full bg-[var(--bg-raised)] text-[var(--text-muted)] shadow ring-1 ring-[var(--border-strong)] transition hover:bg-[var(--err,#e5484d)] hover:text-white group-hover:flex">
-                  <X size={9} strokeWidth={3} />
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
+    <div data-cover-topbar="" className="grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-[var(--border)] pl-5 pr-14">
+      <div className="flex min-w-0 items-baseline gap-2.5">
+        <span className="shrink-0 text-[14px] font-semibold text-[var(--text)]">{t('plugin.cut.covers.designTitle')}</span>
+        <span className="min-w-0 truncate text-[12.5px] text-[var(--text-faint)]">{filmTitle}</span>
       </div>
-      <span className="flex-1" />
-      <button type="button" aria-pressed={platform} data-cover-platform="" disabled={disabled} onClick={() => onPlatform(!platform)}
-        className={`flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] px-3 text-[12.5px] transition disabled:opacity-40 ${platform ? 'bg-[var(--accent)] font-medium text-black' : 'text-[var(--text-muted)] ring-1 ring-[var(--border)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
-        <Smartphone size={14} />{t('plugin.cut.covers.platform')}
-      </button>
+      <div className="flex items-center gap-1">
+        <div role="tablist" aria-label={t('plugin.cut.covers.sizes')} data-cover-sizes="" className="flex items-center gap-0.5 rounded-[10px] bg-[var(--bg-field)] p-[3px]">
+          {made.map(({ shape, cover }) => {
+            const on = cover.folder === current;
+            return (
+              <Tooltip key={shape.id} side="bottom" label={`${shape.ratio} ${t(`plugin.cut.covers.shape_${shape.id}`)} · ${t(`plugin.cut.covers.where_${shape.id}`)}${cover.folder === main ? ` · ${t('plugin.cut.covers.mainCover')}` : ''}`}>
+                <button type="button" role="tab" aria-selected={on} data-cover-shape={shape.id} data-cover-tab={cover.folder} disabled={disabled}
+                  onClick={() => { if (!on) onOpen(cover); }}
+                  onContextMenu={(e) => { e.preventDefault(); if (covers.length > 1 && !disabled) setMenu({ x: e.clientX, y: e.clientY, cover }); }}
+                  className={`${segment(on)} tabular-nums`}>
+                  <ShapeMark shape={shape} size={13} />
+                  {shape.ratio}
+                  {cover.folder === main ? <Star size={10} aria-hidden data-cover-main="" className="-mr-0.5 fill-[var(--accent)] text-[var(--accent)]" /> : null}
+                </button>
+              </Tooltip>
+            );
+          })}
+          {making && !made.some((m) => m.shape.id === making) ? (
+            <span className="flex h-[30px] items-center gap-1.5 px-2.5 text-[12.5px] tabular-nums text-[var(--text-muted)]" data-cover-making={making}>
+              <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />{COVER_SHAPES.find((s) => s.id === making)?.ratio}
+            </span>
+          ) : null}
+        </div>
+        {missing.length ? (
+          <Popover open={adding} onOpenChange={setAdding} placement="bottom" align="center" layer={10070}
+            trigger={(
+              <Tooltip label={adding ? undefined : t('plugin.cut.covers.addSize')} side="bottom">
+                <button type="button" aria-label={t('plugin.cut.covers.addSize')} aria-haspopup="menu" aria-expanded={adding} disabled={disabled || making != null} data-cover-add-size=""
+                  onClick={() => setAdding(!adding)}
+                  className={`flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-40 ${adding ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : ''}`}>
+                  <Plus size={17} />
+                </button>
+              </Tooltip>
+            )}>
+            <div role="menu" aria-label={t('plugin.cut.covers.addSize')} className="of-menu min-w-[260px]">
+              <div className="of-menu-header">{t('plugin.cut.covers.addSize')}</div>
+              {missing.map((shape) => (
+                <button key={shape.id} type="button" role="menuitem" className="of-menu-item" data-cover-make={shape.id} onClick={() => { setAdding(false); onMake(shape); }}>
+                  <ShapeMark shape={shape} size={14} />
+                  <span className="min-w-0 flex-1 truncate tabular-nums">{shape.ratio} {t(`plugin.cut.covers.shape_${shape.id}`)}</span>
+                  <span className="shrink-0 pl-3 text-[11.5px] text-[var(--text-faint)]">{t(`plugin.cut.covers.where_${shape.id}`)}</span>
+                </button>
+              ))}
+            </div>
+          </Popover>
+        ) : null}
+      </div>
+      <div className="flex justify-end">
+        <div role="tablist" aria-label={t('plugin.cut.covers.platform')} className="flex items-center gap-0.5 rounded-[10px] bg-[var(--bg-field)] p-[3px]">
+          {([false, true] as const).map((on) => (
+            <button key={String(on)} type="button" role="tab" aria-selected={preview === on} data-cover-mode={on ? 'preview' : 'design'} data-cover-platform={on ? '' : undefined}
+              disabled={disabled} onClick={() => onPreview(on)} className={`${segment(preview === on)} px-3`}>
+              {on ? <MonitorSmartphone size={14} /> : <PenLine size={14} />}
+              {t(on ? 'plugin.cut.covers.platform' : 'plugin.cut.covers.modeDesign')}
+            </button>
+          ))}
+        </div>
+      </div>
+      {menu ? (
+        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}
+          items={[{ id: 'remove', label: t('plugin.cut.covers.removeSize'), icon: <Trash2 size={14} />, danger: true, onSelect: () => onRemove(menu.cover) }]} />
+      ) : null}
     </div>
   );
 }
@@ -257,29 +289,4 @@ export function CoverActionBar({ crop, canUp, canDown, canCopy, onCrop, onUp, on
 /** A small menu off a button: where it opens, and what it offers. */
 export function MenuAt({ at, items, onClose }: { at: { x: number; y: number } | null; items: () => ContextMenuEntry[]; onClose: () => void }) {
   return at ? <ContextMenu x={at.x} y={at.y} items={items()} onClose={onClose} /> : null;
-}
-
-/**
- * Over a cover's picture: where the platforms' own buttons and words cover a cover of its shape (lib/covers safeAreas),
- * shaded with a dashed edge, and the part a profile's grid shows, outlined. Drawn only; nothing of it is in the cover.
- */
-export function CoverSafeArea({ stage, labels = true }: { stage: { w: number; h: number }; labels?: boolean }) {
-  const t = useT();
-  const { covered, crop } = safeAreas(shapeOf(stage).id);
-  const pct = (n: number) => `${n * 100}%`;
-  return (
-    <div data-cover-safe="" className="pointer-events-none absolute inset-0 z-[5] overflow-hidden">
-      {covered.map((r) => (
-        <div key={r.label} className="absolute flex items-start justify-start border border-dashed border-[#ffd60a] bg-[rgba(255,214,10,.10)]"
-          style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}>
-          {labels ? <span className="m-1 rounded-[3px] bg-black/70 px-1 py-px text-[10px] leading-tight text-[#ffd60a]">{t(`plugin.cut.covers.safe_${r.label}`)}</span> : null}
-        </div>
-      ))}
-      {crop ? (
-        <div className="absolute border-2 border-dashed border-[#ffd60a]" style={{ left: pct(crop.x), top: pct(crop.y), width: pct(crop.w), height: pct(crop.h) }}>
-          {labels ? <span className="absolute left-1 top-1 rounded-[3px] bg-black/70 px-1 py-px text-[10px] leading-tight text-[#ffd60a]">{t('plugin.cut.covers.safe_grid')}</span> : null}
-        </div>
-      ) : null}
-    </div>
-  );
 }

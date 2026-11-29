@@ -1,8 +1,7 @@
 /**
  * The cover design's left side: a rail of what can be put on the cover and a panel of the one picked (as CapCut's).
  * Templates: by the kind of film they suit, None first, each card the look drawn on the cover's own picture in its shape
- * (drawn once it is scrolled to); the pointer resting on one tries it on the cover, a click puts it on, the words
- * already written kept. Text: a title, a subtitle or body words, then the library's styles of words. Stickers. Picture:
+ * (drawn once it is scrolled to); a click puts it on, the words already written kept. Text: a title, a subtitle or body words, then the library's styles of words. Stickers. Picture:
  * the film's shots (a click takes that moment, as the strip under the cover does), a picture of this computer, a color
  * or a gradient, one made with AI (those made before kept to go back to).
  */
@@ -41,9 +40,7 @@ export interface CoverPictureActions {
   onUse: (path: string) => void;
 }
 
-const HOVER_MS = 220;
-
-export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, picture, busy, disabled, textStyles, stickers, pictures, onLook, onNoLook, onTry, onWords, onThing }: {
+export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, picture, working, disabled, textStyles, stickers, pictures, onLook, onNoLook, onWords, onThing }: {
   tab: CoverTab;
   onTab: (tab: CoverTab) => void;
   /** the templates' kind picked ('' all) */
@@ -55,8 +52,8 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
   /** the cover's stage: the cards are its shape */
   stage: { w: number; h: number };
   picture: CoverPictureView;
-  /** what is being made: a look's id, or another job */
-  busy: string | null;
+  /** what is being done now (a look's id while it is put on): a spinner on its card, nothing else held */
+  working: readonly string[];
   /** the cover is not open yet */
   disabled: boolean;
   textStyles: readonly LibraryItem[];
@@ -64,8 +61,6 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
   pictures: CoverPictureActions | null;
   onLook: (look: CoverLook) => void;
   onNoLook: () => void;
-  /** a look tried on the cover while the pointer rests on its card (null: no longer) */
-  onTry: (look: CoverLook | null) => void;
   onWords: (kind: CoverWords) => void;
   onThing: (item: LibraryItem) => void;
 }) {
@@ -107,12 +102,12 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-0.5 [scrollbar-gutter:stable]">
           {tab === 'look' ? (
-            <Looks looks={items} line={line} lookNow={lookNow} stage={stage} picture={picture} busy={busy} disabled={disabled} onLook={onLook} onNoLook={onNoLook} onTry={onTry} />
+            <Looks looks={items} line={line} lookNow={lookNow} stage={stage} picture={picture} working={working} disabled={disabled} onLook={onLook} onNoLook={onNoLook} />
           ) : tab === 'text' ? (
             <>
               <div className="mb-5 flex flex-col gap-2">
                 {(['title', 'subtitle', 'body'] as const).map((kind) => (
-                  <button key={kind} type="button" data-cover-add-text={kind} disabled={disabled || busy != null} onClick={() => onWords(kind)}
+                  <button key={kind} type="button" data-cover-add-text={kind} disabled={disabled} onClick={() => onWords(kind)}
                     className={`group flex w-full items-center justify-between rounded-[10px] bg-[var(--bg-field)] px-4 text-left text-[var(--text)] ring-1 ring-[var(--border)] transition hover:bg-[var(--bg-hover)] hover:ring-[var(--border-strong)] disabled:opacity-50 ${kind === 'title' ? 'h-14 text-[20px] font-black tracking-[-.02em]' : kind === 'subtitle' ? 'h-12 text-[15px] font-bold' : 'h-10 text-[12.5px]'}`}>
                     {t(`plugin.cut.covers.add_${kind}`)}
                     <Plus size={15} className="text-[var(--text-faint)] opacity-0 transition group-hover:opacity-100" />
@@ -120,12 +115,12 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
                 ))}
               </div>
               <Heading>{t('plugin.cut.covers.textStyles')}</Heading>
-              <Things items={textStyles} busy={disabled || busy != null} onAdd={onThing} language={language} columns={3} />
+              <Things items={textStyles} disabled={disabled} onAdd={onThing} language={language} columns={3} />
             </>
           ) : tab === 'sticker' ? (
-            <Things items={stickers} busy={disabled || busy != null} onAdd={onThing} language={language} contain columns={4} />
+            <Things items={stickers} disabled={disabled} onAdd={onThing} language={language} contain columns={4} />
           ) : pictures ? (
-            <PictureTab actions={pictures} disabled={disabled || busy != null} />
+            <PictureTab actions={pictures} disabled={disabled} />
           ) : null}
         </div>
       </div>
@@ -157,16 +152,13 @@ function Seen({ children, stand }: { children: React.ReactNode; stand: React.Rea
 }
 
 /** The templates: None first, then each look of the kind picked, drawn on the cover's own picture in its shape. */
-function Looks({ looks, line, lookNow, stage, picture, busy, disabled, onLook, onNoLook, onTry }: {
-  looks: readonly CoverLook[]; line: string; lookNow: string | null; stage: { w: number; h: number }; picture: CoverPictureView; busy: string | null; disabled: boolean;
-  onLook: (look: CoverLook) => void; onNoLook: () => void; onTry: (look: CoverLook | null) => void;
+function Looks({ looks, line, lookNow, stage, picture, working, disabled, onLook, onNoLook }: {
+  looks: readonly CoverLook[]; line: string; lookNow: string | null; stage: { w: number; h: number }; picture: CoverPictureView; working: readonly string[]; disabled: boolean;
+  onLook: (look: CoverLook) => void; onNoLook: () => void;
 }) {
   const t = useT();
   const lang = useLanguage();
-  const hover = React.useRef<number | null>(null);
   const shown = line ? looks.filter((l) => l.categories?.includes(line)) : looks;
-  const stop = () => { if (hover.current) window.clearTimeout(hover.current); hover.current = null; onTry(null); };
-  React.useEffect(() => stop, []); // eslint-disable-line react-hooks/exhaustive-deps
   /* two a row, a tall cover's three */
   const tall = stage.h > stage.w;
   const card = (on: boolean, body: React.ReactNode) => (
@@ -177,8 +169,8 @@ function Looks({ looks, line, lookNow, stage, picture, busy, disabled, onLook, o
     </span>
   );
   return (
-    <div className={`grid gap-x-2.5 gap-y-3.5 ${tall ? 'grid-cols-3' : 'grid-cols-2'}`} onPointerLeave={stop} data-cover-looks="">
-      <button type="button" data-cover-look="" disabled={disabled || busy != null} onClick={() => { stop(); onNoLook(); }} aria-pressed={lookNow == null}
+    <div className={`grid gap-x-2.5 gap-y-3.5 ${tall ? 'grid-cols-3' : 'grid-cols-2'}`} data-cover-looks="">
+      <button type="button" data-cover-look="" disabled={disabled} onClick={onNoLook} aria-pressed={lookNow == null}
         className="group flex min-w-0 flex-col gap-1.5 text-left disabled:opacity-60">
         {card(lookNow == null, <>
           {picture ? <CoverLookPreview stage={stage} picture={picture} look={null} /> : null}
@@ -189,16 +181,14 @@ function Looks({ looks, line, lookNow, stage, picture, busy, disabled, onLook, o
       {shown.map((look) => {
         const on = lookNow === look.id;
         return (
-          <button key={look.id} type="button" data-cover-look={look.id} disabled={disabled || busy != null}
-            onClick={() => { stop(); onLook(look); }}
-            onPointerEnter={() => { if (disabled) return; if (hover.current) window.clearTimeout(hover.current); hover.current = window.setTimeout(() => onTry(look), HOVER_MS); }}
+          <button key={look.id} type="button" data-cover-look={look.id} disabled={disabled} onClick={() => onLook(look)}
             title={look.about} aria-pressed={on} className="group flex min-w-0 flex-col gap-1.5 text-left disabled:opacity-60">
             {card(on, <>
               <Seen stand={<img src={lookPoster(look)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />}>
                 {picture ? <CoverLookPreview stage={stage} picture={picture} look={libraryLookPage(look)} />
                   : <img src={lookPoster(look)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />}
               </Seen>
-              {busy === look.id ? <span className="absolute inset-0 z-[7] flex items-center justify-center bg-black/50"><span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" /></span> : null}
+              {working.includes(look.id) ? <span className="absolute inset-0 z-[7] flex items-center justify-center bg-black/50"><span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" /></span> : null}
             </>)}
             <span className={`truncate text-[12px] ${on ? 'font-medium text-[var(--accent)]' : 'text-[var(--text)]'}`}>{nameOf(look.name, lang)}</span>
           </button>
@@ -209,15 +199,15 @@ function Looks({ looks, line, lookNow, stage, picture, busy, disabled, onLook, o
 }
 
 /** Words' styles or stickers of the library, a click putting one on the cover. */
-function Things({ items, busy, onAdd, language, contain = false, columns }: {
-  items: readonly LibraryItem[]; busy: boolean; onAdd: (item: LibraryItem) => void; language: ReturnType<typeof useLanguage>; contain?: boolean; columns: 3 | 4;
+function Things({ items, disabled, onAdd, language, contain = false, columns }: {
+  items: readonly LibraryItem[]; disabled: boolean; onAdd: (item: LibraryItem) => void; language: ReturnType<typeof useLanguage>; contain?: boolean; columns: 3 | 4;
 }) {
   const t = useT();
   if (!items.length) return <p className="py-8 text-center text-[12px] text-[var(--text-faint)]"><Ban size={16} className="mx-auto mb-1.5" />{t('plugin.cut.covers.nothing')}</p>;
   return (
     <div className={`grid gap-2 ${columns === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
       {items.map((item) => (
-        <button key={item.id} type="button" disabled={busy} onClick={() => onAdd(item)} title={nameOf(item.name, language)} data-cover-thing={item.id}
+        <button key={item.id} type="button" disabled={disabled} onClick={() => onAdd(item)} title={nameOf(item.name, language)} data-cover-thing={item.id}
           className="group relative aspect-square overflow-hidden rounded-[9px] bg-[var(--bg-field)] ring-1 ring-[var(--border)] transition hover:ring-[1.5px] hover:ring-[var(--accent)] disabled:opacity-50">
           {item.kind === 'textstyle'
             /* a words' style is drawn as the Library draws it: its words in it on a dark card */

@@ -83,7 +83,7 @@ const lit = `${button} bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] tex
 export type PictureLook = { brightness: number; contrast: number; saturation: number; blur: number };
 
 /** The cover's picture: drawn small, where it is from; crop it, put another, fill or fit, its subject cut out, how it looks. */
-export function CoverPictureSection({ stage, view, said, drawable, crop, fit, busy, look, onCrop, onReplace, onFill, onFit, onCutout, onLook }: {
+export function CoverPictureSection({ stage, view, said, drawable, crop, fit, working, look, onCrop, onReplace, onFill, onFit, onCutout, onLook }: {
   stage: { w: number; h: number };
   view: CoverPictureView;
   said: string;
@@ -92,7 +92,8 @@ export function CoverPictureSection({ stage, view, said, drawable, crop, fit, bu
   /** it can be cropped (a picture, not a color) */
   crop: boolean;
   fit: 'fill' | 'fit' | 'placed';
-  busy: string | null;
+  /** what is being done now ('crop', 'cutout'): that button waits, the rest is there to use */
+  working: readonly string[];
   look: PictureLook;
   onCrop: () => void;
   onReplace: () => void;
@@ -113,7 +114,7 @@ export function CoverPictureSection({ stage, view, said, drawable, crop, fit, bu
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
           <span className="truncate text-[12px] tabular-nums text-[var(--text-muted)]">{said}</span>
           <div className="grid grid-cols-2 gap-1.5">
-            <button type="button" className={plain} disabled={!crop || busy != null} onClick={onCrop} data-cover-tool="crop"><Crop size={13} />{t('plugin.cut.covers.crop')}</button>
+            <button type="button" className={plain} disabled={!crop || working.includes('crop')} onClick={onCrop} data-cover-tool="crop"><Crop size={13} />{t('plugin.cut.covers.crop')}</button>
             <button type="button" className={plain} onClick={onReplace} data-cover-tool="replace"><RefreshCw size={13} />{t('plugin.cut.covers.replace')}</button>
           </div>
         </div>
@@ -121,8 +122,8 @@ export function CoverPictureSection({ stage, view, said, drawable, crop, fit, bu
       <div className="mt-3 grid grid-cols-3 gap-1.5">
         <button type="button" className={fit === 'fill' ? lit : plain} onClick={onFill} data-cover-tool="fill"><Maximize size={13} />{t('plugin.cut.covers.fill')}</button>
         <button type="button" className={fit === 'fit' ? lit : plain} onClick={onFit} data-cover-tool="fit"><Minimize size={13} />{t('plugin.cut.covers.contain')}</button>
-        <button type="button" className={plain} disabled={!drawable || busy != null} onClick={onCutout} data-cover-tool="cutout">
-          {busy === 'cutout' ? <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" /> : <Scissors size={13} />}{t('plugin.cut.covers.cutout')}
+        <button type="button" className={plain} disabled={!drawable || working.includes('cutout')} onClick={onCutout} data-cover-tool="cutout">
+          {working.includes('cutout') ? <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" /> : <Scissors size={13} />}{t('plugin.cut.covers.cutout')}
         </button>
       </div>
       <div className="mt-4 flex flex-col gap-2.5">
