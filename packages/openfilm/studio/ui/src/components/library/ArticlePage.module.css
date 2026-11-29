@@ -66,6 +66,12 @@
 .contents li.on i { color: var(--accent); }
 
 .status { color: var(--text-faint); font-size: 14px; }
+/* its words while they come: quiet lines, a paragraph's breath between them */
+.skeleton { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; }
+.skeleton span { display: block; height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); animation: article-wait 1.4s ease-in-out infinite; }
+.skeleton i { display: block; height: 10px; }
+@keyframes article-wait { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .skeleton span { animation: none; } }
 /* the article editor's blocks, read: its 54 each side for a block's handle given back, so the words line up */
 .blocks { margin-inline: -54px; }
 .body { display: flex; flex-direction: column; }

@@ -19,7 +19,13 @@ export interface FilmPlayback { master: string; preview?: string; frames?: FilmF
  * A film as the Community lists it: what 做同款 gives, where it is played from, when it was first listed (ISO), its
  * tags, the language of its words and what is spoken in it (`none`: no words).
  */
-export type FilmExample = Example & { contents?: FilmContents; playback?: FilmPlayback; at?: string; tags?: string[]; language?: string; spoken?: string };
+export type FilmExample = Example & {
+  contents?: FilmContents; playback?: FilmPlayback; at?: string; tags?: string[]; language?: string; spoken?: string;
+  /** where Studio keeps its poster (studio/server community-pictures.mjs), and its look once kept: shown at once while it comes */
+  picture?: string; look?: PictureLook;
+};
+/** A picture's look as Studio keeps it: its colour, and itself 16 wide (a JPEG's data address), shown blurred. */
+export interface PictureLook { color: string; lqip: string }
 
 /** When it was first listed, as a day in the person's language (the year only when it is not this one); null when not known. */
 export function dayOf(at: string | undefined, language: string): string | null {

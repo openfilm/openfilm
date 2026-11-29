@@ -32,6 +32,7 @@ import { CommentsSection, OwnWorkActions, useSocialSaid } from './CommunitySocia
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
 import { ReportDialog } from './ReportDialog';
+import { CardPicture } from './CardPicture';
 import { ContextMenu } from '../ContextMenu';
 import { GitHubDialog } from '../ProjectSources';
 import { Toast, useToast } from '../Toast';
@@ -43,6 +44,15 @@ const ArticleBlockEditor = React.lazy(() => import('./ArticleBlockEditor'));
 
 type Blocks = ReturnType<typeof parseDoc>['blocks'];
 type Block = Blocks[number];
+
+/** An article's words while they come: lines as long as a paragraph's, quiet, in the column they will fill (as Medium's and Notion's pages wait). */
+function BodySkeleton() {
+  return (
+    <div className={styles.skeleton} role="status" aria-busy="true" aria-label="…" data-article-loading="">
+      {[92, 100, 86, 0, 97, 100, 74, 0, 100, 88].map((w, i) => (w ? <span key={i} style={{ width: `${w}%` }} /> : <i key={i} />))}
+    </div>
+  );
+}
 
 /** An article's sort in the app's words. */
 export function useTypeName() {
@@ -322,7 +332,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   return (
     <div className={styles.page} data-community-scroll="" data-community-article={`${owner}/${name}`}>
       {/* its cover: the top of the page behind its head, as a Notion page's cover is, not the start of its words */}
-      <div className={styles.backdrop} aria-hidden data-article-backdrop=""><img src={tutorialsApi.cover({ owner, name })} alt="" /></div>
+      <div className={styles.backdrop} aria-hidden data-article-backdrop=""><CardPicture src={tutorialsApi.cover({ owner, name, version: listed?.version })} look={listed?.look} lazy={false} /></div>
       <div className={styles.column}>
         <header className={styles.head}>
           <p className={styles.kicker}>
@@ -390,9 +400,9 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
           style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>
           <article className={styles.article} lang={got?.language}>
             {read === 'failed' ? <p role="alert" className={styles.status}>{t('tutorial.readFailed')}</p>
-              : blocks ? <div className={styles.blocks}><React.Suspense fallback={<p role="status" className={styles.status}>…</p>}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></React.Suspense></div>
+              : blocks ? <div className={styles.blocks}><React.Suspense fallback={<BodySkeleton />}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></React.Suspense></div>
               : doc ? <Body parts={doc.parts} steps={doc.contents} picture={picture} documentLink={documentLink} />
-                : <p role="status" className={styles.status}>…</p>}
+                : <BodySkeleton />}
           </article>
           <div className={styles.margin}>{doc ? <Contents contents={doc.contents} /> : blockContents ? <Contents contents={blockContents} /> : null}</div>
         </div>
@@ -422,7 +432,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
           </div>
           {next ? (
             <button type="button" className={styles.next} onClick={() => showPluginsLine('tutorials', articleSub(next))} data-article-next={articleSub(next)}>
-              <span className={styles.nextPicture}><img src={tutorialsApi.cover(next)} alt="" loading="lazy" /></span>
+              <span className={styles.nextPicture}><CardPicture src={tutorialsApi.cover(next)} look={next.look} /></span>
               <span className={styles.nextWords}>
                 <small>{t('articles.next')}<ArrowRight size={13} aria-hidden /></small>
                 <b>{articleTitle(next, language)}</b>

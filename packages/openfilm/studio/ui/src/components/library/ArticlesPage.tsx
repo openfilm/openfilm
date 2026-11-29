@@ -17,6 +17,7 @@ import { useTypeName } from './ArticlePage';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
 import { ContextMenu } from '../ContextMenu';
+import { CardPicture } from './CardPicture';
 import styles from './ArticlesPage.module.css';
 
 const open = (a: CommunityTutorial) => showPluginsLine('tutorials', articleSub(a));
@@ -39,6 +40,12 @@ function Likes({ entry }: { entry: string }) {
   return <span className={styles.likes}><Heart size={13} strokeWidth={2} fill={social.liked.has(entry) ? 'currentColor' : 'none'} aria-hidden />{likes.toLocaleString()}</span>;
 }
 
+/* an article the pointer rests on is read ahead, and the editor that draws its blocks fetched, so it opens at once */
+function readAhead(article: CommunityTutorial, language: string) {
+  void tutorialsApi.read(article.owner, article.name, language).catch(() => {});
+  void import('./ArticleBlockEditor').catch(() => {});
+}
+
 /** An article as a card: its cover, its sort and how long, its title (two lines at most), whose, its likes. `compact`
  *  (the home's banner): its cover, no taller than `--cover-max` lets it be, and its title on one line. */
 export function ArticleCard({ article, compact = false }: { article: CommunityTutorial; compact?: boolean }) {
@@ -46,8 +53,9 @@ export function ArticleCard({ article, compact = false }: { article: CommunityTu
   const t = useT();
   const typeName = useTypeName();
   return (
-    <button type="button" className={styles.card} onClick={() => open(article)} data-community-article-card={articleSub(article)} data-compact={compact || undefined}>
-      <span className={styles.cover}><img src={tutorialsApi.cover(article)} alt="" loading="lazy" draggable={false} /></span>
+    <button type="button" className={styles.card} onClick={() => open(article)} onPointerEnter={() => readAhead(article, language)} onFocus={() => readAhead(article, language)}
+      data-community-article-card={articleSub(article)} data-compact={compact || undefined}>
+      <span className={styles.cover}><CardPicture src={tutorialsApi.cover(article)} look={article.look} /></span>
       {compact ? null : <span className={styles.kicker} data-type={article.type}><b>{typeName(article.type)}</b><span>{t('articles.minutes').replace('{n}', String(articleMinutes(article.length, article.language)))}</span></span>}
       <span className={styles.cardTitle}>{articleTitle(article, language)}</span>
       {compact ? null : <span className={styles.meta}><ArticleBy owner={article.owner} /><Likes entry={articleEntry(article)} /></span>}
@@ -64,7 +72,7 @@ export function ArticleRow({ article }: { article: CommunityTutorial }) {
   const entry = articleEntry(article);
   const counts = social.counts[entry];
   return (
-    <button type="button" className={styles.row} onClick={() => open(article)} data-community-article-row={articleSub(article)}>
+    <button type="button" className={styles.row} onClick={() => open(article)} onPointerEnter={() => readAhead(article, language)} onFocus={() => readAhead(article, language)} data-community-article-row={articleSub(article)}>
       <span className={styles.rowWords}>
         <span className={styles.kicker} data-type={article.type}>
           <b>{typeName(article.type)}</b>
@@ -78,7 +86,7 @@ export function ArticleRow({ article }: { article: CommunityTutorial }) {
           <span className={styles.likes}><MessageCircle size={13} aria-hidden />{(counts?.comments ?? 0).toLocaleString()}</span>
         </span>
       </span>
-      <span className={styles.rowCover}><img src={tutorialsApi.cover(article)} alt="" loading="lazy" draggable={false} /></span>
+      <span className={styles.rowCover}><CardPicture src={tutorialsApi.cover(article)} look={article.look} /></span>
     </button>
   );
 }
@@ -135,8 +143,8 @@ export function ArticlesPage() {
         ) : (
           <>
             {pick ? (
-              <button type="button" className={styles.feature} onClick={() => open(pick)} data-community-article-pick={articleSub(pick)}>
-                <span className={styles.cover}><img src={tutorialsApi.cover(pick)} alt="" draggable={false} /></span>
+              <button type="button" className={styles.feature} onClick={() => open(pick)} onPointerEnter={() => readAhead(pick, language)} onFocus={() => readAhead(pick, language)} data-community-article-pick={articleSub(pick)}>
+                <span className={styles.cover}><CardPicture src={tutorialsApi.cover(pick)} look={pick.look} lazy={false} /></span>
                 <span className={styles.featureWords}>
                   <span className={styles.pickWord}>{t('articles.picked')} · {typeName(pick.type)}</span>
                   <span className={styles.featureTitle}>{articleTitle(pick, language)}</span>

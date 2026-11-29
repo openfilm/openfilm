@@ -16,6 +16,7 @@ import { openExample } from '@/lib/plugins-window';
 import { filmEntry, lengthOf, spokenMark, spokenName, useFilmKind, type FilmExample } from '@/lib/film-pages';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
+import { CardPicture } from './CardPicture';
 import styles from './FilmCard.module.css';
 
 /** Whose it is: their picture and name (the verified tick is on profiles only). */
@@ -67,7 +68,7 @@ function Cover({ film, pointed, radius }: { film: FilmExample; pointed: boolean;
   const spoken = spokenMark(film.spoken, language);
   return (
     <span className={styles.cover} data-previewing={playing || undefined} style={radius ? { borderRadius: radius } : undefined}>
-      {film.poster && !failed ? <img src={film.poster} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
+      {(film.picture ?? film.poster) && !failed ? <CardPicture src={(film.picture ?? film.poster)!} look={film.look} onFailed={() => setFailed(true)} />
         : <span className={styles.placeholder}><Clapperboard size={24} strokeWidth={1.5} aria-hidden /></span>}
       {playing && film.video ? (
         <>

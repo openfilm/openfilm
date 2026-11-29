@@ -23,6 +23,8 @@ export interface CommunityTutorial {
   at?: string;
   /** its title and description in every language, as the Community translated them (lib/community-words) */
   words?: import('./community-words').Words;
+  /** its cover's look once Studio keeps it (studio/server community-pictures.mjs): shown at once while the cover comes */
+  look?: import('./film-pages').PictureLook;
 }
 /** An article opened: its Markdown (in the language asked for when its author wrote that one), where its cover and pictures are fetched for a while. */
 export interface CommunityTutorialRead {
@@ -49,10 +51,24 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+/* articles read lately, each kept two minutes from when it was asked for (a failed read is not kept) */
+const kept = new Map<string, { at: number; read: Promise<CommunityTutorialRead> }>();
+function readKept(owner: string, name: string, lang?: string): Promise<CommunityTutorialRead> {
+  const key = `${owner}/${name}?${lang ?? ''}`;
+  const had = kept.get(key);
+  if (had && Date.now() - had.at < 120_000) return had.read;
+  const read = call<{ tutorial: CommunityTutorialRead }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`).then((r) => r.tutorial);
+  kept.set(key, { at: Date.now(), read });
+  read.catch(() => { if (kept.get(key)?.read === read) kept.delete(key); });
+  return read;
+}
+
 export const tutorialsApi = {
   list: () => call<{ tutorials: CommunityTutorial[] }>('community/tutorials').then((r) => r.tutorials),
-  read: (owner: string, name: string, lang?: string) => call<{ tutorial: CommunityTutorialRead }>(`community/tutorials/${encodeURIComponent(owner)}/${encodeURIComponent(name)}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`).then((r) => r.tutorial),
-  cover: (t: { owner: string; name: string }) => `/api/community/tutorials/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.name)}/cover`,
+  /** an article, read once and kept two minutes, so one read ahead (the pointer resting on its card) opens at once */
+  read: (owner: string, name: string, lang?: string) => readKept(owner, name, lang),
+  /** its cover as Studio keeps it: by its version when known, so it is fetched once and kept for good (else read again now and then) */
+  cover: (t: { owner: string; name: string; version?: number | undefined }) => `/api/community/tutorials/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.name)}/cover${t.version ? `?v=${t.version}` : ''}`,
   /** any picture, kept here as a JPEG until the tutorial is shared: → its id, and where to see it */
   keepPicture: (file: Blob) => call<{ id: string; bytes: number }>('community/tutorial-pictures', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } })
     .then((r) => ({ id: r.id, url: `/api/community/tutorial-pictures/${r.id}` })),
