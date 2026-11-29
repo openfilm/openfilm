@@ -20,6 +20,14 @@ import { PROJECT_DIR, namesPath, projectMarks, projectShares } from '../../src/p
 import { FetchError } from './fetch-error.mjs';
 import { serviceUrl } from './providers/common.mjs';
 
+/** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
+const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
+  let a = 0, b = text.length;
+  while (a < b && edge(text[a])) a += 1;
+  while (b > a && edge(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+};
+
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /* a maker: a name in the Community (underscores), or one from before it (dashes) */
 const OWNER = /^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/;
@@ -67,7 +75,7 @@ export function manifestOf(/** @type {{ path: string, bytes: number, sha256: str
 
 /** A folder in `root` named `name`, or `name 2`, `name 3`…: never an existing one. */
 function freeFolder(/** @type {string} */ root, /** @type {string} */ name) {
-  const clean = name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, ' ').trim().replace(/^[.\s]+/, '').replace(/[.\s]+$/, '').slice(0, 80) || 'Film';
+  const clean = trimEnds(name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, ' '), (c) => c === '.' || /\s/.test(c)).slice(0, 80) || 'Film';
   let candidate = join(root, clean);
   for (let n = 2; existsSync(candidate); n += 1) candidate = join(root, `${clean} ${n}`);
   return candidate;

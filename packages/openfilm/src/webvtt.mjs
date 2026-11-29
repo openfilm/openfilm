@@ -127,7 +127,8 @@ export function cueNodes(text) {
   const open = [];
   let t = /** @type {number | null} */ (null);
   const here = () => (open.length ? open[open.length - 1].children : root);
-  const re = /<([^>]*)>|([^<]+)/g;
+  /* a tag's inside stops at the next '<' too, so text with many '<' and no '>' is read once, not again from each '<' */
+  const re = /<([^<>]*)>|([^<]+)/g;
   let m;
   while ((m = re.exec(text))) {
     if (m[2] != null) { here().push({ type: 'text', text: unescape(m[2]), t }); continue; }

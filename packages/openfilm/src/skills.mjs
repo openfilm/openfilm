@@ -47,6 +47,14 @@ import { actionsOf } from './actions.mjs';
 import { isPluginFolder, readManifest } from './plugin-manifest.mjs';
 import { serviceOf } from './service-manifest.mjs';
 
+/** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
+const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
+  let a = 0, b = text.length;
+  while (a < b && edge(text[a])) a += 1;
+  while (b > a && edge(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+};
+
 const mkdirSyncSafe = (/** @type {string} */ dir) => mkdirSync(dir, { recursive: true });
 /** a folder moved to another place: renamed, else (another disk) copied and then removed */
 function renameSyncSafe(/** @type {string} */ from, /** @type {string} */ to) {
@@ -303,7 +311,7 @@ const accountSpace = (/** @type {string} */ account) => (RESERVED_NAMESPACES.inc
 /** A name as a uid holds it: lowercase letters, digits and dashes. @param {string} name */
 const uidPart = (name) => nameFrom(name) || 'skill';
 /** A maker's account as a uid holds it: as uidPart, keeping the underscores of a name in the Community (a GitHub account has none). @param {string} name */
-const ownerPart = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 64).replace(/[-_]+$/, '') || 'skill';
+const ownerPart = (name) => trimEnds(trimEnds(name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/-{2,}/g, '-'), (c) => c === '-' || c === '_').slice(0, 64), (c) => c === '-' || c === '_') || 'skill';
 
 /**
  * Whose a skill is, for its uid (SKILL_UID). @param {SkillSource} source @param {SkillOrigin} [origin] where one of

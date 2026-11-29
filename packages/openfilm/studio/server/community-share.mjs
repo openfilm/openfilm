@@ -46,6 +46,14 @@ import { listProviders } from './providers/index.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
 import { sharedHome } from '../../src/locations.mjs';
 
+/** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
+const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
+  let a = 0, b = text.length;
+  while (a < b && edge(text[a])) a += 1;
+  while (b > a && edge(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+};
+
 export const MIB = 1024 * 1024;
 /** This OpenFilm's version, said to the Community with each call (`x-openfilm-client`). */
 const CLIENT = /** @type {string} */ (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version);
@@ -402,7 +410,7 @@ export async function readNotifications(body, { fetch: get } = {}) {
 
 /** A name for an item from its file's: what of it is Latin letters and digits, as a slug; '' when none of it is. */
 export function slugOf(/** @type {string} */ words) {
-  return words.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  return trimEnds(trimEnds(words.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-'), (c) => c === '-').slice(0, 40), (c) => c === '-');
 }
 
 /*
@@ -889,7 +897,7 @@ function readCodeRequest(raw) {
   let from;
   if (r.from?.kind === 'github') {
     const repo = typeof r.from.repo === 'string' ? r.from.repo.trim() : '';
-    const path = typeof r.from.path === 'string' ? /** @type {string} */ (r.from.path).trim().replace(/^\/+|\/+$/g, '') : '';
+    const path = typeof r.from.path === 'string' ? trimEnds(/** @type {string} */ (r.from.path).trim(), (c) => c === '/') : '';
     const ref = typeof r.from.ref === 'string' && r.from.ref.trim() ? r.from.ref.trim() : undefined;
     if (!GITHUB_REPO.test(repo)) throw wrong('repo: the address of a public repository on GitHub');
     if (!REPO_PATH.test(path) || path.split('/').some((p) => p === '.' || p === '..')) throw wrong('path: a folder in the repository');
