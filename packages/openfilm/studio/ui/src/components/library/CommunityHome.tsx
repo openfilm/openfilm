@@ -410,9 +410,9 @@ function WorkStats({ resource }: { resource: CreatorResource }) {
   );
   return (
     <span className={styles.stats}>
-      {resource.kind === 'plugins' && !resource.entry ? <WorkCount kind="likes" value={null} />
+      {resource.kind === 'plugins' && !resource.entry ? null
         : stat('likes', Heart, counted?.likes ?? 0, 'communityHome.statLikesTip', liked)}
-      {resource.kind === 'plugins' ? <WorkCount kind="installs" value={resource.users ?? null} />
+      {resource.kind === 'plugins' ? (resource.users ? <WorkCount kind="installs" value={resource.users} /> : null)
         : resource.users !== undefined ? stat('gets', UserRound, resource.users ?? 0, 'communityHome.statGetsTip')
         : stat('comments', MessageCircle, counted?.comments ?? 0, 'communityHome.statCommentsTip')}
     </span>

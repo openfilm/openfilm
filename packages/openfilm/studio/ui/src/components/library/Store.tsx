@@ -85,14 +85,14 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
     );
     return (
       <div {...opener(onOpen)} data-store-card={title} data-store-row=""
-        className="-mx-2.5 flex min-h-[78px] min-w-0 cursor-pointer items-start gap-3.5 rounded-[10px] px-2.5 py-2.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+        className="-mx-2.5 flex min-h-[78px] min-w-0 cursor-pointer items-center gap-3.5 rounded-[10px] px-2.5 py-2.5 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
         <span className={`shrink-0 [&>*]:!h-12 [&>*]:!w-12 ${dim ? 'opacity-50 grayscale' : ''}`}>{icon}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {said}
           {line}
           {summary ? <p className="line-clamp-2 text-[12.5px] leading-[18px] text-[var(--text-muted)]">{summary}</p> : null}
         </div>
-        {action ? <Own className="mt-0.5 shrink-0">{action}</Own> : null}
+        {action ? <Own className="shrink-0">{action}</Own> : null}
       </div>
     );
   }

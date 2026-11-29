@@ -65,6 +65,8 @@
 .rows > li > :first-child { display: grid; flex: none; width: 20px; height: 19px; place-items: center; color: var(--text-muted); }
 .rows > li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .rows small { color: var(--text-faint); font-size: 12.5px; line-height: 17px; }
+.rows > li[data-tone='ok'] > :first-child { color: var(--ok); }
+.rows > li[data-tone='warn'] > :first-child { color: var(--warn); }
 .rows a { color: var(--text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent); text-underline-offset: 3px; }
 .rows a:hover { text-decoration-color: currentColor; }
 .more { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-size: 13.5px; }

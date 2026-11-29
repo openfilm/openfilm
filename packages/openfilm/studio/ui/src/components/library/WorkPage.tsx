@@ -172,10 +172,11 @@ export function WorkCount({ kind, value }: { kind: 'likes' | 'installs'; value: 
     ? t(likes ? 'communityHome.statLikesUnavailable' : 'communityHome.statInstallsUnavailable')
     : t(likes ? 'communityHome.statLikesTip' : 'assetDrawer.installs').replace('{n}', value.toLocaleString(language));
   const Icon = likes ? Heart : UserRound;
+  if (value === null) return null;
   return (
     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums" role="img" aria-label={label}
       title={label} data-work-count={kind}>
-      <Icon size={12} strokeWidth={1.8} aria-hidden />{value === null ? '—' : compactCount(value, language)}
+      <Icon size={12} strokeWidth={1.8} aria-hidden />{compactCount(value, language)}
     </span>
   );
 }
@@ -221,7 +222,7 @@ export function SideBlock({ title, children, data }: { title?: string; children:
 }
 
 /** A details row: an icon (or a picture), its words, a quieter line under them; `more`, a list folded under it. */
-export interface SideRow { key: string; icon: LucideIcon | React.ReactNode; text: React.ReactNode; note?: React.ReactNode; more?: React.ReactNode }
+export interface SideRow { key: string; icon: LucideIcon | React.ReactNode; text: React.ReactNode; note?: React.ReactNode; more?: React.ReactNode; /** its mark green (nothing to worry about) or amber (something to know first) */ tone?: 'ok' | 'warn' | undefined }
 
 /** Rows of what it is, each an icon and its words, as Figma's details list "For Figma", "Restricted network access". */
 export function SideRows({ rows }: { rows: ReadonlyArray<SideRow | null | false> }) {
@@ -232,7 +233,7 @@ export function SideRows({ rows }: { rows: ReadonlyArray<SideRow | null | false>
       {shown.map((r) => {
         const Icon = typeof r.icon === 'function' || (typeof r.icon === 'object' && r.icon !== null && 'render' in (r.icon as object)) ? r.icon as LucideIcon : null;
         return (
-          <li key={r.key} data-fact={r.key}>
+          <li key={r.key} data-fact={r.key} data-tone={r.tone}>
             <span>{Icon ? <Icon size={16} strokeWidth={1.8} aria-hidden /> : r.icon as React.ReactNode}</span>
             <div>{r.more ? <Folded text={r.text} more={r.more} /> : r.text}{r.note ? <small>{r.note}</small> : null}</div>
           </li>

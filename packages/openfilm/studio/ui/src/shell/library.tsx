@@ -34,7 +34,7 @@ import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
-import { openPlugins } from '@/lib/plugins-window';
+import { closePlugins, openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
 import { OtherProjectMedia } from '@/components/OtherProjectMedia';
@@ -367,7 +367,8 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       </WorkspaceLibraryPane>
       {viewing ? <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)} /> : null}
       {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
-      <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn} /></CommunityBoundary>
+      <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
+        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} /></CommunityBoundary>
     </>
   );
 }

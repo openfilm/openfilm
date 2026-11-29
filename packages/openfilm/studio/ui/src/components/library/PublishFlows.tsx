@@ -19,6 +19,7 @@ import { api, type Project } from '@/api';
 import { AREA, FIELD, PROBLEM, PublishBusy, YouStep, length, size, useDraft, useSaid, useSharing, useWho } from './CommunityShare';
 import { MakerMark } from './CommunityHome';
 import { GuideBrief } from './PublishGuide';
+import { studioHost } from '@/lib/host';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -562,6 +563,14 @@ function PickCode({ ownSkills: all, only, onPicked, onGithub, onClose }: {
       <section className="mx-auto max-w-[640px]" data-publish-pick="code">
         <h3 className="text-[18px] font-semibold text-[var(--text)]">{t('publish.pickCodeTitle')}</h3>
         <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{t('publish.pickCodeNote')}</p>
+        {studioHost?.skills ? (
+          <button type="button" onClick={() => { onClose(); studioHost?.skills?.add(); }} data-publish-add-code=""
+            className="mt-6 flex w-full items-center gap-3 rounded-[12px] border border-dashed border-[var(--border-strong)] px-4 py-3 text-left transition hover:border-[var(--text-muted)] hover:bg-[var(--bg-hover)]">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[var(--bg-field)] text-[var(--text)]"><Plus size={17} aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block text-[14px] font-medium text-[var(--text)]">{t('publish.addCode')}</span>
+              <span className="block text-[12.5px] leading-[18px] text-[var(--text-muted)]">{t('publish.addCodeNote')}</span></span>
+          </button>
+        ) : null}
         {ownSkills.length ? (
           <ul className="mt-6 flex flex-col gap-2">
             {ownSkills.map((k) => (

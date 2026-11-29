@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
+import { seenSkills, sourcesApi, watchSkills, type SkillEntry } from '@/lib/project-sources';
+import { isPlugin } from '@/lib/project-plugins';
 import { useCurrentAccount } from '@/lib/community-profiles';
 import { libraryMeta, matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
@@ -719,10 +721,29 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
  * The Library's own places, down its left (see the page's head comment); each with its right-click (a folder: show
  * it, reconnect it, rename it; a collection: rename it, take it away).
  */
+/** How many of the person's plugins someone made (editors) and skills have a newer version in the Community. */
+function useUpdatesBySort(): { editors: number; skills: number } {
+  const [list, setList] = React.useState<SkillEntry[]>(() => seenSkills(null) ?? []);
+  React.useEffect(() => {
+    let live = true;
+    void sourcesApi.skills(null).then((next) => { if (live) setList(next); }, () => {});
+    const stop = watchSkills(null, (next) => { if (live) setList(next); });
+    return () => { live = false; stop(); };
+  }, []);
+  const due = list.filter((k) => k.installed !== false && k.update && !k.revoked && !k.core);
+  return { editors: due.filter((k) => isPlugin(k)).length, skills: due.filter((k) => !isPlugin(k)).length };
+}
+
+/** A sort's updates in the side, as a count on the accent. */
+const UpdatesBadge = ({ n, label }: { n: number; label: string }) => (n
+  ? <small title={label} aria-label={label} data-library-updates={n} className="ml-auto rounded-full bg-[var(--accent)] px-1.5 text-[10.5px] font-semibold leading-[16px] tabular-nums text-[var(--on-accent,#fff)]">{n}</small>
+  : null);
+
 function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
   spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; width: number;
 }) {
   const t = useT();
+  const updates = useUpdatesBySort();
   const arranged = useLibraryArrangement();
   /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
   const arrangedAll = arrangedCategories(CATEGORIES, arranged);
@@ -858,11 +879,11 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           (editors, connectors, providers, models), then skills */}
       {section('tools', t('desktopNavigation.libTools'), (
         <div className="library-nav-group">
-          {item('tools:editors', <Blocks {...mark} />, t('desktopNavigation.libEditors'))}
+          {item('tools:editors', <Blocks {...mark} />, t('desktopNavigation.libEditors'), { extra: <UpdatesBadge n={updates.editors} label={t('assetDrawer.updates')} /> })}
           {item('tools:connectors', <Plug {...mark} />, t('desktopNavigation.libConnectors'))}
           {item('tools:services', <Cloud {...mark} />, t('assetDrawer.shelfServices'))}
           {item('tools:models', <Cpu {...mark} />, t('assetDrawer.shelfModels'))}
-          {item('tools:skills', <BookOpenText {...mark} />, t('desktopNavigation.libSkills'))}
+          {item('tools:skills', <BookOpenText {...mark} />, t('desktopNavigation.libSkills'), { extra: <UpdatesBadge n={updates.skills} label={t('assetDrawer.updates')} /> })}
         </div>
       ))}
       {/* 素材: the same kinds as the chat's Assets, in the person's order there; then the packs saved */}

@@ -29,7 +29,7 @@ import { CommunityFrame, usePublishItems, type CommunityMenuItem } from './Commu
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
 
-export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string | null; onWorkbenchOn?: (plugin: Plugin) => void }) {
+export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { projectId: string | null; onWorkbenchOn?: (plugin: Plugin) => void; /** an editor's Open */ onShowWorkbench?: (plugin: Plugin) => void }) {
   const t = useT();
   const { open, line, page, query: asked, sub } = usePluginsWindow();
   const language = useLanguage();
@@ -82,7 +82,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn }: { projectId: string 
   /* drawn afresh for another account in use: who the person is, what they follow and like are that account's */
   const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
     searchResults={results}
-    {...(onWorkbenchOn ? { onWorkbenchOn } : {})} />;
+    {...(onWorkbenchOn ? { onWorkbenchOn } : {})} onShowWorkbench={onShowWorkbench} />;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */
   const commit = () => {

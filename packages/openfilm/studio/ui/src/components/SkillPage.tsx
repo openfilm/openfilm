@@ -12,7 +12,7 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
 import {
-  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, Heart, ImagePlus, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
+  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, ImagePlus, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
@@ -20,6 +20,7 @@ import { isPlugin } from '@/lib/project-plugins';
 import { communityOf, makerOf, ownerOf, sourcesApi, type SkillEntry, type SkillVersions } from '@/lib/project-sources';
 import { categoryOfSkill } from '@/lib/plugin-profile';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Toast, useToast } from './Toast';
 import { ProfileStrip } from './library/PluginProfile';
 import { DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
 import { SettingsSwitch } from './settings/ui';
@@ -64,7 +65,7 @@ export function useSkillWords() {
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
-export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor }: {
+export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow }: {
   skill: SkillEntry;
   /** the list it is in: each change shown there at once, then read again */
   setSkills: React.Dispatch<React.SetStateAction<SkillEntry[]>>;
@@ -76,6 +77,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   onAuthor?: (owner: string) => void;
   /** it was turned on here */
   onOn?: () => void;
+  /** a plugin's Open: its workbench shown in the project (none: no project here) */
+  onShow?: (() => void) | undefined;
 }) {
   const t = useT();
   const lang = useLanguage();
@@ -121,7 +124,12 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     setWorking('installing');
     setError(null);
     void sourcesApi.setSkillInstalled(skill.uid, true).then(
-      () => { patch((k) => { const { off: _was, ...rest } = k; return { ...rest, installed: true }; }); reload(); },
+      () => {
+        patch((k) => { const { off: _was, ...rest } = k; return { ...rest, installed: true }; }); reload();
+        /* where it now is and what to do with it, said once */
+        if (plugin) consent.told(t('assetDrawer.installedEditor').replace('{name}', words.title), onShow ? { label: t('assetDrawer.workbenchOpen'), run: onShow } : undefined);
+        else consent.told(t('assetDrawer.installedSkill').replace('{name}', words.title), onTry ? { label: t('gallery.tryNow'), run: () => onTry(skill) } : undefined);
+      },
       (e) => setError(t('gallery.installFailed').replace('{why}', e instanceof Error ? e.message : String(e))),
     ).finally(() => setWorking(null));
   };
@@ -189,8 +197,10 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   /* what to do: Get when it is not here; once here, Try now (a conversation with it named), and its update */
   const main = skill.core ? null : !installed ? (
     <WorkButton busy={working === 'installing'} onClick={() => consent.ask(skill, () => install(true))} disabled={working !== null || skill.elsewhere === true}>
-      {working === 'installing' ? t('gallery.installing') : t('assetDrawer.get')}
+      {working === 'installing' ? t('gallery.installing') : t('gallery.install')}
     </WorkButton>
+  ) : plugin && onShow && !skill.off ? (
+    <WorkButton onClick={onShow}>{t('assetDrawer.workbenchOpen')}</WorkButton>
   ) : onTry ? (
     <WorkButton onClick={() => consent.ask(skill, () => onTry(skill))} disabled={tryOff} title={skill.off ? t('gallery.tryOff') : undefined}>
       <MessageSquarePlus size={15} strokeWidth={1.9} aria-hidden />{t('gallery.tryNow')}
@@ -274,10 +284,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
         title: words.title,
         facts: [
           { key: 'kind', icon: plugin ? Blocks : ScrollText, text: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
-          plugin ? { key: 'likes', text: <WorkCount kind="likes" value={entry && !skill.from ? likes : null} /> }
-            : entry && likes ? { key: 'likes', icon: Heart, text: compactCount(likes, lang) } : null,
-          plugin ? { key: 'users', text: <WorkCount kind="installs" value={installs} /> }
-            : installsText ? { key: 'users', icon: User, text: installsText } : null,
+          entry && likes ? { key: 'likes', text: <WorkCount kind="likes" value={likes} /> } : null,
+          installs ? { key: 'users', text: <WorkCount kind="installs" value={installs} /> } : null,
         ],
         maker, actions, status, notice: hasNotice ? notice : undefined,
       }}
@@ -291,16 +299,26 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       ]} at={tab} onAt={setTab} />}
       side={
         <>
+          {!skill.core ? (
+            <SideBlock title={t('work.mayDo')} data="may-do">
+              <SideRows rows={[
+                skill.scripts ? { key: 'scripts', icon: SquareTerminal, tone: 'warn' as const, text: t(skill.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(skill.scripts)) } : null,
+                skill.program || skill.inApp ? { key: 'program', icon: SquareTerminal, tone: 'warn' as const, text: t(skill.program ? 'gallery.addsProgram' : 'gallery.addsElement') } : null,
+                skill.surface ? { key: 'network', icon: Globe, tone: hosts.length ? 'warn' as const : 'ok' as const, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
+                  ...(hosts.length ? { more: <HostList hosts={hosts} />, note: inLanguage(skill.network?.why, lang) ?? undefined } : {}) } : null,
+                skill.filesWritten?.patterns.length ? { key: 'files', icon: FilePen, text: t('work.writesOnly').replace('{n}', String(skill.filesWritten.patterns.length)),
+                  more: <HostList hosts={skill.filesWritten.patterns} />, note: inLanguage(skill.filesWritten.why, lang) ?? undefined } : null,
+                skill.spend ? { key: 'spend', icon: Coins, tone: 'warn' as const, text: t('work.spends'), note: inLanguage(skill.spend.why, lang) ?? undefined } : null,
+                /* nothing of the above: its instructions alone */
+                !skill.scripts && !skill.program && !skill.inApp && !(skill.surface && hosts.length) && !skill.spend
+                  ? { key: 'plain', icon: ShieldCheck, tone: 'ok' as const, text: t('assetDrawer.factScriptsNone') } : null,
+              ]} />
+            </SideBlock>
+          ) : null}
           <SideBlock title={t('work.details')} data="details">
             <SideRows rows={[
               { key: 'kind', icon: CATEGORY_MARKS[categoryOfSkill(skill)] ?? Wand2, text: t(`assetDrawer.skillCat_${categoryOfSkill(skill)}`), note: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
               skill.from ? { key: 'trust', icon: ShieldAlert, text: t('work.unreviewed'), note: hostOf(skill.from) } : null,
-              !skill.core ? { key: 'scripts', icon: SquareTerminal, text: skill.scripts ? t(skill.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(skill.scripts)) : t('assetDrawer.factScriptsNone') } : null,
-              skill.surface ? { key: 'network', icon: Globe, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
-                ...(hosts.length ? { more: <HostList hosts={hosts} />, note: inLanguage(skill.network?.why, lang) ?? undefined } : {}) } : null,
-              skill.filesWritten?.patterns.length ? { key: 'files', icon: FilePen, text: t('work.writesOnly').replace('{n}', String(skill.filesWritten.patterns.length)),
-                more: <HostList hosts={skill.filesWritten.patterns} />, note: inLanguage(skill.filesWritten.why, lang) ?? undefined } : null,
-              skill.spend ? { key: 'spend', icon: Coins, text: t('work.spends'), note: inLanguage(skill.spend.why, lang) ?? undefined } : null,
               needs ? { key: 'needs', icon: Puzzle, text: <><span className="font-medium">{t('gallery.needs')}</span> {needs}</> } : null,
               skill.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${skill.version}`, note: skill.update ? t('assetDrawer.factNewer').replace('{version}', skill.update.version) : undefined } : null,
               installsText ? { key: 'installs', icon: User, text: installsText } : null,
@@ -530,12 +548,21 @@ function ProjectSkillReview({ skill, projectId, onAllowed }: { skill: SkillEntry
 export function useScriptsConsent() {
   const t = useT();
   const [asking, setAsking] = React.useState<{ skill: SkillEntry; go: () => void } | null>(null);
-  /* anything another community index lists (not reviewed by OpenFilm) asks always; else one with scripts, not OpenFilm's */
+  const toast = useToast();
+  /* anything another community index lists (not reviewed by OpenFilm) asks always; else someone else's that runs code
+     (scripts, a program), reaches the network or spends */
   const ask = (skill: SkillEntry, go: () => void) => {
-    if (skill.from || (skill.scripts > 0 && ownerOf(skill) !== 'openfilm')) setAsking({ skill, go }); else go();
+    const reaches = Boolean(skill.surface && skill.network?.domains?.length);
+    if (skill.from || (ownerOf(skill) !== 'openfilm' && (skill.scripts > 0 || skill.program || reaches || skill.spend))) setAsking({ skill, go }); else go();
   };
   const unofficial = asking?.skill.from;
-  const scriptsNote = asking && asking.skill.scripts > 0 ? t('gallery.scriptsConsentNote').replace('{n}', String(asking.skill.scripts)) : '';
+  const hosts = asking?.skill.surface ? asking.skill.network?.domains ?? [] : [];
+  const scriptsNote = [
+    asking && asking.skill.scripts > 0 ? t('gallery.scriptsConsentNote').replace('{n}', String(asking.skill.scripts)) : '',
+    asking?.skill.program ? t('gallery.addsProgram') : '',
+    hosts.length ? t('gallery.addsNetwork').replace('{hosts}', hosts.join(', ')) : '',
+    asking?.skill.spend ? t('work.spends') : '',
+  ].filter(Boolean).join(' ');
   const dialog = (
     <ConfirmDialog open={asking != null}
       title={t(unofficial ? 'gallery.unofficialTitle' : 'gallery.scriptsConsentTitle').replace('{maker}', asking ? makerOf(asking.skill) : '')}
@@ -543,7 +570,8 @@ export function useScriptsConsent() {
       confirmLabel={t('gallery.scriptsConsentGo')}
       onCancel={() => setAsking(null)} onConfirm={() => { const go = asking?.go; setAsking(null); go?.(); }} />
   );
-  return { ask, dialog };
+  /* `told`: a notice at the window's foot (installed: where it now is, with the way to it) */
+  return { ask, dialog: <>{dialog}<Toast toast={toast.current} /></>, told: toast.show };
 }
 
 /** Where an index is, as a person reads it: its host, or the file's name. */
