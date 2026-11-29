@@ -73,7 +73,7 @@ test('chat audio uses Studio file URLs: playback, ranges, large files and projec
     const errors = [], mediaRequests = [];
     page.on('popup', () => { popups++; }); page.on('pageerror', error => errors.push(error.message));
     page.on('request', req => { if (new URL(req.url()).pathname.endsWith('.wav')) mediaRequests.push(req.url()); });
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/markdown-audio`);
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/markdown-audio`, { timeout: 30_000 });
     await page.waitForFunction(() => window.audioFolder);
     assert.equal(await page.evaluate(() => window.audioFolder), folder, 'the real project API supplies the folder');
     await page.getByRole('button', { name: 'Voice A', exact: true }).click();

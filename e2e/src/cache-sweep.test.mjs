@@ -37,23 +37,23 @@ test('a use is written beside the copy, with what it is a copy of, at most once 
     markUsed(copy, { file: '/footage/a.mov', size: 7 }, NOW);
     assert.equal(signature(copy), before, 'the copy is not touched');
     assert.deepEqual(JSON.parse(readFileSync(`${copy}${USED}`, 'utf8')), { file: '/footage/a.mov', size: 7 });
-    assert.equal(statSync(`${copy}${USED}`).mtimeMs, NOW);
+    assert.equal(Math.round(statSync(`${copy}${USED}`).mtimeMs), NOW);
 
     /* asked again and again while its video plays: nothing is written */
     let asked = 0;
     markUsed(copy, () => { asked += 1; return { file: '/footage/b.mov' }; }, NOW + 10 * 60_000);
     assert.equal(asked, 0);
-    assert.equal(statSync(`${copy}${USED}`).mtimeMs, NOW);
+    assert.equal(Math.round(statSync(`${copy}${USED}`).mtimeMs), NOW);
 
     /* an hour on it is, with what it is a copy of now */
     markUsed(copy, () => ({ file: '/footage/b.mov' }), NOW + 2 * HOUR);
     assert.deepEqual(JSON.parse(readFileSync(`${copy}${USED}`, 'utf8')), { file: '/footage/b.mov' });
-    assert.equal(statSync(`${copy}${USED}`).mtimeMs, NOW + 2 * HOUR);
+    assert.equal(Math.round(statSync(`${copy}${USED}`).mtimeMs), NOW + 2 * HOUR);
 
     /* a use that does not know the source keeps what is written of it */
     markUsed(copy, null, NOW + 4 * HOUR);
     assert.deepEqual(JSON.parse(readFileSync(`${copy}${USED}`, 'utf8')), { file: '/footage/b.mov' });
-    assert.equal(statSync(`${copy}${USED}`).mtimeMs, NOW + 4 * HOUR);
+    assert.equal(Math.round(statSync(`${copy}${USED}`).mtimeMs), NOW + 4 * HOUR);
     assert.equal(signature(copy), before);
 
     /* one that knows nothing of a copy never said before says its use alone */
@@ -136,7 +136,7 @@ test('a copy from before copies said their use is counted from the day it is fir
     const copy = put(dir, 'aaaa.mp4', 100, 400 * DAY);
     assert.deepEqual(await sweep(dir), { files: 0, bytes: 0 });
     assert.equal(readFileSync(`${copy}${USED}`, 'utf8'), '');
-    assert.equal(statSync(`${copy}${USED}`).mtimeMs, NOW);
+    assert.equal(Math.round(statSync(`${copy}${USED}`).mtimeMs), NOW);
     assert.deepEqual(await sweep(dir, UNUSED_MS - DAY), { files: 0, bytes: 0 });
     assert.deepEqual(await sweep(dir, UNUSED_MS + DAY), { files: 1, bytes: 100 });
     assert.deepEqual(names(dir), []);
@@ -183,7 +183,7 @@ test('a folder is swept once a day, whichever process asks; one that is not ther
     assert.equal(existsSync(join(dir, 'aaaa.mp4')), true);
     /* a day after that sweep it is this one's turn, and then not again that day */
     assert.deepEqual(await sweepCopies(dir, KEPT, { now: NOW + DAY }), { files: 1, bytes: 100 });
-    assert.equal(statSync(join(dir, '.swept')).mtimeMs, NOW + DAY);
+    assert.equal(Math.round(statSync(join(dir, '.swept')).mtimeMs), NOW + DAY);
     used(dir, 'bbbb.mp4', UNUSED_MS + DAY);
     assert.deepEqual(await sweepCopies(dir, KEPT, { now: NOW + DAY + HOUR }), { files: 0, bytes: 0 });
     assert.deepEqual(await sweepCopies(dir, KEPT, { now: NOW + 2 * DAY + HOUR }), { files: 1, bytes: 100 });

@@ -39,10 +39,10 @@ test('an action is read as its manifest declares it, and one not as it must be i
     loud: { title: 'x', description: 'x', effects: 'shout', run: 'x.mjs' },
   }, 'demo', '/p/demo');
   assert.deepEqual(read.map((a) => [a.id, a.effects, a.args, a.run, a.command ?? null, a.default ?? null]), [
-    ['demo.add', 'write', ['files'], { file: '/p/demo/add.mjs', export: 'add' }, 'put', null],
-    ['demo.look', 'read', [], { file: '/p/demo/look.mjs', export: 'default' }, null, true],
+    ['demo.add', 'write', ['files'], { file: join('/p/demo', 'add.mjs'), export: 'add' }, 'put', null],
+    ['demo.look', 'read', [], { file: join('/p/demo', 'look.mjs'), export: 'default' }, null, true],
     /* a word of OpenFilm's own is never an action's */
-    ['demo.open', 'read', [], { file: '/p/demo/x.mjs', export: 'default' }, null, null],
+    ['demo.open', 'read', [], { file: join('/p/demo', 'x.mjs'), export: 'default' }, null, null],
   ]);
   assert.deepEqual(read[1].input, { type: 'object', properties: {}, additionalProperties: false });
 });
@@ -128,7 +128,7 @@ test('as a command: Cut\'s add puts files in the film, the film\'s look says whe
     assert.match(cli(['get', '--help'], { cwd: film, home }).stdout, /^openfilm get \[what\]/);
     const look = cli(['look', '1', '--count', '2'], { cwd: film, home });
     assert.equal(look.status, 0, look.stderr);
-    assert.match(look.stdout, /→ \.openfilm\/cache\/look\//);
+    assert.match(look.stdout, /→ \.openfilm[\\/]cache[\\/]look[\\/]/);
     assert.equal(cli(['look', '--count', '0'], { cwd: film, home }).status, 2, 'out of its range: a wrong command');
     /* `openfilm actions` lists them; with every plugin off, the film's words say whose they are */
     assert.match(cli(['actions'], { cwd: film, home }).stdout, /openfilm cut add +Put into the film {2}\[write\]/);

@@ -7,7 +7,7 @@ import { nodeRuntime, onDisk } from './node-runtime.mjs';
 
 test("the installed app's Node programs run on the Node it brings, never on the app run as Node", () => {
   assert.deepEqual(nodeRuntime({ electron: true, packaged: true, platform: 'darwin', resources: '/Applications/OpenFilm.app/Contents/Resources' }),
-    { command: '/Applications/OpenFilm.app/Contents/Resources/runtime/node/node', env: {} });
+    { command: join('/Applications/OpenFilm.app/Contents/Resources', 'runtime', 'node', 'node'), env: {} });
   assert.deepEqual(nodeRuntime({ electron: true, packaged: true, platform: 'win32', resources: join('C:', 'OpenFilm', 'resources') }),
     { command: join('C:', 'OpenFilm', 'resources', 'runtime', 'node', 'node.exe'), env: {} });
 });
