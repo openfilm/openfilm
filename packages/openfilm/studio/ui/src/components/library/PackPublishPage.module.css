@@ -1,0 +1,57 @@
+/* Publishing a pack (library/PackPublishPage): its bar and settings panel are the article page's
+   (ArticleWritePage.module.css); these are its column, its head, its sections, its things named in place, the way to
+   add files, and what is said once it is sent. */
+
+.column { width: 100%; max-width: 980px; margin: 0 auto; padding: 32px 40px 160px; display: flex; flex-direction: column; gap: 22px; }
+@container (max-width: 760px) { .column { padding: 20px 18px 120px; } }
+
+.head { display: flex; flex-direction: column; min-width: 0; }
+.count { align-self: flex-end; margin-top: 2px; color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.count[data-short] { color: var(--warn, #ff8a4c); }
+.warn { margin: 0; color: var(--warn, #ff8a4c); font-size: 13px; line-height: 1.5; }
+.muted { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-faint); font-size: 13px; }
+.hint { margin: -6px 0 0; color: var(--text-faint); font-size: 12.5px; line-height: 1.55; }
+.license { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
+
+/* its sections, as its page's chips; one made in place */
+.parts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.parts button, .parts input { height: 34px; border-radius: 9px; font-size: 13px; }
+.parts button { display: inline-flex; align-items: center; gap: 7px; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.parts button:hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.parts button[aria-selected='true'] { border-color: color-mix(in srgb, var(--text) 32%, transparent); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.parts button small { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.parts .newPart { border-style: dashed; color: var(--text-muted); }
+.parts input { width: 140px; padding: 0 11px; border: 1px solid var(--accent); background: var(--bg-field); color: var(--text); outline: none; }
+
+/* its things: a grid as its page shows them, each named under its picture */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; padding: 4px; border-radius: 14px; transition: background .15s ease, box-shadow .15s ease; }
+.grid.square { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.grid.over { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.thing { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.thing[data-left] .picture { opacity: .42; }
+.picture { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: var(--bg-field); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); }
+.square .picture { aspect-ratio: 1; background: repeating-conic-gradient(color-mix(in srgb, var(--text) 7%, var(--bg-field)) 0 25%, var(--bg-field) 0 50%) 0 0 / 14px 14px; }
+.picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.square .picture img { padding: 10px; object-fit: contain; }
+.sound { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); }
+.coverMark, .leftMark { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.coverMark { background: var(--accent); color: var(--on-accent, #062326); }
+.leftMark { background: rgb(0 0 0 / .62); color: #fff; }
+.problem { position: absolute; inset: auto 6px 6px 6px; display: flex; align-items: flex-start; gap: 5px; padding: 5px 7px; border-radius: 8px; background: rgb(0 0 0 / .72); color: #ffb48a; font-size: 11.5px; line-height: 1.35; }
+.problem svg { flex: none; margin-top: 1px; }
+.more { position: absolute; right: 6px; top: 6px; display: grid; width: 26px; height: 26px; place-items: center; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; opacity: 0; transition: opacity .15s ease; }
+.thing:hover .more, .more:focus-visible { opacity: 1; }
+.thing input { height: 30px; min-width: 0; padding: 0 9px; border: 1px solid transparent; border-radius: 8px; background: var(--bg-field); color: var(--text); font: inherit; font-size: 12.5px; outline: none; }
+.thing input:focus { border-color: var(--accent); }
+.thing input[data-empty] { border-color: color-mix(in srgb, var(--warn, #ff8a4c) 70%, transparent); }
+.thing input:disabled { opacity: .55; }
+.add { display: flex; aspect-ratio: 16 / 9; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 2px dashed color-mix(in srgb, var(--text) 18%, transparent); border-radius: 10px; color: var(--text-muted); font-size: 12.5px; text-align: center; transition: border-color .15s ease, color .15s ease; }
+.square .add { aspect-ratio: 1; }
+.add:hover { border-color: color-mix(in srgb, var(--text) 34%, transparent); color: var(--text); }
+
+/* sent: what happens next */
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised, var(--bg-app))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent); color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
+.banner b { color: var(--text); font-weight: 650; }
+.banner span { flex: 1; min-width: 220px; }
+.banner button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; white-space: nowrap; }
+.banner button:hover { background: var(--bg-hover); }

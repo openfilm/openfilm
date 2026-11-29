@@ -398,6 +398,31 @@ test('a pack of one\'s own shared whole: each folder in it a part (a tab over wh
   assert.deepEqual(again.items.filter((it) => it.shared).map((it) => [it.path, it.shared]), [['saved/Rain/Night/puddle-night.png', 'puddle-night'], ['saved/Rain/水洼.png', 'puddle']]);
 });
 
+test('a pack\'s cover is the picture its maker chose, else its first video\'s poster; what it is in the Community is said', async (t) => {
+  const { lib } = fixture(t);
+  let asked = [];
+  const cloud = service({ 'POST /v1/community/submissions': (call) => { asked.push(call.body); return { submission: { id: 'sub-3', state: 'uploading', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' }, uploads: [] }; },
+    'POST /v1/community/submissions/sub-3/commit': { submission: { id: 'sub-3', state: 'approved', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' } } });
+  const share = (pack, more = {}) => startShare(lib, {
+    language: 'en', agreed: true, ...more,
+    items: [
+      { path: 'saved/Rain/Rain Window.mp4', name: 'window', title: 'Rain window', about: 'Rain running down a window.', source: { kind: 'own' } },
+      { path: 'saved/Rain/水洼.png', name: 'puddle', title: 'Puddle', about: 'A puddle with the sky in it.', source: { kind: 'own' } },
+    ],
+    pack,
+  }, { fetch: cloud.get });
+  await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/水洼.png' }, { category: 'sticker' })).job);
+  const [chosen] = asked;
+  assert.notEqual(chosen.pack.cover.sha256, chosen.items[0].poster.sha256, 'the picture chosen, not the video\'s poster');
+  assert.equal(chosen.category, 'sticker');
+  assert.ok(!('coverPath' in chosen) && !('cover' in chosen.items[1]));
+  /* a cover that is none of its things, and a kind that is none of the Community's: as if not said */
+  asked = [];
+  await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/drip.wav' }, { category: 'poster' })).job);
+  assert.equal(asked[0].pack.cover.sha256, asked[0].items[0].poster.sha256);
+  assert.ok(!('category' in asked[0]));
+});
+
 test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 with its Markdown; one refused before anything is sent', async (t) => {
   const { lib } = fixture(t);
   const png = readFileSync(join(lib, 'Rain', '水洼.png'));

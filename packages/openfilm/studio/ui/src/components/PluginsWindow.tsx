@@ -115,10 +115,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     /* the person's own pages are not places of the Community: their bar is the way down from their profile alone, as
        the projects' and the library's bars are, with no search and no Publish over them (the page has its own). The
        creator studio is entered from the profile, so it hangs under it: 个人主页 › 创作者中心 › 作品 › a work */
-    const own = line === 'me' || line === 'studio' || line === 'publish' || line === 'write' || line.startsWith('film-publish:') || line.startsWith('code-publish:') ? t('communityHome.profile') : null;
+    const own = line === 'me' || line === 'studio' || line === 'publish' || line === 'write' || line.startsWith('film-publish:') || line.startsWith('code-publish:') || line.startsWith('pack-publish:') ? t('communityHome.profile') : null;
     const studioWay = line === 'write' ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('works.choose_lesson') }]
       : line.startsWith('film-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('works.choose_film') }]
       : line.startsWith('code-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titleCode') }]
+      : line.startsWith('pack-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titlePack') }]
       : line === 'studio' || line === 'publish' ? [
       { label: t('studio.title'), onPick: () => showPluginsLine('studio') },
       ...(line === 'publish' ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }]

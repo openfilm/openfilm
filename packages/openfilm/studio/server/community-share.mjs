@@ -576,7 +576,11 @@ function readRequest(/** @type {unknown} */ raw) {
   }
   /* what changed, when it is shared again */
   const notes = text(r.notes, 1, 500);
-  return { language: /** @type {string} */ (r.language), items, pack, ...(notes ? { notes } : {}) };
+  /* the picture its maker chose for its cover: one of its own pictures or videos (none: its first, as before) */
+  const coverPath = pack && typeof r.pack?.cover === 'string' && items.some((it) => it.path === r.pack.cover) ? r.pack.cover : null;
+  /* what it is in the Community: pictures and videos, stickers, music or sounds (sent for the service to list it so) */
+  const category = typeof r.category === 'string' && ['media', 'sticker', 'music', 'sound'].includes(r.category) ? r.category : null;
+  return { language: /** @type {string} */ (r.language), items, pack, ...(notes ? { notes } : {}), ...(coverPath ? { coverPath } : {}), ...(category ? { category } : {}) };
 }
 
 /* how long a file waits before its next try: a connection dropping for half a minute (a network changing, a laptop
@@ -639,10 +643,12 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
       const { path: _path, keywords, part: _part, ...words } = it;
       items.push({ ...words, ...(keywords.length ? { keywords } : {}), media: facts.media, ext: facts.ext, durationMs: facts.durationMs, file: { bytes: facts.bytes, sha256 }, ...(poster ? { poster } : {}), abs });
     }
-    /* a pack's cover: its first video's poster, else its first picture, small; none for sound alone */
+    /* a pack's cover: the picture or video its maker chose, else its first video's poster, else its first picture, small;
+       none for sound alone */
     let cover;
     if (asked.pack) {
-      const first = items.find((it) => it.poster) ?? items.find((it) => it.media === 'image');
+      const chosen = asked.coverPath ? items[asked.items.findIndex((it) => it.path === asked.coverPath)] : undefined;
+      const first = (chosen && (chosen.poster || chosen.media === 'image') ? chosen : undefined) ?? items.find((it) => it.poster) ?? items.find((it) => it.media === 'image');
       if (first?.poster) cover = first.poster;
       else if (first) {
         const jpeg = await pictureOf(first.abs, 'image', 0);
@@ -655,6 +661,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
       items: items.map(({ abs: _abs, ...it }) => it),
       ...(asked.pack ? { pack: { ...asked.pack, ...(cover ? { cover } : {}) } } : {}),
       ...(asked.notes ? { notes: asked.notes } : {}),
+      ...(asked.category ? { category: asked.category } : {}),
     };
     const made = await ask('POST', '/v1/community/submissions', { key, body, fetch: get, timeoutMs: 60_000 });
     job.submission = made.submission;

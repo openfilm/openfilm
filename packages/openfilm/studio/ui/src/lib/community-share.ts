@@ -35,9 +35,12 @@ export interface ShareRequest {
   language: string;
   agreed: true;
   items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string }[];
-  pack?: { name: string; title: string; about: string };
+  /** `cover`: one of its items' paths, the picture its cover is drawn from (none: its first picture or video) */
+  pack?: { name: string; title: string; about: string; cover?: string };
   /** what changed, when it is shared again */
   notes?: string;
+  /** what it is in the Community: pictures and videos (media), stickers, music or sounds */
+  category?: string;
 }
 export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn';
 export interface Submission {
@@ -145,9 +148,20 @@ const tell = () => { for (const fn of listeners) fn(); };
 /** Share these library files (or the files of this folder): opens the Community window's Publish page on them. */
 export function askShare(paths: string[]) {
   if (!requireAccount('publish', () => askShare(paths))) return;
-  asked = paths.length ? { paths } : null;
-  tell();
-  openPlugins({ line: 'publish' });
+  if (!paths.length) return;
+  /* a pack (a folder of one's own) or files of the library: published on a page of its own (library/PackPublishPage) */
+  openPlugins({ line: packPublishLine(paths) });
+}
+
+/** The Community's place a pack is published on (library/PackPublishPage): the library's paths it shares, said in it. */
+export const packPublishLine = (paths: readonly string[]) => `pack-publish:${encodeURIComponent(JSON.stringify(paths))}`;
+/** The paths a pack's publish place shares (null: not one). */
+export function packPublishPaths(line: string): string[] | null {
+  if (!line.startsWith('pack-publish:')) return null;
+  try {
+    const paths = JSON.parse(decodeURIComponent(line.slice('pack-publish:'.length))) as unknown;
+    return Array.isArray(paths) && paths.length && paths.every((p) => typeof p === 'string') ? paths as string[] : null;
+  } catch { return null; }
 }
 
 /** Share this project as a film: its own Publish page in the Community window (library/FilmPublishPage). */
