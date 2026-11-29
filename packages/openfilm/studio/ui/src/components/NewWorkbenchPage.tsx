@@ -3,7 +3,7 @@
  * the editors under it as cards to open; one not here is looked for in the Community.
  */
 import * as React from 'react';
-import { Clapperboard, Globe, MoreHorizontal, Search } from 'lucide-react';
+import { Blocks, ChevronDown, ChevronRight, Clapperboard, Globe, MoreHorizontal, Search } from 'lucide-react';
 import { useT } from '@/i18n';
 import { HOST_PANEL_WIDTH, studioHost, workspaceOrigin } from '@/lib/host';
 import { setWorkbenchOrder, setWorkbenchStart, useWorkbenchOrder, useWorkbenchStart, type Plugin } from '@/lib/plugins';
@@ -53,7 +53,9 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
   const searchLabel = t(browser ? 'canvas.newTabSearchUrl' : 'canvas.newTabSearch');
   const editors = frame.benchPlugins.filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
     || plugin.workbench!.toLocaleLowerCase().includes(needle));
-  const community = () => openPlugins({ line: 'plugins', ...(needle ? { query: query.trim() } : {}) });
+  /* the Community's editors (its plugins, at the editors); with words typed, the Community searched for them */
+  const editorsInCommunity = () => openPlugins({ line: 'plugins', sub: 'editors' });
+  const community = () => (needle ? openPlugins({ line: 'plugins', query: query.trim() }) : editorsInCommunity());
   const visit = () => {
     if (!browser || !address) return;
     frame.pickNewWorkbench('browser');
@@ -87,7 +89,7 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
           </label>
           <div className="mb-3 mt-12 flex h-7 items-center justify-between">
             <h2 id={titleId} className="text-[15px] font-normal text-[var(--text-muted)]">{t('canvas.newTabOpen')}</h2>
-            <EditorPreferences plugins={frame.benchPlugins} onCommunity={community} onError={frame.toast.showError} />
+            <EditorPreferences plugins={frame.benchPlugins} onCommunity={editorsInCommunity} onError={frame.toast.showError} />
           </div>
           {address ? (
             <button type="button" data-new-workbench-url onClick={visit}
@@ -135,6 +137,10 @@ function EditorPreferences({ plugins, onCommunity, onError }: {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const panelId = React.useId();
   const label = t('canvas.newTabPreferences');
+  /* the editor a project opens on (none chosen: chosen for it) */
+  const startValue = plugins.some(plugin => plugin.workbench === preferred) ? preferred! : '';
+  const startPlugin = plugins.find(plugin => plugin.workbench === startValue);
+  const startTitle = startPlugin ? words(startPlugin).title : t('canvas.newTabStartupAutomatic');
   const save = async (update: Promise<boolean>) => {
     setSaving(true);
     if (!(await update)) onError(t('canvas.newTabSaveFailed'));
@@ -157,24 +163,37 @@ function EditorPreferences({ plugins, onCommunity, onError }: {
         className="-mr-1.5 grid h-7 w-7 place-items-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
         <MoreHorizontal size={18} aria-hidden />
       </button>}>
-      <div id={panelId} role="dialog" aria-label={label}
-        className="of-menu max-h-[var(--popover-max-h)] w-[270px] max-w-[calc(100vw-24px)] overflow-y-auto px-3 py-2.5">
-        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
-          {t('canvas.newTabStartup')}
-          <select autoFocus value={plugins.some(plugin => plugin.workbench === preferred) ? preferred! : ''}
+      {/* opened, the card has the focus (none of its lines lit until the keyboard moves to one) */}
+      <div id={panelId} role="dialog" aria-label={label} data-editor-preferences="" tabIndex={-1} autoFocus
+        className="of-menu max-h-[var(--popover-max-h)] w-[248px] max-w-[calc(100vw-24px)] overflow-y-auto outline-none">
+        {/* which editor a project opens on: a line of the menu, what is chosen at its right; the system's own list to
+            choose from lies over the whole line */}
+        <label className="of-menu-item relative cursor-pointer has-[select:focus-visible]:bg-[var(--menu-hover)]" data-editor-start="">
+          <span className="min-w-0 flex-1 truncate">{t('canvas.newTabStartup')}</span>
+          <span className="of-menu-hint flex items-center gap-0.5">{startTitle}<ChevronDown size={14} aria-hidden /></span>
+          <select value={startValue} aria-label={t('canvas.newTabStartup')}
             disabled={saving} onChange={event => void save(setWorkbenchStart(event.target.value || null))}
-            className="h-8 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-field)] px-2 text-[13px] text-[var(--text)]">
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
             <option value="">{t('canvas.newTabStartupAutomatic')}</option>
             {plugins.map(plugin => <option key={plugin.id} value={plugin.workbench}>{words(plugin).title}</option>)}
           </select>
         </label>
-        <div className="mt-3 text-[13px] font-medium">{t('canvas.newTabOrder')}</div>
-        <ReorderList items={draft ?? plugins} onChange={setDraft} onCommit={reorder} label={t('canvas.newTabOrder')}
+        <div className="of-menu-sep" />
+        {/* their order: each a line with its mark, dragged whole (its grip at the right: ↑ ↓ with the keyboard) */}
+        <div className="of-menu-header">{t('canvas.newTabOrder')}</div>
+        <ReorderList variant="menu" items={draft ?? plugins} onChange={setDraft} onCommit={reorder} label={t('canvas.newTabOrder')}
           dragLabel={plugin => t('canvas.newTabDrag').replace('{name}', words(plugin).title)} disabled={saving}>
-          {plugin => <span className="min-w-0 truncate text-[13px]">{words(plugin).title}</span>}
+          {plugin => {
+            const Icon = PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard;
+            return <><span className="of-menu-icon"><Icon aria-hidden /></span><span className="min-w-0 flex-1 truncate">{words(plugin).title}</span></>;
+          }}
         </ReorderList>
-        <button type="button" className="of-menu-item mt-1 text-left" onClick={() => { setOpen(false); onCommunity(); }}>
-          {t('canvas.newTabMore')}
+        <div className="of-menu-sep" />
+        {/* more of them: the Community's plugins, at its editors */}
+        <button type="button" className="of-menu-item" data-new-workbench-more-editors="" onClick={() => { setOpen(false); onCommunity(); }}>
+          <span className="of-menu-icon"><Blocks aria-hidden /></span>
+          <span className="min-w-0 flex-1 truncate">{t('canvas.newTabMore')}</span>
+          <ChevronRight aria-hidden />
         </button>
       </div>
     </Popover>
