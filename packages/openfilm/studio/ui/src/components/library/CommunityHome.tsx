@@ -1,7 +1,7 @@
 /** The Community home, tutorials and creator profiles. */
 import * as React from 'react';
 import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Boxes, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Newspaper, Paintbrush, Pause, Play, Plus, Puzzle, Shapes, Share2, Sparkles, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
-import { WEBSITE, contactId, linkWords, platformById, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
+import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
@@ -451,8 +451,8 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
      page has neither */
   saved?: CreatorResource[]; liked?: CreatorResource[];
   profile: MakerProfile | null;
-  /** whether the name has an account in the Community (null: not known yet, its page being read or not reached): one
-     with none (a GitHub author's) is followed on GitHub; any other has Follow, before its page is read */
+  /** whether the name has an account in the Community (null: not known yet, its page being read or not reached, Follow
+     shown): one with none is no one, its page saying the account does not exist */
   account?: boolean | null;
   own: boolean;
   /** whether the person is signed in to OpenFilm (following needs it) */
@@ -526,6 +526,30 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
       <Ellipsis size={18} aria-hidden />
     </button>
   );
+  /* a name with no account in the Community is no one: everything there is an account's (River: "现在我们一切都需要账号的"),
+     so its page says the account does not exist, as X's does, with the way back; OpenFilm's own always is */
+  if (account === false && !official && !own) {
+    return (
+      <div className={styles.page} data-community-scroll="" data-creator-page={name} data-creator-missing="">
+        <div className={styles.profile}>
+          <div className={styles.profileTop}>
+            <div className={styles.profileBand} style={{ background: 'var(--bg-field)' }} aria-hidden />
+            <div className={styles.profileBar}>
+              <span className={styles.profilePicture}><span className={styles.profileBlank}><UserRound size={44} aria-hidden /></span></span>
+            </div>
+          </div>
+          <header className={styles.profileWho}>
+            <h1 className={styles.makerName}>@{name}</h1>
+            <p className={styles.makerBio}>{t('communityHome.noAccountTitle')}</p>
+            <p className={styles.profileHandle}>{t('communityHome.noAccountNote')}</p>
+            <div className={`${styles.makerActions} mt-4`}>
+              <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('featured')} data-creator-missing-back="">{t('communityHome.pageFailedBack')}</button>
+            </div>
+          </header>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={styles.page} data-community-scroll="" data-creator-page={name}>
       <div className={styles.profile}>
@@ -542,8 +566,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
             <span className={styles.profilePicture}>
               <MakerPicture name={name} size={128} avatar={profile?.avatar ?? null} fallback={<MakerMark name={name} size={128} />} />
             </span>
-            {/* at once, not once their page is read: one's own page its Edit and studio; another's Follow, a name the
-                Community has no account for (a GitHub author's) followed on GitHub */}
+            {/* at once, not once their page is read: one's own page its Edit and studio; another's Follow */}
             <div className={styles.makerActions}>
               {profile || official ? more : null}
               {own ? (profile ? (
@@ -551,11 +574,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
                   <button type="button" className={styles.makerEdit} disabled={editing !== null} onClick={() => setEditing('profile')} data-creator-edit>{t('communityHome.editProfile')}</button>
                   <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('studio')} data-creator-studio>{t('studio.title')}</button>
                 </>
-              ) : null) : account === false && !official ? (
-                <a className={styles.makerEdit} href={`https://github.com/${name}`} target="_blank" rel="noreferrer" data-creator-github-follow="">
-                  <SocialMark platform={platformById('github')} size={16} />{t('communityHome.followOnGitHub')}
-                </a>
-              ) : (
+              ) : null) : (
                 <button type="button" className={following ? styles.makerFollowing : styles.makerFollow} disabled={busy} onClick={follow} data-creator-follow={following ? 'on' : 'off'}>
                   {following ? <><span className={styles.followOn}>{t('communityHome.following')}</span><span className={styles.followOff}>{t('studio.unfollow')}</span></> : t('communityHome.follow')}
                 </button>
@@ -566,7 +585,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
         <header className={styles.profileWho} aria-label={shownName}>
           <h1 className={styles.makerName}>{shownName}{official ? <VerifiedTick size={22} className={styles.makerTick} /> : null}</h1>
           <p className={styles.profileHandle}>
-            {profile || official || account !== false ? <span data-creator-handle>@{profile?.name ?? name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
+            <span data-creator-handle>@{profile?.name ?? name}</span>
             {profile?.pronouns ? <span>{profile.pronouns}</span> : null}
           </p>
           {bio ? <p className={styles.profileBio} data-creator-bio="">{bio}</p> : own && profile ? (
