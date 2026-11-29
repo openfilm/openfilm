@@ -9,10 +9,15 @@
  *
  * The draft is kept on this computer as it is written; its pictures, clips and sounds are kept by Studio until it
  * is shared (`pictures/<sha256>.<ext>`, as the Community names them).
+ *
+ * An article is written in one language (its own, chosen in Settings) and may come in others its author writes too,
+ * as the Community keeps them (`translations`): a tab each over its head, the original first, Add a language after
+ * them. Each has its title and line, and its blocks when written (readers in that language read the original's
+ * otherwise); its pictures are all of theirs together.
  */
 import * as React from 'react';
-import { Check, ChevronDown, Eye, FileUp, ImagePlus, Loader2, PenLine, Settings2, Trash2, Upload, X } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { Check, ChevronDown, Eye, FileUp, ImagePlus, Loader2, PenLine, Plus, Settings2, Trash2, Upload, X } from 'lucide-react';
+import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { makerName } from '@/lib/library';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -45,8 +50,16 @@ interface ArticleDraft {
   /** the default cover it is (lib/article-covers), when it is one */
   coverStyle?: string | null;
   blocks: DocBlock[];
+  /** the language it is written in (none yet: the person's own) */
+  language?: string | null;
+  /** the same article in other languages its author writes, by language */
+  versions?: Record<string, ArticleVersion>;
 }
+/** The article in another language: its title, its line, its blocks (none: its readers there read the original's). */
+interface ArticleVersion { title: string; about: string; blocks: DocBlock[] }
 const EMPTY: ArticleDraft = { name: null, title: '', about: '', type: 'tutorial', tags: '', license: 'CC0-1.0', cover: null, coverStyle: null, blocks: [] };
+/* a language by its own name */
+const nameOf = (code: string) => LANGUAGES.find((l) => l.code === code)?.name ?? code;
 
 /* the draft, kept on this computer until it is published, with no time limit: writing is only ever here (nothing of
    it reaches OpenFilm's service before Publish); the share drafts' place, kept a week, read once and let go */
@@ -109,6 +122,18 @@ export function ArticleWritePage() {
   React.useEffect(() => { const id = window.setTimeout(() => { keepDraft(w); setSavedAt(Date.now()); }, 400); return () => window.clearTimeout(id); }, [w]);
   const [preview, setPreview] = React.useState(false);
   const [panel, setPanel] = React.useState(false);
+  /* the language being written: its own (null), or one of its other versions */
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const [langMenu, setLangMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const writtenIn = w.language ?? language;
+  const versions = w.versions ?? {};
+  const at = editing && editing !== writtenIn && versions[editing] ? editing : null;
+  const cur: ArticleVersion = at ? versions[at]! : { title: w.title, about: w.about, blocks: w.blocks };
+  const setCur = (patch: Partial<ArticleVersion>) => (at ? setW((now) => ({ ...now, versions: { ...now.versions, [at]: { ...(now.versions?.[at] ?? cur), ...patch } } })) : set(patch));
+  const writeIn = (code: string | null) => { setEditing(code); setRound((n) => n + 1); };
+  const addLanguage = (code: string) => { setW((now) => ({ ...now, versions: { ...now.versions, [code]: { title: '', about: '', blocks: [] } } })); writeIn(code); };
+  const removeLanguage = (code: string) => { setW((now) => { const next = { ...now.versions }; delete next[code]; return { ...now, versions: next }; }); if (at === code) writeIn(null); };
+  const addable = LANGUAGES.map((l) => l.code as string).filter((c) => c !== writtenIn && !versions[c]);
   const [agreed, setAgreed] = React.useState(false);
   const [typeMenu, setTypeMenu] = React.useState<{ x: number; y: number } | null>(null);
   const [importing, setImporting] = React.useState(false);
@@ -176,7 +201,8 @@ export function ArticleWritePage() {
 
   /* what stops it from going out, each in a line */
   const body = React.useMemo(() => docToMarkdown(w.blocks), [w.blocks]);
-  const media = React.useMemo(() => mediaOf(w.blocks), [w.blocks]);
+  /* its pictures, clips and sounds: every language's together */
+  const media = React.useMemo(() => [...new Set([w.blocks, ...Object.values(versions).map((v) => v.blocks)].flatMap((blocks) => mediaOf(blocks)))], [w.blocks, versions]);
   const foreign = media.filter((m) => !MEDIA_PATH.test(m));
   const checks: Array<{ ok: boolean; text: string }> = [
     { ok: Boolean(you.who?.signedIn && me), text: t(you.who?.signedIn ? (me ? 'articleEditor.checkYou' : making ? 'articleEditor.checkMaking' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
@@ -184,6 +210,11 @@ export function ArticleWritePage() {
     { ok: w.about.trim().length >= 10, text: t('articleEditor.checkAbout') },
     { ok: body.length >= 50, text: t('articleEditor.checkBody') },
     { ok: !foreign.length, text: foreign.length ? t('articleEditor.checkForeign').replace('{n}', String(foreign.length)) : t('articleEditor.checkMedia').replace('{n}', String(media.length)) },
+    /* each other language: its title and line, its words (when written) long enough to be read */
+    ...Object.entries(versions).map(([code, v]) => {
+      const words = docToMarkdown(v.blocks);
+      return { ok: v.title.trim().length > 0 && v.about.trim().length >= 10 && (!words.trim() || words.length >= 50), text: t('articleEditor.checkVersion').replace('{lang}', nameOf(code)) };
+    }),
   ];
   const ready = checks.every((c) => c.ok);
 
@@ -195,11 +226,17 @@ export function ArticleWritePage() {
     const send = async () => {
       const cover = w.cover ?? `pictures/${(await tutorialsApi.keepPicture(await coverFile(own.id, own.seed))).id}.jpg`;
       const all = [...new Set([cover, ...media])];
+      /* the other languages: each its title and line, its words and blocks when written */
+      const translations = Object.fromEntries(Object.entries(versions).map(([code, v]) => {
+        const words = docToMarkdown(v.blocks);
+        return [code, { title: v.title.trim(), about: v.about.trim(), ...(words.trim() ? { body: words, doc: { v: 1, blocks: v.blocks } } : {}) }];
+      }));
       return tutorialsApi.share({
-        language, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body, type: w.type,
+        language: writtenIn, agreed: true, name, title: w.title.trim(), about: w.about.trim(), body, type: w.type,
         tags: w.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8), license: w.license,
         cover: MEDIA_PATH.exec(cover)![1]!, pictures: all.filter((p) => p !== cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
         doc: { v: 1, blocks: w.blocks },
+        ...(Object.keys(translations).length ? { translations } : {}),
       });
     };
     sharing.start(send(), () => {
@@ -247,24 +284,40 @@ export function ArticleWritePage() {
           {!w.cover && !preview ? (
             <button type="button" className={styles.addCover} onClick={() => putDefault(randomGradient())} disabled={coverBusy} data-cover-add="">{coverBusy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <ImagePlus size={14} aria-hidden />}{t('articleEditor.addCover')}</button>
           ) : null}
-          <header className={styles.head}>
+          {/* its languages: the original first, then the others its author writes, then the way to add one */}
+          {Object.keys(versions).length || !preview ? (
+            <div className={styles.langs} role="tablist" aria-label={t('articleEditor.languages')} data-article-languages="">
+              {[writtenIn, ...Object.keys(versions)].map((code) => (
+                <button key={code} type="button" role="tab" aria-selected={(at ?? writtenIn) === code} onClick={() => writeIn(code === writtenIn ? null : code)} data-article-language={code}>
+                  {nameOf(code)}{code === writtenIn ? <i>{t('articleEditor.original')}</i> : null}
+                </button>
+              ))}
+              {!preview && addable.length ? (
+                <button type="button" className={styles.langAdd} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setLangMenu({ x: r.left, y: r.bottom + 6 }); }} data-article-add-language="">
+                  <Plus size={13} aria-hidden />{t('articleEditor.addLanguage')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <header className={styles.head} lang={at ?? writtenIn}>
             <button type="button" className={styles.type} disabled={preview} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 6 }); }}>
               {typeName(w.type)}{preview ? null : <ChevronDown size={13} aria-hidden />}
             </button>
-            {preview ? <h1 className={styles.titleRead}>{w.title || t('articleEditor.untitled')}</h1>
-              : <Words className={styles.title} value={w.title} onChange={(title) => set({ title })} placeholder={t('articleEditor.untitled')} max={80} />}
-            {preview ? (w.about ? <p className={styles.aboutRead}>{w.about}</p> : null)
-              : <Words className={styles.about} value={w.about} onChange={(about) => set({ about })} placeholder={t('articleEditor.aboutPlaceholder')} max={300} />}
+            {preview ? <h1 className={styles.titleRead}>{cur.title || t('articleEditor.untitled')}</h1>
+              : <Words className={styles.title} value={cur.title} onChange={(title) => setCur({ title })} placeholder={t('articleEditor.untitled')} max={80} />}
+            {preview ? (cur.about ? <p className={styles.aboutRead}>{cur.about}</p> : null)
+              : <Words className={styles.about} value={cur.about} onChange={(about) => setCur({ about })} placeholder={t('articleEditor.aboutPlaceholder')} max={300} />}
             <div className={styles.byline}>
               {me ? <MakerPicture name={me} size={36} avatar={profile?.avatar ?? null} fallback={<MakerMark name={me} size={36} />} /> : <span className={styles.nobody} />}
               <span className={styles.who}><b>{shownName}</b>
-                <small>{t('articleEditor.draftLine').replace('{n}', String(Math.max(1, Math.round(plainText(w.blocks).length / (/^(zh|ja|ko)/.test(language) ? 450 : 1000)))))}</small></span>
+                <small>{t('articleEditor.draftLine').replace('{n}', String(Math.max(1, Math.round(plainText(cur.blocks).length / (/^(zh|ja|ko)/.test(at ?? writtenIn) ? 450 : 1000)))))}</small></span>
             </div>
           </header>
-          <div className={styles.blocks}>
+          {at && !cur.blocks.length && !preview ? <p className={styles.langNote}>{t('articleEditor.versionNoBody')}</p> : null}
+          <div className={styles.blocks} lang={at ?? writtenIn}>
             <React.Suspense fallback={<p className={styles.loading}>…</p>}>
-              <ArticleBlockEditor key={`${round}:${preview ? 'read' : 'edit'}`} initial={w.blocks} editable={!preview}
-                onChange={(blocks) => set({ blocks })} uploadFile={upload} resolveFileUrl={resolve} onEditor={(ed) => { editor.current = ed; }} />
+              <ArticleBlockEditor key={`${round}:${at ?? ''}:${preview ? 'read' : 'edit'}`} initial={cur.blocks} editable={!preview}
+                onChange={(blocks) => setCur({ blocks })} uploadFile={upload} resolveFileUrl={resolve} onEditor={(ed) => { editor.current = ed; }} />
             </React.Suspense>
           </div>
         </div>
@@ -283,6 +336,21 @@ export function ArticleWritePage() {
                   <button type="button" onClick={openCovers} data-cover-choose="">{t(w.cover ? 'articleEditor.changeCover' : 'articleEditor.coverChoose')}</button>
                 </div>
               </div></div>
+            <div className={styles.field}><span>{t('articleEditor.writtenIn')}</span>
+              <div className={styles.seg}>{LANGUAGES.filter((l) => l.code === writtenIn || !versions[l.code]).map((l) => (
+                <button key={l.code} type="button" aria-pressed={writtenIn === l.code} onClick={() => set({ language: l.code })} data-article-written-in={l.code}>{l.name}</button>
+              ))}</div></div>
+            <div className={styles.field}><span>{t('articleEditor.languages')}</span>
+              <ul className={styles.langList}>
+                {Object.entries(versions).map(([code, v]) => (
+                  <li key={code}>
+                    <button type="button" onClick={() => writeIn(code)}><b>{nameOf(code)}</b><small>{t(v.blocks.length ? 'articleEditor.versionBody' : 'articleEditor.versionWords')}</small></button>
+                    <button type="button" onClick={() => removeLanguage(code)} aria-label={t('articleEditor.removeLanguage')} title={t('articleEditor.removeLanguage')}><Trash2 size={14} aria-hidden /></button>
+                  </li>
+                ))}
+              </ul>
+              {addable.length ? <button type="button" className={styles.langMore} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setLangMenu({ x: r.left, y: r.bottom + 6 }); }}><Plus size={13} aria-hidden />{t('articleEditor.addLanguage')}</button> : null}
+              <p className={styles.hint}>{t('articleEditor.languagesNote')}</p></div>
             <label className={styles.field}><span>{t('articleEditor.tags')}</span>
               <input value={w.tags} onChange={(e) => set({ tags: e.target.value })} placeholder={t('articleEditor.tagsPlaceholder')} /></label>
             <div className={styles.field}><span>{t('articleEditor.license')}</span>
@@ -301,6 +369,10 @@ export function ArticleWritePage() {
       {coverAt ? (
         <CoverPicker anchor={coverAt} current={w.cover ? w.coverStyle ?? null : null} covered={Boolean(w.cover)} onClose={() => setCoverAt(null)}
           onPick={putDefault} onFile={(file) => keepCover(file, null)} onLink={coverFromLink} onRemove={() => set({ cover: null, coverStyle: null })} />
+      ) : null}
+      {langMenu ? (
+        <ContextMenu x={langMenu.x} y={langMenu.y} onClose={() => setLangMenu(null)}
+          items={addable.map((code) => ({ id: code, label: nameOf(code), onSelect: () => addLanguage(code) }))} />
       ) : null}
       {typeMenu ? (
         <ContextMenu x={typeMenu.x} y={typeMenu.y} onClose={() => setTypeMenu(null)}
