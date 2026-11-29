@@ -933,7 +933,7 @@ export async function keepTutorialMedia(body, { name, type }) {
       size += chunk.length;
       if (size > max) throw new HttpError(413, `At most ${Math.round(max / MIB)} MB.`, { code: 'too-big' });
       hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
+      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', () => resolve(undefined)));
     }
     await new Promise((resolve, reject) => out.end((/** @type {Error | undefined} */ e) => (e ? reject(e) : resolve(undefined))));
     if (!size) throw new HttpError(400, 'The file is empty.', { code: 'invalid' });
