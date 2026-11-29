@@ -1,4 +1,4 @@
-// A service a plugin someone made brings: its program makes what `openfilm get --via` asks, reaching the service
+// A service a plugin someone made brings (Studio with its plugins, as a person has it: the product's): its program makes what `openfilm get --via` asks, reaching the service
 // through Studio's door, which puts the person's key in and sends it to the service's own hosts alone; the program
 // never has the key, and the person's environment's keys are not in its environment.
 import { test, after } from 'node:test';
@@ -77,8 +77,8 @@ createServer(async (req, res) => {
 const film = join(process.env.OPENFILM_LIBRARY, 'Film');
 mkdirSync(film, { recursive: true });
 writeFileSync(join(film, 'film.html'), '<!doctype html><html><head></head><body></body></html>\n');
-const { setPluginRuns, setSkillOn } = await import('../../src/skills.mjs');
-const { startStudio } = await import('./server.mjs');
+const { setPluginRuns, setSkillOn } = await import('../../../packages/openfilm/src/skills.mjs');
+const { startStudio } = await import('../../../packages/openfilm/studio/server/server.mjs');
 
 test('a plugin\'s service makes media through the door: the key put in by Studio, for its own hosts only, never in its program', { skip: process.platform === 'win32', timeout: 90_000 }, async (t) => {
   const studio = await startStudio({ port: 0, openBrowser: () => {} });
