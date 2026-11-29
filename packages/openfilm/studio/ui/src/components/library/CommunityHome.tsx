@@ -584,7 +584,8 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
           <div className={styles.profileTabs}>
             <div role="tablist" aria-label={shownName} className={styles.profileTabList}>
               <button type="button" role="tab" aria-selected={at === 'all'} onClick={() => setTab('all')} data-creator-tab="all"><span data-label={t('communityHome.profileAll')}><b>{t('communityHome.profileAll')}</b></span></button>
-              {kinds.length > 1 ? kinds.map((k) => (
+              {/* its kinds, each a tab, even one alone (a maker with packs alone has 全部 and 素材) */}
+              {kinds.length ? kinds.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={at === k} onClick={() => setTab(k)} data-creator-tab={k}><span data-label={label(k)}><b>{label(k)}</b></span></button>
               )) : null}
             </div>

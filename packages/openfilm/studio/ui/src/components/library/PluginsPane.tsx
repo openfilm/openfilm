@@ -1225,13 +1225,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       return { key, label: t(title), count: list.length, cards: () => list };
     });
   };
-  /* the home's plugins: some of every kind, in turn (an editor, a connector, a provider, a model, then again) */
-  const someOfEach = (groups: ReadonlyArray<{ cards: () => React.ReactNode[] }>, n: number) => {
-    const lists = groups.map((group) => group.cards());
-    const out: React.ReactNode[] = [];
-    for (let i = 0; out.length < n && lists.some((list) => i < list.length); i++) for (const list of lists) if (i < list.length && out.length < n) out.push(list[i]);
-    return out;
-  };
 
   if (line === 'featured') {
     const packs = packsOf(null).filter(p => !p.lone);
@@ -1248,13 +1241,16 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const sortedSkills = featuredFirst(byInstalls(catalogSkills), skill => `skill:${skill.uid}`);
     const makers = creatorsOf();
     const allMakers = new Map((featured?.makers ?? []).map(name => [name, { name, count: 0 }]));
+    /* the home's plugins: editors alone, OpenFilm's then the Community's (the four kinds mixed read as nothing); every
+       kind is on the plugins page */
+    const homePlugins = pluginGroups(ownPlugins.filter(p => !p.soon)).find((g) => g.key === 'editors')?.cards().slice(0, 6) ?? [];
     for (const maker of makers) allMakers.set(maker.name, maker);
     return (
       <>
         {consent.dialog}
         <CommunityHome status={status} heroTiles={featuredFirst(tiles, tile => tile.key).slice(0, 10)}
           films={films.slice(0, 4).map(film => <ExampleTile key={film.id} example={film} kind={exampleKind(film.category)} />)}
-          plugins={someOfEach(pluginGroups(ownPlugins.filter(p => !p.soon)), 6)}
+          plugins={homePlugins}
           skills={sortedSkills.slice(0, 6).map(catalogCard)}
           assets={[...packList].sort((a, b) => Number(packIn(a)) - Number(packIn(b))).slice(0, 4).map(p => <PackCard key={p.id} pack={p} hands={hands} />)}
           makers={[...allMakers.values()]} />

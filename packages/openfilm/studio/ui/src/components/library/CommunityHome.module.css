@@ -23,6 +23,10 @@
 .browseTags { flex: 1 1 280px; flex-wrap: wrap; gap: 8px; }
 .browseTags button, .filmMenus :global(.side-page-menu-button) { height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; }
 .browseTags button[aria-selected='true'] { background: var(--bg-pressed); }
+/* a tab's name and how many it has: apart, the number quieter (as the assets' kinds read: 全部 1,224) */
+.browseTags button { display: inline-flex; align-items: center; gap: 6px; }
+.browseTags .searchTabCount { color: var(--text-faint); font-size: 12px; }
+.browseTags button[aria-selected='true'] .searchTabCount { color: var(--text-muted); }
 .filmMenus { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 /* one row of guides on the first page: four, two where the window is narrow */
 .gridTutorialsRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 14px; }
