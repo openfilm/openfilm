@@ -89,8 +89,6 @@
 .parts small { display: block; color: var(--text-faint); font-size: 12px; line-height: 1.45; }
 .partIcon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--bg-field); color: var(--text-muted); }
 .total { margin: 10px 0 0; color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.source { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--text-muted); font-size: 13px; }
-.source:hover { color: var(--text); }
 
 .comments { margin-top: 32px; }
 

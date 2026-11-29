@@ -12,7 +12,7 @@
  * What it does with the film (getting it, putting it in the chat) is its holder's (library/ExamplePage).
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, ExternalLink, Flag, FolderOpen, Heart, Link2, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Share, Workflow } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, Flag, FolderOpen, Heart, Link2, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Share, Workflow } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { shareApi } from '@/lib/community-share';
@@ -115,13 +115,13 @@ function FollowButton({ name, say }: { name: string; say: (text: string) => void
   );
 }
 
-/** What 做同款 gives: the parts it was shared with (the edit always), how many files and how large; or, for one in a repository, all of it. */
+/** What 做同款 gives: the parts it was shared with (the edit always), how many files and how large. */
 function FilmGets({ film, onRemix }: { film: FilmExample; onRemix: () => void }) {
   const t = useT();
   const language = useLanguage();
   const plugins = usePlugins();
   const filmShare = usePart('community.film');
-  const contents = film.shared ? film.contents : undefined;
+  const contents = film.contents;
   const mark = (id: string) => {
     const plugin = plugins.find((p) => p.id === (id === 'edit' ? 'cut' : id));
     if (plugin?.appIcon) return <WorkbenchMark plugin={plugin} size={34} />;
@@ -155,12 +155,11 @@ function FilmGets({ film, onRemix }: { film: FilmExample; onRemix: () => void })
         <ul className={styles.parts}>
           <li data-film-part="all">
             <span className={styles.partIcon}><FolderOpen size={17} aria-hidden /></span>
-            <span><b>{t('film.whole')}</b><small>{film.shared ? t('film.wholeShared') : t('film.wholeRepo')}</small></span>
+            <span><b>{t('film.whole')}</b><small>{t('film.wholeShared')}</small></span>
           </li>
         </ul>
       )}
       {total ? <p className={styles.total}>{total}</p> : null}
-      {!film.shared ? <a className={styles.source} href={film.url} target="_blank" rel="noreferrer"><ExternalLink size={13} aria-hidden />{t('gallery.viewSource')}</a> : null}
     </section>
   );
 }
@@ -300,7 +299,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const act = (run: () => Promise<void>) => { void run().catch((e: unknown) => toast.showError(said(e))); };
   const link = entry ? workUrl(entry) : film.url;
   const copyLink = () => { void navigator.clipboard?.writeText(link).then(() => toast.show(t('film.linkCopied')), () => {}); };
-  const reportable = Boolean(film.shared && entry && !own);
+  const reportable = Boolean(entry && !own);
   const remix = () => onRemix(film);
   const openMenu = (kind: 'ask' | 'share' | 'more', e: React.MouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -331,10 +330,9 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     { id: 'linkedin', label: 'LinkedIn', onSelect: out(`https://www.linkedin.com/sharing/share-offsite/?url=${u}`) },
   ] : menu?.kind === 'more' ? [
     ...(onUseKept ? views.map((v) => ({ id: `kept-${v.plugin}`, label: t('gallery.useKept').replace('{name}', v.title), icon: <Workflow size={16} aria-hidden />, onSelect: () => onUseKept(film, v) })) : []),
-    ...(!film.shared ? [{ id: 'source', label: t('gallery.viewSource'), icon: <ExternalLink size={16} aria-hidden />, onSelect: out(film.url) }] : []),
     ...(reportable ? [{ id: 'rule-more', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={16} aria-hidden />, onSelect: () => setReporting(true) }] : []),
   ] : [];
-  const hasMore = Boolean((onUseKept && views.length) || !film.shared || reportable);
+  const hasMore = Boolean((onUseKept && views.length) || reportable);
   const canAsk = Boolean(onReference || onExplain);
 
   const switcher = views.length ? (
@@ -363,7 +361,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     counts?.likes ? t('film.likes').replace('{n}', counts.likes.toLocaleString(language)) : null,
     counts?.comments ? t('film.comments').replace('{n}', counts.comments.toLocaleString(language)) : null,
   ].filter(Boolean);
-  const facts = [kind, length, film.shared ? 'CC BY 4.0' : null].filter(Boolean);
+  const facts = [kind, length, 'CC BY 4.0'].filter(Boolean);
 
   return (
     <div ref={scroller} className={styles.page} data-community-scroll="" data-film-page={film.id} data-community-example-page={film.id}>
