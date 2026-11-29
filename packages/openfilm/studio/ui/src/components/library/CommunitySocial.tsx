@@ -215,6 +215,9 @@ export function Composer({ onPost, placeholder, autoFocus = false, onCancel, onL
   );
 }
 
+/** The language some words read as, as the Community's translator guesses it: kana Japanese, hangul Korean, Han Chinese, Spanish by its marks, else English. */
+const readsAs = (text: string) => (/[\u3040-\u30ff]/.test(text) ? 'ja' : /[\uac00-\ud7af]/.test(text) ? 'ko' : /[\u4e00-\u9fff]/.test(text) ? 'zh' : /[ñáéíóúü¿¡]/i.test(text) ? 'es' : 'en');
+
 export function Comment({ comment, mine, entry, onRemove, onReply, locked = false }: {
   comment: CommunityComment; mine: boolean; entry: string; onRemove: (id: string) => Promise<void>; onReply: ((body: string) => Promise<boolean>) | null;
   /** not theirs to answer yet: Reply asks them to sign in, the answer's box open once they are */
@@ -223,7 +226,20 @@ export function Comment({ comment, mine, entry, onRemove, onReply, locked = fals
   const t = useT();
   const language = useLanguage();
   const [replying, setReplying] = React.useState(false);
+  /* said in another language than the reader's: put into theirs when they ask, the original a press away (it is not translated by itself) */
+  const [translated, setTranslated] = React.useState<{ text: string | null; shown: boolean; busy: boolean; failed: boolean }>({ text: null, shown: false, busy: false, failed: false });
   if (comment.removed) return <p className="text-[13px] italic text-[var(--text-faint)]" data-comment={comment.id}>{t('social.removed')}</p>;
+  const foreign = readsAs(comment.body) !== language.split('-')[0];
+  const translate = () => {
+    if (translated.text) { setTranslated((now) => ({ ...now, shown: !now.shown })); return; }
+    setTranslated((now) => ({ ...now, busy: true, failed: false }));
+    void commentsApi.translate([comment.body], language).then(([text]) => {
+      setTranslated(text && text !== comment.body ? { text, shown: true, busy: false, failed: false } : { text: null, shown: false, busy: false, failed: true });
+    }, (e: unknown) => {
+      setTranslated((now) => ({ ...now, busy: false }));
+      if (!askedToSignIn(e, 'comment', translate)) setTranslated((now) => ({ ...now, failed: true }));
+    });
+  };
   const who = comment.author;
   const toAuthor = () => showPluginsLine(`author:${who.name}`);
   return (
@@ -237,9 +253,12 @@ export function Comment({ comment, mine, entry, onRemove, onReply, locked = fals
           <span className="text-[var(--text-faint)]">@{who.name}</span>
           <span className="text-[var(--text-faint)]">· {ago(comment.createdAt, language)}</span>
         </p>
-        <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-[20px] text-[var(--text)]">{comment.body}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-[20px] text-[var(--text)]" data-comment-translated={translated.shown || undefined}>{translated.shown && translated.text ? translated.text : comment.body}</p>
+        {translated.shown && translated.text ? <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">{t('social.translatedBy')}</p> : null}
+        {translated.failed ? <p role="status" className="mt-0.5 text-[11.5px] text-[var(--warn)]">{t('social.translateFailed')}</p> : null}
         <div className="mt-1.5 flex items-center gap-3 text-[12px] text-[var(--text-muted)]">
           {onReply ? <button type="button" onClick={() => (locked ? askSignIn('comment', { then: () => setReplying(true) }) : setReplying(true))} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Reply size={12} aria-hidden />{t('social.reply')}</button> : null}
+          {foreign ? <button type="button" onClick={translate} disabled={translated.busy} className="inline-flex items-center gap-1 hover:text-[var(--text)] disabled:opacity-50" data-comment-translate><Languages size={12} aria-hidden />{t(translated.shown ? 'social.seeOriginal' : 'social.translate')}</button> : null}
           {mine ? <button type="button" onClick={() => void onRemove(comment.id)} className="inline-flex items-center gap-1 hover:text-[var(--text)]" data-comment-remove><Trash2 size={12} aria-hidden />{t('social.delete')}</button>
             : <ReportButton entry={entry} comment={comment.id} className="inline-flex items-center gap-1 hover:text-[var(--text)]"><Flag size={12} aria-hidden />{t('social.report')}</ReportButton>}
         </div>

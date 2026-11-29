@@ -311,6 +311,20 @@ export async function addComment(body, { fetch: get } = {}) {
   return { comment };
 }
 
+/**
+ * What was said in the Community (comments) put into the reader's language by OpenFilm's service, with the person's
+ * account: each text in order, one already in that language as it was.
+ * @param {unknown} body `{ texts, to }` @param {Options} [o] @returns {Promise<{ texts: string[] }>}
+ */
+export async function translateTexts(body, { fetch: get } = {}) {
+  const { texts, to } = /** @type {Record<string, unknown>} */ (body && typeof body === 'object' ? body : {});
+  const said = Array.isArray(texts) ? texts.filter((x) => typeof x === 'string' && x.trim()).map((x) => String(x).trim().slice(0, 1000)).slice(0, 20) : [];
+  if (!said.length || typeof to !== 'string' || !LANGUAGES.includes(to)) throw wrong('texts, and a language to put them in');
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  return ask('POST', '/v1/community/translate', { key, body: { texts: said, to }, fetch: get, timeoutMs: 60_000 });
+}
+
 /** Why something can be reported (the Community's own reasons). */
 const REPORT_REASONS = ['rights', 'harmful', 'impersonation', 'spam', 'broken', 'other'];
 
