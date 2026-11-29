@@ -2,7 +2,7 @@
  * Publishing to the Community, in one large window over 作品管理, as creator platforms do it (YouTube's upload dialog,
  * TikTok Studio, Figma's Publish): its steps across the top (content, details, publish), the step at the left, and at
  * the right how it will look in the Community and what is still missing. Started from the Community's Publish menu
- * (choosing what first: a pack of one's own or new files made a pack, a project, a skill) or from where the thing is
+ * (choosing what first: a pack of one's own or new files made a pack, a project) or from where the thing is
  * (a library folder's "Publish", a project's, a new version from 作品管理). What is written is kept as a draft on this
  * computer as it is written (packs), and the window says so. Once sent: what happens next, and back to 作品管理.
  *
@@ -10,15 +10,13 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, Check, FilePlus2, FolderOpen, Github, Loader2, Plus, Puzzle, SquareTerminal, Upload, X } from 'lucide-react';
+import { Boxes, Check, FilePlus2, FolderOpen, Loader2, Plus, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { askShare, askShareFilm, type AskedShare } from '@/lib/community-share';
 import { OWN_KINDS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, pickFromComputer, savedActions } from '@/lib/saved';
 import { api, type Project } from '@/api';
 import { FIELD, PublishBusy } from './CommunityShare';
-import { studioHost } from '@/lib/host';
-import { showPluginsLine } from '@/lib/plugins-window';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -219,52 +217,12 @@ function PickFilm({ onPicked, onClose }: { onPicked: (projectId: string) => void
   );
 }
 
-/** A plugin or skill of one's own to publish, or the developers' ways (GitHub, the command line). */
-function PickCode({ ownSkills: all, only, onPicked, onGithub, onClose }: {
-  ownSkills: Array<{ uid: string; title: string; plugin?: boolean }>; /** the Publish menu's 插件 or 技能: only those */ only?: string | undefined;
-  onPicked: (uid: string) => void; onGithub: () => void; onClose: () => void;
-}) {
-  const t = useT();
-  const ownSkills = only === 'plugin' || only === 'skill' ? all.filter((k) => Boolean(k.plugin) === (only === 'plugin')) : all;
-  return (
-    <Shell kind="pick-code" title={t('publish.titleCode')} onClose={onClose}>
-      <section className="mx-auto max-w-[640px]" data-publish-pick="code">
-        <h3 className="text-[18px] font-semibold text-[var(--text)]">{t('publish.pickCodeTitle')}</h3>
-        <p className="mt-1 text-[13.5px] text-[var(--text-muted)]">{t('publish.pickCodeNote')}</p>
-        {studioHost?.skills ? (
-          <button type="button" onClick={() => { onClose(); studioHost?.skills?.add(); }} data-publish-add-code=""
-            className="mt-6 flex w-full items-center gap-3 rounded-[12px] border border-dashed border-[var(--border-strong)] px-4 py-3 text-left transition hover:border-[var(--text-muted)] hover:bg-[var(--bg-hover)]">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[var(--bg-field)] text-[var(--text)]"><Plus size={17} aria-hidden /></span>
-            <span className="min-w-0 flex-1"><span className="block text-[14px] font-medium text-[var(--text)]">{t('publish.addCode')}</span>
-              <span className="block text-[12.5px] leading-[18px] text-[var(--text-muted)]">{t('publish.addCodeNote')}</span></span>
-          </button>
-        ) : null}
-        {ownSkills.length ? (
-          <ul className="mt-6 flex flex-col gap-2">
-            {ownSkills.map((k) => (
-              <li key={k.uid}>
-                <button type="button" onClick={() => onPicked(k.uid)} className="flex w-full items-center gap-3 rounded-[12px] border border-[var(--border)] px-4 py-3 text-left transition hover:border-[var(--text-muted)] hover:bg-[var(--bg-hover)]" data-publish-skill={k.uid}>
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[var(--bg-field)] text-[var(--text-muted)]"><Puzzle size={17} aria-hidden /></span>
-                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--text)]">{k.title}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="mt-6 text-[14px] text-[var(--text-muted)]">{t('works.pickCodeNone')}</p>}
-        <button type="button" onClick={onGithub} className="mt-6 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] hover:text-[var(--text)]"><Github size={14} aria-hidden /><SquareTerminal size={14} aria-hidden />{t('works.developer')}</button>
-        <button type="button" onClick={() => { onClose(); showPluginsLine('studio', `guide:${only === 'plugin' ? 'plugin' : 'skill'}`); }} data-publish-code-guide=""
-          className="ml-5 mt-6 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] hover:text-[var(--text)]">{t('studio.guide')}</button>
-      </section>
-    </Shell>
-  );
-}
-
 /**
  * What 作品管理 shows over itself while something is published: choosing what (from the Publish menu), then its steps.
- * `onShareSkill` and `onGithub` hand code to its own flow (PluginsPane's SkillShare, CodeShareFlow), in `CodeWindow`.
+ * A plugin or a skill is published on a page of its own (library/CodeSourcePage, then CodePublishPage), never here.
  */
-export function PublishWindow({ asked, ownSkills, onShareSkill, onGithub, onClose, onDone, renderTutorial }: {
-  asked: AskedShare; ownSkills: Array<{ uid: string; title: string; plugin?: boolean }>; onShareSkill: (uid: string) => void; onGithub: () => void;
+export function PublishWindow({ asked, onClose, onDone, renderTutorial }: {
+  asked: AskedShare;
   /** closed half done (a draft kept) */
   onClose: () => void;
   /** sent: back to 作品管理, read again */
@@ -278,21 +236,17 @@ export function PublishWindow({ asked, ownSkills, onShareSkill, onGithub, onClos
     if (now.pick === 'pack') return <PickPack sort={now.sort} onPicked={(paths) => { onClose(); askShare(paths); }} onClose={onClose} />;
     /* a film is published on its own page (library/FilmPublishPage) */
     if (now.pick === 'film') return <PickFilm onPicked={(film) => { onClose(); askShareFilm(film); }} onClose={onClose} />;
-    return <PickCode ownSkills={ownSkills} only={now.sort} onPicked={onShareSkill} onGithub={onGithub} onClose={onClose} />;
+    /* a plugin or a skill: its own page (askPublishKind opens it) */
+    return null;
   }
   if ('paths' in now) return null;
   return <BusyShell kind="tutorial" title={t('publish.titleTutorial')} onClose={onClose}>{renderTutorial(onDone)}</BusyShell>;
 }
 
-/* a window whose steps are another's (a tutorial's, a plugin's or skill's): not closed while what it shares is on its way */
+/* a window whose steps are another's (a tutorial's): not closed while what it shares is on its way */
 function BusyShell({ kind, title, onClose, children }: { kind: string; title: string; onClose: () => void; children: React.ReactNode }) {
   const [busy, setBusy] = React.useState(false);
   return <Shell kind={kind} title={title} onClose={onClose} closable={!busy}><PublishBusy.Provider value={setBusy}>{children}</PublishBusy.Provider></Shell>;
 }
 
-/** A plugin's or skill's own steps (library/CommunityShare CodeShareFlow, PluginsPane SkillShare) in the same window. */
-export function CodeWindow({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  const t = useT();
-  return <BusyShell kind="code" title={t('publish.titleCode')} onClose={onClose}><div className="mx-auto max-w-[720px]">{children}</div></BusyShell>;
-}
 

@@ -545,7 +545,9 @@ function readPluginFolder(folder, source, manifest) {
   const actions = actionsOf(/** @type {Record<string, unknown>} */ (manifest.openfilm).actions, uid, folder);
   return {
     uid, name, description: (fields.description || manifest.description || '').trim(), folder, source, file,
-    scripts: scriptsIn(folder), ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}), ...(actions.length ? { actions } : {}),
+    /* what an agent may run: what its skills and commands may (a plugin that teaches an agent nothing and gives it no
+       command gives it nothing to run), its page module apart (its interface, said as such) */
+    scripts: manifest.skills.length || commands ? scriptsIn(folder).filter((path) => path !== element) : [], ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}), ...(actions.length ? { actions } : {}),
     ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commands ? { commands } : {}), ...(program ? { program } : {}), ...(element ? { element } : {}),
   };
 }

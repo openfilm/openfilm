@@ -55,6 +55,17 @@ export interface HostConnector {
   tools: Array<{ name: string; title: string; description: string; readOnly: boolean }>;
 }
 
+/**
+ * One the desktop app read before adding it to the person's own (apps/desktop/src/skills-ipc.mjs), from an address or
+ * a folder, waiting by its id until it is kept (`commit`) or let go (`discard`): each skill or plugin found, its name,
+ * what it says it is, its scripts, its size, and whether it would replace one of the person's own of that name.
+ */
+export type HostSkillLook =
+  | { ok: true; id: string; skills: Array<{ name: string; description: string; scripts: string[]; size: number; replaces: boolean }> }
+  | { ok: false; error?: string; cancelled?: boolean };
+/** Kept: each one now the person's own, by its uid. */
+export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
+
 export interface StudioHost {
   /** the version of this interface the app speaks */
   version: 1;
@@ -168,7 +179,15 @@ export interface StudioHost {
   useSkill?: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void;
   /** The person's own skills, where the app keeps them: one added, the app's own way (from a link, a folder, or made
       with the agent). */
-  skills?: { add: () => void };
+  skills?: {
+    add: () => void;
+    /** read before it is added, from Studio's own page (publishing one, library/CodeSourcePage): an address on GitHub
+        or GitLab, or a folder (its path; null: picked in the system's dialog, with these words); then kept, or let go */
+    preview?: (url: string) => Promise<HostSkillLook>;
+    previewFolder?: (path: string | null, words: { title: string; button: string }) => Promise<HostSkillLook>;
+    commit?: (id: string) => Promise<HostSkillKept>;
+    discard?: (id: string) => Promise<void>;
+  };
   /** Let the app ask Studio to show something: Studio calls this once with its listener. */
   onCommand?: (listener: (command: StudioCommand) => void) => void;
   /**

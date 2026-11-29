@@ -29,7 +29,7 @@ import { CommentsSection } from './library/CommunitySocial';
 import { useMyName } from '@/lib/community-profiles';
 import { skillEntry, useSocial } from '@/lib/community-social';
 import { ReportDialog } from './library/ReportDialog';
-import { compactCount, HostList, InstructionsPaper, MediaGallery, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
+import { compactCount, HostList, InstructionsPaper, MediaGallery, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
 import { MakerMark } from './library/CommunityHome';
 import type { ContextMenuEntry } from './ContextMenu';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -261,12 +261,15 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     </>
   );
   const hasNotice = Boolean(skill.off || skill.retired || skill.update?.notes || (skill.elsewhere && skill.platforms) || error || skill.revoked || (skill.waits && projectId));
-  /* it large: its preview playing, or its cover; with neither, its instructions as a page */
+  /* a plugin that teaches an agent nothing (no SKILL.md, read): no instructions to show, its mark instead */
+  const bare = plugin && instructions !== null && !instructions.text;
+  /* it large: its preview playing, or its cover; with neither, its instructions as a page (a bare plugin: its mark) */
   const media = (
     <MediaGallery items={[
       ...(skill.preview ? [{ key: 'preview', kind: 'video' as const, src: skill.preview, poster: skill.cover, fit: 'contain' as const }] : []),
       ...(skill.cover && !skill.preview ? [{ key: `cover:${skill.cover.slice(-24)}`, kind: 'image' as const, src: skill.cover }] : []),
-    ]} fallback={<InstructionsPaper title={words.title} text={instructions?.text ?? null} />} />
+    ]} fallback={bare ? <PluginPoster mark={<AppIcon src={skill.appIcon} kind="plugin" size={128} />} glow={<AppIcon src={skill.appIcon} kind="plugin" size={128} />} points={[]} />
+      : <InstructionsPaper title={words.title} text={instructions?.text ?? null} />} />
   );
   const installsText = installs ? t('assetDrawer.installs').replace('{n}', compactCount(installs, lang)) : null;
   const likes = entry ? social.counts[entry]?.likes ?? 0 : 0;
@@ -295,7 +298,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       bar={<>{main}{entry && !own ? <WorkSocial entry={entry} compact /> : null}</>}
       tabs={<WorkTabs tabs={[
         { id: 'about' as const, label: t('work.aboutTab') },
-        { id: 'instructions' as const, label: t('work.instructions') },
+        ...(bare ? [] : [{ id: 'instructions' as const, label: t('work.instructions') }]),
         ...(versionsShown ? [{ id: 'versions' as const, label: t('work.versions') }] : []),
         ...(entry ? [{ id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }] : []),
       ]} at={tab} onAt={setTab} />}

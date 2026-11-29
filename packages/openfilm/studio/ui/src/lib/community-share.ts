@@ -233,12 +233,14 @@ export const worksApi = {
 };
 
 /** Publish a kind of work (the Community's Publish menu): 作品管理 opens with that kind's steps over it, starting from
-    choosing what (a pack of one's own or new files, a project, a skill of one's own), or writing (a film's notes,
-    their film chosen first). */
+    choosing what (a pack of one's own or new files, a project), or writing (a film's notes, their film chosen first).
+    An article, a plugin and a skill are published on pages of their own instead. */
 export function askPublishKind(kind: PublishKind, sort?: string) {
   if (!requireAccount('publish', () => askPublishKind(kind, sort))) return;
   /* an article is written on its own page (library/ArticleWritePage), not over 作品管理 */
   if (kind === 'tutorial') { openPlugins({ line: 'write' }); return; }
+  /* a plugin or a skill too, chosen on that page first (library/CodeSourcePage) */
+  if (kind === 'code') { openPlugins({ line: `code-publish:${sort === 'skill' ? 'skill' : 'plugin'}` }); return; }
   asked = { pick: kind, ...(sort ? { sort } : {}) };
   tell();
   openPlugins({ line: 'publish' });

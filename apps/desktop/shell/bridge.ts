@@ -10,6 +10,7 @@
  * (src/preload.cjs). Imported before Studio's modules and the chat's: Studio reads its host as it loads.
  */
 import { flushSync } from 'react-dom';
+import type { HostSkillKept, HostSkillLook } from 'openfilm/studio-ui/lib/host.ts';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
 import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
@@ -458,7 +459,15 @@ export const host: StudioHost = {
   folders: { pick: native.pickFolder, pathOf: native.pathForFile },
   tabs: native.tabs,
   useSkill: (skill) => { setChatOpen(true); skillPicked.set(skill); },
-  skills: { add: () => skillAdd.set(undefined) },
+  skills: {
+    add: () => skillAdd.set(undefined),
+    /* read, then kept among the person's own or let go, from Studio's own page (publishing one: library/CodeSourcePage),
+       as the dialog does (src/skills-ipc.mjs) */
+    preview: (url) => (native.skills['preview'] as unknown as (url: string) => Promise<HostSkillLook>)(url),
+    previewFolder: (path, words) => (native.skills['previewFolder'] as unknown as (path: string | null, words: { title: string; button: string }) => Promise<HostSkillLook>)(path, words),
+    commit: (id) => (native.skills['commit'] as unknown as (id: string) => Promise<HostSkillKept>)(id),
+    discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
+  },
   ask: (request) => { setChatOpen(true); asked.set(request); },
 };
 (window as unknown as { openfilmHost: StudioHost }).openfilmHost = host;

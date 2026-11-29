@@ -10,7 +10,7 @@
  * The draft (its name, its line, what changed) is kept on this computer, by plugin or skill, until it is published.
  */
 import * as React from 'react';
-import { AlertTriangle, Check, Globe, ImagePlus, Loader2, Settings2, ShieldCheck, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, AppWindow, Blocks, Check, Globe, ImagePlus, Loader2, Settings2, ShieldCheck, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { sourcesApi, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
 import { shareApi } from '@/lib/community-share';
@@ -162,15 +162,23 @@ export function CodePublishPage({ uid }: { uid: string }) {
   /* what it does once installed, as its page will say it (SkillPage's side) */
   const hosts = found?.network ?? [];
   const mayDo: Array<{ key: string; warn: boolean; icon: React.ReactNode; text: string; more?: string }> = found ? [
+    /* a workbench of its own, beside the others, named as its page names it */
+    ...(found.kind === 'workbench' ? [{ key: 'workbench', warn: false, icon: <Blocks size={15} aria-hidden />, text: t('codePublish.addsWorkbench').replace('{name}', d.title.trim() || (skill ? wordsOf(skill).title : '')) }] : []),
     ...(found.scripts ? [{ key: 'scripts', warn: true, icon: <SquareTerminal size={15} aria-hidden />, text: t(found.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(found.scripts)), more: t('codePublish.scriptsNote') }] : []),
-    ...(found.program || found.element ? [{ key: 'program', warn: true, icon: <SquareTerminal size={15} aria-hidden />, text: t(found.program ? 'gallery.addsProgram' : 'gallery.addsElement') }] : []),
+    ...(found.program ? [{ key: 'program', warn: true, icon: <SquareTerminal size={15} aria-hidden />, text: t('gallery.addsProgram') }] : []),
+    /* its interface runs in OpenFilm's own window (in no other plugin's: it needs none) */
+    ...(found.element ? [{ key: 'element', warn: true, icon: <AppWindow size={15} aria-hidden />, text: t('gallery.addsElement') }] : []),
     ...(hosts.length ? [{ key: 'network', warn: true, icon: <Globe size={15} aria-hidden />, text: t('work.networkSome').replace('{n}', String(hosts.length)), more: hosts.join(', ') }] : []),
-    ...(!found.scripts && !found.program && !found.element && !hosts.length ? [{ key: 'plain', warn: false, icon: <ShieldCheck size={15} aria-hidden />, text: t('assetDrawer.factScriptsNone') }] : []),
+    ...(found.kind !== 'workbench' && !found.scripts && !found.program && !found.element && !hosts.length ? [{ key: 'plain', warn: false, icon: <ShieldCheck size={15} aria-hidden />, text: t('assetDrawer.factScriptsNone') }] : []),
   ] : [];
   const job = sharing.job;
   const sending = sharing.busy;
   const shownName = profile?.displayName || (me ? makerName(me) : t('articleEditor.you'));
   const lines = text ? text.replace(/\r\n/g, '\n').split('\n') : [];
+  /* a plugin that teaches an agent nothing (no SKILL.md): its introduction, as its plugin.json says it */
+  const bare = plugin && text === '';
+  const details = skill?.shown?.details;
+  const intro = (details ? details[language] ?? details['en'] ?? '' : '').trim();
   return (
     <div className={page.page} data-community-scroll="" data-code-publish={uid}>
       <div className={page.bar}>
@@ -223,7 +231,7 @@ export function CodePublishPage({ uid }: { uid: string }) {
           {/* its cover: what its page shows large (none: its instructions as a page) */}
           <section className={styles.section} data-code-publish-cover="">
             <h2>{t('codePublish.cover')}{covering ? <Loader2 size={14} className={page.spin} aria-hidden /> : null}</h2>
-            <p className={styles.hint}>{t('codePublish.coverHint')}</p>
+            <p className={styles.hint}>{t(bare ? 'codePublish.coverHintPlugin' : 'codePublish.coverHint')}</p>
             {cover ? (
               <div className={styles.cover}>
                 <img src={cover} alt="" />
@@ -252,18 +260,27 @@ export function CodePublishPage({ uid }: { uid: string }) {
             ) : check === null ? <p className={styles.muted}><Loader2 size={13} className={page.spin} aria-hidden /> {t('gallery.loading')}</p> : null}
           </section>
 
-          {/* its instructions as they are: what its agent is told */}
-          <section className={styles.section}>
-            <h2>{t('work.instructions')}<small>SKILL.md</small></h2>
-            <p className={styles.hint}>{t('codePublish.fromFolder')}</p>
-            {text === null ? <p className={styles.muted}><Loader2 size={13} className={page.spin} aria-hidden /> {t('gallery.loading')}</p>
-              : lines.length ? (
-                <div className={styles.code}>
-                  <div aria-hidden className={styles.gutter}>{lines.map((_, i) => <div key={i}>{i + 1}</div>)}</div>
-                  <pre>{text.replace(/\r\n/g, '\n')}</pre>
-                </div>
-              ) : <p className={styles.muted}>{t('gallery.projectSkillNoText')}</p>}
-          </section>
+          {/* a plugin with no SKILL.md: its introduction, from its plugin.json; else its instructions as they are, what its
+              agent is told */}
+          {bare ? (intro ? (
+            <section className={styles.section} data-code-publish-intro="">
+              <h2>{t('work.aboutTab')}<small>plugin.json</small></h2>
+              <p className={styles.hint}>{t('codePublish.fromManifest')}</p>
+              <div className={styles.intro}>{intro.split('\n').filter((l) => l.trim()).map((l, i) => <p key={i}>{l}</p>)}</div>
+            </section>
+          ) : null) : (
+            <section className={styles.section}>
+              <h2>{t('work.instructions')}<small>SKILL.md</small></h2>
+              <p className={styles.hint}>{t('codePublish.fromFolder')}</p>
+              {text === null ? <p className={styles.muted}><Loader2 size={13} className={page.spin} aria-hidden /> {t('gallery.loading')}</p>
+                : lines.length ? (
+                  <div className={styles.code}>
+                    <div aria-hidden className={styles.gutter}>{lines.map((_, i) => <div key={i}>{i + 1}</div>)}</div>
+                    <pre>{text.replace(/\r\n/g, '\n')}</pre>
+                  </div>
+                ) : <p className={styles.muted}>{t('gallery.projectSkillNoText')}</p>}
+            </section>
+          )}
         </div>
 
         {panel ? (

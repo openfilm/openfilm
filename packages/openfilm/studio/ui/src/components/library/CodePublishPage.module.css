@@ -64,3 +64,36 @@
 .addCover small { color: var(--text-faint); font-size: 12px; }
 .addCover:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text); }
 .addCover:disabled { opacity: .5; }
+
+/* choosing which to publish (CodeSourcePage): a mark still to come, the person's own as rows, a folder's place, an
+   address, what was read before it is kept */
+.markEmpty { opacity: .4; filter: grayscale(1); }
+.pickTitle { margin: 8px 0 0; color: var(--text); font-size: 30px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
+.pickNote { margin: 8px 0 0; color: var(--text-muted); font-size: 14.5px; line-height: 1.6; }
+.picks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.picks button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-radius: 12px; background: var(--bg-field); color: var(--text-muted); text-align: left; transition: background .12s, color .12s; }
+.picks button:hover { background: var(--bg-hover); color: var(--text); }
+.picks em { flex: none; color: var(--text-faint); font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; }
+.pickMark { flex: none; display: grid; place-items: center; }
+.pickWords { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.pickWords b { color: var(--text); font-size: 14px; font-weight: 550; }
+.pickWords small { overflow: hidden; color: var(--text-faint); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 140px; border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--text) 22%, transparent); color: var(--text-muted); font-size: 14px; transition: border-color .12s, background .12s, color .12s; }
+.drop small { color: var(--text-faint); font-size: 12.5px; }
+.drop:hover:not(:disabled), .drop[data-dragging] { border-color: var(--text-muted); background: var(--bg-hover); color: var(--text); }
+.drop:disabled { opacity: .5; }
+.linkRow { display: flex; align-items: center; gap: 8px; }
+.linkRow input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border-radius: 10px; background: var(--bg-field); color: var(--text); font-size: 14px; outline: none; box-shadow: inset 0 0 0 1px var(--border); }
+.linkRow input:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.linkRow button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--bg-field); color: var(--text-muted); }
+.linkRow button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.linkRow button:disabled { opacity: .4; }
+.linkRow + .hint { margin: 8px 0 0; }
+.actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.quiet { height: 34px; padding: 0 14px; border-radius: 9px; color: var(--text-muted); font-size: 13.5px; }
+.quiet:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.footNote { margin: 4px 0 0; color: var(--text-faint); font-size: 12.5px; line-height: 1.6; }
+
+/* a plugin's introduction (its plugin.json's details), read as its page will */
+.intro { display: flex; flex-direction: column; gap: 8px; }
+.intro p { margin: 0; color: var(--text); font-size: 14px; line-height: 1.65; }

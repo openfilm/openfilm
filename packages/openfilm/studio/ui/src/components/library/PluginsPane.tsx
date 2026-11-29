@@ -18,11 +18,11 @@
  * way to show it (`onWorkbenchOn`).
  */
 import React from 'react';
-import { ArrowUpRight, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Layers, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UsersRound } from 'lucide-react';
+import { ArrowUpRight, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Loader2, Plug, Power, Puzzle, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UsersRound } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
-import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, useLibraries, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
+import { inPersonsOrder, isInstalled, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useActionName, useKeyHint } from '@/lib/keymap-store';
 import { comboText } from '@/lib/keymap';
 import { closePlugins, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
@@ -30,7 +30,7 @@ import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { orderSearchGroups, searchHits, type CommunitySearchState, type SearchCreator } from '@/lib/community-search';
 import { ExamplePage } from './ExamplePage';
 import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
-import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type PublishCheck, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
+import { communityOf, forgetSeenSkills, makerOf, ownerOf, seenCatalog, seenExamples, seenFeatured, seenSkills, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
 import { shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
@@ -75,14 +75,15 @@ import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreC
 import detail from './DetailPage.module.css';
 import { GUIDE_KINDS, PublishGuide, type GuidePage } from './PublishGuide';
 import { ReportDialog } from './ReportDialog';
-import { AuthorHead, CodeShareFlow, TutorialShareFlow } from './CommunityShare';
+import { AuthorHead, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
-import { CodeWindow, PublishWindow } from './PublishFlows';
+import { PublishWindow } from './PublishFlows';
 import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
 import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticleWritePage } from './ArticleWritePage';
 import { FilmPublishPage } from './FilmPublishPage';
 import { CodePublishPage } from './CodePublishPage';
+import { CodeSourcePage } from './CodeSourcePage';
 import { PackPublishPage } from './PackPublishPage';
 import { packPublishPaths } from '@/lib/community-share';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
@@ -179,8 +180,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
      submissions is read again after each) */
   const [sharing, endSharing] = useAskedShare();
-  /* one of the person's own plugins or skills being published (its uid), or one from GitHub */
-  const [codeShare, setCodeShare] = React.useState<string | null>(null);
   const [shared, setShared] = React.useState(0);
   /* the connectors' sign-ins (the desktop app's; none in a browser) */
   const connectorStates = useConnectorStates();
@@ -506,26 +505,20 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   };
 
   /* Publish: library files a menu asked to share are shared here, with the person's OpenFilm account (ShareFlow);
-     else what they shared so far with how each review went, then one's own plugins and skills published from here
-     (SkillShare) and the other ways. The community's other indexes are under Sources (from Added's foot) */
+     else what they shared so far with how each review went. A plugin or a skill is published on a page of its own
+     (`code-publish:…`). The community's other indexes are under Sources (from Added's foot) */
   if (line === 'publish') {
     /* 作品管理: what the person published, by work (MyWorks), a work opened by its entry (`sub`); publishing's steps in a
        window over it (PublishFlows), which, sent, leaves the person among their works, read again */
     const ownSkills = skills.filter((k) => k.source === 'mine' && !k.core);
-    const ended = () => { endSharing(); setCodeShare(null); setShared((n) => n + 1); };
-    const closed = () => { endSharing(); setCodeShare(null); };
-    const coding = codeShare === 'github' ? 'github' : ownSkills.find((k) => k.uid === codeShare) ?? null;
+    const ended = () => { endSharing(); setShared((n) => n + 1); };
+    const closed = () => { endSharing(); };
     const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, plugin: isPlugin(k) }));
     const body = (
       <>
         <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => showPluginsLine(`code-publish:${uid}`)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />
-        {coding ? (
-          <CodeWindow onClose={closed}>
-            {coding === 'github' ? <CodeShareFlow onDone={ended} /> : <SkillShare skill={coding} title={words(coding).title} about={words(coding).summary} onDone={ended} />}
-          </CodeWindow>
-        ) : sharing ? (
-          <PublishWindow asked={sharing} ownSkills={asOwn} onShareSkill={(uid) => { endSharing(); showPluginsLine(`code-publish:${uid}`); }} onGithub={() => { endSharing(); setCodeShare('github'); }}
-            onClose={closed} onDone={ended}
+        {sharing ? (
+          <PublishWindow asked={sharing} onClose={closed} onDone={ended}
             renderTutorial={(done) => <TutorialShareFlow key={'tutorial' in sharing ? sharing.tutorial?.name ?? 'new' : 'new'} start={'tutorial' in sharing ? sharing.tutorial : null} onDone={done} />} />
         ) : null}
       </>
@@ -1203,7 +1196,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   if (line === 'write') return <ArticleWritePage />;
   if (line.startsWith('film-publish:')) return <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} />;
   if (line.startsWith('pack-publish:')) { const paths = packPublishPaths(line); return paths ? <PackPublishPage key={line} paths={paths} /> : null; }
-  if (line.startsWith('code-publish:')) return <CodePublishPage key={line} uid={line.slice('code-publish:'.length)} />;
+  /* a plugin or a skill published: which one first (`code-publish:plugin`, `code-publish:skill`), then its page (its uid) */
+  if (line.startsWith('code-publish:')) {
+    const what = line.slice('code-publish:'.length);
+    return what.includes('/') ? <CodePublishPage key={line} uid={what} /> : <CodeSourcePage key={line} kind={what === 'skill' ? 'skill' : 'plugin'} />;
+  }
   if (line === 'benchmark') return <BenchmarkPage />;
   if (line === 'creators') return <CreatorsPage makers={creatorsOf()} onMaker={(name) => showPluginsLine(`author:${name}`)} />;
 
@@ -1406,8 +1403,6 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, r
 }) {
   const t = useT();
   const lang = useLanguage();
-  const libraries = useLibraries();
-  const basedOn = libraries.filter((l) => plugin.requires?.includes(l.id)).map((l) => inLanguage(l.title, lang) ?? l.id);
   const inPage = useInSidePage();
   const { title, summary } = usePluginWords()(plugin);
   const keyHint = useKeyHint();
@@ -1482,8 +1477,6 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, r
             <SideRows rows={[
               { key: 'kind', icon: isConnector ? Plug : Blocks, text: kind, note: t(isConnector ? 'work.connectorNote' : 'work.editorNote') },
               { key: 'comes', icon: Download, text: t('work.comesWith'), note: t('work.comesWithNote') },
-              /* what it builds on: the libraries it requires (the film), which come with it */
-              basedOn.length ? { key: 'based', icon: Layers, text: t('work.basedOn').replace('{names}', basedOn.join(t('work.listJoin'))), note: t('work.basedOnNote') } : null,
               profile?.difficulty ? { key: 'difficulty', icon: Gauge, text: <span className="inline-flex items-center gap-2"><Meter value={profile.difficulty} mark="dot" /></span>, note: `${t('assetDrawer.metric_difficulty')} · ${t(`assetDrawer.difficulty_${profile.difficulty}`)}` } : null,
               profile?.ease ? { key: 'ease', icon: Sparkles, text: <span className="inline-flex items-center gap-2"><Meter value={profile.ease} mark="bolt" /></span>, note: `${t('assetDrawer.metric_ease')} · ${t(`assetDrawer.ease_${profile.ease}`)}` } : null,
               audience ? { key: 'audience', icon: UsersRound, text: audience, note: t('assetDrawer.metric_audience') } : null,
@@ -1981,23 +1974,6 @@ function CreatorView({ name, resources, saved, liked }: { name: string; resource
   const shown = profile;
   return <CreatorPage name={name} resources={resources} {...(saved ? { saved } : {})} {...(liked ? { liked } : {})} profile={shown} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
     onPictured={() => setAgain((n) => n + 1)} onFollowsChanged={() => setAgain((n) => n + 1)} />;
-}
-
-/**
- * Publish: one's own workbenches and skills, each shared from here (SkillShare: uploaded, or from its repository on
- * GitHub); one only on GitHub, shared by its address; then the command, and how media is shared (from the library).
- */
-
-/** One of the person's own, read as the Community's checks will (its findings said before it goes), then shared. */
-function SkillShare({ skill, title, about, onDone }: { skill: SkillEntry; title: string; about: string; onDone: () => void }) {
-  const [check, setCheck] = React.useState<PublishCheck | null | 'failed'>(null);
-  React.useEffect(() => { void sourcesApi.publishCheck(skill.uid).then(setCheck, () => setCheck('failed')); }, [skill.uid]);
-  if (check === null) return <p className="py-6"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
-  const found = check === 'failed' ? null : check;
-  return (
-    <CodeShareFlow skill={{ uid: skill.uid, name: skill.name, title, about: about || skill.description || '', kind: found?.kind ?? 'skill' }}
-      findings={found?.findings ?? []} missing={found?.missing ?? []} onDone={onDone} />
-  );
 }
 
 /**
