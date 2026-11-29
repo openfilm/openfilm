@@ -83,6 +83,7 @@ import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWo
 import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticleWritePage } from './ArticleWritePage';
 import { FilmPublishPage } from './FilmPublishPage';
+import { CodePublishPage } from './CodePublishPage';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
 import { profilesSeen, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
@@ -434,8 +435,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     .map((item, i) => ({ item, i, c: CATEGORIES.indexOf(categoryOf(item)) })).sort((x, y) => x.c - y.c || x.i - y.i).map((x) => x.item);
   /* a skill installed (or a workbench someone made, turned as the skill it is), on its switch */
   /* a line's words after its name: where it comes from; retired by its maker (it still works, no longer updates) */
-  const rowBadges = (k: SkillEntry) => (fromOf(k) || k.retired ? <>
+  const rowBadges = (k: SkillEntry) => (fromOf(k) || k.retired || k.version || k.update ? <>
     {fromOf(k) ? <span className="shrink-0 truncate text-[12px] text-[var(--text-faint)]">{fromOf(k)}</span> : null}
+    {k.version ? <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-faint)]">v{k.version}</span> : null}
+    {k.update && !k.revoked ? <span data-row-update="" title={t('gallery.update').replace('{version}', k.update.version)}
+      className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[var(--accent)]">{t('assetDrawer.update')} v{k.update.version}</span> : null}
     {k.retired ? <span data-retired="" title={t('gallery.retired')} className="shrink-0 rounded-full bg-[var(--bg-pressed)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--text-muted)]">{t('gallery.retiredMark')}</span> : null}
   </> : undefined);
   const fromOf = (skill: SkillEntry) => (communityOf(skill) ? makerOf(skill)
@@ -488,13 +492,13 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, plugin: isPlugin(k) }));
     const body = (
       <>
-        <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => setCodeShare(uid)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />
+        <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => showPluginsLine(`code-publish:${uid}`)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />
         {coding ? (
           <CodeWindow onClose={closed}>
             {coding === 'github' ? <CodeShareFlow onDone={ended} /> : <SkillShare skill={coding} title={words(coding).title} about={words(coding).summary} onDone={ended} />}
           </CodeWindow>
         ) : sharing ? (
-          <PublishWindow asked={sharing} ownSkills={asOwn} onShareSkill={(uid) => { endSharing(); setCodeShare(uid); }} onGithub={() => { endSharing(); setCodeShare('github'); }}
+          <PublishWindow asked={sharing} ownSkills={asOwn} onShareSkill={(uid) => { endSharing(); showPluginsLine(`code-publish:${uid}`); }} onGithub={() => { endSharing(); setCodeShare('github'); }}
             onClose={closed} onDone={ended}
             renderTutorial={(done) => <TutorialShareFlow key={'tutorial' in sharing ? sharing.tutorial?.name ?? 'new' : 'new'} start={'tutorial' in sharing ? sharing.tutorial : null} onDone={done} />} />
         ) : null}
@@ -1164,6 +1168,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   if (line === 'tutorials') return <TutorialsPage />;
   if (line === 'write') return <ArticleWritePage />;
   if (line.startsWith('film-publish:')) return <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} />;
+  if (line.startsWith('code-publish:')) return <CodePublishPage key={line} uid={line.slice('code-publish:'.length)} />;
   if (line === 'benchmark') return <BenchmarkPage />;
   if (line === 'creators') return <CreatorsPage makers={creatorsOf()} onMaker={(name) => showPluginsLine(`author:${name}`)} />;
 

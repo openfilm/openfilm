@@ -22,7 +22,7 @@ export type PluginsLine = 'mine' | 'featured' |
      followers by `sub`; its works are 'publish') */
   | 'me' | 'studio'
   /* an article being written (library/ArticleWritePage: Publish ▾ Article); a film being published, by its project (library/FilmPublishPage) */
-  | 'write' | `film-publish:${string}`
+  | 'write' | `film-publish:${string}` | `code-publish:${string}`
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers (library/CommunityHome) */
   | 'tutorials' | 'benchmark' | 'creators';
 export interface PluginsWindowState { open: boolean; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }
