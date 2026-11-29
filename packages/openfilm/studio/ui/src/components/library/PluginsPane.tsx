@@ -395,6 +395,23 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     })().then(() => sourcesApi.skills(projectId).then(setSkills)).finally(() => setInstalling(null));
   };
 
+  /* a page's related ones, at its side's end: a skill's, of its category first, then the most used; a plugin's, the
+     other plugins (OpenFilm's own, then the catalog's), three at most */
+  const byUse = (a: SkillEntry, b: SkillEntry) => (stats[b.uid]?.installs ?? 0) - (stats[a.uid]?.installs ?? 0);
+  const relatedSkill = (k: SkillEntry) => ({ key: k.uid, icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={32} /> : <SkillMark size={32} />,
+    title: words(k).title, note: communityOf(k) ? makerOf(k) : 'OpenFilm', onOpen: () => open(k.uid) });
+  const relatedOwn = (p: Plugin) => ({ key: `plugin:${p.id}`, icon: <WorkbenchMark plugin={p} size={32} />, title: pluginWords(p).title, note: 'OpenFilm', onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) });
+  const ownShown = (p: Plugin) => !p.soon && !p.skill && Boolean(p.workbench || p.tab || p.mcpServers);
+  const relatedFor = (o: { skill: SkillEntry } | { plugin: Plugin }) => {
+    if ('plugin' in o) return [...own.filter((p) => p.id !== o.plugin.id && ownShown(p)).map(relatedOwn), ...offered.filter((k) => isPlugin(k)).sort(byUse).map(relatedSkill)].slice(0, 3);
+    const k = o.skill;
+    if (isPlugin(k)) return [...offered.filter((x) => isPlugin(x) && x.uid !== k.uid).sort(byUse).map(relatedSkill), ...own.filter(ownShown).map(relatedOwn)].slice(0, 3);
+    const pool = offered.filter((x) => !isPlugin(x) && !x.core && x.uid !== k.uid);
+    const category = categoryOfSkill(k);
+    return [...pool.filter((x) => categoryOfSkill(x) === category).sort(byUse), ...pool.filter((x) => categoryOfSkill(x) !== category).sort(byUse)].slice(0, 3).map(relatedSkill);
+  };
+  const related = (items: ReturnType<typeof relatedFor>) => (items.length ? <RelatedList items={items} /> : undefined);
+
   /* the page opened, by its name (the Library's bar shows it after the place) */
   const openedModel = opened?.startsWith(MODEL_PAGE) ? localModels.models?.find((m) => m.id === opened.slice(MODEL_PAGE.length)) : undefined;
   const openedTitle = !opened ? null : opened.startsWith(MODEL_PAGE) ? (openedModel ? `${openedModel.by}/${openedModel.name}` : null)
@@ -416,6 +433,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
   if (ownPage) {
     return <>{consent.dialog}<PluginPage plugin={ownPage} counts={pluginCounts(ownPage)} error={error} onBack={() => open(null)}
       onShow={ownPage.workbench && onShowWorkbench ? () => onShowWorkbench(ownPage) : undefined}
+      related={related(relatedFor({ plugin: ownPage }))}
       onTurn={ownPage.soon ? undefined : (on) => turnPlugin(ownPage, on)} onRemove={ownPage.builtIn || !isInstalled(ownPage) ? undefined : () => dropPlugin(ownPage)}
       {...(ownPage.mcpServers && connectorStates ? { connector: { state: isInstalled(ownPage) ? connectorStates.get(ownPage.id) : undefined, onGet: () => turnPlugin(ownPage, true) } } : {})} /></>;
   }
@@ -426,7 +444,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
       <div className="flex min-h-0 flex-1 flex-col">
         <SkillPage key={page.uid} skill={page} setSkills={setSkills} projectId={projectId} onBack={() => open(from)} onAuthor={(owner) => showPluginsLine(`author:${owner}`)}
           onOn={() => { if (isPlugin(page)) workbenchOn(pluginOfSkill(page)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
-          onShow={isPlugin(page) && pluginOfSkill(page).workbench && onShowWorkbench ? () => onShowWorkbench(pluginOfSkill(page)) : undefined} />
+          onShow={isPlugin(page) && pluginOfSkill(page).workbench && onShowWorkbench ? () => onShowWorkbench(pluginOfSkill(page)) : undefined}
+          related={page.source === 'official' && !page.core ? related(relatedFor({ skill: page })) : undefined} />
       </div>
     );
   }
@@ -1400,8 +1419,10 @@ function UpdatePill({ label, text, busy = false, disabled = false, onClick }: { 
  * what to do (Get; once got Turn off or Turn on, and Remove, which one OpenFilm comes with has not: it is turned off);
  * then what it does, how to use it and what it brings, its facts at the side.
  */
-function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, connector }: {
+function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, related, connector }: {
   plugin: Plugin; counts: { likes: number | null; installs: number | null }; error: string | null; onBack: () => void;
+  /** related plugins, at its side's end */
+  related?: React.ReactNode;
   /** Open: its workbench shown in the project (none: no project here) */
   onShow?: (() => void) | undefined;
   /** a connector in the app: its sign-in's state, and Get (connecting follows) */
@@ -1496,6 +1517,7 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, c
               connector ? { key: 'state', icon: connector.state?.connected ? Plug : Unplug, text: t(connector.state?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') } : null,
             ]} />
           </SideBlock>
+          {related ? <SideBlock title={t('work.related')} data="related">{related}</SideBlock> : null}
         </>
       }>
       {/* a connector: connected or not, what to say, how it works and what it can do */}
@@ -1515,6 +1537,22 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, c
         </div>
       )}
     </WorkPage>
+  );
+}
+
+/** Related plugins or skills at a page's side's end: each its mark, its name, whose; a click opens its page. */
+function RelatedList({ items }: { items: ReadonlyArray<{ key: string; icon: React.ReactNode; title: string; note: string; onOpen: () => void }> }) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-related="">
+      {items.map((it) => (
+        <li key={it.key}>
+          <button type="button" onClick={it.onOpen} className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[9px] px-2 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+            <span className="shrink-0 [&>*]:!h-8 [&>*]:!w-8">{it.icon}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium text-[var(--text)]">{it.title}</span><span className="block truncate text-[12px] text-[var(--text-faint)]">{it.note}</span></span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

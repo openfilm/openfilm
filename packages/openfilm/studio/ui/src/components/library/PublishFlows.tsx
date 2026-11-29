@@ -20,6 +20,7 @@ import { AREA, FIELD, PROBLEM, PublishBusy, YouStep, length, size, useDraft, use
 import { MakerMark } from './CommunityHome';
 import { GuideBrief } from './PublishGuide';
 import { studioHost } from '@/lib/host';
+import { showPluginsLine } from '@/lib/plugins-window';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -584,6 +585,8 @@ function PickCode({ ownSkills: all, only, onPicked, onGithub, onClose }: {
           </ul>
         ) : <p className="mt-6 text-[14px] text-[var(--text-muted)]">{t('works.pickCodeNone')}</p>}
         <button type="button" onClick={onGithub} className="mt-6 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] hover:text-[var(--text)]"><Github size={14} aria-hidden /><SquareTerminal size={14} aria-hidden />{t('works.developer')}</button>
+        <button type="button" onClick={() => { onClose(); showPluginsLine('studio', `guide:${only === 'plugin' ? 'plugin' : 'skill'}`); }} data-publish-code-guide=""
+          className="ml-5 mt-6 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-faint)] hover:text-[var(--text)]">{t('studio.guide')}</button>
       </section>
     </Shell>
   );

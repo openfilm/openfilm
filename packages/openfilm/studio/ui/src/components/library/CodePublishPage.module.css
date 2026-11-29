@@ -53,3 +53,14 @@
 .banner span { flex: 1; min-width: 220px; }
 .banner button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; white-space: nowrap; }
 .banner button:hover { background: var(--bg-hover); }
+
+/* its cover: the picture with what to do over its corner, or the way to choose one */
+.cover { position: relative; overflow: hidden; aspect-ratio: 16 / 9; max-width: 560px; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
+.cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.coverTools { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+.coverTools button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; background: rgb(0 0 0 / .62); color: #fff; font-size: 12.5px; backdrop-filter: blur(8px); }
+.coverTools button:hover:not(:disabled) { background: rgb(0 0 0 / .78); }
+.addCover { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 16 / 9; max-width: 560px; width: 100%; border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--text) 22%, transparent); color: var(--text-muted); font-size: 13.5px; }
+.addCover small { color: var(--text-faint); font-size: 12px; }
+.addCover:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text); }
+.addCover:disabled { opacity: .5; }

@@ -10,7 +10,7 @@
  * The draft (its name, its line, what changed) is kept on this computer, by plugin or skill, until it is published.
  */
 import * as React from 'react';
-import { AlertTriangle, Check, Globe, Loader2, Settings2, ShieldCheck, SquareTerminal, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, Globe, ImagePlus, Loader2, Settings2, ShieldCheck, SquareTerminal, Trash2, Upload, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { sourcesApi, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
 import { shareApi } from '@/lib/community-share';
@@ -96,6 +96,32 @@ export function CodePublishPage({ uid }: { uid: string }) {
 
   const [panel, setPanel] = React.useState(true);
   const [agreed, setAgreed] = React.useState(false);
+
+  /* its cover: a picture in its folder (its manifest's `cover`), shown on its page; chosen, changed or taken away here */
+  const [cover, setCover] = React.useState<string | null | undefined>(undefined);
+  React.useEffect(() => { if (skill && cover === undefined) setCover(skill.cover ?? null); }, [skill, cover]);
+  const [covering, setCovering] = React.useState(false);
+  const [coverError, setCoverError] = React.useState<string | null>(null);
+  const coverInput = React.useRef<HTMLInputElement>(null);
+  const changeCover = async (file: File | null) => {
+    setCovering(true); setCoverError(null);
+    try {
+      let picture: string | null = null;
+      if (file) {
+        if (file.size > 5 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error(t('gallery.coverInvalid'));
+        picture = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error(t('gallery.coverInvalid')));
+          reader.readAsDataURL(file);
+        });
+        const image = new Image();
+        image.src = picture;
+        await image.decode().catch(() => { throw new Error(t('gallery.coverInvalid')); });
+      }
+      setCover(await sourcesApi.setSkillCover(uid, picture, null));
+    } catch (e) { setCoverError(e instanceof Error ? e.message : String(e)); } finally { setCovering(false); }
+  };
   const found = check && check !== 'failed' ? check : null;
   const plugin = found ? found.kind === 'workbench' : skill ? isPlugin(skill) : false;
   const high = found?.findings.filter((f) => f.severity === 'high') ?? [];
@@ -193,6 +219,28 @@ export function CodePublishPage({ uid }: { uid: string }) {
                 <button type="button" className={styles.link} onClick={() => setAgain((n) => n + 1)}>{t('codePublish.checkAgain')}</button></div>
             </div>
           ) : null}
+
+          {/* its cover: what its page shows large (none: its instructions as a page) */}
+          <section className={styles.section} data-code-publish-cover="">
+            <h2>{t('codePublish.cover')}{covering ? <Loader2 size={14} className={page.spin} aria-hidden /> : null}</h2>
+            <p className={styles.hint}>{t('codePublish.coverHint')}</p>
+            {cover ? (
+              <div className={styles.cover}>
+                <img src={cover} alt="" />
+                <span className={styles.coverTools}>
+                  <button type="button" onClick={() => coverInput.current?.click()} disabled={covering}><ImagePlus size={14} aria-hidden />{t('gallery.changeCover')}</button>
+                  <button type="button" onClick={() => void changeCover(null)} disabled={covering}><Trash2 size={14} aria-hidden />{t('gallery.removeCover')}</button>
+                </span>
+              </div>
+            ) : (
+              <button type="button" className={styles.addCover} onClick={() => coverInput.current?.click()} disabled={covering || !skill}>
+                <ImagePlus size={20} aria-hidden /><span>{t('gallery.chooseCover')}</span><small>PNG · JPEG · WebP · 16:9</small>
+              </button>
+            )}
+            {coverError ? <p role="alert" className={styles.warn}>{coverError}</p> : null}
+            <input ref={coverInput} type="file" accept="image/png,image/jpeg,image/webp" hidden aria-label={t('gallery.chooseCover')}
+              onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void changeCover(file); }} />
+          </section>
 
           {/* what it does once installed */}
           <section className={styles.section}>

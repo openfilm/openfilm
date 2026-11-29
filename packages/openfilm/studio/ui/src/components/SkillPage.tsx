@@ -65,7 +65,7 @@ export function useSkillWords() {
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
-export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow }: {
+export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, related }: {
   skill: SkillEntry;
   /** the list it is in: each change shown there at once, then read again */
   setSkills: React.Dispatch<React.SetStateAction<SkillEntry[]>>;
@@ -79,6 +79,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   onOn?: () => void;
   /** a plugin's Open: its workbench shown in the project (none: no project here) */
   onShow?: (() => void) | undefined;
+  /** related plugins or skills, at its side's end */
+  related?: React.ReactNode;
 }) {
   const t = useT();
   const lang = useLanguage();
@@ -326,6 +328,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
             ]} />
           </SideBlock>
           {entry ? <SideBlock title={t('work.share')} data="share"><ShareRow url={workUrl(entry)} title={words.title} /></SideBlock> : null}
+          {related ? <SideBlock title={t('work.related')} data="related">{related}</SideBlock> : null}
           {reportable ? <SideBlock data="report"><QuietLink onClick={() => setReporting(true)}><Flag size={13} aria-hidden />{t('report.title')}</QuietLink></SideBlock> : null}
         </>
       }>
