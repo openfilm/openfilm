@@ -1,19 +1,24 @@
 /**
  * 作品管理: everything the person published to the Community, as a creator studio lists it (YouTube Studio's Content,
- * Bilibili's 稿件管理, the Unity publisher portal): one row a work (not a version), tabs by kind, how they stand as
- * chips with their counts (none shown while empty), a table of its picture and name, how it stands, its version (a
- * newer one's state beside the live one), when it changed, its likes and comments; what one does with a row at its
- * right as the pointer is over it (its details, its page in the Community, more: a new version, its link, taking it
- * down). A row opened is the work's own page here: its numbers and facts, its versions with how each review went, its
- * comments, and what needs changing with why. Drafts kept on this computer are rows too. Publishing starts from the
- * Community's Publish (lib/community-share askPublishKind), its steps in a window over this page (PublishFlows).
+ * Bilibili's 稿件管理, the Unity publisher portal): one row a work (not a version), tabs by kind with how many each
+ * has, how they stand as chips with their counts (none shown while empty), a table of its picture and name, how it
+ * stands, its version (a newer one's state under the live one), when it changed, how many got it, its likes and
+ * comments; what one does with a row in its own column at its right as the pointer is over it (its details, its page
+ * in the Community, more: a new version, its link, deleting it). Rows are ticked to be deleted together, the table's
+ * head then saying how many and Delete. Deleting is for good, as YouTube's and Bilibili's is: said plainly, with a box
+ * to tick, before it is done (DeleteWorks). A row opened is the work's own page here: its numbers and facts, its
+ * versions with how each review went, its comments, and what needs changing with why. Drafts kept on this computer are
+ * rows too. Publishing starts from the Community's Publish (lib/community-share askPublishKind), its steps in a window
+ * over this page (PublishFlows).
  */
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, Clapperboard, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, MessageCircle, PencilLine, Puzzle, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
 import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { wordsApi, type EditedField, type WorkWords, type WordsBy } from '@/lib/community-words';
 import { askPublishKind, askShare, askShareFilm, askShareTutorial, filmProject, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
-import { tutorialAgain, type TutorialDraft } from '@/lib/community-tutorials';
+import { refreshArticles, tutorialAgain, type TutorialDraft } from '@/lib/community-tutorials';
+import { CardButton } from '../Card';
 import { useOwnPacks } from '@/lib/own-packs';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { MenuSelect } from '../MenuSelect';
@@ -27,7 +32,7 @@ import { useMyName } from '@/lib/community-profiles';
 type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'rejected' | 'drafts' | 'withdrawn';
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
 const KIND_ICON = { pack: Boxes, media: Boxes, film: Clapperboard, tutorial: BookOpen, skill: Puzzle, workbench: Puzzle, connector: Puzzle } as const;
-const kindOf = (w: Pick<Work, 'kind'>): Exclude<Kind, 'all'> => (w.kind === 'media' ? 'pack' : w.kind === 'connector' ? 'workbench' : w.kind);
+export const kindOf = (w: Pick<Work, 'kind'>): Exclude<Kind, 'all'> => (w.kind === 'media' ? 'pack' : w.kind === 'connector' ? 'workbench' : w.kind);
 export const TONE: Record<string, string> = {
   listed: 'text-[#2fbf71] before:bg-[#2fbf71]',
   reviewing: 'text-[var(--accent)] before:bg-[var(--accent)]',
@@ -37,7 +42,18 @@ export const TONE: Record<string, string> = {
   withdrawn: 'text-[var(--text-muted)] before:bg-[var(--text-faint)]',
   drafts: 'text-[var(--text-muted)] before:bg-[var(--text-faint)]',
 };
-const COLUMNS = 'grid-cols-[minmax(280px,1fr)_120px_150px_104px_64px_64px_64px]';
+/* the table's columns, its head's and every row's alike: the tick, the work, how it stands, its version, when it
+   changed, how many got it, its likes, its comments, what to do with it (its own column, so nothing moves when it shows) */
+const COLUMNS = 'grid-cols-[20px_minmax(220px,1fr)_100px_88px_84px_56px_48px_48px_100px]';
+const TABLE_MIN = 'min-w-[860px]';
+const BOX = 'h-[15px] w-[15px] shrink-0 cursor-pointer accent-[var(--accent)]';
+/* in the order the Community lists them everywhere: films, plugins, skills, assets, then articles */
+const KINDS = ['film', 'workbench', 'skill', 'pack', 'tutorial'] as const;
+/* each kind's way to publish one (the Community's Publish menu), and its guide's name */
+const PUBLISH_OF: Record<Exclude<Kind, 'all'>, { kind: PublishKind; sort?: string; guide: string }> = {
+  film: { kind: 'film', guide: 'film' }, workbench: { kind: 'code', sort: 'plugin', guide: 'plugin' }, skill: { kind: 'code', sort: 'skill', guide: 'skill' },
+  pack: { kind: 'pack', guide: 'assets' }, tutorial: { kind: 'tutorial', guide: 'article' },
+};
 
 /** How a work looks where it is listed: its name in the person's language, its picture, a line of what it is, how
     many got it (when counted), and its page in the Community. Given by whoever knows the Community's lists (PluginsPane). */
@@ -107,86 +123,153 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   const [query, setQuery] = React.useState('');
   const [sort, setSort] = React.useState<'updated' | 'likes'>('updated');
   const [drafts, setDrafts] = React.useState<Draft[]>(() => readDrafts());
+  /* the rows ticked, by key, to be deleted together; and the works asked to be deleted, while that is asked */
+  const [chosen, setChosen] = React.useState<ReadonlySet<string>>(() => new Set());
+  const [deleting, setDeleting] = React.useState<Work[] | null>(null);
+  const toast = useToast();
   React.useEffect(() => { setDrafts(readDrafts()); }, [stamp]);
+  /* what is ticked is of what is shown: another kind, state or search starts afresh */
+  React.useEffect(() => { setChosen(new Set()); }, [kind, state, query]);
   const works = read && read !== 'failed' ? read.works : [];
   const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' }); };
   const open = focus ? works.find((w) => w.entry === focus || w.key === focus || look(w).entry === focus) ?? null : null;
   const openTitle = open ? look(open).title : null;
   React.useEffect(() => { onTitle?.(openTitle); }, [openTitle, onTitle]);
-  if (open) return <WorkPage work={open} look={look(open)} when={when} ownSkills={ownSkills} onShareSkill={onShareSkill} onBack={() => onFocus(null)} onChanged={reload} />;
+  /* deleted: read again (an article's list too), said in a line; what could not be, said as a problem */
+  const deleted = (gone: Work[], problem?: string) => {
+    setDeleting(null);
+    setChosen(new Set());
+    reload();
+    if (gone.some((w) => w.kind === 'tutorial')) refreshArticles();
+    if (problem) toast.showError(problem);
+    else if (gone.length) toast.show(gone.length === 1 ? t('works.deletedOne').replace('{title}', look(gone[0]!).title) : t('works.deletedMany').replace('{n}', String(gone.length)));
+  };
+  if (open) return <WorkPage work={open} look={look(open)} when={when} ownSkills={ownSkills} onShareSkill={onShareSkill} onBack={() => onFocus(null)} onDeleted={(gone, problem) => { onFocus(null); deleted(gone, problem); }} />;
   if (focus && read === null) return <p className="py-10"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
 
   const ofKind = (w: Work) => kind === 'all' || kindOf(w) === kind;
   const inState = (w: Work, s: State) => s === 'all' || w.state === s || (s === 'reviewing' && w.state === 'uploading');
   const matches = (title: string) => !query.trim() || title.toLowerCase().includes(query.trim().toLowerCase());
-  /* in the order the Community lists them everywhere: films, plugins, skills, assets (notes from before, a tutorial last) */
-  const kinds = (['film', 'workbench', 'skill', 'pack', 'tutorial'] as const).filter((k) => works.some((w) => kindOf(w) === k) || drafts.some((d) => d.kind === k));
-  const count = (s: State) => (s === 'drafts' ? drafts.filter((d) => kind === 'all' || d.kind === kind).length : works.filter((w) => ofKind(w) && inState(w, s)).length + (s === 'all' ? drafts.filter((d) => kind === 'all' || d.kind === kind).length : 0));
+  const draftsOf = (k: Kind) => drafts.filter((d) => k === 'all' || d.kind === k);
+  const kindCount = (k: Kind) => works.filter((w) => k === 'all' || kindOf(w) === k).length + draftsOf(k).length;
+  const count = (s: State) => (s === 'drafts' ? draftsOf(kind).length : works.filter((w) => ofKind(w) && inState(w, s)).length + (s === 'all' ? draftsOf(kind).length : 0));
   const shown = works.filter((w) => ofKind(w) && inState(w, state) && matches(look(w).title))
     .sort((a, b) => (sort === 'likes' ? b.likes - a.likes : 0) || (a.at < b.at ? 1 : -1));
-  const shownDrafts = state === 'all' || state === 'drafts' ? drafts.filter((d) => (kind === 'all' || d.kind === kind) && matches(d.title)) : [];
+  const shownDrafts = state === 'all' || state === 'drafts' ? draftsOf(kind).filter((d) => matches(d.title)) : [];
 
   if (read === null) return <p className="py-10"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
   if (read === 'failed') return <p role="alert" className="py-10 text-[14px] text-[var(--warn)]">{t('works.loadFailed')}</p>;
   if (!read.signedIn) return <p className="py-10 text-[14px] text-[var(--text-faint)]">{t('works.signedOut')}</p>;
   if (!works.length && !drafts.length) return <FirstWork />;
 
+  const picked = shown.filter((w) => chosen.has(w.key));
+  const every = shown.length > 0 && picked.length === shown.length;
+  const choose = (key: string) => setChosen((now) => { const next = new Set(now); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  const chooseAll = () => setChosen(every ? new Set() : new Set(shown.map((w) => w.key)));
+  /* a kind with nothing yet: the way to publish one, not an empty table */
+  const bare = kind !== 'all' && state === 'all' && !query.trim() && !kindCount(kind);
+  const head = `h-10 items-center border-b border-[var(--frame-line,var(--border))] px-3`;
   return (
     <div className="flex min-h-0 flex-col" data-my-works="">
-      {/* the kinds of work, as a studio's tabs */}
-      {kinds.length > 1 ? <div className="mb-4 flex items-center gap-6 border-b border-[var(--frame-line,var(--border))]" role="tablist" aria-label={t('works.title')}>
-        {(['all', ...kinds] as const).map((k) => (
+      {/* the kinds of work, as a studio's tabs, each with how many */}
+      <div className="mb-4 flex items-center gap-6 overflow-x-auto border-b border-[var(--frame-line,var(--border))]" role="tablist" aria-label={t('works.title')}>
+        {(['all', ...KINDS] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setState('all'); }} data-works-kind={k}
-            className={`relative -mb-px h-10 text-[14px] font-semibold transition ${kind === k ? 'text-[var(--text)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
+            className={`relative -mb-px inline-flex h-10 shrink-0 items-center gap-1.5 text-[14px] font-semibold transition ${kind === k ? 'text-[var(--text)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>
             {k === 'all' ? t('works.all') : t(`works.kind_${k}`)}
+            <span className="text-[12px] font-medium tabular-nums text-[var(--text-faint)]">{kindCount(k)}</span>
           </button>
         ))}
-      </div> : null}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="relative">
-          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" aria-hidden />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('works.search')} aria-label={t('works.search')}
-            className="h-8 w-[220px] rounded-full border border-[var(--border)] bg-transparent pl-8 pr-3 text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)]" />
-        </span>
-        {(['all', 'listed', 'reviewing', 'changes', 'rejected', 'drafts', 'withdrawn'] as const).filter((s) => s === 'all' || count(s) > 0).map((s) => (
-          <button key={s} type="button" aria-pressed={state === s} onClick={() => setState(s)} data-works-state={s}
-            className={`h-8 rounded-full px-3 text-[13px] transition ${state === s ? 'bg-[var(--text)] font-medium text-[var(--bg-raised)]' : `border border-[var(--border)] hover:bg-[var(--bg-hover)] ${s === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}`}>
-            {t(`works.${s}`)}<span className="ml-1.5 tabular-nums opacity-70">{count(s)}</span>
-          </button>
-        ))}
-        <span className="flex-1" />
-        <MenuSelect label={t('works.sort')} size="md" block={false} menuWidth="content" value={sort} onPick={(v) => setSort(v as 'updated' | 'likes')}
-          groups={[{ choices: [{ value: 'updated', label: t('works.sortUpdated') }, { value: 'likes', label: t('works.sortLikes') }] }]} />
       </div>
-      <div className="min-w-0 overflow-x-auto">
-        <div className={`grid ${COLUMNS} min-w-[850px] items-center gap-x-4 border-b border-[var(--border)] px-3 pb-2 text-[12px] font-medium text-[var(--text-faint)]`} role="row">
-          <span>{t('works.colWork')}</span><span>{t('works.colState')}</span><span>{t('works.colVersion')}</span><span>{t('works.colUpdated')}</span>
-          <span className="text-right">{t('works.gets')}</span><span className="text-right">{t('works.likes')}</span><span className="text-right">{t('works.comments')}</span>
-        </div>
-        {!shown.length && !shownDrafts.length ? <p className="px-3 py-8 text-[14px] text-[var(--text-faint)]">{t('works.noneFiltered')}</p> : null}
-        <ul className="min-w-[850px]">
-          {shown.map((w) => { const l = look(w); return <WorkRow key={w.key} work={w} look={l} when={when} onOpen={() => onFocus(l.entry ?? w.entry ?? w.key)} onChanged={reload} ownSkills={ownSkills} onShareSkill={onShareSkill} />; })}
-          {shownDrafts.map((d) => (
-            <li key={d.key} className={`group grid ${COLUMNS} items-center gap-x-4 border-b border-[var(--border)] px-3 py-3`} data-work-draft={d.key}>
-              <span className="flex min-w-0 items-center gap-3">
-                <span className="grid h-[54px] w-24 shrink-0 place-items-center rounded-[8px] border border-dashed border-[var(--border)] text-[var(--text-faint)]"><FileText size={18} aria-hidden /></span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[14px] font-medium text-[var(--text)]">{d.title}</span>
-                  <span className="block truncate text-[12.5px] text-[var(--text-faint)]">{t(`works.kind_${d.kind}`)} · {t('works.draft')}</span>
-                </span>
-              </span>
-              <span className={`inline-flex items-center gap-1.5 text-[13px] before:h-1.5 before:w-1.5 before:rounded-full ${TONE.drafts}`}>{t('works.drafts')}</span>
-              <span className="text-[13px] text-[var(--text-faint)]">—</span>
-              <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{when(d.at)}</span>
-              <span className="col-span-3 flex justify-end gap-1.5">
-                <button type="button" onClick={d.start} className="h-7 rounded-full border border-[var(--border)] px-3 text-[12.5px] text-[var(--text)] hover:bg-[var(--bg-field)]">{t('works.continue')}</button>
-                <button type="button" onClick={() => { try { localStorage.removeItem(d.key); } catch { /* off */ } setDrafts(readDrafts()); }} aria-label={t('works.deleteDraft')} title={t('works.deleteDraft')}
-                  className="rounded-md p-1.5 text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={14} aria-hidden /></button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {bare ? <BareKind kind={kind} /> : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="relative">
+              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" aria-hidden />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('works.search')} aria-label={t('works.search')}
+                className="h-8 w-[220px] rounded-full border border-[var(--border)] bg-transparent pl-8 pr-3 text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)]" />
+            </span>
+            {(['all', 'listed', 'reviewing', 'changes', 'rejected', 'drafts', 'withdrawn'] as const).filter((s) => s === 'all' || count(s) > 0).map((s) => (
+              <button key={s} type="button" aria-pressed={state === s} onClick={() => setState(s)} data-works-state={s}
+                className={`h-8 rounded-full px-3 text-[13px] transition ${state === s ? 'bg-[var(--text)] font-medium text-[var(--bg-raised)]' : `border border-[var(--border)] hover:bg-[var(--bg-hover)] ${s === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}`}>
+                {t(`works.${s}`)}<span className="ml-1.5 tabular-nums opacity-70">{count(s)}</span>
+              </button>
+            ))}
+            <span className="flex-1" />
+            <MenuSelect label={t('works.sort')} size="md" block={false} menuWidth="content" value={sort} onPick={(v) => setSort(v as 'updated' | 'likes')}
+              groups={[{ choices: [{ value: 'updated', label: t('works.sortUpdated') }, { value: 'likes', label: t('works.sortLikes') }] }]} />
+          </div>
+          <div className="min-w-0 overflow-x-auto">
+            <div className={TABLE_MIN}>
+              {/* the table's head; with rows ticked, how many and what to do with them, in its place (the tick where it was) */}
+              {picked.length ? (
+                <div className={`flex gap-3 ${head}`} role="toolbar" aria-label={t('works.selected').replace('{n}', String(picked.length))} data-works-bulk={picked.length}>
+                  <span className="grid w-5 place-items-center">
+                    <input type="checkbox" className={BOX} checked={every} ref={(el) => { if (el) el.indeterminate = !every; }} onChange={chooseAll} aria-label={t('works.selectAll')} />
+                  </span>
+                  <span className="text-[13px] font-medium text-[var(--text)]">{t('works.selected').replace('{n}', String(picked.length))}</span>
+                  <span className="flex-1" />
+                  <button type="button" onClick={() => setChosen(new Set())} className="h-8 rounded-full px-3 text-[13px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">{t('works.clearSelection')}</button>
+                  <button type="button" onClick={() => setDeleting(picked)} data-works-delete-chosen=""
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--err,#e5484d)] px-3.5 text-[13px] font-medium text-white hover:brightness-110">
+                    <Trash2 size={14} aria-hidden />{t('works.delete')}
+                  </button>
+                </div>
+              ) : (
+                <div className={`grid ${COLUMNS} gap-x-3 ${head} text-[12px] font-medium text-[var(--text-faint)]`} role="row">
+                  <span className="grid place-items-center">{shown.length ? <input type="checkbox" className={BOX} checked={false} onChange={chooseAll} aria-label={t('works.selectAll')} /> : null}</span>
+                  <span>{t('works.colWork')}</span><span>{t('works.colState')}</span><span>{t('works.colVersion')}</span><span>{t('works.colUpdated')}</span>
+                  <span className="text-right">{t('works.gets')}</span><span className="text-right">{t('works.likes')}</span><span className="text-right">{t('works.comments')}</span><span />
+                </div>
+              )}
+              {!shown.length && !shownDrafts.length ? <p className="px-3 py-8 text-[14px] text-[var(--text-faint)]">{t('works.noneFiltered')}</p> : null}
+              <ul>
+                {shown.map((w) => {
+                  const l = look(w);
+                  return <WorkRow key={w.key} work={w} look={l} when={when} chosen={chosen.has(w.key)} onChoose={() => choose(w.key)} onOpen={() => onFocus(l.entry ?? w.entry ?? w.key)}
+                    onDelete={() => setDeleting([w])} ownSkills={ownSkills} onShareSkill={onShareSkill} />;
+                })}
+                {shownDrafts.map((d) => (
+                  <li key={d.key} className={`group grid ${COLUMNS} items-center gap-x-3 border-b border-[var(--frame-line,var(--border))] px-3 py-2.5`} data-work-draft={d.key}>
+                    <span />
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-[45px] w-20 shrink-0 place-items-center rounded-[8px] border border-dashed border-[var(--border)] text-[var(--text-faint)]"><FileText size={18} aria-hidden /></span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[14px] font-medium text-[var(--text)]">{d.title}</span>
+                        <span className="block truncate text-[12.5px] text-[var(--text-faint)]">{t(`works.kind_${d.kind}`)} · {t('works.draft')}</span>
+                      </span>
+                    </span>
+                    <span className={`inline-flex items-center gap-1.5 text-[13px] before:h-1.5 before:w-1.5 before:rounded-full ${TONE.drafts}`}>{t('works.drafts')}</span>
+                    <span className="text-[13px] text-[var(--text-faint)]">—</span>
+                    <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{when(d.at)}</span>
+                    <span className="col-span-4 flex justify-end gap-1.5">
+                      <button type="button" onClick={d.start} className="h-7 rounded-full border border-[var(--border)] px-3 text-[12.5px] text-[var(--text)] hover:bg-[var(--bg-field)]">{t('works.continue')}</button>
+                      <button type="button" onClick={() => { try { localStorage.removeItem(d.key); } catch { /* off */ } setDrafts(readDrafts()); }} aria-label={t('works.deleteDraft')} title={t('works.deleteDraft')}
+                        className="grid h-7 w-7 place-items-center rounded-full text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={14} aria-hidden /></button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </>
+      )}
+      {deleting ? <DeleteWorks works={deleting} look={look} onDone={deleted} onCancel={() => setDeleting(null)} /> : null}
+      <Toast toast={toast.current} />
+    </div>
+  );
+}
+
+/** A kind the person has published nothing of yet: what it is, and the way to publish one. */
+function BareKind({ kind }: { kind: Exclude<Kind, 'all'> }) {
+  const t = useT();
+  const how = PUBLISH_OF[kind];
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-[14px] border border-dashed border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-6 py-12 text-center" data-works-bare={kind}>
+      <p className="max-w-[440px] text-[14px] leading-relaxed text-[var(--text-muted)]">{t(`publishGuide.${how.guide}_what`)}</p>
+      <button type="button" onClick={() => askPublishKind(how.kind, how.sort)} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--text)] px-4 text-[13.5px] font-semibold text-[var(--bg-raised)] hover:opacity-90">
+        <Upload size={14} aria-hidden />{t(`publishGuide.publish_${how.guide}`)}
+      </button>
     </div>
   );
 }
@@ -228,7 +311,7 @@ function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; titl
     if (skill) { onShareSkill(skill.uid); return; }
     if (work.kind === 'tutorial') askShareTutorial(await tutorialAgain(owner, name));
   };
-  /* taking it down: the listed version's submission; one only in review: that one */
+  /* the listed version's submission; one only in review: that one */
   const listed = work.versions.find((v) => v.state === 'approved')?.id ?? (work.state === 'reviewing' || work.state === 'uploading' ? work.latest : null);
   /* its page on openfilm.dev: by the entry the Community lists it under (a pack shared as its things: its pack's) */
   const entry = listedAs ?? work.entry;
@@ -259,9 +342,9 @@ function useCounted(work: Work, look: WorkLook): Work {
   return c ? { ...work, likes: c.likes ?? work.likes, comments: c.comments ?? work.comments } : work;
 }
 
-/** One work in the table: its picture and name, how it stands, its versions, when, likes and comments; what to do at its right. */
-function WorkRow({ work: given, look, when, onOpen, onChanged, ownSkills, onShareSkill }: {
-  work: Work; look: WorkLook; when: (iso: string) => string; onOpen: () => void; onChanged: () => void;
+/** One work in the table: its tick, its picture and name, how it stands, its versions, when, how many got it, likes and comments; what to do in its own column. */
+function WorkRow({ work: given, look, when, chosen, onChoose, onOpen, onDelete, ownSkills, onShareSkill }: {
+  work: Work; look: WorkLook; when: (iso: string) => string; chosen: boolean; onChoose: () => void; onOpen: () => void; onDelete: () => void;
   ownSkills: Array<{ uid: string; name: string; title: string }>; onShareSkill: (uid: string) => void;
 }) {
   const gets = useGets()(given, look);
@@ -269,73 +352,136 @@ function WorkRow({ work: given, look, when, onOpen, onChanged, ownSkills, onShar
   const work = useCounted(given, look);
   const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
-  const [sure, setSure] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  const listed = work.state === 'listed';
   const items: ContextMenuEntry[] = [
     ...(again.can ? [{ id: 'again', label: work.state === 'changes' ? t('works.fix') : t('works.shareAgain'), icon: <RefreshCw size={15} />, onSelect: () => { void again.start().catch((e) => setProblem(e instanceof Error ? e.message : String(e))); } }] : []),
+    ...(look.onView && listed ? [{ id: 'view', label: t('works.open'), icon: <ArrowUpRight size={15} />, onSelect: look.onView }] : []),
     { id: 'link', label: t('works.copyLink'), icon: <Copy size={15} />, onSelect: () => { void navigator.clipboard.writeText(again.link).catch(() => {}); } },
-    ...(again.listed ? [{ id: 'withdraw', label: t('works.withdraw'), icon: <Trash2 size={15} />, danger: true, onSelect: () => setSure(true) }] : []),
+    { id: 'gap', separator: true },
+    { id: 'delete', label: `${t('works.delete')}…`, icon: <Trash2 size={15} />, danger: true, onSelect: onDelete },
   ];
+  const number = (n: number | null) => (listed && n != null ? n.toLocaleString() : '—');
   return (
-    <li className="border-b border-[var(--border)]" data-work={work.key}>
-      <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}
-        className={`group grid ${COLUMNS} cursor-pointer items-center gap-x-4 px-3 py-3 transition hover:bg-[var(--bg-hover)]`}>
+    <li className="border-b border-[var(--frame-line,var(--border))]" data-work={work.key}>
+      <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }} aria-selected={chosen}
+        className={`group grid ${COLUMNS} cursor-pointer items-center gap-x-3 px-3 py-2.5 transition ${chosen ? 'bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]' : 'hover:bg-[var(--bg-hover)]'}`}>
+        <span className="grid place-items-center" onClick={(e) => e.stopPropagation()}>
+          <input type="checkbox" className={BOX} checked={chosen} onChange={onChoose} aria-label={t('works.selectOne').replace('{title}', look.title)} data-work-tick={work.key} />
+        </span>
         <span className="flex min-w-0 items-center gap-3">
-          <span className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-[8px] bg-[var(--bg-field)]">{look.cover}</span>
+          <span className="relative h-[45px] w-20 shrink-0 overflow-hidden rounded-[8px] bg-[var(--bg-field)]">{look.cover}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-medium text-[var(--text)]">{look.title}</span>
             <span className={`block truncate text-[12.5px] ${work.state === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>
               {work.state === 'changes' && work.note ? work.note : look.meta ?? t(`works.kind_${kindOf(work)}`)}
             </span>
           </span>
-          {/* what one does with it, as the pointer is over it */}
-          <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex" onClick={(e) => e.stopPropagation()}>
-            <IconButton label={t('works.details')} onClick={onOpen}><PencilLine size={15} aria-hidden /></IconButton>
-            {look.onView && work.state === 'listed' ? <IconButton label={t('works.open')} onClick={look.onView}><ArrowUpRight size={15} aria-hidden /></IconButton> : null}
-            <IconButton label={t('communityHome.more')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right, y: r.bottom + 4 }); }}><EllipsisVertical size={15} aria-hidden /></IconButton>
-          </span>
         </span>
         <span className="min-w-0">
-          <span className={`inline-flex items-center gap-1.5 text-[13px] before:h-1.5 before:w-1.5 before:rounded-full ${TONE[work.state]}`}>{t(`works.${work.state}`)}</span>
+          <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] before:h-1.5 before:w-1.5 before:shrink-0 before:rounded-full ${TONE[work.state]}`}>{t(`works.${work.state}`)}</span>
         </span>
         <span className="min-w-0 text-[13px] tabular-nums text-[var(--text-muted)]">
-          v{work.version}{work.pending ? <span className={`ml-1.5 text-[12px] ${work.pending === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--accent)]'}`}>· v{work.versions[0]?.version ?? ''} {t(`works.${work.pending}`)}</span> : null}
+          v{work.version}
+          {work.pending ? <span className={`block truncate text-[12px] ${work.pending === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--accent)]'}`}>v{work.versions[0]?.version ?? ''} {t(`works.${work.pending}`)}</span> : null}
         </span>
         <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{when(work.at)}</span>
-        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' && gets != null ? gets.toLocaleString() : '—'}</span>
-        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' ? work.likes : '—'}</span>
-        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{work.state === 'listed' ? work.comments : '—'}</span>
+        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{number(gets)}</span>
+        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{number(work.likes)}</span>
+        <span className="text-right text-[13px] tabular-nums text-[var(--text-muted)]">{number(work.comments)}</span>
+        {/* what one does with it: shown as the pointer is over the row (or a key is in it, or its menu is open) */}
+        <span className={`flex items-center justify-end gap-0.5 transition-opacity ${menu ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`} onClick={(e) => e.stopPropagation()}>
+          <IconButton label={t('works.details')} onClick={onOpen}><PencilLine size={15} aria-hidden /></IconButton>
+          {look.onView && listed ? <IconButton label={t('works.open')} onClick={look.onView}><ArrowUpRight size={15} aria-hidden /></IconButton> : <span className="h-8 w-8" aria-hidden />}
+          <IconButton label={t('communityHome.more')} expanded={Boolean(menu)} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right, y: r.bottom + 4 }); }}><EllipsisVertical size={15} aria-hidden /></IconButton>
+        </span>
       </div>
-      {sure ? <Withdraw work={work} listed={again.listed} onDone={() => { setSure(false); onChanged(); }} onCancel={() => setSure(false)} /> : null}
       {problem ? <p role="alert" className="px-3 pb-2 text-[13px] text-[var(--warn)]">{problem}</p> : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" items={items} onClose={() => setMenu(null)} /> : null}
     </li>
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: React.ReactNode }) {
+function IconButton({ label, onClick, expanded, children }: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; expanded?: boolean; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={(e) => { e.stopPropagation(); onClick(e); }}
-      className="grid h-8 w-8 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-field)] hover:text-[var(--text)]">{children}</button>
+    <button type="button" aria-label={label} title={label} onClick={(e) => { e.stopPropagation(); onClick(e); }} {...(expanded === undefined ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': expanded })}
+      className={`grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--bg-field)] hover:text-[var(--text)] ${expanded ? 'bg-[var(--bg-field)] text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{children}</button>
   );
 }
 
-/** Taking a work down, said once more before it is done. */
-function Withdraw({ work, listed, onDone, onCancel }: { work: Work; listed: string | null; onDone: () => void; onCancel: () => void }) {
+/**
+ * Deleting works for good, said plainly before it is done, as YouTube Studio asks: which, that they go from the
+ * Community, the person's page and their works, that their likes, comments and saves go with them, that what others
+ * already got stays theirs; a box to tick that it cannot be undone; then each is deleted in turn (the Community's
+ * `DELETE submissions/:id`, every version of it). What could not be is said, here when nothing went, else after.
+ */
+function DeleteWorks({ works, look, onDone, onCancel }: {
+  works: Work[]; look: (w: Work) => WorkLook; onDone: (gone: Work[], problem?: string) => void; onCancel: () => void;
+}) {
   const t = useT();
+  const [sure, setSure] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
-  if (!listed) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] px-3 py-2.5 text-[13px]" data-work-withdraw={work.key}>
-      <span className="min-w-0 flex-1 text-[var(--text)]">{t('works.withdrawNote')}</span>
-      {problem ? <span role="alert" className="text-[var(--warn)]">{problem}</span> : null}
-      <button type="button" onClick={onCancel} className="h-7 rounded-full px-3 text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text)]">{t('communityHome.cancel')}</button>
-      <button type="button" disabled={busy} onClick={() => { setBusy(true); void shareApi.withdraw(listed).then(onDone, (e) => setProblem(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false)); }}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[var(--warn)] px-3 text-[12.5px] font-medium text-white disabled:opacity-50">
-        {busy ? <Loader2 size={12} className="animate-spin" aria-hidden /> : null}{t('works.withdraw')}
-      </button>
-    </div>
+  const box = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => { box.current?.focus(); }, []);
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) { e.preventDefault(); e.stopImmediatePropagation(); onCancel(); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [busy, onCancel]);
+  const title = works.length === 1 ? t('works.deleteTitle') : t('works.deleteTitleMany').replace('{n}', String(works.length));
+  const go = async () => {
+    setBusy(true);
+    setProblem(null);
+    const gone: Work[] = [];
+    let why = '';
+    for (const w of works) {
+      try { await shareApi.deleteWork(w.latest); gone.push(w); } catch (e) { why = e instanceof Error ? e.message : String(e); }
+    }
+    setBusy(false);
+    if (gone.length === works.length) { onDone(gone); return; }
+    if (!gone.length) { setProblem(t('works.deleteFailed').replace('{why}', why)); return; }
+    onDone(gone, t('works.deleteSome').replace('{done}', String(gone.length)).replace('{left}', String(works.length - gone.length)).replace('{why}', why));
+  };
+  return createPortal(
+    <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }} data-works-delete={works.length}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[460px] rounded-[14px] border border-[var(--border)] bg-[var(--bg-raised)] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.55)]">
+        <h2 className="text-[16px] font-semibold leading-snug text-[var(--text)]">{title}</h2>
+        <ul className="mt-3.5 flex flex-col gap-2">
+          {works.slice(0, 3).map((w) => {
+            const l = look(w);
+            return (
+              <li key={w.key} className="flex items-center gap-3 rounded-[10px] bg-[var(--bg-field)] p-2">
+                <span className="relative h-10 w-[72px] shrink-0 overflow-hidden rounded-[7px] bg-[var(--bg-hover)]">{l.cover}</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[13.5px] font-medium text-[var(--text)]">{l.title}</span>
+                  <span className="block truncate text-[12px] text-[var(--text-faint)]">{t(`works.kind_${kindOf(w)}`)} · v{w.version} · {t(`works.${w.state}`)}</span>
+                </span>
+              </li>
+            );
+          })}
+          {works.length > 3 ? <li className="px-2 text-[12.5px] text-[var(--text-faint)]">{t('works.andMore').replace('{n}', String(works.length - 3))}</li> : null}
+        </ul>
+        <ul className="mt-4 list-disc space-y-1 pl-5 text-[13px] leading-relaxed text-[var(--text-muted)]">
+          <li>{t('works.deleteGone')}</li>
+          <li>{t('works.deleteSaid')}</li>
+          <li>{t('works.deleteCopies')}</li>
+        </ul>
+        <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-[var(--text)]">
+          <input ref={box} type="checkbox" className={BOX} checked={sure} disabled={busy} onChange={(e) => setSure(e.target.checked)} data-works-delete-sure="" />
+          {t('works.deleteSure')}
+        </label>
+        {problem ? <p role="alert" className="mt-3 text-[13px] leading-relaxed text-[var(--warn)]">{problem}</p> : null}
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <CardButton weight="quiet" disabled={busy} onClick={onCancel}>{t('communityHome.cancel')}</CardButton>
+          <CardButton weight="danger" disabled={!sure || busy} onClick={() => void go()} className="disabled:opacity-40" data-works-delete-go="">
+            {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : null}{busy ? t('works.deleting') : t('works.deleteForGood')}
+          </CardButton>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -346,9 +492,9 @@ function Withdraw({ work, listed, onDone, onCancel }: { work: Work; listed: stri
  * it), its versions as a timeline with how each review went, its words in every language, and what was said on it, in
  * threads answered here.
  */
-function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged }: {
+function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted }: {
   work: Work; look: WorkLook; when: (iso: string) => string; ownSkills: Array<{ uid: string; name: string; title: string }>; onShareSkill: (uid: string) => void;
-  onBack: () => void; onChanged: () => void;
+  onBack: () => void; onDeleted: (gone: Work[], problem?: string) => void;
 }) {
   const t = useT();
   const counted = useCounted(work, look);
@@ -359,7 +505,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
   const entry = look.entry ?? work.entry;
   const listed = work.state === 'listed';
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
-  const [sure, setSure] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [stamp, setStamp] = React.useState(0);
   const toast = useToast();
@@ -402,7 +548,6 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
           </div>
         </div>
       </section>
-      {sure ? <div className="mt-4 overflow-hidden rounded-[12px]"><Withdraw work={work} listed={again.listed} onDone={() => { setSure(false); onChanged(); }} onCancel={() => setSure(false)} /></div> : null}
       {work.state === 'changes' || work.pending === 'changes' ? (
         <div className={studio.changes} data-work-changes="">
           <b>{t('works.changesTitle')}</b>
@@ -476,9 +621,11 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onChanged
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} items={[
           { id: 'link', label: t('works.copyLink'), icon: <Copy size={15} />, onSelect: () => { void navigator.clipboard.writeText(again.link).then(() => toast.show(t('works.copied')), () => {}); } },
-          ...(again.listed ? [{ id: 'withdraw', label: t('works.withdraw'), icon: <Trash2 size={15} />, danger: true, onSelect: () => setSure(true) }] : []),
+          { id: 'gap', separator: true },
+          { id: 'delete', label: `${t('works.delete')}…`, icon: <Trash2 size={15} />, danger: true, onSelect: () => setDeleting(true) },
         ]} onClose={() => setMenu(null)} />
       ) : null}
+      {deleting ? <DeleteWorks works={[work]} look={() => look} onDone={onDeleted} onCancel={() => setDeleting(false)} /> : null}
       <Toast toast={toast.current} />
     </div>
   );

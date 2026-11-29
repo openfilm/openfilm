@@ -53,7 +53,7 @@ import { filmCategoryLabel } from '@/lib/community-films';
 import { BrowseTabs, Shelf as KindShelf, ShelfCards } from './CommunityShelf';
 import home from './CommunityHome.module.css';
 import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorResource } from './CommunityHome';
-import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview } from './CreatorStudio';
+import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview, StudioProfileLink } from './CreatorStudio';
 import { AssetDetail } from './AssetDetail';
 import { dropCached } from '@/lib/community-cache';
 import { BenchmarkPage } from './ModelBenchmark';
@@ -73,7 +73,7 @@ import { AppIcon } from '../AppIcon';
 import { ConnectorActions, ConnectorBody, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
 import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, WorkTabs } from './Store';
 import detail from './DetailPage.module.css';
-import { GUIDE_KINDS, PublishGuide, type GuideKind } from './PublishGuide';
+import { GUIDE_KINDS, PublishGuide, type GuidePage } from './PublishGuide';
 import { ReportDialog } from './ReportDialog';
 import { AuthorHead, CodeShareFlow, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
@@ -488,7 +488,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     }
     if (w.kind === 'film' && entry) {
       const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
-      if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: e.category ? t(`gallery.cat.${e.category}`) : undefined, onView: () => openExample(e.id) };
+      if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: e.category ? filmCategoryLabel(e.category, t) : undefined, onView: () => openExample(e.id) };
     }
     /* a film's notes: read as people read them on their own (the Tutorials place lists none) */
     if (w.kind === 'tutorial' && entry?.startsWith('tutorial:')) {
@@ -537,15 +537,18 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
      works are 'publish' above. It needs their Community page: with none, the way to make one, as their profile has */
   if (line === 'studio') {
     const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : sub?.startsWith('guide') ? 'guide' : 'overview';
-    const guideKind = sub?.startsWith('guide:') ? sub.slice('guide:'.length) as GuideKind : undefined;
-    const guide = <PublishGuide {...(guideKind && GUIDE_KINDS.includes(guideKind) ? { kind: guideKind } : {})} />;
+    /* a page of the guide (`guide:<kind>`, or `guide:rules`): its own page, the way back to the guide at its top */
+    const asked = sub?.startsWith('guide:') ? sub.slice('guide:'.length) : '';
+    const guidePage: GuidePage | undefined = asked === 'rules' || (GUIDE_KINDS as readonly string[]).includes(asked) ? asked as GuidePage : undefined;
+    const guide = <PublishGuide {...(guidePage ? { kind: guidePage } : {})} />;
     if (me.making || !me.read) return <div className="grid min-h-0 flex-1 place-items-center text-[var(--text-muted)]" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>;
     /* how to publish is read before deciding to: with no account or Community page yet, on a page of its own */
-    if (!me.profile && section === 'guide') return <PluginsPage title={t('studio.guide')} note={t('studio.guideNote')}>{guide}</PluginsPage>;
+    if (!me.profile && section === 'guide') return <PluginsPage title={t('studio.guide')} noHead={Boolean(guidePage)} {...(guidePage ? {} : { note: t('studio.guideNote') })}>{guide}</PluginsPage>;
     if (!me.profile) return <ProfileStart signedIn={me.signedIn} failed={me.failed} avatar={me.avatar} shownName={me.shownName} suggested={me.randomName}
       onSignIn={() => void providers.signIn('openfilm')} onMake={me.make} onRetry={me.retry} />;
     return (
-      <CreatorStudio section={section} profile={me.profile} {...(section === 'guide' ? { note: t('studio.guideNote') } : {})}>
+      <CreatorStudio section={section} profile={me.profile} noHead={section === 'guide' && Boolean(guidePage)}
+        {...(section === 'guide' && !guidePage ? { note: t('studio.guideNote') } : {})} {...(section === 'overview' ? { actions: <StudioProfileLink /> } : {})}>
         {section === 'guide' ? guide
           : section === 'comments' ? <StudioComments profile={me.profile} look={lookOfWork} />
           : section === 'followers' ? <StudioFollowers profile={me.profile} />

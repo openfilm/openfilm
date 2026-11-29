@@ -14,6 +14,7 @@
  *   startShare(library, request)              shares in the background; shareJob(id) says how far it is
  *   mySubmissions()                           what the person shared, and how each review went
  *   withdrawSubmission(id)                    takes back one of them
+ *   deleteWork(id)                            deletes for good the work one of them is of
  *
  * And a film, a whole project others open as their own: the person picks what of it goes. Its edit always (film.html
  * and every file it plays, with how its subtitles look and the timeline's settings); its canvas when they say so (the
@@ -719,6 +720,21 @@ export async function withdrawSubmission(id, { fetch: get } = {}) {
   if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'which submission?');
   const { submission } = await ask('POST', `/v1/community/submissions/${id}/withdraw`, { key, fetch: get, timeoutMs: 60_000 });
   return { submission: /** @type {Submission} */ (submission) };
+}
+
+/**
+ * Deletes for good the work a submission of the person's is of (as YouTube's and Bilibili's are): every version of it,
+ * in whatever state, with its likes, saves, comments and notifications; what others already got of it stays theirs.
+ * The Community's lists are read again at once, without it. @param {string} id @param {Options} [o]
+ * @returns {Promise<{ deleted: { submissions: number, entries: string[] } }>}
+ */
+export async function deleteWork(id, { fetch: get } = {}) {
+  const key = await accountKey();
+  if (!key) throw signInFirst();
+  if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'which submission?');
+  const { deleted } = await ask('DELETE', `/v1/community/submissions/${id}`, { key, fetch: get, timeoutMs: 60_000 });
+  forgetIndex();
+  return { deleted };
 }
 
 /* ── a skill, workbench or connector ──────────────────────────────────────── */

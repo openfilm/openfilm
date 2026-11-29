@@ -21,13 +21,13 @@ import styles from './CreatorStudio.module.css';
 /* 1.2K, 38.4K: counts as people read them at a glance */
 export const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
-/** A section of a page: its name, the way to all of it, what it holds. */
-export function Card({ title, all, children, data }: { title: string; all?: (() => void) | undefined; children: React.ReactNode; data?: string }) {
+/** A section of a page: its name (and how many it holds, when said), the way to all of it, what it holds. */
+export function Card({ title, count, all, children, data }: { title: string; count?: number | undefined; all?: (() => void) | undefined; children: React.ReactNode; data?: string }) {
   const t = useT();
   return (
     <section className={styles.card} data-studio-card={data}>
       <header>
-        <h2>{title}</h2>
+        <h2>{title}{count ? <i>{count}</i> : null}</h2>
         {all ? <button type="button" onClick={all}>{t('communityHome.seeAll')}<ChevronRight size={15} aria-hidden /></button> : null}
       </header>
       {children}
@@ -40,13 +40,13 @@ export function Quiet({ icon: Icon, text }: { icon: LucideIcon; text: string }) 
   return <p className={styles.quietBox}><Icon size={18} strokeWidth={1.6} aria-hidden /><span>{text}</span></p>;
 }
 
-/** A strip of numbers, each its word over it (null: not counted: —); one with a place of its own goes there when pressed. */
-export function Metrics({ label, items }: { label: string; items: ReadonlyArray<{ key: string; label: string; value: number | null; go?: (() => void) | undefined }> }) {
+/** Numbers, each its word over it (null: not counted: —) and a line under it when there is one to say; one with a place of its own goes there when pressed. */
+export function Metrics({ label, items }: { label: string; items: ReadonlyArray<{ key: string; label: string; value: number | null; note?: string | undefined; go?: (() => void) | undefined }> }) {
   const language = useLanguage();
   return (
     <section className={styles.metrics} aria-label={label}>
-      {items.map(({ key, label: word, value, go }) => {
-        const inner = <><span>{word}</span><b>{value === null ? '—' : compact(value, language)}</b></>;
+      {items.map(({ key, label: word, value, note, go }) => {
+        const inner = <><span>{word}</span><b>{value === null ? '—' : compact(value, language)}</b>{note ? <small>{note}</small> : null}</>;
         return go ? <button key={key} type="button" className={styles.metric} onClick={go} data-studio-stat={key}>{inner}</button>
           : <div key={key} className={styles.metric} data-studio-stat={key}>{inner}</div>;
       })}

@@ -110,6 +110,8 @@ export const shareApi = {
   submissions: () => call<{ signedIn: boolean; submissions: Submission[] }>('community/submissions'),
   /** Take back one of them: in review, it is no longer reviewed; listed, it is no longer listed. */
   withdraw: (id: string) => call<{ submission: Submission }>(`community/submissions/${encodeURIComponent(id)}/withdraw`, 'POST'),
+  /** Delete for good the work one of them is of: every version, in any state, with its likes, comments and saves. */
+  deleteWork: (id: string) => call<{ deleted: { submissions: number; entries: string[] } }>(`community/submissions/${encodeURIComponent(id)}`, 'DELETE'),
 };
 
 export { namesFor, slugOf, wordsOf } from './community-share-names.ts';

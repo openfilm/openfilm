@@ -1,26 +1,30 @@
 /**
  * How to publish to the Community, in OpenFilm itself (not on a site): what each kind of work is, what to prepare, its
- * limits, how it is reviewed, why one is sent back, and its licence, said simply; the four steps every kind goes
- * through; what people ask. Three ways in: the creator studio's 发布指南 page (all of it, a kind at a time,
- * PublishGuide), a short brief at the top of each publish form (GuideBrief), and that kind's whole guide over the form
- * without leaving it (GuideSheet).
+ * limits, how it is reviewed, why one is sent back (or, an article, taken down), and its licence, said simply; the
+ * Community's rules; the four steps every kind goes through; what people ask. Three ways in: the creator studio's 创作指南
+ * (a card for each kind and for the rules, each opening a page of its own: PublishGuide), a short brief at the top of
+ * each publish form (GuideBrief), and that kind's whole guide over the form without leaving it (GuideSheet).
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Blocks, Boxes, Clapperboard, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BookOpen, Blocks, Boxes, Clapperboard, Newspaper, Scale, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { useT } from '@/i18n';
-import { askPublishKind } from '@/lib/community-share';
-import { WorkTabs } from './Store';
+import { askPublishKind, type PublishKind } from '@/lib/community-share';
+import { showPluginsLine } from '@/lib/plugins-window';
 import styles from './PublishGuide.module.css';
 
-export type GuideKind = 'film' | 'plugin' | 'skill' | 'assets';
-/* in the order the Community lists them everywhere */
-export const GUIDE_KINDS: readonly GuideKind[] = ['film', 'plugin', 'skill', 'assets'];
-const MARK: Record<GuideKind, LucideIcon> = { film: Clapperboard, plugin: Blocks, skill: Sparkles, assets: Boxes };
-/* what Publish opens for each (plugins and skills share one form) */
-const PUBLISH: Record<GuideKind, 'film' | 'code' | 'pack'> = { film: 'film', plugin: 'code', skill: 'code', assets: 'pack' };
+export type GuideKind = 'film' | 'plugin' | 'skill' | 'assets' | 'article';
+/** A page of the guide: a kind's, or the Community's rules. */
+export type GuidePage = GuideKind | 'rules';
+/* in the order the Community lists them everywhere, articles last */
+export const GUIDE_KINDS: readonly GuideKind[] = ['film', 'plugin', 'skill', 'assets', 'article'];
+const MARK: Record<GuidePage, LucideIcon> = { film: Clapperboard, plugin: Blocks, skill: Sparkles, assets: Boxes, article: Newspaper, rules: Scale };
+/* each one's colour, its mark's on its card */
+const TINT: Record<GuidePage, string> = { film: '#f2b36b', plugin: '#9db7ff', skill: '#c9a7ff', assets: '#8fd6a8', article: '#7fd1d6', rules: '#c8c8cf' };
+/* what Publish opens for each (as the Community's Publish menu does) */
+const PUBLISH: Record<GuideKind, [PublishKind, string?]> = { film: ['film'], plugin: ['code', 'plugin'], skill: ['code', 'skill'], assets: ['pack'], article: ['tutorial'] };
 
-/** A kind's guide: what it is, then what to prepare, its limits, its review, why one is sent back, its licence. */
+/** A kind's guide: what it is, then what to prepare, its limits, its review, why one is sent back (an article: taken down), its licence. */
 function KindGuide({ kind, onPublish }: { kind: GuideKind; onPublish?: (() => void) | undefined }) {
   const t = useT();
   const k = (key: string) => t(`publishGuide.${kind}_${key}`);
@@ -50,7 +54,7 @@ function KindGuide({ kind, onPublish }: { kind: GuideKind; onPublish?: (() => vo
           <p>{k('review')}</p>
         </section>
         <section>
-          <h3>{t('publishGuide.declined')}</h3>
+          <h3>{t(kind === 'article' ? 'publishGuide.takenDown' : 'publishGuide.declined')}</h3>
           <ul>{list('declined').map((line) => <li key={line}>{line}</li>)}</ul>
         </section>
         <section>
@@ -62,26 +66,89 @@ function KindGuide({ kind, onPublish }: { kind: GuideKind; onPublish?: (() => vo
   );
 }
 
-/** The creator studio's 发布指南: the four steps, a kind at a time (`kind`: the one shown first), what people ask. */
-export function PublishGuide({ kind = 'film' }: { kind?: GuideKind }) {
+/** The Community's rules, for every work and comment: what may be published, what may not, reporting, takedowns and appeals. */
+function RulesGuide() {
   const t = useT();
-  const [at, setAt] = React.useState<GuideKind>(kind);
-  React.useEffect(() => { setAt(kind); }, [kind]);
+  const k = (key: string) => t(`publishGuide.${key}`);
+  return (
+    <article className={styles.kind} data-guide-kind="rules">
+      <header className={styles.kindHead}>
+        <span className={styles.kindMark}><Scale size={22} strokeWidth={1.7} aria-hidden /></span>
+        <div>
+          <h2>{k('name_rules')}</h2>
+          <p>{k('rules_what')}</p>
+        </div>
+      </header>
+      <div className={styles.parts}>
+        <section>
+          <h3>{k('rulesNo')}</h3>
+          <ul>{[1, 2, 3, 4].map((n) => <li key={n}>{k(`rulesNo${n}`)}</li>)}</ul>
+        </section>
+        <section>
+          <h3>{k('rulesOk')}</h3>
+          <ul>{[1, 2].map((n) => <li key={n}>{k(`rulesOk${n}`)}</li>)}</ul>
+        </section>
+        <section>
+          <h3>{k('rulesReport')}</h3>
+          <p>{k('rulesReportText')}</p>
+        </section>
+        <section>
+          <h3>{k('rulesTakedown')}</h3>
+          <p>{k('rulesTakedownText')}</p>
+        </section>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * The creator studio's 创作指南: a card for each kind and for the Community's rules, each saying what it is and how it
+ * is reviewed, opening its own page (`kind`: that page, the way back at its top); then the four steps every kind goes
+ * through, and what people ask.
+ */
+export function PublishGuide({ kind }: { kind?: GuidePage }) {
+  const t = useT();
+  if (kind) {
+    return (
+      <div className={styles.guide} data-publish-guide={kind}>
+        <div>
+          <button type="button" className={styles.backTo} onClick={() => showPluginsLine('studio', 'guide')} data-guide-back="">
+            <ArrowLeft size={15} aria-hidden />{t('studio.guide')}
+          </button>
+          {kind === 'rules' ? <RulesGuide /> : <KindGuide kind={kind} onPublish={() => askPublishKind(...PUBLISH[kind])} />}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={styles.guide} data-publish-guide="">
-      <ol className={styles.steps}>
-        {[1, 2, 3, 4].map((n) => (
-          <li key={n}>
-            <span className={styles.stepN}>{n}</span>
-            <b>{t(`publishGuide.step${n}Name`)}</b>
-            <p>{t(`publishGuide.step${n}Text`)}</p>
-          </li>
-        ))}
-      </ol>
-      <div>
-        <WorkTabs tabs={GUIDE_KINDS.map((k) => ({ id: k, label: t(`publishGuide.name_${k}`) }))} at={at} onAt={setAt} />
-        <KindGuide key={at} kind={at} onPublish={() => askPublishKind(PUBLISH[at])} />
-      </div>
+      <ul className={styles.cards}>
+        {[...GUIDE_KINDS, 'rules' as const].map((k) => {
+          const Mark = MARK[k];
+          return (
+            <li key={k}>
+              <button type="button" className={styles.card} onClick={() => showPluginsLine('studio', `guide:${k}`)} data-guide-card={k}>
+                <span className={styles.cardMark} style={{ background: `color-mix(in srgb, ${TINT[k]} 18%, transparent)`, color: TINT[k] }}><Mark size={18} strokeWidth={1.8} aria-hidden /></span>
+                <b>{t(`publishGuide.name_${k}`)}</b>
+                <p>{t(`publishGuide.${k}_what`)}</p>
+                <span className={styles.cardRule}>{t(`publishGuide.rule_${k}`)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <section className={styles.section}>
+        <h2>{t('studio.guideSteps')}</h2>
+        <ol className={styles.steps}>
+          {[1, 2, 3, 4].map((n) => (
+            <li key={n}>
+              <span className={styles.stepN}>{n}</span>
+              <b>{t(`publishGuide.step${n}Name`)}</b>
+              <p>{t(`publishGuide.step${n}Text`)}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
       <section className={styles.faq}>
         <h2>{t('publishGuide.faqTitle')}</h2>
         <dl>
