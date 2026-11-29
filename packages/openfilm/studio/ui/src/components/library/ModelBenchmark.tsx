@@ -46,7 +46,9 @@ function useWords() {
       maker: (name: string) => { const key = `modelBoards.maker_${makerWordKey(name)}`; const said = t(key); return said === key ? name : said; },
       score: (board: Board, n: number) => (board.metric === 'elo' ? decimals(n, 0) : board.metric === 'index' ? decimals(n, 1) : `${decimals(n, 2)}%`),
       gap: (board: Board, best: number, n: number) => (board.metric === 'elo' ? decimals(best - n, 0) : board.metric === 'index' ? decimals(best - n, 1) : decimals(n - best, 2)),
-      price: (n: number | null) => (n == null ? w('noApi') : n === 0 ? w('free') : dollars(n)),
+      price: (n: number | null) => (n == null ? '—' : n === 0 ? w('free') : dollars(n)),
+      /** a board's price: one without is said as the board means it (no API yet, or not costed by the board) */
+      cost: (board: Board, n: number | null) => (n == null ? w(board.unpriced === 'noData' ? 'noData' : 'noApi') : n === 0 ? w('free') : dollars(n)),
       dollars,
       count: (n: number) => n.toLocaleString(language),
       compact: (n: number) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n),
@@ -123,7 +125,7 @@ function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
             <span className={styles.cardRank}>{row.rank}</span>
             <Who row={row} size={22} meta={false} />
             <span className={styles.cardScore}>{words.score(board, row.score)}</span>
-            {board.unit ? <span className={styles.cardPrice} data-none={row.price == null || undefined}>{words.price(row.price)}</span> : null}
+            {board.unit ? <span className={styles.cardPrice} data-none={row.price == null || undefined}>{words.cost(board, row.price)}</span> : null}
           </li>
         ))}
       </ol>
@@ -131,7 +133,7 @@ function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
         {picks.value ? (
           <span className={styles.cardValue}>
             <Scale size={13} aria-hidden />{words.w('pick_value')}<b>{titleOf(picks.value)}</b>
-            <span>{words.price(picks.value.price)} {words.w(`unit_${board.unit}`)}</span>
+            <span>{words.cost(board, picks.value.price)} {words.w(`unit_${board.unit}`)}</span>
           </span>
         ) : <span>{board.unit ? null : words.w('whyFirstOnly')}</span>}
         <span className={styles.cardSource}>{board.source.name} · {words.day(board.source.date)}</span>
@@ -174,7 +176,8 @@ function PickCards({ board, picks, onPick }: { board: Board; picks: Picks; onPic
   if (!best) {
     if (picks.first) cards.push({ kind: 'first', row: picks.first, why: words.w('whyFirstOnly') });
   } else {
-    cards.push({ kind: 'best', row: best, why: picks.first && picks.first.key !== best.key ? words.w('whyBestElse', { name: titleOf(picks.first) }) : words.w('whyBest') });
+    cards.push({ kind: 'best', row: best, why: picks.first && picks.first.key !== best.key
+      ? words.w(board.unpriced === 'noData' ? 'whyBestElseNoData' : 'whyBestElse', { name: titleOf(picks.first) }) : words.w('whyBest') });
     if (picks.value) {
       const save = words.w('save', { n: `${Math.round((1 - picks.value.price / best.price) * 100)}%` });
       cards.push({ kind: 'value', row: picks.value, why: `${save}${words.w('and')}${gapWords(picks.value)}` });
@@ -192,7 +195,7 @@ function PickCards({ board, picks, onPick }: { board: Board; picks: Picks; onPic
           <Who row={row} size={36} />
           <span className={styles.pickFigures}>
             <span><b>{words.score(board, row.score)}</b><small>{words.w(`scoreLabel_${board.metric}`)}</small></span>
-            {board.unit ? <span><b>{words.price(row.price)}</b><small>{words.w(`unit_${board.unit}`)}</small></span> : null}
+            {board.unit ? <span><b>{words.cost(board, row.price)}</b><small>{words.w(`unit_${board.unit}`)}</small></span> : null}
           </span>
           <span className={styles.pickWhy}>{why}</span>
         </button>
@@ -307,7 +310,7 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
               </span>
               <span className={styles.meter} aria-hidden><i style={{ width: reach(row.score) }} /></span>
             </span>
-            {board.unit ? <span role="cell" className={styles.num} data-none={row.price == null || undefined}>{words.price(row.price)}</span> : null}
+            {board.unit ? <span role="cell" className={styles.num} data-none={row.price == null || undefined}>{words.cost(board, row.price)}</span> : null}
             {board.extra ? (
               <span role="cell" className={styles.num} data-none={row.extra == null || undefined}
                 title={board.extra === 'tokenPrice' && row.io ? words.w('io', { in: words.price(row.io[0]), out: words.price(row.io[1]) }) : undefined}>
