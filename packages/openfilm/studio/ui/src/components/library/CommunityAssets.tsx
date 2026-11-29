@@ -297,8 +297,8 @@ export function AssetsPlace({ hands, kinds, query, onKind }: { hands: AssetsHand
   );
 }
 
-/** How a kind's things are put in order: as the Community lists them, or the most saved packs' first. */
-type Order = 'picks' | 'saved';
+/** How a kind's things are put in order: as the Community lists them, the packs listed last first, or the most saved packs' first. */
+type Order = 'picks' | 'newest' | 'saved';
 
 /** How many of a kind's things a page shows: small squares more, a list of sounds fewer. */
 const PAGE: Record<ReturnType<typeof shapeOf>, number> = { sticker: 120, video: 48, words: 48, sound: 50 };
@@ -339,7 +339,10 @@ export function KindPlace({ kind, hands, query }: { kind: FeatureKind; hands: As
   const found = things.filter((it) => (!ids || ids.has(it.id)) && (!pack || packId(it) === pack)
     && (!asked || asked.split(/\s+/).every((w) => [...Object.values(it.name), ...(it.tags ?? [])].some((x) => typeof x === 'string' && x.toLowerCase().includes(w)))));
   const savesOf = new Map(packs.map((p) => [p.id, hands.saves(p) ?? 0]));
-  const shown = order === 'saved' ? [...found].sort((a, b) => (savesOf.get(packId(b)) ?? 0) - (savesOf.get(packId(a)) ?? 0)) : found;
+  /* when a thing's pack was first listed (one listed alone, its own): an ISO date, so the later sorts first */
+  const listedAt = (it: LibraryItem) => packOf(library, it)?.at ?? '';
+  const shown = order === 'saved' ? [...found].sort((a, b) => (savesOf.get(packId(b)) ?? 0) - (savesOf.get(packId(a)) ?? 0))
+    : order === 'newest' ? [...found].sort((a, b) => listedAt(b).localeCompare(listedAt(a))) : found;
   const size = PAGE[shape];
   const pages = Math.max(1, Math.ceil(shown.length / size));
   const at = Math.min(page, pages - 1);
@@ -382,7 +385,7 @@ export function KindPlace({ kind, hands, query }: { kind: FeatureKind; hands: As
             ) : null}
             <span className="flex-1" />
             <MenuSelect label={t('communityAssets.order')} value={order} size="md" block={false} menuWidth="content" onPick={(v) => { setOrder(v as Order); setPage(0); }}
-              groups={[{ choices: [{ value: 'picks', label: t('communityAssets.orderPicks') }, { value: 'saved', label: t('communityAssets.orderSaved') }] }]} />
+              groups={[{ choices: [{ value: 'picks', label: t('communityAssets.orderPicks') }, { value: 'newest', label: t('communityAssets.orderNewest') }, { value: 'saved', label: t('communityAssets.orderSaved') }] }]} />
           </div>
           {shown.length ? <Things items={shown.slice(at * size, at * size + size)} all={shown} from={at * size} hands={hands} fromPack={packs.length > 1} />
             : <p className={styles.none}>{t('communityAssets.noMatch')}</p>}

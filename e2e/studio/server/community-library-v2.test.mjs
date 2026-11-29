@@ -17,12 +17,12 @@ const thing = (/** @type {string} */ id, /** @type {Record<string, unknown>} */ 
 });
 
 /** The Community's v2 catalog and its shards, from packs of things: what a server or a seed holds. */
-function published(/** @type {Array<{ id: string, items: object[], license?: string, sections?: object[] }>} */ packs, /** @type {string[]} */ starter) {
+function published(/** @type {Array<{ id: string, items: object[], license?: string, sections?: object[], at?: string }>} */ packs, /** @type {string[]} */ starter) {
   /** @type {Map<string, string>} */ const shards = new Map();
   const summary = packs.map((p) => {
     const body = `${JSON.stringify({ version: 2, pack: p.id, items: p.items, ...(p.sections ? { sections: p.sections } : {}) })}\n`;
     shards.set(hex(body), body);
-    return { id: p.id, by: p.id.split('/')[0], name: names(p.id), about: `The ${p.id} pack.`, license: p.license ?? 'CC0-1.0', version: 1, revision: hex(p.id), count: p.items.length, cats: [], shard: { sha256: hex(body), bytes: Buffer.byteLength(body) } };
+    return { id: p.id, by: p.id.split('/')[0], name: names(p.id), about: `The ${p.id} pack.`, license: p.license ?? 'CC0-1.0', version: 1, revision: hex(p.id), count: p.items.length, cats: [], ...(p.at ? { at: p.at } : {}), shard: { sha256: hex(body), bytes: Buffer.byteLength(body) } };
   });
   return { catalog: `${JSON.stringify({ version: 2, packs: summary, starter })}\n`, shards };
 }
@@ -56,6 +56,31 @@ test('v2: a page with its code, an emoji under MIT, a long text style, a transit
   assert.deepEqual(read.starter, ['openfilm/basics']);
   /* a shard not here (offline, never read): its pack waits, the rest is read */
   assert.deepEqual(decodeV2ForTest(JSON.parse(catalog), () => null).packs, []);
+});
+
+test('v2: a person\'s sticker, piece of music and sound as the cloud lists them; under CC BY its credit and notice go with it; a pack says when it was first listed', async () => {
+  const { decodeV2ForTest } = await import('../../../packages/openfilm/studio/server/community-library.mjs');
+  /* as the cloud lists what a person shares (community-review.ts mediaListings): a sticker a page showing its picture */
+  const star = thing('sticker/mika-star', { by: 'mika', via: 'openfilm', durationMs: 3000, src: 'sticker.html', w: 512, h: 480, fit: 0.3, still: true, license: 'CC-BY-4.0', source: { kind: 'own' }, credit: 'Star by Mika Films (@mika), CC BY 4.0' },
+    { 'saved.json': '{"version":2,"kind":"clip","clip":{"src":"sticker.html","size":{"w":512,"h":480}},"durationMs":3000}', 'files/sticker.html': '<img src="sticker.png">', 'files/sticker.png': 'png', 'files/LICENSE.txt': 'CC BY 4.0' });
+  const tune = thing('music/mika-night-drive', { by: 'mika', via: 'openfilm', durationMs: 92_000 }, { 'community-music-mika-night-drive.m4a': 'm4a', 'waves/community-music-mika-night-drive.png': 'wave' });
+  const drip = thing('sound/mika-drip', { by: 'mika', via: 'openfilm' }, { 'community-sound-mika-drip.m4a': 'm4a', 'waves/community-sound-mika-drip.png': 'wave' });
+  const { catalog, shards } = published([
+    { id: 'mika/mika-night-sky', items: [star], license: 'CC-BY-4.0', at: '2026-11-29T12:00:00.000Z' },
+    { id: 'mika/music-mika-night-drive', items: [tune], at: '2026-11-29T12:01:00.000Z' },
+    { id: 'mika/sound-mika-drip', items: [drip], at: 'yesterday' },
+  ], []);
+  const read = decodeV2ForTest(JSON.parse(catalog), (/** @type {string} */ sha) => JSON.parse(/** @type {string} */ (shards.get(sha))));
+  assert.deepEqual(read.items.map((/** @type {any} */ i) => [i.cid, i.kind]), [['sticker/mika-star', 'page'], ['music/mika-night-drive', 'sound'], ['sound/mika-drip', 'sound']]);
+  const [sticker, music, sound] = read.items;
+  assert.deepEqual([sticker.src, sticker.w, sticker.h, sticker.fit, sticker.still, sticker.license, sticker.credit], ['sticker.html', 512, 480, 0.3, true, 'CC-BY-4.0', 'Star by Mika Films (@mika), CC BY 4.0']);
+  assert.equal(sticker.poster, `${sticker.id}/files/sticker.png`, 'its picture is its poster');
+  assert.ok(read.bundles.get(sticker.id)?.includes(`${sticker.id}/files/LICENSE.txt`), 'its notice goes with it');
+  assert.ok(music.id.endsWith('/community-music-mika-night-drive.m4a') && sound.id.endsWith('/community-sound-mika-drip.m4a'));
+  /* when each pack was first listed; one not said as a date, not said */
+  assert.deepEqual(read.packs.map((/** @type {any} */ p) => [p.id, p.license, p.at]), [
+    ['mika/mika-night-sky', 'CC-BY-4.0', '2026-11-29T12:00:00.000Z'], ['mika/music-mika-night-drive', 'CC0-1.0', '2026-11-29T12:01:00.000Z'], ['mika/sound-mika-drip', 'CC0-1.0', undefined],
+  ]);
 });
 
 test('v2: the editor\'s own as packs: a fade, a text and a clip animation each of its moment, a cover\'s look; one that does not hold skipped', async () => {

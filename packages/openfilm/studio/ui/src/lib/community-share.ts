@@ -41,6 +41,8 @@ export interface ShareRequest {
   notes?: string;
   /** what it is in the Community: pictures and videos (media), stickers, music or sounds */
   category?: string;
+  /** its licence: CC0 when not said, or CC BY 4.0 (a film using it credits its maker; not for a CC0 work from elsewhere) */
+  license?: 'CC0-1.0' | 'CC-BY-4.0';
 }
 export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn';
 export interface Submission {

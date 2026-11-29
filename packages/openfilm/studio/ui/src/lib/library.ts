@@ -140,6 +140,8 @@ export interface LibraryPack {
   lone?: true;
   /** its parts (二级), as its maker named them: each its names and the things in it, by their ids */
   sections?: Array<{ id: string; name: LibraryNames; items: string[] }>;
+  /** when the Community first listed it (an ISO date): a kind's newest first */
+  at?: string;
   /** installed, and its maker took it out of the Community: listed from what this computer kept; it still works, no
       longer updates, and is found in the Community no more */
   retired?: true;

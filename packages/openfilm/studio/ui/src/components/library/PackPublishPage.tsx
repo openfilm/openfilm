@@ -7,9 +7,11 @@
  * Its name and the line about it, written in place; its things in a grid as its page shows them, each named in place;
  * its sections (the pack's folders) as chips over them, one made, a thing moved into one from its menu; files dropped on
  * the page or picked from this computer brought into it (into the section shown); one of its pictures or videos chosen as
- * its cover (none chosen: its first, as before); one left out of what goes. What the Community would refuse is said on
- * the thing, with why. At the right: its kind, its tags, where it comes from, its licence (CC0), what changed (shared
- * again), the checks, the person's word, Publish. Published, the page says what happens next, with the way to 作品管理.
+ * its cover (none chosen: its first, as before; a sticker pack's card shows its stickers, music and sounds none); one
+ * left out of what goes. What the Community would refuse is said on the thing, with why, and so is one its kind does
+ * not take (a sticker is a PNG or WebP picture, music and sounds are audio). At the right: its kind (guessed from what it
+ * holds), its tags, where it comes from, its licence (CC0, or CC BY 4.0 for one's own), what changed (shared again), the
+ * checks, the person's word, Publish. Published, the page says what happens next, with the way to 作品管理.
  *
  * Its words are kept on this computer as they are written (CommunityShare useDraft `media:<paths>`, which 作品管理 lists
  * as a draft) until it is published.
@@ -36,7 +38,10 @@ import styles from './PackPublishPage.module.css';
 const KINDS = ['media', 'sticker', 'music', 'sound'] as const;
 type Kind = (typeof KINDS)[number];
 /** The most one share holds (the Community's own limit, studio/server community-share SHARE_MAX_ITEMS). */
-const MAX_ITEMS = 40;
+const MAX_ITEMS = 200;
+/** A sticker's picture at most this (the Community's: studio/server community-share THING_MAX_BYTES). */
+const STICKER_MAX_BYTES = 8 * 1024 * 1024;
+type License = 'CC0-1.0' | 'CC-BY-4.0';
 
 /** A pack being published, as this computer keeps it until it is (`packTitle`: as 作品管理 reads a draft's name). */
 interface PackDraft {
@@ -48,6 +53,8 @@ interface PackDraft {
   /** the thing its cover is drawn from (none: its first picture or video) */
   cover: string | null;
   kind: Kind | ''; tags: string; source: 'own' | 'ai' | 'cc0'; from: string; notes: string;
+  /** its licence: CC0, or CC BY 4.0 (its own only: a CC0 work from elsewhere stays CC0) */
+  license: License;
 }
 
 /** Autosizing words, as the article page's head: a title or a line. */
@@ -88,7 +95,7 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
   }, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft = useDraft<PackDraft>(`media:${key}`);
-  const [d, setD] = React.useState<PackDraft>(() => ({ packTitle: '', about: '', titles: {}, left: [], cover: null, kind: '', tags: '', source: 'own', from: '', notes: '', ...draft.kept }));
+  const [d, setD] = React.useState<PackDraft>(() => ({ packTitle: '', about: '', titles: {}, left: [], cover: null, kind: '', tags: '', source: 'own', from: '', notes: '', license: 'CC0-1.0', ...draft.kept }));
   const set = (patch: Partial<PackDraft>) => setD((now) => ({ ...now, ...patch }));
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
   React.useEffect(() => { const id = window.setTimeout(() => { if (!sharing.done) { draft.keep(d); setSavedAt(Date.now()); } }, 400); return () => window.clearTimeout(id); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -98,12 +105,21 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
     if (name && !d.packTitle) set({ packTitle: name.slice(0, 60) });
   }, [own, found]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const kind: Kind = d.kind || ((KINDS as readonly string[]).includes(own?.kind ?? '') ? own!.kind as Kind : 'media');
   const all = found?.items ?? [];
   const good = all.filter((it) => !it.problem);
   const bad = all.filter((it) => it.problem);
   const going = good.filter((it) => !d.left.includes(it.path));
   const titleOf = (it: Shareable) => d.titles[it.path] ?? it.title;
+  /* its kind: as chosen, else its own pack's, else what it holds says (sounds alone: music when one is long) */
+  const guessed: Kind = good.length && good.every((it) => it.media === 'audio') ? (good.some((it) => it.durationMs > 30_000) ? 'music' : 'sound') : 'media';
+  const kind: Kind = d.kind || ((KINDS as readonly string[]).includes(own?.kind ?? '') ? own!.kind as Kind : guessed);
+  /* what its kind takes: pictures and videos; a sticker a PNG or WebP picture (see-through around it) of 8 MB at most;
+     music and sounds audio (a WAV is made an M4A as it goes) */
+  const fits = (it: Shareable) => (kind === 'sticker' ? it.media === 'image' && ['png', 'webp'].includes(it.ext) && it.bytes <= STICKER_MAX_BYTES
+    : kind === 'music' || kind === 'sound' ? it.media === 'audio' : it.media === 'image' || it.media === 'video');
+  /* the licence it goes under: CC BY 4.0 only for one's own (or a tool's) */
+  const license: License = d.source === 'cc0' ? 'CC0-1.0' : d.license;
+  const covered = kind === 'media';
 
   /* its sections: the folders its things are in, and those made here that hold nothing yet */
   const [made, setMade] = React.useState<string[]>([]);
@@ -154,7 +170,7 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
   const menuOf = (it: Shareable): ContextMenuEntry[] => {
     const left = d.left.includes(it.path);
     return [
-      ...(it.media === 'image' || it.media === 'video' ? [{ id: 'cover', label: t('packPublish.setCover'), icon: <ImagePlus size={15} />, onSelect: () => set({ cover: it.path }) }] : []),
+      ...(covered && (it.media === 'image' || it.media === 'video') ? [{ id: 'cover', label: t('packPublish.setCover'), icon: <ImagePlus size={15} />, onSelect: () => set({ cover: it.path }) }] : []),
       ...(folder && (parts.length || it.part) ? [{
         id: 'move', label: t('packPublish.moveTo'), icon: <FolderPlus size={15} />, onSelect: () => {},
         submenu: [
@@ -180,6 +196,7 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
     { ok: Boolean(signedIn && me), text: t(signedIn ? (me ? 'articleEditor.checkYou' : 'articleEditor.checkName') : 'articleEditor.checkSignIn') },
     { ok: going.length > 0 && going.length <= MAX_ITEMS, text: going.length > MAX_ITEMS ? t('publish.checkTooMany').replace('{n}', String(MAX_ITEMS)) : t('publish.checkFiles').replace('{n}', String(going.length)) },
     { ok: going.length > 0 && named, text: t('packPublish.checkNames') },
+    { ok: going.length > 0 && going.every(fits), text: t(`packPublish.check_${kind}`) },
     { ok: going.length < 2 || title.length > 0, text: t('publish.checkTitle') },
     { ok: about.length >= 10 && about.length <= 300, text: t('publish.checkAbout') },
     { ok: Boolean(sourceOf()), text: t('publish.checkSource') },
@@ -198,9 +215,9 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
     const taken = new Set(going.flatMap((it) => (it.shared ? [it.shared] : [])));
     const names = going.map((it, i) => it.shared ?? (taken.has(madeNames[i] ?? '') ? `${(madeNames[i] ?? 'media').slice(0, 33)}-${i + 2}` : madeNames[i] ?? ''));
     const pack = going.length > 1;
-    const cover = d.cover && going.some((it) => it.path === d.cover) ? d.cover : null;
+    const cover = covered && d.cover && going.some((it) => it.path === d.cover) ? d.cover : null;
     sharing.start(shareApi.share({
-      language, agreed: true, category: kind,
+      language, agreed: true, category: kind, ...(license === 'CC-BY-4.0' ? { license } : {}),
       items: going.map((it, i) => ({ path: it.path, name: names[i] ?? '', title: titleOf(it).trim(), about, tags: wordsOf(d.tags), source: src, ...(pack && it.part ? { part: it.part } : {}) })),
       ...(pack ? { pack: { name: found?.pack ?? namesFor([{ title, media: 'pack' }])[0] ?? '', title, about, ...(cover ? { cover } : {}) } } : {}),
       ...(shared && d.notes.trim() ? { notes: d.notes.trim() } : {}),
@@ -275,7 +292,8 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
           <div className={`${styles.grid} ${square ? styles.square : ''} ${over ? styles.over : ''}`} data-pack-publish-items={shown.length}>
             {shown.map((it) => {
               const left = d.left.includes(it.path);
-              const cover = d.cover ? d.cover === it.path : going[0]?.path === it.path && (it.media === 'image' || it.media === 'video');
+              const cover = covered && (d.cover ? d.cover === it.path : going[0]?.path === it.path && (it.media === 'image' || it.media === 'video'));
+              const unfit = !it.problem && !fits(it);
               return (
                 <div key={it.path} className={styles.thing} data-left={left || undefined} data-problem={it.problem || undefined} data-pack-publish-item={it.path}>
                   <div className={styles.picture}>
@@ -284,6 +302,7 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
                     {cover && !it.problem ? <span className={styles.coverMark}>{t('packPublish.cover')}</span> : null}
                     {left ? <span className={styles.leftMark}>{t('packPublish.left')}</span> : null}
                     {it.problem ? <span className={styles.problem}><AlertTriangle size={14} aria-hidden />{t(`assetDrawer.${PROBLEM[it.problem as ShareProblem]}`)}</span> : null}
+                    {unfit && !left ? <span className={styles.problem} data-unfit=""><AlertTriangle size={14} aria-hidden />{t(`packPublish.unfit_${kind}`)}</span> : null}
                     {it.problem ? null : (
                       <button type="button" className={styles.more} aria-label={t('work.more')} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4, items: menuOf(it) }); }}>
                         <MoreHorizontal size={15} aria-hidden />
@@ -315,7 +334,11 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
             <div className={page.field}><span>{t('assetDrawer.shareSource')}</span>
               <div className={page.seg}>{(['own', 'ai', 'cc0'] as const).map((k) => <button key={k} type="button" aria-pressed={d.source === k} onClick={() => set({ source: k, from: '' })}>{t(`publish.source_${k}`)}</button>)}</div>
               {d.source !== 'own' ? <input value={d.from} onChange={(e) => set({ from: e.target.value })} maxLength={d.source === 'ai' ? 80 : 500} placeholder={t(d.source === 'ai' ? 'assetDrawer.shareSourceTool' : 'assetDrawer.shareSourceUrl')} /> : null}</div>
-            <div className={page.field}><span>{t('articleEditor.license')}</span><p className={styles.license}>{t('packPublish.license')}</p></div>
+            <div className={page.field}><span>{t('articleEditor.license')}</span>
+              <div className={page.seg}>{(['CC0-1.0', 'CC-BY-4.0'] as const).map((l) => (
+                <button key={l} type="button" aria-pressed={license === l} disabled={l === 'CC-BY-4.0' && d.source === 'cc0'} onClick={() => set({ license: l })} data-pack-license={l}>{l === 'CC0-1.0' ? 'CC0' : 'CC BY 4.0'}</button>
+              ))}</div>
+              <p className={styles.license}>{t(license === 'CC0-1.0' ? 'packPublish.license' : 'packPublish.license_ccby')}{d.source === 'cc0' ? ` ${t('packPublish.cc0Stays')}` : ''}</p></div>
             {shared ? (
               <label className={page.field}><span>{t('publish.notes')}</span>
                 <input value={d.notes} onChange={(e) => set({ notes: e.target.value })} placeholder={t('publish.notesHint')} maxLength={500} /></label>
@@ -323,7 +346,7 @@ export function PackPublishPage({ paths }: { paths: string[] }) {
             <div className={page.field}><span>{t('articleEditor.checks')}</span>
               <ul className={page.checks}>{checks.map((c) => <li key={c.text} data-ok={c.ok || undefined}>{c.ok ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}{c.text}</li>)}</ul></div>
             {you.who && !signedIn ? <button type="button" className={page.signIn} onClick={signIn}>{t('articleEditor.signIn')}</button> : null}
-            <label className={page.agree}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>{t('publish.rightsPack')} CC0 1.0</span></label>
+            <label className={page.agree}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>{license === 'CC0-1.0' ? `${t('publish.rightsPack')} CC0 1.0` : `${t('packPublish.rightsCcby')} CC BY 4.0`}</span></label>
             {sharing.error ? <p role="alert" className={page.error}>{sharing.error}</p> : null}
             <button type="button" className={page.go} onClick={publish} disabled={!ready || !agreed || sending}>{sending ? <Loader2 size={15} className={page.spin} aria-hidden /> : <Upload size={15} aria-hidden />}{t('articleEditor.publish')}</button>
           </aside>

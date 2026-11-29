@@ -76,7 +76,7 @@ export function useCommunityCache(cache) { cacheRoot = cache; }
  * its own (`lone`). Its id is `<maker>/<name>`; its things' `group` in the library is that id, so it is a group of
  * each category it has things in. It may name its parts (`sections`, each its things by their places here): the side
  * bar shows them under it.
- * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, retired?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[], words?: import('./community-words.mjs').Words }} Pack
+ * @typedef {{ id: string, name: Record<string,string>, about: string, by: string, license?: string, version: number, cover?: string, items: string[], lone?: true, retired?: true, count?: number, sections?: { id: string, name: Record<string,string>, items: string[] }[], words?: import('./community-words.mjs').Words, at?: string }} Pack
  */
 /** @typedef {{ items: Item[], groups: Record<string, { id: string, name: Record<string,string>, by: string }[]>, packs: Pack[], files: Map<string, Blob>, bundles: Map<string,string[]>, starter: string[], version: 1 | 2 }} Catalog */
 const empty = () => /** @type {Catalog} */ ({ items: [], groups: {}, packs: [], files: new Map(), bundles: new Map(), starter: [], version: 1 });
@@ -357,7 +357,7 @@ function decodeV2(json, shardOf, gone = []) {
  * @returns {Pack | null}
  */
 function decodePack(entry, shardOf, result, seen, ids) {
-  const { id, by, name, about, license, version, revision, cover, lone, shard, words } = entry ?? {};
+  const { id, by, name, about, license, version, revision, cover, lone, shard, words, at } = entry ?? {};
   if (typeof id !== 'string' || id.length > 100 || typeof by !== 'string' || !NAME2.test(by) || id.split('/')[0] !== by.toLowerCase() || !SLUG2.test(id.split('/')[1] ?? '') ||
       ids.has(id) || !Number.isSafeInteger(version) || version < 1 || !HEX.test(revision) || typeof about !== 'string' || about.length > 300 ||
       !name || !languages.every((lang) => typeof name[lang] === 'string' && name[lang].trim() && name[lang].length <= 60) ||
@@ -368,7 +368,9 @@ function decodePack(entry, shardOf, result, seen, ids) {
   if (!body) return null;
   if (body.version !== 2 || body.pack !== id || !Array.isArray(body.items)) throw new Error('Invalid community shard');
   const said = wordsOf(words);
-  const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}), ...(said ? { words: said } : {}) });
+  /* when it was first listed (a kind's newest first): an ISO date, else not said */
+  const listed = typeof at === 'string' && at.length <= 40 && Number.isFinite(Date.parse(at)) ? { at } : {};
+  const pack = /** @type {Pack} */ ({ id, name, about, by, version, items: [], ...(license ? { license } : {}), ...(lone === true ? { lone: true } : {}), ...(said ? { words: said } : {}), ...listed });
   if (isObject(cover) && HEX.test(cover.sha256) && Number.isInteger(cover.bytes) && cover.bytes <= MAX_FILE) {
     pack.cover = `${PREFIX}/packs/${id.split('/')[1]}-v${version}-${revision}/cover.jpg`;
     result.files.set(pack.cover, { sha256: cover.sha256, bytes: cover.bytes });

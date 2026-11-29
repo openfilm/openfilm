@@ -411,16 +411,60 @@ test('a pack\'s cover is the picture its maker chose, else its first video\'s po
     ],
     pack,
   }, { fetch: cloud.get });
-  await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/水洼.png' }, { category: 'sticker' })).job);
+  await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/水洼.png' }, { category: 'media' })).job);
   const [chosen] = asked;
   assert.notEqual(chosen.pack.cover.sha256, chosen.items[0].poster.sha256, 'the picture chosen, not the video\'s poster');
-  assert.equal(chosen.category, 'sticker');
-  assert.ok(!('coverPath' in chosen) && !('cover' in chosen.items[1]));
+  assert.equal(chosen.category, 'media');
+  assert.ok(!('coverPath' in chosen) && !('cover' in chosen.items[1]) && !('license' in chosen), 'CC0, as when nothing is said');
   /* a cover that is none of its things, and a kind that is none of the Community's: as if not said */
   asked = [];
   await done((await share({ name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/drip.wav' }, { category: 'poster' })).job);
   assert.equal(asked[0].pack.cover.sha256, asked[0].items[0].poster.sha256);
   assert.ok(!('category' in asked[0]));
+});
+
+test('a sticker goes with its size and a sound with its waveform (a WAV made an M4A first); its licence is said; a sticker pack has no cover', async (t) => {
+  const { lib } = fixture(t);
+  const asked = [];
+  const sub = { id: 'sub-4', state: 'approved', title: 'Rain', items: [], createdAt: '2026-11-29T12:00:00.000Z', updatedAt: '2026-11-29T12:00:00.000Z' };
+  /* the service asks for every file it is told of: each one's bytes are seen as uploaded */
+  const cloud = service({
+    'POST /v1/community/submissions': (call) => {
+      asked.push(call.body);
+      const files = call.body.items.flatMap((it) => [it.file, ...(it.poster ? [it.poster] : []), ...(it.wave ? [it.wave] : [])]);
+      return { submission: { ...sub, state: 'uploading' }, uploads: files.map((f) => ({ sha256: f.sha256, url: `https://storage.test/${f.sha256}`, headers: {} })) };
+    },
+    'POST /v1/community/submissions/sub-4/commit': { submission: sub },
+  });
+  const one = (path, more = {}) => ({ path, name: 'one', title: 'One', about: 'One thing of the library to share.', source: { kind: 'own' }, ...more });
+  const share = async (body) => done((await startShare(lib, { language: 'en', agreed: true, ...body }, { fetch: cloud.get })).job);
+
+  /* a sticker: its picture as it is, with its size in pixels; under CC BY; its pack's card shows its stickers, no cover */
+  const stickers = await share({ category: 'sticker', license: 'CC-BY-4.0', items: [one('saved/Rain/水洼.png')], pack: { name: 'rain', title: 'Rain', about: 'Rain on glass and puddles.', cover: 'saved/Rain/水洼.png' } });
+  assert.equal(stickers.state, 'done', stickers.error);
+  const [sticker] = asked;
+  assert.deepEqual([sticker.category, sticker.license, sticker.items[0].media, sticker.items[0].ext, sticker.items[0].w, sticker.items[0].h], ['sticker', 'CC-BY-4.0', 'image', 'png', 300, 200]);
+  assert.ok(!('cover' in sticker.pack) && !('wave' in sticker.items[0]));
+  assert.equal(sha(cloud.puts.get(`https://storage.test/${sticker.items[0].file.sha256}`).bytes), sha(readFileSync(join(lib, 'Rain', '水洼.png'))));
+
+  /* a sound from a WAV: made an M4A, with its waveform as the Community's are drawn (a PNG, 960 × 80) */
+  const sound = await share({ category: 'sound', items: [one('saved/Rain/drip.wav', { name: 'drip', title: 'Drip' })] });
+  assert.equal(sound.state, 'done', sound.error);
+  const drip = asked[1].items[0];
+  assert.deepEqual([asked[1].category, asked[1].license, drip.media, drip.ext, drip.durationMs > 900, 'w' in drip], ['sound', undefined, 'audio', 'm4a', true, false]);
+  const m4a = cloud.puts.get(`https://storage.test/${drip.file.sha256}`).bytes;
+  assert.deepEqual([m4a.subarray(4, 8).toString('latin1'), m4a.length, sha(m4a)], ['ftyp', drip.file.bytes, drip.file.sha256]);
+  const wave = cloud.puts.get(`https://storage.test/${drip.wave.sha256}`).bytes;
+  assert.deepEqual([wave.subarray(1, 4).toString('latin1'), wave.readUInt32BE(16), wave.readUInt32BE(20), wave.length], ['PNG', 960, 80, drip.wave.bytes]);
+
+  /* what a kind does not take fails the share, saying which; CC BY over a CC0 work from elsewhere is refused at once */
+  for (const [kind, path] of [['sticker', 'saved/Rain/Rain Window.mp4'], ['music', 'saved/Rain/水洼.png']]) {
+    const no = await share({ category: kind, items: [one(path)] });
+    assert.deepEqual([no.state, no.code, no.item], ['failed', 'format', path], kind);
+  }
+  await assert.rejects(startShare(lib, { language: 'en', agreed: true, license: 'CC-BY-4.0', items: [one('saved/Rain/drip.wav', { source: { kind: 'cc0', url: 'https://example.com/drip' } })] }, { fetch: cloud.get }),
+    (e) => e.status === 400 && e.extra.code === 'invalid');
+  assert.equal(asked.length, 2, 'nothing more was sent');
 });
 
 test('a tutorial: its pictures kept here as JPEGs, then shared by their SHA-256 with its Markdown; one refused before anything is sent', async (t) => {
