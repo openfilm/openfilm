@@ -31,6 +31,14 @@ import { bringIn, cleanName, importFile, inProject, inside, kindOf, readable } f
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
 
+/** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
+const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
+  let a = 0, b = text.length;
+  while (a < b && edge(text[a])) a += 1;
+  while (b > a && edge(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+};
+
 export class SavedError extends Error {
   /** @param {string} message @param {number} status */
   constructor(message, status) {
@@ -348,7 +356,7 @@ export async function savePack(packId, lang) {
 }
 
 /** A place made a name a page's address takes as it is, part by part. */
-export const placeName = (/** @type {string} */ rel) => rel.split('/').map((part) => part.normalize('NFKC').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'saved').join('/');
+export const placeName = (/** @type {string} */ rel) => rel.split('/').map((part) => trimEnds(part.normalize('NFKC').replace(/[^\p{L}\p{N}._-]+/gu, '-'), (c) => c === '-') || 'saved').join('/');
 
 /**
  * `files` (places in folder `from`) copied to the same places in folder `to`. A file there already (copied before,

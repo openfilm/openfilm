@@ -32,6 +32,14 @@ import { parseCtf } from './ctf.mjs';
 import { cdlXml, elementsOf, hueCurveXml, newCtf, primaryXml, rgbCurveXml, setOp, toneXml } from './edit.mjs';
 import { HUE_CURVE_SPLINE, isIdentityCurve } from './bspline.mjs';
 
+/** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
+const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
+  let a = 0, b = text.length;
+  while (a < b && edge(text[a])) a += 1;
+  while (b > a && edge(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+};
+
 /** @typedef {'temperature' | 'tint' | 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'vibrance' | 'fade'} AdjustKey */
 /** @typedef {Record<AdjustKey, number>} Adjust */
 
@@ -388,7 +396,7 @@ const lerp = (/** @type {number} */ a, /** @type {number} */ b, /** @type {numbe
 const clamp01 = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
 
 /** A filter's name in a file name: its Community id's slug (`filter/teal-orange` → `teal-orange`). @param {string} id */
-export const filterSlug = (id) => id.replace(/^filters?\//, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
+export const filterSlug = (id) => trimEnds(id.replace(/^filters?\//, '').replace(/[^\w-]+/g, '-'), (c) => c === '-');
 
 /** The file a filter at `amount` (0–1) is: `looks/filter-teal-orange-80.ctf`. @param {string} id @param {number} amount */
 export const filterUrl = (id, amount) => `looks/filter-${filterSlug(id)}-${Math.round(clamp01(amount) * 100)}.ctf`;

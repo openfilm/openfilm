@@ -110,7 +110,7 @@ try {
   /* ── it opens a page, and the person sees it ── */
   const opened = await a.call('open_tab', { url: home });
   assert.equal(opened.isError, undefined, words(opened));
-  assert.match(words(opened), new RegExp(`Opened a tab[\\s\\S]*${home.replace(/[.]/g, '\\.')}`));
+  assert.match(words(opened), new RegExp(`Opened a tab[\\s\\S]*${home.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
   const bench = studio.locator('[plugin="browser"]');
   await bench.waitFor({ timeout: 10_000 });
   await until('the agent to be named', async () => /Bench Agent is using this tab/.test(await bench.locator('.agent').innerText().catch(() => '')));

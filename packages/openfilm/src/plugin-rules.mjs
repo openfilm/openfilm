@@ -12,6 +12,13 @@
  * - A uid: `owner/name`.
  * - A version: Semantic Versioning 2.0 (`1.2.3`, `1.2.3-beta.1`, `1.2.3+build`); a version once shared is never used again.
  */
+/** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
+const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
+  let a = 0, b = text.length;
+  while (a < b && edge(text[a])) a += 1;
+  while (b > a && edge(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+};
 
 /** A name. */
 export const NAME = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -44,7 +51,7 @@ export const namesOf = (raw, max = 64) => (Array.isArray(raw) ? [...new Set(raw.
  * none at either end, at most 64 characters; empty when nothing is left.
  * @param {string} text
  */
-export const nameFrom = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '');
+export const nameFrom = (text) => trimEnds(trimEnds(String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-'), (c) => c === '-').slice(0, 64), (c) => c === '-');
 
 /**
  * Which of two versions comes first, by Semantic Versioning's precedence (build data aside): negative, 0 or positive.
