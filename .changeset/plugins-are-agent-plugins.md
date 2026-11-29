@@ -1,6 +1,0 @@
----
-"openfilm": minor
-"@openfilm/desktop": minor
----
-
-A plugin is an Agent Plugin (agent-plugins.org, 1.0): its folder's `plugin.json` names it (`name`, `version`, `description`, `license`, `repository`…), and what OpenFilm reads of it (how people see it, its workbench, tab, blocks, the files it shows, what it may do) is under `extensions["dev.openfilm"]`, with the fields a skill's openfilm.json has. Its skills are `skills/<name>/SKILL.md` and its MCP servers are in `mcp.json` (`streamable-http` or `stdio`; a Claude-style `.mcp.json` is still read). So the part any agent uses installs into any agent that reads Agent Plugins, and the rest is OpenFilm's. A plugin's folder among your skills is read the same way: each of its skills is given to agents, its cover is kept in its plugin.json, `openfilm publish` and the Community's scan read its declarations there. A plugin made for Claude Code (`.claude-plugin/plugin.json`) or Codex (`.codex-plugin/plugin.json`) is read too, for its skills and MCP servers. The files a workbench shows are said in its manifest (`opens`), so a link opens a workbench not yet in the page; Studio no longer has OpenFilm's own written in. OpenFilm's own plugins and connectors are written this way, and a bare skill keeps its openfilm.json.

@@ -1,5 +1,0 @@
----
-"openfilm": minor
----
-
-The film is a plugin in every way: its format, player, renderer, exports and their routes are the film library's own code (`plugins/film`), and the kernel knows no film. A plugin that reads or changes a film asks for the library by its id, `await library('film')` from `openfilm/plugin-command` or `openfilm/plugin-server`, as an extension asks VS Code for another's API, and gets film.html read and written, a project's film changed by ops, and a media file's facts. The public names `openfilm/film-core`, `openfilm/film-server`, `openfilm/film-doc`, `openfilm/host`, `openfilm/shared`, `openfilm/look` and `openfilm/render` are gone; what the film library builds on of the kernel has names of its own, `openfilm/kernel/…`. What a plugin serves of a project's pages (the film's clock and Studio's bridge in them, footage from its proxies) is a page source it declares (`pages`), which Studio loads in the projects' origin; with no plugin on, a project's files are served as they are.

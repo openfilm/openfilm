@@ -1,6 +1,0 @@
----
-"openfilm": minor
-"@openfilm/desktop": minor
----
-
-Studio's shell names no workbench: where the page has each is what its plugin's manifest says, under `extensions["dev.openfilm"]`. Four new fields: `start` (a project opens on it when none was chosen there, and its element is put in the page with the page: the edit), `view` (a view of another workbench, drawn by that one's element in an arrangement of its own: Motion and Color are views of the edit), `kept` (its element is put in a box of its own over the panes once the project has opened, and kept there while another is shown: the canvas) and `web` (Studio in a browser offers it too: the edit and the canvas). A plugin someone made may say them as OpenFilm's own do. Layouts, arrangements and the switch between workbenches behave as before; the top bar's single button now goes between any two workbenches on, naming each by its plugin's title. While a workbench kept in a box of its own, or a plugin's surface, is shown over the edit, nothing of the library is tried over the edit's hidden picture and what plays stops; the library's "+" puts files into the workbench shown when it takes them (its `provide`'s `add`), else into the film. The canvas shows itself when an agent changes its board, and lays an example's board on the project's from the example's page, as its own plugin's doing.

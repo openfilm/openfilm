@@ -18,317 +18,277 @@ export interface ReleaseNote { kind: NoteKind; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.4.1",
-  "date": "2026-11-19",
+  "version": "0.5.0",
+  "date": "2026-11-29",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Mark a timeline range with I and O or the Time Range menu, then export just that range."
+        "text": "Plugins: Cut, Canvas and the Browser come with OpenFilm and can be turned off. Get more workbenches, skills, connectors and services from the Community."
       },
       {
         "kind": "new",
-        "text": "Stop a task and continue with the selected model. Switch agents to pass the request and saved progress to the next agent in the same conversation."
+        "text": "The Community in the app: films, plugins, skills, assets and articles people share, reviewed before they are listed. Follow makers, like, save and comment, with notifications."
+      },
+      {
+        "kind": "new",
+        "text": "The Browser shows web pages in tabs beside your project, and agents can open, read and click in them while you watch."
+      },
+      {
+        "kind": "new",
+        "text": "Change voice: a clip's speech spoken in another voice, its pace, pauses and feeling kept."
+      },
+      {
+        "kind": "new",
+        "text": "Chat without opening a project: the home, the Library and the Community have the chat beside them."
+      },
+      {
+        "kind": "new",
+        "text": "Connectors: sign in to Dropbox, Frame.io, Notion, Adobe, Canva or Vimeo once, and every agent can use it."
+      },
+      {
+        "kind": "new",
+        "text": "Write articles for the Community, in one language or several, and publish them from the app."
       },
       {
         "kind": "improved",
-        "text": "Drag a clip onto the center of another to preview a replacement, then confirm it. Drop by an edge to insert, and use the timeline boundary to collapse track controls."
+        "text": "Cut's Adjust tab works as an editing app's does, takes your own LUTs, and its cover designer is one window."
       },
       {
         "kind": "improved",
-        "text": "Linked clips follow the main track during a drag. Selecting a marker previews its frame, and playback starts from the marker."
+        "text": "Films cut from long recordings export several times faster, and an export's progress moves steadily from start to end."
       },
       {
         "kind": "improved",
-        "text": "Library menus open the first Community subcategory and mark media already on the timeline."
+        "text": "Every service OpenFilm makes media with is a plugin of its own, with its own logo; a plugin anyone makes can bring one."
       },
       {
         "kind": "improved",
-        "text": "Turn off music or sound-effect generation in Services. OpenFilm keeps track of paid requests whose outcomes are uncertain so it can recover them."
+        "text": "A plugin runs its program, or updates by itself, only when OpenFilm's own signature vouches for it. Otherwise it asks you first."
       },
       {
         "kind": "improved",
-        "text": "Long films open and scrub more smoothly. Studio can use playback copies for hard-to-decode footage and restores the preview when moving between editors."
-      },
-      {
-        "kind": "improved",
-        "text": "Drag the playhead to preview available frames. Releasing it prioritizes the selected position, and cached frames can appear while a slower chapter opens."
+        "text": "The desktop app runs on Electron 45, and it and its updates download from openfilm.dev."
       },
       {
         "kind": "fixed",
-        "text": "Play can start from a cached frame after a jump. Studio prepares upcoming pages earlier and keeps the last picture visible while the preview catches up, without the loading message."
-      },
-      {
-        "kind": "improved",
-        "text": "Exports keep the timeline as it was when queued. Progress shows the current stage, including mixing, muxing and saving."
-      },
-      {
-        "kind": "fixed",
-        "text": "The chat stays steady as processing, commands and replies come in. The conversation title opens history and new-chat actions."
-      },
-      {
-        "kind": "fixed",
-        "text": "OpenFilm retries interrupted model requests and shows connection details if a request fails. Studio can reconnect after a failed restart and copy diagnostics while disconnected."
-      },
-      {
-        "kind": "fixed",
-        "text": "On Windows, closing the window while a task, export or generation is running minimizes it. Installer updates protect projects and media."
-      },
-      {
-        "kind": "fixed",
-        "text": "The project list can recover from a damaged index, and personal assets can move with the projects folder."
-      },
-      {
-        "kind": "fixed",
-        "text": "Doubao has more voice previews. Seedream sends small reference images directly, and completed media failures stop polling."
+        "text": "A connector opens only a web page to sign in, and Studio's sign-in is taken only from its own pages."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "用 I、O 或「时间区域」菜单选定片段，只导出标记的时间范围。"
+        "text": "插件：剪辑、画布和浏览器随 OpenFilm 自带，可以关闭。更多工作台、技能、连接器和服务可以从社区获取。"
       },
       {
         "kind": "new",
-        "text": "停止任务后可用当前选择的模型继续。切换智能体时，原请求和已记录的进度会交给新智能体，在同一轮接着做。"
+        "text": "应用内的社区：大家分享的影片、插件、技能、素材和文章，经过审核后上架。可以关注创作者、点赞、收藏和评论，还有通知。"
+      },
+      {
+        "kind": "new",
+        "text": "浏览器在项目旁边用标签页打开网页，智能体可以在你的注视下打开、阅读和点击。"
+      },
+      {
+        "kind": "new",
+        "text": "换音色：把片段里的人声换成另一个声音，节奏、停顿和情绪都保留。"
+      },
+      {
+        "kind": "new",
+        "text": "不用打开项目也能对话：首页、素材库和社区旁边都有对话。"
+      },
+      {
+        "kind": "new",
+        "text": "连接器：登录一次 Dropbox、Frame.io、Notion、Adobe、Canva 或 Vimeo，所有智能体都能使用。"
+      },
+      {
+        "kind": "new",
+        "text": "为社区写文章，可以用一种或多种语言，在应用里直接发布。"
       },
       {
         "kind": "improved",
-        "text": "把片段拖到另一个片段中间可预览并确认替换，拖到边缘可插入。也可以从时间轴边界收起轨道控制。"
+        "text": "剪辑的调节面板用起来和剪辑软件一样，可以导入自己的 LUT，封面设计合成一个窗口。"
       },
       {
         "kind": "improved",
-        "text": "拖动主轨时，关联片段实时跟随。选择标记可预览画面，播放时从标记位置开始。"
+        "text": "用长录像剪出的影片导出快了好几倍，导出进度从头到尾稳步前进。"
       },
       {
         "kind": "improved",
-        "text": "打开社区分类会选中第一个子分类。时间轴上已使用的素材会标为「已添加」。"
+        "text": "OpenFilm 用来生成媒体的每个服务都是独立的插件，有自己的图标；任何人做的插件也能带来服务。"
       },
       {
         "kind": "improved",
-        "text": "可以在服务设置里关闭音乐或音效生成。付费请求结果未明时，OpenFilm 会保留原请求以便恢复。"
+        "text": "插件只有经过 OpenFilm 自己的签名担保，才会运行程序或自动更新；否则会先问你。"
       },
       {
         "kind": "improved",
-        "text": "长项目打开和拖动预览更流畅。难解码的素材可用播放副本，切换编辑器后会恢复预览。"
-      },
-      {
-        "kind": "improved",
-        "text": "拖动播放头时会预览可用画面，松手后优先绘制选中的位置。章节加载较慢时，可以先显示缓存画面。"
+        "text": "桌面应用运行在 Electron 45 上，应用和更新都从 openfilm.dev 下载。"
       },
       {
         "kind": "fixed",
-        "text": "跳转后可以从缓存画面开始播放。Studio 会提前准备接下来要播放的页面，等待新画面时保留上一帧，并移除了加载提示。"
-      },
-      {
-        "kind": "improved",
-        "text": "导出以加入队列时的时间轴为准，进度会显示混音、封装、保存等阶段。"
-      },
-      {
-        "kind": "fixed",
-        "text": "思考、运行命令和回复切换时，聊天位置更稳定。点击会话标题可打开历史或新建会话。"
-      },
-      {
-        "kind": "fixed",
-        "text": "模型连接中断可自动重试，失败时可查看连接详情。Studio 重启失败后可重连，断线期间也能复制诊断信息。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows 上关闭窗口时，运行中的任务、导出和生成会继续。安装更新时会保护项目和个人素材。"
-      },
-      {
-        "kind": "fixed",
-        "text": "项目索引损坏时可以恢复列表，个人素材库也可以随项目文件夹移动。"
-      },
-      {
-        "kind": "fixed",
-        "text": "豆包语音补充了试听。Seedream 可直接发送小参考图，媒体任务确认失败后会停止轮询。"
+        "text": "连接器登录时只会打开网页，Studio 的登录状态只认它自己的页面。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "I と O キー、または「時間範囲」メニューでタイムラインの範囲を設定し、その範囲だけを書き出せます。"
+        "text": "プラグイン：カット、キャンバス、ブラウザーは OpenFilm に付属し、オフにできます。ワークベンチ、スキル、コネクタ、サービスはコミュニティから追加できます。"
       },
       {
         "kind": "new",
-        "text": "停止したタスクを選択中のモデルで再開できます。エージェントを切り替えると、同じ会話で元の依頼と進捗が引き継がれます。"
+        "text": "アプリ内のコミュニティ：みんなが共有した映画、プラグイン、スキル、素材、記事を、審査のうえ掲載します。クリエイターのフォロー、いいね、保存、コメント、通知に対応。"
+      },
+      {
+        "kind": "new",
+        "text": "ブラウザーはプロジェクトの横にタブで Web ページを表示し、エージェントがあなたの見ている前で開いたり、読んだり、クリックしたりできます。"
+      },
+      {
+        "kind": "new",
+        "text": "声の変換：クリップの話し声を別の声に変えます。テンポ、間、感情はそのままです。"
+      },
+      {
+        "kind": "new",
+        "text": "プロジェクトを開かずにチャット：ホーム、ライブラリ、コミュニティの横にチャットがあります。"
+      },
+      {
+        "kind": "new",
+        "text": "コネクタ：Dropbox、Frame.io、Notion、Adobe、Canva、Vimeo に一度サインインすれば、すべてのエージェントが使えます。"
+      },
+      {
+        "kind": "new",
+        "text": "コミュニティ向けの記事を、一つまたは複数の言語で書き、アプリから公開できます。"
       },
       {
         "kind": "improved",
-        "text": "クリップの中央にドラッグして置換をプレビューし、確認できます。端にドロップすると挿入し、タイムラインの境界からトラック操作を折りたためます。"
+        "text": "カットの調整タブは編集アプリと同じように使え、独自の LUT を読み込めます。カバーデザインは一つのウィンドウになりました。"
       },
       {
         "kind": "improved",
-        "text": "メイントラックをドラッグすると連結されたクリップも追従します。マーカーを選ぶとそのフレームを確認でき、再生もそこから始まります。"
+        "text": "長い録画から編集した映画の書き出しが数倍速くなり、進行状況が最初から最後まで着実に進みます。"
       },
       {
         "kind": "improved",
-        "text": "コミュニティのカテゴリを開くと最初のサブカテゴリが選ばれ、タイムラインで使っている素材には追加済みの印が付きます。"
+        "text": "OpenFilm がメディア生成に使う各サービスは独立したプラグインになり、それぞれのロゴを持ちます。誰が作ったプラグインでもサービスを追加できます。"
       },
       {
         "kind": "improved",
-        "text": "サービス設定で音楽や効果音の生成をオフにできます。結果が不明な有料リクエストは復旧できるように保持します。"
+        "text": "プラグインがプログラムを実行したり自動更新したりするのは、OpenFilm 自身の署名が保証するときだけです。それ以外は先に確認します。"
       },
       {
         "kind": "improved",
-        "text": "長い作品の表示やスクラブが滑らかになりました。デコードしにくい素材には再生用コピーを使え、エディター切り替え後もプレビューが復帰します。"
-      },
-      {
-        "kind": "improved",
-        "text": "再生ヘッドをドラッグすると、表示できるフレームをプレビューします。手を離した位置が優先され、章の読み込み中はキャッシュしたフレームを表示できます。"
+        "text": "デスクトップアプリは Electron 45 で動作し、アプリと更新は openfilm.dev からダウンロードされます。"
       },
       {
         "kind": "fixed",
-        "text": "タイムラインを移動した直後も、キャッシュしたフレームから再生を開始できます。次のページを早めに準備し、新しいフレームを描画する間は読み込みの表示を出さずに直前のフレームを保ちます。"
-      },
-      {
-        "kind": "improved",
-        "text": "書き出しにはキューに追加した時点のタイムラインが使われ、ミキシング、結合、保存などの進捗が表示されます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "処理、コマンド実行、返信の切り替え時にチャットが安定しました。会話のタイトルから履歴や新規チャットを開けます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "モデル接続が切れたときに再試行し、失敗時は接続の詳細を表示します。Studio の再起動失敗後にも再接続でき、オフラインでも診断情報をコピーできます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows ではタスクや書き出し、生成の実行中にウィンドウを閉じると最小化されます。更新時はプロジェクトや個人の素材が保護されます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "プロジェクト一覧はインデックスが壊れても復旧でき、個人の素材ライブラリをプロジェクトフォルダと一緒に移動できます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "Doubao の音声サンプルが増えました。Seedream の小さい参照画像は直接送信され、失敗が確定したメディア生成は状態確認を終了します。"
+        "text": "コネクタのサインインで開くのは Web ページだけになり、Studio のサインインは Studio 自身のページからのみ受け付けます。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "I와 O 또는 시간 범위 메뉴로 타임라인 구간을 지정하고 그 구간만 내보낼 수 있습니다."
+        "text": "플러그인: 컷, 캔버스, 브라우저는 OpenFilm에 포함되어 있으며 끌 수 있습니다. 워크벤치, 스킬, 커넥터, 서비스는 커뮤니티에서 더 받을 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "중지한 작업을 현재 선택한 모델로 이어갈 수 있습니다. 에이전트를 바꾸면 원래 요청과 저장한 진행 내역을 같은 대화에서 인계합니다."
+        "text": "앱 안의 커뮤니티: 사람들이 공유한 영화, 플러그인, 스킬, 소재, 글을 검토한 뒤 게시합니다. 크리에이터 팔로우, 좋아요, 저장, 댓글과 알림을 지원합니다."
+      },
+      {
+        "kind": "new",
+        "text": "브라우저는 프로젝트 옆 탭에 웹 페이지를 보여 주며, 에이전트가 사용자가 보는 앞에서 열고, 읽고, 클릭할 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "목소리 바꾸기: 클립의 말소리를 다른 목소리로 바꾸며, 빠르기와 쉼, 감정은 그대로 유지합니다."
+      },
+      {
+        "kind": "new",
+        "text": "프로젝트를 열지 않고도 채팅: 홈, 라이브러리, 커뮤니티 옆에 채팅이 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "커넥터: Dropbox, Frame.io, Notion, Adobe, Canva, Vimeo에 한 번 로그인하면 모든 에이전트가 사용할 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "커뮤니티에 올릴 글을 하나 또는 여러 언어로 써서 앱에서 바로 게시할 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "클립 중앙에 드래그하면 교체를 미리 보고 확인할 수 있습니다. 가장자리에 놓으면 삽입되며 타임라인 경계에서 트랙 컨트롤을 접을 수 있습니다."
+        "text": "컷의 조정 탭이 편집 앱처럼 작동하고, 직접 만든 LUT를 가져올 수 있으며, 표지 디자인은 하나의 창이 되었습니다."
       },
       {
         "kind": "improved",
-        "text": "메인 트랙을 드래그하면 연결된 클립이 따라 움직입니다. 마커를 선택하면 해당 프레임이 보이고 그 지점에서 재생됩니다."
+        "text": "긴 녹화로 편집한 영화를 몇 배 빠르게 내보내며, 내보내기 진행률이 처음부터 끝까지 꾸준히 올라갑니다."
       },
       {
         "kind": "improved",
-        "text": "커뮤니티 분류를 열면 첫 하위 분류가 선택되며 타임라인에 사용된 소재에 추가됨 표시가 붙습니다."
+        "text": "OpenFilm이 미디어를 만드는 각 서비스가 저마다 로고를 가진 독립 플러그인이 되었고, 누가 만든 플러그인이든 서비스를 가져올 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "서비스 설정에서 음악이나 효과음 생성을 끌 수 있습니다. 결과가 불확실한 유료 요청은 복구할 수 있도록 보관합니다."
+        "text": "플러그인은 OpenFilm 자체 서명이 보증할 때만 프로그램을 실행하거나 스스로 업데이트합니다. 그렇지 않으면 먼저 묻습니다."
       },
       {
         "kind": "improved",
-        "text": "긴 프로젝트를 더 부드럽게 열고 탐색할 수 있습니다. 디코딩하기 어려운 소재에는 재생용 복사본을 쓰고 편집기 전환 후 미리보기를 복구합니다."
-      },
-      {
-        "kind": "improved",
-        "text": "재생 헤드를 드래그하면 준비된 프레임이 표시됩니다. 놓은 위치를 우선 처리하며, 챕터를 불러오는 동안 캐시된 프레임을 먼저 보여줄 수 있습니다."
+        "text": "데스크톱 앱이 Electron 45에서 실행되며, 앱과 업데이트를 openfilm.dev에서 내려받습니다."
       },
       {
         "kind": "fixed",
-        "text": "타임라인에서 위치를 옮긴 뒤 캐시된 프레임부터 재생할 수 있습니다. 다음 페이지를 더 일찍 준비하고, 새 프레임이 표시될 때까지 이전 화면을 유지합니다. 로딩 메시지는 표시하지 않습니다."
-      },
-      {
-        "kind": "improved",
-        "text": "내보내기는 대기열에 추가한 시점의 타임라인을 사용하며 믹싱, 파일 결합, 저장 등 현재 단계를 표시합니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "처리 중, 명령 실행, 답변 사이를 전환할 때 대화 위치가 안정적입니다. 대화 제목을 눌러 기록을 열거나 새 대화를 시작할 수 있습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "모델 연결이 끊기면 재시도하고 실패 시 연결 상세 정보를 표시합니다. Studio 재시작 실패 후에도 다시 연결하고 오프라인에서 진단 정보를 복사할 수 있습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "Windows에서 작업, 내보내기 또는 생성 중 창을 닫으면 최소화됩니다. 업데이트 시 프로젝트와 개인 소재를 보호합니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "인덱스가 손상돼도 프로젝트 목록을 복구할 수 있고 개인 소재 라이브러리를 프로젝트 폴더와 함께 옮길 수 있습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "Doubao 음성 미리듣기가 늘었습니다. Seedream의 작은 참조 이미지는 직접 전송하고 실패한 미디어 작업은 상태 조회를 마칩니다."
+        "text": "커넥터 로그인 시 웹 페이지만 열리며, Studio의 로그인은 Studio 자체 페이지에서만 받아들입니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Marca un intervalo de la línea de tiempo con I y O o desde el menú Intervalo de tiempo y exporta solo ese tramo."
+        "text": "Plugins: Cut, Canvas y el navegador vienen con OpenFilm y se pueden desactivar. Consigue más espacios de trabajo, skills, conectores y servicios en la Comunidad."
       },
       {
         "kind": "new",
-        "text": "Detén una tarea y continúala con el modelo seleccionado. Al cambiar de agente, el nuevo recibe la solicitud y el progreso en la misma conversación."
+        "text": "La Comunidad en la app: películas, plugins, skills, recursos y artículos que comparte la gente, revisados antes de publicarse. Sigue a creadores, da me gusta, guarda y comenta, con notificaciones."
+      },
+      {
+        "kind": "new",
+        "text": "El navegador muestra páginas web en pestañas junto a tu proyecto, y los agentes pueden abrirlas, leerlas y hacer clic en ellas mientras miras."
+      },
+      {
+        "kind": "new",
+        "text": "Cambiar voz: el habla de un clip con otra voz, conservando su ritmo, sus pausas y su emoción."
+      },
+      {
+        "kind": "new",
+        "text": "Chatea sin abrir un proyecto: el inicio, la Biblioteca y la Comunidad tienen el chat al lado."
+      },
+      {
+        "kind": "new",
+        "text": "Conectores: inicia sesión una vez en Dropbox, Frame.io, Notion, Adobe, Canva o Vimeo, y todos los agentes pueden usarlo."
+      },
+      {
+        "kind": "new",
+        "text": "Escribe artículos para la Comunidad, en uno o varios idiomas, y publícalos desde la app."
       },
       {
         "kind": "improved",
-        "text": "Arrastra un clip al centro de otro para previsualizar y confirmar el reemplazo. Suéltalo en un borde para insertar y usa el límite de la línea de tiempo para plegar los controles de pista."
+        "text": "La pestaña Ajustar de Cut funciona como la de una app de edición, admite tus propios LUT, y el diseñador de portadas es una sola ventana."
       },
       {
         "kind": "improved",
-        "text": "Los clips vinculados siguen a la pista principal al arrastrarla. Al seleccionar un marcador se muestra su fotograma y la reproducción comienza ahí."
+        "text": "Las películas montadas con grabaciones largas se exportan varias veces más rápido, y el progreso avanza de forma constante de principio a fin."
       },
       {
         "kind": "improved",
-        "text": "Las categorías de la Comunidad abren su primera subcategoría y la biblioteca marca los archivos ya usados en la línea de tiempo."
+        "text": "Cada servicio con el que OpenFilm crea medios es un plugin propio, con su logotipo; un plugin de cualquiera puede traer uno."
       },
       {
         "kind": "improved",
-        "text": "Desactiva la generación de música o efectos sonoros desde Servicios. OpenFilm conserva las solicitudes de pago de resultado incierto para poder recuperarlas."
+        "text": "Un plugin ejecuta su programa, o se actualiza solo, únicamente cuando lo avala la firma de OpenFilm. Si no, te pregunta antes."
       },
       {
         "kind": "improved",
-        "text": "Los proyectos largos se abren y recorren con mayor fluidez. Studio puede usar copias de reproducción para archivos difíciles de decodificar y recupera la vista previa al cambiar de editor."
-      },
-      {
-        "kind": "improved",
-        "text": "Al arrastrar el cabezal se muestran los fotogramas disponibles. Al soltarlo, se prioriza la posición elegida y se pueden mostrar fotogramas en caché mientras se abre un capítulo lento."
+        "text": "La app de escritorio funciona con Electron 45, y la app y sus actualizaciones se descargan de openfilm.dev."
       },
       {
         "kind": "fixed",
-        "text": "Tras un salto, la reproducción puede empezar desde un fotograma en caché. Studio prepara antes las siguientes páginas y conserva la última imagen mientras se carga la nueva, sin mostrar el mensaje de carga."
-      },
-      {
-        "kind": "improved",
-        "text": "La exportación usa la línea de tiempo tal como estaba al entrar en la cola. El progreso muestra las etapas de mezcla, multiplexado y guardado."
-      },
-      {
-        "kind": "fixed",
-        "text": "El chat mantiene su posición al pasar del procesamiento a los comandos y las respuestas. El título de la conversación abre el historial y la opción de iniciar un chat."
-      },
-      {
-        "kind": "fixed",
-        "text": "OpenFilm reintenta las solicitudes interrumpidas y muestra los detalles de conexión si fallan. Studio puede reconectarse tras un reinicio fallido y copiar el diagnóstico sin conexión."
-      },
-      {
-        "kind": "fixed",
-        "text": "En Windows, cerrar la ventana durante una tarea, exportación o generación minimiza la aplicación. Las actualizaciones protegen los proyectos y los archivos personales."
-      },
-      {
-        "kind": "fixed",
-        "text": "La lista de proyectos puede recuperarse si se daña el índice y la biblioteca personal puede moverse junto con la carpeta de proyectos."
-      },
-      {
-        "kind": "fixed",
-        "text": "Doubao tiene más muestras de voz. Seedream envía directamente las imágenes de referencia pequeñas y se deja de consultar una generación con fallo definitivo."
+        "text": "Un conector solo abre una página web para iniciar sesión, y Studio solo acepta su inicio de sesión desde sus propias páginas."
       }
     ]
   }

@@ -1,5 +1,0 @@
----
-"@openfilm/desktop": patch
----
-
-The Community in the desktop app's sidebar is laid out as a page of its own. Its bar at the top has the way back to its first page, the search and Publish, a menu of what you can publish (an article, a film, a plugin, a skill or assets) with the publishing guide and your Creator Studio. Its first page opens on a banner, then its places as chips: Articles, Films, Plugins, Skills, Assets, Creators and the model leaderboard; under them, a shelf of each, the most liked articles first, and at its foot a way to share what you made. A place opens with its name large, a line saying what it is and its own sorts as chips under them, and the way back and forward remembers the sort. What you bookmarked or liked is on your own profile. The model leaderboard has seven boards, each a dated copy of an independent evaluation: Arena's WebDev, named Editing since an OpenFilm film is a web page, and Artificial Analysis's coding agents, images, video, voice, music and transcription, each with its models' scores, their prices where the board has them, and three picks: the strongest, the best value and the cheapest worth having.
