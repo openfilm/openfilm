@@ -2,9 +2,54 @@
    sounds and music as rows. Sizes as the Community's home has them (CommunityHome.module.css): 17px shelf names, 12px
    between cards' rows of words. */
 
-/* a pack's face: four of its things, each whole in its quarter, a hair between them */
-.face { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1px; background: color-mix(in srgb, var(--text) 10%, var(--bg-field)); }
-.face > span { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-field); }
+/* a pack's face, a look a kind (CommunityAssets PackFace) */
+/* stickers lying on a sheet: cut out with a white edge, turned a little */
+.spread { position: absolute; inset: 0; overflow: hidden; }
+.spread > span { position: absolute; display: block; aspect-ratio: 1; transition: transform .25s ease; }
+.cut img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 6px 10px rgba(0, 0, 0, .35)); }
+.onDark { mix-blend-mode: lighten; overflow: hidden; border-radius: 10px; }
+/* filters: one picture in bands, a hair of white between them, each band's name at its foot */
+.bands { position: absolute; inset: 0; display: flex; background: #000; }
+.bands > span { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.bands > span + span { box-shadow: -1px 0 0 rgba(255, 255, 255, .7); z-index: 1; }
+.bands img { position: absolute; top: 0; height: 100%; max-width: none; object-fit: cover; }
+.bands small { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 6px; overflow: hidden; background: linear-gradient(transparent, rgba(0, 0, 0, .55)); color: #fff; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+/* transitions: two pictures cut across along a slanting white edge */
+.cut2 { position: absolute; inset: 0; background: #000; }
+.cut2 > span { position: absolute; inset: 0; overflow: hidden; }
+.cutB { clip-path: polygon(61% 0, 100% 0, 100% 100%, 39% 100%); }
+.cut2 svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cut2 line { stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+/* effects: one large, a film strip of more along its foot */
+.reel { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.reel::after { content: ''; position: absolute; inset: auto 0 0; height: 48%; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); pointer-events: none; z-index: 1; }
+.reelFoot { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 6px; }
+.reelFoot > span { position: relative; width: 24%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85), 0 4px 12px rgba(0, 0, 0, .45); }
+/* templates: a fanned deck */
+.deck { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(90% 80% at 50% 30%, color-mix(in srgb, var(--text) 9%, var(--bg-field)), var(--bg-field)); }
+.deck > span { position: absolute; left: 18%; top: 15%; width: 64%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; box-shadow: 0 10px 24px rgba(0, 0, 0, .38), 0 0 0 1px rgba(255, 255, 255, .12); transition: transform .25s ease; }
+.deck > span[data-at='1'] { transform: translateX(-19%) rotate(-7deg) scale(.88); }
+.deck > span[data-at='2'] { transform: translateX(19%) rotate(7deg) scale(.88); }
+.pack:hover .deck > span[data-at='1'] { transform: translateX(-23%) rotate(-9deg) scale(.88); }
+.pack:hover .deck > span[data-at='2'] { transform: translateX(23%) rotate(9deg) scale(.88); }
+/* texts: three strips of words */
+.strips { position: absolute; inset: 0; display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 2px; background: color-mix(in srgb, var(--text) 12%, #0c0c0e); }
+.strips > span { position: relative; overflow: hidden; background: #0c0c0e; }
+.strips > span > span { position: absolute; left: 0; right: 0; top: 50%; aspect-ratio: 16 / 9; transform: translateY(-50%); }
+/* pictures and videos: a large one, two beside it */
+.mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; background: var(--bg-field); }
+.mosaic > span { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.mosaic > span:first-child { grid-row: span 2; }
+/* music: the sleeve, the record half out of it */
+.sleeve { position: absolute; inset: 0; overflow: hidden; background: #111; }
+.sleeveGround { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; object-fit: cover; filter: blur(18px) brightness(.5) saturate(1.2); }
+.disc { position: absolute; top: 10%; bottom: 10%; left: 33%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  background: radial-gradient(circle, #d9d9d9 0 4%, #111 4.5% 15%, #c64 15.5% 28%, #111 28.5%), repeating-radial-gradient(circle, #151515 0 1.5px, #1e1e1e 1.5px 3px); background-blend-mode: normal; transition: transform .3s ease; }
+.pack:hover .disc { transform: translateX(8%) rotate(30deg); }
+.sleeveFront { position: absolute; top: 10%; bottom: 10%; left: 12%; aspect-ratio: 1; overflow: hidden; border-radius: 6px; box-shadow: 0 10px 26px rgba(0, 0, 0, .5); }
+.sleeveFront img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: reduce) { .deck > span, .disc, .spread > span { transition: none; } }
 
 /* a pack's card, one shape wherever it is listed */
 .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 22px 16px; }
