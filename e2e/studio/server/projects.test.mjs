@@ -241,22 +241,25 @@ async function workIn(/** @type {string} */ folder) {
 
 test('a project an agent process works in is let go of first, then renamed', { skip: process.platform !== 'win32' && 'Windows refuses to rename a folder a process works in' }, async () => {
   const p = await openProject(join(scratch, 'Untitled'));
+  /* a file of its own (Studio writes no film.html: the film plugin does) */
+  writeFileSync(join(p.path, 'take.wav'), 'a take');
   const agent = await workIn(p.path);
   /** @type {string[]} */
   const released = [];
   const renamed = await renameProject(p.id, 'My Film', { release: async (path) => { released.push(path); await agent.stop(); } });
   assert.deepEqual(released, [p.path]);
   assert.equal(renamed.name, 'My Film');
-  assert.ok(existsSync(join(scratch, 'My Film', 'film.html')) && !existsSync(join(scratch, 'Untitled')));
+  assert.ok(existsSync(join(scratch, 'My Film', 'take.wav')) && !existsSync(join(scratch, 'Untitled')));
 });
 
 test('a project folder still held on Windows is refused as busy, and stays where it is', { skip: process.platform !== 'win32' && 'Windows refuses to rename a folder a process works in' }, async () => {
   const p = await openProject(join(scratch, 'Untitled'));
+  writeFileSync(join(p.path, 'take.wav'), 'a take');
   const other = await workIn(p.path);
   try {
     await assert.rejects(renameProject(p.id, 'My Film'), (e) => e instanceof ProjectError && e.status === 409 && e.code === 'folder-busy' && /EBUSY/.test(e.message));
     assert.equal((await projectById(p.id))?.path, p.path);
-    assert.ok(existsSync(join(p.path, 'film.html')) && !existsSync(join(scratch, 'My Film')));
+    assert.ok(existsSync(join(p.path, 'take.wav')) && !existsSync(join(scratch, 'My Film')));
   } finally { await other.stop(); }
   /* let go of: the same rename goes through */
   assert.equal((await renameProject(p.id, 'My Film')).name, 'My Film');
@@ -472,13 +475,14 @@ test('moving the library across disks: an old folder the trash will not take sta
     /* with a trash that takes it, nothing is left behind (the stand-in trash on the disk the old folders are on: it
        moves by rename, as the freedesktop trash does, and would not take a folder from another disk either) */
     const b = await createProject('Beta');
+    writeFileSync(join(b.path, 'take.wav'), 'b take');
     const bin = mkdtempSync(join(otherDisk, 'of-trash-'));
     process.env.OPENFILM_TRASH_DIR = bin;
     try {
       const back = await moveLibrary(join(scratch, 'library'), { move: true, choose: (f) => chooseFolder('projectsFolder', f) });
       assert.deepEqual([back.moved, back.failed, back.left], [2, [], []]);
       assert.ok(!existsSync(b.path), 'the old folder went to the trash');
-      assert.ok(existsSync(join(bin, 'Beta', 'film.html')));
+      assert.ok(existsSync(join(bin, 'Beta', 'take.wav')));
       assert.equal((await listProjects()).find((p) => p.id === b.id)?.path, join(realpathSync(join(scratch, 'library')), 'Beta'));
     } finally {
       if (was === undefined) delete process.env.OPENFILM_TRASH_DIR; else process.env.OPENFILM_TRASH_DIR = was;

@@ -90,7 +90,8 @@ test('default video audio stays at 0 dB; a muted video keeps its waveform and ca
     await browser?.close();
     await studio?.close();
     for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    /* on Windows a file Studio's processes just let go of can still be held a moment (EBUSY) */
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 });
 
@@ -263,6 +264,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     await browser?.close();
     await studio?.close();
     for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-    await rm(scratch, { recursive: true, force: true });
+    /* on Windows a file Studio's processes just let go of can still be held a moment (EBUSY) */
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 });
