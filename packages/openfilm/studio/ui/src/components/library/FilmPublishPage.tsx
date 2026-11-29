@@ -282,9 +282,12 @@ export function FilmPublishPage({ projectId }: { projectId: string }) {
       setRendering(null); setRead((n) => n + 1);
     } catch (e) { setRendering(null); setRenderError((e as { code?: string }).code === 'stopped' ? t('publish.renderStopped') : e instanceof Error ? e.message : String(e)); }
   };
+  /* the project's folder as Studio serves it: its render is played from there, as it is */
+  const [folder, setFolder] = React.useState<string | null>(null);
+  React.useEffect(() => { let live = true; void api.read(projectId).then((r) => { if (live) setFolder(r.folder); }, () => {}); return () => { live = false; }; }, [projectId]);
   const render = film?.render ?? null;
   const renderAt = render ? Date.parse(render.at) || 0 : 0;
-  const renderUrl = render ? `/api/projects/${encodeURIComponent(projectId)}/playback?path=${encodeURIComponent(render.name)}&v=${renderAt}` : null;
+  const renderUrl = render && folder ? `${folder}${render.name.split('/').map(encodeURIComponent).join('/')}?of-original=1&v=${renderAt}` : null;
   const duration = film?.duration ?? null;
 
   /* its cover: the project's, set from a frame of the render, the frame playing, or a picture */
@@ -357,6 +360,11 @@ export function FilmPublishPage({ projectId }: { projectId: string }) {
   }), [me, name, d.title, d.about, d.kind, poster, renderUrl, duration, chapters, tags, words, spoken, parts, chosenTotal.files, chosenTotal.bytes, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownReadme = React.useMemo(() => (readme.trim() ? { body: readme, picture: (path: string) => (/^[a-z][\w+.-]*:/i.test(path) ? null : projectMedia(projectId, path.replace(/^\.\//, ''), '&what=poster')) } : null), [readme, projectId]);
   const onReadme = React.useCallback((text: string) => setReadme(text), []);
+  /* its title, until the person writes one: its 说明's first heading, else its project's name */
+  React.useEffect(() => {
+    const heading = /^#[ \t]+(.+?)[ \t#]*$/m.exec(readme)?.[1]?.replace(/[`*_~]/g, '').trim();
+    if (heading && (!d.title || d.title === film?.title.slice(0, 80))) set({ title: heading.slice(0, 80) });
+  }, [readme, film]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (sharing.done || preview) {
     const banner = sharing.done ? (
