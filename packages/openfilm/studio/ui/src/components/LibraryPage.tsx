@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen, Cloud, Cpu,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -100,6 +100,11 @@ function PaneEdge({ value, onChange, min, max, fallback, invert = false, label }
 /* the nav's three sections folded or not, kept on this computer */
 const FOLD_KEY = 'openfilm.library-page.folded';
 const TOOLS_KEY = 'openfilm.library-page.tools';
+/** 插件和技能's five sorts by their names, as the Community names its kinds (tools:<sort>). */
+const TOOL_SORT_TITLES: Readonly<Record<string, string>> = {
+  editors: 'desktopNavigation.libEditors', connectors: 'desktopNavigation.libConnectors',
+  services: 'assetDrawer.shelfServices', models: 'assetDrawer.shelfModels', skills: 'desktopNavigation.libSkills',
+};
 /** The kinds shown across every folder, each a place of the page's own. */
 const KIND_PLACES = ['video', 'image', 'audio', 'page'] as const;
 type KindPlace = (typeof KIND_PLACES)[number];
@@ -144,8 +149,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
      media's packs too (cat:media:<pack>); its Tools (plugins and skills) and its packs, drawn as the Community's pane */
   /* 素材 › a kind (cat:<kind>): the chat's Assets' own side for it, browsed */
   const kindSpot = spot.startsWith('cat:') ? { cat: spot.slice(4).split(':')[0] || 'media' } : null;
-  /* 插件和技能 (tools, or one sort of them: tools:editors, tools:connectors, tools:skills) and the saved packs, drawn as
-     the Community's pane draws them */
+  /* 插件和技能 (tools, or one sort of them, the Community's five: tools:editors, tools:connectors, tools:services,
+     tools:models, tools:skills) and the saved packs, drawn as the Community's pane draws them */
   const paneSpot = spot === 'tools' || spot.startsWith('tools:') ? 'tools' as const : null;
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
   const view = spot;
@@ -344,13 +349,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   /* the place's name, said in the bar's way and as the head's title */
   const placeName = projectsSpot ? t('desktopNavigation.libProjects') : projectSpot ? projects?.find((p) => p.id === projectSpot)?.name ?? '' : kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
     : spot === 'packs' ? t('desktopNavigation.libAllPacks')
-    : paneSpot === 'tools' ? t(toolSort === 'editors' ? 'desktopNavigation.libEditors' : toolSort === 'connectors' ? 'desktopNavigation.libConnectors' : toolSort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
+    : paneSpot === 'tools' ? t(TOOL_SORT_TITLES[toolSort ?? ''] ?? 'desktopNavigation.libTools')
     : folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
     : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
     : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
   const note = projectsSpot ? t('desktopNavigation.libProjectsNote') : projectSpot ? t('desktopNavigation.libProjectNote') : kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
     : spot === 'packs' ? t('desktopNavigation.libPacksNote')
-    : paneSpot ? t('desktopNavigation.libToolsNote')
+    : paneSpot ? t(toolSort === 'services' ? 'assetDrawer.note_shelfServices' : toolSort === 'models' ? 'assetDrawer.note_shelfModels' : 'desktopNavigation.libToolsNote')
     : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
     : collection ? t(collection.rule ? 'desktopNavigation.libSmartNote' : 'desktopNavigation.libCollectionNote')
     : tag ? t('desktopNavigation.libTagNote') : spot === 'film' ? t('desktopNavigation.libInFilmNote') : spot === 'recent' ? t('desktopNavigation.libRecentNote') : spot === 'starred' ? t('desktopNavigation.libStarredNote')
@@ -426,7 +431,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
               </>;
             })() : paneSpot ? (
-              <button type="button" className="side-page-primary" onClick={() => openPlugins({ line: toolSort === 'skills' ? 'skills' : 'plugins' })}>
+              <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
                 <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
             ) : !browsing ? null : (
@@ -849,11 +854,14 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           </div>
         </> : null}
       </>)}
-      {/* 插件和技能: what the person has of them, by sort (as the Community names them) */}
+      {/* 插件和技能: what the person has of them, by sort, the Community's five in its order: its four kinds of plugin
+          (editors, connectors, providers, models), then skills */}
       {section('tools', t('desktopNavigation.libTools'), (
         <div className="library-nav-group">
           {item('tools:editors', <Blocks {...mark} />, t('desktopNavigation.libEditors'))}
           {item('tools:connectors', <Plug {...mark} />, t('desktopNavigation.libConnectors'))}
+          {item('tools:services', <Cloud {...mark} />, t('assetDrawer.shelfServices'))}
+          {item('tools:models', <Cpu {...mark} />, t('assetDrawer.shelfModels'))}
           {item('tools:skills', <BookOpenText {...mark} />, t('desktopNavigation.libSkills'))}
         </div>
       ))}

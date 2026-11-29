@@ -59,7 +59,7 @@ import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded,
 
 export { PLUGIN_ICONS } from '../WorkbenchMark';
 import { WorkbenchMark } from '../WorkbenchMark';
-import { foldGroups, isInstalled as serviceInstalled, membersOf, providerOrder, type OwnProvider } from '@/lib/providers';
+import { foldGroups, isInstalled as serviceInstalled, membersOf, providerName, providerOrder, type OwnProvider } from '@/lib/providers';
 import { SERVICE_PAGE, ServicePage } from './ServicePage';
 import { BrandIcon, makerMarkOf } from './BrandIcon';
 
@@ -220,7 +220,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     return () => { live = false; };
   }, [line]);
 
-  const agents = useAgentExtras(line === 'plugins' || line === 'skills');
+  const agents = useAgentExtras(line === 'tools');
   /* one's own profile, for the account menu's way to it (`me`) */
   const providers = useProviders();
   /* the person's own Community page: theirs to show, and the creator studio's (who they are at its side, their followers) */
@@ -770,11 +770,14 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
      (`tools`: plugins, skills, connectors, their updates) and its packs (`packs`: the Community's saved) */
   if (line === 'mine' || line === 'tools' || line === 'packs') {
     const tools = line === 'tools';
-    /* one sort of them, as the Library's side lists them: the editors (plugins with a workbench), the connectors, the skills */
+    /* one sort of them, as the Library's side lists them, the Community's five: the editors (plugins with a workbench),
+       the connectors, the providers, the models on this computer, the skills */
     const sort = tools ? sub : null;
     const showEditors = tools && (!sort || sort === 'editors');
     const showConnectors = tools && (!sort || sort === 'connectors');
     const showSkills = tools && (!sort || sort === 'skills');
+    const showServices = tools && (!sort || sort === 'services');
+    const showModels = tools && (!sort || sort === 'models');
     const group = (title: string, note: string | undefined, children: React.ReactNode) => sort && bare
       ? <div className="library-pane-group">{note ? <p className="library-pane-hint">{note}</p> : null}{children}</div>
       : <Shelf title={title} note={note}>{children}</Shelf>;
@@ -813,7 +816,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const connectors = agents.mcp.map((g) => ({ ...g, servers: g.servers.filter((k) => matches(k.name, k.detail)) })).filter((g) => g.servers.length);
     const mineSkills = inOrder(listed.filter((k) => !isPlugin(k)), categoryOfSkill);
     const ownSkills = ownMatched.filter((p) => !ownBench(p) && !p.soon && isInstalled(p));
-    const updates = listed.filter((k) => k.update && !k.revoked && (sort === 'editors' ? isPlugin(k) : sort === 'skills' ? !isPlugin(k) : sort !== 'connectors'));
+    const updates = listed.filter((k) => k.update && !k.revoked && (sort === 'editors' ? isPlugin(k) : sort === 'skills' ? !isPlugin(k) : !sort));
     const skillRows: GroupItem[] = [
       ...ownSkills.map((p): GroupItem => {
         const { title, summary } = pluginWords(p);
@@ -832,6 +835,33 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             items={manageItems({ on: !k.off, title: words(k).title, onTurn: (on) => turnSkill(k, on), onRemove: k.core ? undefined : () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} />,
       })),
     ];
+    /* 服务商: the providers that are the person's (OpenFilm's own, those that come with it, those got from the
+       Community), each said connected or not, its page where its key is added; the local services are 模型's */
+    const serviceRows: GroupItem[] = !tools ? [] : foldGroups(providers.state?.providers ?? [])
+      .filter((p) => !p.noKey && serviceInstalled(providers.state, p) && matches(providerName(p, lang), p.name, p.id))
+      .map((p): GroupItem => {
+        const name = providerName(p, lang);
+        return { key: `service:${p.id}`, icon: <BrandIcon id={p.id} name={p.name} size={36} />, title: name, dim: !p.source,
+          summary: p.verbs.filter((v) => v !== 'voice' && v !== 'web-fetch').map((v) => t(`settings.providers.verbs.${v}`)).join(t('assetDrawer.listSep')),
+          onOpen: () => open(`${SERVICE_PAGE}${p.id}`),
+          control: p.source ? <span className="rounded-full bg-[var(--bg-pressed)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-muted)]">{t('assetDrawer.connectorConnected')}</span>
+            : <AddButton label={`${t('assetDrawer.connectorConnect')} ${name}`} text={t('assetDrawer.connectorConnect')} onClick={() => open(`${SERVICE_PAGE}${p.id}`)} /> };
+      });
+    /* 模型: the models on this computer (installed, or coming), each on its switch, named by its maker; its page says
+       where it is used and removes it */
+    const modelRows: GroupItem[] = !tools ? [] : (localModels.models ?? [])
+      .filter((m) => (m.installed || m.installing) && matches(m.name, m.by, m.id))
+      .map((m): GroupItem => {
+        const title = `${m.by}/${m.name}`;
+        return { key: `model:${m.id}`, icon: <BrandIcon id={makerMarkOf(m.by)} name={m.by} size={36} />, title, dim: !m.installed || !m.on,
+          summary: [t(`settings.providers.verbs.${m.kind}`), sizeText(m.bytes), t(`settings.local.about.${m.id}`)].join(' · '),
+          onOpen: () => open(`${MODEL_PAGE}${m.id}`),
+          control: m.installing
+            ? <span className="inline-flex items-center gap-1.5 text-[12.5px] tabular-nums text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" aria-hidden />
+              {t('settings.local.installing').replace('{n}', String(Math.round(100 * m.installing.bytes / Math.max(1, m.bytes))))}</span>
+            : <MineControl off={!m.on} label={t('assetDrawer.manageNamed').replace('{name}', title)}
+              items={manageItems({ on: m.on, title, onTurn: (on) => { void localModels.turn(m.id, on); }, onOpen: () => open(`${MODEL_PAGE}${m.id}`) })} /> };
+      });
     /* the library's packs the person got from the Community (OpenFilm's own taken out are put back from the drawer's + 添加) */
     const packThumb = (p: LibraryPack) => (
       <span className="relative block h-9 w-9 overflow-hidden rounded-[9px] bg-[var(--bg-pressed)]"><PackCover pack={p} first={packItems(library, p)[0]} lang={lang} /></span>
@@ -860,6 +890,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const benchShown = benchItems.filter((it) => kept(it.plugin.on));
     const connectorShown = connectorRows.filter((it) => kept(!it.dim));
     const skillShown = skillRows.filter((it) => kept(!it.dim));
+    const serviceShown = serviceRows.filter((it) => kept(!it.dim));
+    const modelShown = modelRows.filter((it) => kept(!it.dim));
     const agentSkills = state === 'all' ? agentsOwn : [];
     const agentConnectors = state === 'all' ? connectors : [];
     /* dragged while some are filtered out: those keep their places, the ones shown take theirs in the new order */
@@ -870,10 +902,12 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     };
     const selfFresh = selfUpdates.filter((u) => u.at > selfSeen);
     const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
-      : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length)) && !(showSkills && (skillShown.length || agentSkills.length));
+      : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length))
+        && !(showServices && serviceShown.length) && !(showModels && modelShown.length) && !(showSkills && (skillShown.length || agentSkills.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
-      <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
+      <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors'
+          : sort === 'services' ? 'assetDrawer.shelfServices' : sort === 'models' ? 'assetDrawer.shelfModels' : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
         : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools || sort ? undefined : count}>
         {consent.dialog}
         {status}
@@ -916,6 +950,23 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             <BenchGrid items={benchShown} onOrder={(ids) => { void setWorkbenchOrder(orderWith(ids)); }} />
           </>)
         ) : null}
+        {showConnectors && (connectorShown.length || agentConnectors.length) ? (
+          group(t('assetDrawer.connectors'), undefined, <>
+            {connectorShown.length ? <GroupList items={connectorShown} /> : null}
+            {agentConnectors.map((g) => (
+              <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
+                count={t('assetDrawer.agentConnectorsCount').replace('{n}', String(g.servers.length))}
+                footnote={g.filtered ? t('assetDrawer.connectorsNote').replace('{name}', g.name) : t('assetDrawer.connectorsAll').replace('{name}', g.name)}>
+                {g.servers.map((k) => (
+                  <AgentLine key={k.name} title={k.name} detail={k.detail}
+                    control={g.filtered ? <SettingsSwitch checked={k.allowed} onChange={(on) => agents.allowMcp(g.id, k.name, on)} label={t(k.allowed ? 'gallery.turnOff' : 'gallery.turnOn').replace('{name}', k.name)} /> : null} />
+                ))}
+              </FoldedGroup>
+            ))}
+          </>)
+        ) : null}
+        {showServices && serviceShown.length ? group(t('assetDrawer.shelfServices'), undefined, <GroupList items={serviceShown} />) : null}
+        {showModels && modelShown.length ? group(t('assetDrawer.shelfModels'), undefined, <GroupList items={modelShown} />) : null}
         {showSkills && (skillShown.length || agentSkills.length) ? (
           group(t('assetDrawer.tab_skills'), undefined, <>
             {skillShown.length ? <GroupList items={skillShown} /> : null}
@@ -936,24 +987,11 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
             <GroupList items={packRows} />
           </Shelf>
         ) : null}
-        {showConnectors && (connectorShown.length || agentConnectors.length) ? (
-          group(t('assetDrawer.connectors'), undefined, <>
-            {connectorShown.length ? <GroupList items={connectorShown} /> : null}
-            {agentConnectors.map((g) => (
-              <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
-                count={t('assetDrawer.agentConnectorsCount').replace('{n}', String(g.servers.length))}
-                footnote={g.filtered ? t('assetDrawer.connectorsNote').replace('{name}', g.name) : t('assetDrawer.connectorsAll').replace('{name}', g.name)}>
-                {g.servers.map((k) => (
-                  <AgentLine key={k.name} title={k.name} detail={k.detail}
-                    control={g.filtered ? <SettingsSwitch checked={k.allowed} onChange={(on) => agents.allowMcp(g.id, k.name, on)} label={t(k.allowed ? 'gallery.turnOff' : 'gallery.turnOn').replace('{name}', k.name)} /> : null} />
-                ))}
-              </FoldedGroup>
-            ))}
-          </>)
-        ) : null}
         {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
           : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
-          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : 'assetDrawer.mineNone')} action={q || state !== 'all' ? undefined : { label: t(sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'), run: () => openPlugins({ line: sort === 'skills' ? 'skills' : 'plugins' }) }} />) : null}
+          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : sort === 'services' ? 'assetDrawer.note_shelfServices' : sort === 'models' ? 'assetDrawer.note_shelfModels' : 'assetDrawer.mineNone')}
+            action={q || state !== 'all' ? undefined : { label: t(sort === 'services' || sort === 'models' ? 'assetDrawer.getMore' : sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'),
+              run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
       </PluginsPage>
     );
   }
