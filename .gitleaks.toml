@@ -10,7 +10,7 @@ description = "made-up provider keys Studio's and the service plugins' tests set
 condition = "AND"
 paths = ['''(^|/)((packages/openfilm|e2e)/studio/(server/(providers/)?[\w-]+\.test\.mjs|ui/src/lib/[\w-]+\.test\.ts)|plugins/film/(lib|server)/[\w-]+\.test\.mjs|plugins/[\w-]+/[\w-]+\.test\.mjs|plugins/[\w-]+/src/lib/[\w-]+\.test\.ts)$''']
 regexTarget = "secret"
-regexes = ['''0123456789|12345678|123456|abcdef1234|ABCDEFGH9876''', '''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^aW53b3JsZC10ZXN0''']
+regexes = ['''0123456789|12345678|123456|abcdef1234|ABCDEFGH9876|a1b2c3d4e5''', '''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^aW53b3JsZC10ZXN0''']
 
 [[allowlists]]
 description = "the library's ids in the order of its vectors, and numbers, nothing else: the emoji keycap-… reads as a key"
