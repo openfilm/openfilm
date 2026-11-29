@@ -1,12 +1,10 @@
 /**
- * A cover's picture made with AI (the picture row's "AI"): with the person's picture service, from the cover's picture or
- * from words alone, the person kept and only the background made again, in a style; every one made kept to go back to.
- * The whole cover is handed to the app's agent from the design's right column instead (cover/CoverInspector).
+ * What the cover design shares about pictures made with AI and templates drawn small: the words a picture is asked with
+ * (OpenFilm's, before the person's), the file a service made, the picture styles; the templates' pages read ahead, and a
+ * template drawn over the cover's picture at any size (CoverLookPreview: the cards, the one the pointer rests on, the
+ * AI's designs, the look over the editor's own player while a moment is picked), with words and colors of its own.
  */
 import React from 'react';
-import { createPortal } from 'react-dom';
-import { Sparkles, X } from 'lucide-react';
-import { useT } from 'openfilm/studio/react';
 import { receiptOf } from 'openfilm/make';
 
 /** The words a picture made for a cover is asked with: OpenFilm's own, in English (every model reads it), then the person's. */
@@ -25,101 +23,82 @@ export function madePath(text: string): string {
 /** How a picture is asked for: the words, made from the cover's picture or not, the person kept and only the background new. */
 export interface CoverMakeAsk { words: string; fromPicture: boolean; keepSubject: boolean }
 
-const STYLES = ['sharper', 'cinematic', 'anime', 'render3d', 'illustration', 'film'] as const;
+/** The styles a picture can be asked in, said after the person's words. */
+export const COVER_PICTURE_STYLES = ['sharper', 'cinematic', 'anime', 'render3d', 'illustration', 'film'] as const;
 
-export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, onMake, onUse, onClose }: {
-  /** the cover's shape, said: what is made is made in it */
-  ratio: string;
-  /** the cover has a picture to make one from (not a color) */
-  hasPicture: boolean;
-  busy: boolean;
-  /** pictures made for covers before, the newest first (as the project names them) */
-  made: readonly string[];
-  thumbOf: (path: string) => string;
-  onMake: (ask: CoverMakeAsk) => void;
-  onUse: (path: string) => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const [words, setWords] = React.useState('');
-  const [fromPicture, setFromPicture] = React.useState(hasPicture);
-  const [keepSubject, setKeepSubject] = React.useState(false);
-  const [styles, setStyles] = React.useState<readonly string[]>([]);
-  React.useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [onClose]);
-  const styled = [words.trim(), ...styles.map((s) => t(`plugin.cut.covers.style_${s}`))].filter(Boolean).join(t('plugin.cut.covers.listJoin'));
-  const chip = (on: boolean, label: string, onClick: () => void, disabled = false) => (
-    <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick}
-      className={`h-7 rounded-md px-2.5 text-[12px] transition disabled:opacity-45 ${on ? 'bg-[var(--bg-selected)] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{label}</button>
-  );
-  return createPortal(
-    <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/40 p-6" data-cover-ai="" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label={t('plugin.cut.covers.aiMake')} className="flex max-h-full w-[580px] max-w-full flex-col overflow-hidden rounded-[14px] bg-[var(--bg-raised)] text-[13px] text-[var(--text)] shadow-[0_24px_80px_rgba(0,0,0,.55),0_0_0_1px_var(--border)]">
-        <div className="flex h-12 shrink-0 items-center gap-1.5 px-4">
-          <Sparkles size={14} className="text-[var(--accent)]" /><span className="font-medium">{t('plugin.cut.covers.aiMake')}</span>
-          <span className="ml-1 text-[11.5px] tabular-nums text-[var(--text-faint)]">{ratio}</span>
-          <button type="button" onClick={onClose} aria-label={t('plugin.cut.covers.close')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
-        </div>
-        <form className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (styled) onMake({ words: styled, fromPicture: fromPicture && hasPicture && !keepSubject, keepSubject: keepSubject && hasPicture }); }}>
-          <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={3}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
-            placeholder={t('plugin.cut.covers.aiMakePlaceholder')}
-            className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
-          <div className="flex flex-wrap gap-1.5">
-            {chip(fromPicture && hasPicture && !keepSubject, t('plugin.cut.covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
-            {chip(keepSubject && hasPicture, t('plugin.cut.covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
-            <span className="mx-1 w-px self-stretch bg-[var(--border)]" aria-hidden />
-            {STYLES.map((s) => chip(styles.includes(s), t(`plugin.cut.covers.style_${s}`), () => setStyles((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s]))))}
-          </div>
-          <div className="flex items-center justify-end gap-3">
-            <button type="submit" disabled={busy || !styled}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
-              <Sparkles size={14} />{busy ? t('plugin.cut.covers.makingPicture') : t('plugin.cut.covers.makeGo')}
-            </button>
-          </div>
-          {made.length ? (
-            <div className="border-t border-[var(--border)] pt-3">
-              <p className="mb-2 text-[11.5px] text-[var(--text-faint)]">{t('plugin.cut.covers.aiMade')}</p>
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {made.map((p) => (
-                  <button key={p} type="button" disabled={busy} onClick={() => onUse(p)} title={p.split('/').pop()}
-                    className="h-[96px] shrink-0 overflow-hidden rounded-md ring-1 ring-[var(--border)] transition hover:ring-[var(--accent)] disabled:opacity-50">
-                    <img src={thumbOf(p)} alt="" draggable={false} className="h-full w-auto object-cover" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </form>
-      </div>
-    </div>,
-    document.body,
-  );
-}
+/** A template's words and colors: its text slots by their selector, its colors by their custom property. */
+export type LookSlot = { name: string; type: string; at?: string; var?: string };
 
 /** The looks' pages already read, by their address. */
 const LOOK_PAGES = new Map<string, string>();
+const LOOK_READS = new Map<string, Promise<string | null>>();
+const readLook = (page: string): Promise<string | null> => {
+  const known = LOOK_PAGES.get(page);
+  if (known) return Promise.resolve(known);
+  let reading = LOOK_READS.get(page);
+  if (!reading) {
+    reading = fetch(page).then((r) => (r.ok ? r.text() : null), () => null).then((text) => { if (text) LOOK_PAGES.set(page, text); LOOK_READS.delete(page); return text; });
+    LOOK_READS.set(page, reading);
+  }
+  return reading;
+};
 /** The looks' pages read ahead (the design opened), so the first one the pointer rests on shows at once. */
 export function readLooksAhead(pages: readonly string[]) {
-  for (const page of pages) {
-    if (LOOK_PAGES.has(page)) continue;
-    void fetch(page).then((r) => (r.ok ? r.text() : null), () => null).then((text) => { if (text) LOOK_PAGES.set(page, text); });
-  }
+  for (const page of pages) void readLook(page);
 }
+/** A look's page as read (null: not yet). */
+export const lookText = (page: string): string | null => LOOK_PAGES.get(page) ?? null;
 
 /**
- * A look tried on the cover while the pointer rests on it in the library: the cover's picture and the look over it,
- * drawn over the stage at its size; nothing is written.
+ * A look's page with words and colors of its own: each text slot's element given its words, each color slot set on
+ * the page's root. As it was when given none.
  */
-export function CoverLookPreview({ stage, picture, look }: {
+export function lookDocWith(doc: string, slots: readonly LookSlot[] | undefined, words?: Readonly<Record<string, string>>, colors?: Readonly<Record<string, string>>): string {
+  const wordsGiven = words && Object.keys(words).length;
+  const colorsGiven = colors && Object.keys(colors).length;
+  if (!wordsGiven && !colorsGiven) return doc;
+  const page = new DOMParser().parseFromString(doc, 'text/html');
+  for (const slot of slots ?? []) {
+    if (slot.type !== 'text' || !slot.at) continue;
+    const said = words?.[slot.name];
+    if (said == null) continue;
+    const el = page.querySelector(slot.at);
+    if (el) el.textContent = said;
+  }
+  const css = Object.entries(colors ?? {}).filter(([k, v]) => /^--[\w-]+$/.test(k) && typeof v === 'string' && v.length < 80)
+    .map(([k, v]) => `${k}:${v.replace(/[;{}<>]/g, '')}`).join(';');
+  if (css) {
+    const style = page.createElement('style');
+    style.textContent = `:root{${css}}`;
+    page.head.append(style);
+  }
+  return `<!doctype html>\n${page.documentElement.outerHTML}`;
+}
+
+/** The look's default value of a color slot, as its page sets it on its root (`--accent: #ffd60a`). */
+export function lookDefault(doc: string | null, name: string): string | null {
+  if (!doc) return null;
+  const m = new RegExp(`${name.replace(/[-]/g, '\\-')}\\s*:\\s*([^;}]+)`).exec(doc);
+  return m ? m[1]!.trim() : null;
+}
+
+/** A cover's picture as drawn under a look: a page (a color) or a picture, where it is and how it fills the cover. */
+export type CoverPictureView = { url: string; page: boolean; box?: { x: number; y: number; w: number; h: number } } | null;
+
+/**
+ * A look over the cover's picture, drawn at the stage's size and scaled to its box: the card a template is, the one the
+ * pointer rests on tried on the cover, an AI's design. `clear`: no ground of its own (over something else); `words` and
+ * `colors` its own (lookDocWith, by `slots`). Nothing is written.
+ */
+export function CoverLookPreview({ stage, picture, look, slots, words, colors, clear = false }: {
   stage: { w: number; h: number };
-  /** the cover's picture: a page (a color) or a picture, where it is and how it fills the cover */
-  picture: { url: string; page: boolean; box?: { x: number; y: number; w: number; h: number } } | null;
+  picture: CoverPictureView;
   /** the look's page (null: the picture alone) */
   look: string | null;
+  slots?: readonly LookSlot[];
+  words?: Readonly<Record<string, string>>;
+  colors?: Readonly<Record<string, string>>;
+  clear?: boolean;
 }) {
   const box = React.useRef<HTMLDivElement>(null);
   const [k, setK] = React.useState(0);
@@ -129,31 +108,33 @@ export function CoverLookPreview({ stage, picture, look }: {
     let live = true;
     if (!look) { setDoc(null); return undefined; }
     const known = LOOK_PAGES.get(look);
-    if (known) { setDoc(known); return; }
+    if (known) { setDoc(known); return undefined; }
     setDoc(null);
-    void fetch(look).then((r) => (r.ok ? r.text() : null), () => null).then((text) => { if (text) LOOK_PAGES.set(look, text); if (live) setDoc(text); });
+    void readLook(look).then((text) => { if (live) setDoc(text); });
     return () => { live = false; };
   }, [look]);
   React.useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el) return undefined;
     const seen = new ResizeObserver(() => setK(el.clientWidth / stage.w));
     seen.observe(el);
     return () => seen.disconnect();
   }, [stage.w]);
+  const key = `${JSON.stringify(words ?? {})}${JSON.stringify(colors ?? {})}`;
+  const shown = React.useMemo(() => (doc ? lookDocWith(doc, slots, words, colors) : null), [doc, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const pct = (n: number, of: number) => `${(n / of) * 100}%`;
   const page = (src: string | { doc: string }) => (
-    <iframe {...(typeof src === 'string' ? { src } : { srcDoc: src.doc })} title="" tabIndex={-1} sandbox={typeof src === 'string' ? undefined : ''}
+    <iframe {...(typeof src === 'string' ? { src } : { srcDoc: src.doc })} title="" tabIndex={-1} sandbox={typeof src === 'string' ? undefined : ''} loading="lazy"
       className="pointer-events-none absolute left-0 top-0 origin-top-left border-0 bg-transparent"
       /* the page's own scheme on the frame too: a frame whose scheme differs from the page around it is drawn opaque */
       style={{ width: stage.w, height: stage.h, transform: `scale(${k})`, colorScheme: 'light' }} />
   );
   return (
-    <div ref={box} data-cover-look-preview="" className="pointer-events-none absolute inset-0 z-[6] overflow-hidden bg-black">
+    <div ref={box} data-cover-look-preview="" className={`pointer-events-none absolute inset-0 z-[6] overflow-hidden ${clear ? '' : 'bg-black'}`}>
       {picture ? (picture.page ? page(picture.url)
-        : picture.box ? <img src={picture.url} alt="" className="absolute max-w-none" style={{ left: pct(picture.box.x, stage.w), top: pct(picture.box.y, stage.h), width: pct(picture.box.w, stage.w), height: pct(picture.box.h, stage.h) }} />
-        : <img src={picture.url} alt="" className="absolute inset-0 h-full w-full object-cover" />) : null}
-      {k && doc ? page({ doc }) : null}
+        : picture.box ? <img src={picture.url} alt="" draggable={false} className="absolute max-w-none" style={{ left: pct(picture.box.x, stage.w), top: pct(picture.box.y, stage.h), width: pct(picture.box.w, stage.w), height: pct(picture.box.h, stage.h) }} />
+        : <img src={picture.url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />) : null}
+      {k && shown ? page({ doc: shown }) : null}
     </div>
   );
 }

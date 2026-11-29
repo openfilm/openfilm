@@ -56,7 +56,7 @@ import {
   compoundSound, createExports, draftApps, exportCapabilities, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
   pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
-  retryPreviews, setMainCover, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
+  retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
 import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
@@ -275,7 +275,7 @@ const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
  * What a cover's route is asked.
- * @typedef {{ folder?: unknown, folders?: unknown, at?: unknown, picture?: unknown, color?: unknown, look?: unknown, name?: unknown, stage?: unknown, from?: unknown, format?: unknown, reveal?: unknown, text?: unknown }} CoverAsk
+ * @typedef {{ folder?: unknown, folders?: unknown, at?: unknown, still?: unknown, picture?: unknown, color?: unknown, look?: unknown, name?: unknown, stage?: unknown, from?: unknown, format?: unknown, reveal?: unknown, text?: unknown }} CoverAsk
  */
 
 /** @param {import('openfilm/plugin-server').PluginStudio} studio @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
@@ -545,6 +545,8 @@ export default (studio) => {
     /* the page the covers' frames are taken from, opened ahead as a design opens; and the film there at a moment, as a
        picture, while a cover's moment is picked (covers.mjs warmCovers, coverPeek) */
     'POST /projects/:project/covers/warm': cover(async (at, ask) => { await warmCovers(at, ask.stage); return {}; }),
+    /* a design set: the moments taken from the editor's own player drawn again sharp (covers.mjs sharpenCovers) */
+    'POST /projects/:project/covers/sharpen': cover(async (at, ask) => ({ folders: await sharpenCovers(at, ask.folders) })),
     'GET /projects/:project/covers/peek': async ({ params, url, res }) => {
       const at = await root(params.project);
       let jpeg;
@@ -569,7 +571,7 @@ export default (studio) => {
     },
     'POST /projects/:project/covers': cover(async (at, ask) => ({ folder: await makeCover(at, ask) })),
     'POST /projects/:project/covers/open': cover(async (at, ask) => ({ project: await openProject(coverFolder(at, ask.folder).abs, { create: false }) })),
-    'POST /projects/:project/covers/frame': cover(async (at, ask) => ({ clip: await coverFrame(at, ask.folder, ask.at) })),
+    'POST /projects/:project/covers/frame': cover(async (at, ask) => ({ clip: await coverFrame(at, ask.folder, ask.at, ask.still) })),
     'POST /projects/:project/covers/look': cover(async (at, ask) => ({ clip: await coverLook(at, ask.folder, ask.look) })),
     'POST /projects/:project/covers/picture': cover(async (at, ask) => ({ clip: await coverPicture(at, ask.folder, ask) })),
     'POST /projects/:project/covers/main': cover(async (at, ask) => ({ main: await setMainCover(at, ask.folder) })),

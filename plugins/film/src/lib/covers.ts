@@ -25,6 +25,8 @@ export interface CoverLook {
   about: string;
   /** what kinds of film it suits (CoverLooks `categories`) */
   categories?: string[];
+  /** its words and colors: each text slot by its selector, each color by its custom property (its page's data-props) */
+  props?: { name: string; type: string; at?: string; var?: string }[];
 }
 
 export interface CoverLooks {
@@ -97,15 +99,21 @@ export const COVER_COLORS: string[] = [
   'radial-gradient(circle at 30% 30%, #ffe8c2 0%, #f29a6b 60%, #7a2e3a 100%)',
 ];
 
-/** The moment of the film a cover's picture was taken at (`frame-<ms>.jpg`), in seconds; null for none. */
+/**
+ * The moment of the film a cover's picture was taken at (`frame-<ms>.jpg`, or `frame-<ms>-q.jpg` as the editor's own
+ * player showed it), in seconds; null for none.
+ */
 export function frameMoment(src: string | undefined): number | null {
-  const m = /(?:^|\/)frame-(\d+)\.jpg$/.exec(src ?? '');
+  const m = /(?:^|\/)frame-(\d+)(?:-q)?\.jpg$/.exec(src ?? '');
   return m ? Number(m[1]) / 1000 : null;
 }
 
+/** A moment's picture as the editor's own player showed it, cut to the cover (drawn again sharp once the design is set). */
+export const isQuickFrame = (src: string | undefined): boolean => /(?:^|\/)frame-\d+-q\.jpg$/.test(src ?? '');
+
 /** A clip that is a cover's picture (a moment of the film, a picture, a color), as the server names it. */
 export const isCoverPicture = (c: { id?: string; src: string }): boolean =>
-  c.id === 'frame' || /(?:^|\/)(frame-\d+\.jpg|color-[0-9a-f]+\.html)$/.test(c.src);
+  c.id === 'frame' || /(?:^|\/)(frame-\d+(?:-q)?\.jpg|color-[0-9a-f]+\.html)$/.test(c.src);
 /** A clip that is a cover's look. */
 export const isCoverLook = (c: { id?: string; src: string }): boolean => c.id === 'look' || /^look-[^/]+\.html$/.test(c.src);
 
@@ -177,11 +185,17 @@ export type CoverOrigin = { at?: number; picture?: string; color?: string };
 
 export const coversApi = {
   list: (projectId: string) => covers<CoverList>(projectId, 'covers'),
-  /** a new cover in `stage`: its picture from `origin`, `look` over it; or `from` a cover copied to this shape */
-  make: (projectId: string, ask: { name: string; stage: { w: number; h: number }; look?: string; from?: string } & CoverOrigin) =>
+  /**
+   * a new cover in `stage`: its picture from `origin` (`still` with `at`: the moment as the editor's player showed it, a
+   * data URL), `look` over it; or `from` a cover copied to this shape
+   */
+  make: (projectId: string, ask: { name: string; stage: { w: number; h: number }; look?: string; from?: string; still?: string } & CoverOrigin) =>
     covers<{ folder: string }>(projectId, 'covers', ask),
   open: (projectId: string, folder: string) => covers<{ project: { id: string } }>(projectId, 'covers/open', { folder }),
-  frame: (projectId: string, folder: string, at: number) => covers<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at }),
+  /** a moment of the film as the cover's picture: drawn here, or `still` as the editor's own player showed it (a data URL) */
+  frame: (projectId: string, folder: string, at: number, still?: string) => covers<{ clip: CoverClip }>(projectId, 'covers/frame', { folder, at, ...(still ? { still } : {}) }),
+  /** the moments taken from the editor's player drawn again sharp, once a design is set: the covers changed */
+  sharpen: (projectId: string, folders: string[]) => covers<{ folders: string[] }>(projectId, 'covers/sharpen', { folders }),
   /** the page the frames are taken from opened ahead (sharp enough for a cover of `stage`), so the first is quick */
   warm: (projectId: string, stage: { w: number; h: number }) => covers<object>(projectId, 'covers/warm', { stage }),
   picture: (projectId: string, folder: string, ask: { picture: string } | { color: string }) => covers<{ clip: CoverClip }>(projectId, 'covers/picture', { folder, ...ask }),

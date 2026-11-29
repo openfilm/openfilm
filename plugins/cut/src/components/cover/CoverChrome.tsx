@@ -1,14 +1,16 @@
 /**
  * The cover design's own parts around the picture (lib/covers): the tile beside the edit's main track that opens it,
- * its top bar (its name, the platforms' preview), what is under the picture (the layers, undo, the moment and size it
- * is), the one row a cover's picture is changed in (the film as a strip a moment is dragged to, a picture of this
- * computer, a color, one made with AI), its foot (Cancel, Set as cover), and the places a platform's buttons cover it.
+ * its top bar (its name; the film's covers by shape, each made only when its "+" is pressed, the main one marked; the
+ * platforms' preview), its foot (Cancel, Set as cover), the layers off a button under the cover, the few things done
+ * to what is picked over it, and the places a platform's buttons cover a cover.
  */
 import React from 'react';
-import { GripVertical, Image as ImageIcon, ImagePlus, Layers, Palette, PenLine, Redo2, Scissors, Smartphone, Sparkles, Sticker, Type, Undo2 } from 'lucide-react';
+import {
+  ArrowDown, ArrowUp, Copy, Crop, GripVertical, Image as ImageIcon, Layers, PenLine, Plus, Redo2, Scissors, Smartphone, Sticker, Trash2, Type, Undo2, X,
+} from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { ContextMenu, Popover, POPOVER_CHROME, type ContextMenuEntry } from 'openfilm/studio/ui';
-import { COVER_COLORS, safeAreas, shapeOf, type CoverShape } from '@openfilm/film/page';
+import { COVER_SHAPES, coverThumb, safeAreas, shapeOf, type CoverInfo, type CoverShape } from '@openfilm/film/page';
 
 const clock = (s: number, fine = false) => {
   const m = Math.floor(s / 60), sec = s - m * 60;
@@ -58,15 +60,80 @@ export function CoverTile({ thumb, size, leftGap, onOpen, menu }: {
   );
 }
 
-/** The cover design's top bar: its name, and the switch to the platforms' preview (what is drawn is only looked at). */
-export function CoverTopBar({ platform, onPlatform, disabled = false }: { platform: boolean; onPlatform: (on: boolean) => void; disabled?: boolean }) {
+/** The shapes in the order the top bar has them: the film's own first, then the wide one, the feed's 3:4, the tall one, the square. */
+const ORDER: readonly CoverShape['id'][] = ['landscape', 'portrait', 'vertical', 'square'];
+export function shapesFor(film: CoverShape['id']): CoverShape[] {
+  return [film, ...ORDER.filter((id) => id !== film)].map((id) => COVER_SHAPES.find((s) => s.id === id)!);
+}
+
+/**
+ * The cover design's top bar: its name; the film's covers, one tab a shape (its cover drawn small and its ratio; the
+ * main one marked; "+" on a shape with none, which makes one when pressed, a copy of the cover open laid out again;
+ * × on one, while there are others, takes it away once the design is set); the platforms' preview.
+ */
+export function CoverTopBar({ projectId, filmShape, covers, main, current, making, disabled, platform, onPlatform, onOpen, onMake, onRemove }: {
+  projectId: string;
+  filmShape: CoverShape['id'];
+  covers: readonly CoverInfo[];
+  main: string | null;
+  /** the cover open (its folder) */
+  current: string | null;
+  /** the shape a cover is being made in */
+  making: CoverShape['id'] | null;
+  disabled: boolean;
+  platform: boolean;
+  onPlatform: (on: boolean) => void;
+  onOpen: (cover: CoverInfo) => void;
+  onMake: (shape: CoverShape) => void;
+  onRemove: (cover: CoverInfo) => void;
+}) {
   const t = useT();
   return (
-    <div data-cover-topbar="" className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--border)] pl-5 pr-14 text-[12.5px]">
-      <span className="shrink-0 text-[15px] font-semibold text-[var(--text)]">{t('plugin.cut.covers.designTitle')}</span>
+    <div data-cover-topbar="" className="@container relative flex h-[58px] shrink-0 items-center gap-3 border-b border-[var(--border)] pl-5 pr-14">
+      <span className="shrink-0 text-[15px] font-semibold tracking-[-.01em] text-[var(--text)]">{t('plugin.cut.covers.designTitle')}</span>
+      <div role="tablist" aria-label={t('plugin.cut.covers.sizes')} data-cover-sizes=""
+        className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-[11px] bg-[var(--bg-field)] p-1 ring-1 ring-[var(--border)]">
+        {shapesFor(filmShape).map((shape) => {
+          const cover = covers.find((c) => shapeOf(c.stage).id === shape.id) ?? null;
+          const on = cover != null && cover.folder === current;
+          const k = 26 / Math.max(shape.w, shape.h);
+          const box = { width: Math.max(10, Math.round(shape.w * k)), height: Math.max(10, Math.round(shape.h * k)) };
+          const name = `${shape.ratio} ${t(`plugin.cut.covers.shape_${shape.id}`)}`;
+          return (
+            <div key={shape.id} role="tab" aria-selected={on} data-cover-shape={shape.id} data-cover-tab={cover?.folder} className="group relative">
+              <button type="button" disabled={disabled || (!cover && making != null)}
+                onClick={() => { if (cover) { if (!on) onOpen(cover); } else onMake(shape); }}
+                title={cover ? `${name} · ${t(`plugin.cut.covers.where_${shape.id}`)}` : `${t('plugin.cut.covers.makeSize')} ${name} · ${t(`plugin.cut.covers.where_${shape.id}`)}`}
+                className={`flex h-[38px] items-center gap-2 rounded-[8px] pl-1.5 pr-3 text-[12.5px] transition disabled:opacity-50 ${on
+                  ? 'bg-[var(--bg-raised)] font-medium text-[var(--text)] shadow-[0_1px_3px_rgb(0_0_0/.25),0_0_0_1px_var(--border-strong)]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
+                <span className="flex h-[28px] w-[30px] shrink-0 items-center justify-center">
+                  {cover ? (
+                    <img src={coverThumb(projectId, cover, 120)} alt="" draggable={false} className="rounded-[3px] bg-black object-cover ring-1 ring-white/10" style={box} />
+                  ) : (
+                    <span className="flex items-center justify-center rounded-[3px] border border-dashed border-current opacity-80" style={box}>
+                      {making === shape.id ? <span className="h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" /> : <Plus size={10} strokeWidth={2.4} />}
+                    </span>
+                  )}
+                </span>
+                <span className="tabular-nums">{shape.ratio}</span>
+                <span className="hidden @[980px]:inline">{t(`plugin.cut.covers.shape_${shape.id}`)}</span>
+                {cover && cover.folder === main ? <span data-cover-main="" className="ml-0.5 rounded-[4px] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] px-1 text-[10px] font-semibold leading-[16px] text-[var(--accent)]">{t('plugin.cut.covers.mainBadge')}</span> : null}
+              </button>
+              {cover && covers.length > 1 && !disabled ? (
+                <button type="button" aria-label={`${t('plugin.cut.covers.removeSize')} ${name}`} title={t('plugin.cut.covers.removeSize')} data-cover-size-remove=""
+                  onClick={() => onRemove(cover)}
+                  className="absolute -right-1 -top-1 hidden h-[16px] w-[16px] items-center justify-center rounded-full bg-[var(--bg-raised)] text-[var(--text-muted)] shadow ring-1 ring-[var(--border-strong)] transition hover:bg-[var(--err,#e5484d)] hover:text-white group-hover:flex">
+                  <X size={9} strokeWidth={3} />
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
       <span className="flex-1" />
       <button type="button" aria-pressed={platform} data-cover-platform="" disabled={disabled} onClick={() => onPlatform(!platform)}
-        className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 transition disabled:opacity-40 ${platform ? 'bg-[var(--bg-pressed)] font-medium text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
+        className={`flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] px-3 text-[12.5px] transition disabled:opacity-40 ${platform ? 'bg-[var(--accent)] font-medium text-black' : 'text-[var(--text-muted)] ring-1 ring-[var(--border)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
         <Smartphone size={14} />{t('plugin.cut.covers.platform')}
       </button>
     </div>
@@ -77,11 +144,11 @@ export function CoverTopBar({ platform, onPlatform, disabled = false }: { platfo
 export function CoverFooter({ busy, ready, onCancel, onDone }: { busy: boolean; ready: boolean; onCancel: () => void; onDone: () => void }) {
   const t = useT();
   return (
-    <div data-cover-footer="" className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-[var(--border)] px-5">
+    <div data-cover-footer="" className="flex h-[58px] shrink-0 items-center justify-end gap-2.5 border-t border-[var(--border)] px-5">
       <button type="button" data-cover-cancel="" onClick={onCancel} disabled={busy}
-        className="h-8 rounded-md bg-[var(--bg-field)] px-4 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('plugin.cut.covers.cancel')}</button>
+        className="h-9 rounded-[9px] bg-[var(--bg-field)] px-5 text-[13px] text-[var(--text)] ring-1 ring-[var(--border)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('plugin.cut.covers.cancel')}</button>
       <button type="button" data-cover-done="" onClick={onDone} disabled={busy || !ready}
-        className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-black transition hover:brightness-110 disabled:opacity-50">{t('plugin.cut.covers.setAsCover')}</button>
+        className="h-9 rounded-[9px] bg-[var(--accent)] px-5 text-[13px] font-semibold text-black shadow-[0_2px_10px_color-mix(in_srgb,var(--accent)_35%,transparent)] transition hover:brightness-110 disabled:opacity-50">{t('plugin.cut.covers.setAsCover')}</button>
     </div>
   );
 }
@@ -94,227 +161,100 @@ export interface CoverLayer {
   name: string;
 }
 
-const LAYER_ICON: Record<CoverLayer['kind'], React.ReactNode> = {
+export const LAYER_ICON: Record<CoverLayer['kind'], React.ReactNode> = {
   look: <Type size={13} />, words: <Type size={13} />, picture: <ImageIcon size={13} />, subject: <Scissors size={13} />, sticker: <Sticker size={13} />, other: <ImageIcon size={13} />,
 };
 
-/**
- * Under the cover, at its left: its layers (a list that opens over it, top first: a row picks its layer, dragged it goes
- * up or down), undo and redo; at its right what the cover is (where its picture is from, its shape and size).
- */
-export function CoverCanvasBar({ layers, picked, said, canUndo, canRedo, disabled, onUndo, onRedo, onPick, onMove }: {
-  layers: readonly CoverLayer[];
-  picked: string | null;
-  said: string;
-  canUndo: boolean;
-  canRedo: boolean;
-  disabled: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onPick: (loc: string) => void;
-  /** the layer at `from` (top first) put at `to` */
-  onMove: (from: number, to: number) => void;
+/** The cover's layers, top first: a row picks its layer, dragged it goes up or down (the list off its button, or in a column). */
+export function CoverLayerList({ layers, picked, onPick, onMove }: {
+  layers: readonly CoverLayer[]; picked: string | null; onPick: (loc: string) => void; onMove: (from: number, to: number) => void;
+}) {
+  const t = useT();
+  const [dragged, setDragged] = React.useState<number | null>(null);
+  const [over, setOver] = React.useState<number | null>(null);
+  return (
+    <div role="list" aria-label={t('plugin.cut.covers.layers')} data-cover-layer-list="" className="flex flex-col gap-0.5">
+      {layers.map((l, i) => (
+        <div key={l.loc} role="listitem" data-cover-layer={l.kind} draggable
+          onDragStart={(e) => { setDragged(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', l.loc); }}
+          onDragOver={(e) => { if (dragged == null) return; e.preventDefault(); setOver(i); }}
+          onDragLeave={() => setOver((o) => (o === i ? null : o))}
+          onDrop={(e) => { e.preventDefault(); if (dragged != null && dragged !== i) onMove(dragged, i); setDragged(null); setOver(null); }}
+          onDragEnd={() => { setDragged(null); setOver(null); }}
+          className={`group flex h-9 items-center gap-2 rounded-[8px] pl-1 pr-2 text-[12.5px] transition ${picked === l.loc ? 'bg-[var(--bg-selected)] text-[var(--text)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_55%,transparent)]' : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'} ${dragged === i ? 'opacity-40' : ''} ${over === i && dragged != null && dragged !== i ? (dragged > i ? 'shadow-[inset_0_2px_0_var(--accent)]' : 'shadow-[inset_0_-2px_0_var(--accent)]') : ''}`}>
+          <span className="flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-[var(--text-faint)] opacity-0 group-hover:opacity-100" aria-hidden><GripVertical size={12} /></span>
+          <button type="button" onClick={() => onPick(l.loc)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-[var(--bg-field)] text-[var(--text-muted)]">{LAYER_ICON[l.kind]}</span>
+            <span className="truncate">{l.name}</span>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Under the cover, at its left: the layers (a list off a button), undo and redo. */
+export function CoverCanvasTools({ layers, picked, canUndo, canRedo, disabled, onUndo, onRedo, onPick, onMove }: {
+  layers: readonly CoverLayer[]; picked: string | null; canUndo: boolean; canRedo: boolean; disabled: boolean;
+  onUndo: () => void; onRedo: () => void; onPick: (loc: string) => void; onMove: (from: number, to: number) => void;
 }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
-  const [dragged, setDragged] = React.useState<number | null>(null);
-  const [over, setOver] = React.useState<number | null>(null);
-  const icon = 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-35';
+  const icon = 'flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-35';
   return (
-    <div data-cover-canvas-bar="" className="flex h-9 shrink-0 items-center gap-1 px-6 text-[11.5px]">
+    <div data-cover-canvas-tools="" className="flex items-center gap-0.5 rounded-[11px] bg-[var(--bg-raised)] p-1 shadow-[0_6px_20px_rgb(0_0_0/.35),0_0_0_1px_var(--border)]">
       <Popover open={open && !disabled} onOpenChange={(v) => setOpen(v && !disabled)} placement="top" layer={10070}
         trigger={(
           <button type="button" data-cover-layers="" disabled={disabled} aria-expanded={open}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2 transition disabled:opacity-40 ${open ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
-            <Layers size={14} />{t('plugin.cut.covers.layers')}<span className="tabular-nums text-[var(--text-faint)]">{layers.length}</span>
+            className={`flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] transition disabled:opacity-40 ${open ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
+            <Layers size={15} />{t('plugin.cut.covers.layers')}<span className="tabular-nums text-[var(--text-faint)]">{layers.length}</span>
           </button>
         )}>
-        <div role="list" aria-label={t('plugin.cut.covers.layers')} data-cover-layer-list="" className="flex w-[248px] flex-col gap-0.5 rounded-[10px] p-1.5" style={POPOVER_CHROME}>
-          {layers.map((l, i) => (
-            <div key={l.loc} role="listitem" data-cover-layer={l.kind} draggable
-              onDragStart={(e) => { setDragged(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', l.loc); }}
-              onDragOver={(e) => { if (dragged == null) return; e.preventDefault(); setOver(i); }}
-              onDragLeave={() => setOver((o) => (o === i ? null : o))}
-              onDrop={(e) => { e.preventDefault(); if (dragged != null && dragged !== i) onMove(dragged, i); setDragged(null); setOver(null); }}
-              onDragEnd={() => { setDragged(null); setOver(null); }}
-              className={`group flex h-8 items-center gap-2 rounded-md pl-1 pr-2 text-[12px] transition ${picked === l.loc ? 'bg-[var(--bg-selected)] text-[var(--text)]' : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'} ${dragged === i ? 'opacity-40' : ''} ${over === i && dragged != null && dragged !== i ? (dragged > i ? 'shadow-[inset_0_2px_0_var(--accent)]' : 'shadow-[inset_0_-2px_0_var(--accent)]') : ''}`}>
-              <span className="flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-[var(--text-faint)] opacity-0 group-hover:opacity-100" aria-hidden><GripVertical size={12} /></span>
-              <button type="button" onClick={() => { onPick(l.loc); setOpen(false); }} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                <span className="shrink-0 text-[var(--text-muted)]">{LAYER_ICON[l.kind]}</span>
-                <span className="truncate">{l.name}</span>
-              </button>
-            </div>
-          ))}
+        <div className="w-[260px] rounded-[12px] p-1.5" style={POPOVER_CHROME}>
+          <CoverLayerList layers={layers} picked={picked} onPick={(loc) => { onPick(loc); setOpen(false); }} onMove={onMove} />
         </div>
       </Popover>
+      <span className="mx-0.5 h-5 w-px bg-[var(--border)]" aria-hidden />
       <button type="button" className={icon} disabled={disabled || !canUndo} onClick={onUndo} title={t('plugin.cut.covers.undo')} aria-label={t('plugin.cut.covers.undo')}><Undo2 size={15} /></button>
       <button type="button" className={icon} disabled={disabled || !canRedo} onClick={onRedo} title={t('plugin.cut.covers.redo')} aria-label={t('plugin.cut.covers.redo')}><Redo2 size={15} /></button>
-      <span data-cover-said="" className="ml-auto truncate pl-3 tabular-nums text-[var(--text-muted)]">{said}</span>
     </div>
   );
 }
 
-/** Where a drag on the strip is: the moment (seconds), and the strip's own picture nearest it (there already). */
-export type CoverScrub = { seconds: number; picture: string | null };
-
-/** How tall the strip is, and how wide one of its pictures is drawn as it is first laid out. */
-const STRIP_H = 52;
-const SLOT = Math.round((STRIP_H * 16) / 9);
-
-/**
- * The film as a strip of its moments, a white frame on the one the cover's picture is of (as CapCut's and 剪映's), the
- * start of each shot a tick under it. Its pictures are of the film's own clips (`sampleOf`, the edit's thumbnails'
- * source), as many as fit when it is first laid out and the same ones after, whatever its width. The frame is dragged
- * along it, or the strip pressed anywhere: the cover shows the film there as it goes (`onScrub`; null once let go), and
- * the moment let go at is taken (`onMoment`). The pointer coming over it (or the keyboard into it) says a drag may come
- * (`onWake`). ← → move it a frame once it has the keyboard, Shift a second.
- */
-export function CoverStrip({ lengthMs, frameAt, shots, sampleOf, disabled, onScrub, onMoment, onWake }: {
-  lengthMs: number;
-  /** the moment the cover's picture is of (seconds), or being taken; null: not one of the film's */
-  frameAt: number | null;
-  /** where the film's shots start (ms) */
-  shots: readonly number[];
-  sampleOf: (ms: number) => string | null;
-  disabled: boolean;
-  onScrub: (at: CoverScrub | null) => void;
-  onMoment: (seconds: number) => void;
-  onWake?: () => void;
+/** Over the cover, what is done to what is picked there: crop a picture, a layer up or down, a copy, taken away. */
+export function CoverActionBar({ crop, canUp, canDown, canCopy, onCrop, onUp, onDown, onCopy, onRemove }: {
+  crop: boolean; canUp: boolean; canDown: boolean; canCopy: boolean;
+  onCrop: () => void; onUp: () => void; onDown: () => void; onCopy: () => void; onRemove: () => void;
 }) {
   const t = useT();
-  const strip = React.useRef<HTMLDivElement>(null);
-  const [count, setCount] = React.useState(0);
-  React.useEffect(() => {
-    const el = strip.current;
-    if (!el) return undefined;
-    const measure = () => { if (el.clientWidth > 0) setCount((had) => had || Math.max(6, Math.min(32, Math.round(el.clientWidth / SLOT)))); };
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
-  const length = lengthMs / 1000;
-  const samples = React.useMemo(() => (count > 0 && lengthMs > 0
-    ? Array.from({ length: count }, (_, i) => sampleOf(((i + 0.5) / count) * lengthMs)) : []), [count, lengthMs, sampleOf]);
-  const [drag, setDrag] = React.useState<number | null>(null);
-  /* pressed and moving (a ref: the move right after the press comes before the state is drawn) */
-  const dragging = React.useRef(false);
-  const [hover, setHover] = React.useState<number | null>(null);
-  const nearOf = (seconds: number) => (samples.length ? samples[Math.max(0, Math.min(samples.length - 1, Math.floor((seconds / length) * samples.length)))] ?? null : null);
-  const at = (clientX: number) => {
-    const r = strip.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(length, ((clientX - r.left) / r.width) * length));
-  };
-  /* the frame follows the pointer each frame of the screen, not each event */
-  const frame = React.useRef(0);
-  const scrubTo = (seconds: number) => {
-    dragging.current = true;
-    setDrag(seconds);
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => onScrub({ seconds, picture: nearOf(seconds) }));
-  };
-  const end = (seconds: number | null) => {
-    dragging.current = false;
-    cancelAnimationFrame(frame.current);
-    setDrag(null);
-    if (seconds != null) onMoment(seconds);
-    onScrub(null);
-  };
-  const shown = drag ?? frameAt;
-  const handleW = Math.min(SLOT, Math.max(24, strip.current?.clientWidth ?? SLOT));
-  const live = !disabled && length > 0;
-  return (
-    <div ref={strip} role="slider" tabIndex={live ? 0 : -1} aria-label={t('plugin.cut.covers.strip')} aria-valuemin={0} aria-valuemax={length} aria-valuenow={shown ?? 0}
-      aria-valuetext={shown != null ? clock(shown, true) : undefined} aria-disabled={!live} data-cover-strip=""
-      className={`relative touch-none select-none overflow-visible rounded-lg bg-[var(--bg-field)] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${live ? 'cursor-grab active:cursor-grabbing' : 'opacity-60'}`}
-      style={{ height: STRIP_H }}
-      onPointerDown={(e) => {
-        if (e.button !== 0 || !live) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        scrubTo(at(e.clientX));
-      }}
-      onPointerEnter={live ? onWake : undefined} onFocus={live ? onWake : undefined}
-      onPointerMove={(e) => { if (!live) return; if (dragging.current) scrubTo(at(e.clientX)); else setHover(at(e.clientX)); }}
-      onPointerUp={(e) => { if (dragging.current) end(at(e.clientX)); }}
-      onPointerCancel={() => { if (dragging.current) end(null); }}
-      onPointerLeave={() => setHover(null)}
-      onKeyDown={(e) => {
-        if (!live || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const step = (e.shiftKey ? 1 : 1 / 25) * (e.key === 'ArrowLeft' ? -1 : 1);
-        onMoment(Math.max(0, Math.min(length, (frameAt ?? 0) + step)));
-      }}>
-      <div className="absolute inset-0 flex overflow-hidden rounded-lg">
-        {samples.map((src, i) => (src
-          ? <img key={i} src={src} alt="" draggable={false} className="pointer-events-none h-full min-w-0 flex-1 bg-black/40 object-cover" />
-          : <span key={i} className="h-full min-w-0 flex-1 bg-black/30" />))}
-      </div>
-      {/* where each shot starts */}
-      {length > 0 ? shots.filter((ms) => ms > 40 && ms < lengthMs - 40).map((ms) => (
-        <span key={ms} aria-hidden className="pointer-events-none absolute bottom-0 h-[7px] w-px bg-white/85 shadow-[0_0_0_0.5px_rgba(0,0,0,.4)]" style={{ left: `${(ms / lengthMs) * 100}%` }} />
-      )) : null}
-      {hover != null && drag == null && live ? (
-        <span className="pointer-events-none absolute inset-y-0 w-px bg-white/70" style={{ left: `${(hover / length) * 100}%` }}>
-          <span className="absolute -top-6 left-1/2 -translate-x-1/2 rounded bg-black/80 px-1.5 py-0.5 text-[10.5px] tabular-nums text-white">{clock(hover)}</span>
-        </span>
-      ) : null}
-      {shown != null && length > 0 ? (
-        <span data-cover-taken="" className="pointer-events-none absolute -inset-y-[3px] rounded-[7px] border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,.55),0_4px_14px_rgba(0,0,0,.45)]"
-          style={{ width: handleW, left: `clamp(0px, calc(${(Math.min(shown, length) / length) * 100}% - ${handleW / 2}px), calc(100% - ${handleW}px))` }} />
-      ) : null}
-    </div>
-  );
-}
-
-/** One way to a cover's picture beside the strip: as tall as it, its mark over its name. */
-function SourceButton({ icon, label, disabled, on = false, onClick, data }: { icon: React.ReactNode; label: string; disabled: boolean; on?: boolean; onClick?: () => void; data: string }) {
-  return (
-    <button type="button" disabled={disabled} onClick={onClick} data-cover-source={data} aria-pressed={on || undefined}
-      className={`flex h-[52px] w-[64px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg text-[11px] transition disabled:opacity-45 ${on ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
-      {icon}<span className="leading-none">{label}</span>
+  const item = (label: string, icon: React.ReactNode, onClick: () => void, enabled = true, data = '') => (
+    <button type="button" disabled={!enabled} onClick={onClick} title={label} aria-label={label} data-cover-action={data}
+      className="flex h-8 items-center gap-1.5 rounded-[8px] px-2 text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-35">
+      {icon}
     </button>
   );
-}
-
-/**
- * The one row a cover's picture is changed in, under the cover: the film's strip, then a picture of this computer, a
- * color or a gradient (a small card of them), and one made with AI.
- */
-export function CoverPictureRow({ strip, disabled, colorNow, onLocal, onColor, onAi }: {
-  strip: React.ReactNode;
-  disabled: boolean;
-  /** the color the cover's picture is, when it is one */
-  colorNow: string | null;
-  onLocal: (file: File) => void;
-  onColor: (css: string) => void;
-  onAi: () => void;
-}) {
-  const t = useT();
-  const input = React.useRef<HTMLInputElement>(null);
-  const [colors, setColors] = React.useState(false);
   return (
-    <div data-cover-picture-row="" className="flex shrink-0 items-stretch gap-2 px-6 pb-5 pt-1">
-      <div className="min-w-0 flex-1">{strip}</div>
-      <SourceButton data="local" icon={<ImagePlus size={16} />} label={t('plugin.cut.covers.line_local')} disabled={disabled} onClick={() => input.current?.click()} />
-      <Popover open={colors && !disabled} onOpenChange={(v) => setColors(v && !disabled)} placement="top" align="end" layer={10070}
-        trigger={<SourceButton data="color" icon={<Palette size={16} />} label={t('plugin.cut.covers.line_color')} disabled={disabled} on={colors} />}>
-        <div data-cover-colors="" className="grid w-[212px] grid-cols-5 gap-1.5 rounded-[10px] p-2.5" style={POPOVER_CHROME}>
-          {COVER_COLORS.map((css) => (
-            <button key={css} type="button" data-cover-color={css} title={css} aria-pressed={colorNow === css}
-              onClick={() => { setColors(false); onColor(css); }}
-              className={`aspect-square rounded-md transition ${colorNow === css ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-[var(--border)] hover:ring-[var(--text-faint)]'}`} style={{ background: css }} />
-          ))}
-        </div>
-      </Popover>
-      <SourceButton data="ai" icon={<Sparkles size={16} />} label={t('plugin.cut.covers.line_ai')} disabled={disabled} onClick={onAi} />
-      <input ref={input} type="file" accept="image/*" hidden
-        onChange={(e) => { const f = [...(e.target.files ?? [])].find((x) => x.type.startsWith('image/')); e.target.value = ''; if (f) onLocal(f); }} />
+    <div data-cover-action-bar="" className="flex items-center gap-0.5 rounded-[11px] bg-[var(--bg-raised)] p-1 shadow-[0_8px_24px_rgb(0_0_0/.4),0_0_0_1px_var(--border)]">
+      {crop ? (
+        <button type="button" onClick={onCrop} data-cover-action="crop"
+          className="flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-hover)]">
+          <Crop size={14} />{t('plugin.cut.covers.crop')}
+        </button>
+      ) : null}
+      {crop ? <span className="mx-0.5 h-5 w-px bg-[var(--border)]" aria-hidden /> : null}
+      {item(t('plugin.cut.covers.layerUp'), <ArrowUp size={14} />, onUp, canUp, 'up')}
+      {item(t('plugin.cut.covers.layerDown'), <ArrowDown size={14} />, onDown, canDown, 'down')}
+      {item(t('plugin.cut.covers.duplicate'), <Copy size={14} />, onCopy, canCopy, 'copy')}
+      <span className="mx-0.5 h-5 w-px bg-[var(--border)]" aria-hidden />
+      <button type="button" onClick={onRemove} title={t('plugin.cut.covers.removeLayer')} aria-label={t('plugin.cut.covers.removeLayer')} data-cover-action="remove"
+        className="flex h-8 items-center rounded-[8px] px-2 text-[var(--text)] transition hover:bg-[color-mix(in_srgb,var(--err,#e5484d)_18%,transparent)] hover:text-[var(--err,#e5484d)]">
+        <Trash2 size={14} />
+      </button>
     </div>
   );
 }
 
-/** A small menu off a button (the size's ⋯): where it opens, and what it offers. */
+/** A small menu off a button: where it opens, and what it offers. */
 export function MenuAt({ at, items, onClose }: { at: { x: number; y: number } | null; items: () => ContextMenuEntry[]; onClose: () => void }) {
   return at ? <ContextMenu x={at.x} y={at.y} items={items()} onClose={onClose} /> : null;
 }

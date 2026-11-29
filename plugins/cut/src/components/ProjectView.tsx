@@ -10,7 +10,7 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Layers, LibraryBig, MessageSquarePlus, Plus, Settings2, TriangleAlert, Upload } from 'lucide-react';
 import { keyedBox, poseAt } from '../lib/motion-keys';
-import { CoverDesigner } from './cover/CoverDesigner';
+import { CoverDesigner, type CoverLivePlace, type CoverPlayer } from './cover/CoverDesigner';
 import {
   useFrame, useKeyHint, useLanguage, useMediaImages, usePluginsOn, usePublishWiring, useRecorder, useSteady, useT,
 } from 'openfilm/studio/react';
@@ -4359,6 +4359,21 @@ export function ProjectView({ projectId, onProject }: {
   }, [edit, stage, canvasOps, canvasDraft, film.film]);
   const stageFullRef = React.useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
+  /* the cover design shows the edit's own player over its cover while a moment of the film is picked (cover/
+     CoverDesigner): the stage lifted into the page's top layer at that place (as full screen lifts it: nothing loads
+     again), cut to the cover's shape, its zoom and its marks off; null: in its place */
+  const [coverLive, setCoverLive] = React.useState<CoverLivePlace | null>(null);
+  const coverLiveOn = coverLive != null;
+  React.useLayoutEffect(() => {
+    const el = stageFullRef.current;
+    if (!el || !coverLiveOn || typeof el.showPopover !== 'function') return undefined;
+    el.setAttribute('popover', 'manual');
+    try { el.showPopover(); } catch { /* lifted already */ }
+    return () => {
+      try { el.hidePopover(); } catch { /* not lifted */ }
+      el.removeAttribute('popover');
+    };
+  }, [coverLiveOn]);
   React.useEffect(() => {
     const onChange = () => {
       const active = document.fullscreenElement === stageFullRef.current && !!stageFullRef.current;
@@ -4710,10 +4725,14 @@ export function ProjectView({ projectId, onProject }: {
     })().then(() => toast.show(t('plugin.cut.covers.removed')),
       (e) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e)))).finally(readCovers);
   };
-  /* what the cover design is given of the film: its picture at a moment from the clip there (the timeline's thumbnails'
-     source: a page drawn alone, a video's frame, a picture as it is; never the whole film drawn again), where the main
-     track's shots start, and what the cover shows at once as it opens (the viewer's picture, taken as it is pressed) */
-  const coverPictureAt = React.useCallback((ms: number, w: number): string | null => {
+  /* what the cover design is given of the film (cover/CoverDesigner CoverFilm): its picture at a moment from the clip
+     there, a picture the timeline has drawn already when it has one near it (shown at once), else that clip's own (a
+     page drawn alone, a video's frame, a picture as it is: never the whole film drawn again); where the main track's
+     shots start; what the cover shows at once as it opens (the viewer's picture, taken as it is pressed); and the edit's
+     own player, which shows a moment as it is picked and is lifted over the cover meanwhile (coverLive) */
+  const loadedThumbsRef = React.useRef(loadedThumbs);
+  loadedThumbsRef.current = loadedThumbs;
+  const coverFrameAt = React.useCallback((ms: number, w: number, stepMs = 100): string | null => {
     const picture = (b: TimelineBlock) => (b.kind === 'video' || b.kind === 'mg') && b.src != null && !b.cue && !b.noLength && b.startMs <= ms && ms < b.endMs;
     const main = tracksRef.current.find((tr) => tr.main);
     const b = main?.blocks.find(picture) ?? blocksRef.current.find(picture);
@@ -4721,12 +4740,38 @@ export function ProjectView({ projectId, onProject }: {
     const version = mtimeOf.get(b.src) ?? 0;
     if (PICTURE_FILE.test(b.src)) return `${folder}${b.src.split('/').map(encodeURIComponent).join('/')}?v=${version}`;
     const token = b.clipId ? tweakTokens.get(b.clipId) : undefined;
-    return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${freezeSourceMs(b, ms) ?? 0}&w=${w}&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
+    const into = freezeSourceMs(b, ms) ?? 0;
+    /* the timeline's own picture of this clip nearest the moment, within half of what one stands for */
+    const prefix = `${version}${token ? `.${token}` : ''}:${clipThumbId(b)}@`;
+    let near: string | null = null;
+    let best = stepMs / 2;
+    for (const [key, url] of loadedThumbsRef.current) {
+      if (!key.startsWith(prefix)) continue;
+      const d = Math.abs(Number(key.slice(prefix.length, key.indexOf('#', prefix.length))) - into);
+      if (d <= best) { best = d; near = url; }
+    }
+    if (near) return near;
+    /* else asked for on a grid (a tenth of a second, a frame closer in), so the same moment is the same picture */
+    const unit = stepMs < 100 ? 1000 / 30 : 100;
+    return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${Math.round(Math.round(into / unit) * unit)}&w=${w}&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
   }, [projectId, folder, mtimeOf, tweakTokens, pageFilesTick]);
   const coverShots = React.useMemo(() => {
     const main = timelineTracks.find((tr) => tr.main);
     return [...new Set((main?.blocks ?? []).filter((b) => (b.kind === 'video' || b.kind === 'mg') && !b.cue).map((b) => Math.round(b.startMs)))].sort((a, b) => a - b);
   }, [timelineTracks]);
+  const coverPlayer = React.useMemo((): CoverPlayer => ({
+    show: (seconds) => skimPreview(seconds * 1000),
+    exact: async (seconds) => {
+      const p = preview.current;
+      if (!p) return;
+      const t = pictureAt(seconds);
+      p.scrub(t);
+      await p.cue?.(t);
+    },
+    back: () => skimPreview(null),
+    place: setCoverLive,
+    capture: studioHost?.capture ? (rect) => studioHost!.capture!(rect) : null,
+  }), [skimPreview, pictureAt]);
   const [coverInstant, setCoverInstant] = React.useState<string | null>(null);
   const [coverAtMs, setCoverAtMs] = React.useState(0);
   const openCover = React.useCallback(() => {
@@ -4736,7 +4781,7 @@ export function ProjectView({ projectId, onProject }: {
     const opened = coverList?.covers.find((c) => c.folder === coverList.main) ?? coverList?.covers[0] ?? null;
     if (opened) { setCoverInstant(coverThumb(projectId, opened, 200)); setCoverOpen(true); return; }
     /* none yet: the frame the viewer shows, as it is on screen (the desktop app takes it), else the clip's own there */
-    const fallback = coverPictureAt(at, 640);
+    const fallback = coverFrameAt(at, 640);
     const frame = [...document.querySelectorAll<HTMLIFrameElement>('[data-viewer-pane] iframe[title="film"]')].find((f) => f.getBoundingClientRect().width > 0);
     const pane = document.querySelector('[data-viewer-pane]')?.getBoundingClientRect();
     const r = frame?.getBoundingClientRect();
@@ -4746,7 +4791,15 @@ export function ProjectView({ projectId, onProject }: {
     const go = (picture: string | null) => { if (over) return; over = true; setCoverInstant(picture ?? fallback); setCoverOpen(true); };
     window.setTimeout(() => go(null), 350);
     void studioHost.capture({ x: r.left, y: r.top, width: r.width, height: r.height }).then(go, () => go(null));
-  }, [pause, coverList, projectId, coverPictureAt]);
+  }, [pause, coverList, projectId, coverFrameAt]);
+  /* the design closed: the player back where it was, and the moments it took from it drawn again sharp, the covers read
+     once that is done */
+  const closeCover = React.useCallback((done?: { sharpen: string[] }) => {
+    setCoverLive(null);
+    skimPreview(null);
+    setCoverOpen(false);
+    if (done?.sharpen.length) void coversApi.sharpen(projectId, done.sharpen).then(() => readCovers(), () => {});
+  }, [skimPreview, projectId, readCovers]);
   const coverTile = React.useMemo(() => ({
     thumb: mainCoverInfo ? coverThumb(projectId, mainCoverInfo, 200) : null,
     open: openCover,
@@ -5127,25 +5180,30 @@ export function ProjectView({ projectId, onProject }: {
                   ) : null}
                   {value ? (
                     <div ref={stageFullRef} className={`relative flex h-full w-full items-center justify-center ${fullscreen ? 'bg-black' : ''}`}
-                      style={{ containerType: 'size' }} onClick={fullscreen ? toggle : undefined}>
-                      <ViewerZoom store={viewerZoom} frame={frameBox} off={fullscreen}
+                      data-cover-live={coverLive ? '' : undefined}
+                      style={coverLive ? {
+                        containerType: 'size', position: 'fixed', inset: 'auto', left: coverLive.left, top: coverLive.top, width: coverLive.width, height: coverLive.height,
+                        margin: 0, padding: 0, border: 0, overflow: 'hidden', background: '#000', color: 'inherit', clipPath: coverLive.clip,
+                      } : { containerType: 'size' }} onClick={fullscreen ? toggle : undefined}>
+                      {coverLive ? <style>{'[data-cover-live] [data-capture-hide]{visibility:hidden!important}'}</style> : null}
+                      <ViewerZoom store={viewerZoom} frame={frameBox} off={fullscreen || coverLiveOn}
                         className={`relative bg-black ${frameBox.inner.left < -0.5 || frameBox.inner.top < -0.5 ? 'overflow-hidden' : 'overflow-visible'}`}
                         notices={<>
                           {/* a clip under the playhead whose file is gone plays as nothing (src/timeline.mjs, film-missing):
                               said here, over the picture, with what to do; in sight at any zoom */}
-                          {statsOn && playing && played ? (
+                          {statsOn && playing && played && !coverLiveOn ? (
                             <div data-playback-stats="" className="pointer-events-none absolute right-2 top-2 z-10 rounded-[4px] bg-black/75 px-2 py-1 font-mono text-[11px] tabular-nums text-white">
                               {t('plugin.cut.viewer.stats').replace('{fps}', String(Math.round((played.drawn * 1000) / Math.max(1, played.ms)))).replace('{late}', String(Math.round((played.late * 1000) / Math.max(1, played.ms))))}
                               {played.rendered ? ` · ${t('plugin.cut.viewer.statsRendered')}` : ''}
                             </div>
                           ) : null}
-                          {missingHere && !fullscreen && !agentWorking ? (
+                          {missingHere && !fullscreen && !agentWorking && !coverLiveOn ? (
                             <div data-preview-missing="" className="absolute left-2 top-2 z-10 flex max-w-[80%] items-center gap-2 rounded-[4px] bg-black/75 px-2 py-1 text-[11px] text-white">
                               <span className="min-w-0 truncate">{t('plugin.cut.project.previewMissing').replace('{file}', missingHere)}</span>
                               <button type="button" onClick={() => void findMissing()} className="shrink-0 underline underline-offset-2 hover:text-white/80">{t('plugin.cut.media.findMissing')}</button>
                             </div>
                           ) : null}
-  {preparingHere ? (
+  {preparingHere && !coverLiveOn ? (
                             <div data-preview-preparing="" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
                               <div role="status" className="flex max-w-[min(26rem,85%)] flex-col items-center gap-1.5 rounded-lg bg-black/70 px-4 py-3 text-center text-white">
                                 <span className={`break-words text-[13px] ${preparingHere.state === 'failed' ? 'text-white/85' : 'text-sweep relative'}`}>
@@ -5504,8 +5562,8 @@ export function ProjectView({ projectId, onProject }: {
           shell/library, shell/layout), drawn between these two places */}
       {/* the cover design: a large window over the edit */}
       {coverOpen ? (
-        <CoverDesigner projectId={projectId} filmTitle={title} toast={toast} onClose={() => setCoverOpen(false)}
-          film={{ ms: totalMs, atMs: coverAtMs, stage: film.film?.stage ?? { w: 1920, h: 1080 }, pictureAt: coverPictureAt, shots: coverShots, instant: coverInstant }} />
+        <CoverDesigner projectId={projectId} filmTitle={title} toast={toast} onClose={closeCover}
+          film={{ ms: totalMs, atMs: coverAtMs, stage: film.film?.stage ?? { w: 1920, h: 1080 }, frameAt: coverFrameAt, shots: coverShots, instant: coverInstant, player: coverPlayer }} />
       ) : null}
       {ReactDOM.createPortal(<>
       <ExportCenter

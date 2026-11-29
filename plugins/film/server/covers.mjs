@@ -363,7 +363,8 @@ export function restaged(film, stage) {
  * project (`picture`, `assets/…`) or a color (`color`), or none; `look` a look of the library over it; `from` another
  * cover's folder, copied and fitted to this stage (its files with it). Written whole before anything opens it.
  * @param {string} root
- * @param {{ name?: unknown, stage?: unknown, at?: unknown, picture?: unknown, color?: unknown, look?: unknown, from?: unknown }} ask
+ * `still`, with `at`: the moment as the editor's own player showed it (stillClip), not drawn here.
+ * @param {{ name?: unknown, stage?: unknown, at?: unknown, still?: unknown, picture?: unknown, color?: unknown, look?: unknown, from?: unknown }} ask
  */
 export async function makeCover(root, ask) {
   const stage = stageOf(ask.stage);
@@ -383,7 +384,7 @@ export async function makeCover(root, ask) {
       /* a moment of the film is drawn again at the new size, sharp where the copy is bigger; where it sits stays the copy's */
       for (const track of film.tracks) {
         for (const [i, clip] of track.clips.entries()) {
-          const ms = /^frame-(\d+)\.jpg$/.exec(clip.src)?.[1];
+          const ms = /^frame-(\d+)(?:-q)?\.jpg$/.exec(clip.src)?.[1];
           if (ms == null) continue;
           const fresh = await frameClip(root, abs, Number(ms) / 1000, stage);
           track.clips[i] = { ...clip, src: fresh.src };
@@ -396,7 +397,7 @@ export async function makeCover(root, ask) {
       const at = Number(ask.at);
       if (ask.picture != null) layers.push([pictureClip(root, ask.picture)]);
       else if (ask.color != null) layers.push([await colorClip(abs, ask.color)]);
-      else if (ask.at != null && Number.isFinite(at) && at >= 0) layers.push([await frameClip(root, abs, at, stage)]);
+      else if (ask.at != null && Number.isFinite(at) && at >= 0) layers.push([ask.still != null ? await stillClip(abs, at, stage, ask.still) : await frameClip(root, abs, at, stage)]);
       film = { stage, tracks: layers.length ? layers.map((clips) => ({ clips })) : [{ clips: [] }] };
     }
     const { doc, problems } = readFilm(film);
@@ -414,13 +415,76 @@ export async function makeCover(root, ask) {
  * editor puts it in place of the picture it had (an edit, so it is undone as one).
  * @param {string} root @param {unknown} folder @param {unknown} at
  */
-export async function coverFrame(root, folder, at) {
+export async function coverFrame(root, folder, at, still) {
   const { abs } = coverFolder(root, folder);
   const { doc } = readFilmFile(await readFile(join(abs, FILM_FILE), 'utf8'));
   const t = Number(at);
   if (!doc) throw new CoverFilmError('the cover cannot be read', 422);
   if (!Number.isFinite(t) || t < 0) throw new CoverFilmError('a moment of the film, in seconds');
-  return frameClip(root, abs, t, doc.stage ?? { w: 1920, h: 1080 });
+  const stage = doc.stage ?? { w: 1920, h: 1080 };
+  return still != null ? stillClip(abs, t, stage, still) : frameClip(root, abs, t, stage);
+}
+
+/** A moment's picture as the editor took it from its own player (`frame-<ms>-q.jpg`): drawn again sharp by sharpenCovers. */
+export const QUICK_FRAME = /^frame-(\d+)-q\.jpg$/;
+
+/**
+ * A moment of the film as the editor's own player showed it, cut to the cover's shape (a data URL of a JPEG or a PNG,
+ * as the app took it from the screen), into a cover's folder as the clip its picture becomes: there at once, with no
+ * film opened here. Its name says so (QUICK_FRAME): once the design is set, sharpenCovers draws that moment again at the
+ * cover's own size.
+ * @param {string} abs @param {number} at @param {{ w: number, h: number }} stage @param {unknown} still @returns {Promise<Clip>}
+ */
+async function stillClip(abs, at, stage, still) {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)(?:#.*)?$/.exec(String(still));
+  if (!m) throw new CoverFilmError('a picture of the film, as a data URL');
+  const data = Buffer.from(m[2], 'base64');
+  if (data.length > 24 * 1024 * 1024) throw new CoverFilmError('the picture is too large', 413);
+  const name = `frame-${Math.round(at * 1000)}-q.jpg`;
+  const part = join(abs, `.${name}.part`);
+  await ffmpeg(['-f', m[1] === 'png' ? 'png_pipe' : m[1] === 'webp' ? 'webp_pipe' : 'jpeg_pipe', '-i', '-',
+    '-vf', `scale=${stage.w}:${stage.h}:flags=lanczos`, '-frames:v', '1', '-q:v', '2', '-f', 'mjpeg', part], data);
+  await rename(part, join(abs, name));
+  return /** @type {Clip} */ ({ id: FRAME_ID, src: name, time: ONE, box: { x: 0, y: 0, w: stage.w, h: stage.h } });
+}
+
+/**
+ * The covers' quick pictures (QUICK_FRAME) drawn again from the film at their cover's own size, filling it as a
+ * moment's picture does (frameClip), each cover's film.html written with them: what a design set leaves sharp. Covers
+ * with none are left as they are. Returns the folders changed.
+ * @param {string} root @param {unknown} folders
+ */
+export async function sharpenCovers(root, folders) {
+  /** @type {string[]} */
+  const changed = [];
+  for (const folder of Array.isArray(folders) ? folders : []) {
+    const { rel, abs } = coverFolder(root, folder);
+    const file = join(abs, FILM_FILE);
+    // eslint-disable-next-line no-await-in-loop
+    const { value } = readFilmFile(await readFile(file, 'utf8').catch(() => ''));
+    if (!value) continue;
+    const film = /** @type {FilmValue} */ (value);
+    let any = false;
+    for (const track of film.tracks) {
+      for (const [i, clip] of track.clips.entries()) {
+        const ms = QUICK_FRAME.exec(clip.src)?.[1];
+        if (ms == null) continue;
+        // eslint-disable-next-line no-await-in-loop
+        const fresh = await frameClip(root, abs, Number(ms) / 1000, film.stage ?? { w: 1920, h: 1080 });
+        track.clips[i] = { ...clip, src: fresh.src, box: fresh.box };
+        any = true;
+      }
+    }
+    if (!any) continue;
+    /* written whole, then put in its place: the cover never reads half-written */
+    const part = join(abs, `.${FILM_FILE}.part`);
+    // eslint-disable-next-line no-await-in-loop
+    await writeFile(part, filmHtml(film));
+    // eslint-disable-next-line no-await-in-loop
+    await rename(part, file);
+    changed.push(rel);
+  }
+  return changed;
 }
 
 /**

@@ -37,5 +37,5 @@ export { pageClipLook } from '../server/film.mjs';
 export { compoundFolder } from '../server/compound.mjs';
 export {
   CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
-  makeCover, restoreCover, setMainCover, warmCovers,
+  makeCover, restoreCover, setMainCover, sharpenCovers, warmCovers,
 } from '../server/covers.mjs';
