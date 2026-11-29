@@ -78,7 +78,9 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
   onChapter?: (chapter: FilmChapter | null) => void;
   /** its frames in one picture, for the bar's pointer */
   frames?: FilmFrames | undefined;
-}>(function FilmPlayer({ src, poster, duration: given, chapters, label, top, empty, onChapter, frames }, ref) {
+  /** never starts by itself, whatever the person's habit (Publish: a film being published plays when asked) */
+  still?: boolean | undefined;
+}>(function FilmPlayer({ src, poster, duration: given, chapters, label, top, empty, onChapter, frames, still = false }, ref) {
   const t = useT();
   const root = React.useRef<HTMLDivElement>(null);
   const video = React.useRef<HTMLVideoElement>(null);
@@ -121,7 +123,7 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
       hls.current = h;
       h.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         setSizes(data.levels.map((level) => level.height));
-        if (habits.autoplay) void v.play().catch(() => {});
+        if (habits.autoplay && !still) void v.play().catch(() => {});
       });
       h.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => setSize(data.level));
       h.on(Hls.Events.ERROR, (_e, data) => {
@@ -274,7 +276,7 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
       {poster ? <img className={styles.backdrop} src={poster} alt="" draggable={false} aria-hidden /> : null}
       {src && !failed ? (
         <video key={`${src}#${attempt}`} ref={video} className={styles.video} src={stream ? undefined : src} poster={poster ?? undefined} playsInline preload="metadata"
-          autoPlay={!stream && habits.autoplay} loop={loop} muted={muted}
+          autoPlay={!stream && habits.autoplay && !still} loop={loop} muted={muted}
           onLoadedMetadata={(e) => { const v = e.currentTarget; v.volume = volume; v.playbackRate = rate; if (Number.isFinite(v.duration) && v.duration > 0) setLength(v.duration); }}
           onPlay={() => { setPlaying(true); setStarted(true); setEnded(false); poke(); }}
           onPause={(e) => { setPlaying(false); setTime(e.currentTarget.currentTime); }}

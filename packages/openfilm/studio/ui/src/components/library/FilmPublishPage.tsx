@@ -402,7 +402,7 @@ export function FilmPublishPage({ projectId }: { projectId: string }) {
         <div className={styles.column}>
           {/* its render, playing; made here when it has none or the film changed since */}
           <div className={styles.stage}>
-            <FilmPlayer ref={player} src={render && rendering === null ? renderUrl : null} poster={poster} duration={duration} chapters={chapters} label={d.title}
+            <FilmPlayer ref={player} src={render && rendering === null ? renderUrl : null} poster={poster} duration={duration} chapters={chapters} label={d.title} still
               empty={rendering !== null || !render || render.stale ? (
                 <div className={styles.renderNote}>
                   <p>{rendering !== null ? t('publish.renderRunning').replace('{n}', String(Math.round(rendering * 100)))
