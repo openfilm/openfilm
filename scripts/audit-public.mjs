@@ -41,7 +41,7 @@ const { values: opts } = parseArgs({
 const ROOT = resolve(opts.dir ?? join(import.meta.dirname, '..'));
 
 const SKIP_DIR = /(^|\/)(node_modules|dist|\.dev|\.release|\.git)\//;
-const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.md$|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)plugins\/[^/]+\/plugin\.json$|(^|\/)library\/(index|voices|tags|covers\/covers)\.json$|\/scripts\/library-voice-lines\.json$|\/src\/zh-script\.json$/;
+const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.md$|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)plugins\/[^/]+\/plugin\.json$|(^|\/)library\/(index|voices|tags|covers\/covers)\.json$|(^|\/)scripts\/library-voice-lines\.json$|\/src\/zh-script\.json$/;
 const TESTISH = /(\.test\.[cm]?[jt]sx?$|(^|\/)(test|tests|fixtures?|__fixtures__)\/)/;
 
 /** A home folder with a real name in it; the placeholders docs and tests use are fine. */
@@ -58,7 +58,7 @@ const ALLOWED = [
   { file: 'apps/desktop/src/main.mjs', check: 'cjk', match: /^\s*('zh-CN'|ja|ko): \{ message: /, why: "the agent's permission question in each language: the main process has no dictionary" },
   { file: 'packages/openfilm/studio/ui/src/components/library/CloneVoiceDialog.tsx', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: 'the sentence a person reads aloud to clone their voice, in their language' },
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
-  { file: 'packages/openfilm/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
+  { file: 'plugins/doubao/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
 ];
 
 const matches = (pattern, value) => (pattern instanceof RegExp ? pattern.test(value) : pattern === value);

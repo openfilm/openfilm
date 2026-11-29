@@ -6,9 +6,9 @@ title = "openfilm"
 useDefault = true
 
 [[allowlists]]
-description = "made-up provider keys Studio's tests set and read back (Inworld's as the base64 of inworld-test:…), RFC 6455's sample Sec-WebSocket-Key, and the film library's tests' made-up render keys"
+description = "made-up provider keys Studio's and the service plugins' tests set and read back (Inworld's as the base64 of inworld-test:…), RFC 6455's sample Sec-WebSocket-Key, and the film library's and the workbenches' tests' made-up keys"
 condition = "AND"
-paths = ['''(^|/)((packages/openfilm|e2e)/studio/(server/(providers/)?[\w-]+\.test\.mjs|ui/src/lib/[\w-]+\.test\.ts)|plugins/film/(lib|server)/[\w-]+\.test\.mjs)$''']
+paths = ['''(^|/)((packages/openfilm|e2e)/studio/(server/(providers/)?[\w-]+\.test\.mjs|ui/src/lib/[\w-]+\.test\.ts)|plugins/film/(lib|server)/[\w-]+\.test\.mjs|plugins/[\w-]+/[\w-]+\.test\.mjs|plugins/[\w-]+/src/lib/[\w-]+\.test\.ts)$''']
 regexTarget = "secret"
 regexes = ['''0123456789|12345678|123456|abcdef1234|ABCDEFGH9876''', '''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^aW53b3JsZC10ZXN0''']
 
