@@ -4,8 +4,8 @@
 
 Every place that makes media shows the same model tag and menu: the canvas's nodes, the editor's AI generation, and
 Settings › Services. The tag says the model and how it is paid ("Seedance 2.5 · Credits", "Eleven v4 · Your key",
-"Free"), and the button beside it says what a run would cost before it runs (credits from OpenFilm's quote, or which
-service bills your own key).
+"Free"), and in the editor's AI generation the button beside it says what a run would cost before it runs (credits
+from OpenFilm's quote, or which service bills your own key).
 
 A model is listed once, whoever runs it: a model OpenFilm's credits run and that you also have a key for is one line
 that runs with your key, and can be switched to credits. A model you chose stays chosen when it cannot run (it says
