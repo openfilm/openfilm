@@ -20,6 +20,7 @@
   !insertmacro ${DO} "d3dcompiler_47.dll"
   !insertmacro ${DO} "dxcompiler.dll"
   !insertmacro ${DO} "dxil.dll"
+  !insertmacro ${DO} "electron_wer.dll"
   !insertmacro ${DO} "ffmpeg.dll"
   !insertmacro ${DO} "icudtl.dat"
   !insertmacro ${DO} "libEGL.dll"
