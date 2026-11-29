@@ -17,7 +17,8 @@ import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { shareApi } from '@/lib/community-share';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
-import { useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { useCurrentAccount, useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { tutorialsApi } from '@/lib/community-tutorials';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { usePlugins } from '@/lib/plugins';
@@ -83,24 +84,30 @@ function useFilmReadme(id: string, title: string) {
   }, [said, title]);
 }
 
-/** Follow its maker: whether the person does, read as it opens; nothing on one's own. */
+/**
+ * Follow its maker: whether the person does, read as it opens (again once they sign in); nothing on one's own. Signed
+ * out, the Community's sign-in window asks (lib/sign-in-gate), and they follow once they are in.
+ */
 function FollowButton({ name, say }: { name: string; say: (text: string) => void }) {
   const t = useT();
   const me = useMyName();
+  const account = useCurrentAccount();
+  const shown = usePublicMaker(name)?.displayName || makerName(name);
   const [following, setFollowing] = React.useState<boolean | null>(null);
-  const [signedIn, setSignedIn] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   React.useEffect(() => {
     let live = true;
-    void shareApi.follow(name).then((r) => { if (!live) return; setSignedIn(r.signedIn); setFollowing(Boolean(r.following)); }, () => {});
+    void shareApi.follow(name).then((r) => { if (live) setFollowing(Boolean(r.following)); }, () => {});
     return () => { live = false; };
-  }, [name]);
+  }, [name, account]);
   if (me && me.toLowerCase() === name.toLowerCase()) return null;
-  const toggle = () => {
-    if (!signedIn) { say(t('communityHome.followSignIn')); return; }
+  const change = (on: boolean) => {
     setBusy(true);
-    void shareApi.follow(name, !following).then((r) => setFollowing(r.following ?? !following), (e: unknown) => say(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+    void shareApi.follow(name, on).then((r) => setFollowing(r.following ?? on), (e: unknown) => {
+      if (!askedToSignIn(e, 'follow', () => change(on), { name: shown })) say(e instanceof Error ? e.message : String(e));
+    }).finally(() => setBusy(false));
   };
+  const toggle = () => { if (requireAccount('follow', () => change(true), { name: shown })) change(!following); };
   return (
     <button type="button" className={following ? styles.following : styles.follow} disabled={busy} onClick={toggle} data-film-follow={following ? 'on' : 'off'}>
       {following ? t('communityHome.following') : t('communityHome.follow')}
