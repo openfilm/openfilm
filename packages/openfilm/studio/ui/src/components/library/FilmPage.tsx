@@ -129,7 +129,7 @@ function FilmGets({ film, onRemix }: { film: FilmExample; onRemix: () => void })
   const filmShare = usePart('community.film');
   const contents = film.contents;
   const mark = (id: string) => {
-    const plugin = plugins.find((p) => p.id === (id === 'edit' ? 'cut' : id));
+    const plugin = plugins.find((p) => p.id === id || p.formerly?.includes(id));
     if (plugin?.appIcon) return <WorkbenchMark plugin={plugin} size={34} />;
     const Icon = id === 'edit' ? Scissors : id === 'media' ? FolderOpen : Workflow;
     return <span className={styles.partIcon}><Icon size={17} aria-hidden /></span>;

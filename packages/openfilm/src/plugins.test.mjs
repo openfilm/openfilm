@@ -202,6 +202,14 @@ test('a plugin declares the blocks its workbench is laid out in, each checked', 
   for (const none of [undefined, [], 'Bad Name', [{ id: '' }], 3]) assert.equal(readBlocks(none), undefined);
 });
 
+test('what the top bar and the layout menu do with a workbench is what its manifest says: Cut has the project\'s history, Cut\'s and the canvas\'s layouts are fixed, Cut was edit', () => {
+  const of = (id) => PLUGINS.find((p) => p.id === id);
+  assert.deepEqual(PLUGINS.filter((p) => p.history).map((p) => p.id), ['cut']);
+  assert.deepEqual(PLUGINS.filter((p) => p.fixedLayout).map((p) => p.id).sort(), ['canvas', 'cut']);
+  assert.deepEqual(of('cut')?.formerly, ['edit']);
+  assert.deepEqual(PLUGINS.filter((p) => p.formerly).map((p) => p.id), ['cut']);
+});
+
 test('the person puts the workbenches in their own order; what the order leaves out keeps its place after it', () => {
   const h = home();
   assert.deepEqual(workbenchesOn(h), ['cut', 'canvas', 'browser']);
@@ -209,7 +217,7 @@ test('the person puts the workbenches in their own order; what the order leaves 
   assert.deepEqual(workbenchOrder(h), ['browser', 'someone/bench', 'canvas']);
   assert.deepEqual(workbenchesOn(h), ['browser', 'canvas', 'cut']);
   setWorkbenchOrder(['edit', 'canvas', 'cut', 'browser'], h);
-  assert.deepEqual(workbenchOrder(h), ['cut', 'canvas', 'browser'], 'keep Cut in the position of its previous id');
+  assert.deepEqual(workbenchOrder(h), ['cut', 'canvas', 'browser'], 'an id a plugin had before (Cut\'s `formerly`, edit) is read as its own');
   assert.deepEqual(inPersonsOrder([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['c', 'x', 'a']).map((p) => p.id), ['c', 'a', 'b']);
   assert.throws(() => setWorkbenchOrder('cut', h), /list/);
 });

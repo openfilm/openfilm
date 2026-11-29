@@ -122,9 +122,11 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const [renaming, setRenaming] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState('');
   const picking = frame.newWorkbenchTab === 'active';
-  const history = useHistoryWindow(projectId, { available: nowShown === 'cut' && !picking, projectName: title, onError: toast.showError, className: TOP_BTN });
-  const canvasShown = nowShown === 'canvas' && !picking;
-  const layoutButton = canvasShown ? null : <LayoutMenu frame={frame} className={TOP_BTN} />;
+  /* the workbench shown, as its manifest says (src/plugins.mjs placingOf): Version history where it says `history`; the
+     layout menu draws nothing for one whose layout is fixed */
+  const shownPlugin = benchPlugins.find((p) => p.workbench === nowShown);
+  const history = useHistoryWindow(projectId, { available: shownPlugin?.history === true && !picking, projectName: title, onError: toast.showError, className: TOP_BTN });
+  const layoutButton = <LayoutMenu frame={frame} className={TOP_BTN} />;
   const historyButton = history.button;
   const chat = frame.chat;
   const fullscreenLabel = t(chat?.open ? 'canvas.editorFullscreen' : 'canvas.exitEditorFullscreen');
@@ -159,7 +161,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const navigation = studioHost?.conversations;
   const words = usePluginWords();
   /* two workbenches to pick from: one button names the one shown, and goes to the other */
-  const shownPlugin = benchPlugins.find((p) => p.workbench === nowShown), otherPlugin = benchPlugins.find((p) => p.workbench !== nowShown);
+  const otherPlugin = benchPlugins.find((p) => p.workbench !== nowShown);
   /* the shown plugin's own settings: a button of its toolbar, opening a window of only its settings */
   const settingsOf = usePluginSettingsOpen();
   const hasSettings = useHasSettings(shownPlugin);

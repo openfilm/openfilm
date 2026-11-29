@@ -22,7 +22,7 @@ export const pluginOfSkill = (skill: SkillEntry): Plugin => {
   const surface = skill.tab || (skill.extends?.length && !skill.view && !skill.blocks) ? {} : {
     workbench: skill.uid, ...(skill.blocks ? { blocks: skill.blocks } : {}),
     ...(skill.start ? { start: true } : {}), ...(skill.view ? { view: skill.view } : {}), ...(skill.kept ? { kept: true } : {}), ...(skill.web ? { web: true } : {}),
-    ...(skill.fixedLayout ? { fixedLayout: true } : {}),
+    ...(skill.fixedLayout ? { fixedLayout: true } : {}), ...(skill.history ? { history: true } : {}),
   };
   return {
     id: skill.uid, title: skill.shown?.title ?? { en: skill.name }, summary: skill.shown?.summary ?? { en: skill.description },

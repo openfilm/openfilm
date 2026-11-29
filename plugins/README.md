@@ -21,8 +21,8 @@ my-plugin/
                     `version` (1.2.3), `description`, `author`, `license`, `repository`, `keywords`; and under
                     `extensions["dev.openfilm"]` how people see it (`title`, `summary`, `icon`, by language; its
                     category and profile), `requires`, `workbench`, `tab`, `blocks`, `opens`, `parts`, where the page
-                    has its workbench (`start`, `view`, `kept`, `web`), `extends`, `actions`, `engines` and
-                    `permissions`, below. Every field is in one schema, the same for OpenFilm's own plugins and
+                    has its workbench (`start`, `view`, `kept`, `web`, `fixedLayout`, `history`), `formerly`,
+                    `extends`, `actions`, `engines` and `permissions`, below. Every field is in one schema, the same for OpenFilm's own plugins and
                     anyone's (packages/openfilm/openfilm.schema.json), checked as a plugin is installed and before it
                     is shared: `openfilm publish <folder>` says what is not as it says
   skills/<name>/    its skills, each a folder with a SKILL.md (front matter with `name` and `description`, then the way
@@ -519,10 +519,16 @@ put in the page then, and kept there for the project), and one without takes the
 
 | Field | What it does | OpenFilm's own |
 |---|---|---|
-| `"start": true` | A project opens on it when none was chosen there (the first on that says so, in the person's order; else the first on), and its element is put in the page with the page, not when first shown | the edit |
+| `"start": true` | A project opens on it when none was chosen there (the first on that says so, in the person's order; else the first on), and its element is put in the page with the page, not when first shown | Cut |
 | `"view": "<workbench>"` | It is a view of that workbench: drawn by that one's element (one element for both; a `browser` module that names the same `openfilm/workbench/<name>`), in an arrangement of its own (its `blocks`), and shown as that one to the rest of the page (`shown`, a link to a file both open) | Motion and Color, views of the edit |
 | `"kept": true` | Its element is put in a box of its own over the panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its `blocks` (one main block) place the box. While it is shown, the library's "+" puts files into it (its `provide`'s `add`) | the canvas |
-| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | the edit and the canvas |
+| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | Cut and the canvas |
+| `"fixedLayout": true` | Its blocks stay where it declares them: the top bar has no layout presets or layout editing for it. Its panels still show, hide and resize | Cut and the canvas |
+| `"history": true` | While it is shown, the top bar has the project's Version history: the editor whose work the versions keep | Cut |
+
+A plugin that was renamed says the ids it had before in `"formerly"` (up to eight): wherever one was kept, it is read
+as this plugin (the person's order of the workbenches, the parts a shared film says it was made with). Cut says
+`["edit"]`.
 
 **A plugin's own server code.** A plugin of anyone's brings a program for it (an element with a program, above); a
 plugin of OpenFilm's own (`plugins/<id>/`) may bring a `server.mjs` instead, whose routes Studio

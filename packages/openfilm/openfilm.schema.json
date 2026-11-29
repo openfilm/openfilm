@@ -196,6 +196,17 @@
       "description": "Uses the workbench's declared panel positions and hides layout presets and editing. Panels can still be shown, hidden and resized.",
       "const": true
     },
+    "history": {
+      "description": "While its workbench is shown, the top bar has the project's Version history: the editor whose work the versions keep. OpenFilm's Cut says so.",
+      "const": true
+    },
+    "formerly": {
+      "description": "The ids this plugin had before it was renamed, read as its own wherever one was kept: the person's order of the workbenches, the parts a shared film was made with. OpenFilm's Cut was edit.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+      "maxItems": 8,
+      "uniqueItems": true
+    },
     "opens": {
       "description": "The files of a project its workbench shows, as patterns of paths in the project (film.html, .openfilm/canvas.json, **/*.cube: * any characters in a name, ** in several folders): a link to one opens its workbench there, even before it is first in the page.",
       "type": "array",

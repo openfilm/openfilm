@@ -234,6 +234,7 @@
       },
       "workbench": "canvas",
       "kept": true,
+      "fixedLayout": true,
       "web": true,
       "blocks": [
         {

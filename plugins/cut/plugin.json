@@ -245,6 +245,8 @@
       "start": true,
       "web": true,
       "fixedLayout": true,
+      "history": true,
+      "formerly": ["edit"],
       "blocks": [
         {
           "id": "layers",

@@ -41,9 +41,12 @@ export interface Plugin {
   /**
    * where the page has its workbench, as its manifest says (src/plugins.mjs placingOf; lib/work-modes): `start`, a project
    * opens on it, and its element is put in the page with it; `view`, the workbench it is a view of, drawn by that one's
-   * element; `kept`, its element kept in a box of its own over the panes; `web`, Studio in a browser offers it too
+   * element; `kept`, its element kept in a box of its own over the panes; `web`, Studio in a browser offers it too;
+   * `fixedLayout`, no layout presets or editing; `history`, the top bar has the project's Version history while it is shown
    */
-  start?: boolean; view?: string; kept?: boolean; web?: boolean; fixedLayout?: boolean;
+  start?: boolean; view?: string; kept?: boolean; web?: boolean; fixedLayout?: boolean; history?: boolean;
+  /** the ids it had before (its manifest's `formerly`): one kept somewhere (the person's order, a film's parts) is read as its own */
+  formerly?: readonly string[];
   /** The workbenches it adds to (its manifest's `extends`): its module is loaded while it is on and one of them is in the page. */
   extends?: readonly string[];
   /** the files of a project its workbench shows, as patterns (its manifest's `opens`): a link to one opens it */
@@ -199,7 +202,8 @@ export function readWorkbenchOrder(): readonly string[] {
   if (order == null) {
     try {
       const raw: unknown = JSON.parse(localStorage.getItem(KEPT_ORDER) ?? '[]');
-      order = Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === 'string').map((id) => id === 'edit' ? 'cut' : id))] : [];
+      const now = new Map(readPlugins().flatMap((p) => (p.formerly ?? []).map((was) => [was, p.id] as const)));
+      order = Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === 'string').map((id) => now.get(id) ?? id))] : [];
     } catch { order = []; }
   }
   start();

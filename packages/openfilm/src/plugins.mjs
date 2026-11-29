@@ -67,7 +67,7 @@ export const pluginSkillDir = (id, skill, dir = pluginsDir()) => join(dir, id, '
 const WORKBENCH = NAME;
 
 /**
- * @typedef {{ start?: true, view?: string, kept?: true, web?: true, fixedLayout?: true }} Placing
+ * @typedef {{ start?: true, view?: string, kept?: true, web?: true, fixedLayout?: true, history?: true }} Placing
  *   where Studio's page has a workbench, as its manifest says (each optional; without any, it is laid out among the
  *   page's panels in its blocks once it is first shown, or takes the panes' place whole without blocks): `start`, a
  *   project opens on it when none was chosen there (the first on that says so, in the person's order; else the first
@@ -76,7 +76,9 @@ const WORKBENCH = NAME;
  *   and shown as that one to the rest of the page (`shown`, a link to a file both show); `kept`, its element is put in a
  *   box of its own over the panes once the project has opened and the page is idle, and kept there hidden while
  *   another workbench is shown, so showing it never loads it again and the panes stay laid out under it (its
- *   arrangement places the box); `web`, Studio in a browser offers it too (without it, only the desktop app does)
+ *   arrangement places the box); `web`, Studio in a browser offers it too (without it, only the desktop app does);
+ *   `fixedLayout`, its panels stay where it declares them (no layout presets or editing); `history`, the top bar has the
+ *   project's Version history while it is shown (the editor whose work the versions keep)
  */
 
 /**
@@ -101,6 +103,7 @@ export function placingOf(raw) {
   if (raw.kept === true) out.kept = true;
   if (raw.web === true) out.web = true;
   if (raw.fixedLayout === true) out.fixedLayout = true;
+  if (raw.history === true) out.history = true;
   return out;
 }
 
@@ -109,13 +112,14 @@ export function placingOf(raw) {
  *   id: string, title: Record<string, string>, summary: Record<string, string>, details?: Record<string, string>, examples?: Record<string, Example[]>, showcase?: Showcase, profile?: Profile, icon?: string, about: string,
  *   workbench?: string, blocks?: string | (import('./plugin-blocks.mjs').BlockDecl | string)[], tab?: PluginTab, opens?: readonly string[], skills: readonly string[], requires: readonly string[], on: boolean, beta?: true, soon?: true,
  *   mcpServers?: Record<string, McpServer>, version?: string, license?: string, repository?: string, library?: true, extends?: string[], actions?: import('./actions.mjs').Action[],
- *   shortcuts?: Shortcuts,
+ *   shortcuts?: Shortcuts, formerly?: string[],
  * } & Placing} Plugin
  * @typedef {import('./plugin-manifest.mjs').McpServer} McpServer
  *   `id`: its folder's name; `workbench`: the way of working it shows; `blocks`: the blocks its workbench is laid out in
  *   (src/plugin-blocks.mjs); `tab`: the library's tab it shows; `opens`: the files its workbench shows, as patterns of
  *   paths in a project; `skills`: its own skills (by name), each a folder of its `skills/`; `requires`: the skills it
- *   builds on (by name); `on`: whether it is on until the person says
+ *   builds on (by name); `on`: whether it is on until the person says; `formerly`: the ids it had before (its manifest's
+ *   `formerly`), read as its own where one was kept (the person's order of the workbenches, a shared film's parts)
  * @typedef {string | { say: string, does?: string }} Example
  *   what a person could say to use it, and what the agent then does (its page shows them as a conversation)
  * @typedef {{ highlights?: Record<string, { icon: string, title: string, text: string }[]>, keys?: (string | { keys: string[], label: Record<string, string> })[], video?: { src: string, poster?: string } }} Showcase
@@ -328,6 +332,8 @@ function readPlugin(dir, id) {
   if (shortcuts) plugin.shortcuts = shortcuts;
   const profile = profileOf(raw, byLanguage);
   if (profile) plugin.profile = profile;
+  const formerly = Array.isArray(raw.formerly) ? [...new Set(raw.formerly.filter((/** @type {unknown} */ w) => typeof w === 'string' && NAME.test(w) && w !== id))].slice(0, 8) : [];
+  if (formerly.length) plugin.formerly = formerly;
   if (typeof raw.workbench === 'string' && WORKBENCH.test(raw.workbench)) plugin.workbench = raw.workbench;
   const blocks = plugin.workbench && !soon ? readBlocks(raw.blocks) : undefined;
   if (blocks) plugin.blocks = blocks;
@@ -349,7 +355,7 @@ function readPlugin(dir, id) {
   if (raw.library === true && !soon) {
     plugin.library = true;
     delete plugin.workbench; delete plugin.blocks; delete plugin.tab; delete plugin.opens;
-    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web; delete plugin.fixedLayout;
+    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web; delete plugin.fixedLayout; delete plugin.history;
     plugin.on = false;
   }
   return plugin;
@@ -452,8 +458,12 @@ export function removePlugin(id, home) {
 export const workbenchOrder = (home) => orderOf(sharedPref('workbenchOrder', home));
 
 const workbenchId = (/** @type {unknown} */ id) => typeof id === 'string' && /^[a-z0-9][a-z0-9./_-]{0,127}$/i.test(id);
-/** An order as kept, with the former Edit id carried over to Cut. @param {unknown} raw @returns {string[]} */
-const orderOf = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter(workbenchId).map((id) => id === 'edit' ? 'cut' : id))].slice(0, 200) : []);
+/** An order as kept: ids, each once, an id a plugin had before (its `formerly`) read as its own. @param {unknown} raw @returns {string[]} */
+const orderOf = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  const now = new Map(PLUGINS.flatMap((p) => (p.formerly ?? []).map((was) => [was, p.id])));
+  return [...new Set(raw.filter(workbenchId).map((id) => now.get(id) ?? id))].slice(0, 200);
+};
 
 /** Keep the order the person put the workbenches in. Throws for what is no list. @param {unknown} ids @param {string} [home] */
 export function setWorkbenchOrder(ids, home) {
