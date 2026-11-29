@@ -234,6 +234,7 @@
             "enum": [
               "voice",
               "tts",
+              "sts",
               "sfx",
               "music",
               "asr",

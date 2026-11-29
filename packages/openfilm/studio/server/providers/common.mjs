@@ -312,6 +312,86 @@ export function wav(/** @type {Uint8Array} */ pcm, rate = 24000) {
   return new Uint8Array(Buffer.concat([head, pcm]));
 }
 
+/** The rate of the speech `sts` is given (RunContext.read): what every voice changer takes, 16-bit mono. */
+export const STS_SPEECH_RATE = 16000;
+
+/**
+ * The samples of a 16-bit mono PCM WAV, as `sts` is given its speech: `{ rate, samples }`, the data as far as it goes (a
+ * size the header leaves open, as a stream writes it, is the rest of the file). Null when it is not such a WAV.
+ * @param {Uint8Array} bytes @returns {{ rate: number, samples: Int16Array } | null}
+ */
+export function wavPcm(bytes) {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (b.length < 44 || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let rate = 0, mono16 = false;
+  for (let at = 12; at + 8 <= b.length;) {
+    const id = b.toString('ascii', at, at + 4);
+    const size = b.readUInt32LE(at + 4);
+    if (id === 'fmt ' && at + 24 <= b.length) {
+      mono16 = b.readUInt16LE(at + 8) === 1 && b.readUInt16LE(at + 10) === 1 && b.readUInt16LE(at + 22) === 16;
+      rate = b.readUInt32LE(at + 12);
+    }
+    if (id === 'data') {
+      if (!mono16 || !rate) return null;
+      const there = b.length - at - 8;
+      const length = (size && size <= there ? size : there) & ~1;
+      /* copied out: the samples are read two bytes at a time, from an even place */
+      const samples = new Int16Array(length / 2);
+      for (let i = 0; i < samples.length; i++) samples[i] = b.readInt16LE(at + 8 + i * 2);
+      return { rate, samples };
+    }
+    at += 8 + size + (size & 1);
+  }
+  return null;
+}
+
+/** 16-bit samples as the bytes of PCM (little-endian, as a WAV holds them). @param {Int16Array} samples */
+export function pcmBytes(samples) {
+  const out = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) out.writeInt16LE(samples[i], i * 2);
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
+/**
+ * PCM bytes made exactly `count` samples long: cut, or followed by silence. What a voice changer gives back of a piece
+ * is fitted so, to the sample, so the pieces of a long recording stay where they were in it.
+ * @param {Uint8Array} pcm @param {number} count
+ */
+export function fitPcm(pcm, count) {
+  const out = new Uint8Array(count * 2);
+  out.set(pcm.subarray(0, Math.min(pcm.length & ~1, out.length)));
+  return out;
+}
+
+/**
+ * Where a recording goes to a voice changer that takes `most` seconds at once: in pieces as long as they may be, each
+ * cut in its last minute where the recording is quietest (in tenths of a second), so a word is never cut in two. The
+ * pieces as [first sample, sample after the last], in order, together all of it.
+ * @param {Int16Array} samples @param {number} rate @param {number} most
+ * @returns {[number, number][]}
+ */
+export function speechPieces(samples, rate, most) {
+  const longest = Math.floor(most * rate);
+  /** @type {[number, number][]} */
+  const pieces = [];
+  const window = Math.max(1, Math.round(rate / 10));
+  let start = 0;
+  while (samples.length - start > longest) {
+    /* the quietest tenth of a second in the piece's last minute (or its last half, when it is shorter than two) */
+    const from = start + Math.max(window, longest - Math.min(60 * rate, Math.floor(longest / 2)));
+    let cut = start + longest, quietest = Infinity;
+    for (let at = from; at + window <= start + longest; at += window) {
+      let energy = 0;
+      for (let i = at; i < at + window; i++) energy += samples[i] * samples[i];
+      if (energy < quietest) { quietest = energy; cut = at + Math.floor(window / 2); }
+    }
+    pieces.push([start, cut]);
+    start = cut;
+  }
+  if (samples.length > start || !pieces.length) pieces.push([start, samples.length]);
+  return pieces;
+}
+
 /** How long a PCM WAV plays, in seconds, excluding trailing chunks and capped by the data that is there. */
 export function wavSeconds(/** @type {Uint8Array} */ bytes) {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

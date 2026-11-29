@@ -33,7 +33,7 @@
  */
 
 /** What a service may make: `openfilm get`'s kinds (contract.mjs Verb). */
-export const SERVICE_VERBS = Object.freeze(['voice', 'tts', 'sfx', 'music', 'asr', 'cutout', 'image-search', 'video-search', 'image', 'video', 'translate', 'web-search', 'web-fetch']);
+export const SERVICE_VERBS = Object.freeze(['voice', 'tts', 'sts', 'sfx', 'music', 'asr', 'cutout', 'image-search', 'video-search', 'image', 'video', 'translate', 'web-search', 'web-fetch']);
 /** The signatures the door makes (signers.mjs). */
 export const SIGNATURES = Object.freeze(['aws4', 'volc4', 'tc3', 'basic']);
 

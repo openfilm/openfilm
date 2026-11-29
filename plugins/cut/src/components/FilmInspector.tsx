@@ -15,16 +15,12 @@
  * banner.
  */
 import * as React from 'react';
-import {
-  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine,
-  Check, CircleAlert, Copy, Diamond, Gauge, Link2, Maximize2, MessageSquarePlus, MousePointerClick,
-  MoveHorizontal, Replace, RotateCcw, Scissors, Unlink2, Waypoints, X,
-} from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Check, CircleAlert, Copy, Diamond, Gauge, Link2, Maximize2, MessageSquarePlus, MousePointerClick, MoveHorizontal, Replace, RotateCcw, Scissors, Unlink2, Waypoints, X, Speech } from 'lucide-react';
 
 import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf, filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@openfilm/film/page';
 import { isFilterLayer, isTextClip, type MotionBlur } from '@openfilm/film/page';
 import { useT } from 'openfilm/studio/react';
+import { canChangeVoice } from '../lib/voice-change';
 import { groupDragged, wrapDeg, type GroupDrag } from '../lib/stage-gesture';
 import type { OverrideGeometry } from '../lib/film-overrides';
 import { plainClipRefusal, type ClipEdit } from '../lib/film-clip-edits';
@@ -186,6 +182,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   onAnimate,
   pageChangesOf,
   replaceEntries,
+  onChangeVoice,
   templateSection,
   motionSection,
   clipLookOf,
@@ -271,6 +268,8 @@ export const FilmInspector = React.memo(function FilmInspector({
   pageChangesOf?: (clipLoc: string) => PageChanges | null;
   /** What can take a clip's place (the project's files, one from this computer): the clip's Replace button. */
   replaceEntries?: (block: TimelineBlock) => ContextMenuEntry[];
+  /** Its sound spoken in another voice (lib/voice-change): the Sound section's Change voice opens ChangeVoiceDialog. */
+  onChangeVoice?: (block: TimelineBlock) => void;
   /** The template of the library the picked clips all belong to, shown first (TemplateSection); null when they are not one template's. */
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
   /** A clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection); null when it takes none. */
@@ -370,6 +369,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(onAnimate ? { onAnimate } : {})}
             {...(pageChangesOf ? { pageChangesOf } : {})}
             {...(replaceEntries ? { replaceEntries } : {})}
+            {...(onChangeVoice ? { onChangeVoice } : {})}
             {...(templateSection ? { templateSection } : {})}
             {...(motionSection ? { motionSection } : {})}
             {...(clipLookOf ? { clipLookOf } : {})}
@@ -1429,7 +1429,7 @@ function clipsLook(
  * can only be looked at.
  */
 function ClipPanel({
-  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
+  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
   onMaskAsked, fades, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
 }: {
   colorHost?: ColorHost;
@@ -1440,6 +1440,7 @@ function ClipPanel({
   fps?: number;
   propsHostOf?: (block: TimelineBlock) => PropsHost | null;
   replaceEntries?: (block: TimelineBlock) => ContextMenuEntry[];
+  onChangeVoice?: (block: TimelineBlock) => void;
   /** The template of the library the picked clips all belong to, shown first (TemplateSection); null when they are not one template's. */
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
   /** A clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection); null when it takes none. */
@@ -1605,6 +1606,13 @@ function ClipPanel({
           {blockHasVolume(block) ? (
             <Section id="sound" title={t('plugin.cut.inspector.sound')}>
               <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
+              {onChangeVoice && canChangeVoice(block) ? (
+                <button type="button" data-change-voice-open="" onClick={() => onChangeVoice(block)}
+                  className="flex h-6 shrink-0 items-center gap-1 self-start rounded-[5px] px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-field)] hover:text-[var(--text)]">
+                  <Speech size={12} />
+                  {t('plugin.cut.voiceChange.inspector')}
+                </button>
+              ) : null}
             </Section>
           ) : null}
           {block.kind === 'mg' && docLoc && pageChangesOf ? (

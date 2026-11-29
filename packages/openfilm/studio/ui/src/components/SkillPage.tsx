@@ -309,6 +309,8 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
               <SideRows rows={[
                 skill.scripts ? { key: 'scripts', icon: SquareTerminal, tone: 'warn' as const, text: t(skill.scripts === 1 ? 'gallery.scriptsOne' : 'gallery.scriptsMany').replace('{n}', String(skill.scripts)) } : null,
                 skill.program || skill.inApp ? { key: 'program', icon: SquareTerminal, tone: 'warn' as const, text: t(skill.program ? 'gallery.addsProgram' : 'gallery.addsElement') } : null,
+                /* OpenFilm trusts it: installed, it runs from the start */
+                skill.trusted ? { key: 'trusted', icon: ShieldCheck, tone: 'ok' as const, text: t('gallery.trusted') } : null,
                 skill.surface || skill.page ? { key: 'network', icon: Globe, tone: hosts.length ? 'warn' as const : 'ok' as const, text: hosts.length ? t('work.networkSome').replace('{n}', String(hosts.length)) : t('gallery.networkNone'),
                   ...(hosts.length ? { more: <HostList hosts={hosts} />, note: inLanguage(skill.network?.why, lang) ?? undefined } : {}) } : null,
                 skill.filesWritten?.patterns.length ? { key: 'files', icon: FilePen, text: t('work.writesOnly').replace('{n}', String(skill.filesWritten.patterns.length)),
@@ -370,7 +372,7 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
                       <SettingsSwitch checked={Boolean(skill.runs)} label={t('gallery.pluginRuns')}
                         onChange={(on) => { patch((k) => { const { runs: _was, ...rest } = k; return on ? { ...rest, runs: true as const } : rest; }); void sourcesApi.setPluginRuns(skill.uid, on, projectId).catch(reload); }} />
                     </div>
-                    <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">{t('gallery.pluginRunsNote')}</p>
+                    <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">{t(skill.trusted ? 'gallery.pluginRunsTrusted' : 'gallery.pluginRunsNote')}</p>
                   </div>
                 ) : null}
               </DocSection>

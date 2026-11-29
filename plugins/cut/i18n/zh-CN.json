@@ -759,6 +759,7 @@
     "stepUncompound": "解除复合片段 {clip}",
     "stepUnlocked": "解锁 {track}",
     "stepUnmuted": "取消静音 {track}",
+    "stepVoiceChanged": "换 {clip} 的音色",
     "stepVolume": "音量",
     "undo": "撤销"
   },
@@ -1666,6 +1667,31 @@
     "statsRendered": "播放预渲染片段",
     "statsLive": "实时播放",
     "zoomFit": "画面适应窗口"
+  },
+  "voiceChange": {
+    "again": "换一个音色",
+    "connect": "连接 ElevenLabs",
+    "credits": "用你的 OpenFilm 积分支付。",
+    "done": "音色已更换，撤销即可换回原声。",
+    "failed": "没能换音色。",
+    "go": "换音色",
+    "inspector": "换音色",
+    "making": "正在换音色…",
+    "menu": "换音色…",
+    "menuHint": "只能换正放的声音片段或带原声的视频片段的音色",
+    "mine": "我的声音",
+    "needService": "换音色用的是 ElevenLabs 的变声：请在设置 › 服务里连接你的 ElevenLabs 密钥。",
+    "none": "没有找到音色",
+    "note": "保留原来的语气、语速、停顿和情绪，只换音色；时长不变，时间线不移位，字幕不用重对。",
+    "paid": "由 {service} 用你的密钥计费。",
+    "result": "换成 {voice} 的声音",
+    "sample": "试听",
+    "search": "搜索音色",
+    "service": "{service} 音色",
+    "stop": "停止",
+    "title": "换音色",
+    "tooLong": "一次最多换 20 分钟：请先把片段分割短一些。",
+    "use": "替换片段"
   },
   "voiceSpeak": {
     "made": "音频已放到播放头处"

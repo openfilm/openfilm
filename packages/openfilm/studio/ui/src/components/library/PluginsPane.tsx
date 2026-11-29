@@ -55,7 +55,7 @@ import home from './CommunityHome.module.css';
 import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorResource } from './CommunityHome';
 import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview, StudioProfileLink } from './CreatorStudio';
 import { AssetDetail } from './AssetDetail';
-import { dropCached } from '@/lib/community-cache';
+import { cached, dropCached, readCached } from '@/lib/community-cache';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -87,7 +87,7 @@ import { CodeSourcePage } from './CodeSourcePage';
 import { PackPublishPage } from './PackPublishPage';
 import { packPublishPaths } from '@/lib/community-share';
 import { useOpenFilmAccount, useProviders } from '@/lib/providers';
-import { profilesSeen, useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { profilesSeen, useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
 import { recheckCommunityService, useCommunityService } from '@/lib/community-service';
 import { exampleEntry, packEntry, skillEntry, useSocial } from '@/lib/community-social';
 import { compactCount, MakerPicture, MediaGallery, MediaStage, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './WorkPage';
@@ -1919,25 +1919,47 @@ function CreatorView({ name, resources, saved, liked }: { name: string; resource
   /* what was read of them before, shown at once; read afresh under it */
   const seen = profilesSeen.of(name);
   const [profile, setProfile] = React.useState<CommunityProfile | null>(seen?.profile ?? null);
-  const [own, setOwn] = React.useState(seen?.own ?? false);
-  const [signedIn, setSignedIn] = React.useState(seen?.signedIn ?? false);
+  /* whether the name has an account in the Community: true once its page is read, false once the service said it has
+     none (a GitHub author's: followed on GitHub), null while not known (being read, or the service not reached, which
+     is not "no account": the page keeps Follow) */
+  const [account, setAccount] = React.useState<boolean | null>(seen?.profile ? true : null);
+  /* whose page it is and whether the person is signed in: as this computer keeps who they are (lib/community-profiles),
+     at once, so one's own page never shows Follow nor another's lacks it while the service is asked */
+  const ownSeen = useOwnProfileSeen();
+  const [ownRead, setOwn] = React.useState(seen?.own ?? false);
+  const [signedInRead, setSignedIn] = React.useState(seen?.signedIn ?? false);
+  const own = ownSeen?.profile ? ownSeen.profile.name === name : ownRead;
+  const signedIn = Boolean(ownSeen?.signedIn) || signedInRead;
   const [following, setFollowing] = React.useState<boolean | null>(seen?.following ?? null);
   React.useEffect(() => { if (profile) profilesSeen.set(name, { profile, own, signedIn, following }); }, [name, profile, own, signedIn, following]);
+  const readPage = React.useCallback((live: () => boolean) => shareApi.authorRead(name).then((r) => {
+    if (!live()) return;
+    if (r.profile) { setProfile(r.profile); setAccount(true); } else if (!r.unreached) setAccount(false);
+  }), [name]);
   /* read again when someone was followed or not from their lists */
   const [again, setAgain] = React.useState(0);
   React.useEffect(() => {
     if (!again) return undefined;
     let live = true;
-    void shareApi.author(name).then((p) => { if (live && p) setProfile(p); });
+    void readPage(() => live);
     return () => { live = false; };
-  }, [name, again]);
+  }, [readPage, again]);
   React.useEffect(() => {
     let live = true;
-    void shareApi.author(name).then((p) => { if (live && p) setProfile(p); });
+    void readPage(() => live);
     void shareApi.profile().then((r) => { if (live) { setOwn(r.profile?.name === name); setSignedIn(r.signedIn); } }, () => {});
     void shareApi.follow(name).then((r) => { if (live) setFollowing(r.following ?? null); }, () => {});
     return () => { live = false; };
-  }, [name]);
+  }, [name, readPage]);
+  /* who follows them and whom they follow, read as the page opens when there is anyone (each list kept as last read):
+     the lists open at once (CommunityHome PeopleList reads the same, one read for both) */
+  const followerCount = profile?.followers ?? 0, followingCount = profile?.following ?? 0;
+  React.useEffect(() => {
+    for (const [which, n] of [['followers', followerCount], ['following', followingCount]] as const) {
+      const key = `people:${name}:${which}`;
+      if (n > 0 && cached(key) === undefined) void readCached(key, () => shareApi.people(name, which), true).catch(() => {});
+    }
+  }, [name, followerCount, followingCount]);
   const t = useT();
   const onEdit = async (words: CommunityProfileWords) => {
     let saved;
@@ -1969,7 +1991,7 @@ function CreatorView({ name, resources, saved, liked }: { name: string; resource
   /* one's own page with no picture: the account's, shown at once and kept on the page */
   /* the picture shown is the one given (ProfileSettings), as everyone sees it; none, the first letter of the name */
   const shown = profile;
-  return <CreatorPage name={name} resources={resources} {...(saved ? { saved } : {})} {...(liked ? { liked } : {})} profile={shown} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
+  return <CreatorPage name={name} resources={resources} {...(saved ? { saved } : {})} {...(liked ? { liked } : {})} profile={shown} account={account} own={own} signedIn={signedIn} following={following} onEdit={onEdit} onFollow={onFollow}
     onPictured={() => setAgain((n) => n + 1)} onFollowsChanged={() => setAgain((n) => n + 1)} />;
 }
 

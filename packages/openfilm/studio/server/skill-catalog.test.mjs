@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { revokedNow, findSkill, listSkills, offeredSkills, usableSkills } from '../../src/skills.mjs';
+import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, trustedNow, usableSkills } from '../../src/skills.mjs';
 import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each. `repos[commit]` → { path: text } */
@@ -186,6 +186,31 @@ test('the index\'s revoked list is kept as read, so a withdrawal holds offline, 
   writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [] }));
   await refreshCatalog();
   assert.deepEqual(revokedNow(), []);
+});
+
+test('the index\'s trusted list is kept as read: a plugin it names, installed from Discover, runs until the person turns it off', async (t) => {
+  const root = isolated(t);
+  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [], trusted: ['riverisbuilding/screening', 'riverisbuilding/screening', 'Not A Uid', 3] }));
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), ['riverisbuilding/screening']);
+  const trusted = { uid: 'riverisbuilding/screening', source: 'official' }, other = { uid: 'someone/notes', source: 'official' };
+  /* only the one installed from Discover: the person's own of that name is not it */
+  assert.deepEqual([pluginTrusted(trusted), pluginTrusted({ ...trusted, source: 'mine' }), pluginTrusted(other)], [true, false, false]);
+  /* trusted: on from the start, off once the person says, on again */
+  assert.equal(pluginRuns(trusted, null), true);
+  setPluginRuns(trusted, null, false);
+  assert.equal(pluginRuns(trusted, null), false);
+  setPluginRuns(trusted, null, true);
+  assert.equal(pluginRuns(trusted, null), true);
+  /* any other: off until the person lets it */
+  assert.equal(pluginRuns(other, null), false);
+  setPluginRuns(other, null, true);
+  assert.equal(pluginRuns(other, null), true);
+  /* an index that no longer names it: as any other, off until the person lets it */
+  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [] }));
+  await refreshCatalog();
+  assert.deepEqual(trustedNow(), []);
+  assert.equal(pluginRuns(trusted, null), false);
 });
 
 test('an update says what more it would take: scripts, hosts, a page, a program, an element; nothing when it takes no more', () => {

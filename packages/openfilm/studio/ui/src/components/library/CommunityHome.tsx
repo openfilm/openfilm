@@ -444,13 +444,16 @@ const compact = (n: number, language: string) => new Intl.NumberFormat(language,
  * sort's tab, that sort alone. A pack is one work. One who has none: one's own page says what to publish first, another's
  * that there is nothing yet.
  */
-export function CreatorPage({ name, resources: given, saved = [], liked = [], profile, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
+export function CreatorPage({ name, resources: given, saved = [], liked = [], profile, account = profile ? true : null, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
   name: string; resources: CreatorResource[];
   /** one's own page: what they bookmarked and what they liked (the newest first), each a view of the page beside their
      works, as X and YouTube keep one's likes and saves on one's own profile; they are the person's alone, so another's
      page has neither */
   saved?: CreatorResource[]; liked?: CreatorResource[];
   profile: MakerProfile | null;
+  /** whether the name has an account in the Community (null: not known yet, its page being read or not reached, Follow
+     shown): one with none is no one, its page saying the account does not exist */
+  account?: boolean | null;
   own: boolean;
   /** whether the person is signed in to OpenFilm (following needs it) */
   signedIn: boolean;
@@ -523,6 +526,30 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
       <Ellipsis size={18} aria-hidden />
     </button>
   );
+  /* a name with no account in the Community is no one: everything there is an account's (River: "现在我们一切都需要账号的"),
+     so its page says the account does not exist, as X's does, with the way back; OpenFilm's own always is */
+  if (account === false && !official && !own) {
+    return (
+      <div className={styles.page} data-community-scroll="" data-creator-page={name} data-creator-missing="">
+        <div className={styles.profile}>
+          <div className={styles.profileTop}>
+            <div className={styles.profileBand} style={{ background: 'var(--bg-field)' }} aria-hidden />
+            <div className={styles.profileBar}>
+              <span className={styles.profilePicture}><span className={styles.profileBlank}><UserRound size={44} aria-hidden /></span></span>
+            </div>
+          </div>
+          <header className={styles.profileWho}>
+            <h1 className={styles.makerName}>@{name}</h1>
+            <p className={styles.makerBio}>{t('communityHome.noAccountTitle')}</p>
+            <p className={styles.profileHandle}>{t('communityHome.noAccountNote')}</p>
+            <div className={`${styles.makerActions} mt-4`}>
+              <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('featured')} data-creator-missing-back="">{t('communityHome.pageFailedBack')}</button>
+            </div>
+          </header>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={styles.page} data-community-scroll="" data-creator-page={name}>
       <div className={styles.profile}>
@@ -539,27 +566,26 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
             <span className={styles.profilePicture}>
               <MakerPicture name={name} size={128} avatar={profile?.avatar ?? null} fallback={<MakerMark name={name} size={128} />} />
             </span>
-            {profile || official ? (
-              <div className={styles.makerActions}>
-                {more}
-                {own && profile ? (
-                  <>
-                    <button type="button" className={styles.makerEdit} disabled={editing !== null} onClick={() => setEditing('profile')} data-creator-edit>{t('communityHome.editProfile')}</button>
-                    <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('studio')} data-creator-studio>{t('studio.title')}</button>
-                  </>
-                ) : profile ? (
-                  <button type="button" className={following ? styles.makerFollowing : styles.makerFollow} disabled={busy} onClick={follow} data-creator-follow={following ? 'on' : 'off'}>
-                    {following ? <><span className={styles.followOn}>{t('communityHome.following')}</span><span className={styles.followOff}>{t('studio.unfollow')}</span></> : t('communityHome.follow')}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            {/* at once, not once their page is read: one's own page its Edit and studio; another's Follow */}
+            <div className={styles.makerActions}>
+              {profile || official ? more : null}
+              {own ? (profile ? (
+                <>
+                  <button type="button" className={styles.makerEdit} disabled={editing !== null} onClick={() => setEditing('profile')} data-creator-edit>{t('communityHome.editProfile')}</button>
+                  <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('studio')} data-creator-studio>{t('studio.title')}</button>
+                </>
+              ) : null) : (
+                <button type="button" className={following ? styles.makerFollowing : styles.makerFollow} disabled={busy} onClick={follow} data-creator-follow={following ? 'on' : 'off'}>
+                  {following ? <><span className={styles.followOn}>{t('communityHome.following')}</span><span className={styles.followOff}>{t('studio.unfollow')}</span></> : t('communityHome.follow')}
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <header className={styles.profileWho} aria-label={shownName}>
           <h1 className={styles.makerName}>{shownName}{official ? <VerifiedTick size={22} className={styles.makerTick} /> : null}</h1>
           <p className={styles.profileHandle}>
-            {profile || official ? <span data-creator-handle>@{profile?.name ?? name}</span> : <a href={`https://github.com/${name}`} target="_blank" rel="noreferrer">GitHub · {name}</a>}
+            <span data-creator-handle>@{profile?.name ?? name}</span>
             {profile?.pronouns ? <span>{profile.pronouns}</span> : null}
           </p>
           {bio ? <p className={styles.profileBio} data-creator-bio="">{bio}</p> : own && profile ? (
@@ -765,7 +791,7 @@ function PeopleDialog({ name, shownName, counts, first, onClose }: {
           </div>
         </header>
         <div className={styles.peopleList}>
-          <PeopleList key={tab} name={name} which={tab} onOpen={(person) => { close(); showPluginsLine(`author:${person.name}`); }} onChanged={() => { changed.current = true; }} />
+          <PeopleList key={tab} name={name} which={tab} count={counts[tab]} onOpen={(person) => { close(); showPluginsLine(`author:${person.name}`); }} onChanged={() => { changed.current = true; }} />
         </div>
       </div>
     </div>, document.body);
@@ -776,22 +802,30 @@ function PeopleDialog({ name, shownName, counts, first, onClose }: {
  * (their picture, name, `@name`, what they do), opening their page; signed in, Follow or Following at the right (none
  * for the person themselves). Over a profile (PeopleDialog) and in the creator studio's Followers.
  */
-export function PeopleList({ name, which, onOpen, onChanged }: {
-  name: string; which: 'followers' | 'following'; onOpen: (person: CommunityPerson) => void; onChanged?: () => void;
+export function PeopleList({ name, which, count, onOpen, onChanged }: {
+  name: string; which: 'followers' | 'following';
+  /** how many the page says there are (none: not known): none at all is said at once, and as many rows are drawn
+     blank while the list is read */
+  count?: number;
+  onOpen: (person: CommunityPerson) => void; onChanged?: () => void;
 }) {
   const t = useT();
   type Page = { people: CommunityPerson[]; next: string | null; signedIn: boolean };
-  /* the first page as read last, at once (lib/community-cache, kept on this computer), read again under it */
+  /* the first page as read last, at once (lib/community-cache, kept on this computer; the maker's page reads it as it
+     opens); none, when the count says there is no one; read again under it */
   const key = `people:${name}:${which}`;
-  const [list, setList] = React.useState<Page | 'failed' | null>(() => cached<Page>(key) ?? null);
+  const known = React.useCallback((): Page | null => cached<Page>(key) ?? (count === 0 ? { people: [], next: null, signedIn: false } : null), [key, count]);
+  const [list, setList] = React.useState<Page | 'failed' | null>(known);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState<string | null>(null);
+  /* asked again (Try again, after it was not read) */
+  const [again, setAgain] = React.useState(0);
   React.useEffect(() => {
     let live = true;
-    setList(cached<Page>(key) ?? null);
+    setList(known());
     void readCached(key, () => shareApi.people(name, which), true).then((page) => { if (live) setList(page); }, () => { if (live) setList((had) => had ?? 'failed'); });
     return () => { live = false; };
-  }, [key, name, which]);
+  }, [key, name, which, known, again]);
   const more = (before: string) => {
     void shareApi.people(name, which, before).then((page) => setList((had) => ({ ...page, people: had && had !== 'failed' ? [...had.people, ...page.people] : page.people })), () => {});
   };
@@ -815,8 +849,24 @@ export function PeopleList({ name, which, onOpen, onChanged }: {
   };
   return (
     <>
-      {!list ? <p className={styles.peopleNote}>…</p>
-        : list === 'failed' ? <p className={styles.peopleNote}>{t('communityHome.peopleFailed')}</p>
+      {!list ? (
+        /* being read: its rows blank, as many as the count says (up to six) */
+        <ol className={styles.peopleRows} aria-busy="true" aria-label={t('gallery.loading')} data-people-reading="">
+          {Array.from({ length: Math.min(Math.max(count ?? 3, 1), 6) }, (_, i) => (
+            <li key={i} className={styles.person} aria-hidden>
+              <span className={styles.personWho}>
+                <span className={`${styles.personFace} ${styles.personBlank}`} />
+                <span className={styles.personWords}><span className={styles.personBlankLine} /><span className={`${styles.personBlankLine} ${styles.personBlankShort}`} /></span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )
+        : list === 'failed' ? (
+          <div className={styles.peopleNote} role="status">{t('communityHome.peopleFailed')}
+            <button type="button" className={styles.peopleRetry} onClick={() => { setList(null); setAgain((n) => n + 1); }} data-people-retry="">{t('communityHome.profileRetry')}</button>
+          </div>
+        )
           : !list.people.length ? <p className={styles.peopleNote}>{t(which === 'followers' ? 'communityHome.peopleNone' : 'communityHome.peopleNoneFollowing')}</p>
             : (
               <ol className={styles.peopleRows}>

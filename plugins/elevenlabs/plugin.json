@@ -33,6 +33,7 @@
         "verbs": [
           "voice",
           "tts",
+          "sts",
           "sfx",
           "music",
           "asr"
@@ -72,6 +73,16 @@
             {
               "id": "scribe_v2",
               "name": "Scribe v2"
+            }
+          ],
+          "sts": [
+            {
+              "id": "eleven_multilingual_sts_v2",
+              "name": "Multilingual STS v2"
+            },
+            {
+              "id": "eleven_english_sts_v2",
+              "name": "English STS v2"
             }
           ]
         },

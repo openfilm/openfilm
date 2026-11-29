@@ -9,7 +9,7 @@ import { studioHost } from './host.ts';
 import { currentLanguage, lookup, useLanguage, type Language } from '../i18n/index.ts';
 import { accountOf } from './account.ts';
 
-export type ProviderVerb = 'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
+export type ProviderVerb = 'voice' | 'tts' | 'sts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
 
 
 export interface OwnProvider {
@@ -202,12 +202,12 @@ export function dashscopeKey(address: string, key: string): string | null {
 export const offered = (state: ProvidersState, verb: ProviderVerb) => state.providers.some((p) => p.verbs.includes(verb));
 
 /** The kinds of media the person chooses a provider for, in the order they are listed. */
-export const USE_VERBS: ProviderVerb[] = ['tts', 'music', 'sfx', 'asr', 'image', 'image-search', 'video', 'video-search', 'translate', 'web-search'];
+export const USE_VERBS: ProviderVerb[] = ['tts', 'sts', 'music', 'sfx', 'asr', 'image', 'image-search', 'video', 'video-search', 'translate', 'web-search'];
 /**
  * Every kind Settings › Services lets the person choose what makes: media, and web search for an agent that has none
  * of its own. Translating subtitles is the agent's model's work.
  */
-export const SERVICE_VERBS: ProviderVerb[] = ['tts', 'music', 'sfx', 'asr', 'cutout', 'image', 'image-search', 'video', 'video-search', 'web-search'];
+export const SERVICE_VERBS: ProviderVerb[] = ['tts', 'sts', 'music', 'sfx', 'asr', 'cutout', 'image', 'image-search', 'video', 'video-search', 'web-search'];
 
 /** Each provider's website, as its card links it. */
 /** OpenFilm's own website (its account's pages); every other service's is its plugin's (`site`, siteOf). */

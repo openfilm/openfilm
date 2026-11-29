@@ -5,12 +5,13 @@
  * here; the edits go through the page's own edit, one write and one undo step each.
  */
 import * as React from 'react';
-import { AudioLines, HardDriveUpload, Replace, Snowflake } from 'lucide-react';
+import { AudioLines, HardDriveUpload, Replace, Snowflake, Speech } from 'lucide-react';
 
 import { useKeyHint, useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '../lib/clip-replace';
 import { freezeSourceMs, planFreeze } from '../lib/freeze-frame';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '../lib/loudness';
+import { canChangeVoice } from '../lib/voice-change';
 import {
   addMarker, changeMarker, markerClip, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker, type PlacedMarker,
 } from '../lib/markers';
@@ -41,7 +42,7 @@ const sounding = (b: TimelineBlock) => Boolean(b.clipId && b.loc && b.src) && (
 ) && b.volume !== 0;
 
 export function useEditorTools({
-  projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile,
+  projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile, onChangeVoice,
 }: {
   projectId: string;
   tracks: readonly TimelineTrack[];
@@ -66,6 +67,8 @@ export function useEditorTools({
    * path there comes back (null: cancelled). Missing: the replace menu has only the project's files.
    */
   pickFile?: (family: ReplaceFamily) => Promise<string | null>;
+  /** A clip's sound spoken in another voice (lib/voice-change): its menu's Change voice opens the dialog for it. */
+  onChangeVoice?: (block: TimelineBlock) => void;
 }) {
   const t = useT();
   const keyHint = useKeyHint();
@@ -373,6 +376,11 @@ export function useEditorTools({
         onSelect: () => { void normalize(blocks, target.lufs); },
       })),
     });
+    /* one clip's sound in another voice: a sound clip's, or a video's own */
+    if (onChangeVoice && one && (one.kind === 'voice' || one.kind === 'sfx' || one.kind === 'music' || (one.kind === 'video' && one.ownAudio))) {
+      out.push({ id: 'change-voice', label: t('plugin.cut.voiceChange.menu'), icon: <Speech size={14} />, disabled: !canChangeVoice(one),
+        hint: t('plugin.cut.voiceChange.menuHint'), onSelect: () => onChangeVoice(one) });
+    }
     if (one?.kind === 'video' && one.clipId && one.src && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(one.src)) {
       const inside = freezeSourceMs(one, atMs) != null;
       out.push({ id: 'freeze', label: t('plugin.cut.editorTools.freeze'), icon: <Snowflake size={14} />, disabled: !inside, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
@@ -391,7 +399,7 @@ export function useEditorTools({
       out.push({ id: 'clip-marker', label: t('plugin.cut.editorTools.markerAddClip'), icon: <MarkerGlyph size={14} />, shortcut: keyHint('add-marker'), disabled: !on, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => addMarkerHere(one) });
     }
     return out;
-  }, [measuring, media, normalize, freeze, replaceEntries, addMarkerHere, timeRef, t, keyHint]);
+  }, [measuring, media, normalize, freeze, replaceEntries, addMarkerHere, onChangeVoice, timeRef, t, keyHint]);
 
   /* ── what the timeline draws ── */
   const clipMarkersByTrack = React.useMemo(() => {
