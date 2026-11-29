@@ -598,8 +598,9 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const { title, summary } = pluginWords(p);
     const got = isInstalled(p);
     const { likes, installs } = pluginCounts(p);
+    /* a connector is OpenFilm's as a provider is, of no account in the Community: no byline, as a provider's card has none */
     return <StoreCard key={p.id} icon={<WorkbenchMark plugin={p} size={48} />} title={title} summary={summary} onOpen={() => open(`${PLUGIN_PAGE}${p.id}`)}
-      by={publisher()} meta={p.soon ? undefined : countsOf(likes, installs)} dim={got && !p.on}
+      by={p.mcpServers ? undefined : publisher()} meta={p.soon ? undefined : countsOf(likes, installs)} dim={got && !p.on}
       badges={p.builtIn || (p.beta && !p.soon) ? <>{p.builtIn ? <Beta>{t('assetDrawer.factBuiltIn')}</Beta> : null}{p.beta && !p.soon ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null}</> : null}
       action={p.soon ? <SoonMark />
         : !got ? step(t('gallery.install'), title, () => (p.mcpServers && connectorStates ? getConnector(p) : turnPlugin(p, true)))
@@ -818,9 +819,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ...theirFilms.map(filmWork),
         ...theirArticles.map(articleWork),
         ...mine.map(skillWork),
-        /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches and connectors, not those
-           still to come) are its works too, on its page as anyone's plugins are on theirs, each opening its own page */
-        ...(byOpenFilm(who) ? own.filter((p) => !p.skill && ownBench(p) && !p.soon && matches(pluginWords(p).title, pluginWords(p).summary, p.id)).map((p): CreatorResource => {
+        /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches, not those still to come)
+           are its works too, on its page as anyone's plugins are on theirs, each opening its own page; a connector is
+           OpenFilm's as a provider is, of no account */
+        ...(byOpenFilm(who) ? own.filter((p) => !p.skill && ownBench(p) && !p.mcpServers && !p.soon && matches(pluginWords(p).title, pluginWords(p).summary, p.id)).map((p): CreatorResource => {
           const { likes, installs } = pluginCounts(p);
           return {
             key: `plugin:${p.id}`, kind: 'plugins', title: pluginWords(p).title, summary: pluginWords(p).summary,
@@ -1124,7 +1126,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const assets = creatorAssets();
     const owners = [
       ...offered.map(ownerOf),
-      ...ownPlugins.filter(plugin => !plugin.skill && !plugin.soon).map(() => 'openfilm'),
+      /* OpenFilm's own plugins are @openfilm's works, its connectors not (OpenFilm's as its providers are) */
+      ...ownPlugins.filter(plugin => !plugin.skill && !plugin.soon && !plugin.mcpServers).map(() => 'openfilm'),
       ...examples.map(example => example.owner),
       ...assets.packs.map(pack => pack.by),
       ...assets.items.map(item => item.by),
@@ -1462,7 +1465,8 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, r
           !plugin.soon && counts.likes ? { key: 'likes', text: <WorkCount kind="likes" value={counts.likes} /> } : null,
           !plugin.soon && counts.installs ? { key: 'users', text: <WorkCount kind="installs" value={counts.installs} /> } : null,
         ],
-        maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} />,
+        /* a connector is OpenFilm's as a provider is, of no account in the Community: no maker, as a provider's page */
+        ...(isConnector ? {} : { maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} /> }),
         actions: <>{main}{entry ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
         status,
         notice: error ? <p role="alert" className="text-[13.5px] text-[var(--warn)]">{error}</p> : undefined,

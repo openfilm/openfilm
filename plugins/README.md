@@ -2,8 +2,10 @@
 
 A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent is taught (a skill), and what shows outside the
 conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside this file: Cut (`cut`), Canvas (`canvas`) and the Browser
-(`browser`), and the film and media libraries they build on (`film`, `media`). They are made the same way as anyone's;
-OpenFilm's other plugins reach people as anyone's do, through the Community.
+(`browser`), on from the start; the connectors to Dropbox, Frame.io, Notion, Adobe, Canva and Vimeo (`dropbox`,
+`frameio`, `notion`, `adobe`, `canva`, `vimeo`), an `mcp.json` each, which the Community lists as OpenFilm's own and the
+person installs, as a provider is; and the film and media libraries they build on (`film`, `media`). They are made the
+same way as anyone's; OpenFilm's other plugins reach people as anyone's do, through the Community.
 
 Only in the conversation, it is a skill; also outside it, a plugin.
 
