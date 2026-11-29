@@ -2398,6 +2398,7 @@ export const zhCN: Words = {
       },
       verbs: {
         tts: '配音',
+        sts: '换音色',
         voice: '音色',
         music: '音乐生成',
         sfx: '音效生成',
@@ -2420,6 +2421,7 @@ export const zhCN: Words = {
       library: { title: '素材检索', about: '通过 OpenFilm 的向量检索服务找到最合适的 OpenFilm 素材，免费无需登录', engine: '向量检索' },
       about: {
         tts: '朗读脚本，并寻找合适的音色',
+        sts: '把录音里的人声换成另一个音色，语气、语速和停顿不变',
         music: '根据描述生成配乐',
         sfx: '根据描述生成音效',
         asr: '逐字记录所说的内容，用于字幕',

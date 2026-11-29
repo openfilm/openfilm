@@ -344,6 +344,7 @@ export { normalizeWavePeaks } from '@/lib/waveform-columns';
 export * from '@/lib/resource-drag';
 /** The voices to speak with, as the library lists them: who each is, a sample of it, its language and its look. */
 export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
+export type { PrivateVoice } from '@/lib/private-voices';
 /** A video the page cannot decode (`cannotDecode`), and its playable copy made (`prepareVideoCopy`). */
 export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
 

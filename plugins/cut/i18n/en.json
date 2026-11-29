@@ -759,6 +759,7 @@
     "stepUncompound": "Broke apart {clip}",
     "stepUnlocked": "Unlocked {track}",
     "stepUnmuted": "Unmuted {track}",
+    "stepVoiceChanged": "Change the voice of {clip}",
     "stepVolume": "Volume",
     "undo": "Undo"
   },
@@ -1666,6 +1667,31 @@
     "statsRendered": "Rendered playback",
     "statsLive": "Live playback",
     "zoomFit": "Fit the picture to the viewer"
+  },
+  "voiceChange": {
+    "again": "Another voice",
+    "connect": "Connect ElevenLabs",
+    "credits": "Paid with your OpenFilm credits.",
+    "done": "Voice changed. Undo puts the original back.",
+    "failed": "The voice could not be changed.",
+    "go": "Change voice",
+    "inspector": "Change voice",
+    "making": "Changing the voice…",
+    "menu": "Change voice…",
+    "menuHint": "Only a sound clip played forwards, or a video with its own sound",
+    "mine": "My voices",
+    "needService": "Changing a voice uses ElevenLabs' voice changer: connect your ElevenLabs key in Settings › Services.",
+    "none": "No voices found",
+    "note": "Keeps how it was said, its pace, pauses and feeling, in the new voice, and its length: nothing on the timeline moves, its captions stay in time.",
+    "paid": "Billed by {service} to your key.",
+    "result": "In {voice}'s voice",
+    "sample": "Play its sample",
+    "search": "Search voices",
+    "service": "{service} voices",
+    "stop": "Stop",
+    "title": "Change voice",
+    "tooLong": "A voice is changed in at most 20 minutes at once: split the clip first.",
+    "use": "Use it in the clip"
   },
   "voiceSpeak": {
     "made": "The audio is on the timeline at the playhead"

@@ -753,6 +753,7 @@
     "stepUncompound": "{clip} を解除",
     "stepUnlocked": "{track} のロックを解除",
     "stepUnmuted": "{track} のミュートを解除",
+    "stepVoiceChanged": "{clip} の声を変える",
     "stepVolume": "音量",
     "undo": "取り消す"
   },
@@ -1660,6 +1661,31 @@
     "statsRendered": "レンダリング済み映像を再生",
     "statsLive": "リアルタイム再生",
     "zoomFit": "画面をビューアに合わせる"
+  },
+  "voiceChange": {
+    "again": "別の声にする",
+    "connect": "ElevenLabs を接続",
+    "credits": "OpenFilm のクレジットで支払います。",
+    "done": "声を変えました。取り消すと元の声に戻ります。",
+    "failed": "声を変えられませんでした。",
+    "go": "声を変える",
+    "inspector": "声を変える",
+    "making": "声を変えています…",
+    "menu": "声を変える…",
+    "menuHint": "順再生のサウンドクリップか、音声付きの動画クリップだけです",
+    "mine": "マイボイス",
+    "needService": "声の変換には ElevenLabs のボイスチェンジャーを使います。設定 › サービスで ElevenLabs のキーを接続してください。",
+    "none": "声が見つかりません",
+    "note": "話し方・速さ・間・感情はそのままに、声だけを変えます。長さも同じなので、タイムラインも字幕もずれません。",
+    "paid": "{service} からあなたのキーに請求されます。",
+    "result": "{voice} の声",
+    "sample": "サンプルを再生",
+    "search": "声を検索",
+    "service": "{service} の声",
+    "stop": "停止",
+    "title": "声を変える",
+    "tooLong": "一度に変えられるのは 20 分までです。先にクリップを分割してください。",
+    "use": "クリップに使う"
   },
   "voiceSpeak": {
     "made": "音声を再生ヘッドの位置に置きました"

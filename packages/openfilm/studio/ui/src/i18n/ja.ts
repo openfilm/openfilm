@@ -2372,6 +2372,7 @@ export const ja: Words = {
       },
       verbs: {
         tts: 'ナレーション',
+        sts: '声の変換',
         voice: 'ボイス',
         music: '音楽生成',
         sfx: '効果音生成',
@@ -2394,6 +2395,7 @@ export const ja: Words = {
       library: { title: 'ライブラリ検索', about: 'OpenFilm のベクトル検索サービスで、いちばん合う OpenFilm の素材を見つけます。無料・ログイン不要', engine: 'ベクトル検索' },
       about: {
         tts: '台本を読み上げ、読み上げる声を探します',
+        sts: '録音の声を別の声に変えます。話し方・速さ・間はそのまま',
         music: '説明からサウンドトラックを作成します',
         sfx: '説明からサウンドを作成します',
         asr: '話された内容を単語ごとに書き起こし、字幕にします',

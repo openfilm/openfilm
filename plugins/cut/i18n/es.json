@@ -753,6 +753,7 @@
     "stepUncompound": "{clip} separado",
     "stepUnlocked": "Desbloqueada {track}",
     "stepUnmuted": "Sonido activado en {track}",
+    "stepVoiceChanged": "Cambiar la voz de {clip}",
     "stepVolume": "Volumen",
     "undo": "Deshacer"
   },
@@ -1660,6 +1661,31 @@
     "statsRendered": "Reproducción renderizada",
     "statsLive": "Reproducción en directo",
     "zoomFit": "Ajustar la imagen al visor"
+  },
+  "voiceChange": {
+    "again": "Otra voz",
+    "connect": "Conectar ElevenLabs",
+    "credits": "Se paga con tus créditos de OpenFilm.",
+    "done": "Voz cambiada. Deshacer devuelve la original.",
+    "failed": "No se pudo cambiar la voz.",
+    "go": "Cambiar la voz",
+    "inspector": "Cambiar la voz",
+    "making": "Cambiando la voz…",
+    "menu": "Cambiar la voz…",
+    "menuHint": "Solo un clip de sonido que se reproduce hacia delante, o un vídeo con su propio sonido",
+    "mine": "Mis voces",
+    "needService": "Cambiar la voz usa el cambiador de voz de ElevenLabs: conecta tu clave de ElevenLabs en Ajustes › Servicios.",
+    "none": "No se encontraron voces",
+    "note": "Conserva cómo se dijo, su ritmo, sus pausas y su emoción, en la nueva voz, y su duración: nada se mueve en la línea de tiempo y los subtítulos siguen en su sitio.",
+    "paid": "{service} lo cobra a tu clave.",
+    "result": "Con la voz de {voice}",
+    "sample": "Escuchar la muestra",
+    "search": "Buscar voces",
+    "service": "Voces de {service}",
+    "stop": "Detener",
+    "title": "Cambiar la voz",
+    "tooLong": "Se cambian como mucho 20 minutos a la vez: divide antes el clip.",
+    "use": "Usarla en el clip"
   },
   "voiceSpeak": {
     "made": "El audio está en la línea de tiempo, en el cabezal"

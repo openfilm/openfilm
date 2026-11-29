@@ -8,6 +8,8 @@
  * Verbs (the same flags whoever serves them; a provider takes the ones it can honor and says so for the rest):
  *   voice         list voices                  --language --gender --prompt --limit
  *   tts           voice-over                   --out --text --voice
+ *   sts           a recording's voice changed   --out --src --voice --from --to --track (speech to speech: its words,
+ *                 for another's                pace, pauses and feeling kept, as long as the part it changes)
  *   sfx           sound effect                 --out --prompt --sec
  *   music         music                        --out --prompt --sec
  *   asr           transcribe a project file    --src --force
@@ -25,7 +27,7 @@
  */
 
 /**
- * @typedef {'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch'} Verb
+ * @typedef {'voice' | 'tts' | 'sts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch'} Verb
  */
 
 /**
@@ -65,7 +67,8 @@
  * for an address of the service's own; a service never has the key itself (`key` is for callers that hand one, as
  * OpenFilm's cloud does, and is never read by the service: `service()` makes a door of it). `door.account`: what was
  * pasted beside the key that is not secret (a region, a host, a plan), by the names the service's key shape gives.
- * `read`: a project file's bytes (for `asr`, the speech alone: a small mono copy, in `speechFormat` when requested).
+ * `read`: a project file's bytes (for `asr`, the speech alone: a small mono copy, in `speechFormat` when requested; for
+ * `sts`, the part of its sound changed: 16-bit mono PCM at 16 kHz in a WAV, STS_SPEECH).
  * `link`: a temporary web (https) address of a project file, for a service that fetches what it is given from an
  * address only; there only when the run can make one (OpenFilm's service: kept until the run ends, then deleted).
  * `model`: the id of the model, one of the provider's `models` for the verb, the person chose (a provider uses its first
