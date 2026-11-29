@@ -789,7 +789,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
           const { likes, installs } = pluginCounts(p);
           return {
             key: `plugin:${p.id}`, kind: 'plugins', title: pluginWords(p).title, summary: pluginWords(p).summary,
-            entry: likes === null ? null : skillEntry(`openfilm/${p.id}`), users: installs,
+            entry: p.builtIn || likes !== null ? skillEntry(`openfilm/${p.id}`) : null, users: installs,
             meta: t(p.mcpServers ? 'assetDrawer.shelfConnectors' : 'assetDrawer.shelfEditors'), icon: <WorkbenchMark plugin={p} size={56} />,
             cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={p} size={64} /></span>,
             onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
@@ -806,6 +806,15 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         for (const e of examples) { const r = filmWork(e); if (r.entry) byEntry.set(r.entry, r); }
         for (const a of articles ?? []) { const r = articleWork(a); byEntry.set(r.entry!, r); }
         for (const k of skills) if (k.source === 'official' && !k.core) byEntry.set(skillEntry(k.uid), skillWork(k));
+        /* and the plugins OpenFilm comes with, @openfilm's entries */
+        for (const p of own) if (p.builtIn && !p.soon && ownBench(p)) {
+          byEntry.set(skillEntry(`openfilm/${p.id}`), {
+            key: `plugin:${p.id}`, kind: 'plugins', title: pluginWords(p).title, summary: pluginWords(p).summary, entry: skillEntry(`openfilm/${p.id}`),
+            meta: t(p.mcpServers ? 'assetDrawer.shelfConnectors' : 'assetDrawer.shelfEditors'), icon: <WorkbenchMark plugin={p} size={56} />,
+            cover: () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={p} size={64} /></span>,
+            onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
+          });
+        }
         for (const p of library?.packs ?? []) { const entry = packEntry(p); if (entry && !p.retired) byEntry.set(entry, packWork(p)); }
       }
       const worksOf = (entries: Iterable<string>) => [...entries].map((entry) => byEntry.get(entry)).filter((r): r is CreatorResource => Boolean(r));
@@ -1440,6 +1449,11 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, c
   }).filter((k) => k.label);
   const profile = plugin.profile;
   const audience = inLanguage(profile?.audience, lang);
+  /* one OpenFilm comes with is @openfilm's entry in the Community (skill:openfilm/<id>): liked, saved and talked about there */
+  const entry = plugin.builtIn ? skillEntry(`openfilm/${plugin.id}`) : null;
+  const social = useSocial();
+  const [tab, setTab] = React.useState<'about' | 'comments'>('about');
+  React.useEffect(() => { setTab('about'); }, [plugin.id]);
   return (
     <WorkPage data={{ 'data-plugin-page': plugin.id }} scrollKey={plugin.id} {...(inPage ? {} : { onBack })}
       head={{
@@ -1454,14 +1468,15 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, c
           !plugin.soon && counts.installs ? { key: 'users', text: <WorkCount kind="installs" value={counts.installs} /> } : null,
         ],
         maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} />,
-        actions: <>{main}<WorkMore items={more} /></>,
+        actions: <>{main}{entry ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
         status,
         notice: error ? <p role="alert" className="text-[13.5px] text-[var(--warn)]">{error}</p> : undefined,
       }}
       media={video
         ? <MediaGallery items={[{ key: 'video', kind: 'video', src: `/api/plugin-preview/${encodeURIComponent(plugin.id)}/${video.src.split('/').map(encodeURIComponent).join('/')}`, ...(video.poster ? { poster: `/api/plugin-preview/${encodeURIComponent(plugin.id)}/${video.poster.split('/').map(encodeURIComponent).join('/')}` } : {}) }]} />
         : <MediaStage><PluginPoster mark={<WorkbenchMark plugin={plugin} size={128} />} glow={<WorkbenchMark plugin={plugin} size={128} />} points={highlights.map((h) => h.title)} /></MediaStage>}
-      bar={main && !connector ? main : undefined}
+      bar={main && !connector ? <>{main}{entry ? <WorkSocial entry={entry} compact /> : null}</> : undefined}
+      tabs={entry ? <WorkTabs tabs={[{ id: 'about' as const, label: t('work.aboutTab') }, { id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }]} at={tab} onAt={setTab} /> : undefined}
       side={
         <>
           <SideBlock title={t('work.details')} data="details">
@@ -1479,7 +1494,7 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, c
         </>
       }>
       {/* a connector: connected or not, what to say, how it works and what it can do */}
-      {connector ? <ConnectorBody plugin={plugin} title={title} state={connector.state} /> : (
+      {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : connector ? <ConnectorBody plugin={plugin} title={title} state={connector.state} /> : (
         <div className="flex max-w-[760px] flex-col" data-plugin-about="">
           {summary ? <p className="mb-8 text-[16px] leading-[1.7] text-[var(--text)]">{summary}</p> : null}
           {highlights.length || about.length ? (

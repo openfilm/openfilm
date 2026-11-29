@@ -36,14 +36,15 @@ export function LocalModelPage({ id, onBack }: { id: string; onBack: () => void 
   if (!model) return null;
   const kind = t(`settings.local.kinds.${model.kind}`);
   const main = model.installed
-    ? (model.builtIn ? null : <WorkButton kind="secondary" data-model-uninstall="" onClick={() => void hook.remove(model.id)}>{t('settings.local.remove')}</WorkButton>)
+    ? (model.on ? null : <WorkButton data-model-turn-on="" onClick={() => void hook.turn(model.id, true)}>{t('assetDrawer.manageOn')}</WorkButton>)
     : model.installing
       ? <WorkButton kind="secondary" onClick={() => void hook.remove(model.id)}>{t('settings.local.cancel')}</WorkButton>
       : <WorkButton data-model-install="" onClick={() => void hook.install(model.id)}>{t(model.failed ? 'settings.local.retry' : 'settings.local.installSize').replace('{size}', sizeText(model.bytes))}</WorkButton>;
   /* installed: on or off (off, it makes nothing until it is on again) */
-  const more: ContextMenuEntry[] = model.installed
-    ? [{ id: 'turn', label: t(model.on ? 'assetDrawer.modelTurnOff' : 'assetDrawer.modelTurnOn'), onSelect: () => void hook.turn(model.id, !model.on) }]
-    : [];
+  const more: ContextMenuEntry[] = model.installed ? [
+    ...(model.on ? [{ id: 'turn', label: t('assetDrawer.modelTurnOff'), onSelect: () => void hook.turn(model.id, false) }] : []),
+    ...(model.builtIn ? [] : [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('settings.local.remove'), danger: true, onSelect: () => void hook.remove(model.id) }]),
+  ] : [];
   const status = model.installing
     ? t('settings.local.downloaded').replace('{done}', sizeText(model.installing.bytes)).replace('{size}', sizeText(model.bytes))
     : model.installed ? t(model.on ? 'settings.local.on' : 'settings.local.off') : undefined;
